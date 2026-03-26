@@ -1,0 +1,142 @@
+"""
+エクスポート API (認証・IDOR対策済み)
+"""
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.db.models import Project, User
+from src.services.calculation_service import CalculationService
+from src.services.export_service import ExportService
+from src.services.mlit_export_service import MLITExportService
+
+router = APIRouter()
+
+
+async def verify_project_access(
+    db: AsyncSession,
+    project_id: UUID,
+    org_id: UUID
+) -> Project:
+    """プロジェクトへのアクセス権限を検証 (IDOR対策)"""
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    return project
+
+
+@router.get("/projects/{project_id}/export/{format}")
+async def export_calculation(
+    project_id: UUID,
+    format: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """積算結果を指定されたフォーマットでエクスポートする
+
+    Format: csv, excel, pdf
+    """
+    # IDOR対策
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        result = await CalculationService.calculate_project_formwork(db, project_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
+
+    filename_base = f"calculation_{project_id}"
+
+    if format == 'csv':
+        output = ExportService.export_csv(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.csv"}
+        )
+    elif format == 'excel':
+        output = ExportService.export_excel(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.xlsx"}
+        )
+    elif format == 'pdf':
+        output = ExportService.export_pdf(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.pdf"}
+        )
+    elif format == 'dxf':
+        output = ExportService.export_dxf(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/dxf",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.dxf"}
+        )
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="無効なフォーマット。対応: csv, excel, pdf, dxf"
+        )
+
+
+# ============================================================
+# 官公庁フォーマット出力（国交省様式）
+# ============================================================
+
+@router.get("/projects/{project_id}/export/mlit/{report_type}")
+async def export_mlit_format(
+    project_id: UUID,
+    report_type: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    国交省様式でエクスポート
+
+    report_type:
+    - summary: 数量集計表（総括）
+    - detail: 符号別数量表（詳細）
+    - floor: 階別集計表
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        if report_type == "summary":
+            output = await MLITExportService.export_summary(db, project_id)
+            filename = f"数量集計表_総括_{project_id}.xlsx"
+        elif report_type == "detail":
+            output = await MLITExportService.export_detail(db, project_id)
+            filename = f"符号別数量表_{project_id}.xlsx"
+        elif report_type == "floor":
+            output = await MLITExportService.export_by_floor(db, project_id)
+            filename = f"階別集計表_{project_id}.xlsx"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="無効なレポート種別。対応: summary, detail, floor"
+            )
+
+        return StreamingResponse(
+            iter([output]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"}
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"エクスポートエラー: {str(e)}")
+

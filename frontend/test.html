@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>動作確認テスト</title>
+</head>
+
+<body>
+    <h1>API動作確認</h1>
+    <div id="result"></div>
+    <script>
+        async function test() {
+            const result = document.getElementById('result');
+
+            // 1. プロジェクト一覧取得
+            const projectsRes = await fetch('http://localhost:8000/api/projects');
+            const projectsData = await projectsRes.json();
+            result.innerHTML += `<h2>プロジェクト数: ${projectsData.total}</h2>`;
+
+            // 2. プロジェクトID=9の詳細取得
+            const project9Res = await fetch('http://localhost:8000/api/projects/9');
+            const project9 = await project9Res.json();
+            result.innerHTML += `<h3>プロジェクト: ${project9.name}</h3>`;
+
+            // 3. 積算区分取得
+            const estimationsRes = await fetch('http://localhost:8000/api/projects/9/estimations');
+            const estimations = await estimationsRes.json();
+            result.innerHTML += `<h3>積算区分数: ${estimations.length}</h3>`;
+
+            if (estimations.length > 0) {
+                // 4. 積算詳細取得
+                const estId = estimations[0].id;
+                const estDetailRes = await fetch(`http://localhost:8000/api/estimations/${estId}`);
+                const estDetail = await estDetailRes.json();
+                result.innerHTML += `<h3>明細数: ${estDetail.items.length}</h3>`;
+                result.innerHTML += `<pre>${JSON.stringify(estDetail, null, 2)}</pre>`;
+            }
+        }
+        test();
+    </script>
+</body>
+
+</html>

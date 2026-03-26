@@ -1,0 +1,445 @@
+"""
+プロジェクト API (認証・IDOR対策済み)
+"""
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.permissions import Role, has_permission
+from src.db.models import Floor, Project, User
+
+router = APIRouter()
+
+
+class ProjectCreate(BaseModel):
+    """プロジェクト作成リクエスト"""
+    name: str
+    description: str | None = None
+
+
+class MemberResponse(BaseModel):
+    """部材レスポンス"""
+    id: UUID
+    floor_id: UUID
+    type: str
+    name: str
+    width: float | None = None
+    height: float | None = None
+    depth: float | None = None
+    pos_x: float
+    pos_y: float
+    pos_z: float
+    formwork_area: float | None = None
+    formwork_area_sfcgal: float | None = None
+    is_locked: bool = False
+    is_anchor: bool = False
+    relative_x: float | None = None
+    relative_y: float | None = None
+    pickup_order: int | None = None
+    confidence_score: float | None = None
+
+
+class GridResponse(BaseModel):
+    """通り芯レスポンス"""
+    id: UUID
+    axis_type: str
+    label: str
+    coordinate: float
+
+class FloorResponse(BaseModel):
+    """階レスポンス"""
+    id: UUID
+    name: str
+    elevation: float
+    members: list[MemberResponse] = []
+    grids: list[GridResponse] = []
+
+
+class ProjectResponse(BaseModel):
+    """プロジェクトレスポンス"""
+    id: UUID
+    name: str
+    description: str | None = None
+    created_at: datetime
+    floors: list[FloorResponse] = []
+
+
+@router.get("", response_model=dict)
+async def list_projects(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """プロジェクト一覧を取得"""
+    # Debug Logging
+    import logging
+    debug_logger = logging.getLogger("projects_debug")
+    if not debug_logger.handlers:
+        handler = logging.FileHandler("projects_debug.log")
+        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+        handler.setFormatter(formatter)
+        debug_logger.addHandler(handler)
+        debug_logger.setLevel(logging.INFO)
+
+    debug_logger.info("DEBUG: list_projects access")
+
+    # IDOR対策: organization_id でフィルタリング
+    try:
+        result = await db.execute(
+            select(Project)
+            .options(selectinload(Project.floors).selectinload(Floor.members))
+            .where(Project.organization_id == org_id)
+            .order_by(Project.created_at.desc())
+        )
+        projects = result.scalars().all()
+        debug_logger.info(f"DEBUG: Found {len(projects)} projects")
+    except Exception as e:
+        debug_logger.error(f"DEBUG: Error in list_projects: {e}")
+        raise
+
+    project_list = []
+    for p in projects:
+        # 階数
+        floor_count = len(p.floors)
+
+        # 部材数
+        member_count = sum(len(f.members) for f in p.floors)
+
+        # 型枠面積・コンクリート量（計算済みなら集計）
+        total_formwork = 0.0
+        total_concrete = 0.0
+        has_calculation = False
+        has_dirty = False
+
+        for f in p.floors:
+            for m in f.members:
+                # formwork_area/concrete_volumeがモデルに存在しない可能性があるためgetattr使用
+                fw_area = getattr(m, 'formwork_area', None)
+                cv_volume = getattr(m, 'concrete_volume', None)
+                if fw_area is not None:
+                    total_formwork += fw_area
+                    has_calculation = True
+                if cv_volume is not None:
+                    total_concrete += cv_volume
+                if getattr(m, 'is_dirty', False):
+                    has_dirty = True
+
+        # 計算状況
+        if not has_calculation:
+            calc_status = 'not_calculated'
+        elif has_dirty:
+            calc_status = 'outdated'
+        else:
+            calc_status = 'calculated'
+
+        project_list.append({
+            "id": p.id,
+            "name": p.name,
+            "description": p.description,
+            "created_at": p.created_at,
+            "updated_at": getattr(p, 'updated_at', None),
+            "floor_count": floor_count,
+            "member_count": member_count,
+            "total_formwork_area": round(total_formwork, 2) if has_calculation else None,
+            "total_concrete_volume": round(total_concrete, 3) if has_calculation else None,
+            "calculation_status": calc_status,
+        })
+
+    return {
+        "projects": project_list,
+        "total": len(projects)
+    }
+
+
+@router.post("", response_model=ProjectResponse)
+async def create_project(
+    project_in: ProjectCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """プロジェクトを作成"""
+    project = Project(
+        name=project_in.name,
+        description=project_in.description,
+        organization_id=org_id,  # 組織に紐付け
+        created_by=current_user.id,  # 作成者を記録
+    )
+
+    # 権限チェック: MEMBER以上
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="プロジェクトを作成する権限がありません"
+        )
+
+    db.add(project)
+
+    # デフォルトの階を作成 (1F: 0m)
+    floor = Floor(
+        project=project,
+        name="1F",
+        elevation=0.0
+    )
+    db.add(floor)
+
+    await db.commit()
+    await db.refresh(project, attribute_names=["floors"])
+
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        created_at=project.created_at,
+        floors=[
+            FloorResponse(id=floor.id, name=floor.name, elevation=floor.elevation)
+        ]
+    )
+
+
+@router.get("/{project_id}", response_model=ProjectResponse)
+async def get_project(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """プロジェクト詳細を取得"""
+
+    # 1. Fetch Project Basics including Floors and Members
+    # Note: Using selectinload is efficient enough for metadata.
+    # We do NOT fetch net_geometry here (too heavy/complex).
+    # Frontend fetches geometries via /api/spatial-calc/floors/{id}/geometries
+    p_result = await db.execute(
+        select(Project)
+        .options(
+            selectinload(Project.floors).selectinload(Floor.members),
+            selectinload(Project.floors).selectinload(Floor.grids)
+        )
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = p_result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        created_at=project.created_at,
+        floors=[
+            FloorResponse(
+                id=f.id,
+                name=f.name,
+                elevation=f.elevation,
+                members=[
+                    MemberResponse(
+                        id=m.id,
+                        floor_id=m.floor_id,
+                        type=m.type,
+                        name=m.name,
+                        width=m.width,
+                        height=m.height,
+                        depth=m.depth,
+                        pos_x=m.pos_x,
+                        pos_y=m.pos_y,
+                        pos_z=m.pos_z,
+                        formwork_area=m.formwork_area,
+                        formwork_area_sfcgal=m.formwork_area_sfcgal,
+                        is_locked=m.is_locked
+                    ) for m in f.members
+                ],
+                grids=[
+                    GridResponse(
+                        id=g.id,
+                        axis_type=g.axis_type,
+                        label=g.label,
+                        coordinate=g.coordinate
+                    ) for g in f.grids
+                ]
+            )
+            for f in project.floors
+        ]
+    )
+
+
+@router.delete("/{project_id}")
+async def delete_project(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """プロジェクトを削除"""
+    # IDOR対策: organization_id でフィルタリング
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)  # 必須
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    # 権限チェック: 作成者本人 or ADMIN以上
+    is_owner = project.created_by == current_user.id
+    is_admin = has_permission(current_user.role, Role.ADMIN)
+
+    if not is_owner and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="プロジェクトを削除する権限がありません"
+        )
+
+    await db.delete(project)
+    await db.commit()
+
+    return {"message": "削除しました"}
+
+
+# =============================================================================
+# Phase 9: 承認（ロック）機能
+# =============================================================================
+
+
+class ApproveRequest(BaseModel):
+    """プロジェクト承認リクエスト"""
+    safety_factor: float = 1.0  # 安全率係数（デフォルト1.0=補正なし）
+    comment: str = ""           # 承認コメント
+
+
+@router.post("/{project_id}/approve")
+async def approve_project(
+    project_id: UUID,
+    request: ApproveRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    プロジェクトを承認して確定（ロック）する
+
+    - 安全率係数を計算結果に適用
+    - プロジェクトのステータスを「approved」に変更
+    - 全部材にis_locked=trueを設定
+    """
+    from sqlalchemy import text
+    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+    # IDOR対策: organization_id でフィルタリング
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    # 権限チェック: 作成者本人 or ADMIN以上
+    is_owner = project.created_by == current_user.id
+    is_admin = has_permission(current_user.role, Role.ADMIN)
+
+    if not is_owner and not is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="プロジェクトを承認する権限がありません"
+        )
+
+    # 既に承認済みかチェック
+    if project.settings and project.settings.get("status") == "approved":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="このプロジェクトは既に承認済みです"
+        )
+
+    # 1. 安全率係数を適用
+    if request.safety_factor != 1.0:
+        await SpatialCalculationServiceV2.apply_safety_factor(
+            db, project_id, request.safety_factor
+        )
+
+    # 2. settings を更新
+    project.settings = {
+        **(project.settings or {}),
+        "status": "approved",
+        "safety_factor": request.safety_factor,
+        "approved_by": str(current_user.id),
+        "approved_at": datetime.utcnow().isoformat(),
+        "comment": request.comment
+    }
+
+    # 3. 全部材をロック
+    await db.execute(text("""
+        UPDATE members SET is_locked = true
+        WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
+    """), {"pid": str(project_id)})
+
+    await db.commit()
+
+    return {
+        "status": "approved",
+        "safety_factor": request.safety_factor,
+        "approved_at": project.settings["approved_at"],
+        "approved_by": current_user.email,
+        "message": "プロジェクトを承認しました"
+    }
+
+
+@router.post("/{project_id}/revoke-approval")
+async def revoke_approval(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    プロジェクトの承認を取り消す（管理者のみ）
+    """
+    from sqlalchemy import text
+
+    # IDOR対策
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    # 権限チェック: ADMIN以上のみ
+    if not has_permission(current_user.role, Role.ADMIN):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="承認取り消しには管理者権限が必要です"
+        )
+
+    # settings を更新
+    project.settings = {
+        **(project.settings or {}),
+        "status": "draft",
+        "revoked_by": str(current_user.id),
+        "revoked_at": datetime.utcnow().isoformat()
+    }
+
+    # 全部材のロックを解除
+    await db.execute(text("""
+        UPDATE members SET is_locked = false
+        WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
+    """), {"pid": str(project_id)})
+
+    await db.commit()
+
+    return {"status": "draft", "message": "承認を取り消しました"}

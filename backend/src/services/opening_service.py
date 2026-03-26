@@ -1,0 +1,431 @@
+"""
+開口部処理サービス
+
+公共建築数量積算基準に準拠した開口部面積の控除・加算処理
+
+ルール:
+- 面積 ≤ 0.5m²: 控除しない
+- 面積 > 0.5m²: 控除する
+- 0.5m²超の場合、小口面積は相殺として加算しない（基準による）
+
+翔理論準拠:
+- 全ての計算ステップをログに記録
+- 計算根拠を可視化
+"""
+import logging
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.services.spatial_calculation_service_v2 import jis_round
+
+logger = logging.getLogger(__name__)
+
+# 定数
+SMALL_OPENING_THRESHOLD = 0.5  # m²
+
+
+class OpeningProcessingService:
+    """
+    開口部処理サービス
+
+    公共建築数量積算基準に完全準拠
+    """
+
+    @staticmethod
+    async def process_openings(
+        db: AsyncSession,
+        member_id: UUID,
+        wall_thickness: float,
+    ) -> dict:
+        """
+        部材の開口部を処理し、型枠面積への影響を計算
+
+        Args:
+            db: データベースセッション
+            member_id: 部材ID
+            wall_thickness: 壁厚（m）
+
+        Returns:
+            dict: {
+                "total_deduction": 控除面積,
+                "total_edge_area": 小口面積（通常は0、特殊ケース用）,
+                "openings": [各開口の詳細],
+                "reasons": [計算根拠]
+            }
+        """
+        # 開口部を取得
+        sql = text("""
+            SELECT id, name, type, width, height, area
+            FROM openings
+            WHERE member_id = :member_id
+        """)
+        result = await db.execute(sql, {"member_id": member_id})
+        openings = result.fetchall()
+
+        total_deduction = 0.0
+        total_edge_area = 0.0
+        processed_openings = []
+        reasons = []
+
+        for opening in openings:
+            opening_area = opening.width * opening.height
+
+            if opening_area <= SMALL_OPENING_THRESHOLD:
+                # 0.5m²以下: 控除しない
+                is_deducted = False
+                deduction = 0.0
+                edge_area = 0.0
+                reason = (
+                    f"開口{opening.name}: "
+                    f"面積{jis_round(opening_area, 2)}m² ≤ 0.5m² → 控除しない "
+                    f"（公共建築数量積算基準準拠）"
+                )
+            else:
+                # 0.5m²超: 控除する
+                is_deducted = True
+                deduction = opening_area
+
+                # 小口面積 = 周長 × 壁厚
+                perimeter = 2 * (opening.width + opening.height)
+                edge_area = perimeter * wall_thickness
+
+                # 注意: 公共建築数量積算基準では小口は「相殺」扱いのため通常加算しない
+                # ただし、特殊な契約条件では加算する場合もある
+                reason = (
+                    f"開口{opening.name}: "
+                    f"面積{jis_round(opening_area, 2)}m² > 0.5m² → 控除 "
+                    f"（周長{jis_round(perimeter, 2)}m × 壁厚{wall_thickness}m = "
+                    f"小口{jis_round(edge_area, 2)}m²は相殺）"
+                )
+
+            total_deduction += deduction
+            total_edge_area += edge_area
+            reasons.append(reason)
+
+            processed_openings.append({
+                "id": str(opening.id),
+                "name": opening.name,
+                "type": opening.type,
+                "area": jis_round(opening_area, 2),
+                "is_deducted": is_deducted,
+                "deduction": jis_round(deduction, 2),
+                "edge_area": jis_round(edge_area, 2),
+            })
+
+            # DBに計算結果を保存
+            update_sql = text("""
+                UPDATE openings
+                SET area = :area,
+                    is_deducted = :is_deducted,
+                    edge_area = :edge_area
+                WHERE id = :opening_id
+            """)
+            await db.execute(update_sql, {
+                "opening_id": opening.id,
+                "area": opening_area,
+                "is_deducted": is_deducted,
+                "edge_area": edge_area,
+            })
+
+        await db.commit()
+
+        return {
+            "total_deduction": jis_round(total_deduction, 2),
+            "total_edge_area": jis_round(total_edge_area, 2),
+            "openings": processed_openings,
+            "reasons": reasons,
+        }
+
+    @staticmethod
+    async def process_all_openings_for_project(
+        db: AsyncSession,
+        project_id: UUID,
+    ) -> dict:
+        """
+        プロジェクト全体の開口部を処理
+
+        Args:
+            db: データベースセッション
+            project_id: プロジェクトID
+
+        Returns:
+            dict: プロジェクト全体の開口処理結果
+        """
+        # 壁部材を取得
+        sql = text("""
+            SELECT m.id, m.name, COALESCE(m.depth, 0.18) as thickness
+            FROM members m
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :project_id
+              AND UPPER(m.type) = 'WAL'
+        """)
+        result = await db.execute(sql, {"project_id": project_id})
+        walls = result.fetchall()
+
+        all_results = []
+        total_deduction = 0.0
+        all_reasons = []
+
+        for wall in walls:
+            result = await OpeningProcessingService.process_openings(
+                db, wall.id, wall.thickness
+            )
+            total_deduction += result["total_deduction"]
+            all_reasons.extend(result["reasons"])
+
+            if result["openings"]:
+                all_results.append({
+                    "member_id": str(wall.id),
+                    "member_name": wall.name,
+                    "openings": result["openings"],
+                })
+
+        return {
+            "total_deduction": jis_round(total_deduction, 2),
+            "members_with_openings": all_results,
+            "reasons": all_reasons,
+        }
+
+    @staticmethod
+    async def log_calculation_reason(
+        db: AsyncSession,
+        project_id: UUID,
+        member_id: UUID,
+        calculation_type: str,
+        rule_applied: str,
+        input_values: dict,
+        output_value: float,
+        reasoning: str,
+    ):
+        """
+        計算根拠をログに記録
+
+        公共工事の監査対応用
+        """
+        # テーブル存在確認（なければ作成）
+        create_table = text("""
+            CREATE TABLE IF NOT EXISTS calculation_reasons (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                project_id UUID NOT NULL,
+                member_id UUID,
+                calculation_type VARCHAR(50) NOT NULL,
+                rule_applied VARCHAR(255) NOT NULL,
+                input_values JSONB NOT NULL,
+                output_value FLOAT NOT NULL,
+                reasoning VARCHAR(500),
+                created_at TIMESTAMP DEFAULT NOW()
+            );
+        """)
+        await db.execute(create_table)
+
+        # ログ挿入
+        insert_sql = text("""
+            INSERT INTO calculation_reasons
+            (project_id, member_id, calculation_type, rule_applied,
+             input_values, output_value, reasoning)
+            VALUES
+            (:project_id, :member_id, :calculation_type, :rule_applied,
+             :input_values, :output_value, :reasoning)
+        """)
+        import json
+        await db.execute(insert_sql, {
+            "project_id": project_id,
+            "member_id": member_id,
+            "calculation_type": calculation_type,
+            "rule_applied": rule_applied,
+            "input_values": json.dumps(input_values),
+            "output_value": output_value,
+            "reasoning": reasoning,
+        })
+        await db.commit()
+
+    @staticmethod
+    async def update_opening_wkt(
+        db: AsyncSession,
+        opening_id: UUID,
+        wall_geometry_wkt: str,
+        wall_base_z: float,
+        wall_height: float,
+        wall_thickness: float,
+        op_width: float,
+        op_height: float,
+        op_offset_x: float,
+        op_offset_z: float
+    ) -> str:
+        """
+        Openingの3Dジオメトリ(WKT)を計算して更新する
+        
+        Args:
+            wall_geometry_wkt: 壁の2Dフットプリント(Polygon)
+            wall_base_z: 壁の下端Z座標
+            wall_thickness: 壁厚
+            op_offset_x: 壁基準点からの水平オフセット
+            op_offset_z: 壁下端からの垂直オフセット
+            
+        Returns:
+            str: 生成されたWKT
+        """
+        from shapely import wkt
+        from shapely.geometry import Polygon, box
+        from shapely.affinity import translate, rotate
+        import math
+        import numpy as np
+
+        try:
+            # 1. 壁の基準線と向きを取得
+            wall_poly = wkt.loads(wall_geometry_wkt)
+            if not isinstance(wall_poly, Polygon):
+                logger.warning(f"Wall geometry is not Polygon: {type(wall_poly)}")
+                return None
+
+            # 簡易ロジック: 最小矩形の長辺を壁の向きとする
+            rect = wall_poly.minimum_rotated_rectangle
+            coords = list(rect.exterior.coords)
+
+            # 長辺を探す
+            edge_lengths = []
+            for i in range(4):
+                p1 = np.array(coords[i])
+                p2 = np.array(coords[i+1])
+                length = np.linalg.norm(p2 - p1)
+                edge_lengths.append((length, p1, p2))
+
+            # 最長辺を取得
+            edge_lengths.sort(key=lambda x: x[0], reverse=True)
+            longest_edge = edge_lengths[0]
+
+            p_start = longest_edge[1]
+            p_end = longest_edge[2]
+
+            # ベクトルと角度
+            vec = p_end - p_start
+            angle_rad = math.atan2(vec[1], vec[0])
+            angle_deg = math.degrees(angle_rad)
+
+            # 2. 開口部の基本形状（原点基準の直方体）を作成
+            # 厚みは壁厚+少し余裕を持たせる（確実に貫通させるため）
+            # Coincident Faces回避のため、大きめのマージンをとる (+1.0m)
+            op_depth = wall_thickness + 1.0
+
+            # 底面（XY平面）の矩形を作成 -> 押し出しは後で考えるか、PolyhedralSurfaceを作る
+            # ここではシンプルに、"壁のローカル座標系"での位置を計算し、絶対座標へ変換する
+
+            # ローカル座標系での開口中心（あるいは始点）
+            # 壁の始点 p_start を基準とする
+            # オフセットXは壁の長辺方向
+
+            # 始点: p_start
+            # 回転: angle_deg
+
+            # 開口のローカル座標 (WebCAD上の定義に合わせる: 左下基準と仮定)
+            # local_x range: [op_offset_x, op_offset_x + op_width]
+            # local_y range: [-op_depth/2, op_depth/2] (壁厚中心基準)
+            # local_z range: [op_offset_z, op_offset_z + op_height] (壁底面基準)
+
+            # Shapelyは2Dなので、XY平面（Top View）での配置を計算し、Zは別途扱う
+
+            # 開口の2Dフットプリント（ローカル）
+            # 壁厚方向の中心を0とする
+            local_box = box(
+                op_offset_x,
+                -op_depth / 2,
+                op_offset_x + op_width,
+                op_depth / 2
+            )
+
+            # 絶対座標へ変換
+            # 1. 回転
+            rotated_box = rotate(local_box, angle_deg, origin=(0, 0), use_radians=False)
+
+            # 2. 平行移動 (p_startへ)
+            final_footprint = translate(rotated_box, xoff=p_start[0], yoff=p_start[1])
+
+            # 3. 3D化 (Extrude)
+            # ShapelyにはExtrudeがないので、WKT操作でPolyhedralSurfaceを作るか、
+            # PostGISの ST_Extrude に頼るか。
+            # PythonでWKTを組むのが確実。
+
+            # フットプリントの4点
+            fp_coords = list(final_footprint.exterior.coords)[:-1] # 閉じてるので最後を除外
+            # fp_coords are (x, y)
+
+            z_bottom = wall_base_z + op_offset_z
+            z_top = z_bottom + op_height
+
+            # 6面体を作成 (PolyhedralSurface Z)
+            # vertices:
+            # 0: bottom-0, 1: bottom-1, 2: bottom-2, 3: bottom-3
+            # 4: top-0,    5: top-1,    6: top-2,    7: top-3
+
+            verts = []
+            for z in [z_bottom, z_top]:
+                for x, y in fp_coords:
+                    x = round(x, 6)
+                    y = round(y, 6)
+                    z = round(z, 6)
+                    verts.append(f"{x} {y} {z}")
+
+            # 面定義 (Top, Bottom, Front, Back, Left, Right)
+            # 頂点インデックス:
+            # Bottom: 0-1-2-3-0
+            # Top:    4-5-6-7-4
+            # Side1:  0-1-5-4-0
+            # Side2:  1-2-6-5-1
+            # Side3:  2-3-7-6-2
+            # Side4:  3-0-4-7-3
+
+            faces = [
+                f"(({verts[0]}, {verts[3]}, {verts[2]}, {verts[1]}, {verts[0]}))", # Bottom (Down)
+                f"(({verts[4]}, {verts[5]}, {verts[6]}, {verts[7]}, {verts[4]}))", # Top (Up)
+                f"(({verts[0]}, {verts[1]}, {verts[5]}, {verts[4]}, {verts[0]}))", # Right (X+)
+                f"(({verts[1]}, {verts[2]}, {verts[6]}, {verts[5]}, {verts[1]}))", # Back (Y+)
+                f"(({verts[3]}, {verts[7]}, {verts[6]}, {verts[2]}, {verts[3]}))", # Left (X-) -> 3-7-6-2-3
+                f"(({verts[3]}, {verts[0]}, {verts[4]}, {verts[7]}, {verts[3]}))"  # Front (Y-) -> 3-0-4-7-3
+            ]
+
+            wkt_str = f"POLYHEDRALSURFACE Z ({', '.join(faces)})"
+            logger.info(f"Generated WKT for opening {opening_id}: {wkt_str[:50]}...")
+
+            # DB更新
+            # geometry_wkt -> geometry (ST_GeomFromText)
+            await db.execute(text("UPDATE openings SET geometry = ST_GeomFromText(:wkt, 0) WHERE id = :id"), {
+                "wkt": wkt_str,
+                "id": opening_id
+            })
+
+            return wkt_str
+
+        except Exception as e:
+            logger.error(f"Failed to generate opening WKT: {e}")
+            return None
+
+    @staticmethod
+    async def ensure_wkt_for_project(db: AsyncSession, project_id: UUID):
+        """プロジェクト内のWKT不足を開口部を一括更新"""
+        # geometryがNULLのものを対象にする
+        sql = text("""
+            SELECT o.id, o.width, o.height, o.offset_x, o.offset_z,
+                   ST_AsText(m.geometry) as m_geom_wkt, m.pos_z as m_z, m.height as m_h, m.depth as m_depth
+            FROM openings o
+            JOIN members m ON o.member_id = m.id
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid AND o.geometry IS NULL
+        """)
+        rows = (await db.execute(sql, {"pid": project_id})).fetchall()
+
+        count = 0
+        for row in rows:
+            # Wall "thickness" (depth in Member)
+            thickness = row.m_depth if row.m_depth else 0.2
+
+            await OpeningProcessingService.update_opening_wkt(
+                db, row.id, row.m_geom_wkt, row.m_z, row.m_h, thickness,
+                row.width, row.height, row.offset_x, row.offset_z
+            )
+            count += 1
+
+        if count > 0:
+            logger.info(f"Generated 3D Geometry for {count} openings.")
+            await db.commit()

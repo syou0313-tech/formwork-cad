@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>御見積書</title>
+    <style>
+        @page {
+            size: A4;
+            margin: 20mm;
+        }
+
+        body {
+            font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+            width: 210mm;
+            margin: 0 auto;
+            color: #333;
+        }
+
+        .header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 40px;
+            border-bottom: 2px solid #333;
+            padding-bottom: 10px;
+        }
+
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 20px;
+            letter-spacing: 5px;
+        }
+
+        .client-info {
+            font-size: 16px;
+        }
+
+        .company-info {
+            text-align: right;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .summary-box {
+            margin: 20px 0;
+            padding: 10px;
+            border: 2px solid #333;
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            font-size: 12px;
+        }
+
+        th,
+        td {
+            border: 1px solid #666;
+            padding: 8px;
+        }
+
+        th {
+            background-color: #f2f2f2;
+            text-align: center;
+        }
+
+        .num {
+            text-align: right;
+        }
+
+        .center {
+            text-align: center;
+        }
+
+        .footer {
+            margin-top: 40px;
+            font-size: 12px;
+            text-align: center;
+        }
+
+        @media print {
+            body {
+                width: 100%;
+                margin: 0;
+            }
+
+            .no-print {
+                display: none;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="no-print" style="text-align:right; margin-bottom:10px;">
+        <button onclick="window.print()" style="padding:10px 20px; font-size:16px;">PDF保存 / 印刷</button>
+    </div>
+
+    <h1 class="title">御 見 積 書</h1>
+
+    <div class="header">
+        <div class="client-info">
+            <h2>{{ project.client_name or '〇〇〇〇' }} 御中</h2>
+            <p>工事名称: {{ project.name }}</p>
+            <p>見積件名: {{ estimation_name }}</p>
+            <p>工事場所: {{ project.location or '未定' }}</p>
+        </div>
+        <div class="company-info">
+            <h3>株式会社 Antigravity 建設</h3>
+            <p>〒100-0001<br>東京都千代田区千代田1-1<br>TEL: 03-1234-5678</p>
+            <p>担当: {{ project.manager or '担当者' }}</p>
+            <p>発行日: {{ date }}</p>
+        </div>
+    </div>
+
+    <div class="summary-box">
+        御見積金額: &yen;{{ "{:,}".format(total_amount) }} - (税込)
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 5%;">No</th>
+                <th style="width: 35%;">名称</th>
+                <th style="width: 10%;">数量</th>
+                <th style="width: 10%;">単位</th>
+                <th style="width: 15%;">単価</th>
+                <th style="width: 15%;">金額</th>
+                <th style="width: 10%;">備考</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items %}
+            <tr>
+                <td class="center">{{ loop.index }}</td>
+                <td>{{ item.name }}</td>
+                <td class="num">{{ "{:.2f}".format(item.quantity) }}</td>
+                <td class="center">{{ item.unit }}</td>
+                <td class="num">&yen;{{ "{:,}".format(item.unit_price) }}</td>
+                <td class="num">&yen;{{ "{:,}".format(item.amount) }}</td>
+                <td>{{ item.remarks or '' }}</td>
+            </tr>
+            {% endfor %}
+            <!-- 空行埋め (レイアウト整え) -->
+            {% for i in range(10 - items|length if items|length < 10 else 0) %} <tr>
+                <td>&nbsp;</td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                </tr>
+                {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr>
+                <td colspan="5" class="center" style="font-weight:bold;">小計</td>
+                <td class="num" style="font-weight:bold;">&yen;{{ "{:,}".format(subtotal) }}</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td colspan="5" class="center">消費税 (10%)</td>
+                <td class="num">&yen;{{ "{:,}".format(tax) }}</td>
+                <td></td>
+            </tr>
+            <tr>
+                <td colspan="5" class="center" style="font-weight:bold; background-color:#eee;">合計</td>
+                <td class="num" style="font-weight:bold; background-color:#eee;">&yen;{{ "{:,}".format(total_amount) }}
+                </td>
+                <td></td>
+            </tr>
+        </tfoot>
+    </table>
+
+    <div class="footer">
+        <p>本見積書の有効期限は発行日より3ヶ月とします。</p>
+    </div>
+</body>
+
+</html>

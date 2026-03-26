@@ -1,0 +1,869 @@
+{
+    "metadata": {
+        "source": "新栄1丁目構造図.pdf / 意匠図.pdf",
+        "extraction_method": "Multi-Agent Synthesis (Plan + List + Section)",
+        "extraction_date": "2025-12-31",
+        "building_name": "（仮称）名古屋市中区新栄1丁目Ⅱ　新築工事",
+        "notes": "積算の鬼メソッドによる再構築データ。FB・壁完全版。",
+        "floors": {
+            "above_ground": 3,
+            "basement": 0,
+            "penthouse": 0
+        },
+        "floor_heights": {
+            "1F": {
+                "fl_mm": 0,
+                "height_mm": 3350
+            },
+            "2F": {
+                "fl_mm": 3350,
+                "height_mm": 3000
+            },
+            "3F": {
+                "fl_mm": 6350,
+                "height_mm": 3000
+            },
+            "RF": {
+                "fl_mm": 9350,
+                "height_mm": 0
+            }
+        },
+        "grid_system": {
+            "x_axis": [
+                "①",
+                "②",
+                "③",
+                "④",
+                "⑤",
+                "⑥"
+            ],
+            "y_axis": [
+                "A",
+                "B",
+                "C",
+                "D",
+                "E",
+                "F",
+                "G"
+            ],
+            "x_spans_mm": [
+                3350,
+                3050,
+                1500,
+                7810,
+                1400
+            ],
+            "y_spans_mm": [
+                1470,
+                3000,
+                1350,
+                3450,
+                1600,
+                5970
+            ]
+        }
+    },
+    "columns": [
+        {
+            "symbol": "C1",
+            "dimensions": {
+                "width_mm": 600,
+                "depth_mm": 600
+            },
+            "rebar_spec": {
+                "main": "12-D22",
+                "hoop": "D10@100"
+            },
+            "locations": [
+                {
+                    "grid_x": "①",
+                    "grid_y": "A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "⑥",
+                    "grid_y": "A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "①",
+                    "grid_y": "G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "⑥",
+                    "grid_y": "G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "③",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "C2",
+            "dimensions": {
+                "width_mm": 600,
+                "depth_mm": 600
+            },
+            "rebar_spec": {
+                "main": "12-D19",
+                "hoop": "D10@100"
+            },
+            "locations": [
+                {
+                    "grid_x": "③",
+                    "grid_y": "E",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "④",
+                    "grid_y": "E",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "C3",
+            "dimensions": {
+                "width_mm": 500,
+                "depth_mm": 500
+            },
+            "rebar_spec": {
+                "main": "8-D19",
+                "hoop": "D10@150"
+            },
+            "locations": [
+                {
+                    "grid_x": "②",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "⑤",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "P1",
+            "dimensions": {
+                "width_mm": 150,
+                "depth_mm": 150
+            },
+            "locations": [
+                {
+                    "grid_x": "1.5",
+                    "grid_y": "G",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        }
+    ],
+    "beams": {
+        "girders": [
+            {
+                "symbol": "G1",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 800
+                },
+                "concrete_fc": 27,
+                "rebar_spec": {
+                    "top": "4-D25",
+                    "bottom": "4-D25",
+                    "stirrup": "D13@150"
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-A",
+                        "to_grid": "⑥-A",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    },
+                    {
+                        "from_grid": "①-G",
+                        "to_grid": "⑥-G",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "G2",
+                "dimensions": {
+                    "width_mm": 350,
+                    "height_mm": 700
+                },
+                "concrete_fc": 27,
+                "rebar_spec": {
+                    "top": "3-D22",
+                    "bottom": "3-D22",
+                    "stirrup": "D10@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-A",
+                        "to_grid": "①-G",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    },
+                    {
+                        "from_grid": "⑥-A",
+                        "to_grid": "⑥-G",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "secondary_beams": [
+            {
+                "symbol": "B1",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 600
+                },
+                "concrete_fc": 21,
+                "spans": [
+                    {
+                        "from_grid": "②-A",
+                        "to_grid": "②-G",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    },
+                    {
+                        "from_grid": "⑤-A",
+                        "to_grid": "⑤-G",
+                        "floors": [
+                            "1F",
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "cantilevers": [
+            {
+                "symbol": "CG1",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 800
+                },
+                "concrete_fc": 27,
+                "spans": [
+                    {
+                        "from_grid": "①-A",
+                        "to_grid": "①-A",
+                        "offset_y_mm": -1500,
+                        "floors": [
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "foundation_beams": [
+            {
+                "symbol": "FB1",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 700
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "3-D22",
+                    "bottom": "3-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-B",
+                        "to_grid": "①-E",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB2",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 1350
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "3-D22",
+                    "bottom": "3-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "②-C",
+                        "to_grid": "③-C",
+                        "floors": [
+                            "1F"
+                        ]
+                    },
+                    {
+                        "from_grid": "③-D",
+                        "to_grid": "④-D",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB3",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 1350
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "3-D22",
+                    "bottom": "3-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "②-D",
+                        "to_grid": "②-E",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB4",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 700
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "6-D22",
+                    "bottom": "3-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "③-C",
+                        "to_grid": "③-D",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB5",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 500
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "4-D22",
+                    "bottom": "4-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "⑤-A",
+                        "to_grid": "⑤-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    },
+                    {
+                        "from_grid": "⑤-B",
+                        "to_grid": "⑤-C",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB6",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 2650
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "10-D29",
+                    "bottom": "10-D29",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "④-B",
+                        "to_grid": "⑤-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB7",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 2650
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "8-D29",
+                    "bottom": "8-D29",
+                    "stirrup": "D13@150"
+                },
+                "spans": [
+                    {
+                        "from_grid": "②-B",
+                        "to_grid": "③-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB8",
+                "dimensions": {
+                    "width_mm": 350,
+                    "height_mm": 700
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "4-D22",
+                    "bottom": "7-D22",
+                    "stirrup": "D13@200"
+                },
+                "spans": [
+                    {
+                        "from_grid": "③-E",
+                        "to_grid": "④-E",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB9",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 2650
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "10-D29",
+                    "bottom": "10-D29",
+                    "stirrup": "D13@150"
+                },
+                "spans": [
+                    {
+                        "from_grid": "④-D",
+                        "to_grid": "④-E",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB10",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 500
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "3-D19",
+                    "bottom": "3-D19"
+                },
+                "spans": [
+                    {
+                        "from_grid": "②-E",
+                        "to_grid": "③-E",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB11",
+                "dimensions": {
+                    "width_mm": 600,
+                    "height_mm": 2650
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "10-D29",
+                    "bottom": "10-D29"
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-D",
+                        "to_grid": "①-F",
+                        "floors": [
+                            "1F"
+                        ]
+                    },
+                    {
+                        "from_grid": "③-F",
+                        "to_grid": "④-F",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB12",
+                "dimensions": {
+                    "width_mm": 600,
+                    "height_mm": 2650
+                },
+                "concrete_fc": 33,
+                "rebar_spec": {
+                    "top": "17-D29",
+                    "bottom": "10-D29"
+                },
+                "spans": [
+                    {
+                        "from_grid": "⑤-A",
+                        "to_grid": "⑥-A",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "walls": [
+        {
+            "symbol": "W1",
+            "thickness_mm": 180,
+            "concrete_fc": 27,
+            "wall_type": "exterior",
+            "locations": [
+                {
+                    "start_grid": "①-A",
+                    "end_grid": "①-G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "start_grid": "⑥-A",
+                    "end_grid": "⑥-G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "start_grid": "①-A",
+                    "end_grid": "⑥-A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "W2",
+            "thickness_mm": 150,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "locations": [
+                {
+                    "start_grid": "②-B",
+                    "end_grid": "②-E",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "W12",
+            "thickness_mm": 120,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D10@200",
+                "horizontal": "D10@200"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "W15",
+            "thickness_mm": 150,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D10@200",
+                "horizontal": "D10@200"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "W18",
+            "thickness_mm": 180,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D13@200"
+            },
+            "locations": [
+                {
+                    "start_grid": "②-C",
+                    "end_grid": "②-D",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "W20",
+            "thickness_mm": 200,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D13@200"
+            },
+            "locations": [
+                {
+                    "start_grid": "③-C",
+                    "end_grid": "③-E",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "W20A",
+            "thickness_mm": 200,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D10@200",
+                "horizontal": "D10@200"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "W20B",
+            "thickness_mm": 200,
+            "concrete_fc": 21,
+            "wall_type": "interior",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D10@200"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "EW18",
+            "thickness_mm": 180,
+            "concrete_fc": 27,
+            "wall_type": "shear",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D10@200"
+            },
+            "locations": [
+                {
+                    "start_grid": "③-G",
+                    "end_grid": "④-G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "EW18A",
+            "thickness_mm": 180,
+            "concrete_fc": 27,
+            "wall_type": "shear",
+            "rebar_spec": {
+                "vertical": "D13@150",
+                "horizontal": "D13@200"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "EW18B",
+            "thickness_mm": 180,
+            "concrete_fc": 27,
+            "wall_type": "shear",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D13@100"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "EW20",
+            "thickness_mm": 200,
+            "concrete_fc": 27,
+            "wall_type": "shear",
+            "rebar_spec": {
+                "vertical": "D16@150",
+                "horizontal": "D16@125"
+            },
+            "locations": []
+        },
+        {
+            "symbol": "EW22",
+            "thickness_mm": 220,
+            "concrete_fc": 27,
+            "wall_type": "shear",
+            "rebar_spec": {
+                "vertical": "D16@150",
+                "horizontal": "D16@125"
+            },
+            "locations": [
+                {
+                    "start_grid": "⑤-G",
+                    "end_grid": "⑥-G",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "KW22",
+            "thickness_mm": 220,
+            "concrete_fc": 21,
+            "wall_type": "opening",
+            "rebar_spec": {
+                "vertical": "D13@200",
+                "horizontal": "D10@200"
+            },
+            "locations": [
+                {
+                    "start_grid": "③-D",
+                    "end_grid": "③-E",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        }
+    ],
+    "slabs": [
+        {
+            "symbol": "S1",
+            "thickness_mm": 150,
+            "concrete_fc": 21,
+            "locations": [
+                {
+                    "grid_range": {
+                        "x": [
+                            "①",
+                            "⑥"
+                        ],
+                        "y": [
+                            "A",
+                            "G"
+                        ]
+                    },
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,463 @@
+"""
+データモデル定義
+認証・マルチテナント対応版
+"""
+import enum
+import uuid
+from datetime import datetime, timedelta
+from uuid import uuid4
+
+from geoalchemy2 import Geometry
+from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.sql import func
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class TaskStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class BackgroundTask(Base):
+    __tablename__ = "background_tasks"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    name = Column(String, nullable=False)
+    status = Column(Enum(TaskStatus), default=TaskStatus.PENDING, nullable=False)
+    result = Column(JSONB, nullable=True)
+    error = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now(), nullable=False)
+
+
+# ============================================================
+# 認証・マルチテナントモデル
+# ============================================================
+
+class Organization(Base):
+    """企業/組織"""
+    __tablename__ = "organizations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name = Column(String(255), nullable=False)
+    slug = Column(String(100), unique=True, nullable=False)  # URLフレンドリー識別子
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    # Relationships
+    users = relationship("User", back_populates="organization",
+                         cascade="all, delete-orphan")
+    projects = relationship("Project", back_populates="organization",
+                            cascade="all, delete-orphan")
+    invitations = relationship("Invitation", back_populates="organization",
+                               cascade="all, delete-orphan")
+
+
+class User(Base):
+    """ユーザー"""
+    __tablename__ = "users"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id = Column(UUID(as_uuid=True),
+                             ForeignKey("organizations.id"), nullable=False)
+    email = Column(String(255), nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    full_name = Column(String(255), nullable=True)
+    role = Column(String(50), nullable=False, default="member")
+    is_active = Column(Boolean, default=True)
+    last_login_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    # OAuth2拡張用（将来）
+    oauth_provider = Column(String(50), nullable=True)
+    oauth_provider_id = Column(String(255), nullable=True)
+
+    # Relationships
+    organization = relationship("Organization", back_populates="users")
+    refresh_tokens = relationship("RefreshToken", back_populates="user",
+                                  cascade="all, delete-orphan")
+    created_projects = relationship("Project", back_populates="creator")
+    invitations_sent = relationship("Invitation", back_populates="invited_by_user")
+
+
+class Invitation(Base):
+    """招待"""
+    __tablename__ = "invitations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id = Column(UUID(as_uuid=True),
+                             ForeignKey("organizations.id"), nullable=False)
+    email = Column(String(255), nullable=False)
+    role = Column(String(50), nullable=False, default="member")
+    token = Column(String(64), unique=True, nullable=False)
+    invited_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    expires_at = Column(DateTime, nullable=False,
+                        default=lambda: datetime.utcnow() + timedelta(hours=24))
+    used_at = Column(DateTime, nullable=True)  # NULL = 未使用
+    created_at = Column(DateTime, server_default=func.now())
+
+    # Relationships
+    organization = relationship("Organization", back_populates="invitations")
+    invited_by_user = relationship("User", back_populates="invitations_sent")
+
+
+class RefreshToken(Base):
+    """リフレッシュトークン"""
+    __tablename__ = "refresh_tokens"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    token = Column(String(512), unique=True, nullable=False)
+    device_info = Column(String(255), nullable=True)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    # Relationships
+    user = relationship("User", back_populates="refresh_tokens")
+
+
+# ============================================================
+# ビジネスモデル
+# ============================================================
+
+class Project(Base):
+    """プロジェクト（マルチテナント対応）"""
+    __tablename__ = "projects"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+
+    # マルチテナント: 組織所有
+    organization_id = Column(UUID(as_uuid=True),
+                             ForeignKey("organizations.id"), nullable=True)
+    created_by = Column(UUID(as_uuid=True),
+                        ForeignKey("users.id"), nullable=True)
+
+    # Phase 9: Human-in-the-Loop 設定
+    # {
+    #   "safety_factor": 1.0,  // 安全率係数（デフォルト1.0）
+    #   "status": "draft" | "approved",  // 承認状態
+    #   "approved_by": null | "user_id",  // 承認者
+    #   "approved_at": null | "2026-01-17T12:00:00Z"  // 承認日時
+    # }
+    settings = Column(JSONB, nullable=True, default={})
+
+    # Relationships
+    organization = relationship("Organization", back_populates="projects")
+    creator = relationship("User", back_populates="created_projects")
+    floors = relationship("Floor", back_populates="project",
+                          cascade="all, delete-orphan")
+    histories = relationship("CalculationHistory", back_populates="project",
+                             cascade="all, delete-orphan")
+    snapshots = relationship("Snapshot", back_populates="project",
+                             cascade="all, delete-orphan")
+    anchors = relationship("Anchor", back_populates="project",
+                           cascade="all, delete-orphan")
+
+
+class Floor(Base):
+    """階"""
+    __tablename__ = "floors"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id"), nullable=False)
+    name = Column(String, nullable=False)
+    elevation = Column(Float, nullable=False)
+
+    project = relationship("Project", back_populates="floors")
+    members = relationship("Member", back_populates="floor",
+                           cascade="all, delete-orphan")
+    grids = relationship("Grid", back_populates="floor", cascade="all, delete-orphan")
+
+
+class Grid(Base):
+    """通り芯 (Axis/Grid Line)"""
+    __tablename__ = "grids"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    floor_id = Column(UUID(as_uuid=True), ForeignKey("floors.id"), nullable=False)
+
+    axis_type = Column(String(10), nullable=False) # X or Y
+    label = Column(String(50), nullable=False) # X1, Y1, 1, A, etc.
+    coordinate = Column(Float, nullable=False) # X coordinate for Vertical(X) grid, Y for Horizontal(Y)
+
+    # Optional: Line Geometry for visual verification
+    geometry = Column(Geometry('LINESTRING', srid=0), nullable=True)
+
+    floor = relationship("Floor", back_populates="grids")
+    # members = relationship("Member", back_populates="grid") # Ambiguous
+
+
+class Snapshot(Base):
+    """スナップショット"""
+    __tablename__ = "snapshots"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id"), nullable=False)
+    name = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    data = Column(JSONB, nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    project = relationship("Project", back_populates="snapshots")
+
+
+# ============================================================
+# Enums & Types
+# ============================================================
+
+class IntegrityStatus(str, enum.Enum):
+    VALID = "VALID"
+    WARNING = "WARNING"
+    INVALID = "INVALID"
+
+
+# ============================================================
+# Modified Models
+# ============================================================
+
+class Member(Base):
+    """部材 (Parametric & strict)"""
+    __tablename__ = "members"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    floor_id = Column(UUID(as_uuid=True),
+                      ForeignKey("floors.id"), nullable=False)
+
+    # Parametric Positioning (Source of Truth)
+    grid_id_x = Column(UUID(as_uuid=True), ForeignKey("grids.id"), nullable=True)
+    grid_id_y = Column(UUID(as_uuid=True), ForeignKey("grids.id"), nullable=True)
+    
+    # Relative offsets from the Grid intersection (or Origin if no grid)
+    offset_x = Column(Float, nullable=False, default=0.0)
+    offset_y = Column(Float, nullable=False, default=0.0)
+    offset_z = Column(Float, nullable=False, default=0.0)
+
+    # Absolute Coordinates (READ-ONLY / Computed by Trigger)
+    # App should NOT write to these directly.
+    pos_x = Column(Float, nullable=False, default=0.0)
+    pos_y = Column(Float, nullable=False, default=0.0)
+    pos_z = Column(Float, nullable=False, default=0.0)
+
+    type = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+
+    width = Column(Float, nullable=True)
+    height = Column(Float, nullable=True)
+    depth = Column(Float, nullable=True)
+
+    # Safety & Workflow flags
+    is_confirmed = Column(Boolean, default=False)
+    is_locked = Column(Boolean, default=False)
+    is_deleted = Column(Boolean, default=False)
+    is_snapped = Column(Boolean, default=False)
+    confidence_score = Column(Float, default=1.0)
+
+    # Integrity Status (Enum enforced)
+    integrity_status = Column(Enum(IntegrityStatus), default=IntegrityStatus.VALID, nullable=False)
+    integrity_message = Column(String(255), nullable=True)
+
+    rebar_size = Column(String(10), default="D10", nullable=True)
+
+    # 2D geometry (PostGIS)
+    geometry = Column(Geometry('POLYGON', srid=0), nullable=True)
+
+    # 3D Solid Geometry (SFCGAL)
+    # Changed to generic GeometryZ to support both POLYHEDRALSURFACEZ and MULTIPOLYGONZ
+    solid_geometry = Column(Geometry('GEOMETRYZ', srid=0), nullable=True)
+    net_geometry = Column(Geometry('GEOMETRYZ', srid=0), nullable=True)
+
+    # Quantitative Results (ReadOnly / Computed by Trigger)
+    concrete_volume = Column(Float, nullable=True)
+    solid_volume = Column(Float, nullable=True)
+    formwork_area = Column(Float, nullable=True)
+    formwork_area_sfcgal = Column(Float, nullable=True)
+    effective_area = Column(Float, nullable=True)
+
+    needs_review = Column(Boolean, default=False)
+    review_reason = Column(String(255), nullable=True)
+    geometry_hash = Column(String(64), nullable=True)
+
+    # Parent-Child Relationship
+    parent_member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"),
+                              nullable=True)
+    
+    # Offsets from Parent (If attached to parent)
+    offset_from_parent_x = Column(Float, nullable=True)
+    offset_from_parent_y = Column(Float, nullable=True)
+    offset_from_parent_z = Column(Float, nullable=True)
+
+    # Anchor System: アンカーベース座標系
+    is_anchor = Column(Boolean, default=False)
+    relative_x = Column(Float, nullable=True)
+    relative_y = Column(Float, nullable=True)
+    pickup_order = Column(Integer, nullable=True)
+
+    floor = relationship("Floor", back_populates="members", foreign_keys=[floor_id])
+    grid_x = relationship("Grid", foreign_keys=[grid_id_x])
+    grid_y = relationship("Grid", foreign_keys=[grid_id_y])
+    openings = relationship("Opening", back_populates="member",
+                            cascade="all, delete-orphan")
+    parent = relationship("Member", remote_side=[id], foreign_keys=[parent_member_id],
+                          backref="children")
+
+
+class CalculationHistory(Base):
+    """積算履歴"""
+    __tablename__ = "calculation_histories"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id"), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+
+    total_formwork_area = Column(Float, nullable=False)
+    total_concrete_volume = Column(Float, nullable=False)
+    detail_json = Column(JSONB, nullable=False)
+
+    project = relationship("Project", back_populates="histories")
+
+
+class Opening(Base):
+    """
+    開口部
+    Standardized to use PostGIS Geometry
+    """
+    __tablename__ = "openings"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    member_id = Column(UUID(as_uuid=True),
+                       ForeignKey("members.id", ondelete="CASCADE"),
+                       nullable=False)
+
+    type = Column(String(10), nullable=False)
+    name = Column(String(50), nullable=True)
+
+    width = Column(Float, nullable=False)
+    height = Column(Float, nullable=False)
+
+    # Position is relative to Member
+    offset_x = Column(Float, nullable=False, default=0.0)
+    offset_z = Column(Float, nullable=False, default=0.0)
+
+    area = Column(Float, nullable=True)
+    is_deducted = Column(Boolean, default=False)
+    edge_area = Column(Float, nullable=True)
+
+    # 3D Geometry (PostGIS) - Replacing WKT
+    # Changed to generic GeometryZ to support POLYHEDRALSURFACEZ
+    geometry = Column(Geometry('GEOMETRYZ', srid=0), nullable=True)
+
+    created_at = Column(DateTime, server_default=func.now())
+
+    member = relationship("Member", back_populates="openings")
+
+
+class CalculationReason(Base):
+    """
+    計算根拠ログ
+
+    全ての演算ステップを記録し、
+    「なぜこの数字になったのか」を検証可能にする
+    """
+    __tablename__ = "calculation_reasons"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id"), nullable=False)
+    member_id = Column(UUID(as_uuid=True),
+                       ForeignKey("members.id", ondelete="CASCADE"),
+                       nullable=True)
+
+    # 計算種別
+    calculation_type = Column(String(50), nullable=False)  # formwork, opening_deduction, rebar
+
+    # 適用したルール
+    rule_applied = Column(String(255), nullable=False)  # 例: "公共建築数量積算基準 0.5㎡ルール"
+
+    # 計算詳細
+    input_values = Column(JSONB, nullable=False)   # 入力値
+    output_value = Column(Float, nullable=False)   # 計算結果
+    reasoning = Column(String(500), nullable=True)  # 日本語での説明
+
+    created_at = Column(DateTime, server_default=func.now())
+
+
+class Rebar(Base):
+    """
+    鉄筋
+
+    定着長さ、継手位置の自動計算に使用
+    """
+    __tablename__ = "rebars"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    member_id = Column(UUID(as_uuid=True),
+                       ForeignKey("members.id", ondelete="CASCADE"),
+                       nullable=False)
+
+    # 鉄筋情報
+    position = Column(String(20), nullable=False)  # main=主筋, stirrup=せん断補強筋
+    diameter = Column(Integer, nullable=False)  # 径（mm）: 10, 13, 16, 19, 22, 25, 29, 32
+    quantity = Column(Integer, nullable=False)  # 本数
+    length = Column(Float, nullable=False)  # 長さ（m）
+
+    # 定着・継手
+    anchorage_length = Column(Float, nullable=True)  # 定着長さ（m）: d * 40等
+    lap_splice_length = Column(Float, nullable=True)  # 重ね継手長さ（m）
+    splice_count = Column(Integer, nullable=True)  # 継手箇所数
+
+    # 計算結果
+    weight = Column(Float, nullable=True)  # 質量（kg）
+
+    created_at = Column(DateTime, server_default=func.now())
+
+    # Relationships
+    member = relationship("Member", backref="rebars")
+
+
+class Anchor(Base):
+    """
+    アンカー（基準寸法線）
+    AIが図面から抽出した「全体の幅・奥行」などの確定寸法。
+    これを基準(0,0)として、相対座標系を構築する。
+    """
+    __tablename__ = "anchors"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id"), nullable=False)
+
+    # アンカーの種類 (WIDTH, DEPTH, DIAGONAL, COMPOSITE)
+    type = Column(String(50), nullable=False)
+
+    # 始点と終点 (正規化座標または相対位置)
+    start_x = Column(Float, nullable=False)
+    start_y = Column(Float, nullable=False)
+    end_x = Column(Float, nullable=False)
+    end_y = Column(Float, nullable=False)
+
+    # 確定された長さ（AI読み取り値 -> ユーザー修正値）
+    length = Column(Float, nullable=False)
+
+    # オリジナル読み取り値（信頼度判定用）
+    original_length = Column(Float, nullable=True)
+    confidence = Column(Float, default=1.0)
+
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    project = relationship("Project", back_populates="anchors")

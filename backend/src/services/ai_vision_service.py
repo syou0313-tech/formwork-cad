@@ -1,0 +1,205 @@
+
+import logging
+from typing import Any
+from uuid import UUID
+
+from src.services.gemini_service import GeminiService
+
+logger = logging.getLogger(__name__)
+
+
+class AIVisionService:
+    """
+    AI Vision Service — アンカーベース座標系
+
+    設計思想:
+    - 図面に絶対座標は載っていない
+    - 縮尺と通り芯間寸法は載っている
+    - 柱間寸法（確実に読める値）をアンカーにする
+    - AIに「座標」ではなく「アンカーからの距離」を求める
+    - 拾い順序は型枠積算の業務フロー（柱→梁→壁→スラブ）に従う
+    """
+
+    def __init__(self):
+        self.gemini = GeminiService()
+
+    async def extract_anchor_layout(self, image_data: bytes, project_id: UUID) -> dict[str, Any]:
+        """図面からアンカーベースで部材を抽出する"""
+        logger.info(f"Starting Anchor-Based AI Extraction for Project: {project_id}")
+
+        system_prompt = """あなたは型枠積算の専門家です。
+建設図面から構造部材を「アンカー基準方式」で抽出してください。
+
+## 重要ルール: 赤ペン優先
+手書きの赤ペン注記は印刷文字より優先します。
+例: 印刷「600」、赤ペン「700」→ 700を採用。
+
+## 抽出手順（この順番で実行すること）
+
+### STEP 1: 通り芯と建物全長の読み取り
+1. X方向（東西）の通り芯を見つけ、全長（最も外側の通り芯間距離）を読む
+2. Y方向（南北）の通り芯を見つけ、全長を読む
+3. 通り芯間の個別寸法を全て読む（例: X1-X2間 = 7.0m, X2-X3間 = 6.5m）
+4. 結果を building_dimensions に記録する
+
+### STEP 2: アンカー柱の決定
+1. 図面の南側（下側）の一番右の柱を見つける
+2. この柱をアンカーとする（is_anchor = true, relative_x = 0.0, relative_y = 0.0）
+3. アンカー柱の寸法（幅×奥行）を読む
+
+### STEP 3: 柱の拾い出し（COL）
+南東から拾い始め、以下の順序で全ての柱を抽出する:
+1. 南側の列を右（東）から左（西）へ
+2. 次の列（北方向）を右から左へ
+3. 全ての列が終わるまで繰り返す
+
+各柱について:
+- type: "COL"
+- name: 図面上の名称（C1, C2等）。なければ位置から命名
+- width, depth: 柱の断面寸法（m単位）
+- relative_x: アンカーからX方向（東が正）の距離（m）。通り芯間寸法を使って計算
+- relative_y: アンカーからY方向（北が正）の距離（m）。通り芯間寸法を使って計算
+- pickup_order: 拾い順番号（1始まり。アンカー柱が1）
+
+### STEP 4: 大梁の拾い出し（GIR）
+柱と柱を結ぶ大梁を抽出する。アンカー柱に接続するものから順に。
+
+### STEP 5: 小梁の拾い出し（BEM）
+大梁間に架かる小梁を抽出する。
+
+### STEP 6: 壁の拾い出し（WAL）
+柱間を埋める壁を抽出する。
+
+### STEP 7: スラブの拾い出し（SLB）
+梁に囲まれた範囲のスラブを抽出する。
+
+### STEP 8: その他の部材
+- STR（階段）: step_count, riser(mm), tread(mm) を properties に記録
+- FND（基礎）, FGB（地中梁）, PIT（ピット）等
+
+## 座標の考え方
+- 座標はアンカーからの「距離」であり、絶対位置ではない
+- 通り芯間の寸法（図面に明記されている値）を使って計算する
+- 推測で座標を出さない。読み取れない場合は最も近い通り芯からの距離で推定し、confidence を下げる
+
+## Z座標（高さ方向）
+- FL+1000 等のタグがあれば pos_z に変換（メートル単位）
+- なければ null（デフォルト階高を使用）
+
+## 出力形式
+pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 壁...）
+"""
+
+        user_prompt = "この図面を分析してください。アンカー基準方式で全ての構造部材を拾い出してください。"
+
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "members": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "type": {"type": "STRING"},
+                            "name": {"type": "STRING"},
+                            "width": {"type": "NUMBER"},
+                            "depth": {"type": "NUMBER"},
+                            "height": {"type": "NUMBER", "nullable": True},
+                            "pos_z": {"type": "NUMBER", "nullable": True},
+                            "is_anchor": {"type": "BOOLEAN"},
+                            "relative_x": {"type": "NUMBER"},
+                            "relative_y": {"type": "NUMBER"},
+                            "pickup_order": {"type": "INTEGER"},
+                            "confidence": {"type": "NUMBER", "nullable": True},
+                            "properties": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "step_count": {"type": "NUMBER", "nullable": True},
+                                    "riser": {"type": "NUMBER", "nullable": True},
+                                    "tread": {"type": "NUMBER", "nullable": True}
+                                },
+                                "nullable": True
+                            }
+                        },
+                        "required": ["type", "name", "is_anchor", "relative_x", "relative_y", "pickup_order"]
+                    }
+                },
+                "building_dimensions": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "width": {"type": "NUMBER"},
+                        "depth": {"type": "NUMBER"},
+                        "grid_spacings_x": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True},
+                        "grid_spacings_y": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True}
+                    },
+                    "required": ["width", "depth"]
+                },
+                "scale_info": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "unit": {"type": "STRING"},
+                        "scale": {"type": "STRING"}
+                    },
+                    "nullable": True
+                }
+            },
+            "required": ["members", "building_dimensions"]
+        }
+
+        try:
+            result = await self.gemini.analyze_with_prompt(
+                image_data=image_data,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                use_pro=True,
+                response_schema=response_schema
+            )
+
+            if not result.get("success"):
+                logger.error(f"AI Extraction Failed: {result.get('error')}")
+                return {"success": False, "error": result.get("error")}
+
+            return result
+
+        except Exception as e:
+            logger.exception(f"Unexpected error in AIVisionService: {e}")
+            return {"success": False, "error": str(e)}
+
+    def mock_extraction(self) -> dict[str, Any]:
+        """テスト用モックデータ — 2x2スパンの小規模建物"""
+        return {
+            "success": True,
+            "members": [
+                {"type": "COL", "name": "C1", "width": 0.6, "depth": 0.6,
+                 "is_anchor": True, "relative_x": 0.0, "relative_y": 0.0,
+                 "pickup_order": 1, "confidence": 1.0},
+                {"type": "COL", "name": "C2", "width": 0.6, "depth": 0.6,
+                 "is_anchor": False, "relative_x": -7.0, "relative_y": 0.0,
+                 "pickup_order": 2, "confidence": 1.0},
+                {"type": "COL", "name": "C3", "width": 0.6, "depth": 0.6,
+                 "is_anchor": False, "relative_x": 0.0, "relative_y": 6.0,
+                 "pickup_order": 3, "confidence": 1.0},
+                {"type": "COL", "name": "C4", "width": 0.6, "depth": 0.6,
+                 "is_anchor": False, "relative_x": -7.0, "relative_y": 6.0,
+                 "pickup_order": 4, "confidence": 1.0},
+                {"type": "GIR", "name": "G1", "width": 0.3, "depth": 0.6, "height": 0.8,
+                 "is_anchor": False, "relative_x": -3.5, "relative_y": 0.0,
+                 "pickup_order": 5, "confidence": 1.0},
+                {"type": "GIR", "name": "G2", "width": 0.3, "depth": 0.6, "height": 0.8,
+                 "is_anchor": False, "relative_x": -3.5, "relative_y": 6.0,
+                 "pickup_order": 6, "confidence": 1.0},
+                {"type": "WAL", "name": "W1", "width": 0.18, "depth": 6.0, "height": 3.0,
+                 "is_anchor": False, "relative_x": -3.5, "relative_y": 3.0,
+                 "pickup_order": 7, "confidence": 0.9},
+                {"type": "SLB", "name": "S1", "width": 7.0, "depth": 6.0, "height": 0.15,
+                 "is_anchor": False, "relative_x": -3.5, "relative_y": 3.0,
+                 "pickup_order": 8, "confidence": 0.95},
+            ],
+            "building_dimensions": {
+                "width": 7.0,
+                "depth": 6.0,
+                "grid_spacings_x": [7.0],
+                "grid_spacings_y": [6.0]
+            },
+            "scale_info": {"unit": "mm", "scale": "1/100"}
+        }

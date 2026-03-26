@@ -1,0 +1,392 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* ダークテーマ - Engineering Color Palette (UXレポート準拠) */
+  --background: #0a0a0f;
+  --foreground: #e5e5e5;
+  --card: #141419;
+  --card-foreground: #e5e5e5;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1e1e24;
+  --secondary-foreground: #a1a1aa;
+  --accent: #f59e0b;
+  --accent-foreground: #000000;
+  --destructive: #ef4444;
+  --border: #27272a;
+  --ring: #3b82f6;
+
+  /* セマンティックカラー */
+  --success: #10b981;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --info: #3b82f6;
+
+  /* グリッド・テーブル */
+  --table-header-bg: #2D2D2D;
+  --table-row-hover: rgba(255, 255, 255, 0.05);
+  --table-row-selected: rgba(59, 130, 246, 0.3);
+  --table-border: #27272a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* スクロールバー - ダークテーマ */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--secondary);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* Canvas ローディングスケルトン */
+.canvas-skeleton {
+  background: linear-gradient(90deg, var(--secondary) 25%, var(--card) 50%, var(--secondary) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 8px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* サイドバー */
+.sidebar {
+  background-color: var(--card);
+  border-color: var(--border);
+}
+
+/* ボタン共通 */
+.btn {
+  padding: 0.5rem 1rem;
+  border-radius: 0.375rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border: none;
+}
+
+.btn-primary {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.btn-primary:hover {
+  background-color: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+}
+
+.btn-secondary {
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.btn-secondary:hover {
+  background-color: #27272a;
+}
+
+/* 部材タイプ別カラー */
+.member-col {
+  color: #f59e0b;
+}
+
+/* 柱 - オレンジ */
+.member-gir {
+  color: #3b82f6;
+}
+
+/* 大梁 - 青 */
+.member-bem {
+  color: #6366f1;
+}
+
+/* 小梁 - インディゴ */
+.member-wal {
+  color: #10b981;
+}
+
+/* 壁 - 緑 */
+.member-slb {
+  color: #8b5cf6;
+}
+
+/* スラブ - 紫 */
+.member-str {
+  color: #ec4899;
+}
+
+/* 階段 - ピンク */
+
+/* 確信度表示 */
+.confidence-high {
+  color: var(--success);
+}
+
+.confidence-medium {
+  color: var(--warning);
+}
+
+.confidence-low {
+  color: var(--error);
+}
+
+/* ===========================================
+   SpreadsheetPanel スタイル
+   =========================================== */
+.spreadsheet-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: #1E1E1E;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.spreadsheet-header {
+  padding: 0.5rem;
+  background-color: rgba(30, 30, 36, 0.3);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--secondary-foreground);
+}
+
+.spreadsheet-table-header {
+  background-color: var(--table-header-bg);
+  border-bottom: 1px solid #374151;
+  width: fit-content;
+  /* Ensure it expands like the body */
+}
+
+/* Removed table styles */
+
+.spreadsheet-th {
+  padding: 0.5rem;
+  font-weight: 500;
+  color: #d1d5db;
+  border-right: 1px solid #374151;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 0.15s ease;
+  height: 35px;
+  /* Match row height estimate */
+}
+
+.spreadsheet-th:hover {
+  background-color: var(--table-row-hover);
+}
+
+.spreadsheet-body {
+  flex: 1;
+  overflow: auto;
+  height: 100%;
+  width: 100%;
+}
+
+.spreadsheet-virtualizer {
+  position: relative;
+  width: 100%;
+}
+
+.spreadsheet-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #1f2937;
+  transition: background-color 0.15s ease;
+  color: var(--secondary-foreground);
+}
+
+.spreadsheet-row:hover {
+  background-color: var(--table-row-hover);
+}
+
+.spreadsheet-row.selected {
+  background-color: var(--table-row-selected);
+  color: var(--foreground);
+}
+
+.spreadsheet-row.deleted {
+  opacity: 0.5;
+  text-decoration: line-through;
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+.spreadsheet-cell {
+  padding: 0.5rem;
+  border-right: 1px solid #1f2937;
+  white-space: nowrap;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.spreadsheet-empty {
+  padding: 2.5rem;
+  text-align: center;
+  color: var(--secondary-foreground);
+  position: absolute;
+  width: 100%;
+}
+
+/* EditableCell スタイル */
+.editable-cell {
+  width: 100%;
+  height: 100%;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editable-cell-input {
+  width: 100%;
+  height: 100%;
+  background-color: #1E1E1E;
+  color: var(--foreground);
+  padding: 0 0.25rem;
+  border: 1px solid var(--primary);
+  outline: none;
+  font-size: inherit;
+  font-family: inherit;
+}
+
+/* アニメーション */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+/* フォーカスリング */
+*:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ===========================================
+   Splash Screen Animations
+   =========================================== */
+@keyframes scanline {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(100vh);
+    opacity: 0;
+  }
+}
+
+.animate-scanline {
+  animation: scanline 2s linear infinite;
+  background: linear-gradient(to bottom, transparent, rgba(59, 130, 246, 0.5), transparent);
+  height: 20px;
+  /* 少し太くして光る感じに */
+  width: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+@keyframes pulse-grid {
+
+  0%,
+  100% {
+    opacity: 0.05;
+  }
+
+  50% {
+    opacity: 0.15;
+  }
+}
+
+.bg-grid-pattern {
+  background-size: 40px 40px;
+  background-image: linear-gradient(to right, #333 1px, transparent 1px),
+    linear-gradient(to bottom, #333 1px, transparent 1px);
+  animation: pulse-grid 4s ease-in-out infinite;
+  -webkit-mask-image: radial-gradient(circle at center, black, transparent 80%);
+  mask-image: radial-gradient(circle at center, black, transparent 80%);
+}
+
+@keyframes type-cursor {
+
+  from,
+  to {
+    border-color: transparent;
+  }
+
+  50% {
+    border-color: rgba(59, 130, 246, 0.8);
+  }
+}
+
+.animate-cursor {
+  border-right: 2px solid rgba(59, 130, 246, 0.8);
+  animation: type-cursor 0.75s step-end infinite;
+}

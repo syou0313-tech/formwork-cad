@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Inference Engine Test</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            padding: 2rem;
+        }
+
+        .pass {
+            color: green;
+            font-weight: bold;
+        }
+
+        .fail {
+            color: red;
+            font-weight: bold;
+        }
+
+        .test-case {
+            margin-bottom: 0.5rem;
+            border-bottom: 1px solid #ccc;
+            padding: 0.5rem 0;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>🧠 Inference Engine Logic Verification</h2>
+    <div id="results">Running tests...</div>
+
+    <script type="module">
+        // 1. Mock Dependencies
+        const mockState = {
+            masterRegistry: {},
+            // Helper to mimic state ops
+        };
+
+        // Mock UI
+        const mockUI = {
+            showToast: (msg) => console.log('Toast:', msg)
+        };
+
+        // 2. Import KnowledgeManager (We need to intercept imports or rely on ES modules)
+        // Since we can't easily mock imports in native ES modules without a bundler or import map, 
+        // We will perform a "Duck Type" test by copying the logic OR 
+        // better: We assume the file is structured to allow dependency injection or we overwrite the props.
+
+        // Let's try to load the actual module. 
+        // Check if knowledge_manager.js depends on things that will crash.
+        // It imports state and UI. 
+        // We can create dummy files: js/modules/state.js and js/modules/ui.js if they strictly import relative.
+        // But they exist.
+
+        import { KnowledgeManager } from './js/modules/knowledge_manager.js';
+        import { state } from './js/modules/state.js';
+
+        // 3. Setup Test Data
+        async function runTests() {
+            const results = document.getElementById('results');
+            results.innerHTML = '';
+
+            // Reset Registry
+            state.masterRegistry = {};
+
+            // Define Scenarios
+            const testData = [
+                { id: 'img_match', name: 'Exact Match Item', pattern: 'ITEM_A' },
+                { id: 'regex_match', name: 'Regex Item (W+)', pattern: '^W\\d+$' },
+                { id: 'partial_match', name: 'Partial Item (Wall)', pattern: 'Wall' },
+                { id: 'complex_regex', name: 'Complex (C-*)', pattern: '^C-\\d+[abc]$' }
+            ];
+
+            testData.forEach(d => {
+                KnowledgeManager.saveElement(d.id, {
+                    name: d.name,
+                    recognition: { pattern: d.pattern }
+                });
+            });
+
+            // 4. Test Cases
+            const cases = [
+                { input: 'ITEM_A', expected: 'img_match', desc: 'Exact Match' },
+                { input: 'W200', expected: 'regex_match', desc: 'Regex Match (^W\\d+$)' },
+                { input: 'This is a Wall segment', expected: 'partial_match', desc: 'Partial Match (contains Wall)' },
+                { input: 'C-100a', expected: 'complex_regex', desc: 'Complex Regex (^C-\\d+[abc]$)' },
+                { input: 'C-100z', expected: null, desc: 'Regex Mismatch (ending z)' }, // Should fail regex
+                { input: 'Random', expected: null, desc: 'No Match' }
+            ];
+
+            // Run
+            cases.forEach(c => {
+                const result = KnowledgeManager.findMatchingElement(c.input);
+                const actualId = result ? result.id : null;
+                const passed = actualId === c.expected;
+
+                const el = document.createElement('div');
+                el.className = 'test-case';
+                el.innerHTML = `
+                    <span class="${passed ? 'pass' : 'fail'}">[${passed ? 'PASS' : 'FAIL'}]</span>
+                    <strong>${c.desc}</strong>: Input="${c.input}"
+                    <br>Expected: ${c.expected}, Actual: ${actualId}
+                `;
+                results.appendChild(el);
+            });
+
+            // Priority Test
+            // Define two overlapping
+            KnowledgeManager.saveElement('exact_prio', { name: 'Exact', recognition: { pattern: 'PRIO' } });
+            KnowledgeManager.saveElement('partial_prio', { name: 'Partial', recognition: { pattern: 'P' } }); // 'PRIO' contains 'P'
+
+            const pRes = KnowledgeManager.findMatchingElement('PRIO');
+            const pPassed = pRes && pRes.id === 'exact_prio';
+
+            const pEl = document.createElement('div');
+            pEl.className = 'test-case';
+            pEl.innerHTML = `
+                <span class="${pPassed ? 'pass' : 'fail'}">[${pPassed ? 'PASS' : 'FAIL'}]</span>
+                <strong>Priority Test (Exact vs Partial)</strong>: Input="PRIO", Patterns="PRIO"(Exact) vs "P"(Partial)
+                <br>Expected: exact_prio, Actual: ${pRes ? pRes.id : 'null'}
+            `;
+            results.appendChild(pEl);
+        }
+
+        runTests();
+    </script>
+</body>
+
+</html>

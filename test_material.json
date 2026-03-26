@@ -1,0 +1,7 @@
+{
+    "name": "コンクリート（Fc21）",
+    "category": "コンクリート",
+    "specification": "普通コンクリート",
+    "unit": "m3",
+    "unit_price": 15000
+}

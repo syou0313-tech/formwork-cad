@@ -1,0 +1,1319 @@
+{
+  "building_info": {
+    "name": "テスト2階建てRC造建物",
+    "width": 10.0,
+    "depth": 15.0,
+    "floors": {
+      "1F": {
+        "elevation": 0,
+        "height": 3.5
+      },
+      "2F": {
+        "elevation": 3.5,
+        "height": 3.0
+      },
+      "RF": {
+        "elevation": 6.5,
+        "height": 0
+      }
+    }
+  },
+  "members": {
+    "1F": [
+      {
+        "type": "COL",
+        "name": "C1",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 0.0,
+        "pos_y": 0.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C2",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 0.0,
+        "pos_y": 5.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C3",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 0.0,
+        "pos_y": 10.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C4",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 0.0,
+        "pos_y": 15.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C5",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 0.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C6",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 5.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C7",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 10.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C8",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 15.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C9",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 10.0,
+        "pos_y": 0.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C10",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 10.0,
+        "pos_y": 5.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C11",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 10.0,
+        "pos_y": 10.0,
+        "pos_z": 0
+      },
+      {
+        "type": "COL",
+        "name": "C12",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.5,
+        "pos_x": 10.0,
+        "pos_y": 15.0,
+        "pos_z": 0
+      },
+      {
+        "type": "GIR",
+        "name": "G1X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 0.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G2X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 0.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G3X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 5.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G4X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 5.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G5X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 10.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G6X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 10.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G7X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 15.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G8X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 15.0,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G9Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 2.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G10Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 7.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G11Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 12.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G12Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 2.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G13Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 7.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G14Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 12.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G15Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 2.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G16Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 7.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "GIR",
+        "name": "G17Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 12.5,
+        "pos_z": 2.7
+      },
+      {
+        "type": "BEM",
+        "name": "B1",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 2.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "BEM",
+        "name": "B2",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 2.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "BEM",
+        "name": "B3",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 7.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "BEM",
+        "name": "B4",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 7.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "BEM",
+        "name": "B5",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 12.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "BEM",
+        "name": "B6",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 12.5,
+        "pos_z": 2.9
+      },
+      {
+        "type": "WAL",
+        "name": "W1",
+        "width": 0.2,
+        "depth": 15.0,
+        "height": 3.5,
+        "pos_x": -0.1,
+        "pos_y": 7.5,
+        "pos_z": 0
+      },
+      {
+        "type": "WAL",
+        "name": "W2",
+        "width": 0.2,
+        "depth": 15.0,
+        "height": 3.5,
+        "pos_x": 10.1,
+        "pos_y": 7.5,
+        "pos_z": 0
+      },
+      {
+        "type": "WAL",
+        "name": "W3",
+        "width": 10.0,
+        "depth": 0.2,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": -0.1,
+        "pos_z": 0
+      },
+      {
+        "type": "WAL",
+        "name": "W4",
+        "width": 10.0,
+        "depth": 0.2,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 15.1,
+        "pos_z": 0
+      },
+      {
+        "type": "WAL",
+        "name": "W5",
+        "width": 0.2,
+        "depth": 8,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 7.5,
+        "pos_z": 0
+      },
+      {
+        "type": "WAL",
+        "name": "W6",
+        "width": 6,
+        "depth": 0.2,
+        "height": 3.5,
+        "pos_x": 5.0,
+        "pos_y": 5.0,
+        "pos_z": 0
+      },
+      {
+        "type": "FND",
+        "name": "F1",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 0.0,
+        "pos_y": 0.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F2",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 0.0,
+        "pos_y": 5.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F3",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 0.0,
+        "pos_y": 10.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F4",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 0.0,
+        "pos_y": 15.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F5",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 5.0,
+        "pos_y": 0.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F6",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 5.0,
+        "pos_y": 5.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F7",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 5.0,
+        "pos_y": 10.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F8",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 5.0,
+        "pos_y": 15.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F9",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 10.0,
+        "pos_y": 0.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F10",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 10.0,
+        "pos_y": 5.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F11",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 10.0,
+        "pos_y": 10.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FND",
+        "name": "F12",
+        "width": 1.2,
+        "depth": 1.2,
+        "height": 0.6,
+        "pos_x": 10.0,
+        "pos_y": 15.0,
+        "pos_z": -0.6
+      },
+      {
+        "type": "FGB",
+        "name": "FG1X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 0.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG2X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 0.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG3X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 5.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG4X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 5.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG5X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 10.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG6X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 10.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG7X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 15.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "FG8X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 15.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "UG1",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 10.0,
+        "pos_x": 0.0,
+        "pos_y": 5.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "UG2",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 10.0,
+        "pos_x": 0.0,
+        "pos_y": 15.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "UG3",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 10.0,
+        "pos_x": 10.0,
+        "pos_y": 5.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "FGB",
+        "name": "UG4",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 10.0,
+        "pos_x": 10.0,
+        "pos_y": 15.0,
+        "pos_z": -0.8
+      },
+      {
+        "type": "STR",
+        "name": "ST1",
+        "width": 1.2,
+        "depth": 3.0,
+        "height": 3.5,
+        "pos_x": 8.0,
+        "pos_y": 2.0,
+        "pos_z": 0
+      },
+      {
+        "type": "OTH",
+        "name": "D1",
+        "width": 0.9,
+        "depth": 0.1,
+        "height": 2.1,
+        "pos_x": -0.1,
+        "pos_y": 3.0,
+        "pos_z": 0
+      },
+      {
+        "type": "OTH",
+        "name": "D2",
+        "width": 1.8,
+        "depth": 0.1,
+        "height": 2.1,
+        "pos_x": -0.1,
+        "pos_y": 10.0,
+        "pos_z": 0
+      },
+      {
+        "type": "OTH",
+        "name": "W7",
+        "width": 1.8,
+        "depth": 0.1,
+        "height": 1.2,
+        "pos_x": 10.1,
+        "pos_y": 3.0,
+        "pos_z": 1.0
+      },
+      {
+        "type": "OTH",
+        "name": "W8",
+        "width": 1.8,
+        "depth": 0.1,
+        "height": 1.2,
+        "pos_x": 10.1,
+        "pos_y": 7.0,
+        "pos_z": 1.0
+      },
+      {
+        "type": "OTH",
+        "name": "W9",
+        "width": 0.6,
+        "depth": 0.1,
+        "height": 0.6,
+        "pos_x": 10.1,
+        "pos_y": 12.0,
+        "pos_z": 1.5
+      },
+      {
+        "type": "OTH",
+        "name": "W10",
+        "width": 1.2,
+        "depth": 0.1,
+        "height": 1.0,
+        "pos_x": 5.0,
+        "pos_y": -0.1,
+        "pos_z": 1.0
+      },
+      {
+        "type": "SLB",
+        "name": "CVR1",
+        "width": 2.0,
+        "depth": 1.0,
+        "height": 0.15,
+        "pos_x": -0.5,
+        "pos_y": 3.0,
+        "pos_z": 2.5
+      }
+    ],
+    "2F": [
+      {
+        "type": "COL",
+        "name": "C1",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 0.0,
+        "pos_y": 0.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C2",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 0.0,
+        "pos_y": 5.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C3",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 0.0,
+        "pos_y": 10.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C4",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 0.0,
+        "pos_y": 15.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C5",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 0.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C6",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 5.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C7",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 10.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C8",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 15.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C9",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 10.0,
+        "pos_y": 0.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C10",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 10.0,
+        "pos_y": 5.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C11",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 10.0,
+        "pos_y": 10.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "COL",
+        "name": "C12",
+        "width": 0.6,
+        "depth": 0.6,
+        "height": 3.0,
+        "pos_x": 10.0,
+        "pos_y": 15.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "GIR",
+        "name": "G1X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 0.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G2X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 0.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G3X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 5.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G4X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 5.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G5X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 10.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G6X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 10.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G7X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 15.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G8X",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 15.0,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G9Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 2.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G10Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 7.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G11Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 0.0,
+        "pos_y": 12.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G12Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 2.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G13Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 7.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G14Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 5.0,
+        "pos_y": 12.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G15Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 2.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G16Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 7.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "GIR",
+        "name": "G17Y",
+        "width": 0.4,
+        "depth": 0.8,
+        "height": 5.0,
+        "pos_x": 10.0,
+        "pos_y": 12.5,
+        "pos_z": 5.7
+      },
+      {
+        "type": "BEM",
+        "name": "B1",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 2.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "BEM",
+        "name": "B2",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 2.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "BEM",
+        "name": "B3",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 7.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "BEM",
+        "name": "B4",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 7.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "BEM",
+        "name": "B5",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 2.5,
+        "pos_y": 12.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "BEM",
+        "name": "B6",
+        "width": 0.3,
+        "depth": 0.6,
+        "height": 5.0,
+        "pos_x": 7.5,
+        "pos_y": 12.5,
+        "pos_z": 5.9
+      },
+      {
+        "type": "WAL",
+        "name": "W1",
+        "width": 0.2,
+        "depth": 15.0,
+        "height": 3.0,
+        "pos_x": -0.1,
+        "pos_y": 7.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "WAL",
+        "name": "W2",
+        "width": 0.2,
+        "depth": 15.0,
+        "height": 3.0,
+        "pos_x": 10.1,
+        "pos_y": 7.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "WAL",
+        "name": "W3",
+        "width": 10.0,
+        "depth": 0.2,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": -0.1,
+        "pos_z": 3.5
+      },
+      {
+        "type": "WAL",
+        "name": "W4",
+        "width": 10.0,
+        "depth": 0.2,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 15.1,
+        "pos_z": 3.5
+      },
+      {
+        "type": "WAL",
+        "name": "W5",
+        "width": 0.2,
+        "depth": 6,
+        "height": 3.0,
+        "pos_x": 5.0,
+        "pos_y": 7.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S1",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 2.5,
+        "pos_y": 2.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S2",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 2.5,
+        "pos_y": 7.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S3",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 2.5,
+        "pos_y": 12.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S4",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 7.5,
+        "pos_y": 2.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S5",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 7.5,
+        "pos_y": 7.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "SLB",
+        "name": "S6",
+        "width": 5.0,
+        "depth": 5.0,
+        "height": 0.2,
+        "pos_x": 7.5,
+        "pos_y": 12.5,
+        "pos_z": 3.5
+      },
+      {
+        "type": "STR",
+        "name": "ST1",
+        "width": 1.2,
+        "depth": 3.0,
+        "height": 3.0,
+        "pos_x": 8.0,
+        "pos_y": 2.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "OTH",
+        "name": "D3",
+        "width": 0.9,
+        "depth": 0.1,
+        "height": 2.1,
+        "pos_x": 8.5,
+        "pos_y": 5.0,
+        "pos_z": 3.5
+      },
+      {
+        "type": "OTH",
+        "name": "W11",
+        "width": 0.1,
+        "depth": 1.8,
+        "height": 1.5,
+        "pos_x": 10.1,
+        "pos_y": 3.0,
+        "pos_z": 4.3
+      },
+      {
+        "type": "OTH",
+        "name": "W12",
+        "width": 1.8,
+        "depth": 0.1,
+        "height": 1.5,
+        "pos_x": 10.1,
+        "pos_y": 10.0,
+        "pos_z": 4.3
+      },
+      {
+        "type": "OTH",
+        "name": "W13",
+        "width": 2.0,
+        "depth": 0.1,
+        "height": 2.0,
+        "pos_x": -0.1,
+        "pos_y": 7.5,
+        "pos_z": 4.0
+      }
+    ],
+    "RF": [
+      {
+        "type": "SLB",
+        "name": "S_RF",
+        "width": 10.0,
+        "depth": 15.0,
+        "height": 0.2,
+        "pos_x": 5.0,
+        "pos_y": 7.5,
+        "pos_z": 6.5
+      },
+      {
+        "type": "WAL",
+        "name": "PRB1",
+        "width": 10.0,
+        "depth": 0.15,
+        "height": 1.2,
+        "pos_x": 5.0,
+        "pos_y": -0.075,
+        "pos_z": 6.5
+      },
+      {
+        "type": "WAL",
+        "name": "PRB2",
+        "width": 10.0,
+        "depth": 0.15,
+        "height": 1.2,
+        "pos_x": 5.0,
+        "pos_y": 15.075,
+        "pos_z": 6.5
+      },
+      {
+        "type": "WAL",
+        "name": "PRB3",
+        "width": 0.15,
+        "depth": 15.0,
+        "height": 1.2,
+        "pos_x": -0.075,
+        "pos_y": 7.5,
+        "pos_z": 6.5
+      },
+      {
+        "type": "WAL",
+        "name": "PRB4",
+        "width": 0.15,
+        "depth": 15.0,
+        "height": 1.2,
+        "pos_x": 10.075,
+        "pos_y": 7.5,
+        "pos_z": 6.5
+      }
+    ]
+  }
+}

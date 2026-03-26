@@ -1,0 +1,324 @@
+'use client';
+
+/**
+ * プロジェクト一覧ページ
+ * 
+ * 積算の鬼の視点で設計:
+ * - パッと見て分かる現場名
+ * - 階数・部材数・型枠面積
+ * - 計算状況（未計算/済み）
+ * - 削除機能
+ */
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { projectsApi } from '@/services/api';
+import { toast } from 'sonner';
+
+interface Project {
+    id: string;
+    name: string;
+    description?: string;
+    created_at: string;
+    updated_at?: string;
+    floor_count?: number;
+    member_count?: number;
+    total_formwork_area?: number;
+    total_concrete_volume?: number;
+    calculation_status?: 'not_calculated' | 'calculated' | 'outdated';
+}
+
+export default function ProjectsPage() {
+    const router = useRouter();
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [isCreating, setIsCreating] = useState(false);
+    const [newProjectName, setNewProjectName] = useState('');
+    const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [confirmDelete, setConfirmDelete] = useState<{ id: string, name: string } | null>(null);
+
+    useEffect(() => {
+        loadProjects();
+    }, []);
+
+    const loadProjects = async () => {
+        try {
+            setLoading(true);
+            const res = await projectsApi.list();
+            setProjects(res.data.projects);
+            setError(null);
+        } catch (err) {
+            console.error('Failed to load projects', err);
+            setError('プロジェクトの読み込みに失敗しました');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleCreateProject = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!newProjectName.trim()) return;
+
+        try {
+            setIsCreating(true);
+            const res = await projectsApi.create({ name: newProjectName });
+            const newProject = res.data;
+            toast.success('プロジェクトを作成しました');
+            router.push(`/projects/${newProject.id}`);
+        } catch (err) {
+            console.error('Failed to create project', err);
+            setError('プロジェクトの作成に失敗しました');
+            toast.error('プロジェクトの作成に失敗しました');
+            setIsCreating(false);
+        }
+    };
+
+    const handleDeleteClick = (projectId: string, projectName: string, e: React.MouseEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setConfirmDelete({ id: projectId, name: projectName });
+    };
+
+    const handleDeleteConfirm = async () => {
+        if (!confirmDelete) return;
+
+        console.log('Deleting project:', confirmDelete.id);
+
+        try {
+            setDeletingId(confirmDelete.id);
+            await projectsApi.delete(confirmDelete.id);
+            console.log('Delete successful');
+            setProjects(projects.filter(p => p.id !== confirmDelete.id));
+            toast.success(`「${confirmDelete.name}」を削除しました`);
+        } catch (err) {
+            console.error('Failed to delete project', err);
+            toast.error('プロジェクトの削除に失敗しました');
+        } finally {
+            setDeletingId(null);
+            setConfirmDelete(null);
+        }
+    };
+
+    const handleDeleteCancel = () => {
+        setConfirmDelete(null);
+    };
+
+    // 計算状況のラベル
+    const getStatusBadge = (status?: string) => {
+        switch (status) {
+            case 'calculated':
+                return <span className="px-2 py-0.5 text-xs rounded bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>;
+            case 'outdated':
+                return <span className="px-2 py-0.5 text-xs rounded bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
+            default:
+                return <span className="px-2 py-0.5 text-xs rounded bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;
+        }
+    };
+
+    // 面積のフォーマット
+    const formatArea = (area?: number) => {
+        if (!area) return '—';
+        return area.toFixed(2) + ' m²';
+    };
+
+    // 体積のフォーマット
+    const formatVolume = (vol?: number) => {
+        if (!vol) return '—';
+        return vol.toFixed(2) + ' m³';
+    };
+
+    return (
+        <div className="min-h-screen p-8 bg-[#0a0a0f]">
+            <header className="mb-8 flex justify-between items-center max-w-6xl mx-auto">
+                <div>
+                    <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-500 to-amber-500 bg-clip-text text-transparent">
+                        📋 現場一覧
+                    </h1>
+                    <p className="text-gray-400 mt-2">
+                        積算の鬼: パッと見て分かる現場管理
+                    </p>
+                </div>
+                <div className="flex items-center gap-4">
+                    <span className="text-sm text-gray-500">
+                        {projects.length} 現場
+                    </span>
+                    <Link href="/" className="text-sm text-gray-500 hover:text-white transition-colors">
+                        ← ホーム
+                    </Link>
+                </div>
+            </header>
+
+            <main className="max-w-6xl mx-auto">
+                {/* 新規作成フォーム */}
+                <div className="bg-gradient-to-r from-gray-900 to-gray-800 border border-gray-700 rounded-xl p-6 mb-8 shadow-lg">
+                    <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
+                        <span>🏗️</span> 新規現場作成
+                    </h2>
+                    <form onSubmit={handleCreateProject} className="flex gap-4">
+                        <input
+                            type="text"
+                            value={newProjectName}
+                            onChange={(e) => setNewProjectName(e.target.value)}
+                            placeholder="現場名（例: ○○マンション新築工事、△△邸改修工事）"
+                            className="flex-1 bg-[#0a0a0f] border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                            disabled={isCreating}
+                        />
+                        <button
+                            type="submit"
+                            disabled={!newProjectName.trim() || isCreating}
+                            className={`px-8 py-3 bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white font-bold rounded-lg transition-all shadow-lg shadow-blue-500/20 ${(!newProjectName.trim() || isCreating) ? 'opacity-50 cursor-not-allowed' : ''
+                                }`}
+                        >
+                            {isCreating ? '作成中...' : '作成して開始'}
+                        </button>
+                    </form>
+                </div>
+
+                {/* プロジェクトリスト */}
+                {loading ? (
+                    <div className="text-center py-12 text-gray-500">
+                        <div className="animate-spin h-8 w-8 border-2 border-blue-500/30 border-t-blue-500 rounded-full mx-auto mb-4"></div>
+                        読み込み中...
+                    </div>
+                ) : error ? (
+                    <div className="text-center py-12 text-red-500 bg-red-900/20 rounded-lg border border-red-500/30">
+                        {error}
+                        <button onClick={loadProjects} className="block mx-auto mt-4 text-blue-400 hover:underline">
+                            再読み込み
+                        </button>
+                    </div>
+                ) : projects.length === 0 ? (
+                    <div className="text-center py-16 text-gray-500 bg-gray-900/50 rounded-xl border border-dashed border-gray-700">
+                        <div className="text-6xl mb-4">🏠</div>
+                        <div className="text-xl mb-2">現場がありません</div>
+                        <div className="text-sm">上のフォームから新しい現場を作成してください</div>
+                    </div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {projects.map((project) => (
+                            <div
+                                key={project.id}
+                                data-testid="project-card"
+                                className="relative bg-gradient-to-br from-gray-900 to-gray-800 border border-gray-700 rounded-xl overflow-hidden hover:border-blue-500/50 transition-all group shadow-lg hover:shadow-blue-500/10"
+                            >
+                                <Link
+                                    href={`/projects/${project.id}`}
+                                    className="block p-5"
+                                >
+                                    {/* ヘッダー */}
+                                    <div className="flex justify-between items-start mb-3">
+                                        <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
+                                            {project.name}
+                                        </h3>
+                                        {getStatusBadge(project.calculation_status)}
+                                    </div>
+
+                                    {/* メトリクス */}
+                                    <div className="grid grid-cols-2 gap-3 mb-4">
+                                        <div className="bg-gray-800/50 rounded-lg p-3">
+                                            <div className="text-xs text-gray-500 mb-1">階数</div>
+                                            <div className="text-lg font-bold text-white">
+                                                {project.floor_count ?? '—'} <span className="text-xs text-gray-400">階</span>
+                                            </div>
+                                        </div>
+                                        <div className="bg-gray-800/50 rounded-lg p-3">
+                                            <div className="text-xs text-gray-500 mb-1">部材数</div>
+                                            <div className="text-lg font-bold text-white">
+                                                {project.member_count ?? '—'} <span className="text-xs text-gray-400">個</span>
+                                            </div>
+                                        </div>
+                                        <div className="bg-gray-800/50 rounded-lg p-3">
+                                            <div className="text-xs text-gray-500 mb-1">型枠面積</div>
+                                            <div className="text-sm font-bold text-amber-400">
+                                                {formatArea(project.total_formwork_area)}
+                                            </div>
+                                        </div>
+                                        <div className="bg-gray-800/50 rounded-lg p-3">
+                                            <div className="text-xs text-gray-500 mb-1">コンクリート</div>
+                                            <div className="text-sm font-bold text-blue-400">
+                                                {formatVolume(project.total_concrete_volume)}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* フッター */}
+                                    <div className="flex justify-between items-center text-xs text-gray-500 pt-3 border-t border-gray-700/50">
+                                        <span>作成: {new Date(project.created_at).toLocaleDateString('ja-JP')}</span>
+                                        {project.updated_at && (
+                                            <span>更新: {new Date(project.updated_at).toLocaleDateString('ja-JP')}</span>
+                                        )}
+                                    </div>
+                                </Link>
+
+                                {/* 削除ボタン */}
+                                <button
+                                    onClick={(e) => handleDeleteClick(project.id, project.name, e)}
+                                    disabled={deletingId === project.id}
+                                    className="absolute bottom-3 right-3 z-50 p-2 rounded-lg bg-red-600/20 text-red-400 hover:bg-red-600/40 hover:text-red-300 transition-all opacity-0 group-hover:opacity-100 pointer-events-auto"
+                                    title="プロジェクトを削除"
+                                >
+                                    {deletingId === project.id ? (
+                                        <span className="animate-spin h-4 w-4 border-2 border-red-400/30 border-t-red-400 rounded-full block"></span>
+                                    ) : (
+                                        <span>🗑️</span>
+                                    )}
+                                </button>
+                            </div>
+                        ))}
+                    </div>
+                )}
+
+                {/* 凡例 */}
+                {projects.length > 0 && (
+                    <div className="mt-8 p-4 bg-gray-900/50 rounded-lg border border-gray-800 text-xs text-gray-500">
+                        <div className="flex items-center gap-4 justify-center">
+                            <span>凡例:</span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>
+                            <span className="px-2 py-0.5 rounded bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>
+                            <span className="px-2 py-0.5 rounded bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>
+                        </div>
+                    </div>
+                )}
+            </main>
+
+            {/* 削除確認モーダル */}
+            {confirmDelete && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm">
+                    <div className="bg-gray-900 border border-gray-700 rounded-xl p-6 max-w-md w-full mx-4 shadow-2xl">
+                        <div className="text-center">
+                            <div className="text-5xl mb-4">⚠️</div>
+                            <h3 className="text-xl font-bold text-white mb-2">プロジェクトを削除</h3>
+                            <p className="text-gray-400 mb-6">
+                                「<span className="text-red-400 font-semibold">{confirmDelete.name}</span>」を削除しますか？<br />
+                                <span className="text-sm text-gray-500">この操作は取り消せません。</span>
+                            </p>
+                            <div className="flex gap-4 justify-center">
+                                <button
+                                    onClick={handleDeleteCancel}
+                                    className="px-6 py-2 bg-gray-700 hover:bg-gray-600 text-white rounded-lg transition-colors"
+                                >
+                                    キャンセル
+                                </button>
+                                <button
+                                    onClick={handleDeleteConfirm}
+                                    disabled={deletingId !== null}
+                                    className="px-6 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg transition-colors flex items-center gap-2"
+                                >
+                                    {deletingId ? (
+                                        <>
+                                            <span className="animate-spin h-4 w-4 border-2 border-white/30 border-t-white rounded-full"></span>
+                                            削除中...
+                                        </>
+                                    ) : (
+                                        '削除する'
+                                    )}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}

@@ -1,0 +1,253 @@
+/**
+ * 計算詳細パネル
+ * 開口処理、鉄筋計算、計算根拠の表示
+ */
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useProjectStore } from '@/store/useProjectStore';
+import { toast } from 'sonner';
+
+interface CalculationDetailPanelProps {
+    onClose: () => void;
+}
+
+interface CalculationReason {
+    id: string;
+    member_id: string | null;
+    calculation_type: string;
+    rule_applied: string;
+    output_value: number;
+    reasoning: string;
+    created_at: string;
+}
+
+interface OpeningResult {
+    member_name: string;
+    openings: {
+        name: string;
+        area: number;
+        is_deducted: boolean;
+        deduction: number;
+        edge_area: number;
+    }[];
+}
+
+type TabId = 'reasons' | 'openings' | 'rebar';
+
+export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ onClose }) => {
+    const { currentProject } = useProjectStore();
+    const projectId = currentProject?.id;
+
+    const [activeTab, setActiveTab] = useState<TabId>('reasons');
+    const [loading, setLoading] = useState(false);
+    const [reasons, setReasons] = useState<CalculationReason[]>([]);
+    const [openingResults, setOpeningResults] = useState<OpeningResult[]>([]);
+
+    // 計算根拠を取得
+    const fetchReasons = useCallback(async () => {
+        if (!projectId) return;
+        setLoading(true);
+        try {
+            const res = await fetch(`/api/projects/${projectId}/calculation-reasons`, {
+                credentials: 'include'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setReasons(data.reasons || []);
+            }
+        } catch (err) {
+            console.error('計算根拠取得エラー:', err);
+        } finally {
+            setLoading(false);
+        }
+    }, [projectId]);
+
+    // 開口処理を実行
+    const handleProcessOpenings = async () => {
+        if (!projectId) return;
+        setLoading(true);
+        try {
+            const res = await fetch(`/api/projects/${projectId}/openings/process`, {
+                method: 'POST',
+                credentials: 'include'
+            });
+            if (res.ok) {
+                const data = await res.json();
+                setOpeningResults(data.members_with_openings || []);
+                toast.success(`開口処理完了: 控除${data.total_deduction}m²`);
+                fetchReasons(); // 計算根拠も更新
+            } else {
+                toast.error('開口処理に失敗しました');
+            }
+        } catch (err) {
+            toast.error('開口処理エラー');
+            console.error(err);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (activeTab === 'reasons') {
+            fetchReasons();
+        }
+    }, [activeTab, projectId, fetchReasons]);
+
+    const tabs = [
+        { id: 'reasons', name: '計算根拠', icon: '📜' },
+        { id: 'openings', name: '開口処理', icon: '🚪' },
+        { id: 'rebar', name: '鉄筋計算', icon: '🔩' },
+    ];
+
+    return (
+        <div className="absolute top-16 right-4 w-[450px] bg-gray-900 border border-gray-700 shadow-xl rounded-lg p-4 text-white z-50 max-h-[80vh] overflow-hidden flex flex-col">
+            {/* ヘッダー */}
+            <div className="flex justify-between items-center mb-4">
+                <h2 className="text-xl font-bold text-purple-400">📊 計算詳細</h2>
+                <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">✕</button>
+            </div>
+
+            {/* タブ */}
+            <div className="flex gap-1 mb-4 bg-gray-800 p-1 rounded-lg">
+                {tabs.map((tab) => (
+                    <button
+                        key={tab.id}
+                        onClick={() => setActiveTab(tab.id as TabId)}
+                        className={`flex-1 py-2 px-3 rounded text-sm font-medium transition-all ${activeTab === tab.id
+                            ? 'bg-purple-600 text-white'
+                            : 'text-gray-400 hover:text-white hover:bg-gray-700'
+                            }`}
+                    >
+                        {tab.icon} {tab.name}
+                    </button>
+                ))}
+            </div>
+
+            {/* コンテンツ */}
+            <div className="flex-1 overflow-y-auto">
+                {/* 計算根拠タブ */}
+                {activeTab === 'reasons' && (
+                    <div className="space-y-3">
+                        <div className="p-3 bg-blue-900/30 border border-blue-500 rounded text-sm text-blue-200">
+                            全ての計算ステップを記録しています。監査時に「なぜこの数字になったか」を説明できます。
+                        </div>
+                        {loading ? (
+                            <div className="text-center text-gray-400 py-8">読み込み中...</div>
+                        ) : reasons.length === 0 ? (
+                            <div className="text-center text-gray-400 py-8">
+                                計算根拠がありません。<br />
+                                積算を実行してください。
+                            </div>
+                        ) : (
+                            reasons.map((reason) => (
+                                <div key={reason.id} className="p-3 bg-gray-800 rounded border border-gray-600">
+                                    <div className="flex justify-between items-start mb-2">
+                                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${reason.calculation_type === 'formwork' ? 'bg-teal-600' :
+                                            reason.calculation_type === 'opening_deduction' ? 'bg-amber-600' :
+                                                'bg-purple-600'
+                                            }`}>
+                                            {reason.calculation_type}
+                                        </span>
+                                        <span className="text-xs text-gray-400">
+                                            {new Date(reason.created_at).toLocaleString('ja-JP')}
+                                        </span>
+                                    </div>
+                                    <div className="text-sm text-gray-300 mb-1">
+                                        {reason.reasoning}
+                                    </div>
+                                    <div className="text-xs text-gray-500">
+                                        適用ルール: {reason.rule_applied}
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+
+                {/* 開口処理タブ */}
+                {activeTab === 'openings' && (
+                    <div className="space-y-4">
+                        <div className="p-3 bg-amber-900/30 border border-amber-500 rounded">
+                            <div className="font-bold text-amber-300 mb-2">0.5㎡ルール（公共建築数量積算基準）</div>
+                            <div className="text-sm text-amber-200">
+                                • 面積 ≤ 0.5m²: 控除しない<br />
+                                • 面積 &gt; 0.5m²: 控除する（小口は相殺）
+                            </div>
+                        </div>
+
+                        <button
+                            onClick={handleProcessOpenings}
+                            disabled={loading}
+                            className={`w-full py-3 rounded-lg font-bold transition-all ${loading
+                                ? 'bg-gray-600 cursor-not-allowed'
+                                : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400'
+                                }`}
+                        >
+                            {loading ? '処理中...' : '🚪 開口処理を実行'}
+                        </button>
+
+                        {openingResults.length > 0 && (
+                            <div className="space-y-2">
+                                {openingResults.map((member, idx) => (
+                                    <div key={idx} className="p-3 bg-gray-800 rounded border border-gray-600">
+                                        <div className="font-bold text-white mb-2">{member.member_name}</div>
+                                        {member.openings.map((opening, oidx) => (
+                                            <div key={oidx} className="flex justify-between text-sm py-1 border-t border-gray-700">
+                                                <span className="text-gray-300">{opening.name}</span>
+                                                <span className={opening.is_deducted ? 'text-red-400' : 'text-green-400'}>
+                                                    {opening.area}m² {opening.is_deducted ? '(控除)' : '(控除なし)'}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* 鉄筋計算タブ */}
+                {activeTab === 'rebar' && (
+                    <div className="space-y-4">
+                        <div className="p-3 bg-purple-900/30 border border-purple-500 rounded">
+                            <div className="font-bold text-purple-300 mb-2">鉄筋計算機能</div>
+                            <div className="text-sm text-purple-200">
+                                • 定着長さ: L2 = 40d（コンクリート強度別）<br />
+                                • 重ね継手: 定尺12m超で自動割付<br />
+                                • 質量計算: JIS G 3112準拠
+                            </div>
+                        </div>
+
+                        <div className="text-center text-gray-400 py-4">
+                            部材を選択してから鉄筋計算を実行してください。<br />
+                            <span className="text-sm">（スプレッドシートで部材を選択 → 計算ボタン）</span>
+                        </div>
+
+                        {/* 鉄筋径一覧 */}
+                        <div className="p-3 bg-gray-800 rounded border border-gray-600">
+                            <div className="font-bold text-white mb-2">鉄筋単位質量（JIS G 3112）</div>
+                            <div className="grid grid-cols-4 gap-2 text-sm">
+                                {[
+                                    { d: 10, w: 0.56 },
+                                    { d: 13, w: 0.995 },
+                                    { d: 16, w: 1.56 },
+                                    { d: 19, w: 2.25 },
+                                    { d: 22, w: 3.04 },
+                                    { d: 25, w: 3.98 },
+                                    { d: 29, w: 5.04 },
+                                    { d: 32, w: 6.23 },
+                                ].map((item) => (
+                                    <div key={item.d} className="text-center p-2 bg-gray-700 rounded">
+                                        <div className="font-bold text-purple-400">D{item.d}</div>
+                                        <div className="text-gray-400 text-xs">{item.w} kg/m</div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};

@@ -1,0 +1,42 @@
+version: '3.8'
+
+services:
+  # Test Database: PostgreSQL + PostGIS (独立したテスト環境)
+  test_db:
+    image: postgis/postgis:15-3.3
+    container_name: test_formwork_db
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=formwork_test_db
+    ports:
+      - "5433:5432"  # 本番DBと競合しないポート
+    volumes:
+      - ./backend/app/db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+      - ./backend/app/db/init_postgis.sql:/docker-entrypoint-initdb.d/02_init_postgis.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d formwork_test_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Test API: Python/FastAPI (テスト専用)
+  test_api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: test_formwork_api
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@test_db:5432/formwork_test_db
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - USE_MOCK_AI=true  # テスト時はモックAIを使用
+    volumes:
+      - ./backend:/app
+    depends_on:
+      test_db:
+        condition: service_healthy
+    command: pytest -v tests/
+
+volumes:
+  test_postgres_data:

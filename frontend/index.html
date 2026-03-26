@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>型枠工事積算システム v2</title>
+
+    <!-- Favicon -->
+    <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>">
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="public/css/style.css">
+
+    <!-- External Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/fabric.js/5.3.0/fabric.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        // PDF.js Worker Configuration
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+</head>
+
+<body>
+    <!-- App Shell -->
+    <div id="app-shell">
+        <!-- Sidebar Navigation -->
+        <aside id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h1 class="sidebar-title">🏗️ 型枠積算</h1>
+            </div>
+            <nav id="nav-menu" class="nav-menu">
+                <!-- Router will populate this -->
+            </nav>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main id="main-content" class="main-content">
+            <!-- Top Bar -->
+            <header class="top-bar">
+                <h2 id="page-title" class="page-title">Loading...</h2>
+                <div class="top-bar-actions">
+                    <!-- Future: User Menu, Notifications -->
+                </div>
+            </header>
+
+            <!-- Dynamic Content Container -->
+            <div id="app-root" class="app-root">
+                <!-- Modules will mount here -->
+            </div>
+        </main>
+    </div>
+
+    <!-- Global Toast Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Global Modal Container -->
+    <div id="modal-container" class="modal-container"></div>
+
+    <!-- Core Application Entry (ES Module) -->
+    <script type="module" src="src/core/main.js"></script>
+</body>
+
+</html>

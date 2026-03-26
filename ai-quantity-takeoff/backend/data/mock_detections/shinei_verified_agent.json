@@ -1,0 +1,450 @@
+{
+    "metadata": {
+        "source": "新栄1丁目構造図.pdf (Direct Read)",
+        "extraction_method": "Multi-Agent Simulation (Internal Vision)",
+        "floor_heights": {
+            "1F": {
+                "fl_mm": 0,
+                "height_mm": 3350
+            },
+            "2F": {
+                "fl_mm": 3350,
+                "height_mm": 3000
+            },
+            "3F": {
+                "fl_mm": 6350,
+                "height_mm": 3000
+            },
+            "RF": {
+                "fl_mm": 9350,
+                "height_mm": 0
+            }
+        },
+        "grid_system": {
+            "x_axis": [
+                "①",
+                "②",
+                "③",
+                "④",
+                "⑤"
+            ],
+            "y_axis": [
+                "A",
+                "B",
+                "C"
+            ],
+            "x_spans_mm": [
+                3350,
+                2500,
+                2050,
+                7910
+            ],
+            "y_spans_mm": [
+                4190,
+                5410
+            ]
+        }
+    },
+    "columns": [
+        {
+            "symbol": "C1",
+            "dimensions": {
+                "width_mm": 600,
+                "depth_mm": 600
+            },
+            "locations": [
+                {
+                    "grid_x": "①",
+                    "grid_y": "A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "⑤",
+                    "grid_y": "A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "①",
+                    "grid_y": "C",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "⑤",
+                    "grid_y": "C",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "③",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "③",
+                    "grid_y": "A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "③",
+                    "grid_y": "C",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "C2",
+            "dimensions": {
+                "width_mm": 600,
+                "depth_mm": 600
+            },
+            "locations": [
+                {
+                    "grid_x": "③",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "④",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "C3",
+            "dimensions": {
+                "width_mm": 500,
+                "depth_mm": 500
+            },
+            "locations": [
+                {
+                    "grid_x": "②",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "④",
+                    "grid_y": "B",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ]
+        },
+        {
+            "symbol": "P1",
+            "dimensions": {
+                "width_mm": 150,
+                "depth_mm": 150
+            },
+            "locations": [
+                {
+                    "grid_x": "②",
+                    "grid_y": "C",
+                    "floors": [
+                        "1F",
+                        "2F"
+                    ]
+                }
+            ]
+        }
+    ],
+    "beams": {
+        "foundation_beams": [
+            {
+                "symbol": "FB1",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 700
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-B",
+                        "to_grid": "①-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB11",
+                "dimensions": {
+                    "width_mm": 600,
+                    "height_mm": 2650
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-B",
+                        "to_grid": "①-C",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB12",
+                "dimensions": {
+                    "width_mm": 600,
+                    "height_mm": 2650
+                },
+                "spans": [
+                    {
+                        "from_grid": "④-A",
+                        "to_grid": "⑤-A",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB6",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 2650
+                },
+                "spans": [
+                    {
+                        "from_grid": "③-B",
+                        "to_grid": "④-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB7",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 2650
+                },
+                "spans": [
+                    {
+                        "from_grid": "②-B",
+                        "to_grid": "③-B",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "FB9",
+                "dimensions": {
+                    "width_mm": 300,
+                    "height_mm": 2650
+                },
+                "spans": [
+                    {
+                        "from_grid": "④-B",
+                        "to_grid": "④-C",
+                        "floors": [
+                            "1F"
+                        ]
+                    }
+                ]
+            }
+        ],
+        "girders": [
+            {
+                "symbol": "G1",
+                "dimensions": {
+                    "width_mm": 400,
+                    "height_mm": 800
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-A",
+                        "to_grid": "⑤-A",
+                        "floors": [
+                            "2F",
+                            "3F"
+                        ]
+                    },
+                    {
+                        "from_grid": "①-C",
+                        "to_grid": "⑤-C",
+                        "floors": [
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            },
+            {
+                "symbol": "G2",
+                "dimensions": {
+                    "width_mm": 350,
+                    "height_mm": 700
+                },
+                "spans": [
+                    {
+                        "from_grid": "①-A",
+                        "to_grid": "①-C",
+                        "floors": [
+                            "2F",
+                            "3F"
+                        ]
+                    },
+                    {
+                        "from_grid": "⑤-A",
+                        "to_grid": "⑤-C",
+                        "floors": [
+                            "2F",
+                            "3F"
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "walls": [
+        {
+            "symbol": "W1",
+            "thickness_mm": 180,
+            "locations": [
+                {
+                    "start_grid": "①-A",
+                    "end_grid": "①-C",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ],
+                    "openings": [
+                        {
+                            "type": "window",
+                            "symbol": "AW-1",
+                            "width_mm": 1800,
+                            "height_mm": 1200,
+                            "sill_height_mm": 900,
+                            "note": "腰窓 面積2.16㎡ > 0.5㎡のため控除対象"
+                        }
+                    ]
+                },
+                {
+                    "start_grid": "⑤-A",
+                    "end_grid": "⑤-C",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ],
+                    "openings": [
+                        {
+                            "type": "door",
+                            "symbol": "SD-1",
+                            "width_mm": 900,
+                            "height_mm": 2100,
+                            "note": "片開きドア 面積1.89㎡ > 0.5㎡のため控除対象"
+                        },
+                        {
+                            "type": "window",
+                            "symbol": "AW-2",
+                            "width_mm": 600,
+                            "height_mm": 600,
+                            "note": "小窓 面積0.36㎡ < 0.5㎡のため控除なし"
+                        }
+                    ]
+                },
+                {
+                    "start_grid": "①-A",
+                    "end_grid": "⑤-A",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ],
+                    "openings": [
+                        {
+                            "type": "window",
+                            "symbol": "FIX-1",
+                            "width_mm": 2400,
+                            "height_mm": 1500,
+                            "note": "嵌め殺し窓 面積3.6㎡ > 0.5㎡のため控除対象"
+                        }
+                    ]
+                }
+            ]
+        }
+    ],
+    "slabs": [
+        {
+            "symbol": "S1",
+            "thickness_mm": 150,
+            "slab_type": "standard",
+            "locations": [
+                {
+                    "grid_start": "①-A",
+                    "grid_end": "⑤-C",
+                    "floors": [
+                        "2F",
+                        "3F",
+                        "RF"
+                    ],
+                    "note": "標準床スラブ t=150mm"
+                }
+            ]
+        },
+        {
+            "symbol": "S2",
+            "thickness_mm": 180,
+            "slab_type": "balcony",
+            "locations": [
+                {
+                    "grid_start": "①-A",
+                    "grid_end": "①-C",
+                    "floors": [
+                        "2F",
+                        "3F"
+                    ],
+                    "cantilever_mm": 1000,
+                    "note": "バルコニースラブ t=180mm 跳ね出し1000mm"
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,150 @@
+/**
+ * 右サイドパネル
+ * 選択部材のプロパティ編集
+ */
+'use client';
+
+import { useShallow } from 'zustand/react/shallow';
+import { useProjectStore } from '@/store/useProjectStore';
+import { SafetySection } from './properties/SafetySection';
+import { DimensionSection } from './properties/DimensionSection';
+import { PositionSection } from './properties/PositionSection';
+
+const MEMBER_TYPE_LABELS: Record<string, string> = {
+    COL: '柱',
+    GIR: '大梁',
+    BEM: '小梁',
+    WAL: '壁',
+    SLB: 'スラブ',
+    STR: '階段',
+    FND: '基礎',
+    FGB: '地中梁',
+    RWL: '擁壁',
+    PAR: 'パラペット',
+    PIT: 'ピット',
+    OTH: 'その他',
+};
+
+export function PropertyPanel() {
+    // UX最適化: useShallowで必要な値のみ購読
+    const { currentProject, currentFloorId, selectedMemberIds, updateMember } = useProjectStore(
+        useShallow((s) => ({
+            currentProject: s.currentProject,
+            currentFloorId: s.currentFloorId,
+            selectedMemberIds: s.selectedMemberIds,
+            updateMember: s.updateMember,
+        }))
+    );
+
+    // 選択中の部材を取得
+    const currentFloor = currentProject?.floors.find(f => f.id === currentFloorId);
+    const selectedMember = currentFloor?.members.find(m => selectedMemberIds.includes(m.id));
+
+    if (!selectedMember) {
+        return (
+            <aside className="sidebar w-80 border-l flex flex-col shrink-0">
+                <div className="p-4 border-b border-border">
+                    <h3 className="font-semibold">プロパティ</h3>
+                </div>
+                <div className="p-4 text-gray-400 text-sm">
+                    部材を選択してください
+                </div>
+            </aside>
+        );
+    }
+
+    return (
+        <aside className="sidebar w-80 border-l flex flex-col h-full overflow-y-auto bg-card shrink-0">
+            {/* ヘッダー */}
+            {/* ヘッダー (Editable) */}
+            <div className="p-4 border-b border-border bg-card sticky top-0 z-10">
+                <div className="flex flex-col gap-3">
+                    {/* Name Input */}
+                    <div className="flex items-center gap-2">
+                        <div className="flex-1">
+                            <label className="text-[10px] text-gray-500 block mb-0.5">符号 (Name)</label>
+                            <input
+                                className="w-full bg-secondary border border-transparent hover:border-border focus:border-primary rounded px-2 py-1 font-semibold text-lg focus:outline-none transition-colors"
+                                value={selectedMember.name}
+                                onChange={(e) => updateMember(selectedMember.id, { name: e.target.value })}
+                                onBlur={() => {
+                                    // Optional: Trigger specific save toast or validation if needed
+                                }}
+                            />
+                        </div>
+                        {selectedMember.is_deleted && <span className="text-xs bg-red-900/50 text-red-400 px-2 py-0.5 rounded shrink-0">削除済み</span>}
+                    </div>
+
+                    {/* Type Select */}
+                    <div className="flex justify-between items-end">
+                        <div className="flex-1">
+                            <label className="text-[10px] text-gray-500 block mb-0.5">部材種別 (Type)</label>
+                            <select
+                                className="w-full bg-secondary border border-transparent hover:border-border focus:border-primary rounded px-2 py-1 text-sm focus:outline-none transition-colors appearance-none cursor-pointer"
+                                value={selectedMember.type}
+                                onChange={(e) => updateMember(selectedMember.id, { type: e.target.value })}
+                            >
+                                {Object.entries(MEMBER_TYPE_LABELS).map(([key, label]) => (
+                                    <option key={key} value={key}>{label} ({key})</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="text-xs text-gray-600 font-mono mb-1 ml-2">ID: {selectedMember.id.slice(0, 8)}...</div>
+                    </div>
+                </div>
+            </div>
+
+            {/* 安全管理機能 (New Department) */}
+            <SafetySection member={selectedMember} />
+
+            {/* 階段詳細 (High Fidelity) */}
+            <StairSection member={selectedMember} />
+
+            {/* 寸法・位置 (Structured Departments) */}
+            <DimensionSection member={selectedMember} />
+            <PositionSection member={selectedMember} />
+
+            {/* 積算結果 (UX Enhanced) */}
+            <div className="p-4 border-b border-border">
+                <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs text-gray-400 uppercase tracking-wider">厳密積算結果</h4>
+                    {selectedMember.isDirty && (
+                        <span className="text-xs bg-yellow-900/50 text-yellow-400 px-2 py-0.5 rounded flex items-center gap-1">
+                            ⚠️ 要再計算
+                        </span>
+                    )}
+                </div>
+                {selectedMember.formwork_area_sfcgal !== undefined && selectedMember.formwork_area_sfcgal !== null ? (
+                    <div className={`text-2xl font-bold ${selectedMember.isDirty ? 'text-gray-500 line-through' : 'text-green-400'}`}>
+                        {selectedMember.formwork_area_sfcgal.toFixed(2)} <span className="text-sm font-normal">m²</span>
+                    </div>
+                ) : (
+                    <div className="text-gray-500 text-sm italic">未計算</div>
+                )}
+                {/* Legacy formwork_area (for reference) */}
+                {selectedMember.formwork_area && (
+                    <div className="text-xs text-gray-600 mt-1">
+                        (簡易計算: {selectedMember.formwork_area.toFixed(2)} m²)
+                    </div>
+                )}
+            </div>
+
+            {/* AI確信度 (To be refactored into ConfidenceSection later) */}
+            {selectedMember.confidence !== undefined && (
+                <div className="p-4">
+                    <h4 className="text-xs text-gray-400 mb-2">AI確信度</h4>
+                    <div className={`font-semibold ${selectedMember.confidence >= 0.9 ? 'confidence-high' :
+                        selectedMember.confidence >= 0.7 ? 'confidence-medium' : 'confidence-low'
+                        }`}>
+                        {(selectedMember.confidence * 100).toFixed(0)}%
+                    </div>
+                    {!selectedMember.is_confirmed && !selectedMember.is_deleted && (
+                        <button className="mt-2 btn-primary text-sm w-full">
+                            確認済みにする
+                        </button>
+                    )}
+                </div>
+            )}
+        </aside>
+    );
+}

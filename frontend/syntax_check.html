@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Syntax Checker</title>
+</head>
+
+<body>
+    <h1>JS Syntax Checker</h1>
+    <div id="error-log" style="color: red; font-family: monospace; white-space: pre-wrap;"></div>
+    <script>
+        window.onerror = function (message, source, lineno, colno, error) {
+            const log = document.getElementById('error-log');
+            log.textContent += `Error: ${message}\nSource: ${source}:${lineno}:${colno}\n\n`;
+            console.error(message);
+        };
+    </script>
+    <script src="js/api.js"></script>
+    <script src="js/components.js"></script>
+    <script type="module" src="js/app.js"></script>
+</body>
+
+</html>

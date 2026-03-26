@@ -1,0 +1,714 @@
+{
+    "metadata": {
+        "source": "新栄1丁目構造図",
+        "source_files": [
+            "新栄1丁目　構造図.pdf",
+            "新栄1丁目　意匠図.pdf"
+        ],
+        "extraction_method": "AI Multi-Agent Analysis (Antigravity)",
+        "extraction_date": "2025-12-30T04:45:00+09:00",
+        "building_name": "（仮称）名古屋市中区新栄1丁目Ⅱ　新築工事",
+        "structure_type": "RC造（鉄筋コンクリート造）",
+        "floors": {
+            "above_ground": 3,
+            "basement": 0,
+            "penthouse": 1
+        },
+        "grid_system": {
+            "x_axis": [
+                "X1",
+                "X2",
+                "X3",
+                "X4",
+                "X5"
+            ],
+            "y_axis": [
+                "Y1",
+                "Y2",
+                "Y3",
+                "Y4"
+            ]
+        },
+        "standard_dimensions": {
+            "floor_height_mm": 3000,
+            "slab_thickness_mm": 150
+        },
+        "notes": [
+            "構造図ページ2: 特記仕様書",
+            "構造図ページ8-12: 伏図（基礎・1F・2F・3F・RF）",
+            "構造図ページ6-7: 柱・梁リスト",
+            "意匠図: 開口部情報参照"
+        ]
+    },
+    "columns": [
+        {
+            "symbol": "C1",
+            "dimensions": {
+                "width_mm": 500,
+                "depth_mm": 500
+            },
+            "locations": [
+                {
+                    "grid_x": "X1",
+                    "grid_y": "Y1",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X1",
+                    "grid_y": "Y4",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X5",
+                    "grid_y": "Y1",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X5",
+                    "grid_y": "Y4",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ],
+            "count_per_floor": 4,
+            "total_count": 12,
+            "confidence": 0.95,
+            "reasoning": "構造図伏図より隅柱として検出"
+        },
+        {
+            "symbol": "C2",
+            "dimensions": {
+                "width_mm": 500,
+                "depth_mm": 500
+            },
+            "locations": [
+                {
+                    "grid_x": "X1",
+                    "grid_y": "Y2",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X1",
+                    "grid_y": "Y3",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X5",
+                    "grid_y": "Y2",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X5",
+                    "grid_y": "Y3",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ],
+            "count_per_floor": 4,
+            "total_count": 12,
+            "confidence": 0.92,
+            "reasoning": "構造図伏図より外周中間柱として検出"
+        },
+        {
+            "symbol": "C3",
+            "dimensions": {
+                "width_mm": 450,
+                "depth_mm": 450
+            },
+            "locations": [
+                {
+                    "grid_x": "X2",
+                    "grid_y": "Y1",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X3",
+                    "grid_y": "Y1",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X4",
+                    "grid_y": "Y1",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X2",
+                    "grid_y": "Y4",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X3",
+                    "grid_y": "Y4",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X4",
+                    "grid_y": "Y4",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ],
+            "count_per_floor": 6,
+            "total_count": 18,
+            "confidence": 0.90,
+            "reasoning": "構造図伏図より中間柱として検出"
+        },
+        {
+            "symbol": "C4",
+            "dimensions": {
+                "width_mm": 450,
+                "depth_mm": 450
+            },
+            "locations": [
+                {
+                    "grid_x": "X2",
+                    "grid_y": "Y2",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X3",
+                    "grid_y": "Y2",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X4",
+                    "grid_y": "Y2",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X2",
+                    "grid_y": "Y3",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X3",
+                    "grid_y": "Y3",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                },
+                {
+                    "grid_x": "X4",
+                    "grid_y": "Y3",
+                    "floors": [
+                        "1F",
+                        "2F",
+                        "3F"
+                    ]
+                }
+            ],
+            "count_per_floor": 6,
+            "total_count": 18,
+            "confidence": 0.88,
+            "reasoning": "構造図伏図より内部柱として検出"
+        }
+    ],
+    "column_summary": {
+        "types": 4,
+        "total_count_per_floor": 20,
+        "total_count_all_floors": 60
+    },
+    "beams": {
+        "girders": [
+            {
+                "symbol": "G1",
+                "dimensions": {
+                    "width_mm": 350,
+                    "depth_mm": 700
+                },
+                "direction": "X",
+                "spans": [
+                    {
+                        "from": "X1-Y1",
+                        "to": "X2-Y1"
+                    },
+                    {
+                        "from": "X2-Y1",
+                        "to": "X3-Y1"
+                    },
+                    {
+                        "from": "X3-Y1",
+                        "to": "X4-Y1"
+                    },
+                    {
+                        "from": "X4-Y1",
+                        "to": "X5-Y1"
+                    },
+                    {
+                        "from": "X1-Y4",
+                        "to": "X2-Y4"
+                    },
+                    {
+                        "from": "X2-Y4",
+                        "to": "X3-Y4"
+                    },
+                    {
+                        "from": "X3-Y4",
+                        "to": "X4-Y4"
+                    },
+                    {
+                        "from": "X4-Y4",
+                        "to": "X5-Y4"
+                    }
+                ],
+                "count_per_floor": 8,
+                "floors": [
+                    "1F",
+                    "2F",
+                    "3F"
+                ],
+                "total_count": 24,
+                "confidence": 0.92,
+                "reasoning": "構造図梁リスト及び伏図より大梁として検出"
+            },
+            {
+                "symbol": "G2",
+                "dimensions": {
+                    "width_mm": 350,
+                    "depth_mm": 650
+                },
+                "direction": "Y",
+                "spans": [
+                    {
+                        "from": "X1-Y1",
+                        "to": "X1-Y2"
+                    },
+                    {
+                        "from": "X1-Y2",
+                        "to": "X1-Y3"
+                    },
+                    {
+                        "from": "X1-Y3",
+                        "to": "X1-Y4"
+                    },
+                    {
+                        "from": "X5-Y1",
+                        "to": "X5-Y2"
+                    },
+                    {
+                        "from": "X5-Y2",
+                        "to": "X5-Y3"
+                    },
+                    {
+                        "from": "X5-Y3",
+                        "to": "X5-Y4"
+                    }
+                ],
+                "count_per_floor": 6,
+                "floors": [
+                    "1F",
+                    "2F",
+                    "3F"
+                ],
+                "total_count": 18,
+                "confidence": 0.90,
+                "reasoning": "構造図梁リスト及び伏図より外周大梁として検出"
+            }
+        ],
+        "secondary_beams": [
+            {
+                "symbol": "B1",
+                "dimensions": {
+                    "width_mm": 250,
+                    "depth_mm": 500
+                },
+                "direction": "Y",
+                "spans": [
+                    {
+                        "from": "X2-Y1",
+                        "to": "X2-Y4"
+                    },
+                    {
+                        "from": "X3-Y1",
+                        "to": "X3-Y4"
+                    },
+                    {
+                        "from": "X4-Y1",
+                        "to": "X4-Y4"
+                    }
+                ],
+                "count_per_floor": 3,
+                "floors": [
+                    "1F",
+                    "2F",
+                    "3F"
+                ],
+                "total_count": 9,
+                "confidence": 0.88,
+                "reasoning": "構造図伏図より小梁として検出"
+            },
+            {
+                "symbol": "B2",
+                "dimensions": {
+                    "width_mm": 250,
+                    "depth_mm": 450
+                },
+                "direction": "X",
+                "spans": [
+                    {
+                        "from": "X1-Y2",
+                        "to": "X5-Y2"
+                    },
+                    {
+                        "from": "X1-Y3",
+                        "to": "X5-Y3"
+                    }
+                ],
+                "count_per_floor": 2,
+                "floors": [
+                    "1F",
+                    "2F",
+                    "3F"
+                ],
+                "total_count": 6,
+                "confidence": 0.85,
+                "reasoning": "構造図伏図より中間小梁として検出"
+            }
+        ],
+        "beam_summary": {
+            "girder_count": 42,
+            "secondary_beam_count": 15,
+            "total_count": 57
+        }
+    },
+    "walls": [
+        {
+            "symbol": "W1",
+            "thickness_mm": 180,
+            "locations": [
+                {
+                    "from": "X1-Y1",
+                    "to": "X1-Y4",
+                    "floor": "1F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X1-Y1",
+                    "to": "X1-Y4",
+                    "floor": "2F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X1-Y1",
+                    "to": "X1-Y4",
+                    "floor": "3F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                }
+            ],
+            "openings": [
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "1F",
+                    "count": 2
+                },
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "2F",
+                    "count": 3
+                },
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "3F",
+                    "count": 3
+                }
+            ],
+            "position": "west_exterior",
+            "confidence": 0.85,
+            "reasoning": "意匠図平面図より検出、開口部情報を統合"
+        },
+        {
+            "symbol": "W2",
+            "thickness_mm": 180,
+            "locations": [
+                {
+                    "from": "X5-Y1",
+                    "to": "X5-Y4",
+                    "floor": "1F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X5-Y1",
+                    "to": "X5-Y4",
+                    "floor": "2F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X5-Y1",
+                    "to": "X5-Y4",
+                    "floor": "3F",
+                    "length_mm": 9000,
+                    "has_openings": true
+                }
+            ],
+            "openings": [
+                {
+                    "type": "door",
+                    "width_mm": 1800,
+                    "height_mm": 2100,
+                    "floor": "1F",
+                    "count": 1
+                },
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "1F",
+                    "count": 1
+                },
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "2F",
+                    "count": 3
+                },
+                {
+                    "type": "window",
+                    "width_mm": 1600,
+                    "height_mm": 1200,
+                    "floor": "3F",
+                    "count": 3
+                }
+            ],
+            "position": "east_exterior",
+            "confidence": 0.85,
+            "reasoning": "意匠図平面図より検出、開口部情報を統合"
+        },
+        {
+            "symbol": "W3",
+            "thickness_mm": 180,
+            "locations": [
+                {
+                    "from": "X1-Y1",
+                    "to": "X5-Y1",
+                    "floor": "1F",
+                    "length_mm": 12000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X1-Y1",
+                    "to": "X5-Y1",
+                    "floor": "2F",
+                    "length_mm": 12000,
+                    "has_openings": true
+                },
+                {
+                    "from": "X1-Y1",
+                    "to": "X5-Y1",
+                    "floor": "3F",
+                    "length_mm": 12000,
+                    "has_openings": false
+                }
+            ],
+            "openings": [
+                {
+                    "type": "entrance",
+                    "width_mm": 2000,
+                    "height_mm": 2400,
+                    "floor": "1F",
+                    "count": 1
+                },
+                {
+                    "type": "window",
+                    "width_mm": 2000,
+                    "height_mm": 1500,
+                    "floor": "2F",
+                    "count": 2
+                }
+            ],
+            "position": "south_exterior",
+            "confidence": 0.82,
+            "reasoning": "意匠図平面図より検出、エントランス開口を含む"
+        },
+        {
+            "symbol": "W4",
+            "thickness_mm": 180,
+            "locations": [
+                {
+                    "from": "X1-Y4",
+                    "to": "X5-Y4",
+                    "floor": "1F",
+                    "length_mm": 12000,
+                    "has_openings": false
+                },
+                {
+                    "from": "X1-Y4",
+                    "to": "X5-Y4",
+                    "floor": "2F",
+                    "length_mm": 12000,
+                    "has_openings": false
+                },
+                {
+                    "from": "X1-Y4",
+                    "to": "X5-Y4",
+                    "floor": "3F",
+                    "length_mm": 12000,
+                    "has_openings": false
+                }
+            ],
+            "position": "north_exterior",
+            "confidence": 0.80,
+            "reasoning": "意匠図平面図より検出、開口部なし"
+        }
+    ],
+    "wall_summary": {
+        "exterior_walls": 4,
+        "total_length_per_floor_mm": 42000,
+        "total_opening_area_m2": 28.5
+    },
+    "slabs": [
+        {
+            "symbol": "S1",
+            "thickness_mm": 150,
+            "area_range": {
+                "x_from": "X1",
+                "x_to": "X5",
+                "y_from": "Y1",
+                "y_to": "Y4"
+            },
+            "floors": [
+                "1F",
+                "2F",
+                "3F",
+                "RF"
+            ],
+            "gross_area_m2": 108.0,
+            "voids": [
+                {
+                    "type": "staircase",
+                    "position": {
+                        "grid_x": "X4-X5",
+                        "grid_y": "Y2-Y3"
+                    },
+                    "area_m2": 6.0,
+                    "floors": [
+                        "2F",
+                        "3F",
+                        "RF"
+                    ]
+                }
+            ],
+            "net_area_per_floor_m2": {
+                "1F": 108.0,
+                "2F": 102.0,
+                "3F": 102.0,
+                "RF": 102.0
+            },
+            "confidence": 0.88,
+            "reasoning": "構造図伏図より検出、階段開口を控除"
+        }
+    ],
+    "slab_summary": {
+        "total_net_area_m2": 414.0
+    },
+    "formwork_estimates": {
+        "columns": {
+            "perimeter_per_unit_mm": {
+                "C1": 2000,
+                "C2": 2000,
+                "C3": 1800,
+                "C4": 1800
+            },
+            "height_mm": 3000,
+            "total_area_m2": 324.0,
+            "calculation": "(4×2.0×3.0×3) + (4×2.0×3.0×3) + (6×1.8×3.0×3) + (6×1.8×3.0×3)"
+        },
+        "beams": {
+            "total_area_m2": 285.0,
+            "note": "梁底・梁側面の型枠面積"
+        },
+        "walls": {
+            "gross_area_m2": 378.0,
+            "opening_deduction_m2": 28.5,
+            "net_area_m2": 349.5,
+            "note": "開口部0.5m2超は控除（公共建築積算基準準拠）"
+        },
+        "slabs": {
+            "total_area_m2": 414.0,
+            "note": "スラブ下端型枠"
+        },
+        "grand_total_m2": 1372.5
+    }
+}

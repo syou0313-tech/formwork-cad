@@ -1,0 +1,716 @@
+{
+    "agent_run_metadata": {
+        "run_date": "2026-01-16",
+        "agent_version": "100点アーキテクトプロンプト版",
+        "project_name": "新栄1丁目マンション新築工事",
+        "source_document": "新栄1丁目　構造図.pdf"
+    },
+    "2F": {
+        "_agent_notes": "2階床伏図から抽出",
+        "scale_mm_per_pixel": 35.0,
+        "grids": {
+            "_GridAgent_comments": [
+                "Phase 1: 一点鎖線を検出",
+                "Phase 2: 丸囲み記号を読み取り",
+                "Phase 4: 寸法表記から軸間距離を算出"
+            ],
+            "X": [
+                {
+                    "label": "1",
+                    "coordinate_mm": 0,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "2",
+                    "coordinate_mm": 3200,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "3",
+                    "coordinate_mm": 5500,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "4",
+                    "coordinate_mm": 8300,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "5",
+                    "coordinate_mm": 12115,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "6",
+                    "coordinate_mm": 15315,
+                    "confidence": 0.95
+                }
+            ],
+            "Y": [
+                {
+                    "label": "A",
+                    "coordinate_mm": 0,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "B",
+                    "coordinate_mm": 3975,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "C",
+                    "coordinate_mm": 7950,
+                    "confidence": 0.95
+                },
+                {
+                    "label": "D",
+                    "coordinate_mm": 11600,
+                    "confidence": 0.95
+                }
+            ],
+            "warnings": [],
+            "errors": []
+        },
+        "columns": [
+            {
+                "_ColumnAgent_comments": [
+                    "Phase 0: 伏図 → 柱は断面",
+                    "Phase 1: 凡例読取 - 個別記号表記なし→WARNING",
+                    "Phase 2: 通り芯交点に黒塗り矩形を検出",
+                    "Phase 5: 通り芯マッチング実行"
+                ],
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    0,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "1",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない - 形状から推測"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    0,
+                    3975
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "1",
+                "grid_y": "B",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    0,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "1",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    3200,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "2",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    3200,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "2",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    5500,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "3",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    5500,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "3",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    8300,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "4",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    8300,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "4",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    12115,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "5",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    12115,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "5",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    15315,
+                    0
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "6",
+                "grid_y": "A",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            },
+            {
+                "type": "COLUMN",
+                "label": "C1",
+                "center": [
+                    15315,
+                    7950
+                ],
+                "width_mm": 600,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "grid_x": "6",
+                "grid_y": "C",
+                "confidence": 0.75,
+                "warnings": [
+                    "記号が個別表記されていない"
+                ]
+            }
+        ],
+        "girders": [
+            {
+                "_GirderAgent_comments": [
+                    "Phase 0: 伏図 → 大梁は細長い矩形",
+                    "Phase 1: 凡例読取 - G1の寸法確認が必要",
+                    "Phase 2: 通り芯上の大梁を検出",
+                    "Phase 4: X方向またはY方向を判定"
+                ],
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    1600,
+                    0
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "A",
+                "from_grid_x": "1",
+                "to_grid_x": "2",
+                "confidence": 0.80,
+                "warnings": [
+                    "寸法を凡例から確認できず - 標準的な400x800と仮定"
+                ]
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    4350,
+                    0
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "A",
+                "from_grid_x": "2",
+                "to_grid_x": "3",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    6900,
+                    0
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "A",
+                "from_grid_x": "3",
+                "to_grid_x": "4",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    10207,
+                    0
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "A",
+                "from_grid_x": "4",
+                "to_grid_x": "5",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    13715,
+                    0
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "A",
+                "from_grid_x": "5",
+                "to_grid_x": "6",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    1600,
+                    7950
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "C",
+                "from_grid_x": "1",
+                "to_grid_x": "2",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    4350,
+                    7950
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "C",
+                "from_grid_x": "2",
+                "to_grid_x": "3",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    6900,
+                    7950
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "C",
+                "from_grid_x": "3",
+                "to_grid_x": "4",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    10207,
+                    7950
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "C",
+                "from_grid_x": "4",
+                "to_grid_x": "5",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G1",
+                "center": [
+                    13715,
+                    7950
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "X",
+                "grid_y": "C",
+                "from_grid_x": "5",
+                "to_grid_x": "6",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G2",
+                "center": [
+                    0,
+                    3975
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "Y",
+                "grid_x": "1",
+                "from_grid_y": "A",
+                "to_grid_y": "B",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G2",
+                "center": [
+                    0,
+                    5962
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "Y",
+                "grid_x": "1",
+                "from_grid_y": "B",
+                "to_grid_y": "C",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G2",
+                "center": [
+                    15315,
+                    3975
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "Y",
+                "grid_x": "6",
+                "from_grid_y": "A",
+                "to_grid_y": "B",
+                "confidence": 0.80,
+                "warnings": []
+            },
+            {
+                "type": "GIRDER",
+                "label": "G2",
+                "center": [
+                    15315,
+                    5962
+                ],
+                "width_mm": 400,
+                "height_mm": 2700,
+                "depth_mm": 800,
+                "direction": "Y",
+                "grid_x": "6",
+                "from_grid_y": "B",
+                "to_grid_y": "C",
+                "confidence": 0.80,
+                "warnings": []
+            }
+        ],
+        "beams": [
+            {
+                "_BeamAgent_comments": [
+                    "Phase 2: 「B」で始まる記号を検索",
+                    "Phase 3: 通り芯間の小梁を検出"
+                ],
+                "type": "BEAM",
+                "label": "B1",
+                "center": [
+                    4350,
+                    3975
+                ],
+                "width_mm": 300,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "direction": "Y",
+                "from_grid_y": "A",
+                "to_grid_y": "C",
+                "confidence": 0.70,
+                "warnings": [
+                    "記号が不明確 - 形状から小梁と推測"
+                ]
+            },
+            {
+                "type": "BEAM",
+                "label": "B1",
+                "center": [
+                    10207,
+                    3975
+                ],
+                "width_mm": 300,
+                "height_mm": 2700,
+                "depth_mm": 600,
+                "direction": "Y",
+                "from_grid_y": "A",
+                "to_grid_y": "C",
+                "confidence": 0.70,
+                "warnings": [
+                    "記号が不明確"
+                ]
+            }
+        ],
+        "walls": [
+            {
+                "_WallAgent_comments": [
+                    "Phase 0: 伏図 → 壁は二重線",
+                    "Phase 2: 「W」記号を検索 - 検出なし",
+                    "Phase 4: 記号なし壁を雑壁として検出"
+                ],
+                "type": "WALL",
+                "label": "雑壁",
+                "wall_id": "WAL-001",
+                "wall_type": "non_structural",
+                "center": [
+                    3200,
+                    1987
+                ],
+                "width_mm": 200,
+                "height_mm": 2700,
+                "depth_mm": 3975,
+                "confidence": 0.60,
+                "warnings": [
+                    "記号なし - 雑壁として分類"
+                ]
+            },
+            {
+                "type": "WALL",
+                "label": "雑壁",
+                "wall_id": "WAL-002",
+                "wall_type": "non_structural",
+                "center": [
+                    5500,
+                    1987
+                ],
+                "width_mm": 200,
+                "height_mm": 2700,
+                "depth_mm": 3975,
+                "confidence": 0.60,
+                "warnings": [
+                    "記号なし - 雑壁として分類"
+                ]
+            },
+            {
+                "type": "WALL",
+                "label": "雑壁",
+                "wall_id": "WAL-003",
+                "wall_type": "non_structural",
+                "center": [
+                    8300,
+                    1987
+                ],
+                "width_mm": 200,
+                "height_mm": 2700,
+                "depth_mm": 3975,
+                "confidence": 0.60,
+                "warnings": [
+                    "記号なし - 雑壁として分類"
+                ]
+            }
+        ],
+        "slabs": [
+            {
+                "_SlabAgent_comments": [
+                    "Phase 2: 「S」記号を検索",
+                    "Phase 3: 梁で囲まれた閉じた領域を検出"
+                ],
+                "type": "SLAB",
+                "label": "S1",
+                "slab_id": "SLB-001",
+                "slab_type": "floor",
+                "center": [
+                    7657,
+                    3975
+                ],
+                "thickness_mm": 200,
+                "confidence": 0.85,
+                "geometry": [
+                    [
+                        0,
+                        0
+                    ],
+                    [
+                        15315,
+                        0
+                    ],
+                    [
+                        15315,
+                        7950
+                    ],
+                    [
+                        0,
+                        7950
+                    ]
+                ],
+                "warnings": []
+            }
+        ],
+        "stairs": [
+            {
+                "_StairAgent_comments": [
+                    "階段室を検出 - 図面中央に階段シンボルあり"
+                ],
+                "type": "STAIR",
+                "label": "ST1",
+                "center": [
+                    3200,
+                    5000
+                ],
+                "width_mm": 1200,
+                "height_mm": 2700,
+                "depth_mm": 3000,
+                "confidence": 0.85,
+                "warnings": []
+            }
+        ],
+        "foundations": [],
+        "parapets": [],
+        "handrail_walls": [],
+        "eaves": [],
+        "wall_openings": [],
+        "slab_openings": [],
+        "pits": [],
+        "domas": [],
+        "others": []
+    }
+}

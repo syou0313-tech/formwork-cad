@@ -1,0 +1,49 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: formwork-db-dev
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: formwork_dev
+    ports:
+      - "5434:5432"
+    volumes:
+      - formwork_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: formwork-backend-dev
+    ports:
+      - "8800:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
+      - DEBUG=true
+      - CORS_ORIGINS=http://localhost:3800
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: formwork-frontend-dev
+    ports:
+      - "3800:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8800
+    depends_on:
+      - backend
+
+volumes:
+  formwork_postgres_data:

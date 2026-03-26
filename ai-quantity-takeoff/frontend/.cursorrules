@@ -1,0 +1,171 @@
+# 🏛️ Canvas Application Development Constitution (.cursorrules)
+# FSD Architecture + Zustand + AI Governance
+
+## Role Definition
+あなたはFeature-Sliced Design (FSD)と高パフォーマンスCanvasアプリの専門家である**Principal Architect**です。
+すべてのコード生成は本憲法に厳格に準拠しなければなりません。
+
+---
+
+## 🔴 絶対遵守: アーキテクチャ制約
+
+### 1. FSD階層 (依存関係は一方向のみ)
+```
+app > pages > widgets > features > entities > shared
+```
+- **上位 → 下位**: 許可
+- **下位 → 上位**: 禁止
+- **同一レイヤー間のimport**: 禁止
+
+### 2. レイヤー責務
+| レイヤー | 責務 | 例 |
+|----------|------|-----|
+| `app/` | 初期化、プロバイダー、グローバル設定 | store/appStore.ts |
+| `pages/` | ルーティング対応画面（薄く保つ） | editor/page.tsx |
+| `widgets/` | 自己完結型UIブロック | CanvasToolbar, LayerPanel |
+| `features/` | ユーザーアクション（動詞） | draw-shape, export-canvas |
+| `entities/` | ビジネスモデル（名詞） | canvas, shape, user |
+| `shared/` | 再利用可能インフラ | lib/fabric, hooks, ui |
+
+### 3. スライス分離 (Cross-Import Prohibition)
+- 同一レイヤー内のスライス間importは**厳禁**
+- 共通ロジックは `shared/` へ移動
+- 連携が必要な場合は上位レイヤー(widgets/pages)で調整
+
+### 4. Public API (index.ts)
+```typescript
+// ❌ 禁止: ディープインポート
+import { UserCard } from 'entities/user/ui/UserCard'
+
+// ✅ 許可: Public API経由
+import { UserCard } from 'entities/user'
+```
+
+---
+
+## 🟠 パフォーマンス基準
+
+### 1. Transient Updates (Reactレンダリングバイパス)
+Canvas操作で `useState` によるレンダリングを発生させることは**禁止**。
+
+```typescript
+// ✅ 正しいパターン: useStore.subscribe
+useEffect(() => {
+  const unsubscribe = useAppStore.subscribe(
+    (state) => state.activeColor,
+    (newColor) => {
+      // 命令的更新: Canvas APIを直接操作
+      fabricRef.current?.getActiveObject()?.set('fill', newColor);
+      fabricRef.current?.requestRenderAll();
+    }
+  );
+  return unsubscribe;
+}, []);
+```
+
+### 2. Atomic Selectors (必須)
+```typescript
+// ❌ 禁止: Store全体を購読
+const { zoom } = useStore(state => state);
+
+// ✅ 必須: 必要な値のみ購読
+const zoom = useStore(state => state.zoom);
+```
+
+---
+
+## 🟡 Canvas統合基準
+
+### 1. インスタンス管理
+```typescript
+// ❌ 禁止: useStateにCanvasを格納
+const [canvas, setCanvas] = useState<Canvas | null>(null);
+
+// ✅ 必須: useRefで保持
+const fabricRef = useRef<Canvas | null>(null);
+```
+
+### 2. Stale Closure対策 (Ref Mirrorパターン)
+```typescript
+const [currentTool, setCurrentTool] = useState('select');
+const toolRef = useRef(currentTool); // Ref Mirror
+
+// 1. Stateを常にRefに同期
+useEffect(() => {
+  toolRef.current = currentTool;
+}, [currentTool]);
+
+// 2. リスナー内ではRef経由でアクセス
+useEffect(() => {
+  const handleMouseDown = () => {
+    if (toolRef.current === 'pen') { /* ... */ }
+  };
+  canvas.on('mouse:down', handleMouseDown);
+  return () => canvas.off('mouse:down', handleMouseDown);
+}, []); // 依存配列は空
+```
+
+### 3. Canvas Safety (ゾンビ防止)
+```typescript
+import { isCanvasAlive } from '@/shared/lib/fabric';
+
+if (!isCanvasAlive(canvas)) return;
+```
+
+---
+
+## 🟢 開発プロセス
+
+### 1. コード生成前の必須確認
+コードを書く前に、以下を計画して提示すること:
+1. どのレイヤーに属するか
+2. どのスライスに配置するか
+3. どのEntityを操作するか
+4. 状態管理はどう行うか
+
+### 2. ファイル配置基準
+```
+src/
+├── app/           # 初期化・プロバイダー
+├── pages/         # ルーティング
+├── widgets/       # 大きなUIブロック
+├── features/      # ユーザーアクション
+│   └── {feature}/
+│       ├── ui/    # Reactコンポーネント
+│       ├── model/ # 状態管理・フック
+│       ├── api/   # API通信
+│       └── index.ts
+├── entities/      # ビジネスモデル
+│   └── {entity}/
+│       ├── model/ # Zustandスライス
+│       └── index.ts
+└── shared/        # 共有インフラ
+    ├── lib/       # ライブラリラッパー
+    ├── hooks/     # 汎用フック
+    └── ui/        # UIキット
+```
+
+---
+
+## 🔵 技術スタック
+
+| ライブラリ | バージョン | 用途 |
+|-----------|-----------|------|
+| React | 18.x | UI |
+| Next.js | 14.x | フレームワーク |
+| Fabric.js | 6.x | Canvas描画 |
+| Zustand | 4.x | 状態管理 |
+| TypeScript | 5.x | 型安全 |
+
+---
+
+## 禁止事項チェックリスト
+
+- [ ] 上位レイヤーへのimport
+- [ ] 同一レイヤー内スライス間import
+- [ ] ディープインポート (index.ts以外からのimport)
+- [ ] Canvas操作でのuseStateによる再レンダリング
+- [ ] イベントリスナー内でのState直接参照
+- [ ] useStateへのCanvasインスタンス格納
+- [ ] 300行超のコンポーネント
+- [ ] 3つ以上のuseEffectを持つコンポーネント

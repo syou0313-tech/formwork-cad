@@ -1,0 +1,215 @@
+"""
+計算詳細 API
+
+開口処理、鉄筋計算、計算根拠の取得
+
+翔理論準拠:
+- 全ての計算ステップを可視化
+- 公共建築数量積算基準に完全準拠
+"""
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.db.models import Project, User
+from src.services.opening_service import OpeningProcessingService
+from src.services.rebar_service import RebarCalculationService
+
+router = APIRouter()
+
+
+# ============================================================
+# IDOR対策
+# ============================================================
+
+async def verify_project_access(
+    db: AsyncSession,
+    project_id: UUID,
+    org_id: UUID
+) -> Project:
+    """プロジェクトへのアクセス権限を検証"""
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    return project
+
+
+# ============================================================
+# 開口処理 API
+# ============================================================
+
+@router.post("/projects/{project_id}/openings/process")
+async def process_project_openings(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    プロジェクト全体の開口部を処理
+
+    0.5㎡ルールに基づき、控除対象を判定し、
+    小口面積を計算する
+
+    Returns:
+        - total_deduction: 総控除面積
+        - members_with_openings: 開口を持つ部材一覧
+        - reasons: 計算根拠リスト
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        result = await OpeningProcessingService.process_all_openings_for_project(
+            db, project_id
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"開口処理エラー: {str(e)}")
+
+
+# ============================================================
+# 鉄筋計算 API
+# ============================================================
+
+class RebarCalculationRequest(BaseModel):
+    """鉄筋計算リクエスト"""
+    member_id: UUID
+    main_bar_diameter: int = 22
+    main_bar_quantity: int = 8
+    stirrup_diameter: int = 10
+    stirrup_spacing: float = 0.2
+
+
+@router.post("/projects/{project_id}/rebar/calculate")
+async def calculate_member_rebar(
+    project_id: UUID,
+    request: RebarCalculationRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    部材の鉄筋を計算
+
+    - 定着長さ（40d等）
+    - 継手位置の自動割付
+    - 質量計算
+
+    Returns:
+        鉄筋計算結果リスト
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    # 部材情報取得
+    member_sql = text("""
+        SELECT m.id, m.type, m.height
+        FROM members m
+        JOIN floors f ON m.floor_id = f.id
+        WHERE m.id = :member_id AND f.project_id = :project_id
+    """)
+    result = await db.execute(member_sql, {
+        "member_id": request.member_id,
+        "project_id": project_id
+    })
+    member = result.fetchone()
+
+    if not member:
+        raise HTTPException(status_code=404, detail="部材が見つかりません")
+
+    try:
+        results = await RebarCalculationService.calculate_member_rebar(
+            db=db,
+            member_id=member.id,
+            member_type=member.type,
+            member_height=member.height or 3.0,
+            main_bar_diameter=request.main_bar_diameter,
+            main_bar_quantity=request.main_bar_quantity,
+            stirrup_diameter=request.stirrup_diameter,
+            stirrup_spacing=request.stirrup_spacing,
+        )
+
+        return {
+            "success": True,
+            "member_id": str(member.id),
+            "rebars": [
+                {
+                    "diameter": r.diameter,
+                    "length": r.length,
+                    "quantity": r.quantity,
+                    "weight": r.weight,
+                    "anchorage_length": r.anchorage_length,
+                    "lap_splice_length": r.lap_splice_length,
+                    "splice_count": r.splice_count,
+                    "reasons": r.reasons,
+                }
+                for r in results
+            ]
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"鉄筋計算エラー: {str(e)}")
+
+
+# ============================================================
+# 計算根拠 API
+# ============================================================
+
+@router.get("/projects/{project_id}/calculation-reasons")
+async def get_calculation_reasons(
+    project_id: UUID,
+    member_id: UUID = None,
+    calculation_type: str = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    計算根拠を取得
+
+    全ての計算ステップをログとして参照可能
+    監査対応用
+
+    Args:
+        member_id: 特定部材のみ取得
+        calculation_type: 計算種別でフィルタ（formwork, opening_deduction, rebar）
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    sql = text("""
+        SELECT
+            id, member_id, calculation_type, rule_applied,
+            input_values, output_value, reasoning, created_at
+        FROM calculation_reasons
+        WHERE project_id = :project_id
+        ORDER BY created_at DESC
+        LIMIT 100
+    """)
+    result = await db.execute(sql, {"project_id": project_id})
+    rows = result.fetchall()
+
+    return {
+        "count": len(rows),
+        "reasons": [
+            {
+                "id": str(row.id),
+                "member_id": str(row.member_id) if row.member_id else None,
+                "calculation_type": row.calculation_type,
+                "rule_applied": row.rule_applied,
+                "input_values": row.input_values,
+                "output_value": row.output_value,
+                "reasoning": row.reasoning,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ]
+    }
