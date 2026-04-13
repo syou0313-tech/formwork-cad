@@ -51,3 +51,8 @@ backups/
 
 # Docker
 docker-compose.override.yml
+
+# Legacy SQLite DB (formwork_estimation.db は PostgreSQL 移行前の名残)
+# docker-compose.yml (旧版) がルートの data/ にマウントして作成する
+# 現行は PostgreSQL を使用するため、ルートの data/ は追跡しない
+data/
