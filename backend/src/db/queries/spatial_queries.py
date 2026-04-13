@@ -216,27 +216,39 @@ CALC_FORMWORK_AREAS_MAIN = text("""
 WITH RECURSIVE 
 face_dump AS (
     -- 1. Decompose Solids into Faces
-    SELECT 
-        m.id, 
+    -- PolyhedralSurface は ST_Dump で直接面分解。それ以外は ST_Force3D 経由。
+    SELECT
+        m.id,
         m.floor_id,
         m.type,
-        d.geom as face_geom, 
+        d.geom as face_geom,
         m.solid_geometry as solid
     FROM members m
     JOIN floors f ON m.floor_id = f.id
-    CROSS JOIN LATERAL ST_Dump(ST_Force3D(COALESCE(m.net_geometry, m.solid_geometry))) d
+    CROSS JOIN LATERAL ST_Dump(
+        CASE
+            WHEN ST_GeometryType(COALESCE(m.net_geometry, m.solid_geometry)) = 'ST_PolyhedralSurface'
+            THEN COALESCE(m.net_geometry, m.solid_geometry)
+            ELSE ST_Force3D(COALESCE(m.net_geometry, m.solid_geometry))
+        END
+    ) d
     WHERE f.project_id = :project_id
+),
+valid_faces AS (
+    -- 1.5. 自己交差面をフィルタ（Boolean減算の精度問題で発生する微小な不正面を除去）
+    SELECT * FROM face_dump fd
+    WHERE ST_GeometryType(fd.face_geom) IN ('ST_Polygon', 'ST_Triangle')
+      AND ST_Area(fd.face_geom) > 0.0001
 ),
 face_props AS (
     -- 2. Calculate Normal and Area (Fix P-001: Use COALESCE for fallback)
-    SELECT 
+    SELECT
         fd.id,
         fd.type,
         fd.face_geom,
         pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
-        -- P-001 Fix: ST_3DArea may return 0 for some geometry types, fallback to 2D area
         COALESCE(NULLIF(ST_3DArea(fd.face_geom), 0), ST_Area(fd.face_geom)) as face_area
-    FROM face_dump fd
+    FROM valid_faces fd
 ),
 side_faces AS (
     -- 3. Filter for Formwork Faces (Sides + Bottoms)
@@ -303,12 +315,26 @@ GROUP BY cd.id
 
 # === Update Formwork Results ===
 UPDATE_FORMWORK_RESULT = text("""
-    UPDATE members 
-    SET formwork_area_sfcgal = :a, 
-        effective_area = :a,
+    UPDATE members
+    SET formwork_area_sfcgal = :a,
         needs_review = FALSE,
         review_reason = NULL
     WHERE id = :m
+""")
+
+# === Update Effective Areas (formwork - opening deductions) ===
+UPDATE_EFFECTIVE_AREAS = text("""
+    UPDATE members m
+    SET effective_area = COALESCE(m.formwork_area_sfcgal, 0)
+        - COALESCE((
+            SELECT SUM(o.area)
+            FROM openings o
+            WHERE o.member_id = m.id AND o.is_deducted = TRUE
+        ), 0)
+    FROM floors f
+    WHERE m.floor_id = f.id
+      AND f.project_id = :pid
+      AND COALESCE(m.is_deleted, false) = false
 """)
 
 FLAG_UNQUANTIFIABLE_MEMBERS = text("""
@@ -320,6 +346,7 @@ FLAG_UNQUANTIFIABLE_MEMBERS = text("""
       AND f.project_id = :pid
       AND m.net_geometry IS NOT NULL
       AND m.formwork_area_sfcgal IS NULL
+      AND (m.formwork_area IS NULL OR m.formwork_area = 0)
 """)
 
 GET_CALCULATION_STATS = text("""

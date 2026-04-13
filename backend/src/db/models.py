@@ -361,6 +361,9 @@ class Opening(Base):
     # Changed to generic GeometryZ to support POLYHEDRALSURFACEZ
     geometry = Column(Geometry('GEOMETRYZ', srid=0), nullable=True)
 
+    # 2D Geometry for frontend rendering/editing
+    geometry_2d = Column(Geometry('POLYGON', srid=0), nullable=True)
+
     created_at = Column(DateTime, server_default=func.now())
 
     member = relationship("Member", back_populates="openings")
