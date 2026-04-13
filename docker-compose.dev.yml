@@ -41,6 +41,17 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - DEBUG=true
       - CORS_ORIGINS=http://localhost:3800
+    # dev ではソースを volume mount してホットリロードとファイル同期を可能にする
+    # (alembic autogenerate の出力などをホスト側にも反映させる)
+    # prod (docker-compose.prod.yml) では COPY のままでビルドを固める
+    volumes:
+      - ./backend:/app
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -56,10 +67,17 @@ services:
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
       - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend:/app
     depends_on:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      # backend が migration を完了して healthy になってから celery を起動する。
+      # これにより alembic upgrade head の並行実行による
+      # CREATE TABLE alembic_version の競合を回避できる。
+      backend:
         condition: service_healthy
 
   frontend:
