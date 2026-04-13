@@ -15,6 +15,7 @@ Spatial Calculation Service v2.0 - Sho Theory Implementation
 """
 
 import hashlib
+import json
 import logging
 import time
 import uuid
@@ -427,7 +428,8 @@ class SpatialCalculationServiceV2:
                 -- Keep res as PolyhedralSurface (or whatever the result is) for next iteration
                 -- Do NOT extract polygons yet, as that breaks "Solid" status for next MakeSolid call
             END LOOP;
-            RETURN ST_SnapToGrid(res, 0.001);
+            -- ST_SnapToGrid は PolyhedralSurface 非対応のため使用しない
+            RETURN res;
         END;
         $$ LANGUAGE plpgsql;
         """)
@@ -612,12 +614,40 @@ class SpatialCalculationServiceV2:
         )
 
         if mode == CalculationMode.STANDARD:
-            # 1. 計算成功した部材を保存
+            # 1. 計算成功した部材を保存 + 計算根拠ログ
+            reason_rows = []
             for mid, area in area_map.items():
                 await db.execute(sq.UPDATE_FORMWORK_RESULT, {"a": area, "m": str(mid)})
+                reason_rows.append({
+                    "project_id": str(project_id),
+                    "member_id": str(mid),
+                    "calculation_type": "formwork",
+                    "rule_applied": "SFCGAL 3D Boolean Subtraction + Normal Vector Classification",
+                    "input_values": json.dumps({"mode": "standard"}),
+                    "output_value": area,
+                    "reasoning": f"型枠面積 {jis_round(area, 2)} m²（3Dブーリアン減算後の外部露出面積）",
+                })
+            # バッチ INSERT で計算根拠ログを保存
+            if reason_rows:
+                for row in reason_rows:
+                    try:
+                        await db.execute(text("""
+                            INSERT INTO calculation_reasons
+                            (id, project_id, member_id, calculation_type, rule_applied,
+                             input_values, output_value, reasoning)
+                            VALUES
+                            (gen_random_uuid(), CAST(:project_id AS uuid), CAST(:member_id AS uuid),
+                             :calculation_type, :rule_applied, CAST(:input_values AS jsonb),
+                             :output_value, :reasoning)
+                        """), row)
+                    except Exception:
+                        pass  # ログ書込み失敗は計算結果に影響させない
 
             # 2. 計算できなかった部材にフラグを立てる（NULLのみ。0は全面接触として容認）
             await db.execute(sq.FLAG_UNQUANTIFIABLE_MEMBERS, {"pid": str(project_id)})
+
+            # 3. effective_area を更新（formwork_area_sfcgal - 開口控除面積）
+            await db.execute(sq.UPDATE_EFFECTIVE_AREAS, {"pid": str(project_id)})
 
             await db.commit()
 

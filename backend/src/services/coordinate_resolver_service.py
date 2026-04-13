@@ -35,13 +35,15 @@ class CoordinateResolverService:
         """
         logger.info(f"Resolving coordinates for project {project_id}...")
 
-        # 1. アンカー部材の特定
+        # 1. アンカー部材の特定（同一pickup_orderの場合は左下優先）
         anchor_sql = text("""
             SELECT id, pos_x, pos_y
             FROM members
             WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)
               AND is_anchor = TRUE
-            ORDER BY pickup_order ASC NULLS LAST
+            ORDER BY pickup_order ASC NULLS LAST,
+                     pos_y ASC,
+                     pos_x ASC
             LIMIT 1
         """)
         anchor_res = await db.execute(anchor_sql, {"project_id": project_id})

@@ -12,6 +12,7 @@
 - 全ての計算ステップをログに記録
 - 計算根拠を可視化
 """
+import json
 import logging
 from uuid import UUID
 
@@ -38,6 +39,7 @@ class OpeningProcessingService:
         db: AsyncSession,
         member_id: UUID,
         wall_thickness: float,
+        project_id: UUID | None = None,
     ) -> dict:
         """
         部材の開口部を処理し、型枠面積への影響を計算
@@ -46,6 +48,7 @@ class OpeningProcessingService:
             db: データベースセッション
             member_id: 部材ID
             wall_thickness: 壁厚（m）
+            project_id: プロジェクトID（計算根拠ログ用、省略時はDB参照）
 
         Returns:
             dict: {
@@ -55,6 +58,16 @@ class OpeningProcessingService:
                 "reasons": [計算根拠]
             }
         """
+        # project_id が未指定なら DB から取得
+        if project_id is None:
+            pid_result = await db.execute(text("""
+                SELECT f.project_id FROM members m
+                JOIN floors f ON m.floor_id = f.id
+                WHERE m.id = :mid
+            """), {"mid": member_id})
+            pid_row = pid_result.first()
+            project_id = pid_row[0] if pid_row else None
+
         # 開口部を取得
         sql = text("""
             SELECT id, name, type, width, height, area
@@ -129,6 +142,26 @@ class OpeningProcessingService:
                 "edge_area": edge_area,
             })
 
+            # 計算根拠をログに記録
+            if project_id:
+                await OpeningProcessingService.log_calculation_reason(
+                    db=db,
+                    project_id=project_id,
+                    member_id=member_id,
+                    calculation_type="opening_deduction",
+                    rule_applied="公共建築数量積算基準 0.5m²ルール",
+                    input_values={
+                        "opening_name": opening.name,
+                        "width": opening.width,
+                        "height": opening.height,
+                        "area": jis_round(opening_area, 2),
+                        "threshold": SMALL_OPENING_THRESHOLD,
+                        "wall_thickness": wall_thickness,
+                    },
+                    output_value=jis_round(deduction, 2),
+                    reasoning=reason,
+                )
+
         await db.commit()
 
         return {
@@ -170,7 +203,7 @@ class OpeningProcessingService:
 
         for wall in walls:
             result = await OpeningProcessingService.process_openings(
-                db, wall.id, wall.thickness
+                db, wall.id, wall.thickness, project_id=project_id
             )
             total_deduction += result["total_deduction"]
             all_reasons.extend(result["reasons"])
@@ -202,34 +235,18 @@ class OpeningProcessingService:
         """
         計算根拠をログに記録
 
-        公共工事の監査対応用
+        公共工事の監査対応用。calculation_reasons テーブルは
+        models.py の CalculationReason で定義済み。
         """
-        # テーブル存在確認（なければ作成）
-        create_table = text("""
-            CREATE TABLE IF NOT EXISTS calculation_reasons (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                project_id UUID NOT NULL,
-                member_id UUID,
-                calculation_type VARCHAR(50) NOT NULL,
-                rule_applied VARCHAR(255) NOT NULL,
-                input_values JSONB NOT NULL,
-                output_value FLOAT NOT NULL,
-                reasoning VARCHAR(500),
-                created_at TIMESTAMP DEFAULT NOW()
-            );
-        """)
-        await db.execute(create_table)
-
-        # ログ挿入
+        import json
         insert_sql = text("""
             INSERT INTO calculation_reasons
-            (project_id, member_id, calculation_type, rule_applied,
+            (id, project_id, member_id, calculation_type, rule_applied,
              input_values, output_value, reasoning)
             VALUES
-            (:project_id, :member_id, :calculation_type, :rule_applied,
-             :input_values, :output_value, :reasoning)
+            (gen_random_uuid(), :project_id, :member_id, :calculation_type, :rule_applied,
+             CAST(:input_values AS jsonb), :output_value, :reasoning)
         """)
-        import json
         await db.execute(insert_sql, {
             "project_id": project_id,
             "member_id": member_id,
@@ -239,7 +256,6 @@ class OpeningProcessingService:
             "output_value": output_value,
             "reasoning": reasoning,
         })
-        await db.commit()
 
     @staticmethod
     async def update_opening_wkt(
@@ -388,10 +404,18 @@ class OpeningProcessingService:
             wkt_str = f"POLYHEDRALSURFACE Z ({', '.join(faces)})"
             logger.info(f"Generated WKT for opening {opening_id}: {wkt_str[:50]}...")
 
-            # DB更新
-            # geometry_wkt -> geometry (ST_GeomFromText)
-            await db.execute(text("UPDATE openings SET geometry = ST_GeomFromText(:wkt, 0) WHERE id = :id"), {
-                "wkt": wkt_str,
+            # 2D footprint WKT for frontend rendering
+            footprint_wkt = final_footprint.wkt
+
+            # DB更新: 3D geometry + 2D geometry
+            await db.execute(text("""
+                UPDATE openings
+                SET geometry = ST_GeomFromText(:wkt3d, 0),
+                    geometry_2d = ST_GeomFromText(:wkt2d, 0)
+                WHERE id = :id
+            """), {
+                "wkt3d": wkt_str,
+                "wkt2d": footprint_wkt,
                 "id": opening_id
             })
 
