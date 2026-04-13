@@ -1,0 +1,231 @@
+"""
+通り芯 CRUD API (認証・IDOR対策済み)
+"""
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.permissions import Role, has_permission
+from src.db.models import Floor, Grid, User
+
+router = APIRouter()
+
+
+# ============================================================
+# Schemas
+# ============================================================
+
+class GridCreate(BaseModel):
+    """通り芯作成リクエスト"""
+    axis_type: str  # "X" or "Y"
+    label: str
+    coordinate: float
+
+
+class GridResponse(BaseModel):
+    """通り芯レスポンス"""
+    id: UUID
+    floor_id: UUID
+    axis_type: str
+    label: str
+    coordinate: float
+
+
+# ============================================================
+# ヘルパー関数: IDOR対策用
+# ============================================================
+
+async def verify_floor_access(
+    db: AsyncSession,
+    floor_id: UUID,
+    org_id: UUID,
+) -> Floor:
+    """階へのアクセス権限を検証 (IDOR対策)"""
+    result = await db.execute(
+        select(Floor)
+        .options(selectinload(Floor.project))
+        .where(Floor.id == floor_id)
+    )
+    floor = result.scalar_one_or_none()
+    if not floor:
+        raise HTTPException(status_code=404, detail="階が見つかりません")
+    if floor.project.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="階が見つかりません")
+    return floor
+
+
+async def verify_grid_access(
+    db: AsyncSession,
+    grid_id: UUID,
+    org_id: UUID,
+) -> Grid:
+    """通り芯へのアクセス権限を検証 (IDOR対策)"""
+    result = await db.execute(
+        select(Grid)
+        .options(selectinload(Grid.floor).selectinload(Floor.project))
+        .where(Grid.id == grid_id)
+    )
+    grid = result.scalar_one_or_none()
+    if not grid:
+        raise HTTPException(status_code=404, detail="通り芯が見つかりません")
+    if grid.floor.project.organization_id != org_id:
+        raise HTTPException(status_code=404, detail="通り芯が見つかりません")
+    return grid
+
+
+# ============================================================
+# エンドポイント
+# ============================================================
+
+@router.get("/floors/{floor_id}/grids", response_model=dict)
+async def list_grids(
+    floor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """階の通り芯一覧を取得"""
+    await verify_floor_access(db, floor_id, org_id)
+
+    result = await db.execute(
+        select(Grid)
+        .where(Grid.floor_id == floor_id)
+        .order_by(Grid.axis_type, Grid.coordinate)
+    )
+    grids = result.scalars().all()
+
+    return {
+        "grids": [
+            GridResponse(
+                id=g.id,
+                floor_id=g.floor_id,
+                axis_type=g.axis_type,
+                label=g.label,
+                coordinate=g.coordinate,
+            )
+            for g in grids
+        ],
+        "total": len(grids),
+    }
+
+
+@router.post("/floors/{floor_id}/grids", response_model=GridResponse)
+async def create_grid(
+    floor_id: UUID,
+    grid_in: GridCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """通り芯を追加"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="通り芯を追加する権限がありません",
+        )
+
+    await verify_floor_access(db, floor_id, org_id)
+
+    # axis_type バリデーション
+    if grid_in.axis_type not in ("X", "Y"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="axis_type は 'X' または 'Y' である必要があります",
+        )
+
+    grid = Grid(
+        floor_id=floor_id,
+        axis_type=grid_in.axis_type,
+        label=grid_in.label,
+        coordinate=grid_in.coordinate,
+    )
+    db.add(grid)
+    await db.commit()
+    await db.refresh(grid)
+
+    return GridResponse(
+        id=grid.id,
+        floor_id=grid.floor_id,
+        axis_type=grid.axis_type,
+        label=grid.label,
+        coordinate=grid.coordinate,
+    )
+
+
+@router.put("/grids/{grid_id}", response_model=GridResponse)
+async def update_grid(
+    grid_id: UUID,
+    grid_in: GridCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """通り芯を更新"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="通り芯を編集する権限がありません",
+        )
+
+    grid = await verify_grid_access(db, grid_id, org_id)
+
+    if grid_in.axis_type not in ("X", "Y"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="axis_type は 'X' または 'Y' である必要があります",
+        )
+
+    grid.axis_type = grid_in.axis_type
+    grid.label = grid_in.label
+    grid.coordinate = grid_in.coordinate
+
+    await db.commit()
+    await db.refresh(grid)
+
+    return GridResponse(
+        id=grid.id,
+        floor_id=grid.floor_id,
+        axis_type=grid.axis_type,
+        label=grid.label,
+        coordinate=grid.coordinate,
+    )
+
+
+@router.delete("/grids/{grid_id}")
+async def delete_grid(
+    grid_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """通り芯を削除"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="通り芯を削除する権限がありません",
+        )
+
+    grid = await verify_grid_access(db, grid_id, org_id)
+
+    # この通り芯を参照している部材があるか確認
+    from src.db.models import Member
+    ref_result = await db.execute(
+        select(Member.id).where(
+            (Member.grid_id_x == grid_id) | (Member.grid_id_y == grid_id)
+        ).limit(1)
+    )
+    if ref_result.first():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この通り芯を参照している部材があるため削除できません",
+        )
+
+    await db.delete(grid)
+    await db.commit()
+
+    return {"message": "削除しました"}

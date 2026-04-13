@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -6,6 +6,12 @@ from slowapi.util import get_remote_address
 
 import time
 from src.core.logger import setup_logging, get_logger
+from src.core.exceptions import AppError
+from src.core.error_handlers import (
+    app_error_handler,
+    http_exception_handler,
+    unhandled_exception_handler,
+)
 
 from src.api import (
     admin,
@@ -47,6 +53,11 @@ app = FastAPI(
 # Rate Limiter統合
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# 統一エラーハンドラ登録
+app.add_exception_handler(AppError, app_error_handler)
+app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(Exception, unhandled_exception_handler)
 
 
 # CORS Middleware
@@ -143,6 +154,11 @@ app.include_router(audit.router, prefix="/api/audit", tags=["Audit"])
 # Fix: Include members router
 from src.api import members
 app.include_router(members.router, prefix="/api", tags=["Members"])
+
+# Opening & Grid CRUD
+from src.api import openings, grids
+app.include_router(openings.router, prefix="/api", tags=["Openings"])
+app.include_router(grids.router, prefix="/api", tags=["Grids"])
 
 
 @app.get("/")
