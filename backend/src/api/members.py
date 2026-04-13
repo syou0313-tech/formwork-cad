@@ -80,11 +80,14 @@ class MemberResponse(BaseModel):
 
     formwork_area: float | None = None
     formwork_area_sfcgal: float | None = None
+    effective_area: float | None = None
     geometry: str | None = None  # WKT
     rebar_size: str | None = None
     is_confirmed: bool
     is_locked: bool
     is_deleted: bool
+    needs_review: bool = False
+    review_reason: str | None = None
 
 
 # ============================================================
@@ -144,6 +147,41 @@ def get_wkt(geometry):
         return str(geometry)
 
 
+def _member_to_response(m: Member) -> MemberResponse:
+    """Member ORM オブジェクトから MemberResponse を構築"""
+    return MemberResponse(
+        id=m.id,
+        type=m.type,
+        name=m.name,
+        width=m.width,
+        height=m.height,
+        depth=m.depth,
+        grid_id_x=m.grid_id_x,
+        grid_id_y=m.grid_id_y,
+        offset_x=m.offset_x,
+        offset_y=m.offset_y,
+        offset_z=m.offset_z,
+        pos_x=m.pos_x,
+        pos_y=m.pos_y,
+        pos_z=m.pos_z,
+        is_anchor=m.is_anchor or False,
+        relative_x=m.relative_x,
+        relative_y=m.relative_y,
+        pickup_order=m.pickup_order,
+        confidence_score=m.confidence_score,
+        formwork_area=m.formwork_area,
+        formwork_area_sfcgal=m.formwork_area_sfcgal,
+        effective_area=m.effective_area,
+        geometry=get_wkt(m.geometry),
+        rebar_size=m.rebar_size,
+        is_confirmed=m.is_confirmed or False,
+        is_locked=m.is_locked or False,
+        is_deleted=m.is_deleted or False,
+        needs_review=m.needs_review or False,
+        review_reason=m.review_reason,
+    )
+
+
 # ============================================================
 # エンドポイント
 # ============================================================
@@ -162,29 +200,7 @@ async def list_members(
     members = result.scalars().all()
 
     return {
-        "members": [
-            MemberResponse(
-                id=m.id,
-                type=m.type,
-                name=m.name,
-                width=m.width,
-                height=m.height,
-                depth=m.depth,
-                grid_id_x=m.grid_id_x,
-                grid_id_y=m.grid_id_y,
-                offset_x=m.offset_x,
-                offset_y=m.offset_y,
-                offset_z=m.offset_z,
-                pos_x=m.pos_x,
-                pos_y=m.pos_y,
-                pos_z=m.pos_z,
-                formwork_area_sfcgal=m.formwork_area_sfcgal,
-                geometry=get_wkt(m.geometry),
-                is_confirmed=m.is_confirmed,
-                is_locked=m.is_locked,
-                is_deleted=m.is_deleted
-            ) for m in members
-        ],
+        "members": [_member_to_response(m) for m in members],
         "total": len(members)
     }
 
@@ -271,28 +287,7 @@ async def create_member(
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member.id)
 
-    return MemberResponse(
-        id=member.id,
-        type=member.type,
-        name=member.name,
-        width=member.width,
-        height=member.height,
-        depth=member.depth,
-        grid_id_x=member.grid_id_x,
-        grid_id_y=member.grid_id_y,
-        offset_x=member.offset_x,
-        offset_y=member.offset_y,
-        offset_z=member.offset_z,
-        pos_x=member.pos_x,
-        pos_y=member.pos_y,
-        pos_z=member.pos_z,
-        formwork_area=member.formwork_area,
-        formwork_area_sfcgal=member.formwork_area_sfcgal,
-        geometry=get_wkt(member.geometry),
-        is_confirmed=member.is_confirmed,
-        is_locked=member.is_locked,
-        is_deleted=member.is_deleted
-    )
+    return _member_to_response(member)
 
 
 @router.post("/floors/{floor_id}/members/bulk", response_model=list[MemberResponse])
@@ -361,25 +356,7 @@ async def bulk_create_members(
             db, result_list.project_id
         )
 
-    return [
-        MemberResponse(
-            id=m.id,
-            type=m.type,
-            name=m.name,
-            width=m.width,
-            height=m.height,
-            depth=m.depth,
-            # No parametric info for bulk yet
-            pos_x=m.pos_x,
-            pos_y=m.pos_y,
-            pos_z=m.pos_z,
-            formwork_area=m.formwork_area,
-            formwork_area_sfcgal=m.formwork_area_sfcgal,
-            is_confirmed=m.is_confirmed,
-            is_locked=m.is_locked,
-            is_deleted=m.is_deleted
-        ) for m in new_members_db
-    ]
+    return [_member_to_response(m) for m in new_members_db]
 
 
 @router.get("/members/{member_id}", response_model=MemberResponse)
@@ -392,27 +369,7 @@ async def get_member(
     """部材詳細を取得"""
     member = await verify_member_access(db, member_id, org_id)
 
-    return MemberResponse(
-        id=member.id,
-        type=member.type,
-        name=member.name,
-        width=member.width,
-        height=member.height,
-        depth=member.depth,
-        grid_id_x=member.grid_id_x,
-        grid_id_y=member.grid_id_y,
-        offset_x=member.offset_x,
-        offset_y=member.offset_y,
-        offset_z=member.offset_z,
-        pos_x=member.pos_x,
-        pos_y=member.pos_y,
-        pos_z=member.pos_z,
-        formwork_area=member.formwork_area,
-        formwork_area_sfcgal=member.formwork_area_sfcgal,
-        is_confirmed=member.is_confirmed,
-        is_locked=member.is_locked,
-        is_deleted=member.is_deleted
-    )
+    return _member_to_response(member)
 
 
 @router.put("/members/{member_id}", response_model=MemberResponse)
@@ -565,27 +522,7 @@ async def update_member(
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member_id)
 
-    return MemberResponse(
-        id=member.id,
-        type=member.type,
-        name=member.name,
-        width=member.width,
-        height=member.height,
-        depth=member.depth,
-        grid_id_x=member.grid_id_x,
-        grid_id_y=member.grid_id_y,
-        offset_x=member.offset_x,
-        offset_y=member.offset_y,
-        offset_z=member.offset_z,
-        pos_x=member.pos_x,
-        pos_y=member.pos_y,
-        pos_z=member.pos_z,
-        formwork_area=member.formwork_area,
-        formwork_area_sfcgal=member.formwork_area_sfcgal,
-        is_confirmed=member.is_confirmed,
-        is_locked=member.is_locked,
-        is_deleted=member.is_deleted
-    )
+    return _member_to_response(member)
 
 
 @router.delete("/members/{member_id}")
@@ -614,3 +551,56 @@ async def delete_member(
     await db.commit()
 
     return {"message": "削除しました"}
+
+
+# ============================================================
+# 一括更新
+# ============================================================
+
+class BulkUpdateRequest(BaseModel):
+    """一括更新リクエスト"""
+    member_ids: list[UUID]
+    updates: dict  # is_confirmed, is_deleted, needs_review, etc.
+
+
+@router.patch("/floors/{floor_id}/members/bulk-update")
+async def bulk_update_members(
+    floor_id: UUID,
+    body: BulkUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """部材を一括更新（レビュー承認・削除等）"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="部材を更新する権限がありません",
+        )
+
+    await verify_floor_access(db, floor_id, org_id)
+
+    # 許可されたフィールドのみ
+    allowed_fields = {"is_confirmed", "is_deleted", "is_locked", "needs_review", "review_reason"}
+    safe_updates = {k: v for k, v in body.updates.items() if k in allowed_fields}
+
+    if not safe_updates:
+        raise HTTPException(status_code=422, detail="更新可能なフィールドがありません")
+
+    # SET句を動的に構築
+    set_clauses = ", ".join([f"{k} = :{k}" for k in safe_updates])
+    params = {**safe_updates, "floor_id": floor_id, "ids": [str(mid) for mid in body.member_ids]}
+
+    await db.execute(
+        text(f"""
+            UPDATE members
+            SET {set_clauses}
+            WHERE floor_id = :floor_id
+              AND id = ANY(:ids::uuid[])
+              AND COALESCE(is_locked, false) = false
+        """),
+        params,
+    )
+    await db.commit()
+
+    return {"message": f"{len(body.member_ids)} 件の部材を更新しました", "updated_fields": list(safe_updates.keys())}

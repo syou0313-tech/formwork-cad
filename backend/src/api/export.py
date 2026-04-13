@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Project, User
+from src.services.calculation_report_service import CalculationReportService
 from src.services.calculation_service import CalculationService
 from src.services.export_service import ExportService
 from src.services.mlit_export_service import MLITExportService
@@ -91,6 +92,31 @@ async def export_calculation(
             status_code=400,
             detail="無効なフォーマット。対応: csv, excel, pdf, dxf"
         )
+
+
+# ============================================================
+# 計算根拠レポート（全14部材型）
+# ============================================================
+
+@router.get("/projects/{project_id}/export/calculation-report")
+async def export_calculation_report(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    計算根拠レポートを生成（JSON）
+
+    全14部材型について、適用ルール・入力値・出力値・根拠テキストを返す。
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        report = await CalculationReportService.generate_report(db, project_id)
+        return report
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"レポート生成エラー: {str(e)}")
 
 
 # ============================================================

@@ -1,11 +1,14 @@
+import os
+import tempfile
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
-from src.db.models import Floor, Member, Project, User
+from src.db.models import BackgroundTask, Floor, Member, Project, TaskStatus, User
 from src.services.import_service import ImportService
 from src.services.import_pipeline_service import ImportPipelineService
 
@@ -119,16 +122,51 @@ async def import_ai_layout(
         if not (filename.endswith(".pdf") or filename.endswith(".png") or filename.endswith(".jpg") or filename.endswith(".jpeg")):
              raise HTTPException(status_code=400, detail="Unsupported file type. Only PDF, PNG, JPG allowed.")
 
-    # 4. Run Pipeline
-    pipeline_result = await ImportPipelineService.run_import_pipeline(
-        db=db,
-        project_id=project_id,
-        image_data=content,
-        floor_id=floor_id,
-        use_mock=use_mock # Can be triggered via query param for testing
-    )
+    # 4. 非同期実行を試みる（Redis/Celeryが利用可能な場合）
+    try:
+        from src.celery_app import celery_app
+        # ファイルを一時保存
+        upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
+        os.makedirs(upload_dir, exist_ok=True)
+        tmp_path = os.path.join(upload_dir, f"import_{project_id}_{floor_id}.tmp")
+        with open(tmp_path, "wb") as f:
+            f.write(content)
 
-    if pipeline_result.get("status") == "FAILED":
-        raise HTTPException(status_code=500, detail=f"AI Import Failed: {pipeline_result.get('error')}")
+        # BackgroundTask レコード作成
+        task_record = BackgroundTask(
+            name=f"ai-import-{project_id}",
+            status=TaskStatus.PENDING,
+            result={"progress": 0, "message": "キュー投入済み"},
+        )
+        db.add(task_record)
+        await db.commit()
+        await db.refresh(task_record)
 
-    return pipeline_result
+        # Celery タスク発行
+        from src.tasks.calculation_tasks import import_ai_layout_task
+        import_ai_layout_task.delay(
+            str(project_id), str(floor_id), tmp_path, use_mock
+        )
+
+        return JSONResponse(
+            status_code=202,
+            content={
+                "task_id": str(task_record.id),
+                "status": "PENDING",
+                "message": "AI解析をバックグラウンドで開始しました",
+            },
+        )
+    except Exception:
+        # Celery/Redis が利用不可の場合は同期実行（フォールバック）
+        pipeline_result = await ImportPipelineService.run_import_pipeline(
+            db=db,
+            project_id=project_id,
+            image_data=content,
+            floor_id=floor_id,
+            use_mock=use_mock,
+        )
+
+        if pipeline_result.get("status") == "FAILED":
+            raise HTTPException(status_code=500, detail=f"AI Import Failed: {pipeline_result.get('error')}")
+
+        return pipeline_result

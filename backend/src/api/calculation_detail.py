@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Project, User
+from src.db.queries import spatial_queries as sq
+from src.services.estimation_service import EstimationService
 from src.services.opening_service import OpeningProcessingService
 from src.services.rebar_service import RebarCalculationService
 
@@ -73,9 +75,40 @@ async def process_project_openings(
         result = await OpeningProcessingService.process_all_openings_for_project(
             db, project_id
         )
+        # effective_area を更新（formwork - opening deductions）
+        await db.execute(sq.UPDATE_EFFECTIVE_AREAS, {"pid": str(project_id)})
+        await db.commit()
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"開口処理エラー: {str(e)}")
+
+
+# ============================================================
+# 積算基準準拠 型枠計算
+# ============================================================
+
+@router.post("/projects/{project_id}/estimation/calculate")
+async def calculate_estimation(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """
+    公共建築数量積算基準に準拠した型枠面積計算
+
+    SFCGAL 3D Boolean とは異なり、ルールベースの控除を適用:
+    - 柱: 梁取付部 1.0m² 以下は控除しない
+    - 壁: 開口 0.5m² 以下は控除しない
+    - スラブ: 底面のみ
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        result = await EstimationService.calculate_project(db, project_id)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"積算計算エラー: {str(e)}")
 
 
 # ============================================================

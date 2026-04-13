@@ -115,25 +115,23 @@ async def get_floor_geometries(
 ):
     """
     指定した階の部材の net_geometry (SFCGAL計算結果) を取得する。
-    GeoJSON形式で返す。
+    PolyhedralSurface は ST_Dump → ST_Collect で MultiPolygon に変換後 GeoJSON 化。
     """
-    from src.db.models import Floor, Member, Project
-    from sqlalchemy import func
+    from sqlalchemy import text as sa_text
 
-    # Fetch net_geometry as GeoJSON
-    # Note: ST_Tesselate might fail for some PolyhedralSurfaces.
-    # Trying direct conversion or simple cast.
-    # Also ensuring we get valid geometries.
-    stmt = select(
-        Member.id,
-        func.ST_AsGeoJSON(Member.net_geometry).label("geojson")
-    ).where(
-        Member.floor_id == floor_id
-    ).where(
-        Member.net_geometry.is_not(None)
-    )
-
-    result = await db.execute(stmt)
+    # PolyhedralSurface → MultiPolygon → GeoJSON
+    result = await db.execute(sa_text("""
+        SELECT m.id,
+               ST_AsGeoJSON(
+                   ST_Collect(
+                       ARRAY(SELECT d.geom FROM ST_Dump(m.net_geometry) d)
+                   )
+               ) as geojson
+        FROM members m
+        WHERE m.floor_id = :floor_id
+          AND m.net_geometry IS NOT NULL
+        GROUP BY m.id
+    """), {"floor_id": floor_id})
     rows = result.fetchall()
 
     return {
@@ -143,5 +141,6 @@ async def get_floor_geometries(
                 "geojson": row.geojson
             }
             for row in rows
+            if row.geojson is not None
         ]
     }
