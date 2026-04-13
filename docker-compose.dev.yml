@@ -18,6 +18,17 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    container_name: formwork-redis-dev
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
@@ -27,10 +38,28 @@ services:
       - "8800:8000"
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
+      - REDIS_URL=redis://redis:6379/0
       - DEBUG=true
       - CORS_ORIGINS=http://localhost:3800
     depends_on:
       db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: formwork-celery-dev
+    command: celery -A src.celery_app:celery_app worker --loglevel=info --concurrency=2
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   frontend:
@@ -42,6 +71,8 @@ services:
       - "3800:3000"
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8800
+      - BACKEND_URL=http://backend:8000
+      - BACKEND_INTERNAL_URL=http://backend:8000
     depends_on:
       - backend
 

@@ -228,3 +228,83 @@ def export_project_excel(self, project_id: str, output_path: str):
         logger.error(f"Excel export failed: {e}")
         self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
+
+
+@celery_app.task(bind=True, name="import_ai_layout")
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False):
+    """
+    AI図面解析をバックグラウンドで実行
+
+    ファイルはtempに保存済み。パイプラインを実行してDBに部材を登録する。
+    """
+    import asyncio
+    import os
+
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from src.config import settings
+    from src.db.models import BackgroundTask, TaskStatus
+    from src.services.import_pipeline_service import ImportPipelineService
+
+    logger.info(f"Starting AI import for project: {project_id}, floor: {floor_id}")
+
+    try:
+        self.update_state(state='PROGRESS', meta={'status': 'AI解析中', 'progress': 10})
+
+        # ファイル読み込み
+        with open(file_path, "rb") as f:
+            content = f.read()
+
+        # 非同期DB接続
+        async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+        engine = create_async_engine(async_db_url)
+        async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+        async def run_import():
+            async with async_session() as db:
+                self.update_state(state='PROGRESS', meta={'status': 'パイプライン実行中', 'progress': 30})
+
+                result = await ImportPipelineService.run_import_pipeline(
+                    db=db,
+                    project_id=UUID(project_id),
+                    image_data=content,
+                    floor_id=UUID(floor_id),
+                    use_mock=use_mock,
+                )
+
+                # BackgroundTask テーブルを更新
+                status = TaskStatus.COMPLETED if result.get("status") != "FAILED" else TaskStatus.FAILED
+                await db.execute(
+                    update(BackgroundTask)
+                    .where(BackgroundTask.name == f"ai-import-{project_id}")
+                    .values(
+                        status=status,
+                        result={
+                            "progress": 100,
+                            "message": "AI解析完了" if status == TaskStatus.COMPLETED else f"エラー: {result.get('error')}",
+                            "status": "success" if status == TaskStatus.COMPLETED else "failed",
+                            "members_created": result.get("members_created", 0),
+                        },
+                    ),
+                )
+                await db.commit()
+
+                return result
+
+        result = asyncio.run(run_import())
+
+        # temp ファイル削除
+        try:
+            os.remove(file_path)
+        except OSError:
+            pass
+
+        logger.info(f"AI import completed for project: {project_id}")
+        return {"status": "success", "project_id": project_id, "result": str(result)}
+
+    except Exception as e:
+        logger.error(f"AI import failed: {e}")
+        self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
+        raise
