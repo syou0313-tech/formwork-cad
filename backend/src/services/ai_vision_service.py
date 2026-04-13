@@ -63,19 +63,52 @@ class AIVisionService:
 
 ### STEP 4: 大梁の拾い出し（GIR）
 柱と柱を結ぶ大梁を抽出する。アンカー柱に接続するものから順に。
+各大梁について以下を必ず記録:
+- from_grid: 始点の通り芯ラベル（例: "①"）
+- to_grid: 終点の通り芯ラベル（例: "③"）
+- direction: "X"（東西方向）or "Y"（南北方向）
+- width, depth: 梁の断面寸法 b×D（m単位）
+- height: 梁成（m単位）= depth と同じ値
+通り芯ラベルが特定できない場合は null とし confidence を下げる。
 
 ### STEP 5: 小梁の拾い出し（BEM）
 大梁間に架かる小梁を抽出する。
+各小梁について from_grid, to_grid, direction を必ず記録。
+@表記（等間隔配置）がある場合は properties.pitch_mm と properties.count を記録。
 
 ### STEP 6: 壁の拾い出し（WAL）
 柱間を埋める壁を抽出する。
+- 外壁（建物外周）と内壁（間仕切）を両方拾う
+- 壁厚は depth に記録（m単位）
+- from_grid, to_grid で壁がどの通り芯間にあるか記録
 
 ### STEP 7: スラブの拾い出し（SLB）
 梁に囲まれた範囲のスラブを抽出する。
+- スラブ厚は height に記録（m単位）
 
-### STEP 8: その他の部材
+### STEP 8: 基礎の拾い出し（FND）
+柱直下の独立基礎を抽出する。基礎伏図がある場合:
+- type: "FND"
+- name: F1, F2 等
+- width, depth: 基礎の平面寸法（m単位）
+- height: 基礎の高さ（m単位）
+- grid_location: 通り芯交点ラベル（例: "①-A"）
+
+### STEP 9: 地中梁の拾い出し（FGB）
+基礎間を結ぶ地中梁を抽出する。
+- from_grid, to_grid, direction を必ず記録
+- width, depth: 断面寸法（m単位）
+
+### STEP 10: パラペットの拾い出し（PAR）
+屋上外周のパラペット（立上り壁）を抽出する。
+- type: "PAR"
+- width: パラペット長さ（m）, depth: 厚さ（m）, height: 高さ（m）
+
+### STEP 11: その他の部材
 - STR（階段）: step_count, riser(mm), tread(mm) を properties に記録
-- FND（基礎）, FGB（地中梁）, PIT（ピット）等
+- EVE（庇）: 出幅・厚さを width, height に記録
+- HRW（手摺壁）: バルコニー・階段の腰壁。height, depth を記録
+- PIT（ピット）: 寸法を記録
 
 ## 座標の考え方
 - 座標はアンカーからの「距離」であり、絶対位置ではない
@@ -111,12 +144,18 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                             "relative_y": {"type": "NUMBER"},
                             "pickup_order": {"type": "INTEGER"},
                             "confidence": {"type": "NUMBER", "nullable": True},
+                            "from_grid": {"type": "STRING", "nullable": True},
+                            "to_grid": {"type": "STRING", "nullable": True},
+                            "grid_location": {"type": "STRING", "nullable": True},
+                            "direction": {"type": "STRING", "nullable": True},
                             "properties": {
                                 "type": "OBJECT",
                                 "properties": {
                                     "step_count": {"type": "NUMBER", "nullable": True},
                                     "riser": {"type": "NUMBER", "nullable": True},
-                                    "tread": {"type": "NUMBER", "nullable": True}
+                                    "tread": {"type": "NUMBER", "nullable": True},
+                                    "pitch_mm": {"type": "NUMBER", "nullable": True},
+                                    "count": {"type": "INTEGER", "nullable": True}
                                 },
                                 "nullable": True
                             }

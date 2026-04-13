@@ -22,10 +22,85 @@ class ImportPipelineService:
     1. AI抽出（図面 → アンカー基準の部材リスト + 建物寸法）
     2. Anchorテーブルに建物寸法を記録
     3. 部材をDBに登録（pickup_order・relative_x/y付き）
+    3b. 梁のgrid情報から座標・スパンを解決
     4. 座標解決（アンカー(0,0)基準で絶対座標を算出）
     5. 検証（建物寸法とBounding Boxの整合性チェック）
     6. 積算実行
     """
+
+    @staticmethod
+    def _build_grid_coords(building_dims: dict) -> tuple[list[float], list[float]]:
+        """grid_spacings から累積座標リストを構築"""
+        x_spacings = building_dims.get("grid_spacings_x", [])
+        y_spacings = building_dims.get("grid_spacings_y", [])
+
+        x_coords = [0.0]
+        for s in x_spacings:
+            x_coords.append(x_coords[-1] + float(s))
+
+        y_coords = [0.0]
+        for s in y_spacings:
+            y_coords.append(y_coords[-1] + float(s))
+
+        return x_coords, y_coords
+
+    @staticmethod
+    def _resolve_grid_index(grid_label: str, grid_count: int) -> int | None:
+        """通り芯ラベル → インデックス。丸数字(①-⑳)、数字、アルファベットに対応"""
+        if not grid_label:
+            return None
+
+        # 丸数字 ①-⑳
+        circled = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+        if grid_label in circled:
+            return circled.index(grid_label)
+
+        # 数字 (1, 2, ...)
+        if grid_label.isdigit():
+            return int(grid_label) - 1
+
+        # アルファベット (A, B, C, ...)
+        if len(grid_label) == 1 and grid_label.isalpha():
+            return ord(grid_label.upper()) - ord('A')
+
+        return None
+
+    @staticmethod
+    def _resolve_beam_geometry(member_data: dict, x_coords: list[float], y_coords: list[float]) -> dict:
+        """from_grid/to_grid から梁のスパン・中心座標を計算"""
+        from_grid = member_data.get("from_grid")
+        to_grid = member_data.get("to_grid")
+        direction = member_data.get("direction")
+
+        if not from_grid or not to_grid:
+            return member_data
+
+        if direction == "X":
+            coords = x_coords
+        elif direction == "Y":
+            coords = y_coords
+        else:
+            return member_data
+
+        from_idx = ImportPipelineService._resolve_grid_index(from_grid, len(coords))
+        to_idx = ImportPipelineService._resolve_grid_index(to_grid, len(coords))
+
+        if from_idx is None or to_idx is None:
+            return member_data
+        if from_idx >= len(coords) or to_idx >= len(coords):
+            return member_data
+
+        span = abs(coords[to_idx] - coords[from_idx])
+        center = (coords[from_idx] + coords[to_idx]) / 2
+
+        if direction == "X":
+            member_data["width"] = span
+            member_data["_center_x"] = center
+        elif direction == "Y":
+            member_data["depth"] = span
+            member_data["_center_y"] = center
+
+        return member_data
 
     @staticmethod
     async def run_import_pipeline(
@@ -91,8 +166,16 @@ class ImportPipelineService:
             )
             logger.info(f"Cleared existing members for floor {floor_id}")
 
+            # 3b. grid座標テーブルを構築（梁のスパン計算に使用）
+            x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
+            logger.info(f"Grid coords: X={x_coords}, Y={y_coords}")
+
             new_members = []
             for m in members_data:
+                # 梁系(GIR/BEM/FGB)でfrom_grid/to_gridがあれば座標・スパンを解決
+                if m.get("type") in ("GIR", "BEM", "FGB") and m.get("from_grid"):
+                    m = ImportPipelineService._resolve_beam_geometry(m, x_coords, y_coords)
+
                 new_member = Member(
                     floor_id=floor_id,
                     type=m.get("type", "OTH"),
@@ -105,8 +188,8 @@ class ImportPipelineService:
                     relative_y=float(m.get("relative_y", 0.0)),
                     pickup_order=m.get("pickup_order"),
                     confidence_score=float(m.get("confidence", 1.0)),
-                    pos_x=0.0,
-                    pos_y=0.0,
+                    pos_x=float(m.get("_center_x", 0.0)),
+                    pos_y=float(m.get("_center_y", 0.0)),
                     pos_z=float(m.get("pos_z", 0.0)) if m.get("pos_z") is not None else 0.0,
                 )
                 db.add(new_member)

@@ -43,6 +43,13 @@ class DetectedMember:
     parent_id: Optional[str] = None      # 親部材ID (開口の場合)
     warnings: list[str] = field(default_factory=list)
     raw_response: Optional[str] = None   # AI生の応答
+    # 通り芯参照（梁・地中梁の配置に必須）
+    from_grid: Optional[str] = None      # 始点通り芯 (例: "①", "A")
+    to_grid: Optional[str] = None        # 終点通り芯 (例: "③", "C")
+    grid_location: Optional[str] = None  # 点部材の通り芯位置 (例: "①-A")
+    direction: Optional[str] = None      # 梁方向 ("X" or "Y")
+    length_mm: float = 0.0              # 梁スパン長 (mm)
+    thickness_mm: float = 0.0           # 壁・パラペット厚 (mm)
 
 
 @dataclass
@@ -342,8 +349,16 @@ confidence を 0.6 に設定し WARNING を付与
                         geometry=[tuple(p) for p in m.get("geometry", [])],
                         width_mm=m.get("width_mm", 0),
                         depth_mm=m.get("depth_mm", 0),
+                        height_mm=m.get("height_mm", 0),
                         confidence=m.get("confidence", 0),
-                        raw_response=response_text
+                        parent_id=m.get("parent_id") or m.get("parent_wall_id") or m.get("parent_column"),
+                        raw_response=response_text,
+                        from_grid=m.get("from_grid"),
+                        to_grid=m.get("to_grid"),
+                        grid_location=m.get("grid_location"),
+                        direction=m.get("direction"),
+                        length_mm=m.get("length_mm", 0),
+                        thickness_mm=m.get("thickness_mm", 0),
                     )
                     result.members.append(member)
                 

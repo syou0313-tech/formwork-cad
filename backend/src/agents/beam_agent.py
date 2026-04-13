@@ -177,7 +177,13 @@ FOR 各記号:
 3. **形状確認**: 記号周辺の細長い矩形を特定
 4. **寸法読取**: b×D 形式の寸法を読み取る
 5. **@表記確認**: 等間隔配置がある場合は本数を計算
-6. **凡例照合**: 検出寸法と凡例を比較
+6. **通り芯参照の記録（必須）**:
+   - 小梁がどの大梁間に配置されているか特定
+   - 始点の通り芯ラベル → from_grid（例: "A"）
+   - 終点の通り芯ラベル → to_grid（例: "C"）
+   - 梁の方向 → direction（"X" or "Y"）
+   - 梁長さ → length_mm
+7. **凡例照合**: 検出寸法と凡例を比較
 
 ## 確信度の基準
 
@@ -196,6 +202,10 @@ FOR 各記号:
             "center": [x, y],
             "width_mm": 300,
             "depth_mm": 600,
+            "direction": "X",
+            "from_grid": "②",
+            "to_grid": "③",
+            "length_mm": 3050,
             "pitch_mm": 1000,
             "count": 5,
             "confidence": 0.95
@@ -205,6 +215,11 @@ FOR 各記号:
     "errors": []
 }}
 ```
+
+## from_grid / to_grid の記録ルール（必須）
+
+- 小梁が架かっている大梁間の通り芯ラベルを記録する
+- from_grid / to_grid が特定できない場合は null とし、confidence を 0.5 以下に設定
 """
     
     def get_negative_check_prompt(self) -> str:
