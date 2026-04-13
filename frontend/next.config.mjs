@@ -10,14 +10,17 @@ const nextConfig = {
         ignoreBuildErrors: true,
     },
     async rewrites() {
+        // Docker環境: backend コンテナの内部ホスト名を使用
+        // NEXT_PUBLIC_API_URL が設定されていればそれを使い、なければ Docker 内部通信
+        const backendUrl = process.env.BACKEND_INTERNAL_URL || 'http://backend:8000';
         return [
             {
                 source: '/api/:path*',
-                destination: 'http://localhost:8000/api/:path*',
+                destination: `${backendUrl}/api/:path*`,
             },
             {
                 source: '/uploads/:path*',
-                destination: 'http://localhost:8000/uploads/:path*',
+                destination: `${backendUrl}/uploads/:path*`,
             },
         ];
     },

@@ -29,6 +29,10 @@ interface ProjectPageProps {
 }
 
 export default function ProjectPage({ params }: ProjectPageProps) {
+    // ハイドレーションガード
+    const [isHydrated, setIsHydrated] = useState(false);
+    useEffect(() => { setIsHydrated(true); }, []);
+
     const {
         setProject,
         setCurrentFloor,
@@ -427,7 +431,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     </div>
 
                     {/* Export Panel Overlay */}
-                    {isExportPanelOpen && (
+                    {isHydrated && isExportPanelOpen && (
                         <MLITExportPanel onClose={() => setExportPanelOpen(false)} />
                     )}
                 </main>
@@ -435,27 +439,29 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 <PropertyPanel />
             </div>
 
-            {/* 積算結果モーダル */}
-            <CalculationModal
-                isOpen={isCalculationModalOpen}
-                onClose={() => setCalculationModalOpen(false)}
-                result={calculationResult}
-                isLoading={isCalculating}
-                progress={calculationProgress}
-                currentMode={calculationMode}
-                onModeChange={async (newMode) => {
-                    setCalculationMode(newMode);
-                    if (currentProject && !isCalculating) {
-                        setIsCalculating(true);
-                        try {
-                            const result = await CalculationService.getCalculation(currentProject.id, newMode);
-                            setCalculationResult(result);
-                        } finally {
-                            setIsCalculating(false);
+            {/* 積算結果モーダル（ハイドレーション後のみ） */}
+            {isHydrated && (
+                <CalculationModal
+                    isOpen={isCalculationModalOpen}
+                    onClose={() => setCalculationModalOpen(false)}
+                    result={calculationResult}
+                    isLoading={isCalculating}
+                    progress={calculationProgress}
+                    currentMode={calculationMode}
+                    onModeChange={async (newMode) => {
+                        setCalculationMode(newMode);
+                        if (currentProject && !isCalculating) {
+                            setIsCalculating(true);
+                            try {
+                                const result = await CalculationService.getCalculation(currentProject.id, newMode);
+                                setCalculationResult(result);
+                            } finally {
+                                setIsCalculating(false);
+                            }
                         }
-                    }
-                }}
-            />
+                    }}
+                />
+            )}
         </div>
     );
 }

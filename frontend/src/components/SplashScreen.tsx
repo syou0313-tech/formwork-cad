@@ -65,7 +65,7 @@ export function SplashScreen({ minDisplayTime = 3000 }: { minDisplayTime?: numbe
         };
     }, [minDisplayTime]);
 
-    if (isRemoved) return null;
+    if (isRemoved) return <div />;
 
     return (
         <div className={`fixed inset-0 z-[100] bg-[#0a0a0f] text-white flex flex-col items-center justify-center transition-opacity duration-700 ${isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>

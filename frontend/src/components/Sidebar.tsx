@@ -19,8 +19,13 @@ import { CalculationDetailPanel } from './CalculationDetailPanel';
 import { MemberEditor } from './MemberEditor';
 import { WarningList } from './WarningList';
 import { AIVisionImportPanel } from './AIVisionImportPanel';
+import { GridEditor } from './GridEditor';
 
 export default function Sidebar() {
+    // ハイドレーションガード: SSR/CSR不一致によるinsertBeforeエラーを防止
+    const [isHydrated, setIsHydrated] = useState(false);
+    useEffect(() => { setIsHydrated(true); }, []);
+
     const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
     const [isAIAnalysisPanelOpen, setIsAIAnalysisPanelOpen] = useState(false);
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
@@ -308,6 +313,9 @@ export default function Sidebar() {
                 </button>
             </div>
 
+            {/* 通り芯エディタ */}
+            {currentFloorId && <GridEditor />}
+
             {/* 部材一覧 */}
             <div className="flex-1 overflow-y-auto p-2">
                 <div className="text-xs text-gray-400 mb-2">
@@ -432,61 +440,53 @@ export default function Sidebar() {
                 </div>
             </div>
 
-            <AnalysisModal
-                isOpen={isAnalysisModalOpen}
-                onClose={() => setIsAnalysisModalOpen(false)}
-                projectId={currentProject!.id}
-            />
-
-            {/* AI窓口エージェント */}
-            {
-                isAIAnalysisPanelOpen && (
-                    <AIAnalysisPanel
-                        onClose={() => setIsAIAnalysisPanelOpen(false)}
+            {/* モーダル群: ハイドレーション後のみ描画 */}
+            {isHydrated && (
+                <>
+                    <AnalysisModal
+                        isOpen={isAnalysisModalOpen}
+                        onClose={() => setIsAnalysisModalOpen(false)}
+                        projectId={currentProject!.id}
                     />
-                )
-            }
 
-            {/* 官公庁フォーマット出力 */}
-            {
-                isMLITExportPanelOpen && (
-                    <MLITExportPanel
-                        onClose={() => setIsMLITExportPanelOpen(false)}
+                    {isAIAnalysisPanelOpen && (
+                        <AIAnalysisPanel
+                            onClose={() => setIsAIAnalysisPanelOpen(false)}
+                        />
+                    )}
+
+                    {isMLITExportPanelOpen && (
+                        <MLITExportPanel
+                            onClose={() => setIsMLITExportPanelOpen(false)}
+                        />
+                    )}
+
+                    {isCalcDetailPanelOpen && (
+                        <CalculationDetailPanel
+                            onClose={() => setIsCalcDetailPanelOpen(false)}
+                        />
+                    )}
+
+                    {isVisionImportPanelOpen && (
+                        <AIVisionImportPanel
+                            onClose={() => setIsVisionImportPanelOpen(false)}
+                        />
+                    )}
+
+                    <CalculationModal
+                        isOpen={isCalculationModalOpen}
+                        onClose={() => setIsCalculationModalOpen(false)}
+                        result={calculationResult}
+                        isLoading={isCalculating}
+                        progress={isCalculating ? {
+                            current: Math.round((calculationProgress / 100) * (currentFloor?.members.length || 0)),
+                            total: currentFloor?.members.length || 0,
+                            percent: calculationProgress,
+                            memberName: calculationMessage,
+                        } : null}
                     />
-                )
-            }
-
-            {/* 計算詳細パネル */}
-            {
-                isCalcDetailPanelOpen && (
-                    <CalculationDetailPanel
-                        onClose={() => setIsCalcDetailPanelOpen(false)}
-                    />
-                )
-            }
-
-            {/* AI Vision Import Panel (Phase 6/7) */}
-            {
-                isVisionImportPanelOpen && (
-                    <AIVisionImportPanel
-                        onClose={() => setIsVisionImportPanelOpen(false)}
-                    />
-                )
-            }
-
-            {/* Calculation Modal */}
-            <CalculationModal
-                isOpen={isCalculationModalOpen}
-                onClose={() => setIsCalculationModalOpen(false)}
-                result={calculationResult}
-                isLoading={isCalculating}
-                progress={isCalculating ? {
-                    current: Math.round((calculationProgress / 100) * (currentFloor?.members.length || 0)),
-                    total: currentFloor?.members.length || 0,
-                    percent: calculationProgress,
-                    memberName: calculationMessage,
-                } : null}
-            />
+                </>
+            )}
         </aside >
     );
 }

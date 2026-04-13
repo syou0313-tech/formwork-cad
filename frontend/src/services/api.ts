@@ -21,7 +21,11 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         const status = error.response?.status;
-        const msg = error.response?.data?.detail || error.message || 'An unexpected error occurred';
+        // 統一エラー形式（新）と従来形式（旧）の両方をサポート
+        const msg = error.response?.data?.error?.message
+            || error.response?.data?.detail
+            || error.message
+            || 'An unexpected error occurred';
 
         console.error('API Error:', error.response?.data || error.message);
 
@@ -236,4 +240,44 @@ export const auditApi = {
 // Health API
 export const healthApi = {
     check: () => api.get('/api/health'),
+};
+
+// Grids API
+export const gridsApi = {
+    list: async (floorId: string) => {
+        const res = await api.get(`/api/floors/${floorId}/grids`);
+        return res.data;
+    },
+    create: async (floorId: string, data: { axis_type: string; label: string; coordinate: number }) => {
+        const res = await api.post(`/api/floors/${floorId}/grids`, data);
+        return res.data;
+    },
+    update: async (gridId: string, data: { axis_type: string; label: string; coordinate: number }) => {
+        const res = await api.put(`/api/grids/${gridId}`, data);
+        return res.data;
+    },
+    delete: async (gridId: string) => {
+        const res = await api.delete(`/api/grids/${gridId}`);
+        return res.data;
+    },
+};
+
+// Openings API
+export const openingsApi = {
+    list: async (memberId: string) => {
+        const res = await api.get(`/api/members/${memberId}/openings`);
+        return res.data;
+    },
+    create: async (memberId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {
+        const res = await api.post(`/api/members/${memberId}/openings`, data);
+        return res.data;
+    },
+    update: async (openingId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {
+        const res = await api.put(`/api/openings/${openingId}`, data);
+        return res.data;
+    },
+    delete: async (openingId: string) => {
+        const res = await api.delete(`/api/openings/${openingId}`);
+        return res.data;
+    },
 };

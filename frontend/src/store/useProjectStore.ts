@@ -18,6 +18,7 @@ export interface Member {
     pos_z: number;
     formwork_area?: number;
     formwork_area_sfcgal?: number; // Strict 3D Calculation Result
+    effective_area?: number; // formwork - opening deductions
     isDirty?: boolean; // True if geometry changed since last calculation
     confidence?: number;
     is_confirmed?: boolean;
@@ -41,6 +42,21 @@ export interface Member {
     needs_review?: boolean; // 人間によるレビューが必要
     review_reason?: string; // レビューが必要な理由
     properties?: Record<string, unknown>; // Flexible container for specialized attributes (Stairs, etc.)
+}
+
+export interface Opening {
+    id: string;
+    member_id: string;
+    type: string;
+    name?: string;
+    width: number;
+    height: number;
+    offset_x: number;
+    offset_z: number;
+    area?: number;
+    is_deducted?: boolean;
+    edge_area?: number;
+    geometry_2d?: string;
 }
 
 export interface Grid {

@@ -7,8 +7,10 @@
 import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/useProjectStore';
 import { SafetySection } from './properties/SafetySection';
+import { StairSection } from './properties/StairSection';
 import { DimensionSection } from './properties/DimensionSection';
 import { PositionSection } from './properties/PositionSection';
+import { OpeningEditor } from './OpeningEditor';
 
 const MEMBER_TYPE_LABELS: Record<string, string> = {
     COL: '柱',
@@ -104,6 +106,11 @@ export function PropertyPanel() {
             <DimensionSection member={selectedMember} />
             <PositionSection member={selectedMember} />
 
+            {/* 開口部エディタ (WAL型部材のみ) */}
+            {selectedMember.type === 'WAL' && (
+                <OpeningEditor memberId={selectedMember.id} />
+            )}
+
             {/* 積算結果 (UX Enhanced) */}
             <div className="p-4 border-b border-border">
                 <div className="flex items-center justify-between mb-2">
@@ -120,6 +127,17 @@ export function PropertyPanel() {
                     </div>
                 ) : (
                     <div className="text-gray-500 text-sm italic">未計算</div>
+                )}
+                {/* 有効面積（開口控除後） */}
+                {selectedMember.effective_area !== undefined && selectedMember.effective_area !== null && (
+                    <div className="text-sm text-blue-400 mt-1">
+                        有効面積: {selectedMember.effective_area.toFixed(2)} m²
+                        {selectedMember.formwork_area_sfcgal && selectedMember.effective_area < selectedMember.formwork_area_sfcgal && (
+                            <span className="text-xs text-gray-500 ml-1">
+                                (開口控除: -{(selectedMember.formwork_area_sfcgal - selectedMember.effective_area).toFixed(2)})
+                            </span>
+                        )}
+                    </div>
                 )}
                 {/* Legacy formwork_area (for reference) */}
                 {selectedMember.formwork_area && (

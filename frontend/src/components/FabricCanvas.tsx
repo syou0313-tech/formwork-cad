@@ -229,15 +229,27 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
         fabricRef.current = canvas;
 
-        // Zoom Handling
+        // Zoom Handling（マウス/トラックパッド両対応）
         canvas.on('mouse:wheel', (opt: TPointerEventInfo<WheelEvent>) => {
             const delta = opt.e.deltaY;
             let zoom = canvas.getZoom();
-            zoom *= 0.999 ** delta;
+
+            // deltaの大きさに応じて感度を調整
+            // マウス: delta≈100, トラックパッド: delta≈1-30
+            const absDelta = Math.abs(delta);
+            let factor: number;
+            if (absDelta > 50) {
+                // マウスホイール: 1ノッチで約10%ズーム
+                factor = delta > 0 ? 0.9 : 1.1;
+            } else {
+                // トラックパッド: 滑らかにスケール
+                factor = 1 - delta * 0.003;
+            }
+            zoom *= factor;
+
             if (zoom > 20) zoom = 20;
             if (zoom < 0.01) zoom = 0.01;
 
-            // Zoom to Point
             canvas.zoomToPoint(new Point(opt.e.offsetX, opt.e.offsetY), zoom);
 
             opt.e.preventDefault();
@@ -247,14 +259,21 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             drawGrid(canvas);
         });
 
-        // Pan Handling (Alt + Drag or Middle Click)
+        // Pan Handling: 空白ドラッグ / Alt+ドラッグ / ミドルクリック
         let isDragging = false;
         let lastPosX = 0;
         let lastPosY = 0;
 
         canvas.on('mouse:down', (opt: TPointerEventInfo) => {
             const evt = opt.e;
-            if (evt instanceof MouseEvent && (evt.altKey || evt.button === 1)) { // Alt or Middle
+            if (!(evt instanceof MouseEvent)) return;
+
+            // Alt or Middle → 無条件パン
+            // 左クリック＆部材なし → 空白パン
+            const isAltOrMiddle = evt.altKey || evt.button === 1;
+            const clickedOnEmpty = !opt.target;
+
+            if (isAltOrMiddle || (evt.button === 0 && clickedOnEmpty)) {
                 isDragging = true;
                 canvas.selection = false;
                 lastPosX = evt.clientX;
@@ -425,7 +444,11 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             // Simple WKT Parser (POLYGON((x y, x y, ...)))
             const parsePolygonWKT = (wkt: string) => {
                 try {
-                    const content = wkt.replace('POLYGON((', '').replace('))', '');
+                    // Shapely WKT: "POLYGON ((x y, ...))" / PostGIS: "POLYGON((x y,...))"
+                    // 両形式に対応: 括弧間のスペース有無を正規表現で処理
+                    const match = wkt.match(/POLYGON\s*\(\((.*?)\)\)/);
+                    if (!match) return null;
+                    const content = match[1];
                     const pairs = content.split(',');
                     return pairs.map(p => {
                         const [x, y] = p.trim().split(' ').map(Number);

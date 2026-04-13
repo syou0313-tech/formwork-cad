@@ -79,10 +79,10 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         scene.background = new THREE.Color(0x0a0a0f);
         sceneRef.current = scene;
 
-        // カメラ (建物の中心 (5, 7.5) を見下ろす位置へ)
+        // カメラ (建物を斜め上から見下ろす)
         const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
-        camera.position.set(20, 20, 10); // 右手前上方から
-        camera.lookAt(5, 0, -7.5);
+        camera.position.set(15, 12, 10); // 右手前上方から
+        camera.lookAt(3.5, 1.5, -2);
         cameraRef.current = camera;
 
         // レンダラー
@@ -96,7 +96,12 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
         controls.dampingFactor = 0.05;
-        controls.target.set(5, 0, -7.5); // 建物の中心 (X=5, Y=7.5 -> Three.js Z=-7.5)
+        controls.target.set(3.5, 1.5, -2); // 建物の中心
+        controls.minDistance = 0.1;   // 建物内部に入れる
+        controls.maxDistance = 100;   // 果てしなく離れない
+        controls.zoomSpeed = 1.2;    // ズーム感度
+        controls.panSpeed = 0.8;     // パン感度
+        controls.rotateSpeed = 0.8;  // 回転感度
         controlsRef.current = controls;
 
         // ライト
@@ -295,65 +300,21 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         const h = member.height || 3;
         const d = member.depth || 0.5;
 
-        let isWktSuccess = false;
-
         // SFCGAL (Effective Geometry) モードかつデータがあればそれを使う
         if (showEffectiveGeometry && netGeometries.has(member.id)) {
             geometry = netGeometries.get(member.id)!.clone();
             geometry.rotateX(-Math.PI / 2);
-        } else if (member.geometry && member.geometry.startsWith('POLYGON')) {
-            // WKT Geometry Fallback (Slabs, complex shapes)
-            // Handle "POLYGON Z ((...))" and "POLYGON((...))"
-            // Extract content between double parentheses
-            const match = member.geometry.match(/\(\((.*?)\)\)/);
-            if (match && match[1]) {
-                const pointsStr = match[1];
-                const points = pointsStr.split(',').map(pair => {
-                    // Split by spaces, filter out empty strings (regex handles multiple spaces)
-                    const coords = pair.trim().split(/\s+/).map(parseFloat);
-                    // Take first two coordinates (X, Y)
-                    return new THREE.Vector2(coords[0] / 1000, coords[1] / 1000); // mm -> meters
-                });
-
-                if (points.length >= 3) {
-                    const shape = new THREE.Shape(points);
-                    const h_meter = (member.height || 3500) / 1000;
-                    geometry = new THREE.ExtrudeGeometry(shape, { depth: h_meter, bevelEnabled: false });
-                    geometry.rotateX(-Math.PI / 2); // Rotate to lie flat on XZ plane (Y-up)
-                    geometry.center(); // Center the geometry to avoid origin offset issues
-
-                    // Re-apply verify absolute position logic? 
-                    // NO. If we center the geometry, we lose the absolute position from WKT.
-                    // Ideally we keep absolute position.
-                    // Let's NOT center it, but ensure we use (0, pos.y, 0)
-                    // Wait, if `ThreeCanvas` relies on `coordinateService.worldToThree`, we should probably 
-                    // use Box logic behavior: geometry is centered, position is absolute.
-                    // But WKT shape is irregular.
-
-                    // Let's stick to Absolute Geometry strategy for now, as that's what SFCGAL does.
-                    // BUT parseWKT converts to meters (local scale).
-                    // The member.geometry is in RAW World Coordinates (mm).
-                    // So geometry vertices are at ~15m.
-                    // So mesh should be at (0, Y, 0).
-
-                    // Revert centering.
-                    // geometry.center(); 
-
-                    isWktSuccess = true;
-                } else {
-                    geometry = new THREE.BoxGeometry(w, h, d);
-                }
-            } else {
-                geometry = new THREE.BoxGeometry(w, h, d);
-            }
         } else {
+            // Phase 2: 全部材を BoxGeometry で描画
             geometry = new THREE.BoxGeometry(w, h, d);
         }
 
         const material = new THREE.MeshPhongMaterial({
             color: color,
             transparent: true,
-            opacity: isSelected ? 1.0 : 0.8,
+            opacity: isSelected ? 0.9 : 0.7,
+            side: THREE.DoubleSide,
+            depthWrite: false,
             emissive: isSelected ? 0xffffff : 0x000000,
             emissiveIntensity: isSelected ? 0.2 : 0,
             wireframe: showEffectiveGeometry && !netGeometries.has(member.id)
@@ -364,11 +325,8 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         if (showEffectiveGeometry && netGeometries.has(member.id)) {
             // SFCGAL has absolute coordinates
             mesh.position.set(0, 0, 0);
-        } else if (isWktSuccess) {
-            // WKT is absolute XY (converted to meters), need Elevation (Three Y)
-            mesh.position.set(0, pos.y, 0);
         } else {
-            // Box Geometry (Relative/Centered) or Fallback
+            // BoxGeometry: 中心座標で配置
             mesh.position.set(pos.x, pos.y, pos.z);
         }
 
@@ -558,9 +516,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                 if (m.pos_y + (m.depth || 0) > maxY) maxY = m.pos_y + (m.depth || 0);
 
                 // Classification: Box vs Complex (Hybrid Rendering Strategy)
+                // Phase 2: WKT POLYGON は使わない。SFCGAL or 鉄筋表示のみ Complex
                 const isComplex =
                     (showEffectiveGeometry && netGeometries.has(m.id)) ||
-                    (m.geometry && m.geometry.startsWith('POLYGON')) ||
                     (!!m.rebar_size && !showEffectiveGeometry);
 
                 if (isComplex) {
@@ -591,11 +549,10 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
 
         // 2-A. Render Complex Members (Individual Meshes)
+        // NOTE: pos_z は絶対座標。worldToThree() で Three.js Y に変換済み。elevation 加算は不要。
         targetFloors.forEach(floor => {
-            const elevation = floor.elevation || 0;
             complexMembers.filter(m => floor.members.some(fm => fm.id === m.id)).forEach(member => {
                 const mesh = createMemberMesh(member);
-                mesh.position.y += elevation;
                 scene.add(mesh);
                 memberMeshesRef.current.set(member.id, mesh);
             });
@@ -607,7 +564,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             const baseMaterial = new THREE.MeshPhongMaterial({
                 color: 0xffffff, // Vertex Colors will override
                 transparent: true,
-                opacity: 0.8,
+                opacity: 0.7,
+                side: THREE.DoubleSide,   // 内側からも面が見える
+                depthWrite: false,        // 半透明の重なり表示を改善
             });
 
             const instancedMesh = new THREE.InstancedMesh(baseGeometry, baseMaterial, boxMembers.length);
@@ -637,8 +596,8 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                     z: member.pos_z,
                 });
 
-                // Adjust Y by Elevation
-                const finalY = pos.y + elevation;
+                // pos_z は絶対座標。worldToThree() で Y に変換済み。elevation 加算は不要。
+                const finalY = pos.y;
 
                 dummy.position.set(pos.x, finalY, pos.z);
                 dummy.scale.set(w, h, d);
@@ -663,9 +622,8 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             instancedMeshRef.current = instancedMesh;
         }
 
-        // 3. Render Grids (Unchanged)
+        // 3. Render Grids（基準面 Y=0.05 に描画）
         targetFloors.forEach(floor => {
-            const elevation = floor.elevation || 0;
             if (floor.grids && floor.grids.length > 0) {
                 floor.grids.forEach(g => {
                     const material = new THREE.LineBasicMaterial({
@@ -675,7 +633,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                     });
 
                     const points = [];
-                    const yPos = elevation + 0.05;
+                    const yPos = 0.05;
 
                     if (g.axis_type === 'X') {
                         const x = g.coordinate;
