@@ -17,6 +17,9 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.opening_service import OpeningProcessingService
+from src.utils.jis_round import jis_round
+
 logger = logging.getLogger(__name__)
 
 
@@ -31,13 +34,6 @@ class FormworkResult:
     net_area: float         # 有効型枠面積（= gross - deduction）
     concrete_volume: float  # コンクリート体積
     reasons: list           # 計算根拠
-
-
-def jis_round(value: float, decimals: int = 2) -> float:
-    """JIS Z 8401 丸め（偶数丸め）"""
-    import decimal
-    d = decimal.Decimal(str(value))
-    return float(d.quantize(decimal.Decimal(10) ** -decimals, rounding=decimal.ROUND_HALF_EVEN))
 
 
 class EstimationService:
@@ -124,7 +120,17 @@ class EstimationService:
 
             results.append(r)
 
-        # DB更新: estimation_area カラムに書き込み + needs_reviewクリア
+        # 計算根拠の冪等化: 同一プロジェクトの既存 calculation_reasons を削除
+        # 再計算時に reason が二重に積まれないようにする
+        await db.execute(
+            text("DELETE FROM calculation_reasons WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+
+        # 計算根拠の input_values 生成用に部材行マップを作成
+        member_by_id = {str(m.id): m for m in members}
+
+        # DB更新: estimation_area カラム + needs_reviewクリア + 計算根拠ログ
         for r in results:
             await db.execute(text("""
                 UPDATE members SET
@@ -138,6 +144,31 @@ class EstimationService:
                 "cv": jis_round(r.concrete_volume, 3),
                 "mid": r.member_id,
             })
+
+            # 計算根拠ログ（公共工事監査用・reason ごとに 1 行）
+            member = member_by_id.get(r.member_id)
+            if member is None:
+                continue
+            input_values = {
+                "width": float(member.width or 0),
+                "depth": float(member.depth or 0),
+                "height": float(member.height or 0),
+                "gross_area": jis_round(r.gross_area, 2),
+                "deduction": jis_round(r.deduction, 2),
+                "net_area": jis_round(r.net_area, 2),
+            }
+            for reason_text in r.reasons:
+                await OpeningProcessingService.log_calculation_reason(
+                    db=db,
+                    project_id=project_id,
+                    member_id=member.id,
+                    calculation_type="formwork",
+                    rule_applied=f"{r.member_type}型枠計算",
+                    input_values=input_values,
+                    output_value=jis_round(r.net_area, 2),
+                    reasoning=reason_text[:500],  # CalculationReason.reasoning VARCHAR(500)
+                )
+
         await db.commit()
 
         # サマリー
