@@ -56,3 +56,11 @@ docker-compose.override.yml
 # docker-compose.yml (旧版) がルートの data/ にマウントして作成する
 # 現行は PostgreSQL を使用するため、ルートの data/ は追跡しない
 data/
+
+# Legacy / archived projects (2026-05-08 退避)
+# 同居していた過去 PoC を ~/Projects/_archive/formwork-cad-legacy-2026-05/ に退避済み
+# 再生成防止のため git 追跡対象外に固定
+ai-quantity-takeoff/
+AtomicSFA/
+# UUID 形式の実験ディレクトリ（退避済み）
+[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f]*/
