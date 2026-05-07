@@ -2,6 +2,7 @@
 アプリケーション設定
 環境変数から設定を読み込む
 """
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 
 
@@ -42,6 +43,16 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # 1時間に延長（長時間計算対応）
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def validate_jwt_secret(cls, v: str, info) -> str:
+        debug = info.data.get("DEBUG", True)
+        if not debug and "dev-secret-key" in v:
+            raise ValueError(
+                "本番環境では JWT_SECRET_KEY を安全な値に変更してください（.env で設定）"
+            )
+        return v
+
     # Invitation
     INVITATION_EXPIRE_HOURS: int = 24
     INVITATION_BASE_URL: str = "http://localhost:3000/invite"
@@ -49,6 +60,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         case_sensitive = True
+        extra = "ignore"  # ngrok など他コンテナ専用の環境変数を許容
 
 
 settings = Settings()
