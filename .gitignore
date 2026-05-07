@@ -41,6 +41,8 @@ npm-debug.log*
 coverage/
 .pytest_cache/
 htmlcov/
+.coverage
+.coverage.*
 
 # Uploads (commented out for AI agent testing)
 # uploads/
@@ -67,3 +69,14 @@ AtomicSFA/
 
 # Test credentials (本リポジトリでは追跡しない)
 login.json
+
+# Dev tooling (使い捨てデバッグ・調査スクリプト群)
+# 本セッションで判明: backend/dev_tools/ には 95 件の使い捨てスクリプトが堆積。
+# 5/8 のクリーンアップで backend/ 直下の同種 93 件を削除済（コミット 6ba27bf）。
+# dev_tools/ 配下も同パターンのため、本ディレクトリは追跡対象外に固定。
+backend/dev_tools/
+
+# Local dev tooling (環境依存設定)
+# ngrok.yml はローカル開発で frontend を外部公開する際の ngrok トンネル設定。
+# 環境ごとに変わるため追跡しない。
+/ngrok.yml
