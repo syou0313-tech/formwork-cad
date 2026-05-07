@@ -64,3 +64,6 @@ ai-quantity-takeoff/
 AtomicSFA/
 # UUID 形式の実験ディレクトリ（退避済み）
 [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f]*/
+
+# Test credentials (本リポジトリでは追跡しない)
+login.json
