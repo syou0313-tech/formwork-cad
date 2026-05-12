@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 from typing import List
 from uuid import UUID
@@ -10,9 +11,9 @@ from shapely.geometry import box
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db
+from src.api.deps import get_current_user, get_db
 from src.api.members import MemberCreate, MemberResponse
-from src.db.models import Floor, Member
+from src.db.models import Floor, Member, User
 
 from ..config import settings
 from ..services.gemini_service import GeminiService
@@ -23,24 +24,38 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+_ALLOWED_EXTENSIONS = {".pdf"}
+
+
 @router.post("/upload")
-async def upload_and_analyze(file: UploadFile = File(...)):
+async def upload_and_analyze(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
     """
     PDF図面をアップロードしてAI解析を実行する
-    
+
     Current Logic:
     1. PDFを一時保存
     2. 画像に変換 (Page 1のみ対象とする: プロトタイプのため)
     3. Geminiで部材検知
     4. 結果をJSONで返却
     """
+    # 拡張子チェック（パストラバーサル対策も兼ねる）
+    original_name = file.filename or ""
+    _, ext = os.path.splitext(original_name)
+    if ext.lower() not in _ALLOWED_EXTENSIONS:
+        raise HTTPException(status_code=400, detail="PDFファイルのみアップロード可能です")
+
+    # ファイル名をランダム化してパストラバーサルを防ぐ
+    safe_filename = secrets.token_hex(16) + ext.lower()
 
     # ファイル保存先の準備
     upload_dir = os.path.join(settings.UPLOAD_DIR, "temp")
     if not os.path.exists(upload_dir):
         os.makedirs(upload_dir, exist_ok=True)
 
-    file_path = os.path.join(upload_dir, file.filename)
+    file_path = os.path.join(upload_dir, safe_filename)
 
     try:
         # PDFを保存
@@ -85,7 +100,7 @@ async def upload_and_analyze(file: UploadFile = File(...)):
 
         return {
             "status": "success",
-            "filename": file.filename,
+            "filename": original_name,
             "page_count": len(image_paths),
             "analyzed_page": 1,
             "image_url": image_url,

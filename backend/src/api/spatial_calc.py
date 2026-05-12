@@ -5,7 +5,6 @@ from uuid import UUID
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.session import get_db_session
-from src.services.spatial_calculation_service import SpatialCalculationService
 from src.db.models import BackgroundTask, TaskStatus, User
 from src.worker import BackgroundWorker
 

@@ -10,6 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from geoalchemy2.shape import to_shape
+
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Project, User
@@ -21,6 +23,15 @@ class ProjectCreate(BaseModel):
     """プロジェクト作成リクエスト"""
     name: str
     description: str | None = None
+
+
+def _wkt(geometry) -> str | None:
+    if geometry is None:
+        return None
+    try:
+        return to_shape(geometry).wkt
+    except Exception:
+        return None
 
 
 class MemberResponse(BaseModel):
@@ -37,12 +48,15 @@ class MemberResponse(BaseModel):
     pos_z: float
     formwork_area: float | None = None
     formwork_area_sfcgal: float | None = None
+    geometry: str | None = None  # WKT Polygon for 2D canvas rendering
     is_locked: bool = False
     is_anchor: bool = False
     relative_x: float | None = None
     relative_y: float | None = None
     pickup_order: int | None = None
     confidence_score: float | None = None
+    integrity_status: str | None = None
+    needs_review: bool = False
 
 
 class GridResponse(BaseModel):
@@ -254,7 +268,15 @@ async def get_project(
                         pos_z=m.pos_z,
                         formwork_area=m.formwork_area,
                         formwork_area_sfcgal=m.formwork_area_sfcgal,
-                        is_locked=m.is_locked
+                        geometry=_wkt(m.geometry),
+                        is_locked=m.is_locked,
+                        is_anchor=m.is_anchor or False,
+                        relative_x=m.relative_x,
+                        relative_y=m.relative_y,
+                        pickup_order=m.pickup_order,
+                        confidence_score=m.confidence_score,
+                        integrity_status=m.integrity_status.value if m.integrity_status else None,
+                        needs_review=m.needs_review or False,
                     ) for m in f.members
                 ],
                 grids=[

@@ -15,6 +15,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.exceptions import CalculationError, NotFoundError
+from src.core.logger import get_logger
 from src.db.models import Project, User
 from src.db.queries import spatial_queries as sq
 from src.services.estimation_service import EstimationService
@@ -22,6 +24,7 @@ from src.services.opening_service import OpeningProcessingService
 from src.services.rebar_service import RebarCalculationService
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
 # ============================================================
@@ -79,8 +82,11 @@ async def process_project_openings(
         await db.execute(sq.UPDATE_EFFECTIVE_AREAS, {"pid": str(project_id)})
         await db.commit()
         return result
+    except (CalculationError, NotFoundError):
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"開口処理エラー: {str(e)}")
+        logger.error("開口処理失敗", extra={"project_id": str(project_id), "error": str(e)}, exc_info=True)
+        raise CalculationError(message=f"開口処理中にエラーが発生しました: {str(e)}")
 
 
 # ============================================================
@@ -107,8 +113,11 @@ async def calculate_estimation(
     try:
         result = await EstimationService.calculate_project(db, project_id)
         return result
+    except (CalculationError, NotFoundError):
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"積算計算エラー: {str(e)}")
+        logger.error("積算計算失敗", extra={"project_id": str(project_id), "error": str(e)}, exc_info=True)
+        raise CalculationError(message=f"積算計算中にエラーが発生しました: {str(e)}")
 
 
 # ============================================================
@@ -189,8 +198,11 @@ async def calculate_member_rebar(
                 for r in results
             ]
         }
+    except (CalculationError, NotFoundError):
+        raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"鉄筋計算エラー: {str(e)}")
+        logger.error("鉄筋計算失敗", extra={"project_id": str(project_id), "member_id": str(request.member_id), "error": str(e)}, exc_info=True)
+        raise CalculationError(message=f"鉄筋計算中にエラーが発生しました: {str(e)}")
 
 
 # ============================================================

@@ -68,14 +68,18 @@ origins = [
     "http://127.0.0.1:3001",
 ]
 
-# ngrok用: 動的URLを許可
+from src.config import settings as _settings
+
+# ngrok用: 開発環境のみ許可（本番では無効）
+_ngrok_regex = r"https://[a-z0-9\-]+\.ngrok-free\.app" if _settings.DEBUG else None
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"https://.*\.ngrok-free\.app",  # ngrok経由アクセス許可
+    allow_origin_regex=_ngrok_regex,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
 )
 
 @app.middleware("http")

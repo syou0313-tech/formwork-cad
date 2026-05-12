@@ -23,15 +23,33 @@ router = APIRouter()
 _background_tasks: set = set()
 
 
+class CalculationDetailItem(BaseModel):
+    id: str
+    name: str
+    type: str
+    floor_name: str
+    formwork_area: float
+    concrete_volume: float
+    effective_area: float | None = None
+
+
 class CalculationResult(BaseModel):
     """積算結果"""
-    project_id: UUID
+    project_id: str
+    mode: str = "standard"
     total_formwork_area: float
     total_concrete_volume: float
     by_floor: dict[str, dict[str, float]]
     by_type: dict[str, dict[str, float]]
-    details: list[dict]
+    details: list[CalculationDetailItem]
     diff: dict | None = None
+
+
+class RecalcResponse(BaseModel):
+    message: str
+    task_id: str
+    celery_task_id: str
+    status: str
 
 
 async def verify_project_access(
@@ -40,10 +58,6 @@ async def verify_project_access(
     org_id: UUID
 ) -> Project:
     """プロジェクトへのアクセス権限を検証 (IDOR対策)"""
-    import logging
-    logger = logging.getLogger("calc_debug")
-    logger.warning(f"DEBUG: verify_project_access pid={project_id} org={org_id}")
-    
     result = await db.execute(
         select(Project)
         .where(Project.id == project_id)
@@ -52,15 +66,7 @@ async def verify_project_access(
     project = result.scalar_one_or_none()
 
     if not project:
-        logger.error(f"DEBUG: Project NOT FOUND for pid={project_id} org={org_id}")
-        # Check if project exists heavily
-        p_check = await db.execute(select(Project).where(Project.id == project_id))
-        p_any = p_check.scalar_one_or_none()
-        if p_any:
-             logger.error(f"DEBUG: Project exists but org mismatch! Project Org={p_any.organization_id}")
-        else:
-             logger.error("DEBUG: Project ID does not exist in DB at all.")
-             
+        logger.warning("project access denied", extra={"project_id": str(project_id), "org_id": str(org_id)})
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
 
     return project
@@ -92,7 +98,7 @@ async def get_calculation(
     return result
 
 
-@router.post("/projects/{project_id}/calculation/recalc")
+@router.post("/projects/{project_id}/calculation/recalc", response_model=RecalcResponse)
 async def recalculate(
     project_id: UUID,
     background_tasks: BackgroundTasks,

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from geoalchemy2 import Geometry
-from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, relationship
 from sqlalchemy.sql import func
@@ -64,6 +64,10 @@ class Organization(Base):
 class User(Base):
     """ユーザー"""
     __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_email", "email"),
+        Index("ix_users_organization_id", "organization_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     organization_id = Column(UUID(as_uuid=True),
@@ -151,7 +155,7 @@ class Project(Base):
     #   "approved_by": null | "user_id",  // 承認者
     #   "approved_at": null | "2026-01-17T12:00:00Z"  // 承認日時
     # }
-    settings = Column(JSONB, nullable=True, default={})
+    settings = Column(JSONB, nullable=True)
 
     # Relationships
     organization = relationship("Organization", back_populates="projects")
@@ -169,6 +173,9 @@ class Project(Base):
 class Floor(Base):
     """階"""
     __tablename__ = "floors"
+    __table_args__ = (
+        Index("ix_floors_project_id", "project_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_id = Column(UUID(as_uuid=True),
@@ -232,6 +239,11 @@ class IntegrityStatus(str, enum.Enum):
 class Member(Base):
     """部材 (Parametric & strict)"""
     __tablename__ = "members"
+    __table_args__ = (
+        Index("ix_members_floor_id", "floor_id"),
+        Index("ix_members_type", "type"),
+        Index("ix_members_floor_id_is_deleted", "floor_id", "is_deleted"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     floor_id = Column(UUID(as_uuid=True),
@@ -318,6 +330,10 @@ class Member(Base):
 class CalculationHistory(Base):
     """積算履歴"""
     __tablename__ = "calculation_histories"
+    __table_args__ = (
+        Index("ix_calculation_histories_project_id", "project_id"),
+        Index("ix_calculation_histories_created_at", "created_at"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_id = Column(UUID(as_uuid=True),
@@ -337,6 +353,9 @@ class Opening(Base):
     Standardized to use PostGIS Geometry
     """
     __tablename__ = "openings"
+    __table_args__ = (
+        Index("ix_openings_member_id", "member_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     member_id = Column(UUID(as_uuid=True),
