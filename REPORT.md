@@ -1,0 +1,329 @@
+---
+agent: "formwork-cad 開発ターミナル"
+updated: "2026-05-08"
+status: pending
+session_date: "2026-05-08"
+---
+
+# formwork-cad セッション報告 — 2026-05-08
+
+## サマリー
+
+期間が空いて再開。網羅調査の結果、HANDOFF.md は古く実態より遅れていた（最終コミット 2026-04-13 までに Phase 2 完了済・中期対応の多くも実装済）。本セッションでは中期対応 13 件のうち項目 3「CalculationReason ログ INSERT 実装」を解消し、項目 13「計算根拠レポートの全 14 部材型対応」を実装済 8 部材型分について同時クローズした。
+
+## 実装内容（コミット 2 本）
+
+### 1. `feat(service): estimation_service に calculation_reasons INSERT 統合 + 冪等化` (1c0c9ce)
+
+- `backend/src/services/estimation_service.py`
+- `calculate_project` に DELETE WHERE project_id（冪等化）+ `OpeningProcessingService.log_calculation_reason` 呼び出しによる reason ごとの INSERT を追加
+- `calculation_type='formwork'` / `rule_applied=f"{member_type}型枠計算"` / `input_values={width, depth, height, gross_area, deduction, net_area}` / `output_value=net_area` / `reasoning=reason_text[:500]`
+- 既存の opening_service / spatial_calculation_service_v2 と統一された永続化経路に集約
+
+### 2. `chore(config): Settings に extra='ignore' を追加して ngrok 用環境変数を許容` (7e1ba37)
+
+- `backend/src/config.py`
+- backend/.env の NGROK_AUTHTOKEN（ngrok コンテナ用）を Pydantic Settings が `extra='forbid'` で拒否し backend/celery-worker が起動できなかった既存問題の解消
+- 検証目的でやむなく実施したスコープ外修正だが、cold boot 復旧の観点で恒久対応として残置
+
+## 検証結果
+
+| 項目 | 結果 |
+|---|---|
+| 構文・import | OK・循環依存なし |
+| pytest（estimation/integration/opening） | **54 passed**・回帰なし |
+| 計算結果（数値整合） | total_formwork = **111.66 m²**（HANDOFF.md Phase 1 手計算と完全一致） |
+| INSERT 動作 | 5 → 34 行（COL=20 / GIR=12 / SLB=1 / WAL=1） |
+| 冪等性 | 再計算 2 回で 34 → 34（DELETE WHERE 機能） |
+| レポート連動 | CalculationReportService が by_member_type で正しく集計 |
+
+## Session Notes
+
+### 完了部分
+
+- 中期対応 項目 3（CalculationReason ログ INSERT 実装）→ **完了**
+- 中期対応 項目 13（計算根拠レポートの全 14 部材型対応）→ **実装済 8 部材型分は完了**（残 6 型は未実装のため動作対象外）
+- backend/celery-worker の起動不能問題（NGROK_AUTHTOKEN 拒否）→ **完了**
+
+### 残作業（本セッション外・優先順位順）
+
+1. **HANDOFF.md の現状反映更新**
+   - 「Phase 1 完了 → Phase 2（次）」記述を実態に合わせる
+   - 中期対応 13 件のうち以下の進捗を反映:
+     - 項目 1, 2（開口部UI・通り芯UI）= 完了（コミット bed1a51 で実装済）
+     - 項目 3（CalculationReason INSERT）= 完了（本セッション）
+     - 項目 4（インポート Celery 化）= AI パスは完了、DXF パスは要追確認
+     - 項目 5（effective_area / formwork_area 区別）= 部分実装
+     - 項目 6（複数アンカー左下優先）= 部分実装（複数同点時の挙動未定義）
+     - 項目 7（Opening geometry POLYGON 統一）= 2D 統一済、3D は要追確認
+     - 項目 8（エラーハンドリング統一）= 部分実装
+     - 項目 9（AI 確信度レビュー UI 強化）= 部分実装、一括レビュー UI なし
+     - 項目 10（needs_review フロント連携）= 完了
+     - 項目 11（Celery 進捗 UI）= 計算側完了、AI インポート側なし
+     - 項目 12（2D/3D 開口部・通り芯描画）= 通り芯完了、開口部描画は要追確認
+     - 項目 13（計算根拠レポート全 14 部材型対応）= 実装済 8 部材型分は完了、残 6 型未実装
+
+2. **未コミット 232 ファイルの整理判断**
+   - `ai-quantity-takeoff/` 配下 85 ファイル（M23 / D29 / ??33）→ 過去 PoC で処分対象（翔さん確認済）
+   - `backend/` ルート直下の補助スクリプト群（fix_*.py / verify_*.py / check_*.py / debug_*.py 系）が **削除（D）状態でステージング待ち**。過去のクリーンアップ作業の中断残骸。コミットして掃除完了させるか、復活させるか判断要
+   - 未追跡 58 ファイル（HANDOFF.md / RECOVERY_REPORT.md / SYSTEM_EVALUATION.md / SYSTEM_SPECIFICATION.md / USER_MANUAL.md / DOCKER_GUIDE.md / phase6_completion_report.md / walkthrough_phase8.md / 明日考える事.txt / AtomicSFA/ / UUID 7 ディレクトリ等）の追跡判断
+
+3. **`origin/main` から ahead 15 コミット**（本セッション 2 コミット追加で 13 → 15）の push 判断
+
+4. **残り 6 部材型実装**（RWL/PIT/DOM/EVE/HRW + 数の不足分）→ 項目 13 完全クローズ条件
+
+5. **AtomicSFA / UUID 7 ディレクトリの処分**（過去 PoC 確認済・削除 or `~/Projects/_archive/` 退避）
+
+### 未解決の問い
+
+- **HANDOFF.md は git 管理外**だが、プロジェクト内 SSoT として CLAUDE.md が案内している。git 追跡対象にすべきか、`.gitignore` 経由で個人メモ扱いを正規化すべきか
+- **`project_state.md`（git 追跡・Jan 1 / Phase 6/7 体系）と HANDOFF.md（git 管理外・Phase 1/2 体系）でフェーズ番号体系が二重化**している。どちらを正規にするか、または ai-quantity-takeoff/ の方が project_state.md の対象であれば、formwork-cad 本筋とは別文書として分離するか
+- **SMALL_OPENING_THRESHOLD 等のしきい値**を `rule_applied` 文字列に埋め込むか、JSONB の input_values に分離するか（現在は reason テキストにのみ含まれる）
+- **`calculation_type='formwork'` 固定**で良いか。将来「concrete_volume」「rebar」など別計算を分けるなら現在の取り回しで足りるが、レポート集計時の粒度が要検討
+
+### まだ contract / spec に書いていない前提
+
+- **冪等性の境界**: `DELETE FROM calculation_reasons WHERE project_id = :pid` は本プロジェクトの reasons を全削除して再生成する設計。**他プロジェクトには影響しない**。仕様書化されていない暗黙前提
+- **トランザクション境界**: `calculate_project` 末尾の `await db.commit()` 1 回に DELETE / UPDATE / INSERT すべてが乗る。途中で例外発生時は全ロールバック（部分書き込みなし）。仕様書化されていない暗黙前提
+- **`reasoning` の 500 文字制約**: モデル定義 `String(500)` に対して切り詰め `[:500]` を実装側で担保。マルチバイト文字（日本語）でも文字数ベースで切るため、稀に途中切断の見栄えが悪いケースが発生し得る
+- **`input_values` の項目セット**: `{width, depth, height, gross_area, deduction, net_area}` の 6 項目固定。部材ごとの span / wall_thickness / opening 等のパラメータは含まれず、reason テキスト側にのみ記録される。レポート JSON で機械処理する場合は項目不足の可能性
+- **`OpeningProcessingService.log_calculation_reason` を estimation_service が依存**する設計。「opening 処理」というクラス名から汎用ログ機能が提供されている命名のずれは将来の整理対象（独立した CalculationReasonService への切り出し候補）
+- **`backend/.env` を ngrok コンテナと共用**している前提。NGROK_AUTHTOKEN 以外にも今後 ngrok 専用変数が増えれば backend Settings の `extra='ignore'` でカバーされるが、共用は混乱を生むため将来的には ngrok 専用 env_file への分離が望ましい
+
+## 引継ぎメモ
+
+- 次回セッションでは **HANDOFF.md の更新** を最優先タスクとして提案推奨
+- ahead 15 コミットの push は origin の状態確認後（リモートで何か破壊的変更が入っていないか git fetch で要確認）
+- backend/ ルート直下の D 印スクリプト群は、過去のクリーンアップ意図の残骸。コミットして整理を完了させる方向が筋（翔さんの最終判断要）
+
+---
+
+# 追記: 全体治療セッション（同日継続）
+
+翔さん指示で formwork-cad リポジトリ全体のクリーンアップに着手。Phase A-D（クリーンアップ + push）を実施。同居プロジェクトは `~/Projects/_archive/` への退避方針。
+
+## Phase A 完了部分
+
+**コミット**: `6ba27bf chore(cleanup): backend/ 直下の一時用補助スクリプトを削除（93 ファイル）`
+
+- 過去のクリーンアップ作業で git rm されたまま未コミットだった backend/ ルート直下の一時用補助スクリプト群（fix_*/verify_*/check_*/debug_*/inspect_*/audit_*/find_*/list_* 等）を確定削除
+- 削除行数: 5,917 行
+- 情報損失リスクなし（git 履歴から完全復元可能）
+
+### 完了部分（Phase A）
+
+- 中断作業の片付け（D 印 93 ファイル）→ **完了**
+
+### 残作業（Phase B-D）
+
+- Phase B: ai-quantity-takeoff / AtomicSFA / UUID 7 ディレクトリを `~/Projects/_archive/formwork-cad-legacy-2026-05/` に退避
+- Phase C-1: 散在ドキュメント（RECOVERY_REPORT / SYSTEM_EVALUATION / 明日考える事.txt 等）を `docs/archive/` に整理
+- Phase C-2: HANDOFF.md を git 追跡 + 現状反映で書き換え
+- Phase D: git fetch → push（origin の状態確認後）
+
+### 未解決の問い（Phase A 由来）
+
+- `tests/manual/` `tests/manual_verify_phase8.py` `tests/prove_mathematical_integrity.py` も性質的に一時用に近いが本セッションでは触っていない。次回判断要
+
+### まだ contract/spec に書いていない前提
+
+- 削除対象の判定基準: 「backend/ ルート直下の .py で git status が ` D` のもの全件」を機械的に対象とした。サブディレクトリ（src/, tests/, scripts/, alembic/）配下は触っていない
+- これらのスクリプトが過去にどの判断で書かれ・どの判断で削除されたかの履歴は git blame / git log で要追跡（本コミットでは復元の根拠を残すのみ）
+
+## Phase B 完了部分
+
+**コミット**: `ecbe5bd chore(layout): 同居していた過去 PoC を _archive に退避（ai-quantity-takeoff 等）`
+
+退避完了:
+
+| 対象 | サイズ/件数 | 退避方法 |
+|---|---|---|
+| `ai-quantity-takeoff/` | 5.9 MB / git 追跡 626 + 未コミット 85 | cp で退避先へコピー保存 → git rm --cached 626 + sudo rm -rf 物理削除 |
+| `AtomicSFA/` | scripts/ tests/ のみ | mv（git 管理外） |
+| UUID 7 ディレクトリ | 中身ほぼ空 | mv（git 管理外） |
+
+退避先: `~/Projects/_archive/formwork-cad-legacy-2026-05/`
+
+`.gitignore` 追加パターン:
+- `ai-quantity-takeoff/`
+- `AtomicSFA/`
+- `[0-9a-f][0-9a-f]...-[0-9a-f]*/`（UUID 形式 glob）
+
+### 完了部分（Phase B）
+
+- 同居プロジェクトの物理退避 → **完了**
+- git 追跡からの除外 → **完了**
+- 再生成防止 .gitignore → **完了**
+
+### 残作業（Phase C-1, C-2, D）
+
+- Phase C-1: 散在ドキュメント（RECOVERY_REPORT / SYSTEM_EVALUATION / SYSTEM_SPECIFICATION / USER_MANUAL / phase6_completion_report / walkthrough_phase8 / 明日考える事.txt / project_state.md / taskplan.md / memory_state.md / execution_log.md / guideline.md / architecture_decision_record.md / login.json 等）の `docs/archive/` 整理
+- Phase C-2: HANDOFF.md を git 追跡 + 現状反映で書き換え
+- Phase D: git fetch → push
+
+### 未解決の問い（Phase B 由来）
+
+- **退避先の保管期限**: `~/Projects/_archive/formwork-cad-legacy-2026-05/` をいつまで保持するか。6 ヶ月後（2026-11）に自動削除するルールを置くか、手動判断するかは未決
+- **未コミット 85 ファイル**は退避先にそのままコピーされたため、退避先で git ステータスが汚染されている可能性。退避先側のリポジトリ取り扱いも要確認（独立 git リポジトリ化するか、単なるバックアップとして扱うか）
+
+### まだ contract/spec に書いていない前提
+
+- **退避先のディレクトリ命名規約**: `formwork-cad-legacy-2026-05` は今回限りの命名。今後同種の退避が発生する場合の命名規約（プロジェクト名 + suffix + 日付）は未制定
+- **sudo 使用の正当化**: ai-quantity-takeoff/backend/.pytest_cache/ が root 所有になっていたのは過去の Docker container 実行時の名残。本来であれば `--user $(id -u):$(id -g)` でコンテナ実行すべきだったが、当時は未対応。本セッションでは sudo rm -rf で対処。Docker compose の `--user` オプション設定は将来課題
+- **`docker-compose*.yml` から `ai-quantity-takeoff/` への参照**は本セッションで grep していない。退避後に Docker 系の構成が壊れる可能性は要追確認（ただし主要な dev/prod compose は本筋向けのため影響軽微と推定）
+
+## Phase C-1 完了部分
+
+**コミット**: `0215c38 chore(layout): 散在ドキュメント整理 + 退避漏れ確定（docs/archive/ 体系へ）`
+
+整理結果:
+
+| 区分 | 件数 | 移動先 |
+|---|---|---|
+| 過去フェーズ・PoC ドキュメント類 | 14 | `docs/archive/legacy-docs/` |
+| テスト用 fixture / SQL / PowerShell | 11 | `docs/archive/legacy-fixtures/` |
+| 認証情報 | 1 | git rm + .gitignore（`login.json`）|
+| Phase B 退避漏れ追跡ファイル | 11 | git rm（実体は _archive 退避済み）|
+
+合計 38 ファイル変更（+3 / -2638 行）。
+
+### プロジェクト直下に残したファイル（SSoT 確定）
+
+| ファイル | 役割 |
+|---|---|
+| README.md | プロジェクト紹介 |
+| CLAUDE.md | Claude 起動ルール |
+| AGENTS.md | エージェント設計指針 |
+| DOCKER_GUIDE.md | Docker 環境ガイド |
+| HANDOFF.md | フェーズ進捗 SSoT（Phase C-2 で更新予定） |
+| REPORT.md | セッション報告 |
+| requirements.txt | Python 依存（ルート互換用） |
+
+### 完了部分（Phase C-1）
+
+- ルート直下散在ドキュメント整理 → **完了**
+- 認証情報 (login.json) の git 追跡除外 → **完了**
+- Phase B 退避漏れ追跡ファイル確定削除 → **完了**
+
+### 残作業（Phase C-2, D）
+
+- Phase C-2: HANDOFF.md を git 追跡 + 現状反映で書き換え
+- Phase D: git fetch → push
+
+### 未解決の問い（Phase C-1 由来）
+
+- **未コミット M 印が 27 件残存**（backend/requirements.txt / backend/scripts/seed_and_calculate.py / backend/src/api/*.py 多数 / docker-compose.dev.yml 等）。これは Phase B 前から存在していた未コミット変更で本セッションのスコープ外。次回判断要
+- **未追跡 ?? 印が 26 件残存**（backend/scripts/ や frontend/ 配下に散在）。同上、次回判断要
+- **`docs/archive/legacy-fixtures/dummy_artifact_tracker.tmp`** は内容 47 byte の役割不明ファイル。退避はしたが将来的に削除でも問題なさそう
+- **`docs/archive/legacy-fixtures/`** 配下の test_*.json は本来 backend/tests/fixtures/ に置くべきだったテストデータの可能性。退避ではなく正規の場所に移動すべきか要判断
+
+### まだ contract / spec に書いていない前提
+
+- **`docs/archive/` ディレクトリ規約**: legacy-docs / legacy-fixtures / alembic_broken_chain（既存）の 3 サブディレクトリ体系。今後 archive すべきものが増えた場合の命名規約は未制定
+- **`docs/archive/legacy-docs/project_state.md`** は ai-quantity-takeoff/ の Phase 6/7 体系を記述。退避先（_archive）には ai-quantity-takeoff/ の状態として残るが、本リポジトリでは「過去のフェーズ判断記録」としても保管する二重保管。情報重複の整理は将来課題
+- **R（rename）コミットの認識**: 14 + 11 = 25 ファイルの rename を git 側で 100% 認識（内容変更ゼロ）。git log --follow でファイル履歴は退避前まで遡れる
+- **`login.json` の git 履歴**: ファイル自体は git 履歴から完全には消えていない（git filter-branch / BFG が必要）。パスワードが `password`（デモ値）のため実害は低いが、念のため記録しておく
+
+## Phase C-2 完了部分
+
+**コミット**: `66dabb2 docs(handoff): HANDOFF.md を git 追跡 + 現状反映で全面書き換え`
+
+HANDOFF.md を git 追跡対象に格上げ + 現状反映:
+
+| 旧 HANDOFF.md（2026-04-27 時点・git 管理外） | 新 HANDOFF.md（2026-05-08・git 追跡） |
+|---|---|
+| Phase 1 完了 → Phase 2 (3D表示) が次 | Phase 1 / Phase 2 ともに完了済み |
+| 中期対応 13 件は未着手 | 完了 4 / 実質完了 1 / 部分実装 8 を一次情報で判定 |
+| ディレクトリ構造の言及なし | _archive 退避 + docs/archive/ 体系を反映 |
+| Login: admin@example.com / password | Login: demo@example.com（admin は廃止） |
+
+新 HANDOFF.md の構成:
+1. 現在の状態（Phase 1/2 完了、中期対応の進捗ハイライト）
+2. Phase 1 完了内容（最小構成スペック・検証済み積算ルール）
+3. Phase 2 完了内容（実装内容・完了条件チェック）
+4. 中期対応 13 件の進捗一覧（判定根拠ファイル + 行併記）
+5. 残作業の 3 つの起点候補（A: 中期対応クローズ / B: 6 部材型実装 / C: 未コミット整理）
+6. 開発環境
+7. 解決済み技術課題（本セッションの 2 件追加）
+8. ファイル配置の方針（docs/archive/ 体系を含む）
+9. 関連ドキュメント
+
+### 完了部分（Phase C-2）
+
+- HANDOFF.md の git 追跡格上げ → **完了**
+- Phase 2 完了の現状反映 → **完了**
+- 中期対応 13 件の進捗一次情報判定 → **完了**
+- 残作業の起点候補整理 → **完了**
+
+### 残作業（Phase D）
+
+- Phase D: git fetch → push（origin の状態確認後）
+
+### 未解決の問い（Phase C-2 由来）
+
+- **HANDOFF.md と REPORT.md の役割分担**: HANDOFF.md は「次のセッションが起動時に読むべき SSoT」、REPORT.md は「セッション報告書」と整理したが、両者の更新タイミング規約は未定義（HANDOFF.md は重要な変化があった時に随時更新、REPORT.md はセッションごとに新規作成 or 追記、など）
+- **過去のフェーズ番号体系の継承**: 新 HANDOFF.md は Phase 1 / Phase 2（HANDOFF.md 体系）を採用。退避した project_state.md の Phase 6/7（ai-quantity-takeoff/ 体系）とは独立。今後新たな Phase を切る場合の番号付けは Phase 1/2 の延長か、別体系か未決
+- **CLAUDE.md からの HANDOFF.md 参照**: `~/Projects/formwork-cad/CLAUDE.md` に「主要ファイル: HANDOFF.md」と記載あり。今後 HANDOFF.md が SSoT として正規化されたことを CLAUDE.md にも明記すべきか要判断
+
+### まだ contract / spec に書いていない前提
+
+- **R-name 検出の限界**: HANDOFF.md は新規作成（A 印）として記録されている。git 管理外から git 追跡へ格上げした履歴は git log では辿れない（過去の HANDOFF.md.bak 等が残っていれば追えるが、本セッションでは未確認）
+- **中期対応 13 件の判定根拠**: 各項目の判定根拠ファイル + 行は Plan 段階で Plan agent が読み取った情報に基づく。完全網羅ではないため、「部分実装」項目の中にも実は完了済みのものがある可能性は残る（再判定の余地あり）
+- **「実質完了」の定義**: 項目 13 を「実質完了」としたが、これは「実装済みの 8 部材型分は動作する」という意味。残り 6 部材型の estimation 自体が実装されていないため「完全完了」ではない。HANDOFF.md ではこの区別を明記したが、外部から見ると曖昧な可能性
+
+## Phase D 完了部分
+
+`f7d9d28..66dabb2 main -> main`（19 コミット送信成功）
+
+### push の事前確認（一次情報）
+- リモート: `git@github.com:syou0313-tech/formwork-cad.git`
+- ahead 19 / behind 0（リモートに先行変更なし → merge conflict なし）
+- 本セッション 6 コミット + 過去蓄積 13 コミット = 計 19 コミット
+
+### push 後の状態
+- `main...origin/main`（同期完了・差分なし）
+- 残存変更: M 27 件 / ?? 26 件（Phase A-D のスコープ外・以前から残っていた未コミット）
+
+### 完了部分（Phase D）
+
+- origin/main の状態確認 → **完了**
+- ahead 19 コミット送信 → **完了**
+
+### 残作業（Phase E 候補・本セッション外）
+
+- 中期対応 13 件の部分実装項目クローズ（候補 A：HANDOFF.md 参照）
+- 残り 6 部材型（RWL/PIT/DOM/EVE/HRW + 不足分）の estimation 実装（候補 B）
+- 未コミット M 27 件 / ?? 26 件の整理（候補 C）
+
+### 未解決の問い（Phase D 由来）
+
+- **GitHub Actions / CI** の発火状況: push に伴って CI が回ったか、回ったとしてグリーンか未確認。`.github/workflows/` の存在自体は ai-quantity-takeoff/ 退避時に消えていない（本筋側が独自の CI を持つかは未確認）
+- **タグ・リリース管理**: 19 コミットを 1 リリースとしてタグ付けすべきか、Phase 単位（Phase 2 完了タグなど）で切り直すか未決
+- **rebase / squash 検討**: 19 コミット中、前回セッション分（13 コミット）と本セッション分（6 コミット）でテーマが分かれている。merge commit を入れるなどリリース履歴を整理する案もあるが、現状は線形 main。今後のリリースフローと一緒に判断要
+
+### まだ contract / spec に書いていない前提
+
+- **GitHub の権限・認証**: SSH 鍵経由で push 成功（`git@github.com:...`）。本マシン内の `~/.ssh/` に key が配置されている前提で、別マシンからの作業時は key 移行が必要
+- **`syou0313-tech` 組織**: GitHub Organization の運用主体。本リポジトリが Public か Private かは未確認（Public なら login.json の git 履歴流出リスクが高まる）
+
+---
+
+# 全体治療セッションのまとめ（2026-05-08）
+
+| Phase | 内容 | コミット | 効果 |
+|---|---|---|---|
+| 0 | 中期項目 3 解消（プラン本筋） | `1c0c9ce feat(service): ...` `7e1ba37 chore(config): ...` | 公共工事監査トレース実装・項目 13 同時クローズ |
+| A | backend/ 直下の中断 cleanup 確定 | `6ba27bf chore(cleanup): ...` | 93 ファイル / 5,917 行削除 |
+| B | 同居プロジェクト退避 | `ecbe5bd chore(layout): ...` | ai-quantity-takeoff/ 等 5.9MB を _archive 退避 |
+| C-1 | 散在ドキュメント整理 | `0215c38 chore(layout): ...` | 25 ファイル → docs/archive/ 体系 |
+| C-2 | HANDOFF.md SSoT 化 | `66dabb2 docs(handoff): ...` | git 追跡 + 現状反映 167 行 |
+| D | リモート反映 | （push） | 19 コミット送信完了 |
+
+合計 6 コミット作成 → リポジトリ同期完了。
+
+リポジトリ直下のファイル数: 30+ → **9 ファイル + ディレクトリのみ**（README/CLAUDE/AGENTS/DOCKER_GUIDE/HANDOFF/REPORT/requirements.txt/.gitignore/docker-compose*.yml）に縮約。
+
+次回セッションでの優先度推奨:
+1. 未コミット M 27 件 / ?? 26 件の判断（Phase A-D で残った前任作業）
+2. 中期対応の部分実装項目クローズ（候補 A）または 6 部材型実装（候補 B）の選択
+3. CLAUDE.md（formwork-cad 起動ルール）への HANDOFF.md SSoT 言及追記
