@@ -1,50 +1,145 @@
-# 型枠工事積算システム - README
+# formwork-cad — 型枠積算 CAD（株式会社 Three-Piece 自社製品）
 
-## 概要
-
-型枠工事の積算業務を支援するWebアプリケーション
+公共建築数量積算基準（令和 5 年改定）準拠の **AI 支援つき型枠工事積算 SaaS**。
+PDF / DXF 図面からの自動部材検出 → パラメトリックな 3D モデル構築 → 国の積算基準に基づく型枠面積・コンクリート体積の自動計算 → 監査可能な計算根拠ログの出力までを一気通貫で扱う。
 
 ## 主な機能
 
-- プロジェクト管理
-- マスタデータ管理 (材料、労務、歩掛)
-- 補正計算 (高所、狭小、冬季)
-- 原価計算
-- 在庫管理
-- 実績データ分析
+- マルチテナント認証・組織管理（JWT + RefreshToken + Invitation）
+- プロジェクト / 階 / 通り芯（Grid）管理
+- 部材（柱・梁・壁・スラブ・基礎・地中梁・パラペット・階段 ほか）の 2D / 3D 編集
+- 開口部・鉄筋・アンカー（基準寸法線）管理
+- AI ビジョン（Gemini）による図面からの部材自動検出 + 確信度スコア
+- DXF / PDF インポート（Celery 非同期）
+- 公共建築数量積算基準準拠の自動計算（estimation_service）
+- 計算根拠ログ（calculation_reasons）による監査証跡
+- 構造整合性検証（IntegrityStatus）
+- MLIT 様式 Excel エクスポート
+- 操作ログ + スナップショット（バージョン管理）
+- クォータ管理（SaaS マルチテナント）
 
 ## 技術スタック
 
-- **バックエンド**: FastAPI, Python 3.11
-- **データベース**: SQLite
-- **フロントエンド**: Vanilla JavaScript, HTML, CSS
+| レイヤ | 技術 |
+|---|---|
+| Backend | FastAPI + SQLAlchemy 2.0 async + Alembic + Celery + Slowapi |
+| DB | PostgreSQL 17 + PostGIS 3.5 + SFCGAL（2D POLYGON / 3D PolyhedralSurfaceZ） |
+| Cache / Queue | Redis 7 |
+| AI | Gemini API + OpenCV + OCR + Neuro-Symbolic（独自）|
+| Frontend | Next.js + TypeScript + React + Three.js（3D）+ Fabric.js（2D）+ Zustand + TanStack Table / Virtual |
+| Infra | Docker Compose（WSL ネイティブ docker-ce）+ ngrok（開発時トンネル） |
 
-## セットアップ
+## クイックスタート（開発環境）
+
+前提: WSL ネイティブ `docker-ce`（Docker Desktop は使用しません）
 
 ```bash
-# Dockerで起動
-docker-compose up -d
+# 1. リポジトリへ移動
+cd ~/Projects/formwork-cad
 
-# ブラウザでアクセス
-http://localhost:8000
+# 2. 起動（初回は build に数分かかる）
+docker compose -f docker-compose.dev.yml up -d --build
+
+# 3. ヘルスチェック
+curl http://localhost:8800/api/health   # backend: 200
+curl http://localhost:3800              # frontend: 200
+
+# 4. アクセス
+# Frontend: http://localhost:3800
+# Backend Docs: http://localhost:8800/docs
+# Login: admin@example.com / password
+# Sample Project ID: 00000000-0000-4000-a000-000000000001
 ```
 
-## API仕様
+### ポート
 
-詳細は `docs/API_SPEC.md` を参照
+| サービス | ポート | 内部ポート |
+|---|---|---|
+| frontend | 3800 | 3000 |
+| backend | 8800 | 8000 |
+| db (PostgreSQL + PostGIS) | 5434 | 5432 |
+| redis | 6379 | 6379 |
+| ngrok（開発時のみ） | 4041 | 4040 |
+| celery-worker | (internal) | 8000 |
 
-## ユーザーマニュアル
+## ディレクトリ構成
 
-詳細は `docs/USER_MANUAL.md` を参照
+```
+formwork-cad/
+├── backend/
+│   ├── alembic/versions/        # DB マイグレーション
+│   ├── src/
+│   │   ├── api/                 # FastAPI ルーター（auth/projects/members/openings/grids/calculation/...）
+│   │   ├── services/            # ビジネスロジック（estimation/import/ai_vision/...）
+│   │   ├── db/                  # SQLAlchemy モデル・セッション
+│   │   ├── core/                # 例外・エラーハンドラ・ロガー
+│   │   ├── utils/               # JIS 丸め等
+│   │   └── main.py              # FastAPI エントリーポイント
+│   ├── scripts/                 # seed・運用スクリプト
+│   └── tests/                   # pytest
+├── frontend/
+│   └── src/
+│       ├── app/                 # Next.js App Router
+│       ├── components/          # UI コンポーネント
+│       ├── hooks/               # カスタム hooks
+│       ├── store/               # Zustand 状態管理
+│       └── services/            # API クライアント
+├── docs/                        # 仕様書・運用ガイド
+│   └── archive/                 # 過去フェーズの記録
+├── data/                        # ローカル DB ボリューム（git 追跡外）
+├── uploads/                     # アップロードファイル（git 追跡外）
+├── HANDOFF.md                   # 現状とフェーズ進捗（**作業開始時の必読**）
+├── CLAUDE.md                    # Claude Code 用プロジェクトルール
+├── AGENTS.md                    # AI エージェント向けプロジェクトコンテキスト
+├── REPORT.md                    # セッション記録（秘書室連携用）
+└── DOCKER_GUIDE.md              # Docker 環境の詳細
+```
 
-## 開発者
+## 計算エンジン
 
-- 型枠工事積算システム開発チーム
+`backend/src/services/estimation_service.py` — 公共建築数量積算基準（令和 5 年改定）準拠
+
+| 部材コード | 種別 | 実装 |
+|---|---|---|
+| COL | 柱 | ✅ |
+| GIR / BEM | 大梁・小梁 | ✅ |
+| WAL | 壁 | ✅ |
+| SLB | スラブ | ✅ |
+| FND | 基礎 | ✅ |
+| FGB | 地中梁 | ✅ |
+| PAR | パラペット | ✅ |
+| STR | 階段 | ✅ |
+| RWL | 擁壁 | 未実装（Sprint 2 予定） |
+| PIT | ピット | 未実装（Sprint 2 予定） |
+| DOM | 土間 | 未実装（Sprint 2 予定） |
+| EVE | 庇 | 未実装（Sprint 2 予定） |
+| HRW | 手摺壁 | 未実装（Sprint 2 予定） |
+
+計算ルールの詳細は `docs/formwork_calculation_explanation.md` を参照。
+
+## ドキュメントの読む順序
+
+1. `HANDOFF.md` — 現状・フェーズ進捗・次アクション（**必読**）
+2. `CLAUDE.md` — Claude Code 起動時のプロジェクト固有ルール
+3. `docs/SYSTEM_OVERVIEW.md` — システム全体像（実態反映版）
+4. `docs/formwork_calculation_explanation.md` — 計算ルールの詳細
+5. `docs/anchor-system-design.md` — Anchor（基準寸法線）設計
+6. `AGENTS.md` — AI エージェント向けコンテキスト
+7. `DOCKER_GUIDE.md` — Docker 環境
+
+## 開発時の注意
+
+- **コンテキスト隔離**: 他案件（liquidform / petair-ai / AtomicSFA 等）のコード・記憶を自発的に参照しない（`CLAUDE.md` 準拠）
+- **Docker は WSL ネイティブ docker-ce**: Docker Desktop は使用しません
+- **コミットメッセージ**: Conventional Commits（feat / fix / refactor / chore / docs / test）+ プロジェクト独自のスコープ表記
+- **テスト**: `backend/tests/` 配下に pytest。`pytest backend/tests/` で実行
+- **積算精度**: 公共建築数量積算基準（令和 5 年改定）準拠。手計算照合 ±3% 以内が品質基準
 
 ## ライセンス
 
-MIT License
+このリポジトリは株式会社 Three-Piece の自社製品コードです。
+ライセンス条件は別途定めるまでは All Rights Reserved。
 
 ---
 
-**最終更新**: 2025-12-07
+**最終更新**: 2026-05-12（Sprint 0 土台整理）
