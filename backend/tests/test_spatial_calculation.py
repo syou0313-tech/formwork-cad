@@ -3,7 +3,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import Project, Floor, Member, Organization, User
-from src.services.spatial_calculation_service import SpatialCalculationService
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as SpatialCalculationService
 
 
 @pytest.fixture
@@ -129,7 +129,7 @@ class TestSpatialCalculationService:
         await async_db_session.commit()
 
         # 2. 干渉計算 (net_geometry 生成)
-        await SpatialCalculationService.calculate_net_geometries(
+        await SpatialCalculationService.calculate_net_geometries_optimized(
             async_db_session, spatial_project.id
         )
         
@@ -215,7 +215,7 @@ class TestSpatialCalculationService:
  
         # 2. 干渉計算
         # 2. 干渉計算
-        await SpatialCalculationService.calculate_net_geometries(async_db_session, spatial_project.id)
+        await SpatialCalculationService.calculate_net_geometries_optimized(async_db_session, spatial_project.id)
  
         # Correctly refresh objects to see changes made by service commit
         # NOTE: Due to transaction isolation limitations, we use Raw SQL verification
@@ -293,7 +293,7 @@ class TestSpatialCalculationService:
         )
 
         # 2. 干渉計算 (net_geometry)
-        await SpatialCalculationService.calculate_net_geometries(
+        await SpatialCalculationService.calculate_net_geometries_optimized(
             async_db_session, spatial_project.id
         )
 
