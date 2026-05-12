@@ -1,3 +1,10 @@
+import warnings
+warnings.warn(
+    "spatial_calculation_service v1 is deprecated. Use spatial_calculation_service_v2.",
+    DeprecationWarning,
+    stacklevel=2,
+)
+
 import logging
 from uuid import UUID
 import asyncio

@@ -19,9 +19,6 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
-from enum import Enum
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
@@ -29,114 +26,28 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.queries import spatial_queries as sq
+from src.utils.jis_round import jis_round
+from src.services.calculation_constants import (
+    CalculationMode,
+    VerificationResult,
+    SMALL_OPENING_THRESHOLD,
+    CONNECTION_THRESHOLD,
+    FINISH_TOLERANCE,
+    NORMAL_THRESHOLD_VERTICAL,
+    NORMAL_THRESHOLD_HORIZONTAL,
+    AUTO_SNAP_COLUMN_TO_WALL_MM,
+    AUTO_SNAP_BEAM_TO_COLUMN_MM,
+    AUTO_SNAP_OVERLAP_TOLERANCE_MM,
+    ANGLE_SNAP_TOLERANCE_DEG,
+    MIN_CROSS_SECTION_AREA_MM2,
+    MIN_DIMENSION_MM,
+    MIN_SHORTEST_EDGE_MM,
+    ASPECT_RATIO_COLUMN_MAX,
+    ASPECT_RATIO_WALL_MIN,
+    PRIORITY_MAP,
+)
 
 logger = logging.getLogger(__name__)
-
-
-# =============================================================================
-# 建築数量積算基準 - 定数定義
-# =============================================================================
-
-class CalculationMode(Enum):
-    """
-    積算モード定義
-    
-    STANDARD: 公共建築数量積算基準準拠（契約用）
-    NET: 幾何学的実数量（施工管理・材料手配用）
-    DIFF: 差分分析（収益性予測用）
-    """
-    STANDARD = "standard"
-    NET = "net"
-    DIFF = "diff"
-
-
-# 公共建築数量積算基準 閾値
-SMALL_OPENING_THRESHOLD = 0.5      # m² - 0.5m²以下の開口は控除しない
-CONNECTION_THRESHOLD = 1.0          # m² - 1.0m²以下の接続部は控除しない
-FINISH_TOLERANCE = 0.05             # m  - 0.05m以下の仕上げ凹凸は無視
-
-# 法線ベクトル判定閾値
-NORMAL_THRESHOLD_VERTICAL = 0.9     # |nz| > 0.9 で水平面と判定
-NORMAL_THRESHOLD_HORIZONTAL = 0.1   # |nz| < 0.1 で垂直面と判定
-
-# Phase 9: 自動スナップ閾値（Human-in-the-Loop設計）
-# これらの閾値未満のずれは自動修正し、警告を出さない
-AUTO_SNAP_COLUMN_TO_WALL_MM = 30    # mm - 柱が壁からはみ出している場合のスナップ閾値
-AUTO_SNAP_BEAM_TO_COLUMN_MM = 50    # mm - 梁端が柱中心からずれている場合のスナップ閾値
-AUTO_SNAP_OVERLAP_TOLERANCE_MM = 10 # mm - 部材間の許容重複量（これ以下なら調整）
-
-# Phase 9: 角度スナップ閾値（PostGIS誤差回避）
-ANGLE_SNAP_TOLERANCE_DEG = 0.1      # 度 - 89.9〜90.1度を90度に補正
-
-# Phase 9: 微小部材フィルタ（ゴミ掃除）
-MIN_CROSS_SECTION_AREA_MM2 = 100    # mm² - これ未満の断面積は自動削除
-MIN_DIMENSION_MM = 10               # mm - 幅または奥行がこれ未満なら自動削除
-MIN_SHORTEST_EDGE_MM = 5            # mm - 最短辺がこれ未満なら自動削除
-
-# Phase 9: アスペクト比による部材分類（確信度0.25〜0.80時に適用）
-ASPECT_RATIO_COLUMN_MAX = 1.5       # 1:1〜1:1.5は柱(COL)に分類
-ASPECT_RATIO_WALL_MIN = 3.0         # 1:3以上は壁(WAL)に分類
-
-
-def jis_round(value: float, digits: int) -> float:
-    """
-    一般的な四捨五入（ROUND_HALF_UP）による端数処理
-    
-    建設積算（民間・公共）で使用される標準的な丸め方式。
-    電卓・手計算と一致する結果を返す。
-    
-    例: 2.5 → 3, 3.5 → 4
-    """
-    if value is None:
-        return 0.0
-    d = Decimal(str(value))
-    quantizer = Decimal(10) ** -digits
-    return float(d.quantize(quantizer, rounding=ROUND_HALF_UP))
-
-
-# Priority Definition (Lower number = Higher priority)
-# 翔理論: 19エージェント完全対応版
-# 優先度は「高優先=先に計算する」を意味し、Boolean減算時に残す側を決定
-PRIORITY_MAP = {
-    # Phase 1: 基礎・地中（最優先）
-    'FND': 1,   # 基礎
-    'FGB': 1,   # 地中梁
-    'PIT': 1,   # ピット・人通口・釜場
-    # Phase 2: 柱
-    'COL': 2,   # 柱
-    # Phase 3: 梁
-    'GIR': 3,   # 大梁
-    'BEM': 3,   # 小梁
-    # Phase 4: 壁
-    'WAL': 4,   # 壁
-    'HRW': 4,   # 手摺壁・腰壁
-    # Phase 5: スラブ・土間
-    'SLA': 5,   # スラブ（旧表記）
-    'SLB': 5,   # スラブ
-    'DOM': 5,   # 土間
-    # Phase 6: 屋上・外部
-    'PAR': 6,   # パラペット
-    'EVE': 6,   # 庇
-    # Phase 7: 階段
-    'STR': 7,   # 階段
-    # Phase 8: 開口（控除用）
-    'OPN': 8,   # 壁開口・スラブ開口
-    # Phase 9: その他
-    'RWL': 9,   # 予備
-    'OTH': 10,  # その他・ゴミデータ候補
-}
-
-
-
-@dataclass
-class VerificationResult:
-    """検証結果を格納するデータクラス"""
-    is_valid: bool
-    total_solid_volume: float
-    total_net_volume: float
-    volume_difference: float
-    invalid_geometry_count: int
-    messages: list[str]
 
 
 class SpatialCalculationServiceV2:

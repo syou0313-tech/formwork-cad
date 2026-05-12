@@ -225,7 +225,7 @@ class AIAgentService:
         plan: ActionPlan,
     ) -> dict:
         """アクションを実行"""
-        from src.api.operation_log import log_operation
+        from src.services.operation_log_service import log_operation
 
         if plan.action_type == ActionType.UPDATE:
             if not plan.target_id or not plan.field:
@@ -272,7 +272,6 @@ class AIAgentService:
             }
 
         elif plan.action_type == ActionType.UNDO:
-            from src.api.operation_log import undo_last_operation
             # Undo処理は別途呼び出し
             return {"success": True, "message": "Undoを実行してください"}
 
