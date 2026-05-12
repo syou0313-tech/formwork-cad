@@ -26,6 +26,10 @@ MemberType = Literal[
     'COL', 'GIR', 'BEM', 'WAL', 'SLB', 'STR', 'FND', 'FGB', 'RWL', 'PAR', 'PIT', 'OTH', 'OPN', 'DOM'
 ]
 
+# 型枠区分（檀社長社内フォーマット用・2026-05-12 追加）
+FormworkTypeLiteral = Literal['NORMAL', 'EXPOSED']
+LocationTypeLiteral = Literal['FOUNDATION', 'ABOVE_GROUND', 'EQUIPMENT_FOUNDATION']
+
 
 class MemberCreate(BaseModel):
     """部材作成リクエスト"""
@@ -48,6 +52,9 @@ class MemberCreate(BaseModel):
     is_confirmed: bool = False
     is_locked: bool = False
     is_deleted: bool = False
+    # 型枠区分（檀社長社内フォーマット用）
+    formwork_type: FormworkTypeLiteral = 'NORMAL'
+    location_type: LocationTypeLiteral = 'ABOVE_GROUND'
 
 
 class MemberResponse(BaseModel):
@@ -88,6 +95,9 @@ class MemberResponse(BaseModel):
     is_deleted: bool
     needs_review: bool = False
     review_reason: str | None = None
+    # 型枠区分（檀社長社内フォーマット用）
+    formwork_type: FormworkTypeLiteral = 'NORMAL'
+    location_type: LocationTypeLiteral = 'ABOVE_GROUND'
 
 
 # ============================================================
@@ -179,6 +189,8 @@ def _member_to_response(m: Member) -> MemberResponse:
         is_deleted=m.is_deleted or False,
         needs_review=m.needs_review or False,
         review_reason=m.review_reason,
+        formwork_type=(m.formwork_type.value if hasattr(m.formwork_type, 'value') else (m.formwork_type or 'NORMAL')),
+        location_type=(m.location_type.value if hasattr(m.location_type, 'value') else (m.location_type or 'ABOVE_GROUND')),
     )
 
 
@@ -278,7 +290,9 @@ async def create_member(
         geometry=geometry_element,
         is_confirmed=member_in.is_confirmed,
         is_locked=member_in.is_locked,
-        is_deleted=member_in.is_deleted
+        is_deleted=member_in.is_deleted,
+        formwork_type=member_in.formwork_type,
+        location_type=member_in.location_type,
     )
 
     db.add(member)
@@ -331,7 +345,9 @@ async def bulk_create_members(
             pos_z=m_in.pos_z,
             is_confirmed=m_in.is_confirmed,
             is_locked=m_in.is_locked,
-            is_deleted=m_in.is_deleted
+            is_deleted=m_in.is_deleted,
+            formwork_type=m_in.formwork_type,
+            location_type=m_in.location_type,
         )
         new_members_db.append(new_member)
 
@@ -411,6 +427,10 @@ async def update_member(
     
     member.is_confirmed = member_in.is_confirmed
     member.is_locked = member_in.is_locked
+
+    # 型枠区分（檀社長社内フォーマット用）
+    member.formwork_type = member_in.formwork_type
+    member.location_type = member_in.location_type
 
     width, depth, height = MasterDataService.resolve_dimensions(
         member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
@@ -581,7 +601,10 @@ async def bulk_update_members(
     await verify_floor_access(db, floor_id, org_id)
 
     # 許可されたフィールドのみ
-    allowed_fields = {"is_confirmed", "is_deleted", "is_locked", "needs_review", "review_reason"}
+    allowed_fields = {
+        "is_confirmed", "is_deleted", "is_locked", "needs_review", "review_reason",
+        "formwork_type", "location_type",  # 型枠区分（檀社長社内フォーマット用）
+    }
     safe_updates = {k: v for k, v in body.updates.items() if k in allowed_fields}
 
     if not safe_updates:

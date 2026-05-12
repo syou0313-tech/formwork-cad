@@ -232,6 +232,19 @@ class IntegrityStatus(str, enum.Enum):
     INVALID = "INVALID"
 
 
+class FormworkType(str, enum.Enum):
+    """型枠の仕上げ種別（檀社長社内フォーマット用・2026-05-12 追加）"""
+    NORMAL = "NORMAL"      # 普通型枠（一般部・打設後仕上げ前提）
+    EXPOSED = "EXPOSED"    # 打放型枠（化粧コンクリート・見えがかり）
+
+
+class LocationType(str, enum.Enum):
+    """型枠の部位種別（檀社長社内フォーマット用・2026-05-12 追加）"""
+    FOUNDATION = "FOUNDATION"                      # 基礎部
+    ABOVE_GROUND = "ABOVE_GROUND"                  # 地上部
+    EQUIPMENT_FOUNDATION = "EQUIPMENT_FOUNDATION"  # 設備基礎
+
+
 # ============================================================
 # Modified Models
 # ============================================================
@@ -283,6 +296,20 @@ class Member(Base):
     integrity_message = Column(String(255), nullable=True)
 
     rebar_size = Column(String(10), default="D10", nullable=True)
+
+    # 型枠区分（檀社長社内フォーマット用・2026-05-12 追加）
+    formwork_type = Column(
+        Enum(FormworkType),
+        default=FormworkType.NORMAL,
+        server_default=FormworkType.NORMAL.value,
+        nullable=False,
+    )
+    location_type = Column(
+        Enum(LocationType),
+        default=LocationType.ABOVE_GROUND,
+        server_default=LocationType.ABOVE_GROUND.value,
+        nullable=False,
+    )
 
     # 2D geometry (PostGIS)
     geometry = Column(Geometry('POLYGON', srid=0), nullable=True)
