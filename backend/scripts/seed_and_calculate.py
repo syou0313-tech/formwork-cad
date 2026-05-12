@@ -98,10 +98,10 @@ async def main():
             await db.commit()
 
         # User
-        result = await db.execute(select(User).where(User.email == "admin@example.com"))
+        result = await db.execute(select(User).where(User.email == "demo@example.com"))
         user = result.scalar_one_or_none()
         if not user:
-            print("ERROR: admin@example.com not found")
+            print("ERROR: demo@example.com not found")
             return
 
         # Project
