@@ -13,6 +13,7 @@ from src.db.models import Project, User
 from src.services.calculation_report_service import CalculationReportService
 from src.services.calculation_service import CalculationService
 from src.services.export_service import ExportService
+from src.services.internal_breakdown_export_service import InternalBreakdownExportService
 from src.services.mlit_export_service import MLITExportService
 
 router = APIRouter()
@@ -165,4 +166,43 @@ async def export_mlit_format(
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"エクスポートエラー: {str(e)}")
+
+
+# ============================================================
+# 社内フォーマット出力（檀社長社内 Excel 内訳書・S1-F）
+# ============================================================
+
+@router.get("/projects/{project_id}/export/internal-breakdown")
+async def export_internal_breakdown(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """社内 Excel 内訳書フォーマットで出力（S1-F）
+
+    型枠区分（普通/打放 × 基礎/地上/設備基礎）の集計表を、
+    檀社長社内フォーマットに準じた内訳書 Excel として返す。
+
+    初期スコープ: by_classification の 6 区分 + 合計。
+    特殊型枠・補助項目・打込み金物手間は S1-C/D/E で追加予定。
+    """
+    project = await verify_project_access(db, project_id, org_id)
+
+    try:
+        output = await InternalBreakdownExportService.export(
+            db=db,
+            project_id=project_id,
+            project_name=project.name or "",
+        )
+        filename = f"型枠工事内訳書_{project.name or 'project'}_{project_id}.xlsx"
+
+        return StreamingResponse(
+            iter([output]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"内訳書出力エラー: {str(e)}")
 
