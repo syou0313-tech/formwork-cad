@@ -4,42 +4,59 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-12（Sprint 1A 3/4 完了・S1-G 残）
+**最終更新**: 2026-05-13（Sprint 1A 4/4 完了・S1-F バグ修正含む）
 
 ---
 
 ## 現在の状態
 
-### ✅ Sprint 1A 3/4 完了（2026-05-12 セッション内）
+### ✅ Sprint 1A 4/4 完了（2026-05-12 → 2026-05-13 連続セッション）
 
-**backend 側で「檀社長社内フォーマット出力」の最小骨格が完成**。
+**frontend / backend 一気通貫で「檀社長社内フォーマット出力」MVP が動作**。
 
 | タスク | 状態 | コミット |
 |---|---|---|
 | S1-A: 型枠区分のデータモデル追加（FormworkType + LocationType + Member カラム + migration）| ✅ 完了 | `0ff9896` |
 | S1-B: estimation_service の by_classification 追加（多次元集計）| ✅ 完了 | `6265ddc` |
 | S1-F: 社内 Excel 内訳書フォーマット出力（InternalBreakdownExportService）| ✅ 完了 | `a3c438c` |
-| **S1-G: 部材ごとに型枠区分を設定する UI（frontend）**| ⏳ 未着手 | — |
+| **S1-G: 部材ごとに型枠区分を設定する UI（PropertyPanel + SpreadsheetPanel）** | ✅ 完了 | （2026-05-13） |
+| **S1-F バグ修正（route 順序 + 日本語ファイル名 URL エンコード）** | ✅ 完了 | （2026-05-13） |
 
-#### 達成できたこと
+#### S1-G で実装したもの（2026-05-13）
 
-1. `formwork_type` (NORMAL/EXPOSED) と `location_type` (FOUNDATION/ABOVE_GROUND/EQUIPMENT_FOUNDATION) を Member モデルに追加
+- `frontend/src/store/useProjectStore.ts`: `FormworkType` / `LocationType` 型 export + `Member` interface に追加
+- `frontend/src/components/properties/ClassificationSection.tsx`: 新規セクション（select 2 つ・既存 SafetySection / DimensionSection と同パターン）
+- `frontend/src/components/PropertyPanel.tsx`: SafetySection と StairSection の間に ClassificationSection を差し込み
+- `frontend/src/components/SpreadsheetPanel.tsx`: 「仕上げ」「部位」列を新規追加（cell 内 select・既存 type 列と同パターン・グループ化モードで一括編集対応）
+
+#### S1-F バグ修正の経緯（2026-05-13）
+
+S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を叩く）の過程で 2 件のバグを発見・修正：
+
+1. **ルーター順序バグ**: `/projects/{id}/export/{format}` (catch-all) が `internal-breakdown` / `calculation-report` より先に登録されていて、後続ルートが `{format}` 引数として吸収されていた（`400 Bad Request: "無効なフォーマット"` が返る状態）
+   - 修正: catch-all ルートを `backend/src/api/export.py` の末尾に移動し、コメントで「具体ルート → catch-all の順」を明示
+   - 副次効果: `/export/calculation-report` (S0 以前から存在) と `/export/mlit/{report_type}` のうち単一セグメントの mlit パターンも同様に救済
+
+2. **日本語ファイル名 URL エンコード漏れ**: RFC 5987 の `Content-Disposition: filename*=UTF-8''<urlencoded>` で URL エンコード必須なのに、生 UTF-8 文字列をヘッダに乗せて `latin-1 codec can't encode` 500 を返していた
+   - 修正: `urllib.parse.quote(filename)` を `internal-breakdown` と `mlit/{report_type}` の両方に適用
+
+#### 達成できたこと（累積）
+
+1. `formwork_type` (NORMAL/EXPOSED) と `location_type` (FOUNDATION/ABOVE_GROUND/EQUIPMENT_FOUNDATION) を Member モデル + frontend Member 型に追加
 2. `EstimationService.calculate_project()` の summary に `by_classification` を追加（6 区分の多次元集計）
-3. `GET /api/projects/{id}/export/internal-breakdown` で内訳書 Excel ダウンロード可能
-4. 既存計算機能を一切壊していない（test_estimation_service.py の 7 テスト全 PASS）
-5. Python 単体テスト合計 59 PASSED（S1-A 15 / S1-B 20 / S1-F 10 / 既存 14）
+3. **PropertyPanel + SpreadsheetPanel の両方から型枠区分を編集可能**（グループ化モードで一括編集も動作）
+4. `GET /api/projects/{id}/export/internal-breakdown` で内訳書 Excel ダウンロード可能（ルーター順序 + URL エンコードを修正済み）
+5. 既存計算機能を一切壊していない（test_estimation_service.py の 7 テスト全 PASS）
+6. Python 単体テスト合計 59 PASSED（S1-A 15 / S1-B 20 / S1-F 10 / 既存 14）
+7. **実機検証完了**: PUT で柱を打放×基礎・梁を打放×設備基礎に変更 → 内訳書 Excel に 3 区分（打放×設備基礎 8.75 / 打放×基礎 6.84 / 普通×地上 96.07・合計 111.66 m² = 手計算と一致）が反映
 
 #### 次のエントリーポイント（次セッション）
 
-**S1-G: frontend UI 拡張**
+**Sprint 1B 着手**（Sprint 1A 完成済み・MVQ クリティカルパス継続）。
 
-`backend は完成済み・API には formwork_type / location_type が既に追加されている`ので、frontend で表示・編集できるようにする：
-
-1. `frontend/src/store/useProjectStore.ts` の `Member` 型に `formwork_type` / `location_type` を追加
-2. `frontend/src/components/PropertyPanel.tsx` に型枠区分セレクタ追加（select 要素 2 つ）
-3. `frontend/src/services/api.ts` で formwork_type / location_type の送受信を確認
-4. （任意）`SpreadsheetPanel.tsx` に列追加 + 一括編集対応
-5. 動作確認: 部材を選択 → 型枠区分を変更 → 計算実行 → 内訳書 Excel に反映されるか確認
+1. 翔さんへ「Sprint 1B 着手しますか」確認
+2. 優先タスクの判断: S1-C（特殊型枠の計算追加）/ S1-D（補助項目）/ S1-E（打込み金物手間）/ S1-1〜S1-7（UI 改善・E2E・デモ準備）
+3. **推奨開始順序（私案）**: S1-1（G1 確信度レビュー UI）→ S1-3（G4 計算エラー理由表示）→ S1-6（MVQ E2E 検証）。理由: 檀社長デモ前に「ユーザーがエラーに気づける UI」を優先したい
 
 #### Sprint 1B（Sprint 1A 完了後）
 
@@ -250,6 +267,9 @@
 - estimation_service が calculation_reasons に INSERT していなかった → `OpeningProcessingService.log_calculation_reason` 統合で解消（項目 3）
 - backend/celery-worker が NGROK_AUTHTOKEN 拒否で起動不能 → Settings に extra='ignore' 追加で解消
 - `httpx==0.26.0` と `httpx==0.28.1` の二重指定で Docker build 失敗 → `httpx==0.28.1` に統一で解消（2026-05-12）
+- `/export/{format}` catch-all が具体ルートを吸収して `/export/internal-breakdown` 等が 400 を返していた → 末尾移動 + コメントで「具体 → catch-all の順」明示で解消（2026-05-13）
+- Excel ダウンロードの `Content-Disposition` ヘッダで日本語ファイル名を生 UTF-8 で乗せて 500 (`latin-1 codec can't encode`) → `urllib.parse.quote` で RFC 5987 URL エンコードして解消（2026-05-13）
+- backend サーバープロセスが S1-A 等のコード変更後に再起動されていないと、`python -c` 直接実行は新コードでも HTTP 経路は古いコードで応答する → 開発中はコード変更ごとに `docker compose restart backend` を実行する（2026-05-13 発覚）
 
 ---
 
@@ -291,11 +311,11 @@
 
 ## 次のエントリーポイント
 
-Sprint 1 着手時:
+Sprint 1B 着手時（Sprint 1A は 2026-05-13 に 4/4 完了済み）:
 
-1. 翔さんへ「Sprint 1 着手しますか」確認
-2. 檀社長から実図面入手済みか確認
-3. S1-1（G1 確信度レビュー UI）から開始
+1. 翔さんへ「Sprint 1B 着手しますか」確認
+2. 開始タスクの判断（推奨: S1-1 → S1-3 → S1-6 の「ユーザーがエラーに気づける UI」優先順序）
+3. S1-1（G1 確信度レビュー UI）から開始する場合
    - `frontend/src/components/AIVisionImportPanel.tsx` を起点に調査
    - 確信度フィルタ + バッチレビュー UI の設計案を翔さんに提示
    - 実装 → 翔さんレビュー → 次へ
