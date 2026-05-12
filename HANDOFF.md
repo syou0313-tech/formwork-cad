@@ -72,36 +72,92 @@
 
 ---
 
-## 🔵 Sprint 1（次の作業・MVQ クリティカルパス）
+## 🔵 Sprint 1（v2 改訂・MVQ クリティカルパス）
 
-### 目的
+### v2 改訂理由（2026-05-12）
 
-**「檀社長の社内で実プロジェクト 1 件を、現行 Excel フローと並行して完走できる」状態を 2026-07 上旬までに届ける**。
+檀社長提供の実図面 6 ファイル（UACJ 意匠図 202 ページ + 構造図 + 内訳書 + 春日井製菓 X6 案 + バインダー1 + 内訳書）の **中身を読み取った結果**、現状の `estimation_service.py` では檀社長社内フォーマットを満たせないことが判明。Plan を v2 に改訂。
 
-### MVQ 完了条件（5 項目）
+### 実図面読み取り結果のサマリ
 
-- **MVQ-1**: 中規模 RC 工事図面（A3 × 5 枚程度）を取り込み、AI 検出結果を 60 分以内にレビュー・修正完了できる
-- **MVQ-2**: 公共建築数量積算基準準拠の積算結果が出る（精度: 手計算 ±3% 以内）
-- **MVQ-3**: ゼネコン提出用 Excel（MLIT 様式 + 社内テンプレート）が出力できる
-- **MVQ-4**: Audit 根拠を PDF 添付できる（質問対応用）
+| 現場 | 内訳書 | 意味 |
+|---|---|---|
+| **UACJ 名古屋製造所 社有寮**（9 階建 RC・意匠図 202 ページ）| 基礎躯体は拾い済み・**地上躯体は未拾い** | **檀社長の作業ターゲット** |
+| **春日井製菓 扶桑工場**（鉄骨 3 階建）| **全項目詳細に拾い済み**（合計 8,435.6 m²）| **完成サンプル**（こういう粒度で出力したい）|
+
+### 目的（v2）
+
+**「檀社長の UACJ 案件で、地上躯体の型枠数量を AI で拾い、社内 Excel 内訳書フォーマットで春日井製菓レベルの粒度で出力できる」状態を 2026-07 上旬までに届ける**。
+
+### MVQ v2 完了条件
+
+- **MVQ-1**: UACJ 意匠図（202 ページ）から AI で部材検出・確信度レビューで 60 分以内に修正完了
+- **MVQ-2**: 「型枠区分（普通/打放）× 部位（基礎/地上/設備）× 部材型」の多次元集計が出る・精度 ±3% 以内
+- **MVQ-3**: **社内 Excel 内訳書フォーマット**（春日井製菓の粒度）で出力（MLIT 様式は副次）
+- **MVQ-4**: Audit 根拠を PDF 添付
 - **MVQ-5**: 既存 Excel フローと並行運用しても、二重入力にならない
 
-### Sprint 1 の前提
+### Sprint 1A タスクリスト（型枠区分・社内フォーマット基盤）
 
-- 檀社長から「ダミーまたは過去案件の図面（A3 × 5 枚程度）」を入手 → `data/test-projects/danshachou-01/` に保管
-- 入手図面で AI 検出 → S1 タスクの実装に使用
-
-### Sprint 1 タスクリスト（Dev-Step 単位で翔さんレビュー）
-
-| # | 内容 | 関連既存実装 |
+| # | 内容 | 関連実装 |
 |---|---|---|
-| **S1-1** | **G1 — AI Vision 確信度レビュー UI**（バッチレビュー画面・確信度フィルタ + 一括チェック + ハイライト連動）| `AIVisionImportPanel.tsx` / `confidence_scorer.py` / `WarningList.tsx` |
-| **S1-2** | **G3 — 一括修正・フィルタ機能**（SpreadsheetPanel 拡張）| `SpreadsheetPanel.tsx` / `useProjectStore.ts` |
-| **S1-3** | **G4 — 計算エラー時の理由表示 + 修正ガイダンス**（中期対応 8 の前段）| `calculation.py` / `WarningList.tsx` / `core/exceptions.py` |
-| **S1-4** | **DXF パス実証テスト + 進捗 UI**（中期対応 4 + 11 のクローズ）| `import_pipeline_service.py` / `import_routes.py` / `useCalculation.ts` SSE パターン |
-| **S1-5** | **開口部 2D/3D 描画**（中期対応 12 のクローズ）| `FabricCanvas.tsx` / `ThreeCanvas.tsx` / `OpeningEditor.tsx` |
-| **S1-6** | **MVQ E2E 検証**（檀社長提供図面で MVQ-1〜5 完走テスト）| 全機能 |
-| **S1-7** | **HANDOFF.md / REPORT.md 更新 + 檀社長向けデモ準備**（git tag `v0-mvq-2026-07`）| — |
+| **S1-A** | **型枠区分の概念をデータモデルに追加**（普通/打放 + 基礎/地上/設備基礎）| `backend/src/db/models.py` + alembic migration |
+| **S1-B** | **estimation_service 拡張: 型枠区分別の集計**（既存 8 部材型 × 仕上げ × 部位）| `backend/src/services/estimation_service.py` |
+| **S1-F** | **檀社長社内フォーマットの Excel 出力**（UACJ・春日井サンプル参考）| 新規 `internal_breakdown_export_service.py` |
+| **S1-G** | **入力 UI: 部材ごとに「型枠区分」を設定できる** | `PropertyPanel.tsx` / `SpreadsheetPanel.tsx` |
+
+### Sprint 1B タスクリスト（特殊型枠・補助項目・UI 改善）
+
+| # | 内容 | 関連実装 |
+|---|---|---|
+| **S1-C** | **特殊型枠の計算追加**（溝型枠 / 釜場型枠 / 人通孔型枠 / 床段差型枠 / ラス型枠 / 打継止め / スラブ打継）| 新規 `special_formwork_service.py` |
+| **S1-D** | **補助項目の自動算出**（運搬費 / 躯体補修費 / 打継目地棒 / 誘発目地棒 / 止水板）| `estimation_service.py` |
+| **S1-E** | **打込み金物手間の数量集計**（タラップ / マンホール / 点検口）| 新規モデル or member 拡張 |
+| **S1-1** | **G1 — AI Vision 確信度レビュー UI** | `AIVisionImportPanel.tsx` / `WarningList.tsx` |
+| **S1-2** | **G3 — 一括修正・フィルタ機能** | `SpreadsheetPanel.tsx` |
+| **S1-3** | **G4 — 計算エラー時の理由表示 + 修正ガイダンス** | `calculation.py` / `WarningList.tsx` |
+| **S1-4** | **DXF パス実証テスト + 進捗 UI** | `import_pipeline_service.py` |
+| **S1-5** | **開口部 2D/3D 描画** | `FabricCanvas.tsx` / `ThreeCanvas.tsx` / `OpeningEditor.tsx` |
+| **S1-6** | **MVQ E2E 検証**（UACJ 意匠図で地上躯体を拾って社内フォーマット出力）| 全機能 |
+| **S1-7** | **HANDOFF / REPORT 更新 + 檀社長向けデモ準備**（git tag `v0-mvq-2026-07`）| — |
+
+### 檀社長社内フォーマットの型枠工事 積算項目（実図面から確定）
+
+#### コア（部材別 × 部位別 × 仕上げ別）
+- 普通型枠 × （基礎部 / 地上部 / 設備基礎）
+- 打放型枠 × （基礎部 / 地上部 / 設備基礎）
+
+#### 特殊型枠（細部位）
+- 溝型枠（200×100 / 150×150 / W100×H50 / W250×H80 等）
+- 釜場型枠（400×400×H400 / 600×600 / 900×900×H900）
+- 人通孔型枠（φ600 L600 / L800）
+- 床段差型枠 / デッキ床段差型枠（H150）
+- ラス型枠
+
+#### 打込み金物手間
+- タラップ / マンホール / 床下点検口 / 人通口上部手掛け
+
+#### 補助項目（コア型枠面積から自動算出）
+- 運搬費 / 躯体補修費 / 柱・腰壁縁切り / 打継目地棒 / 誘発目地棒 / 止水板 / 打継止め型枠 / スラブ打継型枠 / ピット天井断熱材打込
+
+### 実図面の保管場所
+
+| ファイル | 場所 | サイズ |
+|---|---|---|
+| UACJ 意匠図 | backend container `/tmp/uacj-ishou.pdf`（要 cp で保存）| 129 MB / 202 ページ |
+| UACJ 構造図 | ホスト `/mnt/c/Users/syou/OneDrive/画像/ドキュメント/260401構造図(積算用) 1.pdf` | 15 MB |
+| UACJ 内訳書 | backend container `/tmp/uacj-katawaku.xls` | 80 KB |
+| 春日井 X6 案図面 | ホスト `/mnt/c/Users/syou/OneDrive/画像/ドキュメント/01_X6案_概算用図面一式(建具修正).pdf` | 5 MB |
+| 春日井 構造計算書 | ホスト `/mnt/c/Users/syou/OneDrive/画像/ドキュメント/バインダー1.pdf` | 11 MB |
+| 春日井 内訳書 | backend container `/tmp/kasugai-katawaku.xlsx` | 31 KB |
+
+**注**: backend container 内のファイルはコンテナ再起動で消えるため、`data/test-projects/` 配下にも保管予定（次セッション）。
+
+### Dev-Step 進行ルール
+
+- 各 S1-X 着手前に翔さんへ「これから着手します」報告
+- 完了後に diff + 動作確認結果を提示 → 翔さん承認 → 次へ
+- ブロッカー発生時は判断パッケージとして秘書室経由で翔さんへ
 
 ### Dev-Step 進行ルール
 
