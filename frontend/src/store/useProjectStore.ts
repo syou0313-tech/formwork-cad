@@ -6,6 +6,9 @@ import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
 
+export type FormworkType = 'NORMAL' | 'EXPOSED';
+export type LocationType = 'FOUNDATION' | 'ABOVE_GROUND' | 'EQUIPMENT_FOUNDATION';
+
 export interface Member {
     id: string;
     type: string;
@@ -42,6 +45,9 @@ export interface Member {
     needs_review?: boolean; // 人間によるレビューが必要
     review_reason?: string; // レビューが必要な理由
     properties?: Record<string, unknown>; // Flexible container for specialized attributes (Stairs, etc.)
+    // 型枠区分（檀社長社内フォーマット用・S1-G）
+    formwork_type?: FormworkType;       // 普通(NORMAL) / 打放(EXPOSED)
+    location_type?: LocationType;       // 基礎(FOUNDATION) / 地上(ABOVE_GROUND) / 設備基礎(EQUIPMENT_FOUNDATION)
 }
 
 export interface Opening {

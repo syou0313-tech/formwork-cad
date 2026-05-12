@@ -9,7 +9,7 @@ import {
     SortingState,
 } from '@tanstack/react-table';
 import { toast } from 'sonner';
-import { useProjectStore, Member } from '@/store/useProjectStore';
+import { useProjectStore, Member, FormworkType, LocationType } from '@/store/useProjectStore';
 import { EditableCell } from './EditableCell';
 import { membersApi } from '@/services/api';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
@@ -17,6 +17,18 @@ import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
+
+// 型枠区分セレクタの選択肢（S1-G: PropertyPanel の ClassificationSection と同じラベル）
+const FORMWORK_TYPE_OPTIONS: { value: FormworkType; label: string }[] = [
+    { value: 'NORMAL', label: '普通' },
+    { value: 'EXPOSED', label: '打放' },
+];
+
+const LOCATION_TYPE_OPTIONS: { value: LocationType; label: string }[] = [
+    { value: 'FOUNDATION', label: '基礎' },
+    { value: 'ABOVE_GROUND', label: '地上' },
+    { value: 'EQUIPMENT_FOUNDATION', label: '設備' },
+];
 
 export const SpreadsheetPanel = () => {
     const [isGroupMode, setIsGroupMode] = React.useState(false);
@@ -312,6 +324,52 @@ export const SpreadsheetPanel = () => {
                             type="number"
                         />
                     </div>
+                );
+            },
+        }),
+        columnHelper.accessor('formwork_type', {
+            header: '仕上げ',
+            size: 80,
+            cell: info => {
+                const row = info.row.original;
+                const value: FormworkType = (info.getValue() as FormworkType | undefined) ?? 'NORMAL';
+                const isDisabled = !!row.is_locked || !!row.is_deleted;
+                return (
+                    <select
+                        value={value}
+                        disabled={isDisabled}
+                        onChange={(e) => handleUpdateData(info.row.index, 'formwork_type', e.target.value)}
+                        title="型枠区分（普通/打放）"
+                        className={`w-full bg-transparent text-center text-sm border-0 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded
+                            ${isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-zinc-800'}`}
+                    >
+                        {FORMWORK_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                );
+            },
+        }),
+        columnHelper.accessor('location_type', {
+            header: '部位',
+            size: 80,
+            cell: info => {
+                const row = info.row.original;
+                const value: LocationType = (info.getValue() as LocationType | undefined) ?? 'ABOVE_GROUND';
+                const isDisabled = !!row.is_locked || !!row.is_deleted;
+                return (
+                    <select
+                        value={value}
+                        disabled={isDisabled}
+                        onChange={(e) => handleUpdateData(info.row.index, 'location_type', e.target.value)}
+                        title="部位区分（基礎/地上/設備）"
+                        className={`w-full bg-transparent text-center text-sm border-0 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded
+                            ${isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-zinc-800'}`}
+                    >
+                        {LOCATION_TYPE_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
                 );
             },
         }),

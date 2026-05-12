@@ -10,6 +10,7 @@ import { SafetySection } from './properties/SafetySection';
 import { StairSection } from './properties/StairSection';
 import { DimensionSection } from './properties/DimensionSection';
 import { PositionSection } from './properties/PositionSection';
+import { ClassificationSection } from './properties/ClassificationSection';
 import { OpeningEditor } from './OpeningEditor';
 
 const MEMBER_TYPE_LABELS: Record<string, string> = {
@@ -106,6 +107,9 @@ export function PropertyPanel() {
 
             {/* 安全管理機能 (New Department) */}
             <SafetySection member={selectedMember} />
+
+            {/* 型枠区分 (S1-G: 檀社長社内フォーマット用) */}
+            <ClassificationSection member={selectedMember} />
 
             {/* 階段詳細 (High Fidelity) */}
             <StairSection member={selectedMember} />
