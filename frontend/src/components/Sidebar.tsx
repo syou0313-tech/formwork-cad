@@ -26,6 +26,9 @@ export default function Sidebar() {
     const [isHydrated, setIsHydrated] = useState(false);
     useEffect(() => { setIsHydrated(true); }, []);
 
+    // モバイル開閉状態
+    const [isMobileOpen, setIsMobileOpen] = useState(false);
+
     const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
     const [isAIAnalysisPanelOpen, setIsAIAnalysisPanelOpen] = useState(false);
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
@@ -75,8 +78,7 @@ export default function Sidebar() {
             await projectsApi.approve(currentProject.id, { safety_factor: 1.0, comment: '最終確認完了' });
             toast.success('プロジェクトを承認しました');
             await useProjectStore.getState().fetchProject(currentProject.id);
-        } catch (error) {
-            console.error('Approve failed:', error);
+        } catch {
             toast.error('承認に失敗しました');
         } finally {
             setIsApproving(false);
@@ -105,23 +107,18 @@ export default function Sidebar() {
             return new Promise<void>((resolve, reject) => {
                 const eventSource = new EventSource(streamUrl, { withCredentials: true });
 
-                eventSource.onopen = () => {
-                    console.log("SSE Connected");
-                };
+                eventSource.onopen = () => {};
 
                 eventSource.addEventListener('progress', (event) => {
                     try {
                         const data = JSON.parse((event as MessageEvent).data);
                         setCalculationProgress(data.percent);
                         setCalculationMessage(data.message || '処理中...');
-                    } catch (error) {
-                        console.error('Failed to parse calculation event:', error);
-                    }
+                    } catch { }
                 });
 
                 eventSource.addEventListener('complete', async () => {
                     try {
-                        console.log("Calculation Complete Event Received");
                         eventSource.close();
 
                         // Step 3: Fetch updated report & Refresh UI
@@ -142,7 +139,6 @@ export default function Sidebar() {
                 });
 
                 eventSource.addEventListener('error', (event) => {
-                    console.error("SSE Error Event", event);
                     const errorData = (event as MessageEvent).data;
                     let errorMsg = '通信エラーが発生しました';
                     if (errorData) {
@@ -166,8 +162,7 @@ export default function Sidebar() {
 
         try {
             await promise;
-        } catch (error) {
-            console.error('Calculation check failed:', error);
+        } catch {
         } finally {
             setIsCalculating(false);
             setCalculationProgress(0);
@@ -177,7 +172,7 @@ export default function Sidebar() {
 
     if (!currentProject) {
         return (
-            <aside className="sidebar w-64 border-r flex flex-col shrink-0">
+            <aside role="complementary" aria-label="サイドバー" className="sidebar w-64 border-r flex flex-col shrink-0">
                 <div className="p-4 text-gray-400">
                     プロジェクトを選択してください
                 </div>
@@ -186,20 +181,57 @@ export default function Sidebar() {
     }
 
     return (
-        <aside className="sidebar w-64 border-r flex flex-col h-full shrink-0">
+        <>
+            {/* モバイル用ハンバーガーボタン（md以上では非表示） */}
+            <button
+                onClick={() => setIsMobileOpen(prev => !prev)}
+                aria-label={isMobileOpen ? 'サイドバーを閉じる' : 'サイドバーを開く'}
+                aria-expanded={isMobileOpen}
+                aria-controls="main-sidebar"
+                className="md:hidden fixed top-14 left-2 z-40 p-2 bg-gray-800 border border-gray-700 rounded shadow-lg text-white"
+            >
+                {isMobileOpen ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                )}
+            </button>
+
+            {/* モバイル時オーバーレイ */}
+            {isMobileOpen && (
+                <div
+                    className="md:hidden fixed inset-0 z-30 bg-black/50"
+                    onClick={() => setIsMobileOpen(false)}
+                    aria-hidden="true"
+                />
+            )}
+
+        <aside
+            id="main-sidebar"
+            role="complementary"
+            aria-label="プロジェクトナビゲーション"
+            className={`sidebar border-r flex flex-col h-full shrink-0
+                w-64
+                md:relative md:translate-x-0 md:flex
+                fixed top-0 left-0 z-40 transition-transform duration-300
+                ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+            `}
+        >
             {/* プロジェクト名 */}
             <div className="p-4 border-b border-border">
                 <h2 className="font-semibold truncate">{currentProject.name}</h2>
             </div>
 
             {/* 階切替 */}
-            <div className="p-2 border-b border-border">
+            <nav aria-label="階切替" className="p-2 border-b border-border">
                 <div className="text-xs text-gray-400 mb-2">階</div>
                 <div className="flex flex-wrap gap-1">
                     {currentProject.floors.map((floor) => (
                         <button
                             key={floor.id}
                             onClick={() => setCurrentFloor(floor.id)}
+                            aria-label={`${floor.name}に切替`}
+                            aria-current={floor.id === currentFloorId ? 'page' : undefined}
                             className={`px-3 py-1 text-sm rounded ${floor.id === currentFloorId
                                 ? 'bg-primary text-white'
                                 : 'bg-secondary hover:bg-border'
@@ -212,6 +244,8 @@ export default function Sidebar() {
                 <div className="mt-2 pt-2 border-t border-gray-700/50">
                     <button
                         onClick={toggleShowAllFloors}
+                        aria-pressed={showAllFloors}
+                        aria-label="全階層表示を切替"
                         className={`w-full px-3 py-1.5 text-xs font-medium rounded flex items-center justify-center gap-2 transition-colors ${showAllFloors
                             ? 'bg-cyan-600 text-white shadow-lg shadow-cyan-900/20'
                             : 'bg-secondary hover:bg-gray-700 text-gray-400'
@@ -220,7 +254,7 @@ export default function Sidebar() {
                         <span>🏢</span> 全階層表示 (Global View)
                     </button>
                 </div>
-            </div>
+            </nav>
 
             {/* Phase 9: 警告リスト */}
             <div className="border-b border-zinc-700">
@@ -374,8 +408,10 @@ export default function Sidebar() {
                 <button
                     onClick={handleCalculate}
                     disabled={isCalculating}
+                    aria-label={isCalculating ? '積算を実行中' : hasDirtyMembers ? '厳密積算を再実行' : '厳密積算を実行'}
+                    aria-busy={isCalculating}
                     className={`
-                        w-full py-3 text-white rounded-md text-sm font-bold flex items-center justify-center gap-2 
+                        w-full py-3 text-white rounded-md text-sm font-bold flex items-center justify-center gap-2
                         transition-all duration-200 shadow-lg hover:shadow-xl hover:-translate-y-0.5
                         disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none
                         ${hasDirtyMembers
@@ -398,18 +434,21 @@ export default function Sidebar() {
                 <div className="grid grid-cols-2 gap-2 mt-2">
                     <button
                         onClick={() => setIsAIAnalysisPanelOpen(true)}
+                        aria-label="AI窓口を開く"
                         className="py-2 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-indigo-900/20"
                     >
                         <span>🤖</span> AI窓口
                     </button>
                     <button
                         onClick={() => setIsCalcDetailPanelOpen(true)}
+                        aria-label="計算詳細を開く"
                         className="py-2 px-3 bg-purple-600 hover:bg-purple-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-purple-900/20"
                     >
                         <span>📊</span> 計算詳細
                     </button>
                     <button
                         onClick={() => setIsVisionImportPanelOpen(true)}
+                        aria-label="AI Vision Importを開く"
                         className="col-span-2 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-emerald-900/20 font-bold"
                     >
                         <span>👁️</span> AI Vision Import (New)
@@ -418,6 +457,7 @@ export default function Sidebar() {
                 <div className="grid grid-cols-2 gap-2">
                     <button
                         onClick={() => setIsMLITExportPanelOpen(true)}
+                        aria-label="官公庁帳票パネルを開く"
                         className="py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-amber-900/20"
                     >
                         <span>🏛️</span> 官公庁帳票
@@ -425,6 +465,7 @@ export default function Sidebar() {
                     <button
                         onClick={handleApprove}
                         disabled={isApproved || isApproving}
+                        aria-label={isApproved ? '承認済み' : 'プロジェクトを承認して確定する'}
                         className={`py-2 px-3 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg ${isApproved
                             ? 'bg-gray-600 cursor-not-allowed'
                             : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
@@ -487,6 +528,7 @@ export default function Sidebar() {
                     />
                 </>
             )}
-        </aside >
+        </aside>
+        </>
     );
 }

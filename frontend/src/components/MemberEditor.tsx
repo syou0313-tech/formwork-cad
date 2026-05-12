@@ -34,6 +34,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
     const [anchorZ, setAnchorZ] = useState<AnchorZ>('bottom');
 
     const [isSaving, setIsSaving] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
 
     useEffect(() => {
         if (member) {
@@ -100,6 +101,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
 
     const handleSave = async () => {
         setIsSaving(true);
+        setSaveError(null);
         try {
             const apiPayload = {
                 ...formData,
@@ -118,7 +120,8 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
             toast.success('部材情報を更新しました');
         } catch (error) {
             console.error('Update failed:', error);
-            toast.error('更新に失敗しました');
+            const msg = error instanceof Error ? error.message : '更新に失敗しました';
+            setSaveError(msg);
         } finally {
             setIsSaving(false);
         }
@@ -137,8 +140,13 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
     );
 
     return (
-        <div className="p-4 border-b border-gray-700 bg-slate-800/50">
-            <h3 className="text-sm font-bold text-gray-300 mb-3 flex items-center gap-2">
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="member-editor-title"
+            className="p-4 border-b border-gray-700 bg-slate-800/50"
+        >
+            <h3 id="member-editor-title" className="text-sm font-bold text-gray-300 mb-3 flex items-center gap-2">
                 <span>📐</span> 寸法・ツラ調整 (Dimensions)
             </h3>
 
@@ -221,10 +229,22 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 </div>
             </div>
 
+            {saveError && (
+                <div className="text-sm text-red-400 bg-red-500/10 rounded p-2 flex items-center justify-between border border-red-500/20 mb-2">
+                    <span>{saveError}</span>
+                    <button
+                        onClick={handleSave}
+                        className="text-xs underline ml-2 hover:text-red-300"
+                    >
+                        再試行
+                    </button>
+                </div>
+            )}
             <button
                 onClick={handleSave}
                 disabled={isSaving}
-                className="w-full py-2 bg-blue-600 hover:bg-blue-500 text-white rounded text-xs font-bold shadow transition-colors flex items-center justify-center gap-2"
+                aria-label="部材情報を更新する"
+                className="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded text-xs font-bold shadow transition-colors flex items-center justify-center gap-2"
             >
                 {isSaving ? (
                     <span className="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full"></span>

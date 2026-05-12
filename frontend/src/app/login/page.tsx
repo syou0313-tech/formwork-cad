@@ -128,9 +128,14 @@ function LoginForm() {
                 </form>
 
                 {/* フッター */}
-                <p className="text-center text-gray-600 text-xs mt-8">
-                    © 2026 Formwork CAD System. All rights reserved.
-                </p>
+                <div className="text-center text-gray-600 text-xs mt-8 space-y-2">
+                    <p>© 2026 Antigravity CAD. All rights reserved.</p>
+                    <p>
+                        <a href="/terms" className="hover:text-gray-400 underline underline-offset-2 transition-colors">利用規約</a>
+                        <span className="mx-2">·</span>
+                        <a href="/privacy" className="hover:text-gray-400 underline underline-offset-2 transition-colors">プライバシーポリシー</a>
+                    </p>
+                </div>
             </div>
         </div>
     );

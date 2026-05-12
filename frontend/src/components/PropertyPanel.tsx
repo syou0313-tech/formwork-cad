@@ -44,11 +44,15 @@ export function PropertyPanel() {
 
     if (!selectedMember) {
         return (
-            <aside className="sidebar w-80 border-l flex flex-col shrink-0">
+            <aside
+                className="sidebar w-64 lg:w-80 border-l flex flex-col shrink-0"
+                aria-label="プロパティパネル"
+                role="complementary"
+            >
                 <div className="p-4 border-b border-border">
                     <h3 className="font-semibold">プロパティ</h3>
                 </div>
-                <div className="p-4 text-gray-400 text-sm">
+                <div className="p-4 text-gray-400 text-sm" aria-live="polite">
                     部材を選択してください
                 </div>
             </aside>
@@ -56,7 +60,11 @@ export function PropertyPanel() {
     }
 
     return (
-        <aside className="sidebar w-80 border-l flex flex-col h-full overflow-y-auto bg-card shrink-0">
+        <aside
+            className="sidebar w-64 lg:w-80 border-l flex flex-col h-full overflow-y-auto bg-card shrink-0"
+            aria-label={`${selectedMember.name} のプロパティ`}
+            role="complementary"
+        >
             {/* ヘッダー */}
             {/* ヘッダー (Editable) */}
             <div className="p-4 border-b border-border bg-card sticky top-0 z-10">

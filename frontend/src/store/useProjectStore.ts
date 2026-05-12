@@ -243,8 +243,7 @@ export const useProjectStore = create<ProjectState>()(
                     set({ isLoading: true });
                     const res = await calculationApi.get(state.currentProject.id, state.calculationMode);
                     set({ calculationResult: res.data });
-                } catch (error) {
-                    console.error("Failed to fetch calculation:", error);
+                } catch {
                     toast.error("計算データの取得に失敗しました");
                     // Don't set global error to avoid blocking UI, just log it or show partial data notification
                 } finally {
@@ -259,9 +258,8 @@ export const useProjectStore = create<ProjectState>()(
                     set({ currentProject: res.data });
                     // Also refresh calculation
                     get().fetchCalculation();
-                } catch (error) {
-                    console.error("Failed to fetch project:", error);
-                    set({ error: "Failed to reload project data" });
+                } catch {
+                    set({ error: "プロジェクトデータの再読み込みに失敗しました。ページを再読み込みしてください。" });
                 } finally {
                     set({ isLoading: false });
                 }
@@ -325,8 +323,7 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_locked: newLockedState });
                     toast.success(newLockedState ? "部材をロックしました" : "部材のロックを解除しました");
-                } catch (error) {
-                    console.error("Failed to toggle lock:", error);
+                } catch {
                     toast.error("ロック状態の変更に失敗しました");
                     // Revert on error (optional but recommended for robustness)
                     set((state) => {
@@ -364,7 +361,6 @@ export const useProjectStore = create<ProjectState>()(
 
                 // Verified Lock Check
                 if (targetMember.is_locked) {
-                    console.warn(`Member ${memberId} is locked. Modification prevented.`);
                     return;
                 }
 
@@ -403,8 +399,7 @@ export const useProjectStore = create<ProjectState>()(
                 // API Call
                 try {
                     await membersApi.update(memberId, updatedMember);
-                } catch (error) {
-                    console.error("Failed to update member:", error);
+                } catch {
                     toast.error("部材の更新に失敗しました");
                     // Revert logic omitted for brevity
                 }
@@ -418,17 +413,13 @@ export const useProjectStore = create<ProjectState>()(
                 const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
                 if (!currentFloor) return;
 
-                const targetMembers = currentFloor.members.filter(m => {
-                    // Check if member matches all filter criteria
-                    return Object.entries(filter).every(([key, value]) => {
-                        // @ts-expect-error dynamic access
-                        return m[key as keyof Member] === value;
-                    });
-                });
+                const memberRecord = (m: Member) => m as unknown as Record<string, unknown>;
+                const targetMembers = currentFloor.members.filter(m =>
+                    Object.entries(filter).every(([key, value]) => memberRecord(m)[key] === value)
+                );
 
                 if (targetMembers.length === 0) return;
 
-                console.log(`[Store] Bulk updating ${targetMembers.length} items. Filter:`, filter, "Update:", updates);
 
                 // Optimistic Update
                 set((state) => {
@@ -459,8 +450,8 @@ export const useProjectStore = create<ProjectState>()(
                     if (member.is_locked) return;
                     try {
                         await membersApi.update(member.id, { ...member, ...updates });
-                    } catch (error) {
-                        console.error(`Failed to update member ${member.id}:`, error);
+                    } catch {
+                        // 個別失敗はサイレント（全体トーストで通知済み）
                     }
                 });
 
@@ -484,7 +475,6 @@ export const useProjectStore = create<ProjectState>()(
                 if (!targetMember) return;
 
                 if (targetMember.is_locked) {
-                    console.warn(`Member ${memberId} is locked. Deletion prevented.`);
                     return;
                 }
 
@@ -508,8 +498,7 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_deleted: true });
                     toast.success("部材をゴミ箱に移動しました");
-                } catch (error) {
-                    console.error("Failed to soft delete:", error);
+                } catch {
                     toast.error("削除に失敗しました");
                     // Revert
                     set((state) => {
@@ -565,8 +554,7 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_deleted: false });
                     toast.success("部材を復元しました");
-                } catch (error) {
-                    console.error("Failed to restore member:", error);
+                } catch {
                     toast.error("復元に失敗しました");
                     // Revert
                     set((state) => {

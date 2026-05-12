@@ -52,22 +52,22 @@ export interface Member {
     relative_y?: number;  // アンカーからのY方向距離（m）
     pickup_order?: number; // AI拾い順序（1始まり、アンカー柱=1）
 
-    // 仕上げ
-    finish: FinishType;
+    // 仕上げ（バックエンドモデルには存在しない。フロントエンド表示用）
+    finish?: FinishType;
 
     // 計算結果
     formwork_area?: number;
     concrete_volume?: number;
     effective_area?: number;
 
-    // 履歴管理
-    source: SourceType;
-    version: number;
-    is_confirmed: boolean;
+    // 履歴管理（バックエンドモデルには source/version なし）
+    source?: SourceType;
+    version?: number;
+    is_confirmed?: boolean;
     confidence?: number;
 
-    // Integrity (Phase 2.6)
-    integrity_status?: 'VALID' | 'WARNING' | 'INVALID' | 'IGNORED';
+    // Integrity (Phase 2.6) — バックエンド IntegrityStatus: VALID | WARNING | INVALID
+    integrity_status?: 'VALID' | 'WARNING' | 'INVALID';
     integrity_message?: string;
     needs_review?: boolean;
     review_reason?: string;
@@ -86,8 +86,8 @@ export interface Floor {
     project_id: string;
     name: string;           // '1F', '2F', 'RF'
     elevation: number;      // GL+高さ
-    floor_height: number;   // 階高
-    display_order: number;
+    floor_height?: number;  // 階高（バックエンドモデルには存在しない）
+    display_order?: number; // 表示順（バックエンドモデルには存在しない）
 }
 
 // プロジェクト
