@@ -34,6 +34,32 @@ class FormworkResult:
     net_area: float         # 有効型枠面積（= gross - deduction）
     concrete_volume: float  # コンクリート体積
     reasons: list           # 計算根拠
+    # 型枠区分（S1-B 追加・檀社長社内フォーマット用）
+    formwork_type: str = "NORMAL"      # NORMAL / EXPOSED
+    location_type: str = "ABOVE_GROUND"  # FOUNDATION / ABOVE_GROUND / EQUIPMENT_FOUNDATION
+
+
+# ============================================================
+# 型枠区分の日本語ラベル（S1-B 追加・社内フォーマット出力用）
+# ============================================================
+
+FORMWORK_TYPE_LABELS = {
+    "NORMAL": "普通型枠",
+    "EXPOSED": "打放型枠",
+}
+
+LOCATION_TYPE_LABELS = {
+    "FOUNDATION": "基礎部",
+    "ABOVE_GROUND": "地上部",
+    "EQUIPMENT_FOUNDATION": "設備基礎",
+}
+
+
+def _classification_label(formwork_type: str, location_type: str) -> str:
+    """型枠区分の組み合わせから日本語ラベルを生成"""
+    ft = FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type)
+    lt = LOCATION_TYPE_LABELS.get(location_type, location_type)
+    return f"{ft} {lt}"
 
 
 class EstimationService:
@@ -56,7 +82,8 @@ class EstimationService:
             SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
                    m.pos_x, m.pos_y, m.pos_z,
                    f.name as floor_name, f.elevation,
-                   m.floor_id
+                   m.floor_id,
+                   m.formwork_type, m.location_type
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -118,6 +145,13 @@ class EstimationService:
             else:
                 r = EstimationService._calc_generic(m, w, h, d)
 
+            # 型枠区分を結果に反映（S1-B 追加）
+            # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
+            ft = getattr(m, "formwork_type", None)
+            lt = getattr(m, "location_type", None)
+            r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+            r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+
             results.append(r)
 
         # 計算根拠の冪等化: 同一プロジェクトの既存 calculation_reasons を削除
@@ -174,6 +208,8 @@ class EstimationService:
         # サマリー
         by_type = {}
         by_floor = {}
+        # 型枠区分別集計（S1-B 追加）: key=(formwork_type, location_type)
+        by_classification: dict[tuple[str, str], dict] = {}
         total_fw = 0
         total_cv = 0
 
@@ -186,8 +222,29 @@ class EstimationService:
             by_type[t]["formwork"] += r.net_area
             by_type[t]["concrete"] += r.concrete_volume
 
+            # By classification (S1-B)
+            ck = (r.formwork_type, r.location_type)
+            if ck not in by_classification:
+                by_classification[ck] = {"count": 0, "formwork_area": 0.0, "concrete_volume": 0.0}
+            by_classification[ck]["count"] += 1
+            by_classification[ck]["formwork_area"] += r.net_area
+            by_classification[ck]["concrete_volume"] += r.concrete_volume
+
             total_fw += r.net_area
             total_cv += r.concrete_volume
+
+        # by_classification を list 形式に変換（順序保証・フロント描画しやすい）
+        by_classification_list = [
+            {
+                "formwork_type": ft,
+                "location_type": lt,
+                "label": _classification_label(ft, lt),
+                "count": v["count"],
+                "formwork_area": jis_round(v["formwork_area"], 2),
+                "concrete_volume": jis_round(v["concrete_volume"], 3),
+            }
+            for (ft, lt), v in sorted(by_classification.items())
+        ]
 
         return {
             "results": [
@@ -195,6 +252,8 @@ class EstimationService:
                     "member_id": r.member_id,
                     "member_name": r.member_name,
                     "member_type": r.member_type,
+                    "formwork_type": r.formwork_type,       # S1-B 追加
+                    "location_type": r.location_type,       # S1-B 追加
                     "gross_area": jis_round(r.gross_area, 2),
                     "deduction": jis_round(r.deduction, 2),
                     "net_area": jis_round(r.net_area, 2),
@@ -205,6 +264,7 @@ class EstimationService:
             ],
             "summary": {
                 "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
+                "by_classification": by_classification_list,  # S1-B 追加
                 "total_formwork": jis_round(total_fw, 2),
                 "total_concrete": jis_round(total_cv, 3),
             },
