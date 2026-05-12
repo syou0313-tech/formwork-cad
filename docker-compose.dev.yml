@@ -94,5 +94,23 @@ services:
     depends_on:
       - backend
 
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: formwork-ngrok-dev
+    restart: unless-stopped
+    command: >
+      start --all
+      --config /etc/ngrok/ngrok.yml
+      --log=stdout
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./ngrok.yml:/etc/ngrok/ngrok.yml:ro
+    ports:
+      - "4041:4040"
+    depends_on:
+      - frontend
+      - backend
+
 volumes:
   formwork_postgres_data:
