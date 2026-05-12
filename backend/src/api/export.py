@@ -1,6 +1,7 @@
 """
 エクスポート API (認証・IDOR対策済み)
 """
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -36,63 +37,6 @@ async def verify_project_access(
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
 
     return project
-
-
-@router.get("/projects/{project_id}/export/{format}")
-async def export_calculation(
-    project_id: UUID,
-    format: str,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-    org_id: UUID = Depends(get_current_org_id),
-):
-    """積算結果を指定されたフォーマットでエクスポートする
-
-    Format: csv, excel, pdf
-    """
-    # IDOR対策
-    await verify_project_access(db, project_id, org_id)
-
-    try:
-        result = await CalculationService.calculate_project_formwork(db, project_id)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
-
-    filename_base = f"calculation_{project_id}"
-
-    if format == 'csv':
-        output = ExportService.export_csv(result)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename={filename_base}.csv"}
-        )
-    elif format == 'excel':
-        output = ExportService.export_excel(result)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename={filename_base}.xlsx"}
-        )
-    elif format == 'pdf':
-        output = ExportService.export_pdf(result)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="application/pdf",
-            headers={"Content-Disposition": f"attachment; filename={filename_base}.pdf"}
-        )
-    elif format == 'dxf':
-        output = ExportService.export_dxf(result)
-        return StreamingResponse(
-            iter([output.getvalue()]),
-            media_type="application/dxf",
-            headers={"Content-Disposition": f"attachment; filename={filename_base}.dxf"}
-        )
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail="無効なフォーマット。対応: csv, excel, pdf, dxf"
-        )
 
 
 # ============================================================
@@ -158,10 +102,11 @@ async def export_mlit_format(
                 detail="無効なレポート種別。対応: summary, detail, floor"
             )
 
+        quoted = quote(filename)
         return StreamingResponse(
             iter([output]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"}
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"}
         )
 
     except Exception as e:
@@ -196,13 +141,77 @@ async def export_internal_breakdown(
             project_name=project.name or "",
         )
         filename = f"型枠工事内訳書_{project.name or 'project'}_{project_id}.xlsx"
+        quoted = quote(filename)
 
         return StreamingResponse(
             iter([output]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"},
         )
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"内訳書出力エラー: {str(e)}")
 
+
+# ============================================================
+# 汎用フォーマット出力（catch-all・必ず他の具体ルートの後に置く）
+#   ※ /export/{format} は 1 セグメントを丸ごと吸う。
+#     /export/calculation-report / /export/internal-breakdown など
+#     具体名のサブルートを先に定義しないと 400 で吸収される。
+# ============================================================
+
+@router.get("/projects/{project_id}/export/{format}")
+async def export_calculation(
+    project_id: UUID,
+    format: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """積算結果を指定されたフォーマットでエクスポートする
+
+    Format: csv, excel, pdf, dxf
+    """
+    # IDOR対策
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        result = await CalculationService.calculate_project_formwork(db, project_id)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
+
+    filename_base = f"calculation_{project_id}"
+
+    if format == 'csv':
+        output = ExportService.export_csv(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.csv"}
+        )
+    elif format == 'excel':
+        output = ExportService.export_excel(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.xlsx"}
+        )
+    elif format == 'pdf':
+        output = ExportService.export_pdf(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.pdf"}
+        )
+    elif format == 'dxf':
+        output = ExportService.export_dxf(result)
+        return StreamingResponse(
+            iter([output.getvalue()]),
+            media_type="application/dxf",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.dxf"}
+        )
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="無効なフォーマット。対応: csv, excel, pdf, dxf"
+        )
