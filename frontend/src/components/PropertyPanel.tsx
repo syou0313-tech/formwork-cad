@@ -160,13 +160,16 @@ export function PropertyPanel() {
             </div>
 
             {/* AI確信度 (To be refactored into ConfidenceSection later) */}
-            {selectedMember.confidence !== undefined && (
+            {(() => {
+                const conf = selectedMember.confidence_score ?? selectedMember.confidence;
+                if (conf === undefined) return null;
+                return (
                 <div className="p-4">
                     <h4 className="text-xs text-gray-400 mb-2">AI確信度</h4>
-                    <div className={`font-semibold ${selectedMember.confidence >= 0.9 ? 'confidence-high' :
-                        selectedMember.confidence >= 0.7 ? 'confidence-medium' : 'confidence-low'
+                    <div className={`font-semibold ${conf >= 0.9 ? 'confidence-high' :
+                        conf >= 0.7 ? 'confidence-medium' : 'confidence-low'
                         }`}>
-                        {(selectedMember.confidence * 100).toFixed(0)}%
+                        {(conf * 100).toFixed(0)}%
                     </div>
                     {!selectedMember.is_confirmed && !selectedMember.is_deleted && (
                         <button className="mt-2 btn-primary text-sm w-full">
@@ -174,7 +177,8 @@ export function PropertyPanel() {
                         </button>
                     )}
                 </div>
-            )}
+                );
+            })()}
         </aside>
     );
 }

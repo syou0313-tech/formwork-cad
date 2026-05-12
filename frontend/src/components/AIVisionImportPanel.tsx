@@ -57,10 +57,37 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 useMock
             );
 
-            toast.success(`インポート完了: ${result.extracted_count} 部材`, { id: toastId });
-
-            // Refresh project data to show new members
+            // Refresh project data to show new members（toast 集計に必要）
             await useProjectStore.getState().fetchProject(currentProject.id);
+
+            // S1-1: 低確信度部材の件数を集計して CTA toast を出す
+            const store = useProjectStore.getState();
+            const threshold = store.confidenceThreshold;
+            const floor = store.currentProject?.floors.find(f => f.id === currentFloorId);
+            const lowConfidenceCount = floor?.members.filter(m => {
+                if (m.is_deleted) return false;
+                const conf = m.confidence_score ?? m.confidence ?? 1.0;
+                return conf < threshold;
+            }).length ?? 0;
+
+            if (lowConfidenceCount > 0) {
+                toast.success(
+                    `インポート完了: ${result.extracted_count} 部材（確信度 < ${threshold.toFixed(1)} が ${lowConfidenceCount} 件）`,
+                    {
+                        id: toastId,
+                        duration: 10000,
+                        action: {
+                            label: 'AI検査官モードで確認',
+                            onClick: () => {
+                                useProjectStore.getState().setAiReviewMode(true);
+                            },
+                        },
+                    }
+                );
+            } else {
+                toast.success(`インポート完了: ${result.extracted_count} 部材`, { id: toastId });
+            }
+
             onClose();
 
         } catch (error: any) {

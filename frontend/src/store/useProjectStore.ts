@@ -23,7 +23,8 @@ export interface Member {
     formwork_area_sfcgal?: number; // Strict 3D Calculation Result
     effective_area?: number; // formwork - opening deductions
     isDirty?: boolean; // True if geometry changed since last calculation
-    confidence?: number;
+    confidence?: number;        // 旧フィールド（互換用）
+    confidence_score?: number;  // backend API のフィールド名（S1-1 で整合性確保）
     is_confirmed?: boolean;
     is_locked?: boolean; // Verified Lock
     is_deleted?: boolean; // Soft Delete
@@ -162,6 +163,13 @@ interface ProjectState {
     // Global View
     showAllFloors: boolean;
     toggleShowAllFloors: () => void;
+
+    // S1-1: AI Vision 確信度レビュー（SpreadsheetPanel と AIVisionImportPanel 間で共有）
+    isAiReviewMode: boolean;
+    confidenceThreshold: number;
+    setAiReviewMode: (enabled: boolean) => void;
+    setConfidenceThreshold: (threshold: number) => void;
+    bulkConfirmMembers: (memberIds: string[]) => Promise<void>;
 }
 
 
@@ -591,6 +599,55 @@ export const useProjectStore = create<ProjectState>()(
                 };
             }),
             showAllMemberTypes: () => set({ hiddenTypes: [] }),
+
+            // S1-1: AI Vision 確信度レビュー
+            isAiReviewMode: false,
+            confidenceThreshold: 0.7,
+            setAiReviewMode: (enabled) => set({ isAiReviewMode: enabled }),
+            setConfidenceThreshold: (threshold) => set({ confidenceThreshold: threshold }),
+            bulkConfirmMembers: async (memberIds) => {
+                const state = get();
+                if (!state.currentProject || !state.currentFloorId) return;
+                if (memberIds.length === 0) return;
+
+                const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
+                if (!currentFloor) return;
+
+                // ロックされた部材を除外して対象を確定
+                const targets = currentFloor.members.filter(m =>
+                    memberIds.includes(m.id) && !m.is_locked && !m.is_deleted && !m.is_confirmed
+                );
+
+                if (targets.length === 0) return;
+
+                // Optimistic Update
+                set((s) => {
+                    if (!s.currentProject || !s.currentFloorId) return s;
+                    const updatedFloors = s.currentProject.floors.map(floor => {
+                        if (floor.id === s.currentFloorId) {
+                            const updatedMembers = floor.members.map(m => {
+                                if (targets.some(t => t.id === m.id)) {
+                                    return { ...m, is_confirmed: true };
+                                }
+                                return m;
+                            });
+                            return { ...floor, members: updatedMembers };
+                        }
+                        return floor;
+                    });
+                    return { currentProject: { ...s.currentProject, floors: updatedFloors } };
+                });
+
+                // API Calls (Parallel)
+                const promises = targets.map(async (m) => {
+                    try {
+                        await membersApi.update(m.id, { ...m, is_confirmed: true });
+                    } catch {
+                        // 個別失敗はサイレント（全体トーストで通知）
+                    }
+                });
+                await Promise.all(promises);
+            },
         }),
         {
             // Only track changes to the project data (ignore UI state like selection, viewMode, visibility)

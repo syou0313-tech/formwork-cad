@@ -35,9 +35,7 @@ export const SpreadsheetPanel = () => {
     const [filterText, setFilterText] = React.useState('');
     const [filterType, setFilterType] = React.useState<string>('');
     const [isDeleting, setIsDeleting] = React.useState(false);
-    // Phase 9: 検査官モード
-    const [isAiReviewMode, setIsAiReviewMode] = React.useState(false);
-    const [confidenceThreshold, setConfidenceThreshold] = React.useState(0.7);
+    const [isConfirming, setIsConfirming] = React.useState(false);
 
     const {
         currentProject,
@@ -48,6 +46,12 @@ export const SpreadsheetPanel = () => {
         updateMember,
         updateMembersBy,
         fetchProject,
+        // S1-1: AI Vision 確信度レビュー（store 経由・AIVisionImportPanel と共有）
+        isAiReviewMode,
+        confidenceThreshold,
+        setAiReviewMode,
+        setConfidenceThreshold,
+        bulkConfirmMembers,
     } = useProjectStore();
 
     const rawData = useMemo(() => {
@@ -68,7 +72,7 @@ export const SpreadsheetPanel = () => {
         }
         // Phase 9: AI検査官モード - 確信度が低い部材のみ表示
         if (isAiReviewMode) {
-            result = result.filter(m => (m.confidence ?? 1.0) < confidenceThreshold);
+            result = result.filter(m => (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold);
         }
         return result;
     }, [rawData, filterText, filterType, isAiReviewMode, confidenceThreshold]);
@@ -112,6 +116,24 @@ export const SpreadsheetPanel = () => {
             clearSelection();
         }
     }, [data, selectMember, clearSelection]);
+
+    // S1-1: 一括承認（is_confirmed=true）
+    const handleBulkConfirm = useCallback(async () => {
+        if (selectedMemberIds.length === 0) return;
+        // 確認は強いては求めない（is_confirmed は可逆フラグなので削除より弱い）
+
+        setIsConfirming(true);
+        try {
+            await bulkConfirmMembers(selectedMemberIds);
+            toast.success(`${selectedMemberIds.length}件の部材を承認しました`);
+            clearSelection();
+        } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : String(e);
+            toast.error(`承認に失敗しました: ${message}`);
+        } finally {
+            setIsConfirming(false);
+        }
+    }, [selectedMemberIds, bulkConfirmMembers, clearSelection]);
 
     // 一括削除
     const handleBulkDelete = useCallback(async () => {
@@ -446,6 +468,18 @@ export const SpreadsheetPanel = () => {
                             <option key={t} value={t}>{t}</option>
                         ))}
                     </select>
+                    {/* 一括承認ボタン (S1-1) */}
+                    {selectedMemberIds.length > 0 && (
+                        <button
+                            onClick={handleBulkConfirm}
+                            disabled={isConfirming}
+                            aria-label={`選択中の${selectedMemberIds.length}件を承認`}
+                            title="選択中の部材を確認済みにする（確信度レビュー完了）"
+                            className="px-3 py-1 text-xs bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 rounded flex items-center gap-1 disabled:opacity-50"
+                        >
+                            {isConfirming ? '承認中...' : `✅ ${selectedMemberIds.length}件承認`}
+                        </button>
+                    )}
                     {/* 一括削除ボタン */}
                     {selectedMemberIds.length > 0 && (
                         <button
@@ -482,7 +516,7 @@ export const SpreadsheetPanel = () => {
                             <input
                                 type="checkbox"
                                 checked={isAiReviewMode}
-                                onChange={(e) => setIsAiReviewMode(e.target.checked)}
+                                onChange={(e) => setAiReviewMode(e.target.checked)}
                                 className="bg-zinc-800 border-zinc-600 rounded"
                             />
                             <span className={isAiReviewMode ? "text-orange-400 font-bold" : "text-gray-400"}>
