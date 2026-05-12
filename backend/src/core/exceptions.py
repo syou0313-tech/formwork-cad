@@ -57,3 +57,17 @@ class InternalError(AppError):
 
     def __init__(self, message: str = "内部エラーが発生しました", details: dict[str, Any] | None = None):
         super().__init__(message=message, code="INTERNAL_ERROR", status_code=500, details=details)
+
+
+class CalculationError(AppError):
+    """積算計算失敗（部材データ不正・計算ロジックエラー）→ 500"""
+
+    def __init__(self, message: str = "積算計算中にエラーが発生しました", details: dict[str, Any] | None = None):
+        super().__init__(message=message, code="CALCULATION_ERROR", status_code=500, details=details)
+
+
+class QuotaExceededError(AppError):
+    """テナント利用上限超過 → 429"""
+
+    def __init__(self, message: str = "利用上限に達しました。プランのアップグレードをご検討ください", details: dict[str, Any] | None = None):
+        super().__init__(message=message, code="QUOTA_EXCEEDED", status_code=429, details=details)
