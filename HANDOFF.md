@@ -4,11 +4,48 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-12（Sprint 0 完了）
+**最終更新**: 2026-05-12（Sprint 1A 3/4 完了・S1-G 残）
 
 ---
 
 ## 現在の状態
+
+### ✅ Sprint 1A 3/4 完了（2026-05-12 セッション内）
+
+**backend 側で「檀社長社内フォーマット出力」の最小骨格が完成**。
+
+| タスク | 状態 | コミット |
+|---|---|---|
+| S1-A: 型枠区分のデータモデル追加（FormworkType + LocationType + Member カラム + migration）| ✅ 完了 | `0ff9896` |
+| S1-B: estimation_service の by_classification 追加（多次元集計）| ✅ 完了 | `6265ddc` |
+| S1-F: 社内 Excel 内訳書フォーマット出力（InternalBreakdownExportService）| ✅ 完了 | `a3c438c` |
+| **S1-G: 部材ごとに型枠区分を設定する UI（frontend）**| ⏳ 未着手 | — |
+
+#### 達成できたこと
+
+1. `formwork_type` (NORMAL/EXPOSED) と `location_type` (FOUNDATION/ABOVE_GROUND/EQUIPMENT_FOUNDATION) を Member モデルに追加
+2. `EstimationService.calculate_project()` の summary に `by_classification` を追加（6 区分の多次元集計）
+3. `GET /api/projects/{id}/export/internal-breakdown` で内訳書 Excel ダウンロード可能
+4. 既存計算機能を一切壊していない（test_estimation_service.py の 7 テスト全 PASS）
+5. Python 単体テスト合計 59 PASSED（S1-A 15 / S1-B 20 / S1-F 10 / 既存 14）
+
+#### 次のエントリーポイント（次セッション）
+
+**S1-G: frontend UI 拡張**
+
+`backend は完成済み・API には formwork_type / location_type が既に追加されている`ので、frontend で表示・編集できるようにする：
+
+1. `frontend/src/store/useProjectStore.ts` の `Member` 型に `formwork_type` / `location_type` を追加
+2. `frontend/src/components/PropertyPanel.tsx` に型枠区分セレクタ追加（select 要素 2 つ）
+3. `frontend/src/services/api.ts` で formwork_type / location_type の送受信を確認
+4. （任意）`SpreadsheetPanel.tsx` に列追加 + 一括編集対応
+5. 動作確認: 部材を選択 → 型枠区分を変更 → 計算実行 → 内訳書 Excel に反映されるか確認
+
+#### Sprint 1B（Sprint 1A 完了後）
+
+特殊型枠（溝・釜場・人通孔・床段差・ラス型枠 等）+ 補助項目（運搬費・補修費・打継目地棒 等）+ 打込み金物手間 + UI 改善（G1〜G5）+ 開口描画 + DXF 進捗 UI + MVQ E2E 検証。
+
+---
 
 ### ✅ Sprint 0 完了（2026-05-12）
 
