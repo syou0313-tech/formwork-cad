@@ -1,206 +1,22 @@
 'use client';
 
-import React, { useMemo, useRef, useCallback } from 'react';
+import React, { useMemo, useCallback } from 'react';
 import {
     useReactTable,
     getCoreRowModel,
     getSortedRowModel,
-    flexRender,
     createColumnHelper,
     SortingState,
-    Row,
 } from '@tanstack/react-table';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { toast } from 'sonner';
 import { useProjectStore, Member } from '@/store/useProjectStore';
 import { EditableCell } from './EditableCell';
-import { projectsApi, membersApi } from '@/services/api';
+import { membersApi } from '@/services/api';
+import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
+import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 
-const ImportButton = () => {
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const { currentProject, currentFloorId, fetchProject } = useProjectStore();
-    const [isUploading, setIsUploading] = React.useState(false);
-
-    const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (!file || !currentProject || !currentFloorId) return;
-
-        setIsUploading(true);
-
-        const promise = (async () => {
-            const res = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
-            await fetchProject(currentProject.id); // Refresh data
-            return res;
-        })();
-
-        toast.promise(promise, {
-            loading: 'DXFファイルを解析・インポート中...',
-            success: (res) => `インポート完了: ${res.count} 部材を追加しました`,
-            error: (err) => `インポート失敗: ${err.message || '不明なエラー'}`,
-        });
-
-        try {
-            await promise;
-        } catch (error) {
-            console.error('Import failed:', error);
-        } finally {
-            setIsUploading(false);
-            if (fileInputRef.current) fileInputRef.current.value = '';
-        }
-    };
-
-    return (
-        <>
-            <input
-                id="dxf-import-input"
-                type="file"
-                ref={fileInputRef}
-                onChange={handleFileChange}
-                accept=".dxf"
-                title="DXFファイルを選択"
-                className="hidden"
-            />
-            <button
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="bg-blue-900/50 hover:bg-blue-900 text-blue-200 px-2 py-1 rounded text-xs no-underline flex items-center gap-1 disabled:opacity-50"
-                title="JWW/DXFインポート"
-            >
-                {isUploading ? '⏳ インポート中...' : '📥 DXFインポート'}
-            </button>
-        </>
-    );
-};
-
-const columnHelper = createColumnHelper<Member>();
-
-const CalculationSummaryPanel = () => {
-    const {
-        calculationMode,
-        setCalculationMode,
-        calculationResult,
-        fetchCalculation,
-        isLoading
-    } = useProjectStore();
-
-    const handleModeChange = (mode: 'standard' | 'net' | 'diff') => {
-        setCalculationMode(mode);
-    };
-
-    // if (!calculationResult) return null; // REMOVED: Always show toolbar
-
-    return (
-        <div className="bg-zinc-900 border-b border-zinc-700 p-2 text-sm">
-            <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2 bg-zinc-800 p-1 rounded">
-                    {(['standard', 'net', 'diff'] as const).map((mode) => (
-                        <button
-                            key={mode}
-                            onClick={() => handleModeChange(mode)}
-                            className={`px-3 py-1 rounded text-xs transition-colors ${calculationMode === mode
-                                ? 'bg-accent text-white font-bold'
-                                : 'text-zinc-400 hover:text-zinc-200'
-                                }`}
-                        >
-                            {mode === 'standard' ? '標準' : mode === 'net' ? '実質' : '差分'}
-                        </button>
-                    ))}
-                </div>
-                <div className="flex items-center gap-4">
-                    {calculationResult ? (
-                        <>
-                            <div className="text-zinc-300">
-                                型枠総面積: <span className="text-xl font-bold text-accent">{calculationResult.total_formwork_area?.toFixed(2) ?? '-'} m²</span>
-                            </div>
-                            {calculationMode === 'diff' && calculationResult.difference && (
-                                <div className="text-zinc-400 text-xs">
-                                    差分: <span className="text-red-400">{calculationResult.difference.formwork_area > 0 ? '+' : ''}{calculationResult.difference.formwork_area} m²</span> ({calculationResult.difference.description})
-                                </div>
-                            )}
-                        </>
-                    ) : (
-                        <div className="text-zinc-500 text-xs">
-                            未計算 (積算を実行してください)
-                        </div>
-                    )}
-
-                    {/* Import Button (Always Visible) */}
-                    <div className="flex items-center gap-1 border-l border-zinc-700 pl-4 ml-4">
-                        <ImportButton />
-                    </div>
-
-                    {/* Export Buttons (Always Visible) */}
-                    <div className="flex items-center gap-1 border-l border-zinc-700 pl-4 ml-4">
-                        <span className="text-xs text-zinc-500 mr-2">出力:</span>
-                        <a
-                            href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/csv`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-2 py-1 rounded text-xs no-underline flex items-center gap-1"
-                            title="CSV出力"
-                        >
-                            📄 CSV
-                        </a>
-                        <a
-                            href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/excel`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="bg-green-900/50 hover:bg-green-900 text-green-200 px-2 py-1 rounded text-xs no-underline flex items-center gap-1"
-                            title="Excel出力"
-                        >
-                            📊 Excel
-                        </a>
-                        <a
-                            href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/dxf`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="bg-yellow-900/50 hover:bg-yellow-900 text-yellow-200 px-2 py-1 rounded text-xs no-underline flex items-center gap-1"
-                            title="JWW(DXF)出力"
-                        >
-                            📐 JWW(DXF)
-                        </a>
-                    </div>
-
-                    <button
-                        onClick={() => fetchCalculation()}
-                        disabled={isLoading}
-                        className="p-1 hover:bg-zinc-800 rounded text-zinc-400 disabled:opacity-50 ml-2"
-                        title="積算結果を更新"
-                    >
-                        🔄
-                    </button>
-                </div>
-            </div>
-
-            {/* Diff Detailed View (Optional) */}
-            {calculationResult && calculationMode === 'diff' && calculationResult.difference && (
-                <div className="grid grid-cols-2 gap-4 text-xs mt-2 p-2 bg-zinc-950 rounded">
-                    <div>
-                        <div className="text-zinc-500 mb-1">標準モード (Standard)</div>
-                        <div className="flex justify-between">
-                            <span>面積:</span>
-                            <span>{calculationResult.standard?.total_formwork_area?.toFixed(2)} m²</span>
-                        </div>
-                    </div>
-                    <div>
-                        <div className="text-zinc-500 mb-1">実質モード (Net)</div>
-                        <div className="flex justify-between">
-                            <span>面積:</span>
-                            <span>{calculationResult.net?.total_formwork_area?.toFixed(2)} m²</span>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
-    );
-};
-// Removed duplicate closing brace/Logic which was in original file.
-// The original code had:
-//   if (!calculationResult) return null;
-//   return ( ... );
-// };
-// So I am replacing lines 90-188 with the above block.
-
+type RowMember = Member & { _isGroup?: boolean; _count?: number };
+const columnHelper = createColumnHelper<RowMember>();
 
 export const SpreadsheetPanel = () => {
     const [isGroupMode, setIsGroupMode] = React.useState(false);
@@ -223,9 +39,9 @@ export const SpreadsheetPanel = () => {
     } = useProjectStore();
 
     const rawData = useMemo(() => {
-        if (!currentProject || !currentFloorId) return [] as Member[];
+        if (!currentProject || !currentFloorId) return [] as RowMember[];
         const floor = currentProject.floors.find(f => f.id === currentFloorId);
-        return floor ? floor.members : ([] as Member[]);
+        return floor ? (floor.members as RowMember[]) : ([] as RowMember[]);
     }, [currentProject, currentFloorId]);
 
     // フィルタリング適用
@@ -278,7 +94,6 @@ export const SpreadsheetPanel = () => {
     const handleSelectAll = useCallback((checked: boolean) => {
         if (checked) {
             data.forEach(m => {
-                // @ts-expect-error _isGroup is a virtual property
                 if (!m._isGroup) selectMember(m.id);
             });
         } else {
@@ -333,7 +148,6 @@ export const SpreadsheetPanel = () => {
 
         if (isGroupMode) {
             // Bulk Update (Optimized)
-            // @ts-expect-error _isGroup is a virtual property
             if (rowData._isGroup) {
                 // Update all members with same Type and Name
                 updateMembersBy(
@@ -363,12 +177,6 @@ export const SpreadsheetPanel = () => {
         }),
         columnHelper.accessor(row => {
             const prefix = (row.type || 'OTH').charAt(0).toUpperCase();
-            // インデックスに基づいた連番（実際にはソート後の順序等に依存するため、本来はDBかStoreで採番すべきだが、
-            // 現状の要件に基づき「表示上の連番」として実装）
-            // 注意: data全体からのインデックスを取得するには rowVirtualizer 等が必要だが
-            // ここでは簡易的に row.id を元にするか、あるいは data から探す必要がある。
-            // ユーザーは「全ての部材に対応したか確認」することを望んでいるため、
-            // 確実に一意な符号を生成する。
             const index = rawData.findIndex(m => m.id === row.id) + 1;
             return `${prefix}-${index.toString().padStart(3, '0')}`;
         }, {
@@ -389,10 +197,8 @@ export const SpreadsheetPanel = () => {
                         table={info.table}
                         updateData={handleUpdateData}
                     />
-                    {/* @ts-expect-error _isGroup is a virtual property */}
                     {info.row.original._isGroup && (
                         <span className="text-xs bg-zinc-700 text-zinc-300 px-1.5 rounded ml-2">
-                            {/* @ts-expect-error _count is a virtual property */}
                             x{info.row.original._count}
                         </span>
                     )}
@@ -456,7 +262,6 @@ export const SpreadsheetPanel = () => {
             header: 'X (mm)',
             size: 90,
             cell: info => {
-                // @ts-expect-error _isGroup is a virtual property
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
@@ -476,7 +281,6 @@ export const SpreadsheetPanel = () => {
             header: 'Y (mm)',
             size: 90,
             cell: info => {
-                // @ts-expect-error _isGroup is a virtual property
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
@@ -496,7 +300,6 @@ export const SpreadsheetPanel = () => {
             header: 'Z (mm)',
             size: 80,
             cell: info => {
-                // @ts-expect-error _isGroup is a virtual property
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
@@ -514,7 +317,6 @@ export const SpreadsheetPanel = () => {
         }),
         columnHelper.accessor(m => {
             const mode = useProjectStore.getState().calculationMode;
-            // Phase 4: Prioritize SFCGAL result for higher precision if available
             const area = mode === 'standard'
                 ? (m.formwork_area_sfcgal ?? m.formwork_area)
                 : m.formwork_area;
@@ -554,31 +356,8 @@ export const SpreadsheetPanel = () => {
         getRowId: row => row.id,
     });
 
-    const { rows } = table.getRowModel();
-    const parentRef = useRef<HTMLDivElement>(null);
-
-    const rowVirtualizer = useVirtualizer({
-        count: rows.length,
-        getScrollElement: () => parentRef.current,
-        estimateSize: () => 35,
-        overscan: 10,
-    });
-
-    // 双方向同期: selectedMemberIds の変更を検知してスクロール
-    // 最後に選択されたIDへスクロールする (複数選択時は最後のものを優先)
-    React.useEffect(() => {
-        if (selectedMemberIds.length === 0) return;
-
-        const lastSelectedId = selectedMemberIds[selectedMemberIds.length - 1];
-        const rowIndex = rows.findIndex(row => row.original.id === lastSelectedId);
-
-        if (rowIndex !== -1 && parentRef.current) {
-            rowVirtualizer.scrollToIndex(rowIndex, { align: 'center' });
-        }
-    }, [selectedMemberIds, rows, rowVirtualizer]);
-
     return (
-        <div className="spreadsheet-panel">
+        <div className="spreadsheet-panel" role="region" aria-label="部材一覧スプレッドシート">
             <div className="spreadsheet-header flex justify-between items-center">
                 <div className="flex gap-4 items-center">
                     <span>部材一覧 ({data.length} 件)</span>
@@ -591,6 +370,7 @@ export const SpreadsheetPanel = () => {
                     <input
                         type="text"
                         placeholder="名称で検索..."
+                        aria-label="部材名称で検索"
                         value={filterText}
                         onChange={(e) => setFilterText(e.target.value)}
                         className="px-2 py-1 text-xs bg-zinc-800 border border-zinc-600 rounded w-32 focus:border-blue-500 focus:outline-none"
@@ -599,6 +379,7 @@ export const SpreadsheetPanel = () => {
                     <select
                         value={filterType}
                         onChange={(e) => setFilterType(e.target.value)}
+                        aria-label="種別でフィルタ"
                         title="種別でフィルタ"
                         className="px-2 py-1 text-xs bg-zinc-800 border border-zinc-600 rounded focus:border-blue-500 focus:outline-none"
                     >
@@ -612,6 +393,7 @@ export const SpreadsheetPanel = () => {
                         <button
                             onClick={handleBulkDelete}
                             disabled={isDeleting}
+                            aria-label={`選択中の${selectedMemberIds.length}件を削除`}
                             className="px-3 py-1 text-xs bg-red-900/50 hover:bg-red-800 text-red-200 rounded flex items-center gap-1 disabled:opacity-50"
                         >
                             {isDeleting ? '削除中...' : `🗑️ ${selectedMemberIds.length}件削除`}
@@ -620,6 +402,7 @@ export const SpreadsheetPanel = () => {
                     {/* 全選択/解除 */}
                     <button
                         onClick={() => handleSelectAll(selectedMemberIds.length === 0)}
+                        aria-label={selectedMemberIds.length > 0 ? '選択を全て解除' : '全て選択'}
                         className="px-2 py-1 text-xs bg-zinc-700 hover:bg-zinc-600 rounded"
                     >
                         {selectedMemberIds.length > 0 ? '選択解除' : '全選択'}
@@ -672,89 +455,14 @@ export const SpreadsheetPanel = () => {
             {/* Calculation Controls & Summary */}
             <CalculationSummaryPanel />
 
-            {/* Header */}
-            <div className="spreadsheet-table-header">
-                {table.getHeaderGroups().map(headerGroup => (
-                    <div key={headerGroup.id} className="flex border-b border-zinc-700">
-                        {headerGroup.headers.map(header => (
-                            <div
-                                key={header.id}
-                                onClick={header.column.getToggleSortingHandler()}
-                                className={`spreadsheet-th flex items-center ${header.id === 'name' ? 'pl-4 justify-start' : 'justify-center'}`}
-                                /* eslint-disable-next-line react/forbid-component-props, react/forbid-dom-props */
-                                style={{ '--col-width': `${header.getSize()}px` } as React.CSSProperties}
-                            >
-                                <div className="flex items-center gap-1">
-                                    {flexRender(header.column.columnDef.header, header.getContext())}
-                                    {{
-                                        asc: ' 🔼',
-                                        desc: ' 🔽',
-                                    }[header.column.getIsSorted() as string] ?? null}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                ))}
-            </div>
-
-            {/* Virtualized Body */}
-            <div ref={parentRef} className="spreadsheet-body">
-                <div
-                    className="spreadsheet-virtualizer"
-                    /* eslint-disable-next-line react/forbid-component-props, react/forbid-dom-props */
-                    style={{ height: `${rowVirtualizer.getTotalSize()}px` }}
-                >
-                    {rowVirtualizer.getVirtualItems().map((virtualRow) => {
-                        const row = rows[virtualRow.index] as Row<Member>;
-                        // @ts-expect-error _isGroup is a virtual property
-                        const isSelected = selectedMemberIds.includes(row.original.id) || (row.original._isGroup && selectedMemberIds.length > 0 && false); // Simplified selection for groups
-                        const isDeleted = row.original.is_deleted;
-
-                        // Group Separation Logic (Only in Non-Group Mode)
-                        const prevRow = rows[virtualRow.index - 1];
-                        const isNewGroup = !isGroupMode && prevRow && prevRow.original.type !== row.original.type;
-
-                        return (
-                            <div
-                                key={row.id}
-                                data-index={virtualRow.index}
-                                ref={rowVirtualizer.measureElement}
-                                onClick={() => {
-                                    // @ts-expect-error _isGroup is a virtual property
-                                    if (!row.original._isGroup) {
-                                        // Simple Click: Select if not selected. Do not deselect if already selected (stabilizes dblclick).
-                                        // To deselect, we would need a different interaction or toggle logic, 
-                                        // but for now, let's prioritize stability and standard "Click to Select" behavior.
-                                        if (!selectedMemberIds.includes(row.original.id)) {
-                                            selectMember(row.original.id);
-                                        }
-                                    }
-                                }}
-                                className={`spreadsheet-row ${isSelected ? 'selected' : ''} ${isDeleted ? 'deleted' : ''} ${isNewGroup ? 'spreadsheet-row-group-start' : ''}`}
-                                /* eslint-disable-next-line react/forbid-component-props, react/forbid-dom-props */
-                                style={{
-                                    height: `${virtualRow.size}px`,
-                                    transform: `translateY(${virtualRow.start}px)`,
-                                }}
-                            >
-                                {row.getVisibleCells().map(cell => (
-                                    <div
-                                        key={cell.id}
-                                        className={`spreadsheet-cell ${cell.column.id === 'name' ? 'pl-4' : ''}`}
-                                    >
-                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                    </div>
-                                ))}
-                            </div>
-                        );
-                    })}
-                    {data.length === 0 && (
-                        <div className="spreadsheet-empty">
-                            この階に部材はありません。
-                        </div>
-                    )}
-                </div>
-            </div>
+            {/* Table (Header + Virtualized Body) */}
+            <SpreadsheetTable
+                table={table}
+                data={data}
+                selectedMemberIds={selectedMemberIds}
+                selectMember={selectMember}
+                isGroupMode={isGroupMode}
+            />
         </div>
     );
 };
