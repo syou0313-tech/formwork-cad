@@ -335,7 +335,17 @@ async def update_project(
         project.settings = {**(project.settings or {}), **project_in.settings}
 
     await db.commit()
-    await db.refresh(project)
+
+    # 再クエリ（commit後は selectinload が無効になるため）
+    result2 = await db.execute(
+        select(Project)
+        .options(
+            selectinload(Project.floors).selectinload(Floor.members),
+            selectinload(Project.floors).selectinload(Floor.grids)
+        )
+        .where(Project.id == project_id)
+    )
+    project = result2.scalar_one()
 
     return ProjectResponse(
         id=project.id,
