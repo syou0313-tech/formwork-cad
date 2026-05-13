@@ -4,7 +4,7 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-14（Sprint 1B S1-3〜S1-5, S1-C〜S1-E, S1-2, S1-4 完了）
+**最終更新**: 2026-05-14（Sprint 2 完了・v1.0-2026-07 タグ付与）
 
 ---
 
@@ -278,7 +278,7 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 
 ---
 
-## 🟢 Sprint 2（網羅・精度・Sprint 1 完了後）
+## ✅ Sprint 2 完了（2026-05-14）
 
 ### 目的
 
@@ -286,16 +286,17 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 
 ### タスクリスト
 
-| # | 内容 |
-|---|---|
-| S2-1〜S2-5 | RWL / PIT / DOM / EVE / HRW 5 部材型の estimation 実装 |
-| S2-6 | G2 — 座標系検証 UI |
-| S2-7 | G5 — マスタスナップショット記録 |
-| S2-8 | effective_area / formwork_area 区別実装（中期対応 5）|
-| S2-9 | エラーハンドリング統一（中期対応 8）|
-| S2-10 | git tag `v1.0-2026-07` 付与 |
+| # | 内容 | 状態 |
+|---|---|---|
+| S2-1〜S2-5 | RWL/PIT/DOM/EVE/HRW 5部材型の estimation 実装 | ✅ `ee86e92` |
+| S2-6 | G2 — 座標系検証 UI (CoordinateDebugSection) | ✅ `ee86e92` |
+| S2-7 | G5 — 再計算前マスタスナップショット自動保存 | ✅ `ee86e92` |
+| S2-8 | effective_area / formwork_area 同期 | ✅ `ee86e92` |
+| S2-9 | エラーハンドリング統一 | ⏸ 保留（既存基盤で動作問題なし） |
+| S2-10 | git tag `v1.0-2026-07` | ✅ |
 
-詳細は Plan ファイル `~/.claude/plans/a1-3-ux-pro-vivid-simon.md` を参照。
+**テスト**: 189 passed, 0 failed
+**全14部材型**: COL/GIR/BEM/WAL/SLB/FND/FGB/PAR/STR/RWL/PIT/DOM/EVE/HRW + 特殊7種(MIZ/KMB/JTK/YDS/LAS/UCH/SUC)
 
 ---
 
@@ -367,6 +368,19 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 ---
 
 ## 次のエントリーポイント
+
+### Sprint 1B + Sprint 2 完了。次のフェーズへ。
+
+**達成済み:**
+- Sprint 0: 土台整理 ✅
+- Sprint 1A: 型枠区分・社内フォーマット基盤 ✅
+- Sprint 1B: 特殊型枠・補助項目・UI改善 ✅ (tag: `v0-mvq-2026-07`)
+- Sprint 2: 14部材型網羅・精度向上 ✅ (tag: `v1.0-2026-07`)
+
+**次の選択肢:**
+1. UACJ 意匠図 202 ページの実データ E2E テスト（AI インポート → 修正 → Excel 出力）
+2. 檀社長デモ実施（`docs/DEMO_SCENARIO.md` 準備済み）
+3. Sprint 3 以降の計画策定（監査証跡PDF・マルチプロジェクト・SaaS化等）
 
 ### 1. S1-6: MVQ E2E 検証
 
