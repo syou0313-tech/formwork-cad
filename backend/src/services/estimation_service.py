@@ -11,32 +11,18 @@
 参照: https://www.mlit.go.jp/common/001178206.pdf
 """
 import logging
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.formwork_result import FormworkResult
 from src.services.opening_service import OpeningProcessingService
+from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
+from src.services.auxiliary_items_service import AuxiliaryItemsService
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class FormworkResult:
-    """型枠計算結果"""
-    member_id: str
-    member_name: str
-    member_type: str
-    gross_area: float       # 控除前の型枠面積
-    deduction: float        # 控除面積
-    net_area: float         # 有効型枠面積（= gross - deduction）
-    concrete_volume: float  # コンクリート体積
-    reasons: list           # 計算根拠
-    # 型枠区分（S1-B 追加・檀社長社内フォーマット用）
-    formwork_type: str = "NORMAL"      # NORMAL / EXPOSED
-    location_type: str = "ABOVE_GROUND"  # FOUNDATION / ABOVE_GROUND / EQUIPMENT_FOUNDATION
 
 
 # ============================================================
@@ -123,6 +109,30 @@ class EstimationService:
             mid = str(m.id)
             fid = str(m.floor_id)
             w, h, d = m.width or 0, m.height or 0, m.depth or 0
+
+            # S1-3: 寸法バリデーション
+            dim_errors = []
+            if m.type in ('COL','GIR','BEM','WAL','FND','FGB','PAR') and w == 0:
+                dim_errors.append("幅(width)が未入力")
+            if m.type in ('COL','WAL','FND','FGB','PAR','STR') and h == 0:
+                dim_errors.append("高さ(height)が未入力")
+            if m.type in ('COL','GIR','BEM','SLB') and d == 0:
+                dim_errors.append("奥行(depth)が未入力")
+            if dim_errors:
+                guidance = "、".join(dim_errors) + "。SpreadsheetPanel で寸法を入力してください"
+                r = FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type=m.type,
+                    gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                    reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                )
+                # 型枠区分を反映
+                ft = getattr(m, "formwork_type", None)
+                lt = getattr(m, "location_type", None)
+                r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+                r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                results.append(r)
+                continue
+
             openings = openings_by_member.get(mid, [])
             adjacent = floor_members.get(fid, [])
 
@@ -142,6 +152,21 @@ class EstimationService:
                 r = EstimationService._calc_parapet(m, w, h, d)
             elif m.type == 'STR':
                 r = EstimationService._calc_stairs(m, w, h, d)
+            # S1-C: 特殊型枠
+            elif m.type == 'MIZ':
+                r = SpecialFormworkService._calc_miz(m, w, h, d)
+            elif m.type == 'KMB':
+                r = SpecialFormworkService._calc_kmb(m, w, h, d)
+            elif m.type == 'JTK':
+                r = SpecialFormworkService._calc_jtk(m, w, h, d)
+            elif m.type == 'YDS':
+                r = SpecialFormworkService._calc_yds(m, w, h, d)
+            elif m.type == 'LAS':
+                r = SpecialFormworkService._calc_las(m, w, h, d)
+            elif m.type == 'UCH':
+                r = SpecialFormworkService._calc_uch(m, w, h, d)
+            elif m.type == 'SUC':
+                r = SpecialFormworkService._calc_suc(m, w, h, d)
             else:
                 r = EstimationService._calc_generic(m, w, h, d)
 
@@ -164,20 +189,36 @@ class EstimationService:
         # 計算根拠の input_values 生成用に部材行マップを作成
         member_by_id = {str(m.id): m for m in members}
 
-        # DB更新: estimation_area カラム + needs_reviewクリア + 計算根拠ログ
+        # DB更新: estimation_area カラム + needs_review + 計算根拠ログ
         for r in results:
-            await db.execute(text("""
-                UPDATE members SET
-                    formwork_area = :fw,
-                    concrete_volume = :cv,
-                    needs_review = FALSE,
-                    review_reason = NULL
-                WHERE id = :mid
-            """), {
-                "fw": jis_round(r.net_area, 2),
-                "cv": jis_round(r.concrete_volume, 3),
-                "mid": r.member_id,
-            })
+            if r.has_error:
+                # S1-3: エラー部材 → needs_review=TRUE + review_reason
+                error_reason = "; ".join(r.reasons)
+                await db.execute(text("""
+                    UPDATE members SET
+                        formwork_area = 0,
+                        concrete_volume = 0,
+                        needs_review = TRUE,
+                        review_reason = :reason
+                    WHERE id = :mid
+                """), {
+                    "reason": error_reason[:500],
+                    "mid": r.member_id,
+                })
+            else:
+                # 正常部材（既存ロジックそのまま）
+                await db.execute(text("""
+                    UPDATE members SET
+                        formwork_area = :fw,
+                        concrete_volume = :cv,
+                        needs_review = FALSE,
+                        review_reason = NULL
+                    WHERE id = :mid
+                """), {
+                    "fw": jis_round(r.net_area, 2),
+                    "cv": jis_round(r.concrete_volume, 3),
+                    "mid": r.member_id,
+                })
 
             # 計算根拠ログ（公共工事監査用・reason ごとに 1 行）
             member = member_by_id.get(r.member_id)
@@ -196,7 +237,7 @@ class EstimationService:
                     db=db,
                     project_id=project_id,
                     member_id=member.id,
-                    calculation_type="formwork",
+                    calculation_type="error" if r.has_error else "formwork",
                     rule_applied=f"{r.member_type}型枠計算",
                     input_values=input_values,
                     output_value=jis_round(r.net_area, 2),
@@ -246,6 +287,42 @@ class EstimationService:
             for (ft, lt), v in sorted(by_classification.items())
         ]
 
+        # S1-C: 特殊型枠の集計
+        special_formwork = [
+            {
+                "type": t,
+                "label": SPECIAL_LABELS[t],
+                "count": by_type[t]["count"],
+                "formwork_area": jis_round(by_type[t]["formwork"], 2),
+            }
+            for t in SPECIAL_TYPES if t in by_type
+        ]
+
+        # S1-D: 補助項目の算出
+        summary_for_aux = {
+            "total_formwork": jis_round(total_fw, 2),
+            "by_type": by_type,
+        }
+        auxiliary_items = [
+            {
+                "name": item.name,
+                "quantity": jis_round(item.quantity, 2),
+                "unit": item.unit,
+                "basis": item.basis,
+            }
+            for item in AuxiliaryItemsService.calculate(summary_for_aux)
+        ]
+
+        # S1-E: 打込み金物手間（Project.settings から読み取り）
+        project_result = await db.execute(
+            text("SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": project_id},
+        )
+        project_row = project_result.fetchone()
+        embedded_hardware = []
+        if project_row and project_row.settings:
+            embedded_hardware = project_row.settings.get("embedded_hardware", [])
+
         return {
             "results": [
                 {
@@ -259,12 +336,16 @@ class EstimationService:
                     "net_area": jis_round(r.net_area, 2),
                     "concrete_volume": jis_round(r.concrete_volume, 3),
                     "reasons": r.reasons,
+                    "has_error": r.has_error,
                 }
                 for r in results
             ],
             "summary": {
                 "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
                 "by_classification": by_classification_list,  # S1-B 追加
+                "special_formwork": special_formwork,          # S1-C 追加
+                "auxiliary_items": auxiliary_items,             # S1-D 追加
+                "embedded_hardware": embedded_hardware,        # S1-E 追加
                 "total_formwork": jis_round(total_fw, 2),
                 "total_concrete": jis_round(total_cv, 3),
             },
@@ -284,43 +365,50 @@ class EstimationService:
         - 高さ = 梁下まで（seed データでは既に梁下高さ）
         - 梁取付部: 接続面積 1.0m² 以下なら控除しない
         """
-        perimeter = 2 * (w + d)
-        gross = perimeter * h
-        concrete_vol = w * d * h
+        try:
+            perimeter = 2 * (w + d)
+            gross = perimeter * h
+            concrete_vol = w * d * h
 
-        # 梁取付部の控除判定
-        deduction = 0
-        reasons = [f"柱型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
+            # 梁取付部の控除判定
+            deduction = 0
+            reasons = [f"柱型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
 
-        # 隣接する梁を検出（同じ位置にある梁）
-        beam_contacts = []
-        for adj in adjacent:
-            if adj.type not in ('GIR', 'BEM'):
-                continue
-            # 梁が柱位置を通るか判定（簡易: 梁のX範囲に柱Xが含まれるか）
-            beam_x_min = adj.pos_x - (adj.width or 0) / 2
-            beam_x_max = adj.pos_x + (adj.width or 0) / 2
-            beam_y_min = adj.pos_y - (adj.depth or 0) / 2
-            beam_y_max = adj.pos_y + (adj.depth or 0) / 2
+            # 隣接する梁を検出（同じ位置にある梁）
+            beam_contacts = []
+            for adj in adjacent:
+                if adj.type not in ('GIR', 'BEM'):
+                    continue
+                # 梁が柱位置を通るか判定（簡易: 梁のX範囲に柱Xが含まれるか）
+                beam_x_min = adj.pos_x - (adj.width or 0) / 2
+                beam_x_max = adj.pos_x + (adj.width or 0) / 2
+                beam_y_min = adj.pos_y - (adj.depth or 0) / 2
+                beam_y_max = adj.pos_y + (adj.depth or 0) / 2
 
-            col_x, col_y = m.pos_x, m.pos_y
+                col_x, col_y = m.pos_x, m.pos_y
 
-            if beam_x_min <= col_x <= beam_x_max or beam_y_min <= col_y <= beam_y_max:
-                # 接触面積 = 梁幅 × 梁せい（柱面に接する部分）
-                beam_w = adj.depth if abs(adj.pos_y - col_y) < 0.01 else adj.width
-                contact_area = min(beam_w, w) * (adj.height or 0)
-                if contact_area > 1.0:
-                    deduction += contact_area
-                    reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² > 1.0m² → 控除")
-                else:
-                    reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² ≤ 1.0m² → 控除なし")
+                if beam_x_min <= col_x <= beam_x_max or beam_y_min <= col_y <= beam_y_max:
+                    # 接触面積 = 梁幅 × 梁せい（柱面に接する部分）
+                    beam_w = adj.depth if abs(adj.pos_y - col_y) < 0.01 else adj.width
+                    contact_area = min(beam_w, w) * (adj.height or 0)
+                    if contact_area > 1.0:
+                        deduction += contact_area
+                        reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² > 1.0m² → 控除")
+                    else:
+                        reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² ≤ 1.0m² → 控除なし")
 
-        net = gross - deduction
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='COL',
-            gross_area=gross, deduction=deduction, net_area=net,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+            net = gross - deduction
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='COL',
+                gross_area=gross, deduction=deduction, net_area=net,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='COL',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_beam(m, w, h, d, adjacent) -> FormworkResult:
@@ -332,41 +420,48 @@ class EstimationService:
         - 側面 = 梁せい × スパン × 2
         - スラブ接続部: さきの部分として控除
         """
-        # 梁の長手方向を判定（width > depth なら X方向）
-        if w > d:
-            span = w
-            beam_width = d  # 梁幅
-        else:
-            span = d
-            beam_width = w  # 梁幅
+        try:
+            # 梁の長手方向を判定（width > depth なら X方向）
+            if w > d:
+                span = w
+                beam_width = d  # 梁幅
+            else:
+                span = d
+                beam_width = w  # 梁幅
 
-        bottom = beam_width * span
-        sides = h * span * 2
-        gross = bottom + sides
-        concrete_vol = beam_width * h * span
+            bottom = beam_width * span
+            sides = h * span * 2
+            gross = bottom + sides
+            concrete_vol = beam_width * h * span
 
-        deduction = 0
-        reasons = [
-            f"梁型枠 = 底面({beam_width:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2)",
-            f"  = {jis_round(bottom, 2)} + {jis_round(sides, 2)} = {jis_round(gross, 2)} m²",
-        ]
+            deduction = 0
+            reasons = [
+                f"梁型枠 = 底面({beam_width:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2)",
+                f"  = {jis_round(bottom, 2)} + {jis_round(sides, 2)} = {jis_round(gross, 2)} m²",
+            ]
 
-        # スラブ接続部（梁上面にスラブが乗る場合、スラブ厚分の側面を控除）
-        for adj in adjacent:
-            if adj.type == 'SLB':
-                slab_t = adj.height or 0.15
-                slab_deduct = slab_t * span * 2  # 両側面のスラブ厚分
-                if slab_deduct > 1.0:
-                    deduction += slab_deduct
-                    reasons.append(f"スラブ({adj.name})接続 {jis_round(slab_deduct, 2)} m² → 控除")
-                break  # 1スラブのみ
+            # スラブ接続部（梁上面にスラブが乗る場合、スラブ厚分の側面を控除）
+            for adj in adjacent:
+                if adj.type == 'SLB':
+                    slab_t = adj.height or 0.15
+                    slab_deduct = slab_t * span * 2  # 両側面のスラブ厚分
+                    if slab_deduct > 1.0:
+                        deduction += slab_deduct
+                        reasons.append(f"スラブ({adj.name})接続 {jis_round(slab_deduct, 2)} m² → 控除")
+                    break  # 1スラブのみ
 
-        net = gross - deduction
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type=m.type,
-            gross_area=gross, deduction=deduction, net_area=net,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+            net = gross - deduction
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type=m.type,
+                gross_area=gross, deduction=deduction, net_area=net,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type=m.type,
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_wall(m, w, h, d, openings) -> FormworkResult:
@@ -376,35 +471,42 @@ class EstimationService:
         - 面積 = 壁長さ × 壁高さ × 2（両面）
         - 開口: 0.5m² 以下は控除しない
         """
-        # 壁の長手方向を判定
-        if w > d:
-            wall_length = w
-            wall_thickness = d
-        else:
-            wall_length = d
-            wall_thickness = w
-
-        one_side = wall_length * h
-        gross = one_side * 2  # 両面
-        concrete_vol = wall_length * h * wall_thickness
-
-        deduction = 0
-        reasons = [f"壁型枠 = 長さ{wall_length:.3f} × 高さ{h:.3f} × 2面 = {jis_round(gross, 2)} m²"]
-
-        for o in openings:
-            o_area = o.width * o.height
-            if o_area > 0.5:
-                deduction += o_area * 2  # 両面から控除
-                reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² > 0.5m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
+        try:
+            # 壁の長手方向を判定
+            if w > d:
+                wall_length = w
+                wall_thickness = d
             else:
-                reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² ≤ 0.5m² → 控除なし")
+                wall_length = d
+                wall_thickness = w
 
-        net = gross - deduction
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='WAL',
-            gross_area=gross, deduction=deduction, net_area=net,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+            one_side = wall_length * h
+            gross = one_side * 2  # 両面
+            concrete_vol = wall_length * h * wall_thickness
+
+            deduction = 0
+            reasons = [f"壁型枠 = 長さ{wall_length:.3f} × 高さ{h:.3f} × 2面 = {jis_round(gross, 2)} m²"]
+
+            for o in openings:
+                o_area = o.width * o.height
+                if o_area > 0.5:
+                    deduction += o_area * 2  # 両面から控除
+                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² > 0.5m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
+                else:
+                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² ≤ 0.5m² → 控除なし")
+
+            net = gross - deduction
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='WAL',
+                gross_area=gross, deduction=deduction, net_area=net,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='WAL',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_slab(m, w, h, d) -> FormworkResult:
@@ -414,87 +516,129 @@ class EstimationService:
         - 面積 = 梁内法で囲まれた面積（≒ 幅 × 奥行）
         - 側面の型枠は計上しない（梁の一部として扱う）
         """
-        area = w * d
-        concrete_vol = w * d * h
+        try:
+            area = w * d
+            concrete_vol = w * d * h
 
-        reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
+            reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
 
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='SLB',
-            gross_area=area, deduction=0, net_area=area,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='SLB',
+                gross_area=area, deduction=0, net_area=area,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='SLB',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_foundation(m, w, h, d) -> FormworkResult:
         """基礎: 側面のみ（周長×高さ）"""
-        perimeter = 2 * (w + d)
-        gross = perimeter * h
-        concrete_vol = w * d * h
-        reasons = [f"基礎型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='FND',
-            gross_area=gross, deduction=0, net_area=gross,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+        try:
+            perimeter = 2 * (w + d)
+            gross = perimeter * h
+            concrete_vol = w * d * h
+            reasons = [f"基礎型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='FND',
+                gross_area=gross, deduction=0, net_area=gross,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='FND',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_foundation_beam(m, w, h, d) -> FormworkResult:
         """地中梁: 底面 + 両側面"""
-        if w > d:
-            span, beam_w = w, d
-        else:
-            span, beam_w = d, w
-        bottom = beam_w * span
-        sides = h * span * 2
-        gross = bottom + sides
-        concrete_vol = beam_w * h * span
-        reasons = [f"地中梁型枠 = 底面({beam_w:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2) = {jis_round(gross, 2)} m²"]
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='FGB',
-            gross_area=gross, deduction=0, net_area=gross,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+        try:
+            if w > d:
+                span, beam_w = w, d
+            else:
+                span, beam_w = d, w
+            bottom = beam_w * span
+            sides = h * span * 2
+            gross = bottom + sides
+            concrete_vol = beam_w * h * span
+            reasons = [f"地中梁型枠 = 底面({beam_w:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2) = {jis_round(gross, 2)} m²"]
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='FGB',
+                gross_area=gross, deduction=0, net_area=gross,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='FGB',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_parapet(m, w, h, d) -> FormworkResult:
         """パラペット: 両面（外面+内面）"""
-        if w > d:
-            length, thickness = w, d
-        else:
-            length, thickness = d, w
-        gross = length * h * 2
-        concrete_vol = length * h * thickness
-        reasons = [f"パラペット型枠 = 長さ{length:.3f} × 高さ{h:.3f} × 2面 = {jis_round(gross, 2)} m²"]
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='PAR',
-            gross_area=gross, deduction=0, net_area=gross,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+        try:
+            if w > d:
+                length, thickness = w, d
+            else:
+                length, thickness = d, w
+            gross = length * h * 2
+            concrete_vol = length * h * thickness
+            reasons = [f"パラペット型枠 = 長さ{length:.3f} × 高さ{h:.3f} × 2面 = {jis_round(gross, 2)} m²"]
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='PAR',
+                gross_area=gross, deduction=0, net_area=gross,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='PAR',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_stairs(m, w, h, d) -> FormworkResult:
         """階段: 底面（傾斜面）+ 段型枠"""
-        import math
-        slope_length = math.sqrt(d ** 2 + h ** 2)
-        gross = w * slope_length
-        concrete_vol = w * d * h / 2
-        reasons = [f"階段型枠 = 幅{w:.3f} × 斜長{slope_length:.3f} = {jis_round(gross, 2)} m²"]
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type='STR',
-            gross_area=gross, deduction=0, net_area=gross,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+        try:
+            import math
+            slope_length = math.sqrt(d ** 2 + h ** 2)
+            gross = w * slope_length
+            concrete_vol = w * d * h / 2
+            reasons = [f"階段型枠 = 幅{w:.3f} × 斜長{slope_length:.3f} = {jis_round(gross, 2)} m²"]
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='STR',
+                gross_area=gross, deduction=0, net_area=gross,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type='STR',
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )
 
     @staticmethod
     def _calc_generic(m, w, h, d) -> FormworkResult:
         """その他: 周長 × 高さ"""
-        perimeter = 2 * (w + d)
-        gross = perimeter * h
-        concrete_vol = w * d * h
-        reasons = [f"汎用型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
-        return FormworkResult(
-            member_id=str(m.id), member_name=m.name, member_type=m.type,
-            gross_area=gross, deduction=0, net_area=gross,
-            concrete_volume=concrete_vol, reasons=reasons,
-        )
+        try:
+            perimeter = 2 * (w + d)
+            gross = perimeter * h
+            concrete_vol = w * d * h
+            reasons = [f"汎用型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type=m.type,
+                gross_area=gross, deduction=0, net_area=gross,
+                concrete_volume=concrete_vol, reasons=reasons,
+            )
+        except Exception as e:
+            return FormworkResult(
+                member_id=str(m.id), member_name=m.name, member_type=m.type,
+                gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                reasons=[f"計算エラー: {str(e)}"], has_error=True,
+            )

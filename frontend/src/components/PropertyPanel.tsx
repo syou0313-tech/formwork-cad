@@ -12,6 +12,7 @@ import { DimensionSection } from './properties/DimensionSection';
 import { PositionSection } from './properties/PositionSection';
 import { ClassificationSection } from './properties/ClassificationSection';
 import { OpeningEditor } from './OpeningEditor';
+import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
 
 const MEMBER_TYPE_LABELS: Record<string, string> = {
     COL: '柱',
@@ -122,6 +123,9 @@ export function PropertyPanel() {
             {selectedMember.type === 'WAL' && (
                 <OpeningEditor memberId={selectedMember.id} />
             )}
+
+            {/* 打込み金物手間 (S1-E: プロジェクト設定) */}
+            <EmbeddedHardwareSection />
 
             {/* 積算結果 (UX Enhanced) */}
             <div className="p-4 border-b border-border">

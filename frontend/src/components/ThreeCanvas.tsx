@@ -356,6 +356,37 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
         mesh.userData = { memberId: member.id, type: member.type };
 
+        // S1-5: 開口部を半透明赤ボックスで描画（壁部材の子要素）
+        const memberOpenings = (member as unknown as { openings?: Array<{
+            width: number; height: number;
+            offset_x: number; offset_z: number;
+        }> }).openings;
+        if (memberOpenings && memberOpenings.length > 0 && !showEffectiveGeometry) {
+            const wallThickness = member.depth || member.width || 0.2;
+            memberOpenings.forEach(opening => {
+                const oGeo = new THREE.BoxGeometry(
+                    opening.width || 0.5,
+                    opening.height || 0.5,
+                    wallThickness + 0.02  // 壁を貫通して見えるように少し厚く
+                );
+                const oMat = new THREE.MeshPhongMaterial({
+                    color: 0xef4444,
+                    transparent: true,
+                    opacity: 0.35,
+                    side: THREE.DoubleSide,
+                    depthWrite: false,
+                });
+                const oMesh = new THREE.Mesh(oGeo, oMat);
+                // 壁のローカル座標系で配置
+                oMesh.position.set(
+                    opening.offset_x || 0,
+                    opening.offset_z || 0,
+                    0
+                );
+                mesh.add(oMesh);
+            });
+        }
+
         return mesh;
     }, [selectedMemberIds, showEffectiveGeometry, netGeometries]);
 

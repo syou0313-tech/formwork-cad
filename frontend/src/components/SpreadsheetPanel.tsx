@@ -14,6 +14,7 @@ import { EditableCell } from './EditableCell';
 import { membersApi } from '@/services/api';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
 import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
+import { BulkEditModal } from './spreadsheet/BulkEditModal';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
@@ -36,6 +37,9 @@ export const SpreadsheetPanel = () => {
     const [filterType, setFilterType] = React.useState<string>('');
     const [isDeleting, setIsDeleting] = React.useState(false);
     const [isConfirming, setIsConfirming] = React.useState(false);
+    const [showBulkEdit, setShowBulkEdit] = React.useState(false);
+    const [filterFormworkType, setFilterFormworkType] = React.useState<string>('');
+    const [filterLocationType, setFilterLocationType] = React.useState<string>('');
 
     const {
         currentProject,
@@ -70,12 +74,18 @@ export const SpreadsheetPanel = () => {
         if (filterType) {
             result = result.filter(m => m.type === filterType);
         }
+        if (filterFormworkType) {
+            result = result.filter(m => (m.formwork_type || 'NORMAL') === filterFormworkType);
+        }
+        if (filterLocationType) {
+            result = result.filter(m => (m.location_type || 'ABOVE_GROUND') === filterLocationType);
+        }
         // Phase 9: AI検査官モード - 確信度が低い部材のみ表示
         if (isAiReviewMode) {
             result = result.filter(m => (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold);
         }
         return result;
-    }, [rawData, filterText, filterType, isAiReviewMode, confidenceThreshold]);
+    }, [rawData, filterText, filterType, filterFormworkType, filterLocationType, isAiReviewMode, confidenceThreshold]);
 
     const data = useMemo(() => {
         if (!isGroupMode) return filteredData;
@@ -468,6 +478,41 @@ export const SpreadsheetPanel = () => {
                             <option key={t} value={t}>{t}</option>
                         ))}
                     </select>
+                    {/* 型枠区分フィルタ (S1-2) */}
+                    <select
+                        value={filterFormworkType}
+                        onChange={(e) => setFilterFormworkType(e.target.value)}
+                        aria-label="仕上げでフィルタ"
+                        title="仕上げでフィルタ"
+                        className="px-2 py-1 text-xs bg-zinc-800 border border-zinc-600 rounded focus:border-blue-500 focus:outline-none"
+                    >
+                        <option value="">全仕上げ</option>
+                        {FORMWORK_TYPE_OPTIONS.map(opt => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                    <select
+                        value={filterLocationType}
+                        onChange={(e) => setFilterLocationType(e.target.value)}
+                        aria-label="部位でフィルタ"
+                        title="部位でフィルタ"
+                        className="px-2 py-1 text-xs bg-zinc-800 border border-zinc-600 rounded focus:border-blue-500 focus:outline-none"
+                    >
+                        <option value="">全部位</option>
+                        {LOCATION_TYPE_OPTIONS.map(opt => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                    {/* 一括編集ボタン (S1-2) */}
+                    {selectedMemberIds.length > 0 && (
+                        <button
+                            onClick={() => setShowBulkEdit(true)}
+                            aria-label={`選択中の${selectedMemberIds.length}件を一括編集`}
+                            className="px-3 py-1 text-xs bg-blue-900/50 hover:bg-blue-800 text-blue-200 rounded flex items-center gap-1"
+                        >
+                            {`✏️ ${selectedMemberIds.length}件一括編集`}
+                        </button>
+                    )}
                     {/* 一括承認ボタン (S1-1) */}
                     {selectedMemberIds.length > 0 && (
                         <button
@@ -546,6 +591,20 @@ export const SpreadsheetPanel = () => {
 
             {/* Calculation Controls & Summary */}
             <CalculationSummaryPanel />
+
+            {/* S1-2: 一括編集モーダル */}
+            {showBulkEdit && (
+                <BulkEditModal
+                    selectedCount={selectedMemberIds.length}
+                    onApply={(updates) => {
+                        selectedMemberIds.forEach(id => updateMember(id, updates as Partial<Member>));
+                        setShowBulkEdit(false);
+                        toast.success(`${selectedMemberIds.length}件を一括更新しました`);
+                        clearSelection();
+                    }}
+                    onClose={() => setShowBulkEdit(false)}
+                />
+            )}
 
             {/* Table (Header + Virtualized Body) */}
             <SpreadsheetTable

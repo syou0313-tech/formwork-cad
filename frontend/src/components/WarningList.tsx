@@ -31,23 +31,46 @@ export const WarningList = () => {
         // キャンバスへのズームはFabricCanvas側のselectedMemberIdsで連動
     };
 
-    const getSeverityIcon = (status?: string) => {
-        switch (status) {
+    // S1-3: 計算エラー（寸法不足で面積=0）の部材
+    const errorMembers = useMemo(() => {
+        if (!currentProject || !currentFloorId) return [];
+        const floor = currentProject.floors.find(f => f.id === currentFloorId);
+        if (!floor) return [];
+
+        return floor.members.filter(m =>
+            m.needs_review === true && (m.formwork_area === 0 || m.formwork_area === null)
+        );
+    }, [currentProject, currentFloorId]);
+
+    const getSeverityIcon = (member: Member) => {
+        if (member.needs_review && (member.formwork_area === 0 || member.formwork_area === null)) return '🔴';
+        switch (member.integrity_status) {
             case 'INVALID': return '🔴';
             case 'WARNING': return '🟡';
             default: return '⚪';
         }
     };
 
-    const getSeverityLabel = (status?: string) => {
-        switch (status) {
+    const getSeverityLabel = (member: Member) => {
+        if (member.needs_review && (member.formwork_area === 0 || member.formwork_area === null)) return '計算エラー';
+        switch (member.integrity_status) {
             case 'INVALID': return '致命的';
             case 'WARNING': return '警告';
             default: return '不明';
         }
     };
 
-    if (warningMembers.length === 0) {
+    // 警告 + エラーを統合表示
+    const allIssueMembers = useMemo(() => {
+        const ids = new Set(warningMembers.map(m => m.id));
+        const combined = [...warningMembers];
+        for (const m of errorMembers) {
+            if (!ids.has(m.id)) combined.push(m);
+        }
+        return combined;
+    }, [warningMembers, errorMembers]);
+
+    if (allIssueMembers.length === 0) {
         return (
             <div className="p-4 text-center text-gray-500 text-sm">
                 <span className="text-2xl block mb-2">✅</span>
@@ -60,35 +83,38 @@ export const WarningList = () => {
         <div className="warning-list">
             <div className="p-3 border-b border-zinc-700 bg-zinc-800 flex items-center justify-between">
                 <h3 className="font-bold text-orange-400 flex items-center gap-2">
-                    ⚠️ 要確認 ({warningMembers.length}件)
+                    ⚠️ 要確認 ({allIssueMembers.length}件)
                 </h3>
                 <span className="text-xs text-gray-500">
                     軽微なズレは自動修正済み
                 </span>
             </div>
             <div className="max-h-64 overflow-auto">
-                {warningMembers.map(member => (
+                {allIssueMembers.map(member => (
                     <div
                         key={member.id}
                         className="p-3 border-b border-zinc-700 hover:bg-zinc-800 cursor-pointer flex items-start gap-3"
                         onClick={() => handleNavigate(member)}
                     >
-                        <span className="text-lg">{getSeverityIcon(member.integrity_status)}</span>
+                        <span className="text-lg">{getSeverityIcon(member)}</span>
                         <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2">
                                 <span className="font-medium text-white truncate">{member.name}</span>
                                 <span className="text-xs bg-zinc-700 px-1.5 rounded">{member.type}</span>
-                                <span className={`text-xs ${member.integrity_status === 'INVALID' ? 'text-red-400' : 'text-yellow-400'}`}>
-                                    {getSeverityLabel(member.integrity_status)}
+                                <span className={`text-xs ${
+                                    getSeverityLabel(member) === '計算エラー' ? 'text-red-400' :
+                                    member.integrity_status === 'INVALID' ? 'text-red-400' : 'text-yellow-400'
+                                }`}>
+                                    {getSeverityLabel(member)}
                                 </span>
                             </div>
                             <p className="text-xs text-gray-400 mt-1 truncate">
-                                {member.integrity_message || member.review_reason || '詳細不明'}
+                                {member.review_reason || member.integrity_message || '詳細不明'}
                             </p>
                         </div>
                         <button
                             className="text-xs bg-zinc-700 hover:bg-zinc-600 px-2 py-1 rounded"
-                            title="場所へ移動"
+                            title="修正する"
                         >
                             📍
                         </button>

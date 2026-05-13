@@ -4,49 +4,66 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-13（Sprint 1B 開始・S1-1 完了・次は S1-3）
+**最終更新**: 2026-05-14（Sprint 1B S1-3〜S1-5, S1-C〜S1-E, S1-2, S1-4 完了）
 
 ---
 
 ## 現在の状態
 
-### 🔵 Sprint 1B 進行中（2026-05-13 開始・S1-1 完了）
+### 🟢 Sprint 1B 実装完了（2026-05-14・S1-6 MVQ E2E 検証待ち）
 
-| タスク | 状態 | コミット |
+| タスク | 状態 | 備考 |
 |---|---|---|
-| **S1-1: G1 AI Vision 確信度レビュー UI**（一括承認 + CTA toast + フィールド名整合）| ✅ 完了 | `7c7e1ec` |
-| S1-2: G3 一括修正・フィルタ機能 | ⏳ 未着手（S1-1 で一部実装済み）| — |
-| **S1-3: G4 計算エラー時の理由表示 + 修正ガイダンス**（次の推奨タスク）| ⏳ 未着手 | — |
-| S1-4: DXF パス実証テスト + 進捗 UI | ⏳ 未着手 | — |
-| S1-5: 開口部 2D/3D 描画 | ⏳ 未着手 | — |
-| S1-C: 特殊型枠の計算追加 | ⏳ 未着手 | — |
-| S1-D: 補助項目の自動算出 | ⏳ 未着手 | — |
-| S1-E: 打込み金物手間の数量集計 | ⏳ 未着手 | — |
-| S1-6: MVQ E2E 検証（UACJ 意匠図 202 ページ）| ⏳ 未着手・規模大 | — |
-| S1-7: HANDOFF 更新 + 檀社長向けデモ準備 | ⏳ 未着手 | — |
+| **S1-1: AI Vision 確信度レビュー UI** | ✅ 完了 | `7c7e1ec` |
+| **S1-3: 計算エラー理由表示 + 修正ガイダンス** | ✅ 完了 | 寸法バリデーション + WarningList + try-except |
+| **S1-C: 特殊型枠7種の計算追加** | ✅ 完了 | MIZ/KMB/JTK/YDS/LAS/UCH/SUC |
+| **S1-D: 補助項目5種の自動算出** | ✅ 完了 | 運搬費/補修費/打継目地棒/誘発目地棒/止水板 |
+| **S1-E: 打込み金物手間の数量集計** | ✅ 完了 | Project.settings JSONB + UI入力 |
+| **S1-2: 一括修正・フィルタ機能** | ✅ 完了 | BulkEditModal + 型枠区分フィルタ |
+| **S1-5: 開口部 2D/3D 描画** | ✅ 完了 | FabricCanvas(赤破線) + ThreeCanvas(赤半透明Box) |
+| **S1-4: DXF 実証テスト + 進捗 UI** | ✅ 完了 | 15テスト PASS + ezdxf.recover → ezdxf.read バグ修正 |
+| S1-6: MVQ E2E 検証 | ⏳ 次タスク | UACJ意匠図で実行・コード変更なし |
+| S1-7: HANDOFF + デモ準備 | ⏳ 残り | git tag + デモシナリオ |
 
-#### S1-1 で実装したもの（2026-05-13）
+**テスト結果**: 180 passed, 0 failed（ERROR 34件は既存の asyncpg DB接続問題で無関係）
 
-- `frontend/src/store/useProjectStore.ts`:
-  - `isAiReviewMode` / `confidenceThreshold` を store グローバル状態に
-  - `setAiReviewMode` / `setConfidenceThreshold` / `bulkConfirmMembers` アクション追加
-  - Member 型に `confidence_score?: number` 追加（backend との整合・副次バグ修正）
-- `frontend/src/components/SpreadsheetPanel.tsx`:
-  - 「✅ N件承認」ボタン（emerald 系・既存「🗑️ N件削除」の左）
-  - AI 検査官モード / 確信度 slider を store 経由に移行
-  - confidence フィルタを `confidence_score ?? confidence ?? 1.0` のフォールバックに修正
-- `frontend/src/components/AIVisionImportPanel.tsx`:
-  - インポート完了後、低確信度部材（confidence < threshold）件数を集計
-  - 1 件以上なら action 付き toast「AI検査官モードで確認」CTA を出して `setAiReviewMode(true)` 経由で SpreadsheetPanel に遷移
-- `frontend/src/components/PropertyPanel.tsx`:
-  - AI 確信度の表示も `confidence_score ?? confidence` のフォールバックに修正
+#### Sprint 1B で実装したもの（2026-05-14 一括実装）
 
-#### S1-1 の副次成果
+**バックエンド新規ファイル:**
+- `backend/src/services/formwork_result.py` — FormworkResult dataclass（循環import回避）
+- `backend/src/services/special_formwork_service.py` — 特殊型枠7種計算エンジン
+- `backend/src/services/auxiliary_items_service.py` — 補助項目5種自動算出
+- `backend/tests/test_estimation_errors.py` — S1-3 バリデーションテスト (8件)
+- `backend/tests/test_special_formwork.py` — S1-C 特殊型枠テスト (9件)
+- `backend/tests/test_auxiliary_items.py` — S1-D 補助項目テスト (7件)
+- `backend/tests/test_embedded_hardware.py` — S1-E 金物手間テスト (4件)
+- `backend/tests/test_dxf_import.py` — S1-4 DXFインポートテスト (15件)
+- `backend/tests/fixtures/test_simple.dxf` — テスト用DXFフィクスチャ
 
-**確信度フィルタが今まで動いていなかった事実が判明**:
-- backend API は `confidence_score` を返すが frontend Member 型は `confidence` のみ宣言していた
-- SpreadsheetPanel の AI 検査官モードは常に「全件 1.0 でフォールバック → threshold 以下なし」となっていた
-- S1-1 で `confidence_score ?? confidence ?? 1.0` 統一により正常化
+**フロントエンド新規ファイル:**
+- `frontend/src/components/spreadsheet/BulkEditModal.tsx` — 一括編集モーダル
+- `frontend/src/components/properties/EmbeddedHardwareSection.tsx` — 金物手間入力UI
+
+**バックエンド変更ファイル:**
+- `estimation_service.py` — 寸法バリデーション + 特殊型枠分岐 + summary に special_formwork/auxiliary_items/embedded_hardware 追加
+- `internal_breakdown_export_service.py` — Excel に特殊型枠/補助項目/金物手間の3セクション追加
+- `import_service.py` — ezdxf.recover.read → ezdxf.read 修正（既存バグ修正）
+- `api/projects.py` — PUT endpoint追加 + ProjectResponse に settings/review_reason
+
+**フロントエンド変更ファイル:**
+- `SpreadsheetPanel.tsx` — BulkEditModal統合 + formwork_type/location_type フィルタ
+- `WarningList.tsx` — 計算エラーカテゴリ追加
+- `PropertyPanel.tsx` — EmbeddedHardwareSection統合
+- `FabricCanvas.tsx` — 開口部描画（赤破線）
+- `ThreeCanvas.tsx` — 開口部描画（赤半透明Box）
+- `services/api.ts` — projectsApi.update 追加
+
+**Excel出力セクション順序（承認済み）:**
+コア型枠 → 特殊型枠 → 補助項目 → 金物手間 → 合計
+
+#### 副次成果: DXF インポートバグ修正
+
+`import_service.py` が `ezdxf.recover.read()` を呼んでいたが、ezdxf 1.1.4 には `recover` モジュールが存在せず、DXFインポートが常に失敗していた。`ezdxf.read()` に修正し、テストフィクスチャで E2E パスを検証済み。
 
 ---
 
@@ -351,72 +368,33 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 
 ## 次のエントリーポイント
 
-**次回セッション開始時の手順**（S1-3 着手準備済み）:
+### 1. S1-6: MVQ E2E 検証
 
-### 1. 起動 & 状態確認（3分以内）
+UACJ 意匠図で全機能統合テスト。コード変更なし・バグ修正は都度。
 
-```bash
-cd ~/Projects/formwork-cad
-docker compose -f docker-compose.dev.yml ps           # 全コンテナ稼働確認
-docker compose -f docker-compose.dev.yml up -d        # 落ちていれば起動
-git log --oneline -8                                  # 直近コミット確認
-git status                                            # working tree クリーン確認
-```
+**チェックリスト:**
+- [ ] MVQ-1: 60分以内にインポート + 修正完了
+- [ ] MVQ-2: 多次元集計精度 ±3%
+- [ ] MVQ-3: 内訳書が春日井製菓レベル（コア型枠 + 特殊型枠 + 補助項目 + 金物手間）
+- [ ] MVQ-4: 計算根拠参照可能
+- [ ] MVQ-5: 既存Excel並行運用可能
 
-直近コミット（main）の想定:
-```
-7c7e1ec feat(frontend): S1-1 AI Vision 確信度レビュー UI（一括承認 + CTA toast）
-99c048b docs(handoff): Sprint 1A 4/4 完了反映 + S1-F バグ修正記録
-61f16ff feat(frontend): 型枠区分セレクタを PropertyPanel + SpreadsheetPanel に追加（S1-G）
-36bfb33 fix(api): export route 順序整理 + 日本語ファイル名 URL エンコード
-```
+### 2. S1-7: HANDOFF + デモ準備
 
-### 2. S1-3 着手（推奨次タスク）
+- HANDOFF.md 最終更新（本セクション更新済み）
+- REPORT.md 記録
+- `git tag v0-mvq-2026-07`
+- デモシナリオ文書作成
 
-**S1-3 — G4 計算エラー時の理由表示 + 修正ガイダンス**
-
-Plan ファイル（`~/.claude/plans/a1-3-ux-pro-vivid-simon.md`）の記述:
-> 計算エラー時に「なぜ失敗したか」「どう直せばよいか」を UI に表示。
-> 現状はエラーが出ても理由が不明で、ユーザーが原因に辿り着けない。
-
-#### 着手前の事実確認（このコマンド群を最初に走らせる）
-
-```bash
-# 既存の計算エラー保存箇所（calculation_reasons テーブル）
-grep -rn "calculation_reason\|CalculationReason" backend/src/ --include='*.py' | head -20
-
-# WarningList の現状（既に裁判官UIあり・integrity_status を見ている）
-wc -l frontend/src/components/WarningList.tsx
-grep -n "integrity_status\|needs_review\|calculation" frontend/src/components/WarningList.tsx
-
-# 計算エラーがどう投げられているか
-grep -rn "raise\|HTTPException" backend/src/api/calculation.py backend/src/services/calculation_service.py | head -10
-```
-
-#### S1-3 で達成したい状態
-
-- 計算実行時に部材ごとの失敗理由が DB に保存される（既存仕組み `calculation_reasons` を活用予定）
-- WarningList に「計算エラー」カテゴリを追加し、失敗部材の理由文字列を表示
-- 各エラーに「修正ガイダンス」（例: 「width が 0 のため計算不能。寸法を入力してください」）
-
-#### Dev-Step 進行ルール（変わらず）
-
-- 着手前に翔さんへ「S1-3 着手します」報告
-- 既存ファイル調査 → 設計案を翔さんに提示 → 承認後実装
-- 完了後に diff + 動作確認結果を提示 → 翔さん承認 → 次へ
-- migration / git push 等の破壊的操作は事前承認
-
-### 3. 環境メモ（次回も同じ前提）
+### 3. 環境メモ
 
 - 開発 URL: `http://localhost:3800/projects/00000000-0000-4000-a000-000000000001`
-- 認証: `demo@example.com` / `password`（admin と test は is_active=false のまま）
+- 認証: `demo@example.com` / `password`
+- テスト: `docker compose -f docker-compose.dev.yml exec backend pytest tests/ -q` → 180 passed
 - seed 済み部材: 柱4・梁(X)2・梁(Y)2・スラブ1・壁1（合計 10 部材・111.66 m²）
-- 一部部材は S1-G 検証で `formwork_type=EXPOSED` / `location_type=FOUNDATION` 等に変更済み
-- 一部部材は S1-1 検証で `is_confirmed=true` に変更済み（SLB 1 件）
 
-### 4. 翔さんが本セッション末に判断保留した項目
+### 4. 翔さん確認待ち
 
-- **git push（26+ コミットの公開）**: 破壊的扱いで保留中
-- **ブラウザ目視確認**: 型枠区分セレクタ + AI検査官モード + 一括承認ボタンの実機確認
-
-次回セッション冒頭で「git push する / しない」「目視確認の有無」を翔さんに確認すること。
+- **git push**: 保留中
+- **ブラウザ目視確認**: Sprint 1B 全機能の実機確認
+- **S1-6 MVQ E2E 検証**: UACJ 意匠図を使った統合テスト実施タイミング

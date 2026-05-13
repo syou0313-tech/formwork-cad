@@ -3,7 +3,6 @@ from typing import Any, Dict, List
 from uuid import UUID, uuid4
 
 import ezdxf
-import ezdxf.recover
 from shapely.geometry import Polygon
 
 
@@ -40,13 +39,9 @@ class ImportService:
             try:
                 text_content = file_content.decode('utf-8')
             except UnicodeDecodeError:
-                text_content = file_content.decode('cp932') # Common for Jw_cad
+                text_content = file_content.decode('cp932')  # Common for Jw_cad
 
-            # Use recover module for robust loading (handles minor errors)
-            doc, auditor = ezdxf.recover.read(io.StringIO(text_content))
-            if auditor.has_errors:
-                logger.warning(f"DXF Recover Errors: {auditor.errors}")
-
+            doc = ezdxf.read(io.StringIO(text_content))
             msp = doc.modelspace()
         except Exception as e:
             raise ValueError(f"Failed to load DXF: {str(e)}")

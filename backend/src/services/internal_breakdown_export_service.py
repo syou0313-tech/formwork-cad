@@ -161,13 +161,121 @@ class InternalBreakdownExportService:
 
         end_data_row = row - 1
 
-        # === 合計行 ===
+        # === S1-C: 大区分: 特殊型枠 ===
+        special_formwork = summary.get("special_formwork", []) or []
+        if special_formwork:
+            row += 1  # 空行
+            section_cell = ws.cell(row=row, column=2, value="特殊型枠")
+            section_cell.font = SECTION_FONT
+            section_cell.alignment = LEFT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = SECTION_FILL
+            row += 1
+
+            sp_start = row
+            for item in special_formwork:
+                ws.cell(row=row, column=2, value=item.get("label", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4, value=item.get("formwork_area", 0)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
+                for col_idx in range(1, 9):
+                    ws.cell(row=row, column=col_idx).border = BORDER
+                row += 1
+            sp_end = row - 1
+
+            # 特殊型枠小計
+            ws.cell(row=row, column=2, value="特殊型枠 小計").font = SECTION_FONT
+            ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+            if sp_start <= sp_end:
+                ws.cell(row=row, column=4, value=f"=SUM(D{sp_start}:D{sp_end})").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=7, value=f"=SUM(G{sp_start}:G{sp_end})").alignment = RIGHT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            row += 1
+
+        # === S1-D: 大区分: 補助項目 ===
+        auxiliary_items = summary.get("auxiliary_items", []) or []
+        if auxiliary_items:
+            row += 1  # 空行
+            section_cell = ws.cell(row=row, column=2, value="補助項目")
+            section_cell.font = SECTION_FONT
+            section_cell.alignment = LEFT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = SECTION_FILL
+            row += 1
+
+            aux_start = row
+            for item in auxiliary_items:
+                ws.cell(row=row, column=2, value=item.get("name", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=3, value=item.get("basis", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value=item.get("unit", "m²")).alignment = CENTER_ALIGN
+                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
+                for col_idx in range(1, 9):
+                    ws.cell(row=row, column=col_idx).border = BORDER
+                row += 1
+            aux_end = row - 1
+
+            ws.cell(row=row, column=2, value="補助項目 小計").font = SECTION_FONT
+            ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+            if aux_start <= aux_end:
+                ws.cell(row=row, column=7, value=f"=SUM(G{aux_start}:G{aux_end})").alignment = RIGHT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            row += 1
+
+        # === S1-E: 大区分: 打込み金物手間 ===
+        embedded_hardware = summary.get("embedded_hardware", []) or []
+        hardware_with_qty = [h for h in embedded_hardware if h.get("quantity", 0) > 0]
+        if hardware_with_qty:
+            row += 1  # 空行
+            section_cell = ws.cell(row=row, column=2, value="打込み金物手間")
+            section_cell.font = SECTION_FONT
+            section_cell.alignment = LEFT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = SECTION_FILL
+            row += 1
+
+            hw_start = row
+            for item in hardware_with_qty:
+                ws.cell(row=row, column=2, value=item.get("type", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="箇所").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
+                for col_idx in range(1, 9):
+                    ws.cell(row=row, column=col_idx).border = BORDER
+                row += 1
+            hw_end = row - 1
+
+            ws.cell(row=row, column=2, value="金物手間 小計").font = SECTION_FONT
+            ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+            if hw_start <= hw_end:
+                ws.cell(row=row, column=7, value=f"=SUM(G{hw_start}:G{hw_end})").alignment = RIGHT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            row += 1
+
+        # === 総合計行 ===
+        row += 1  # 空行
         total_cell = ws.cell(row=row, column=2, value="合計")
         total_cell.font = SECTION_FONT
         total_cell.alignment = LEFT_ALIGN
         if start_data_row <= end_data_row:
             ws.cell(row=row, column=4, value=f"=SUM(D{start_data_row}:D{end_data_row})").alignment = RIGHT_ALIGN
             ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+        # 金額は全Gカラムの合算ではなく、個別小計の合算が正確
+        # 暫定: コア型枠の合計のみ（将来: 全セクション横断の合計式）
+        if start_data_row <= end_data_row:
             ws.cell(row=row, column=7, value=f"=SUM(G{start_data_row}:G{end_data_row})").alignment = RIGHT_ALIGN
         for col_idx in range(1, 9):
             ws.cell(row=row, column=col_idx).border = BORDER

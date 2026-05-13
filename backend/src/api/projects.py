@@ -57,6 +57,7 @@ class MemberResponse(BaseModel):
     confidence_score: float | None = None
     integrity_status: str | None = None
     needs_review: bool = False
+    review_reason: str | None = None  # S1-3: 計算エラー理由
 
 
 class GridResponse(BaseModel):
@@ -82,6 +83,14 @@ class ProjectResponse(BaseModel):
     description: str | None = None
     created_at: datetime
     floors: list[FloorResponse] = []
+    settings: dict | None = None  # S1-E: 打込み金物手間等
+
+
+class ProjectUpdate(BaseModel):
+    """プロジェクト更新リクエスト（S1-E）"""
+    name: str | None = None
+    description: str | None = None
+    settings: dict | None = None
 
 
 @router.get("", response_model=dict)
@@ -249,6 +258,7 @@ async def get_project(
         name=project.name,
         description=project.description,
         created_at=project.created_at,
+        settings=project.settings,
         floors=[
             FloorResponse(
                 id=f.id,
@@ -277,6 +287,91 @@ async def get_project(
                         confidence_score=m.confidence_score,
                         integrity_status=m.integrity_status.value if m.integrity_status else None,
                         needs_review=m.needs_review or False,
+                        review_reason=m.review_reason,
+                    ) for m in f.members
+                ],
+                grids=[
+                    GridResponse(
+                        id=g.id,
+                        axis_type=g.axis_type,
+                        label=g.label,
+                        coordinate=g.coordinate
+                    ) for g in f.grids
+                ]
+            )
+            for f in project.floors
+        ]
+    )
+
+
+@router.put("/{project_id}", response_model=ProjectResponse)
+async def update_project(
+    project_id: UUID,
+    project_in: ProjectUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """プロジェクトを更新（S1-E: settings 含む）"""
+    result = await db.execute(
+        select(Project)
+        .options(
+            selectinload(Project.floors).selectinload(Floor.members),
+            selectinload(Project.floors).selectinload(Floor.grids)
+        )
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    if project_in.name is not None:
+        project.name = project_in.name
+    if project_in.description is not None:
+        project.description = project_in.description
+    if project_in.settings is not None:
+        project.settings = {**(project.settings or {}), **project_in.settings}
+
+    await db.commit()
+    await db.refresh(project)
+
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        created_at=project.created_at,
+        settings=project.settings,
+        floors=[
+            FloorResponse(
+                id=f.id,
+                name=f.name,
+                elevation=f.elevation,
+                members=[
+                    MemberResponse(
+                        id=m.id,
+                        floor_id=m.floor_id,
+                        type=m.type,
+                        name=m.name,
+                        width=m.width,
+                        height=m.height,
+                        depth=m.depth,
+                        pos_x=m.pos_x,
+                        pos_y=m.pos_y,
+                        pos_z=m.pos_z,
+                        formwork_area=m.formwork_area,
+                        formwork_area_sfcgal=m.formwork_area_sfcgal,
+                        geometry=_wkt(m.geometry),
+                        is_locked=m.is_locked,
+                        is_anchor=m.is_anchor or False,
+                        relative_x=m.relative_x,
+                        relative_y=m.relative_y,
+                        pickup_order=m.pickup_order,
+                        confidence_score=m.confidence_score,
+                        integrity_status=m.integrity_status.value if m.integrity_status else None,
+                        needs_review=m.needs_review or False,
+                        review_reason=m.review_reason,
                     ) for m in f.members
                 ],
                 grids=[

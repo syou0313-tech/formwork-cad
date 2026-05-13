@@ -240,6 +240,54 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                     }
                     canvas.add(shape);
                 }
+
+                // S1-5: 開口部描画（壁部材の開口を赤破線で表示）
+                const memberOpenings = (member as unknown as { openings?: Array<{
+                    width: number; height: number;
+                    offset_x: number; offset_z: number;
+                    geometry_2d?: string;
+                }> }).openings;
+                if (memberOpenings && memberOpenings.length > 0) {
+                    memberOpenings.forEach(opening => {
+                        if (opening.geometry_2d && opening.geometry_2d.startsWith('POLYGON')) {
+                            const pts = parsePolygonWKT(opening.geometry_2d);
+                            if (pts && pts.length > 0) {
+                                const openingShape = new Polygon(pts, {
+                                    fill: 'rgba(239, 68, 68, 0.15)',
+                                    stroke: '#ef4444',
+                                    strokeWidth: 2,
+                                    strokeDashArray: [6, 4],
+                                    strokeUniform: true,
+                                    selectable: false,
+                                    evented: false,
+                                });
+                                canvas.add(openingShape);
+                            }
+                        } else {
+                            // 簡易描画: offset + size
+                            const cx = member.pos_x + (opening.offset_x || 0);
+                            const cy = member.pos_y;
+                            const oPos = coordinateService.worldToScreen({ x: cx, y: cy, z: 0 });
+                            const oW = coordinateService.metersToPixels(opening.width || 0);
+                            const oH = coordinateService.metersToPixels(opening.height || 0);
+
+                            const openingRect = new Rect({
+                                left: oPos.x - oW / 2,
+                                top: oPos.y - oH / 2,
+                                width: oW,
+                                height: oH,
+                                fill: 'rgba(239, 68, 68, 0.15)',
+                                stroke: '#ef4444',
+                                strokeWidth: 2,
+                                strokeDashArray: [6, 4],
+                                strokeUniform: true,
+                                selectable: false,
+                                evented: false,
+                            });
+                            canvas.add(openingRect);
+                        }
+                    });
+                }
             });
 
             canvas.requestRenderAll();
