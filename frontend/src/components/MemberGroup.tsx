@@ -14,6 +14,9 @@ const MEMBER_TYPE_LABELS: Record<string, string> = {
     RWL: '擁壁',
     PAR: 'パラペット',
     PIT: 'ピット',
+    DOM: '庇',
+    EVE: '土間',
+    HRW: '手摺壁',
     OTH: 'その他',
 };
 

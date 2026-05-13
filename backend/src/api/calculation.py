@@ -123,6 +123,56 @@ async def recalculate(
     await db.commit()
     await db.refresh(task_record)
 
+    # S2-7: 計算前にスナップショットを自動保存
+    try:
+        from src.db.models import Snapshot
+        from sqlalchemy.orm import selectinload
+        proj_result = await db.execute(
+            select(Project)
+            .options(selectinload(Project.floors))
+            .where(Project.id == project_id)
+        )
+        proj = proj_result.scalar_one_or_none()
+        if proj:
+            snapshot_data = {
+                "floors": [
+                    {
+                        "id": str(f.id),
+                        "name": f.name,
+                        "elevation": f.elevation,
+                        "members": [
+                            {
+                                "id": str(m.id),
+                                "type": m.type,
+                                "name": m.name,
+                                "width": m.width,
+                                "height": m.height,
+                                "depth": m.depth,
+                                "pos_x": m.pos_x,
+                                "pos_y": m.pos_y,
+                                "pos_z": m.pos_z,
+                                "formwork_area": m.formwork_area,
+                                "is_confirmed": m.is_confirmed,
+                                "is_locked": m.is_locked,
+                                "is_deleted": m.is_deleted,
+                            }
+                            for m in f.members
+                        ],
+                    }
+                    for f in proj.floors
+                ]
+            }
+            auto_snapshot = Snapshot(
+                project_id=project_id,
+                name=f"自動保存 (再計算前)",
+                description=f"再計算実行前の自動スナップショット",
+                data=snapshot_data,
+            )
+            db.add(auto_snapshot)
+            await db.commit()
+    except Exception as snap_err:
+        logger.warning(f"自動スナップショット保存に失敗（計算は継続）: {snap_err}")
+
     # Phase 9: Use Celery for reliable background execution
     # asyncio.create_task はリクエスト完了後にキャンセルされるため、Celeryを使用
     from src.tasks.calculation_tasks import calculate_project_geometries

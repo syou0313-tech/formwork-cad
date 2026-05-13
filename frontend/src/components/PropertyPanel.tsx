@@ -13,6 +13,7 @@ import { PositionSection } from './properties/PositionSection';
 import { ClassificationSection } from './properties/ClassificationSection';
 import { OpeningEditor } from './OpeningEditor';
 import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
+import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
 
 const MEMBER_TYPE_LABELS: Record<string, string> = {
     COL: '柱',
@@ -26,6 +27,9 @@ const MEMBER_TYPE_LABELS: Record<string, string> = {
     RWL: '擁壁',
     PAR: 'パラペット',
     PIT: 'ピット',
+    DOM: '庇',
+    EVE: '土間',
+    HRW: '手摺壁',
     OTH: 'その他',
 };
 
@@ -126,6 +130,9 @@ export function PropertyPanel() {
 
             {/* 打込み金物手間 (S1-E: プロジェクト設定) */}
             <EmbeddedHardwareSection />
+
+            {/* S2-6: 座標系検証 */}
+            <CoordinateDebugSection member={selectedMember} />
 
             {/* 積算結果 (UX Enhanced) */}
             <div className="p-4 border-b border-border">
