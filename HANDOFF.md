@@ -4,7 +4,7 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-14（Sprint 2 完了・v1.0-2026-07 タグ付与）
+**最終更新**: 2026-05-14（Sprint 2 完了 + 品質基盤強化 + 計算根拠PDF）
 
 ---
 
@@ -407,8 +407,17 @@ UACJ 意匠図で全機能統合テスト。コード変更なし・バグ修正
 - テスト: `docker compose -f docker-compose.dev.yml exec backend pytest tests/ -q` → 180 passed
 - seed 済み部材: 柱4・梁(X)2・梁(Y)2・スラブ1・壁1（合計 10 部材・111.66 m²）
 
-### 4. 翔さん確認待ち
+### 4. 品質基盤強化完了（2026-05-14）
 
-- **git push**: 保留中
-- **ブラウザ目視確認**: Sprint 1B 全機能の実機確認
-- **S1-6 MVQ E2E 検証**: UACJ 意匠図を使った統合テスト実施タイミング
+- テスト: **246 passed, 0 failed, 3 xfailed**
+- テスト用DB `formwork_test_dev` 作成 → 統合テスト34件復旧
+- `internal_breakdown_export_service.py` カバレッジ: 54% → **100%**
+- PUT /projects greenlet バグ修正
+- 計算根拠PDF出力（`audit_report_service.py`）→ MVQ-4 完全達成
+- SFCGAL xfail 3件は PostGIS の ST_3DArea 既知問題（代替方式は Sprint 3 課題）
+
+### 5. 次回作業の前提条件
+
+- **MVQ-1 AI インポート検証**: GEMINI_API_KEY の設定が必要（現在 NOT SET）
+- **SFCGAL 代替方式**: Python 側幾何計算への切替（スコープ大・Sprint 3 候補）
+- **S2-9 エラーハンドリング統一**: HTTPException → AppError リファクタ（機能影響なし・優先度低）
