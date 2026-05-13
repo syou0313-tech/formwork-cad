@@ -15,13 +15,16 @@ from src.services import internal_breakdown_export_service as ibe_module
 from src.services.internal_breakdown_export_service import InternalBreakdownExportService
 
 
-def _make_calc_result(by_classification=None):
+def _make_calc_result(by_classification=None, special_formwork=None, auxiliary_items=None, embedded_hardware=None):
     """estimation_service.calculate_project の戻り値を模擬"""
     return {
         "results": [],
         "summary": {
             "by_type": {},
             "by_classification": by_classification or [],
+            "special_formwork": special_formwork or [],
+            "auxiliary_items": auxiliary_items or [],
+            "embedded_hardware": embedded_hardware or [],
             "total_formwork": 0,
             "total_concrete": 0,
         },
@@ -39,9 +42,14 @@ def _load_xlsx(binary: bytes):
 def mock_estimation(monkeypatch):
     """EstimationService.calculate_project を差し替える fixture"""
 
-    def _set(by_classification):
+    def _set(by_classification=None, special_formwork=None, auxiliary_items=None, embedded_hardware=None):
         async def fake_calc(db, project_id):
-            return _make_calc_result(by_classification=by_classification)
+            return _make_calc_result(
+                by_classification=by_classification,
+                special_formwork=special_formwork,
+                auxiliary_items=auxiliary_items,
+                embedded_hardware=embedded_hardware,
+            )
 
         monkeypatch.setattr(
             ibe_module.EstimationService,
@@ -217,3 +225,190 @@ class TestExportEdgeCases:
         ws = wb["内訳書"]
         cell_val = ws.cell(row=2, column=1).value or ""
         assert "未指定" in cell_val
+
+
+# ============================================================
+# ヘルパー: 全行スキャンでセル値を検索
+# ============================================================
+
+
+def _find_rows_with_value(ws, column: int, value: str) -> list[int]:
+    """指定列に特定の値を含む行番号リストを返す"""
+    result = []
+    for row in range(1, ws.max_row + 1):
+        cell_val = ws.cell(row=row, column=column).value
+        if cell_val is not None and value in str(cell_val):
+            result.append(row)
+    return result
+
+
+def _find_first_row_with_value(ws, column: int, value: str) -> int | None:
+    """指定列に特定の値を含む最初の行番号を返す（見つからなければ None）"""
+    rows = _find_rows_with_value(ws, column, value)
+    return rows[0] if rows else None
+
+
+# ============================================================
+# 特殊型枠セクション（S1-C）
+# ============================================================
+
+
+class TestExportSpecialFormwork:
+    """special_formwork セクションが正しく出力されることを検証"""
+
+    SPECIAL_FORMWORK_DATA = [
+        {"label": "溝型枠", "formwork_area": 15.5},
+        {"label": "釜場型枠", "formwork_area": 8.2},
+        {"label": "人通孔型枠", "formwork_area": 12.0},
+    ]
+
+    @pytest.mark.asyncio
+    async def test_special_formwork_section_appears(self, mock_estimation):
+        """summary に special_formwork があれば「特殊型枠」セクションが出力される"""
+        mock_estimation(special_formwork=self.SPECIAL_FORMWORK_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        section_rows = _find_rows_with_value(ws, 2, "特殊型枠")
+        # セクションヘッダーとして「特殊型枠」が存在（小計行とは別に）
+        header_rows = [r for r in section_rows if ws.cell(row=r, column=2).value == "特殊型枠"]
+        assert len(header_rows) >= 1, "「特殊型枠」セクションヘッダーが見つからない"
+
+    @pytest.mark.asyncio
+    async def test_special_formwork_items(self, mock_estimation):
+        """各特殊型枠の名称と面積が正しい行に出力される"""
+        mock_estimation(special_formwork=self.SPECIAL_FORMWORK_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        for item in self.SPECIAL_FORMWORK_DATA:
+            label = item["label"]
+            area = item["formwork_area"]
+            item_row = _find_first_row_with_value(ws, 2, label)
+            assert item_row is not None, f"「{label}」の行が見つからない"
+            assert ws.cell(row=item_row, column=4).value == area, f"「{label}」の面積が不正: {ws.cell(row=item_row, column=4).value}"
+            assert ws.cell(row=item_row, column=5).value == "m²", f"「{label}」の単位が不正"
+
+    @pytest.mark.asyncio
+    async def test_special_formwork_subtotal(self, mock_estimation):
+        """小計行に SUM 数式がある"""
+        mock_estimation(special_formwork=self.SPECIAL_FORMWORK_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        subtotal_row = _find_first_row_with_value(ws, 2, "特殊型枠 小計")
+        assert subtotal_row is not None, "「特殊型枠 小計」行が見つからない"
+
+        # 数量列（D）と金額列（G）に SUM 数式がある
+        d_val = str(ws.cell(row=subtotal_row, column=4).value or "")
+        g_val = str(ws.cell(row=subtotal_row, column=7).value or "")
+        assert d_val.startswith("=SUM("), f"数量小計に SUM 数式がない: {d_val}"
+        assert g_val.startswith("=SUM("), f"金額小計に SUM 数式がない: {g_val}"
+
+
+# ============================================================
+# 補助項目セクション（S1-D）
+# ============================================================
+
+
+class TestExportAuxiliaryItems:
+    """auxiliary_items セクションが正しく出力されることを検証"""
+
+    AUXILIARY_ITEMS_DATA = [
+        {"name": "運搬費", "basis": "型枠面積比", "quantity": 100.0, "unit": "m²"},
+        {"name": "躯体補修費", "basis": "型枠面積比", "quantity": 100.0, "unit": "m²"},
+        {"name": "打継目地棒", "basis": "打継長さ", "quantity": 50.0, "unit": "m"},
+        {"name": "誘発目地棒", "basis": "目地長さ", "quantity": 30.0, "unit": "m"},
+        {"name": "止水板", "basis": "打継長さ", "quantity": 50.0, "unit": "m"},
+    ]
+
+    @pytest.mark.asyncio
+    async def test_auxiliary_section_appears(self, mock_estimation):
+        """summary に auxiliary_items があれば「補助項目」セクションが出力される"""
+        mock_estimation(auxiliary_items=self.AUXILIARY_ITEMS_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        header_rows = _find_rows_with_value(ws, 2, "補助項目")
+        # セクションヘッダーとして「補助項目」が存在（小計行とは別に）
+        exact_header = [r for r in header_rows if ws.cell(row=r, column=2).value == "補助項目"]
+        assert len(exact_header) >= 1, "「補助項目」セクションヘッダーが見つからない"
+
+    @pytest.mark.asyncio
+    async def test_auxiliary_items_content(self, mock_estimation):
+        """5項目（運搬費/補修費/打継目地棒/誘発目地棒/止水板）が出力される"""
+        mock_estimation(auxiliary_items=self.AUXILIARY_ITEMS_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        expected_names = ["運搬費", "躯体補修費", "打継目地棒", "誘発目地棒", "止水板"]
+        for name in expected_names:
+            item_row = _find_first_row_with_value(ws, 2, name)
+            assert item_row is not None, f"「{name}」の行が見つからない"
+
+        # 各項目の数量・単位も検証
+        for item in self.AUXILIARY_ITEMS_DATA:
+            item_row = _find_first_row_with_value(ws, 2, item["name"])
+            assert ws.cell(row=item_row, column=4).value == item["quantity"], (
+                f"「{item['name']}」の数量が不正: {ws.cell(row=item_row, column=4).value}"
+            )
+            assert ws.cell(row=item_row, column=5).value == item["unit"], (
+                f"「{item['name']}」の単位が不正: {ws.cell(row=item_row, column=5).value}"
+            )
+
+
+# ============================================================
+# 打込み金物手間セクション（S1-E）
+# ============================================================
+
+
+class TestExportEmbeddedHardware:
+    """embedded_hardware セクションが正しく出力されることを検証"""
+
+    HARDWARE_DATA = [
+        {"type": "タラップ", "quantity": 3},
+        {"type": "マンホール", "quantity": 2},
+        {"type": "点検口", "quantity": 5},
+    ]
+
+    @pytest.mark.asyncio
+    async def test_hardware_section_appears(self, mock_estimation):
+        """summary に embedded_hardware（quantity > 0）があれば「打込み金物手間」セクションが出力される"""
+        mock_estimation(embedded_hardware=self.HARDWARE_DATA)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        header_rows = _find_rows_with_value(ws, 2, "打込み金物手間")
+        assert len(header_rows) >= 1, "「打込み金物手間」セクションヘッダーが見つからない"
+
+        # 各アイテムも出力されている
+        for item in self.HARDWARE_DATA:
+            item_row = _find_first_row_with_value(ws, 2, item["type"])
+            assert item_row is not None, f"「{item['type']}」の行が見つからない"
+            assert ws.cell(row=item_row, column=4).value == item["quantity"], (
+                f"「{item['type']}」の数量が不正"
+            )
+            assert ws.cell(row=item_row, column=5).value == "箇所", (
+                f"「{item['type']}」の単位が「箇所」でない"
+            )
+
+    @pytest.mark.asyncio
+    async def test_hardware_zero_quantity_skipped(self, mock_estimation):
+        """quantity = 0 の項目はセクション自体が非表示"""
+        zero_hardware = [
+            {"type": "タラップ", "quantity": 0},
+            {"type": "マンホール", "quantity": 0},
+        ]
+        mock_estimation(embedded_hardware=zero_hardware)
+        out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="test")
+        wb = _load_xlsx(out)
+        ws = wb["内訳書"]
+
+        header_rows = _find_rows_with_value(ws, 2, "打込み金物手間")
+        assert len(header_rows) == 0, "quantity=0 のみの場合「打込み金物手間」セクションが表示されてはいけない"

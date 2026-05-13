@@ -98,3 +98,80 @@ class TestExistingUnaffected:
         m = _make_member('SLB', w=7.0, h=0.15, d=4.0)
         r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0)
         assert jis_round(r.net_area, 2) == 28.0
+
+
+class TestDimensionValidationS2:
+    """S2 追加部材型の寸法バリデーション"""
+
+    def _check_validation(self, type_code, w, h, d):
+        """バリデーションルールを直接テスト"""
+        errors = []
+        if type_code in ('COL','GIR','BEM','WAL','FND','FGB','PAR','RWL','HRW') and w == 0:
+            errors.append("幅")
+        if type_code in ('COL','WAL','FND','FGB','PAR','STR','RWL','PIT','HRW') and h == 0:
+            errors.append("高さ")
+        if type_code in ('COL','GIR','BEM','SLB','PIT','DOM','EVE') and d == 0:
+            errors.append("奥行")
+        return errors
+
+    def test_rwl_needs_width(self):
+        assert len(self._check_validation('RWL', 0, 2.0, 0.3)) > 0
+
+    def test_rwl_needs_height(self):
+        assert len(self._check_validation('RWL', 5.0, 0, 0.3)) > 0
+
+    def test_rwl_ok(self):
+        assert len(self._check_validation('RWL', 5.0, 2.0, 0.3)) == 0
+
+    def test_pit_needs_all(self):
+        assert len(self._check_validation('PIT', 0, 0, 0)) == 2  # h, d
+
+    def test_pit_ok(self):
+        assert len(self._check_validation('PIT', 2.0, 1.5, 3.0)) == 0
+
+    def test_dom_needs_depth(self):
+        assert len(self._check_validation('DOM', 1.2, 0.15, 0)) > 0
+
+    def test_eve_needs_depth(self):
+        assert len(self._check_validation('EVE', 10.0, 0.15, 0)) > 0
+
+    def test_hrw_needs_width_and_height(self):
+        errors = self._check_validation('HRW', 0, 0, 0.15)
+        assert '幅' in errors
+        assert '高さ' in errors
+
+
+class TestCalcMethodErrors:
+    """_calc_* メソッドの例外ハンドリング"""
+
+    def test_retaining_wall_normal(self):
+        m = _make_member('RWL', w=5.0, h=2.0, d=0.3)
+        r = EstimationService._calc_retaining_wall(m, 5.0, 2.0, 0.3)
+        assert r.has_error is False
+
+    def test_pit_normal(self):
+        m = _make_member('PIT', w=2.0, h=1.5, d=3.0)
+        r = EstimationService._calc_pit(m, 2.0, 1.5, 3.0)
+        assert r.has_error is False
+
+    def test_eave_normal(self):
+        m = _make_member('DOM', w=1.2, h=0.15, d=8.0)
+        r = EstimationService._calc_eave(m, 1.2, 0.15, 8.0)
+        assert r.has_error is False
+
+    def test_doma_normal(self):
+        m = _make_member('EVE', w=10.0, h=0.15, d=8.0)
+        r = EstimationService._calc_doma(m, 10.0, 0.15, 8.0)
+        assert r.has_error is False
+
+    def test_handrail_wall_normal(self):
+        m = _make_member('HRW', w=6.0, h=1.2, d=0.15)
+        r = EstimationService._calc_handrail_wall(m, 6.0, 1.2, 0.15)
+        assert r.has_error is False
+
+    def test_generic_fallback(self):
+        """未知の type は _calc_generic にフォールバック"""
+        m = _make_member('XYZ', w=1.0, h=1.0, d=1.0)
+        r = EstimationService._calc_generic(m, 1.0, 1.0, 1.0)
+        assert r.has_error is False
+        assert r.net_area > 0

@@ -154,6 +154,45 @@ async def export_internal_breakdown(
 
 
 # ============================================================
+# 計算根拠 PDF 出力（MVQ-4: 監査証跡）
+# ============================================================
+
+@router.get("/projects/{project_id}/export/audit-report")
+async def export_audit_report(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """計算根拠PDFを出力（MVQ-4: 監査証跡）
+
+    各部材の型枠面積計算ステップを日本語で記録した監査用PDF。
+    公共建築数量積算基準に準拠した計算根拠の記録。
+    """
+    from src.services.audit_report_service import AuditReportService
+
+    project = await verify_project_access(db, project_id, org_id)
+
+    try:
+        output = await AuditReportService.export(
+            db=db,
+            project_id=project_id,
+            project_name=project.name or "",
+        )
+        filename = f"計算根拠報告書_{project.name or 'project'}_{project_id}.pdf"
+        quoted = quote(filename)
+
+        return StreamingResponse(
+            iter([output]),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"},
+        )
+
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"計算根拠PDF出力エラー: {str(e)}")
+
+
+# ============================================================
 # 汎用フォーマット出力（catch-all・必ず他の具体ルートの後に置く）
 #   ※ /export/{format} は 1 セグメントを丸ごと吸う。
 #     /export/calculation-report / /export/internal-breakdown など
