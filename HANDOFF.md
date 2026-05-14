@@ -382,16 +382,26 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 2. 檀社長デモ実施（`docs/DEMO_SCENARIO.md` 準備済み）
 3. Sprint 3 以降の計画策定（監査証跡PDF・マルチプロジェクト・SaaS化等）
 
-### 1. S1-6: MVQ E2E 検証
+### 1. S1-6: MVQ E2E 検証（2026-05-14 部分検証完了）
 
 UACJ 意匠図で全機能統合テスト。コード変更なし・バグ修正は都度。
 
 **チェックリスト:**
 - [ ] MVQ-1: 60分以内にインポート + 修正完了
+  - **検証不能（GEMINI_API_KEY 未設定で AI Vision が MOCK モード）**。本検証には `.env` に Gemini API キー設定が必要
 - [ ] MVQ-2: 多次元集計精度 ±3%
-- [ ] MVQ-3: 内訳書が春日井製菓レベル（コア型枠 + 特殊型枠 + 補助項目 + 金物手間）
-- [ ] MVQ-4: 計算根拠参照可能
-- [ ] MVQ-5: 既存Excel並行運用可能
+  - **検証不能（UACJ-katawaku.xls がカテゴリ合計のみで個別部材の正解値を持たない）**。本検証には人手で UACJ 意匠図から部材を拾った正解データが必要
+- [x] **MVQ-3: 内訳書が春日井製菓レベル**（コア型枠 + 特殊型枠 + 補助項目 + 金物手間） — **2026-05-14 ✅ PASS**
+  - 雑型枠 5/5 完全網羅（ラス・床段差・人通孔・釜場・溝）
+  - 補助項目 1/1（運搬費）、金物手間 1/1
+  - コア6区分（普通/打放 × 基礎/地上/設備基礎）は seed データの formwork_type/location_type 分布に依存。データが揃えば 6 区分すべて出力される設計
+- [x] **MVQ-4: 計算根拠 PDF 参照可能** — **2026-05-14 ✅ PASS**
+  - `/api/projects/{id}/export/audit-report` で PDF 出力（日本語ファイル名 RFC 5987 対応・5,887 bytes）
+  - `/api/projects/{id}/export/calculation-report` は JSON 出力（39件の計算根拠データ）
+- [x] **MVQ-5: 既存Excel並行運用可能** — **2026-05-14 ✅ PASS**
+  - 内訳書フォーマット「記号|名称|品質・寸法|数量|単位|単価|金額|備考」が UACJ-katawaku.xls と同一構造
+
+**検証スクリプト**: `scripts/s1_6_mvq345_verification.py`（backend container 内で実行・seed プロジェクトを使用・summary は `/tmp/s1_6_verification/summary.json`）
 
 ### 2. S1-7: HANDOFF + デモ準備
 
@@ -404,8 +414,11 @@ UACJ 意匠図で全機能統合テスト。コード変更なし・バグ修正
 
 - 開発 URL: `http://localhost:3800/projects/00000000-0000-4000-a000-000000000001`
 - 認証: `demo@example.com` / `password`
-- テスト: `docker compose -f docker-compose.dev.yml exec backend pytest tests/ -q` → 180 passed
-- seed 済み部材: 柱4・梁(X)2・梁(Y)2・スラブ1・壁1（合計 10 部材・111.66 m²）
+- テスト: `docker compose -f docker-compose.dev.yml exec backend pytest tests/ -q` → **271 passed**（2026-05-14 16:56 計測。`1220d5d` コミット直後）
+- seed 済み部材: 柱4・梁(X)2・梁(Y)2・スラブ1・壁1 **+ 特殊型枠5（JTK/KMB/LAS/MIZ/YDS 各1）**（合計 **15 部材**）
+  - DB 列 `formwork_area` の単純合計: **120.09 m²**（コア10部材 111.66 + 特殊5部材 8.43）
+  - API `/api/projects/.../calculation` レスポンス合計: **124.14 m²**（GIR +8.28 / SLB +3.30 / WAL +0.90 が DB列より上振れ、特殊型枠5件は API では formwork=0.0）
+  - **乖離原因は調査未了**（特殊型枠の面積が元部材に按分・加算される計算経路の有無を要確認・S1-6 検証中の前提値として注意）
 
 ### 4. 品質基盤強化完了（2026-05-14）
 

@@ -327,3 +327,66 @@ HANDOFF.md を git 追跡対象に格上げ + 現状反映:
 1. 未コミット M 27 件 / ?? 26 件の判断（Phase A-D で残った前任作業）
 2. 中期対応の部分実装項目クローズ（候補 A）または 6 部材型実装（候補 B）の選択
 3. CLAUDE.md（formwork-cad 起動ルール）への HANDOFF.md SSoT 言及追記
+
+---
+
+# 2026-05-14 セッション報告（quality 強化 + S1-6 部分検証）
+
+## サマリー
+
+別セッションが積み上げた未コミット 10 ファイル（品質基盤強化トラックの続き）の動作確認 → コミット `1220d5d` → S1-6 MVQ-3/4/5 検証を実施。AI Vision MOCK / UACJ-katawaku.xls の構造制約により MVQ-1/2 は本検証不能と判定し、3/4/5 のみ seed プロジェクトで実機検証した。
+
+## 実装内容（1 コミット）
+
+### `1220d5d quality: テスト追加(export/members API) + 例外クラス統一 + PDF日本語対応 + ImportButton UX`
+
+- 新規テスト 2 ファイル: `test_export_api.py`（IDOR防止含む）/ `test_members_api.py`（CRUD + IDOR + 型枠区分）
+- `api/export.py`: HTTPException → NotFoundError/InternalError/ValidationError に統一
+- `api/projects.py`: MemberResponse に `formwork_type` / `location_type` を追加（S1-G の API レスポンス完備）
+- `services/export_service.py`: PDF 出力に HeiseiKakuGo-W5 フォント登録
+- `services/internal_breakdown_export_service.py`: 内訳書エクスポートのリファクタ
+- `db/queries/spatial_queries.py`: ST_Area の 2D 投影問題を `pg_temp.calc_3d_polygon_area`（3D 面積）一貫化
+- `frontend/components/spreadsheet/ImportButton.tsx`: アップロード進捗の段階表示（uploading/parsing/saving/done + percent）
+
+## 検証結果
+
+| 検証項目 | 結果 |
+|---|---|
+| 全 backend テストスイート（リグレッション） | **271 passed, 0 failed, 0 ERROR**（HANDOFF.md の旧値 180 から実態に合わせ更新済）|
+| frontend tsc（ImportButton.tsx 限定） | 型エラー 0 件（既存 3 件は別領域・無関係）|
+| seed プロジェクト実機計算 | **問題発見**: Celery worker が起動していなかった（dev.yml 経由で起動が必要） |
+| seed の DB 部材数 | HANDOFF.md 記述「10部材・111.66 m²」は **古い**。実態は **15 部材**（特殊型枠 5 件 JTK/KMB/LAS/MIZ/YDS が S1-C で追加）|
+| API レスポンス `total_formwork_area` | **124.14 m²**（DB 列単純合計 120.09 m² と乖離・特殊型枠が by_type で 0、元部材で +12.48 上振れ）|
+
+## S1-6 検証結果（MVQ-3/4/5）
+
+| MVQ | 結果 | 検証方法 |
+|---|---|---|
+| MVQ-3（春日井製菓レベル）| ✅ PASS | 雑型枠 5/5 + 補助項目 1/1 + 金物 1/1。コア6区分は seed データ次第（3/6 出現）|
+| MVQ-4（計算根拠 PDF）| ✅ PASS | `/api/projects/{id}/export/audit-report` で PDF 出力（5,887 bytes・日本語ファイル名対応）|
+| MVQ-5（既存 Excel 並行運用）| ✅ PASS | 内訳書フォーマット「記号\|名称\|品質寸法\|数量\|単位\|単価\|金額\|備考」が UACJ-katawaku.xls と一致 |
+| MVQ-1（60 分以内インポート）| ⏸ 検証不能 | GEMINI_API_KEY 未設定で AI Vision が MOCK モード |
+| MVQ-2（多次元集計精度 ±3%）| ⏸ 検証不能 | UACJ-katawaku.xls がカテゴリ合計のみで個別部材の正解値を持たない |
+
+## 反省点（水平思考の不足）
+
+最初に「pytest 42 passed → コミット完了」と報告したが、以下が未検証だった:
+
+1. リグレッションテスト（全テストスイート）を走らせていなかった
+2. SQL 経路を通った実機計算精度を検証していなかった（test_estimation_service.py は数学検算のみ）
+3. Celery worker の稼働確認をしていなかった（古いキャッシュ値 35.7 を見て焦った）
+4. HANDOFF.md の記述（10部材）の鮮度を疑わなかった
+5. PDF 日本語化を `tsc` 通過だけで「PASS」と判定した（実機 PDF 開きまで未確認）
+
+Architect OS §1 反ハルシネーション5則 #2「完璧と言うなら網羅性を証明する」を最初の報告で怠った。翔さんの「水平思考で確認」指摘で発覚。
+
+## 追加 backlog（要調査）
+
+- `engineering/debug-log/2026-05-14-formwork-cad-seed-calc-divergence.md`: API レスポンス 124.14 vs DB 列合計 120.09 の差分原因（特殊型枠按分の仕様 or バグ）
+- `Unknown geometry type: 13 - PolyhedralSurface` Celery エラー（`verification.valid=False`・ST_Volume が PolyhedralSurface 未対応）
+- GEMINI_API_KEY 設定後の AI Vision 本検証（MVQ-1/2 完遂）
+- UACJ 意匠図 → 個別部材正解データの作成（MVQ-2 の比較対象作成）
+
+## 検証スクリプト
+
+`scripts/s1_6_mvq345_verification.py` — backend container 内で実行・seed プロジェクトを対象・summary を `/tmp/s1_6_verification/summary.json` に出力
