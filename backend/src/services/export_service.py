@@ -40,41 +40,52 @@ class ExportService:
 
     @staticmethod
     def export_pdf(result_data: dict) -> BytesIO:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+        pdfmetrics.registerFont(UnicodeCIDFont("HeiseiKakuGo-W5"))
+
+        FONT = "HeiseiKakuGo-W5"
         buffer = BytesIO()
         c = canvas.Canvas(buffer, pagesize=A4)
         width, height = A4
-        c.setFont("Helvetica-Bold", 16)
-        c.drawString(50, height - 50, "Formwork Calculation Report")
-        c.setFont("Helvetica", 12)
-        c.drawString(50, height - 80, f"Project ID: {result_data.get('project_id')}")
-        c.drawString(50, height - 100, f"Date: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
-        c.setFont("Helvetica-Bold", 14)
-        c.drawString(50, height - 140, "Summary")
-        c.setFont("Helvetica", 12)
-        c.drawString(70, height - 160, f"Total Formwork Area: {result_data['total_formwork_area']} m2")
-        c.drawString(70, height - 180, f"Total Concrete Volume: {result_data['total_concrete_volume']} m3")
-        c.setFont("Helvetica-Bold", 14)
-        c.drawString(50, height - 220, "Details (Top 20 Items)")
-        
-        y = height - 250
-        c.setFont("Helvetica-Bold", 10)
-        c.drawString(50, y, "Name")
-        c.drawString(150, y, "Type")
-        c.drawString(250, y, "Floor")
-        c.drawString(350, y, "Area (m2)")
-        c.drawString(450, y, "Volume (m3)")
-        y -= 20
-        c.setFont("Helvetica", 10)
-        for item in result_data['details'][:20]:
+
+        c.setFont(FONT, 16)
+        c.drawString(50, height - 50, "型枠積算結果レポート")
+        c.setFont(FONT, 10)
+        c.drawString(50, height - 75, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
+
+        c.setFont(FONT, 12)
+        c.drawString(50, height - 110, "集計")
+        c.setFont(FONT, 10)
+        c.drawString(70, height - 130, f"型枠面積合計: {result_data['total_formwork_area']} m²")
+        c.drawString(70, height - 148, f"コンクリート体積合計: {result_data['total_concrete_volume']} m³")
+
+        c.setFont(FONT, 12)
+        c.drawString(50, height - 180, f"部材一覧 ({len(result_data['details'])} 件)")
+
+        y = height - 205
+        c.setFont(FONT, 9)
+        c.drawString(50, y, "名称")
+        c.drawString(160, y, "型")
+        c.drawString(230, y, "階")
+        c.drawString(310, y, "面積 (m²)")
+        c.drawString(410, y, "体積 (m³)")
+        y -= 3
+        c.line(50, y, width - 50, y)
+        y -= 14
+
+        c.setFont(FONT, 9)
+        for item in result_data['details']:
             if y < 50:
                 c.showPage()
+                c.setFont(FONT, 9)
                 y = height - 50
-            c.drawString(50, y, str(item['name']))
-            c.drawString(150, y, str(item['type']))
-            c.drawString(250, y, str(item['floor_name']))
-            c.drawString(350, y, str(item['formwork_area']))
-            c.drawString(450, y, str(item['concrete_volume']))
-            y -= 15
+            c.drawString(50, y, str(item.get('name', '')))
+            c.drawString(160, y, str(item.get('type', '')))
+            c.drawString(230, y, str(item.get('floor_name', '')))
+            c.drawString(310, y, str(item.get('formwork_area', '')))
+            c.drawString(410, y, str(item.get('concrete_volume', '')))
+            y -= 14
         c.save()
         buffer.seek(0)
         return buffer

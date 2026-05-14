@@ -189,11 +189,13 @@ class TestExportDataRows:
         wb = _load_xlsx(out)
         ws = wb["内訳書"]
 
-        # データ行 2 行(row 6-7) + 空行(row 8) + 合計行(row 9)
-        # S1-C/D/E 追加で総合計行の前に空行が入る
-        assert ws.cell(row=9, column=2).value == "合計"
-        assert ws.cell(row=9, column=4).value == "=SUM(D6:D7)"
-        assert ws.cell(row=9, column=7).value == "=SUM(G6:G7)"
+        # データ行 2 行(row 6-7) + 小計行(row 8) + 空行(row 9) + 総合計行(row 10)
+        assert ws.cell(row=8, column=2).value == "型枠工事 小計"
+        assert ws.cell(row=8, column=4).value == "=SUM(D6:D7)"
+        assert ws.cell(row=8, column=7).value == "=SUM(G6:G7)"
+        assert ws.cell(row=10, column=2).value == "合計"
+        assert ws.cell(row=10, column=4).value == "=D8"
+        assert ws.cell(row=10, column=7).value == "=G8"
 
 
 # ============================================================

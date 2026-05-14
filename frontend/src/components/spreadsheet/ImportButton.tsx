@@ -1,45 +1,64 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { projectsApi } from '@/services/api';
 
+type ImportStage = 'idle' | 'uploading' | 'parsing' | 'saving' | 'done';
+
+const STAGE_LABELS: Record<ImportStage, string> = {
+    idle: '',
+    uploading: 'アップロード中...',
+    parsing: '解析中...',
+    saving: '保存中...',
+    done: '完了',
+};
+
+const STAGE_PERCENT: Record<ImportStage, number> = {
+    idle: 0,
+    uploading: 20,
+    parsing: 60,
+    saving: 90,
+    done: 100,
+};
+
 export const ImportButton = () => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
-    const [isUploading, setIsUploading] = React.useState(false);
+    const [stage, setStage] = useState<ImportStage>('idle');
+    const [fileName, setFileName] = useState('');
+
+    const isUploading = stage !== 'idle';
 
     const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
         if (!file || !currentProject || !currentFloorId) return;
 
-        setIsUploading(true);
-
-        const promise = (async () => {
-            const res = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
-            await fetchProject(currentProject.id);
-            return res;
-        })();
-
-        toast.promise(promise, {
-            loading: 'DXFファイルを解析・インポート中...',
-            success: (res) => `インポート完了: ${res.count} 部材を追加しました`,
-            error: (err) => `インポート失敗: ${err.message || '不明なエラー'}`,
-        });
+        setFileName(file.name);
+        setStage('uploading');
 
         try {
-            await promise;
-        } catch (error) {
-            console.error('Import failed:', error);
+            setStage('parsing');
+            const res = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
+            setStage('saving');
+            await fetchProject(currentProject.id);
+            setStage('done');
+            toast.success(`インポート完了: ${res.count} 部材を追加しました`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : '不明なエラー';
+            toast.error(`インポート失敗: ${message}`);
         } finally {
-            setIsUploading(false);
+            setTimeout(() => {
+                setStage('idle');
+                setFileName('');
+            }, 1500);
             if (fileInputRef.current) fileInputRef.current.value = '';
         }
     };
 
     return (
-        <>
+        <div className="relative">
             <input
                 id="dxf-import-input"
                 type="file"
@@ -56,8 +75,28 @@ export const ImportButton = () => {
                 className="bg-blue-900/50 hover:bg-blue-900 text-blue-200 px-2 py-1 rounded text-xs no-underline flex items-center gap-1 disabled:opacity-50"
                 title="JWW/DXFインポート"
             >
-                {isUploading ? '⏳ インポート中...' : '📥 DXFインポート'}
+                {isUploading ? (
+                    <span className="flex items-center gap-1">
+                        <span className="animate-spin inline-block w-3 h-3 border border-blue-300 border-t-transparent rounded-full" />
+                        {STAGE_LABELS[stage]}
+                    </span>
+                ) : '📥 DXFインポート'}
             </button>
-        </>
+            {isUploading && (
+                <div className="absolute left-0 right-0 -bottom-3">
+                    <div className="h-1 bg-blue-900/30 rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-blue-400 rounded-full transition-all duration-300"
+                            style={{ width: `${STAGE_PERCENT[stage]}%` }}
+                        />
+                    </div>
+                    {fileName && (
+                        <div className="text-[9px] text-blue-300/60 mt-0.5 truncate max-w-[120px]">
+                            {fileName}
+                        </div>
+                    )}
+                </div>
+            )}
+        </div>
     );
 };

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.exceptions import InternalError, NotFoundError, ValidationError
 from src.db.models import Project, User
 from src.services.calculation_report_service import CalculationReportService
 from src.services.calculation_service import CalculationService
@@ -34,7 +35,7 @@ async def verify_project_access(
     project = result.scalar_one_or_none()
 
     if not project:
-        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+        raise NotFoundError("プロジェクトが見つかりません")
 
     return project
 
@@ -61,7 +62,7 @@ async def export_calculation_report(
         report = await CalculationReportService.generate_report(db, project_id)
         return report
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"レポート生成エラー: {str(e)}")
+        raise InternalError(f"レポート生成エラー: {str(e)}")
 
 
 # ============================================================
@@ -86,6 +87,9 @@ async def export_mlit_format(
     """
     await verify_project_access(db, project_id, org_id)
 
+    if report_type not in ("summary", "detail", "floor"):
+        raise ValidationError("無効なレポート種別。対応: summary, detail, floor")
+
     try:
         if report_type == "summary":
             output = await MLITExportService.export_summary(db, project_id)
@@ -93,14 +97,9 @@ async def export_mlit_format(
         elif report_type == "detail":
             output = await MLITExportService.export_detail(db, project_id)
             filename = f"符号別数量表_{project_id}.xlsx"
-        elif report_type == "floor":
+        else:
             output = await MLITExportService.export_by_floor(db, project_id)
             filename = f"階別集計表_{project_id}.xlsx"
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail="無効なレポート種別。対応: summary, detail, floor"
-            )
 
         quoted = quote(filename)
         return StreamingResponse(
@@ -110,7 +109,7 @@ async def export_mlit_format(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"エクスポートエラー: {str(e)}")
+        raise InternalError(f"エクスポートエラー: {str(e)}")
 
 
 # ============================================================
@@ -150,7 +149,7 @@ async def export_internal_breakdown(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"内訳書出力エラー: {str(e)}")
+        raise InternalError(f"内訳書出力エラー: {str(e)}")
 
 
 # ============================================================
@@ -189,7 +188,7 @@ async def export_audit_report(
         )
 
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"計算根拠PDF出力エラー: {str(e)}")
+        raise InternalError(f"計算根拠PDF出力エラー: {str(e)}")
 
 
 # ============================================================
@@ -217,7 +216,7 @@ async def export_calculation(
     try:
         result = await CalculationService.calculate_project_formwork(db, project_id)
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"計算エラー: {str(e)}")
+        raise InternalError(f"計算エラー: {str(e)}")
 
     filename_base = f"calculation_{project_id}"
 
@@ -250,7 +249,4 @@ async def export_calculation(
             headers={"Content-Disposition": f"attachment; filename={filename_base}.dxf"}
         )
     else:
-        raise HTTPException(
-            status_code=400,
-            detail="無効なフォーマット。対応: csv, excel, pdf, dxf"
-        )
+        raise ValidationError("無効なフォーマット。対応: csv, excel, pdf, dxf")

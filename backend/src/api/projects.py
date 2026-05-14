@@ -58,6 +58,8 @@ class MemberResponse(BaseModel):
     integrity_status: str | None = None
     needs_review: bool = False
     review_reason: str | None = None  # S1-3: 計算エラー理由
+    formwork_type: str | None = None
+    location_type: str | None = None
 
 
 class GridResponse(BaseModel):
@@ -288,6 +290,8 @@ async def get_project(
                         integrity_status=m.integrity_status.value if m.integrity_status else None,
                         needs_review=m.needs_review or False,
                         review_reason=m.review_reason,
+                        formwork_type=m.formwork_type.value if m.formwork_type else None,
+                        location_type=m.location_type.value if m.location_type else None,
                     ) for m in f.members
                 ],
                 grids=[
@@ -382,6 +386,8 @@ async def update_project(
                         integrity_status=m.integrity_status.value if m.integrity_status else None,
                         needs_review=m.needs_review or False,
                         review_reason=m.review_reason,
+                        formwork_type=m.formwork_type.value if m.formwork_type else None,
+                        location_type=m.location_type.value if m.location_type else None,
                     ) for m in f.members
                 ],
                 grids=[

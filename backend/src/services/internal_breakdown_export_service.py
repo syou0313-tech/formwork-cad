@@ -135,6 +135,7 @@ class InternalBreakdownExportService:
         row += 1
 
         # === by_classification の各区分行 ===
+        subtotal_rows = []  # 各セクション小計行を追跡（総合計で参照）
         start_data_row = row
         for item in by_classification:
             label = item.get("label", "")
@@ -160,6 +161,19 @@ class InternalBreakdownExportService:
             row += 1
 
         end_data_row = row - 1
+
+        # コア型枠小計行
+        if start_data_row <= end_data_row:
+            ws.cell(row=row, column=2, value="型枠工事 小計").font = SECTION_FONT
+            ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+            ws.cell(row=row, column=4, value=f"=SUM(D{start_data_row}:D{end_data_row})").alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+            ws.cell(row=row, column=7, value=f"=SUM(G{start_data_row}:G{end_data_row})").alignment = RIGHT_ALIGN
+            for col_idx in range(1, 9):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            subtotal_rows.append(row)
+            row += 1
 
         # === S1-C: 大区分: 特殊型枠 ===
         special_formwork = summary.get("special_formwork", []) or []
@@ -195,6 +209,7 @@ class InternalBreakdownExportService:
             for col_idx in range(1, 9):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            subtotal_rows.append(row)
             row += 1
 
         # === S1-D: 大区分: 補助項目 ===
@@ -229,6 +244,7 @@ class InternalBreakdownExportService:
             for col_idx in range(1, 9):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            subtotal_rows.append(row)
             row += 1
 
         # === S1-E: 大区分: 打込み金物手間 ===
@@ -263,20 +279,23 @@ class InternalBreakdownExportService:
             for col_idx in range(1, 9):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            subtotal_rows.append(row)
             row += 1
 
-        # === 総合計行 ===
+        # === 総合計行（全セクション小計の合算）===
         row += 1  # 空行
         total_cell = ws.cell(row=row, column=2, value="合計")
-        total_cell.font = SECTION_FONT
+        total_cell.font = Font(name="游ゴシック", bold=True, size=12)
         total_cell.alignment = LEFT_ALIGN
-        if start_data_row <= end_data_row:
-            ws.cell(row=row, column=4, value=f"=SUM(D{start_data_row}:D{end_data_row})").alignment = RIGHT_ALIGN
-            ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-        # 金額は全Gカラムの合算ではなく、個別小計の合算が正確
-        # 暫定: コア型枠の合計のみ（将来: 全セクション横断の合計式）
-        if start_data_row <= end_data_row:
-            ws.cell(row=row, column=7, value=f"=SUM(G{start_data_row}:G{end_data_row})").alignment = RIGHT_ALIGN
+        if subtotal_rows:
+            # 数量（D列）: 型枠系小計のみ合算（補助項目・金物手間は単位が異なるため除外）
+            area_refs = [f"D{r}" for r in subtotal_rows[:2]]  # コア型枠 + 特殊型枠
+            if area_refs:
+                ws.cell(row=row, column=4, value=f"={'+'.join(area_refs)}").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+            # 金額（G列）: 全セクション小計を合算
+            amount_refs = [f"G{r}" for r in subtotal_rows]
+            ws.cell(row=row, column=7, value=f"={'+'.join(amount_refs)}").alignment = RIGHT_ALIGN
         for col_idx in range(1, 9):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL

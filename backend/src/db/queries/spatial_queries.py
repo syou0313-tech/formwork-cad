@@ -236,9 +236,10 @@ face_dump AS (
 ),
 valid_faces AS (
     -- 1.5. 自己交差面をフィルタ（Boolean減算の精度問題で発生する微小な不正面を除去）
+    -- 注: ST_Area は 2D 投影面積のため垂直面が 0 になる。3D面積でフィルタする
     SELECT * FROM face_dump fd
     WHERE ST_GeometryType(fd.face_geom) IN ('ST_Polygon', 'ST_Triangle')
-      AND ST_Area(fd.face_geom) > 0.0001
+      AND pg_temp.calc_3d_polygon_area(fd.face_geom) > 0.0001
 ),
 face_props AS (
     -- 2. Calculate Normal and Area (Fix P-001: Use COALESCE for fallback)
@@ -247,7 +248,7 @@ face_props AS (
         fd.type,
         fd.face_geom,
         pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
-        COALESCE(NULLIF(ST_3DArea(fd.face_geom), 0), ST_Area(fd.face_geom)) as face_area
+        pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
     FROM valid_faces fd
 ),
 side_faces AS (
