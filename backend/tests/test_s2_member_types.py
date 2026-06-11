@@ -52,26 +52,28 @@ class TestPit:
 
 
 class TestEave:
-    """DOM: 庇（底面のみ）"""
+    """EVE: 庇（底面のみ）— 正典対応: calculation_constants.py の EVE=庇"""
 
     def test_basic(self):
         """庇: 1.2m(出) × 8.0m(長さ) = 9.6 m²"""
-        m = _make_member('DOM', w=1.2, h=0.15, d=8.0)
+        m = _make_member('EVE', w=1.2, h=0.15, d=8.0)
         r = EstimationService._calc_eave(m, 1.2, 0.15, 8.0)
         assert r.has_error is False
         assert jis_round(r.net_area, 2) == 9.6
+        assert r.member_type == 'EVE'
 
 
 class TestDoma:
-    """EVE: 土間（周長×厚さ）"""
+    """DOM: 土間（周長×厚さ）— 正典対応: calculation_constants.py の DOM=土間"""
 
     def test_basic(self):
         """土間: 周長(10+8)×2 × 0.15 = 5.4 m²"""
-        m = _make_member('EVE', w=10.0, h=0.15, d=8.0)
+        m = _make_member('DOM', w=10.0, h=0.15, d=8.0)
         r = EstimationService._calc_doma(m, 10.0, 0.15, 8.0)
         assert r.has_error is False
         expected = 2 * (10.0 + 8.0) * 0.15
         assert jis_round(r.net_area, 2) == jis_round(expected, 2)
+        assert r.member_type == 'DOM'
 
 
 class TestHandrailWall:
@@ -155,12 +157,12 @@ class TestCalcMethodErrors:
         assert r.has_error is False
 
     def test_eave_normal(self):
-        m = _make_member('DOM', w=1.2, h=0.15, d=8.0)
+        m = _make_member('EVE', w=1.2, h=0.15, d=8.0)
         r = EstimationService._calc_eave(m, 1.2, 0.15, 8.0)
         assert r.has_error is False
 
     def test_doma_normal(self):
-        m = _make_member('EVE', w=10.0, h=0.15, d=8.0)
+        m = _make_member('DOM', w=10.0, h=0.15, d=8.0)
         r = EstimationService._calc_doma(m, 10.0, 0.15, 8.0)
         assert r.has_error is False
 

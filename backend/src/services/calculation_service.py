@@ -9,8 +9,8 @@ from uuid import UUID
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .calculation_constants import HYBRID_B_TYPES
 from .spatial_calculation_service_v2 import jis_round
-from .special_formwork_service import SPECIAL_TYPES
 
 
 class CalculationService:
@@ -35,13 +35,12 @@ class CalculationService:
         その結果の「有効形状(Effective Geometry)」に対して面積・周長を計算し、型枠公式に当てはめる。
         """
 
-        # 第1段ハイブリッド合算（SSoT統合ロードマップ・REPORT.md 2026-05-17）:
-        #   ロック部材   = formwork_area（人間確定値。P1ガードで両書込から保護・D1と整合）
-        #   特殊7型      = formwork_area（書込A。書込B/SFCGALは特殊型枠を計算せずNULL）
-        #   コア部材     = formwork_area_sfcgal（書込B。幾何ブーリアンで重なり除去済み）
-        #                  未計算(NULL)時は formwork_area へフォールバック（数量欠損防止）
+        # ハイブリッド合算（第1段 2026-06-11・第2段で B にも積算基準補正層を適用済み）:
+        #   ロック部材        = formwork_area（人間確定値。P1ガードで両書込から保護・D1と整合）
+        #   HYBRID_B_TYPES   = formwork_area_sfcgal（書込B。幾何接触×補正層・重なり除去済み）
+        #                      未計算(NULL)時は formwork_area へフォールバック（数量欠損防止）
+        #   それ以外          = formwork_area（書込A。特殊型枠7種・STR/PIT/RWL/EVE 等の形状特異型）
         # ※ 社内Excel内訳書(S1-F/MVQ-3)は EstimationService(書込A) 直結のため本式の影響外。
-        #   第2段で書込Bに積算基準補正層を適用し契約数量へ統合する。
         # ※ net/diff モードはこの基底値を呼び出し側(get_formwork_report)で
         #   SpatialCalculationServiceV2.compute_formwork_areas(幾何/SFCGAL)に差し替える。
 
@@ -61,10 +60,15 @@ class CalculationService:
             CASE
                 WHEN COALESCE(m.is_locked, false)
                     THEN COALESCE(m.formwork_area, 0.0)
-                WHEN m.type IN :special_types
-                    THEN COALESCE(m.formwork_area, 0.0)
-                ELSE COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0.0)
+                WHEN m.type IN :b_types
+                    THEN COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0.0)
+                ELSE COALESCE(m.formwork_area, 0.0)
             END as formwork_area,
+            CASE
+                WHEN COALESCE(m.is_locked, false) THEN 'locked'
+                WHEN m.type IN :b_types AND m.formwork_area_sfcgal IS NOT NULL THEN 'geometry_b'
+                ELSE 'estimation_a'
+            END as area_source,
             -- コンクリート体積は一旦簡易計算 (幅*奥行*高さ) のちほど ST_Volume(net_geometry) に対応検討
             COALESCE(m.concrete_volume, 0.0) as concrete_volume
         FROM members m
@@ -72,11 +76,11 @@ class CalculationService:
         WHERE f.project_id = :project_id
         AND COALESCE(m.is_deleted, false) = false
         ORDER BY f.elevation, m.type, m.name
-        """).bindparams(bindparam("special_types", expanding=True))
+        """).bindparams(bindparam("b_types", expanding=True))
 
         result = await db.execute(
             sql,
-            {"project_id": project_id, "special_types": list(SPECIAL_TYPES)},
+            {"project_id": project_id, "b_types": list(HYBRID_B_TYPES)},
         )
         rows = result.fetchall()
 
@@ -112,7 +116,9 @@ class CalculationService:
                 "depth": row.depth,
                 "pos_x": row.pos_x,
                 "pos_y": row.pos_y,
-                "geometry_wkt": row.geometry_wkt
+                "geometry_wkt": row.geometry_wkt,
+                # 採用系統: locked=人間確定値 / geometry_b=幾何計算 / estimation_a=積算式
+                "area_source": row.area_source,
             }
             details.append(detail)
 

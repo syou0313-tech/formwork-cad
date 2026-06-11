@@ -5,6 +5,8 @@ Separated from SpatialCalculationServiceV2 for better maintainability and readab
 
 from sqlalchemy import text
 
+from src.services.calculation_constants import PRIORITY_MAP
+
 # === Index Creation ===
 CREATE_INDEX_SOLID_GIST = text("""
     CREATE INDEX IF NOT EXISTS idx_members_solid_geometry_gist_nd
@@ -86,7 +88,8 @@ CREATE_CALC_AREA_FUNC = text("""
 CREATE OR REPLACE FUNCTION pg_temp.calc_3d_polygon_area(geom geometry)
 RETURNS float AS $$
 DECLARE
-    ring geometry; n_points int;
+    pts geometry[];
+    n_points int;
     p0 geometry; pi geometry; pi1 geometry;
     area float := 0;
     vax float; vay float; vaz float;
@@ -94,15 +97,20 @@ DECLARE
     cx float; cy float; cz float;
     i int;
 BEGIN
-    IF ST_GeometryType(geom) != 'ST_Polygon' THEN RETURN 0; END IF;
-    ring := ST_ExteriorRing(geom);
-    n_points := ST_NPoints(ring);
+    -- ST_Polygon に加え ST_Triangle (SFCGAL ブーリアン結果の TIN 面) も対象。
+    -- ST_ExteriorRing は TRIANGLE 非対応のため ST_DumpPoints で外周(path[1]=1)を取得する
+    IF ST_GeometryType(geom) NOT IN ('ST_Polygon', 'ST_Triangle') THEN RETURN 0; END IF;
+    SELECT array_agg(dp.geom ORDER BY dp.path[2])
+      INTO pts
+      FROM ST_DumpPoints(geom) dp
+     WHERE dp.path[1] = 1;
+    n_points := COALESCE(array_length(pts, 1), 0);
     IF n_points < 4 THEN RETURN 0; END IF;
-    
-    p0 := ST_PointN(ring, 1);
+
+    p0 := pts[1];
     FOR i IN 2..n_points-1 LOOP
-        pi := ST_PointN(ring, i);
-        pi1 := ST_PointN(ring, i+1);
+        pi := pts[i];
+        pi1 := pts[i+1];
         vax := ST_X(pi) - ST_X(p0);
         vay := ST_Y(pi) - ST_Y(p0);
         vaz := COALESCE(ST_Z(pi), 0) - COALESCE(ST_Z(p0), 0);
@@ -115,6 +123,8 @@ BEGIN
         area := area + 0.5 * sqrt(cx*cx + cy*cy + cz*cz);
     END LOOP;
     RETURN area;
+EXCEPTION WHEN OTHERS THEN
+    RETURN 0;
 END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
@@ -150,24 +160,40 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
 
-CREATE_PRIORITY_FUNC = text("""
+# 優先順位の単一情報源は calculation_constants.PRIORITY_MAP。
+# SQL 関数・減算チェーンの両方をここから生成し、定義の三重化（定数/SQL/チェーン）を解消する。
+_PRIORITY_CASE_ARMS = "\n        ".join(
+    f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items()
+)
+
+CREATE_PRIORITY_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.get_priority(member_type varchar)
 RETURNS int AS $$
 BEGIN
     RETURN CASE member_type
-        WHEN 'FND' THEN 1
-        WHEN 'FGB' THEN 1
-        WHEN 'COL' THEN 2
-        WHEN 'GIR' THEN 3
-        WHEN 'BEM' THEN 3
-        WHEN 'WAL' THEN 4
-        WHEN 'SLA' THEN 5
-        WHEN 'PAR' THEN 5
-        ELSE 6
+        {_PRIORITY_CASE_ARMS}
+        ELSE 99
     END;
 END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
+
+
+def build_priority_chain() -> list:
+    """PRIORITY_MAP から優先順位減算チェーンを生成する。
+
+    返り値: [(target_type, [subtrahend_types...]), ...]
+    - 数値が小さい型ほど強い（減算されない側）
+    - target は自分より強い型すべてを減算者として持つ
+    - OPN（開口）は部材間ブーリアンの対象外（openings テーブルで別処理）
+    """
+    types = [t for t in PRIORITY_MAP if t != 'OPN']
+    chain = []
+    for target in types:
+        subs = [s for s in types if PRIORITY_MAP[s] < PRIORITY_MAP[target]]
+        if subs:
+            chain.append((target, subs))
+    return chain
 
 # === Auto Healing ===
 HEAL_VERTICAL_ALIGNMENT = text("""
@@ -204,10 +230,13 @@ FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id
 """)
 
 GENERATE_SOLIDS = text("""
+-- pos_z は部材「中心」の絶対Z（ThreeCanvas の BoxGeometry 配置・seed と同一規約）。
+-- 押し出しは底面起点のため、translate は pos_z - height/2（底面Z）で行う。
+-- 旧実装は pos_z を底面扱いし全部材が h/2 浮いていた（接触判定・ブーリアンの系統誤差の根因）
 UPDATE members m SET solid_geometry = ST_Translate(ST_Extrude(
         ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001)), 0, 0, 
         GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
-    ), 0, 0, ROUND(COALESCE(m.pos_z, 0)::numeric, 3)::float)
+    ), 0, 0, ROUND((COALESCE(m.pos_z, 0) - COALESCE(m.height, 3.0) / 2.0)::numeric, 3)::float)
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL;
 """)
 
@@ -326,17 +355,15 @@ UPDATE_FORMWORK_RESULT = text("""
 
 # === Update Effective Areas (formwork - opening deductions) ===
 UPDATE_EFFECTIVE_AREAS = text("""
+    -- effective_area = 幾何計算済みの開口控除後面積（B値そのもの）。
+    -- B値は net_geometry の段階で開口を幾何減算済みのため、ここで開口を再控除しない（二重控除防止）
     UPDATE members m
     SET effective_area = COALESCE(m.formwork_area_sfcgal, 0)
-        - COALESCE((
-            SELECT SUM(o.area)
-            FROM openings o
-            WHERE o.member_id = m.id AND o.is_deducted = TRUE
-        ), 0)
     FROM floors f
     WHERE m.floor_id = f.id
       AND f.project_id = :pid
       AND COALESCE(m.is_deleted, false) = false
+      AND COALESCE(m.is_locked, false) = false
 """)
 
 FLAG_UNQUANTIFIABLE_MEMBERS = text("""
@@ -349,6 +376,10 @@ FLAG_UNQUANTIFIABLE_MEMBERS = text("""
       AND m.net_geometry IS NOT NULL
       AND m.formwork_area_sfcgal IS NULL
       AND (m.formwork_area IS NULL OR m.formwork_area = 0)
+      AND COALESCE(m.is_deleted, false) = false
+      AND COALESCE(m.is_locked, false) = false
+      -- 特殊型枠7種は幾何計算(書込B)の対象外。積算式(書込A)で計算されるため対象外とする
+      AND m.type NOT IN ('MIZ', 'KMB', 'JTK', 'YDS', 'LAS', 'UCH', 'SUC')
 """)
 
 GET_CALCULATION_STATS = text("""
@@ -367,6 +398,8 @@ SELECT_WALL_OPENINGS = text("""
     JOIN members m ON o.member_id = m.id
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
+      AND m.type = 'WAL'
+      AND COALESCE(m.is_deleted, false) = false
       AND (o.width * o.height) <= :threshold
     GROUP BY o.member_id
 """)
@@ -407,7 +440,7 @@ UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
                 m.pos_x - m.width/2, m.pos_y - m.depth/2,
                 m.pos_x + m.width/2, m.pos_y + m.depth/2, 0
             ), 0.001)), 0, 0, GREATEST(COALESCE(m.height, 3.0), 0.001)
-        ), 0, 0, COALESCE(m.pos_z, 0))
+        ), 0, 0, COALESCE(m.pos_z, 0) - COALESCE(m.height, 3.0) / 2.0)
     WHERE id = :mid
 """)
 
@@ -572,6 +605,7 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
         WHERE f.project_id = :project_id
           AND m.type = :target_type
           AND m.solid_geometry IS NOT NULL
+          AND COALESCE(m.is_deleted, false) = false
     ),
     subtrahends AS (
         SELECT m.id, m.solid_geometry, m.floor_id
@@ -580,35 +614,43 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
         WHERE f.project_id = :project_id
           AND m.type = ANY(:subtrahend_types)
           AND m.solid_geometry IS NOT NULL
+          AND COALESCE(m.is_deleted, false) = false
     ),
     diffs AS (
-        SELECT 
+        SELECT
             t.id,
-            CASE 
-                -- P-002 Fix: Proper WHEN clause for no subtrahends with Type Conversion
-                -- Ensure we never return PolyhedralSurface to prevents AsyncPG Type 13 errors
-                WHEN COUNT(s.id) = 0 THEN 
-                    CASE WHEN ST_GeometryType(t.net_geometry) = 'ST_PolyhedralSurface'
-                    THEN (SELECT ST_CollectionExtract(ST_Collect(geom), 3) FROM ST_Dump(t.net_geometry))
-                    ELSE t.net_geometry END
-                ELSE 
-                ELSE 
+            CASE
+                WHEN COUNT(s.id) = 0 THEN t.net_geometry
+                ELSE
                     pg_temp.iterative_3d_diff(
                         t.net_geometry,
                         array_agg(s.solid_geometry)
                     )
-                END as new_net
+                END as raw_net
         FROM targets t
         LEFT JOIN subtrahends s ON s.floor_id = t.floor_id
             AND s.solid_geometry &&& t.net_geometry
         GROUP BY t.id, t.net_geometry
+    ),
+    -- PolyhedralSurface を必ず MultiPolygon へ正規化してから ST_IsValid に渡す。
+    -- iterative_3d_diff が全減算失敗で target(PolyhedralSurface) をそのまま返すケースでも
+    -- ST_IsValid(PolyhedralSurface) の「Unknown geometry type」でクエリ全体が落ちない
+    -- (AsyncPG Type 13 エラー対策も兼ねる)
+    normed AS (
+        SELECT
+            d.id,
+            CASE WHEN ST_GeometryType(d.raw_net) = 'ST_PolyhedralSurface'
+                 THEN (SELECT ST_CollectionExtract(ST_Collect(geom), 3) FROM ST_Dump(d.raw_net))
+                 ELSE d.raw_net END as new_net
+        FROM diffs d
+        WHERE d.raw_net IS NOT NULL
     )
     UPDATE members m
-    SET net_geometry = d.new_net
-    FROM diffs d
-    WHERE m.id = d.id
-      AND d.new_net IS NOT NULL
-      AND ST_IsValid(d.new_net)
+    SET net_geometry = n.new_net
+    FROM normed n
+    WHERE m.id = n.id
+      AND n.new_net IS NOT NULL
+      AND ST_IsValid(n.new_net)
 """)
 
 # タイプ別の部材カウント取得（進捗計算用）
@@ -663,3 +705,123 @@ CHECK_CACHE_HIT = text("""
 """)
 
 
+
+# === Formwork Calculation v5.0（第2段: 積算基準補正層） ===
+# 面と隣接部材の「実接触面積」を SFCGAL で算出する。
+# 面を外向き法線方向に 1mm 押し込んでから上位部材ソリッドと 3D 交差を取ることで、
+# 「面一(つらいち)接触」（体積重なりゼロ）でも接触領域が安定して得られる。
+# 失敗時は -1（判定不能マーカー）を返し、呼び出し側 Python で安全側（控除なし）に倒す。
+CREATE_CONTACT_AREA_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.safe_contact_area(
+    face_geom geometry,
+    nx float, ny float, nz float,
+    other_solid geometry
+) RETURNS float AS $$
+DECLARE
+    nudged geometry;
+    inter geometry;
+    total float := 0;
+    g geometry;
+BEGIN
+    nudged := ST_Translate(face_geom, nx * 0.001, ny * 0.001, nz * 0.001);
+    inter := ST_3DIntersection(nudged, ST_MakeSolid(other_solid));
+    IF inter IS NULL OR ST_IsEmpty(inter) THEN
+        RETURN 0;
+    END IF;
+    FOR g IN SELECT (ST_Dump(inter)).geom LOOP
+        total := total + pg_temp.calc_3d_polygon_area(g);
+    END LOOP;
+    RETURN total;
+EXCEPTION WHEN OTHERS THEN
+    RETURN -1;
+END;
+$$ LANGUAGE plpgsql;
+""")
+
+# 面単位の生データ＋接触内訳を返す（集計・閾値判定は Python 層で行う）。
+# 列: member_id, member_type, face_idx, face_kind(side/bottom), face_area,
+#     other_id, other_type, contact_area（接触なしの面は other_* が NULL の1行）
+CALC_FACE_CONTACTS = text("""
+WITH face_dump AS (
+    SELECT
+        m.id,
+        m.floor_id,
+        m.type,
+        d.path[1] AS face_idx,
+        d.geom as face_geom,
+        m.solid_geometry as solid
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    CROSS JOIN LATERAL ST_Dump(
+        CASE
+            WHEN ST_GeometryType(COALESCE(m.net_geometry, m.solid_geometry)) = 'ST_PolyhedralSurface'
+            THEN COALESCE(m.net_geometry, m.solid_geometry)
+            ELSE ST_Force3D(COALESCE(m.net_geometry, m.solid_geometry))
+        END
+    ) d
+    WHERE f.project_id = :project_id
+      AND COALESCE(m.is_deleted, false) = false
+),
+valid_faces AS (
+    SELECT * FROM face_dump fd
+    WHERE ST_GeometryType(fd.face_geom) IN ('ST_Polygon', 'ST_Triangle')
+      AND pg_temp.calc_3d_polygon_area(fd.face_geom) > 0.0001
+),
+face_props AS (
+    SELECT
+        fd.id,
+        fd.type,
+        fd.face_idx,
+        fd.face_geom,
+        pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
+        pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
+    FROM valid_faces fd
+),
+side_faces AS (
+    SELECT
+        fp.id,
+        fp.type,
+        fp.face_idx,
+        fp.face_geom,
+        fp.outward_normal,
+        fp.face_area,
+        CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind
+    FROM face_props fp
+    WHERE face_area > 0.0001
+      AND (
+        ABS(ST_Z(outward_normal)) < 0.9
+        OR (
+            ST_Z(outward_normal) < -0.9
+            AND type IN ('GIR', 'BEM', 'SLA', 'SLB', 'FGB')
+        )
+      )
+      AND ST_Z(outward_normal) < 0.9
+)
+SELECT
+    sf.id AS member_id,
+    sf.type AS member_type,
+    sf.face_idx,
+    sf.face_kind,
+    sf.face_area,
+    m2.id AS other_id,
+    m2.type AS other_type,
+    CASE WHEN m2.id IS NULL THEN NULL
+         ELSE pg_temp.safe_contact_area(
+             sf.face_geom,
+             ST_X(sf.outward_normal), ST_Y(sf.outward_normal), ST_Z(sf.outward_normal),
+             m2.solid_geometry
+         )
+    END AS contact_area
+FROM side_faces sf
+LEFT JOIN LATERAL (
+    SELECT m2.id, m2.type, m2.solid_geometry
+    FROM members m2
+    JOIN floors f2 ON m2.floor_id = f2.id
+    WHERE f2.project_id = :project_id
+      AND m2.id != sf.id
+      AND COALESCE(m2.is_deleted, false) = false
+      AND m2.solid_geometry IS NOT NULL
+      AND m2.solid_geometry &&& sf.face_geom
+      AND pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
+) m2 ON true
+""")

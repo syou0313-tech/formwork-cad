@@ -159,9 +159,9 @@ class EstimationService:
             elif m.type == 'PIT':
                 r = EstimationService._calc_pit(m, w, h, d)
             elif m.type == 'DOM':
-                r = EstimationService._calc_eave(m, w, h, d)
-            elif m.type == 'EVE':
                 r = EstimationService._calc_doma(m, w, h, d)
+            elif m.type == 'EVE':
+                r = EstimationService._calc_eave(m, w, h, d)
             elif m.type == 'HRW':
                 r = EstimationService._calc_handrail_wall(m, w, h, d)
             # S1-C: 特殊型枠
@@ -191,10 +191,14 @@ class EstimationService:
 
             results.append(r)
 
-        # 計算根拠の冪等化: 同一プロジェクトの既存 calculation_reasons を削除
-        # 再計算時に reason が二重に積まれないようにする
+        # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
+        # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
         await db.execute(
-            text("DELETE FROM calculation_reasons WHERE project_id = :pid"),
+            text("""
+                DELETE FROM calculation_reasons
+                WHERE project_id = :pid
+                  AND calculation_type IN ('formwork', 'error')
+            """),
             {"pid": project_id},
         )
 
@@ -709,7 +713,7 @@ class EstimationService:
 
     @staticmethod
     def _calc_eave(m, w, h, d) -> FormworkResult:
-        """庇(DOM): 底面のみ
+        """庇(EVE): 底面のみ
 
         庇は張り出し構造。型枠は底面のみ（上面は仕上げ）。
         - 面積 = 幅(出) × 奥行(長さ)
@@ -719,20 +723,20 @@ class EstimationService:
             concrete_vol = w * d * (h if h > 0 else 0.15)
             reasons = [f"庇型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
             return FormworkResult(
-                member_id=str(m.id), member_name=m.name, member_type='DOM',
+                member_id=str(m.id), member_name=m.name, member_type='EVE',
                 gross_area=area, deduction=0, net_area=area,
                 concrete_volume=concrete_vol, reasons=reasons,
             )
         except Exception as e:
             return FormworkResult(
-                member_id=str(m.id), member_name=m.name, member_type='DOM',
+                member_id=str(m.id), member_name=m.name, member_type='EVE',
                 gross_area=0, deduction=0, net_area=0, concrete_volume=0,
                 reasons=[f"計算エラー: {str(e)}"], has_error=True,
             )
 
     @staticmethod
     def _calc_doma(m, w, h, d) -> FormworkResult:
-        """土間(EVE): 側面のみ（端部立上り）
+        """土間(DOM): 側面のみ（端部立上り）
 
         土間コンクリートは底面に型枠不要（捨てコン上に直打ち）。
         型枠は端部の立上り部分のみ。
@@ -744,13 +748,13 @@ class EstimationService:
             concrete_vol = w * d * h
             reasons = [f"土間型枠 = 周長({w:.3f}+{d:.3f})×2 × 厚さ{h:.3f} = {jis_round(gross, 2)} m²"]
             return FormworkResult(
-                member_id=str(m.id), member_name=m.name, member_type='EVE',
+                member_id=str(m.id), member_name=m.name, member_type='DOM',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol, reasons=reasons,
             )
         except Exception as e:
             return FormworkResult(
-                member_id=str(m.id), member_name=m.name, member_type='EVE',
+                member_id=str(m.id), member_name=m.name, member_type='DOM',
                 gross_area=0, deduction=0, net_area=0, concrete_volume=0,
                 reasons=[f"計算エラー: {str(e)}"], has_error=True,
             )

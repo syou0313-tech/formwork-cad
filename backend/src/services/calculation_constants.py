@@ -87,6 +87,14 @@ PRIORITY_MAP = {
 }
 
 
+# ハイブリッド読込（第1段・2026-06-11 改訂）で書込B(SFCGAL幾何)を採用する部材型ホワイトリスト。
+# B の面モデル（垂直面＋GIR/BEM/SLA/SLB/FGB の底面・上面除外）が正しく機能する型のみ。
+# 形状特異型は書込A(積算式)を採用する:
+#   STR(階段=斜面/蹴上げ) / PIT(内面+底面) / RWL(擁壁=片面のみ) / EVE(庇=底面のみ)
+#   特殊型枠7種(MIZ/KMB/JTK/YDS/LAS/UCH/SUC)は B が計算対象外
+HYBRID_B_TYPES = ('COL', 'GIR', 'BEM', 'WAL', 'SLB', 'SLA', 'FND', 'FGB', 'PAR', 'HRW', 'DOM')
+
+
 @dataclass
 class VerificationResult:
     """検証結果を格納するデータクラス"""

@@ -444,8 +444,13 @@ class OpeningProcessingService:
             # Wall "thickness" (depth in Member)
             thickness = row.m_depth if row.m_depth else 0.2
 
+            # pos_z は部材「中心」の絶対Z（全アプリ共通規約）。
+            # update_opening_wkt が要求するのは壁の「下端」Zのため h/2 を引いて渡す
+            wall_height = row.m_h if row.m_h else 3.0
+            wall_base_z = (row.m_z or 0.0) - wall_height / 2.0
+
             await OpeningProcessingService.update_opening_wkt(
-                db, row.id, row.m_geom_wkt, row.m_z, row.m_h, thickness,
+                db, row.id, row.m_geom_wkt, wall_base_z, wall_height, thickness,
                 row.width, row.height, row.offset_x, row.offset_z
             )
             count += 1

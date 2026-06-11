@@ -356,16 +356,8 @@ class SpatialCalculationServiceV2:
             logger.debug(f"Initialized net_geometry for {res.rowcount} members.")
         await db.commit()
 
-        priority_chain = [
-            ('GIR', ['COL']),
-            ('BEM', ['COL', 'GIR']),
-            ('WAL', ['COL', 'GIR', 'BEM']),
-            ('STR', ['COL', 'GIR', 'BEM', 'WAL']),
-            ('PIT', ['COL', 'GIR', 'BEM', 'WAL']),
-            ('SLB', ['COL', 'GIR', 'BEM', 'WAL', 'STR', 'PIT', 'OTH']),
-            ('PAR', ['COL', 'WAL']),
-            ('OTH', ['COL', 'GIR', 'BEM', 'WAL']),
-        ]
+        # 優先順位チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源）
+        priority_chain = sq.build_priority_chain()
 
         total_updated = 0
         for target_type, subtrahend_types in priority_chain:
@@ -433,11 +425,21 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     async def verify_calculation(db: AsyncSession, project_id: UUID) -> VerificationResult:
-        """Phase 5: 検証機構"""
+        """Phase 5: 検証機構
+
+        ST_IsValid は PolyhedralSurface/TIN 非対応（Unknown geometry type で
+        クエリ全体が落ちる）ため、対象を 2D 検証可能な型に限定する。
+        """
         sql = text("""
             SELECT SUM(ST_Volume(solid_geometry)) as t_solid, SUM(ST_Volume(net_geometry)) as t_net,
-                   COUNT(*) FILTER (WHERE NOT ST_IsValid(net_geometry)) as inv_count
-            FROM members m JOIN floors f ON m.floor_id = f.id WHERE f.project_id = :project_id
+                   COUNT(*) FILTER (
+                       WHERE net_geometry IS NOT NULL
+                         AND ST_GeometryType(net_geometry) NOT IN ('ST_PolyhedralSurface', 'ST_Tin')
+                         AND NOT ST_IsValid(net_geometry)
+                   ) as inv_count
+            FROM members m JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :project_id
+              AND COALESCE(m.is_deleted, false) = false
         """)
         res = (await db.execute(sql, {"project_id": str(project_id)})).first()
         v_s, v_n = float(res[0] or 0), float(res[1] or 0)
@@ -445,66 +447,137 @@ class SpatialCalculationServiceV2:
         return VerificationResult(diff >= -0.001, v_s, v_n, diff, int(res[2] or 0), [])
 
     @staticmethod
+    async def compute_formwork_breakdown(
+        db: AsyncSession,
+        project_id: UUID,
+        mode: CalculationMode = CalculationMode.STANDARD
+    ) -> tuple:
+        """[Core Logic] v5.0 面単位接触面積 × 積算基準補正層（第2段）
+
+        ① 3D幾何で面と接触の実態を取得（CALC_FACE_CONTACTS・SFCGAL交差で実接触面積）
+        ② 積算基準補正層を Python で適用:
+           - 接続部控除: 1接触箇所あたり CONNECTION_THRESHOLD(1.0㎡) 超のみ控除
+             （公共建築数量積算基準: 1.0㎡以下の接続部は控除しない）
+           - 小開口戻し: SMALL_OPENING_THRESHOLD(0.5㎡) 以下の壁開口は控除しない
+             （幾何側で全開口が減算済みのため両面分を加算で戻す）
+           - 上面除外・底面は梁/スラブ系のみ計上（SQL側で適用済み）
+           - 部材単位 JIS 丸め（小数2位）
+        ③ 判定の内訳（面数・接触相手・控除採否）を breakdown として返し、
+           calculation_reasons へ記録できるようにする（人間が検証可能な根拠）
+
+        Returns:
+            (area_map, breakdown)
+            - area_map: {member_id: 型枠面積(丸め済み)} — 後方互換の主出力
+            - breakdown: {str(member_id): 判定内訳 dict}
+        """
+        logger.info(f"Computing Formwork Areas [v5.0 - 面単位接触×積算基準補正層] for {project_id}")
+        opening_threshold = SMALL_OPENING_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
+        contact_threshold = CONNECTION_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
+
+        # pg_temp ヘルパー関数群（セッションローカル）
+        await db.execute(sq.CREATE_CALC_NORMAL_FUNC)
+        await db.execute(sq.CREATE_CALC_AREA_FUNC)
+        await db.execute(sq.CREATE_OUTWARD_NORMAL_FUNC)
+        await db.execute(sq.CREATE_PRIORITY_FUNC)
+        await db.execute(sq.CREATE_CONTACT_AREA_FUNC)
+        await db.commit()
+
+        rows = (await db.execute(sq.CALC_FACE_CONTACTS, {
+            "project_id": str(project_id)
+        })).all()
+        logger.debug(f"compute_formwork_breakdown: {len(rows)} face-contact rows")
+
+        # 面ごとに接触を集約（同一面に複数の上位部材が接触し得る）
+        faces = {}
+        member_types = {}
+        for r in rows:
+            key = (r.member_id, r.face_idx)
+            f = faces.setdefault(key, {
+                "face_kind": r.face_kind,
+                "face_area": float(r.face_area),
+                "contacts": [],
+            })
+            member_types[r.member_id] = r.member_type
+            if r.other_id is not None:
+                f["contacts"].append({
+                    "other_type": r.other_type,
+                    "contact_area": float(r.contact_area) if r.contact_area is not None else -1.0,
+                })
+
+        # 部材ごとに補正層を適用
+        raw = {}
+        for (mid, _idx), f in faces.items():
+            acc = raw.setdefault(mid, {
+                "gross": 0.0, "deduction": 0.0, "faces": 0,
+                "contacts": [], "unknown": 0,
+            })
+            acc["gross"] += f["face_area"]
+            acc["faces"] += 1
+            face_ded = 0.0
+            for c in f["contacts"]:
+                ca = c["contact_area"]
+                if ca < 0:
+                    # SFCGAL判定不能 → 控除しない（数量は多め＝施工者安全側）
+                    acc["unknown"] += 1
+                    continue
+                if ca <= 1e-9:
+                    continue
+                deducted = ca > contact_threshold
+                acc["contacts"].append({
+                    "other_type": c["other_type"],
+                    "contact_area": jis_round(ca, 3),
+                    "deducted": deducted,
+                })
+                if deducted:
+                    face_ded += ca
+            # 同一面で複数控除が重なっても面の面積を超えて控除しない
+            acc["deduction"] += min(face_ded, f["face_area"])
+
+        # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
+        opn_map = {}
+        if opening_threshold > 0:
+            try:
+                opn_rows = (await db.execute(sq.SELECT_WALL_OPENINGS, {
+                    "project_id": str(project_id),
+                    "threshold": opening_threshold,
+                })).all()
+                opn_map = {str(r[0]): float(r[1]) * 2.0 for r in opn_rows}
+            except Exception as e:
+                logger.warning(f"小開口の加算戻しをスキップ: {e}")
+                opn_map = {}
+
+        area_map = {}
+        breakdown = {}
+        for mid, acc in raw.items():
+            addback = opn_map.get(str(mid), 0.0)
+            net = acc["gross"] - acc["deduction"] + addback
+            if net > 0.0:
+                area_map[mid] = jis_round(net, 2)
+                breakdown[str(mid)] = {
+                    "member_type": member_types.get(mid),
+                    "face_count": acc["faces"],
+                    "gross_faces_area": jis_round(acc["gross"], 2),
+                    "contact_deduction": jis_round(acc["deduction"], 2),
+                    "small_opening_addback": jis_round(addback, 2),
+                    "contacts": acc["contacts"],
+                    "undetermined_contacts": acc["unknown"],
+                    "mode": mode.value,
+                    "contact_threshold": contact_threshold,
+                }
+
+        logger.debug(f"compute_formwork_breakdown final: {len(area_map)} members with area")
+        return area_map, breakdown
+
+    @staticmethod
     async def compute_formwork_areas(
         db: AsyncSession,
         project_id: UUID,
         mode: CalculationMode = CalculationMode.STANDARD
     ) -> dict:
-        """[Core Logic] v4.0 優先順位付きブーリアン演算 完全実装
-        
-        型枠の積算が確実に行える数学の仕組み:
-        1. 優先順位: FND=1 > COL=2 > GIR=3 > WAL=4 > SLA=5
-        2. 閾値判定: 接触面積 <= 1.0m² なら控除しない
-        3. 全部材接触判定: 優先順位に従い、上位部材との接触面を除外
-        4. 上面・底面除外: 天端・基礎底は型枠不要
-        """
-        logger.info(f"Computing Formwork Areas [v4.0 - 優先順位付き閾値判定] for {project_id}")
-        threshold = SMALL_OPENING_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
-
-        # 定数: 控除閾値
-        CONTACT_THRESHOLD = 1.0  # m² - 接触面積がこれ以下なら控除しない
-
-        # === Step 1: 法線計算関数 ===
-        await db.execute(sq.CREATE_CALC_NORMAL_FUNC)
-
-        # === Step 2: 3Dポリゴン面積計算関数 ===
-        await db.execute(sq.CREATE_CALC_AREA_FUNC)
-
-        # === Step 3: 外向き法線計算関数 ===
-        await db.execute(sq.CREATE_OUTWARD_NORMAL_FUNC)
-
-        # === Step 4: 優先順位関数 ===
-        # FND=1 (最強), COL=2, GIR=3, WAL=4, SLA=5 (最弱)
-        await db.execute(sq.CREATE_PRIORITY_FUNC)
-        await db.commit()
-
-        # === Step 5: v4.0 メインクエリ ===
-        # 優先順位付きブーリアン演算 + 閾値判定
-        results = (await db.execute(sq.CALC_FORMWORK_AREAS_MAIN, {
-            "project_id": str(project_id),
-            "contact_threshold": CONTACT_THRESHOLD
-        })).all()
-        logger.debug(f"compute_formwork_areas (v4.0) found {len(results)} members.")
-
-        # === Step 6: 小開口ルール (0.5m²以下は控除しない) ===
-        try:
-            opn_results = (await db.execute(sq.SELECT_WALL_OPENINGS, {
-                "project_id": str(project_id),
-                "threshold": threshold
-            })).all()
-            opn_map = {str(r[0]): r[1] * 2.0 for r in opn_results}
-        except Exception:
-            opn_map = {}
-
-        # === Step 7: 結果を集約 ===
-        area_map = {}
-        for r in results:
-            mid, area = r[0], r[1] or 0.0
-            area += opn_map.get(str(mid), 0.0)
-            if area > 0.0:
-                area_map[mid] = jis_round(area, 2)
-
-        logger.debug(f"compute_formwork_areas final: {len(area_map)} members with area")
+        """後方互換ラッパー: 面積マップのみ返す（実体は compute_formwork_breakdown）"""
+        area_map, _ = await SpatialCalculationServiceV2.compute_formwork_breakdown(
+            db, project_id, mode
+        )
         return area_map
 
 
@@ -520,23 +593,47 @@ class SpatialCalculationServiceV2:
         
         Returns: dict with 'calculated', 'needs_review', 'total' counts
         """
-        area_map = await SpatialCalculationServiceV2.compute_formwork_areas(
+        area_map, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
             db, project_id, mode
         )
 
         if mode == CalculationMode.STANDARD:
-            # 1. 計算成功した部材を保存 + 計算根拠ログ
+            # 0. B系統(formwork_b)の既存根拠を冪等削除（A系統 'formwork' の根拠は消さない）
+            try:
+                await db.execute(text("""
+                    DELETE FROM calculation_reasons
+                    WHERE project_id = CAST(:pid AS uuid)
+                      AND calculation_type = 'formwork_b'
+                """), {"pid": str(project_id)})
+            except Exception:
+                pass
+
+            # 1. 計算成功した部材を保存 + 計算根拠ログ（面単位の判定内訳つき）
             reason_rows = []
             for mid, area in area_map.items():
                 await db.execute(sq.UPDATE_FORMWORK_RESULT, {"a": area, "m": str(mid)})
+                bd = breakdown.get(str(mid), {})
+                contact_notes = []
+                for c in bd.get("contacts", []):
+                    mark = "控除" if c["deducted"] else "控除なし(≤1.0㎡)"
+                    contact_notes.append(f"{c['other_type']}接触 {c['contact_area']}㎡→{mark}")
+                note = "、".join(contact_notes) if contact_notes else "上位部材との接触なし"
+                if bd.get("undetermined_contacts"):
+                    note += f"、判定不能{bd['undetermined_contacts']}件は控除せず計上(安全側)"
+                reasoning = (
+                    f"型枠面積 {jis_round(area, 2)} m² ＝ 面合計 {bd.get('gross_faces_area', 0)}"
+                    f" − 接続部控除 {bd.get('contact_deduction', 0)}"
+                    f" ＋ 小開口戻し {bd.get('small_opening_addback', 0)}"
+                    f"（{bd.get('face_count', 0)}面・{note}）"
+                )
                 reason_rows.append({
                     "project_id": str(project_id),
                     "member_id": str(mid),
-                    "calculation_type": "formwork",
-                    "rule_applied": "SFCGAL 3D Boolean Subtraction + Normal Vector Classification",
-                    "input_values": json.dumps({"mode": "standard"}),
+                    "calculation_type": "formwork_b",
+                    "rule_applied": "3D幾何接触×積算基準補正層(接続部1.0㎡以下控除なし・壁小開口0.5㎡以下控除なし)",
+                    "input_values": json.dumps(bd, ensure_ascii=False),
                     "output_value": area,
-                    "reasoning": f"型枠面積 {jis_round(area, 2)} m²（3Dブーリアン減算後の外部露出面積）",
+                    "reasoning": reasoning[:500],
                 })
             # バッチ INSERT で計算根拠ログを保存
             if reason_rows:
@@ -614,15 +711,8 @@ class SpatialCalculationServiceV2:
 
         # 優先順位に従って再計算（簡易版: 周辺の強者から引く）
         # 本来は全プロジェクトに及ぼすべきだが、増分計算では被害者とその上位レイヤーを考慮
-        priority_chain = [
-            ('GIR', ['COL']),
-            ('BEM', ['COL', 'GIR']),
-            ('WAL', ['COL', 'GIR', 'BEM']),
-            ('STR', ['COL', 'GIR', 'BEM', 'WAL']),
-            ('PIT', ['COL', 'GIR', 'BEM', 'WAL']),
-            ('SLB', ['COL', 'GIR', 'BEM', 'WAL', 'STR', 'PIT', 'OTH']),
-            ('PAR', ['COL', 'WAL']),
-        ]
+        # チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源）
+        priority_chain = sq.build_priority_chain()
 
         # 修正部材と被害者部材を含むクラスタ内で、上位部材があれば取得
         logger.info("[Step 4] Fetching subtrahends for difference calculation...")
@@ -655,7 +745,10 @@ class SpatialCalculationServiceV2:
         area_map = await SpatialCalculationServiceV2.compute_formwork_areas(db, project_id)
         for mid, area in area_map.items():
             if mid in all_affected_ids:
-                await db.execute(text("UPDATE members SET formwork_area_sfcgal = :a WHERE id = :m"), {"a": area, "m": str(mid)})
+                await db.execute(text("""
+                    UPDATE members SET formwork_area_sfcgal = :a
+                    WHERE id = :m AND COALESCE(is_locked, false) = false
+                """), {"a": area, "m": str(mid)})
 
         await db.commit()
 
@@ -933,17 +1026,8 @@ class SpatialCalculationServiceV2:
         await db.commit()
 
         # === Step 2: 優先順位チェーンに従ってバッチ差分計算 ===
-        # 優先順位: FND/COL は引かれる側にならない（最強）
-        priority_chain = [
-            ('GIR', ['COL']),           # 梁は柱に負ける
-            ('BEM', ['COL', 'GIR']),    # 小梁は柱・大梁に負ける
-            ('WAL', ['COL', 'GIR', 'BEM']),  # 壁は柱・梁に負ける
-            ('STR', ['COL', 'GIR', 'BEM', 'WAL']),  # 階段
-            ('PIT', ['COL', 'GIR', 'BEM', 'WAL']),  # ピット
-            ('SLB', ['COL', 'GIR', 'BEM', 'WAL', 'STR', 'PIT']),  # スラブ
-            ('PAR', ['COL', 'WAL']),    # パラペット
-            ('OTH', ['COL', 'GIR', 'BEM', 'WAL']),  # その他
-        ]
+        # チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源・FND/FGB/PIT が最強）
+        priority_chain = sq.build_priority_chain()
 
         total_types = len(priority_chain)
         processed_types = 0
@@ -1049,14 +1133,22 @@ class SpatialCalculationServiceV2:
 
         バッチSQLが失敗した場合に使用。遅いが確実。
         """
+        # 減算者(subtrahend)も必ず同一プロジェクト内に限定する。
+        # 絞り込みなしだと座標が重なる他プロジェクト・他テナントの部材で
+        # net_geometry が汚染され、数量が非決定的になる。
         subtrahend_list = "', '".join(subtrahend_types)
         find_sql = text(f"""
             SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :project_id AND m.type = :target_type
               AND m.solid_geometry IS NOT NULL
+              AND COALESCE(m.is_deleted, false) = false
               AND EXISTS (
                   SELECT 1 FROM members s
-                  WHERE s.type IN ('{subtrahend_list}')
+                  JOIN floors fs ON s.floor_id = fs.id
+                  WHERE fs.project_id = :project_id
+                    AND s.type IN ('{subtrahend_list}')
+                    AND s.id != m.id
+                    AND COALESCE(s.is_deleted, false) = false
                     AND s.solid_geometry &&& m.net_geometry
               )
         """)
@@ -1076,14 +1168,18 @@ class SpatialCalculationServiceV2:
                                     net_geometry,
                                     (SELECT ST_Union(s.solid_geometry)
                                      FROM members s
-                                     WHERE s.type IN ('{subtrahend_list}')
+                                     JOIN floors fs ON s.floor_id = fs.id
+                                     WHERE fs.project_id = :project_id
+                                       AND s.type IN ('{subtrahend_list}')
+                                       AND s.id != members.id
+                                       AND COALESCE(s.is_deleted, false) = false
                                        AND s.solid_geometry &&& members.net_geometry)
                                 )),
                                 net_geometry
                             )
                         ) WHERE id = :t_id
                     """)
-                    await db.execute(calc_sql, {"t_id": str(t_id)})
+                    await db.execute(calc_sql, {"t_id": str(t_id), "project_id": str(project_id)})
                 count += 1
             except Exception as e:
                 logger.debug(f"Fallback diff failed for {t_id}: {e}")

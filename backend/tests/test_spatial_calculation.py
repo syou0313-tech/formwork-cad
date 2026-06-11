@@ -174,6 +174,7 @@ class TestSpatialCalculationService:
     ):
         """優先順位による干渉解決テスト (WAL vs PAR)"""
         # Wall (Priority 4): (0,0,0)-(10,1,3.5)
+        # pos_z は部材中心（全アプリ規約）: 中心 = (0+3.5)/2 = 1.75
         wall = Member(
             id=uuid4(),
             floor_id=spatial_floor.id,
@@ -182,12 +183,12 @@ class TestSpatialCalculationService:
             height=3.5,
             pos_x=5.0,
             pos_y=0.5,
-            pos_z=0.0,
+            pos_z=1.75,
             geometry="POLYGON((0 0, 10 0, 10 1, 0 1, 0 0))" 
         )
 
         # Parapet (Priority 6): (0,0,3)-(10,1,4)
-        # Z=3.0 to 4.0.
+        # Z=3.0 to 4.0（中心 pos_z = 3.5）
         # Overlap with Wall: Z=3.0 to 3.5 (0.5m height overlap)
         # Wall should win (Priority 4 < 6). Parapet should shrink to Z=3.5 to 4.0?
         # Volume Original: 10 * 1 * 1 = 10.0
@@ -201,7 +202,7 @@ class TestSpatialCalculationService:
             height=1.0,
             pos_x=5.0,
             pos_y=0.5,
-            pos_z=3.0,
+            pos_z=3.5,
             geometry="POLYGON((0 0, 10 0, 10 1, 0 1, 0 0))"
         )
         

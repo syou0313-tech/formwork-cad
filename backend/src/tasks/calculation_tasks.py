@@ -59,6 +59,23 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
 
                     logger.info(f"Optimized pipeline completed: {result}")
 
+                    # 統合パイプライン第2フェーズ: 積算式エンジン(書込A)も同一トリガーで更新。
+                    # 特殊型枠7種・形状特異型(STR/PIT/RWL/EVE等)・社内Excel内訳書は書込Aが
+                    # 唯一のソースのため、ここで併走させないと「修正→再計算」後も古い値が残る。
+                    # （ロック部材は EstimationService 側の is_locked ガードで保護される）
+                    from src.services.estimation_service import EstimationService
+                    try:
+                        est = await EstimationService.calculate_project(db, UUID(project_id))
+                        result["estimation_a"] = {
+                            "total_formwork": est["summary"]["total_formwork"],
+                            "calculated": len(est.get("results", [])),
+                        }
+                        logger.info(f"EstimationService (書込A) completed: {result['estimation_a']}")
+                    except Exception as est_err:
+                        # A失敗でもB結果は有効なので失敗扱いにはしない（結果に明記して人間に伝える）
+                        logger.error(f"EstimationService (書込A) failed: {est_err}")
+                        result["estimation_a"] = {"error": str(est_err)}
+
                     # キャッシュヒットの場合
                     if result.get("skipped"):
                         self.update_state(
@@ -121,6 +138,13 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                         f_count = await SpatialCalculationServiceV2.calculate_formwork_areas(
                             db, UUID(project_id)
                         )
+
+                        # フォールバック経路でも書込A(積算式)を併走（統合パイプライン）
+                        from src.services.estimation_service import EstimationService
+                        try:
+                            await EstimationService.calculate_project(db, UUID(project_id))
+                        except Exception as est_err:
+                            logger.error(f"EstimationService (書込A/fallback) failed: {est_err}")
 
                         # ハッシュ更新
                         from src.db.queries import spatial_queries as sq
