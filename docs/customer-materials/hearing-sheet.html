@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>型枠積算CAD ヒアリングシート</title>
+<style>
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    color: var(--ink); line-height: 1.7; font-size: 13.5px;
+    max-width: 860px; margin: 0 auto; padding: 24px;
+  }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 12px; margin-bottom: 20px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
+  .lead { font-size: 13px; color: #555; margin-top: 6px; }
+  h2 {
+    color: var(--navy); font-size: 16px; margin: 26px 0 10px;
+    border-left: 6px solid var(--accent); padding-left: 10px;
+  }
+  .purpose { font-size: 12px; color: #777; margin: -6px 0 8px 16px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; }
+  th, td { border: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); color: var(--navy); font-weight: 600; }
+  .q { width: 46%; }
+  .a { width: 54%; }
+  .fill { color: #999; }
+  .check { white-space: nowrap; }
+  .memo {
+    border: 1px solid var(--line); min-height: 70px; padding: 8px; margin: 6px 0 14px;
+    background: #fff;
+  }
+  .meta-table th { width: 22%; }
+  footer { margin-top: 30px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  @media print {
+    body { padding: 0; font-size: 12px; }
+    h2 { page-break-after: avoid; }
+    table { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="doc-type">HEARING SHEET</div>
+  <h1>型枠積算CAD 導入前ヒアリングシート</h1>
+  <div class="lead">
+    御社の「拾い方のルール」をそのまま製品に組み込むための確認票です。
+    分かる範囲でご記入ください（当日口頭で伺いながら埋める形でも結構です）。
+  </div>
+</header>
+
+<table class="meta-table">
+  <tr><th>会社名</th><td>　</td><th>ご記入日</th><td>　　　年　　月　　日</td></tr>
+  <tr><th>ご記入者</th><td>　</td><th>お役職</th><td>　</td></tr>
+</table>
+
+<h2>A. 現在の積算業務について</h2>
+<table>
+  <tr><th class="q">質問</th><th class="a">ご回答</th></tr>
+  <tr>
+    <td>A-1. 現在の積算（拾い出し）の方法</td>
+    <td class="check">□ 手計算（電卓・紙）　□ Excel　□ 市販ソフト（名称:　　　　　　）</td>
+  </tr>
+  <tr>
+    <td>A-2. 図面はどの形式で受け取ることが多いですか</td>
+    <td class="check">□ 紙　□ PDF　□ CADデータ（□ DXF　□ JWW　□ その他:　　　）</td>
+  </tr>
+  <tr>
+    <td>A-3. 1現場あたりの積算にかかる時間（目安）</td>
+    <td>約　　　　時間　／　月の積算件数: 約　　　　件</td>
+  </tr>
+  <tr>
+    <td>A-4. 積算を担当されている方・人数</td>
+    <td>　</td>
+  </tr>
+  <tr>
+    <td>A-5. 導入のご判断はどなたがされますか</td>
+    <td>　</td>
+  </tr>
+</table>
+
+<h2>B. 拾い方の社内ルール</h2>
+<div class="purpose">※ ソフトの計算ルールを御社の流儀に合わせるための確認です</div>
+<table>
+  <tr><th class="q">質問</th><th class="a">ご回答</th></tr>
+  <tr>
+    <td>B-1. 壁の長さはどう拾いますか</td>
+    <td class="check">□ 通り芯〜通り芯（芯々）　□ 柱の面から面（内法）　□ その他:　　　</td>
+  </tr>
+  <tr>
+    <td>B-2. 梁の長さはどう拾いますか</td>
+    <td class="check">□ 芯々　□ 柱の内法　□ その他:　　　</td>
+  </tr>
+  <tr>
+    <td>B-3. スラブの小口（外周の厚み部分）は型枠として拾いますか</td>
+    <td class="check">□ 拾う　□ 拾わない　□ 現場による（条件:　　　　　　）</td>
+  </tr>
+  <tr>
+    <td>B-4. 接続部の控除は基準どおりですか<br>（接続部1.0㎡以下・開口0.5㎡以下は控除しない）</td>
+    <td class="check">□ 基準どおり　□ 独自の運用がある（内容:　　　　　　）</td>
+  </tr>
+  <tr>
+    <td>B-5. 数量の端数処理（丸め）のルール</td>
+    <td class="check">□ 部材ごとに小数2位　□ 区分合計で丸め　□ その他:　　　</td>
+  </tr>
+  <tr>
+    <td>B-6. 数量は実数より「多め」に出す慣行はありますか（割増し・安全率）</td>
+    <td class="check">□ ない　□ ある（何に何％:　　　　　　）</td>
+  </tr>
+</table>
+
+<h2>C. 特殊型枠の寸法バリエーション</h2>
+<div class="purpose">※ 御社でよく使う寸法を教えてください（内訳書の品質・寸法欄に反映します）</div>
+<table>
+  <tr><th>特殊型枠</th><th>よく使う寸法・仕様（例に追記・訂正をお願いします）</th></tr>
+  <tr><td>溝型枠</td><td class="fill">例: 200×100 ／ 150×150 ／ W100×H50 ／ W250×H80</td></tr>
+  <tr><td>釜場型枠</td><td class="fill">例: 400×400×H400 ／ 600×600 ／ 900×900×H900</td></tr>
+  <tr><td>人通孔型枠</td><td class="fill">例: φ600 L600 ／ L800</td></tr>
+  <tr><td>床段差型枠</td><td class="fill">例: H150（デッキ床段差含む）</td></tr>
+  <tr><td>ラス型枠</td><td>　</td></tr>
+  <tr><td>打継止め型枠・スラブ打継型枠</td><td>　</td></tr>
+</table>
+
+<h2>D. 補助項目の算出ルール（最重要）</h2>
+<div class="purpose">※ 現在は仮の計算式で出力しています。御社の実際の計算方法に合わせて作り込みます</div>
+<table>
+  <tr><th style="width:22%">項目</th><th style="width:14%">単位</th><th>数量の出し方（例: 型枠合計面積×係数◯◯、打継延長を実測、一式 など）</th></tr>
+  <tr><td>運搬費</td><td>　</td><td>　</td></tr>
+  <tr><td>躯体補修費</td><td>　</td><td>　</td></tr>
+  <tr><td>打継目地棒</td><td class="fill">m ?</td><td>　</td></tr>
+  <tr><td>誘発目地棒</td><td class="fill">m ?</td><td>　</td></tr>
+  <tr><td>止水板</td><td class="fill">m ?</td><td>　</td></tr>
+  <tr><td>柱・腰壁縁切り</td><td>　</td><td>　</td></tr>
+  <tr><td>ピット天井断熱材打込</td><td>　</td><td>　</td></tr>
+</table>
+
+<h2>E. 打込み金物の手間</h2>
+<table>
+  <tr><th style="width:36%">金物</th><th>拾い方・手間の単価の考え方</th></tr>
+  <tr><td>タラップ</td><td>　</td></tr>
+  <tr><td>マンホール・床下点検口</td><td>　</td></tr>
+  <tr><td>人通口上部手掛け　ほか</td><td>　</td></tr>
+</table>
+
+<h2>F. 階段型枠の拾い方</h2>
+<table>
+  <tr><th class="q">質問</th><th class="a">ご回答</th></tr>
+  <tr>
+    <td>F-1. 階段はどの面を拾いますか</td>
+    <td class="check">□ 底面（斜面）　□ 蹴上げ板　□ 側板（ささら）　□ 踊り場　□ その他:　　</td>
+  </tr>
+  <tr>
+    <td>F-2. 拾いに使う寸法</td>
+    <td>段数・蹴上げ高・踏面・幅 のうち使うもの:　　　　　　　　</td>
+  </tr>
+  <tr>
+    <td>F-3. 階段を「m²」以外で出すことはありますか（一式・係数掛け等）</td>
+    <td>　</td>
+  </tr>
+</table>
+
+<h2>G. 内訳書フォーマット</h2>
+<table>
+  <tr><th class="q">質問</th><th class="a">ご回答</th></tr>
+  <tr>
+    <td>G-1. 内訳書の単価は誰がいつ入れますか</td>
+    <td class="check">□ 出力後に手入力　□ 単価表をソフトに登録したい　□ その他:　　</td>
+  </tr>
+  <tr>
+    <td>G-2. 現在お使いの内訳書の様式（Excel）をお借りできますか<br>（行の並び・項目名をそのまま再現します）</td>
+    <td class="check">□ 可　□ 要相談</td>
+  </tr>
+  <tr>
+    <td>G-3. 提出先によって様式を変えていますか（元請別など）</td>
+    <td>　</td>
+  </tr>
+</table>
+
+<h2>H. 試用の進め方</h2>
+<table>
+  <tr><th class="q">質問</th><th class="a">ご回答</th></tr>
+  <tr>
+    <td>H-1. 試しに使ってみたい実案件はありますか（図面・内訳書があるもの）</td>
+    <td>　</td>
+  </tr>
+  <tr>
+    <td>H-2. その案件の答え合わせに使える「過去の拾い結果」はありますか</td>
+    <td class="check">□ ある（手計算・Excel）　□ ない</td>
+  </tr>
+  <tr>
+    <td>H-3. 操作を覚えていただく方（おひとり目）はどなたですか</td>
+    <td>　</td>
+  </tr>
+</table>
+
+<h2>その他・自由記入</h2>
+<div class="memo">　</div>
+
+<footer>
+  発行日: 2026年6月11日　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>型枠積算CAD 製品のご案内</title>
+<style>
+  :root {
+    --navy: #1e3a5f;
+    --accent: #c8a45a;
+    --ink: #2b2b2b;
+    --line: #d9d9d9;
+    --bg-soft: #f5f7fa;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    color: var(--ink); line-height: 1.8; font-size: 14px;
+    max-width: 860px; margin: 0 auto; padding: 24px;
+  }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 16px; margin-bottom: 28px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 28px; margin-top: 4px; }
+  .lead { font-size: 15px; margin-top: 8px; color: #444; }
+  h2 {
+    color: var(--navy); font-size: 18px; margin: 32px 0 12px;
+    border-left: 6px solid var(--accent); padding-left: 10px;
+  }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); color: var(--navy); white-space: nowrap; }
+  .features { display: flex; gap: 12px; margin: 12px 0; }
+  .feature {
+    flex: 1; border: 1px solid var(--line); border-top: 4px solid var(--navy);
+    padding: 14px; background: #fff;
+  }
+  .feature h3 { color: var(--navy); font-size: 15px; margin-bottom: 6px; }
+  .flow { display: flex; align-items: stretch; gap: 6px; margin: 12px 0; }
+  .flow .step {
+    flex: 1; background: var(--bg-soft); border: 1px solid var(--line);
+    padding: 10px 8px; text-align: center; font-size: 12.5px;
+  }
+  .flow .step b { display: block; color: var(--navy); font-size: 13.5px; margin-bottom: 2px; }
+  .flow .arrow { align-self: center; color: var(--accent); font-weight: bold; }
+  .screenshot { width: 100%; border: 1px solid var(--line); margin: 8px 0; }
+  .note { font-size: 12px; color: #666; }
+  .callout {
+    background: var(--bg-soft); border-left: 4px solid var(--accent);
+    padding: 12px 14px; margin: 12px 0;
+  }
+  footer { margin-top: 36px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 12.5px; color: #555; }
+  @media print {
+    body { padding: 0; font-size: 12.5px; }
+    .features { display: flex; }
+    h2 { page-break-after: avoid; }
+    .feature, table, .flow { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="doc-type">PRODUCT GUIDE</div>
+  <h1>型枠積算CAD</h1>
+  <div class="lead">図面から型枠数量を。AIの読み取りと3D計算で「拾い」を速く、根拠を残して。</div>
+</header>
+
+<h2>こんなお悩みはありませんか</h2>
+<ul style="padding-left: 1.4em;">
+  <li>拾い出しが手計算・Excel頼みで、<b>1現場あたりの積算に時間がかかる</b></li>
+  <li>現場数が多く、<b>積算できる人が限られている</b>（属人化）</li>
+  <li>控除（重なり・開口）の判断が人によってブレる。<b>あとから根拠を聞かれても説明しづらい</b></li>
+  <li>内訳書への転記・清書に手間がかかる</li>
+</ul>
+
+<h2>型枠積算CADの特徴</h2>
+<div class="features">
+  <div class="feature">
+    <h3>① 図面を読み込んで下拾い</h3>
+    図面（PDF・DXF）を取り込み、AIが柱・梁・壁・スラブなどの部材を自動で拾い上げます。クリックで1本ずつ計測する方式ではなく、<b>建物まるごとの下書きを機械が先に作る</b>方式です。
+  </div>
+  <div class="feature">
+    <h3>② 基準準拠の自動計算</h3>
+    部材同士の重なりを3D形状で自動判定し、<b>公共建築数量積算基準の控除ルール（接続部1.0㎡以下・開口0.5㎡以下は控除しない）</b>を適用。全部材に「なぜこの数量か」の計算根拠を記録します。
+  </div>
+  <div class="feature">
+    <h3>③ 大事な所は人が決める</h3>
+    要確認の部材は<b>画面が自動で教えます</b>。表で直してすぐ再計算、確定した数字は鍵（ロック）をかけて再計算でも動かない。最後は<b>社内フォーマットの内訳書Excel</b>で出力します。
+  </div>
+</div>
+
+<h2>操作の流れ</h2>
+<div class="flow">
+  <div class="step"><b>1. 図面取込</b>PDF / DXF /<br>AI読み取り</div>
+  <div class="arrow">▶</div>
+  <div class="step"><b>2. 確認・修正</b>要確認を画面が表示<br>表で直接編集</div>
+  <div class="arrow">▶</div>
+  <div class="step"><b>3. 積算実行</b>3D計算＋基準控除<br>根拠を自動記録</div>
+  <div class="arrow">▶</div>
+  <div class="step"><b>4. 内訳書出力</b>社内フォーマット<br>Excel・根拠PDF</div>
+</div>
+
+<h2>画面イメージ</h2>
+<img class="screenshot" src="images/editor-screen.png" alt="型枠積算CAD エディタ画面">
+<div class="note">図面・3D・部材一覧表・プロパティを1画面で。下段の表で寸法を直すと、その場で保存・再計算されます。</div>
+
+<h2>主な機能</h2>
+<table>
+  <tr><th>図面取込</th><td>PDF（AI読み取り）／DXF（JW-CAD等のレイヤー対応）</td></tr>
+  <tr><th>対応部材</th><td>柱・大梁・小梁・壁・スラブ・基礎・地中梁・パラペット・階段・擁壁・ピット・土間・庇・手摺壁（14部材型）</td></tr>
+  <tr><th>特殊型枠</th><td>溝型枠・釜場型枠・人通孔型枠・床段差型枠・ラス型枠・打継止め型枠・スラブ打継型枠（7種）</td></tr>
+  <tr><th>補助項目</th><td>運搬費・躯体補修費・打継目地棒・誘発目地棒・止水板（算出規則は御社運用に合わせて調整）</td></tr>
+  <tr><th>金物手間</th><td>タラップ・マンホール・床下点検口などの箇所数集計</td></tr>
+  <tr><th>計算方式</th><td>3D形状で部材の重なり・接触を自動判定し、公共建築数量積算基準の控除閾値（1.0㎡／0.5㎡）と端数処理（部材ごと小数2位）を適用</td></tr>
+  <tr><th>確認・修正</th><td>要確認部材の自動表示／表での直接編集（即保存）／確定値のロック／やり直し用の保存ポイント（スナップショット）</td></tr>
+  <tr><th>出力</th><td>社内フォーマット内訳書（Excel）／計算根拠レポート（PDF）／官公庁様式／CSV／DXF</td></tr>
+  <tr><th>動作環境</th><td>Webブラウザ（Google Chrome 推奨）。インストール不要</td></tr>
+</table>
+
+<h2>一般的な拾い出しソフトとの違い</h2>
+<table>
+  <tr><th style="width:30%"></th><th>一般的なクリック計測型ソフト<span class="note">（月額3,800円〜8,800円程度の市販品）</span></th><th>型枠積算CAD</th></tr>
+  <tr><th>拾い方</th><td>図面上を人がクリックして1箇所ずつ計測</td><td>図面を読み込み、AIと3D計算が下拾いを作成。人は確認・修正に集中</td></tr>
+  <tr><th>重なり・控除</th><td>人の判断で都度控除</td><td>3D形状から自動判定し、積算基準の閾値で控除の要否を機械判定</td></tr>
+  <tr><th>根拠の記録</th><td>計測メモ程度</td><td>全部材に「面の内訳・接触相手・控除判定」を自動記録（監査対応）</td></tr>
+  <tr><th>型枠専門の項目</th><td>汎用（型枠特化ではない）</td><td>特殊型枠7種・補助項目・金物手間まで型枠工事専用の内訳書を出力</td></tr>
+</table>
+
+<div class="callout">
+  <b>モニター利用のお願い</b><br>
+  本製品は現在、型枠工事の実務に合わせた最終調整の段階です。実際の図面・実際の内訳書で精度を確かめながら、<b>御社の拾い方のルール（補助項目の算出方法など）を製品に組み込む</b>モニター利用にご協力をお願いしています。モニター期間中の利用料はいただきません。
+</div>
+
+<footer>
+  発行日: 2026年6月11日　／　お問い合わせ: ＿＿＿＿＿＿＿＿＿＿（担当: ＿＿＿＿）<br>
+  <span class="note">記載の市販ソフト価格帯は公開情報に基づく参考値です。本資料の内容は予告なく変更される場合があります。</span>
+</footer>
+
+</body>
+</html>

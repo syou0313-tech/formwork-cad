@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>AI図面読み取りのご利用準備（Google Gemini）</title>
+<style>
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    color: var(--ink); line-height: 1.9; font-size: 14px;
+    max-width: 860px; margin: 0 auto; padding: 24px;
+  }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 14px; margin-bottom: 24px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
+  .lead { font-size: 13.5px; color: #555; margin-top: 6px; }
+  h2 {
+    color: var(--navy); font-size: 17px; margin: 28px 0 10px;
+    border-left: 6px solid var(--accent); padding-left: 10px;
+  }
+  .steps { counter-reset: step; margin: 12px 0; }
+  .step {
+    position: relative; border: 1px solid var(--line); background: #fff;
+    padding: 14px 16px 14px 64px; margin-bottom: 10px; min-height: 64px;
+  }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 14px; top: 14px;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--navy); color: #fff; font-weight: bold; font-size: 18px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .step b { color: var(--navy); }
+  .url {
+    font-family: Consolas, Menlo, monospace; background: var(--bg-soft);
+    border: 1px solid var(--line); padding: 2px 8px; font-size: 13.5px;
+  }
+  .warn {
+    border: 2px solid var(--warn); background: #fef2f2; padding: 12px 14px; margin: 12px 0;
+  }
+  .warn b { color: var(--warn); }
+  .callout { background: var(--bg-soft); border-left: 4px solid var(--accent); padding: 12px 14px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); color: var(--navy); white-space: nowrap; }
+  footer { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  @media print { body { padding: 0; font-size: 12.5px; } .step { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="doc-type">SETUP GUIDE</div>
+  <h1>AI図面読み取りのご利用準備</h1>
+  <div class="lead">型枠積算CADの「図面のAI読み取り」機能を使うための、事前準備のご案内です。所要時間はおよそ10分です。</div>
+</header>
+
+<h2>AI図面読み取りとは</h2>
+<p>
+  図面（PDF）を取り込むと、AI（人工知能）が柱・梁・壁などの部材を自動で拾い上げ、積算の下書きを作る機能です。
+  この AI には、Google社の「<b>Gemini（ジェミニ）</b>」という仕組みを利用します。
+</p>
+<p>
+  Gemini を利用するには「<b>APIキー</b>」と呼ばれる、<b>利用者ごとの合鍵のような文字列</b>が1つ必要です。
+  この合鍵の発行（無料）だけ、御社のGoogleアカウントでお願いしたく、手順をご案内します。
+</p>
+
+<h2>ご用意いただくもの</h2>
+<table>
+  <tr><th>Googleアカウント</th><td>Gmail をお使いであればそのアカウントで結構です。お持ちでない場合は無料で作成できます（手順1の画面から案内されます）。</td></tr>
+  <tr><th>パソコンとブラウザ</th><td>Google Chrome 推奨。スマートフォンでも可能ですが、パソコンの方が確実です。</td></tr>
+</table>
+
+<h2>合鍵（APIキー）の発行手順</h2>
+<div class="steps">
+  <div class="step">
+    ブラウザで <span class="url">https://aistudio.google.com</span> を開きます。<br>
+    <b>「Google AI Studio」</b>という画面が表示されます。
+  </div>
+  <div class="step">
+    <b>Googleアカウントでログイン</b>します（Gmail のメールアドレスとパスワード）。<br>
+    初回は利用規約への同意画面が出ますので、内容を確認のうえ同意してください。
+  </div>
+  <div class="step">
+    画面内の <b>「Get API key（APIキーを取得）」</b> というボタンを押します。<br>
+    （画面の左側または右上にあります。日本語表示の場合は「APIキー」）
+  </div>
+  <div class="step">
+    <b>「Create API key（APIキーを作成）」</b> を押します。<br>
+    「AIza」で始まる長い英数字（39文字程度）が表示されます。これが合鍵です。
+  </div>
+  <div class="step">
+    表示された英数字の横の<b>コピーボタンを押して控え</b>、担当者（下記連絡先）までお渡しください。<br>
+    ソフトへの設定作業はこちらで行いますので、<b>お渡しいただければ準備完了</b>です。
+  </div>
+</div>
+
+<div class="warn">
+  <b>【重要】合鍵の取り扱いについて</b><br>
+  この英数字を知っている人は、<b>御社の名義で AI を利用できてしまいます</b>。銀行の暗証番号と同じ扱いでお願いします。
+  <ul style="padding-left: 1.4em; margin-top: 4px;">
+    <li>メールやFAXでの送付は避け、<b>担当者へ直接（対面・お電話）</b>でお伝えください</li>
+    <li>万一漏れた心配がある場合も大丈夫です。同じ画面からいつでも<b>無効化・再発行</b>できます</li>
+  </ul>
+</div>
+
+<h2>料金について</h2>
+<div class="callout">
+  <ul style="padding-left: 1.4em;">
+    <li>合鍵の発行は<b>無料</b>です。</li>
+    <li>AIの利用には<b>無料枠</b>があり、<b>試用はまず無料の範囲で開始</b>します（クレジットカードの登録をしなければ、無料枠を超えて勝手に課金されることはありません）。</li>
+    <li>本格的にお使いいただく段階では、読み取る図面の量に応じた利用料が Google から発生します（一般的な使い方で月数百円〜数千円程度が目安です）。実際の利用量を試用期間で確認し、あらためて目安をご報告します。</li>
+  </ul>
+</div>
+
+<h2>よくあるご質問</h2>
+<table>
+  <tr>
+    <th>Q. Googleアカウントが会社にない</th>
+    <td>新規作成は無料です（10分程度）。会社用に1つ作成されることをおすすめします。作成もお手伝いできます。</td>
+  </tr>
+  <tr>
+    <th>Q. 控えた英数字を失くした</th>
+    <td>再発行できます。手順1〜4をもう一度行ってください（古い合鍵は同じ画面で削除できます）。</td>
+  </tr>
+  <tr>
+    <th>Q. 図面が外部に出るのが心配</th>
+    <td>読み取り時に図面データは Google の AI に送信されます。機密性の高い図面を扱う際の取り扱い（対象案件の選定など）は、試用開始時にご相談させてください。</td>
+  </tr>
+  <tr>
+    <th>Q. 設定がうまくいかない</th>
+    <td>下記の担当者までご連絡ください。お電話やご訪問でお手伝いします。</td>
+  </tr>
+</table>
+
+<footer>
+  発行日: 2026年6月11日　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）<br>
+  ※ Google・Gemini の画面構成や料金は変更されることがあります。最新の情報は Google AI Studio の公式ページをご確認ください。
+</footer>
+
+</body>
+</html>
