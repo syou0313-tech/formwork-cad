@@ -9,7 +9,7 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { CalculationResult } from '@/types';
 
 import { useState } from 'react';
-import toast from 'react-hot-toast';
+import { toast } from 'sonner';  // react-hot-toast は Toaster 未マウントで全通知が不可視だった
 import AnalysisModal from './AnalysisModal';
 import { CalculationModal } from './CalculationModal';
 import { MemberGroup } from './MemberGroup';

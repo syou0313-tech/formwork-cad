@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 
 @celery_app.task(bind=True, name="calculate_project_geometries")
-def calculate_project_geometries(self, project_id: str, force_recalc: bool = False):
+def calculate_project_geometries(self, project_id: str, force_recalc: bool = False, task_record_id: str | None = None):
     """
     プロジェクトの3D幾何計算をバックグラウンドで実行
 
@@ -32,6 +32,14 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
     from src.config import settings
     from src.db.models import BackgroundTask, TaskStatus
     from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+    def _task_where(pid: str, rec_id: str | None):
+        """更新対象タスクの特定。task_record_id があれば ID で厳密に特定する。
+        旧 name-LIKE は "ai-import-{pid}" 等の別系統タスクまで巻き込み
+        ステータスを相互汚染していた（2026-06-11 監査）"""
+        if rec_id:
+            return BackgroundTask.id == rec_id
+        return BackgroundTask.name.like(f"%{pid}%")
 
     # タスクIDを生成（進捗追跡用）
     task_id = f"celery-{self.request.id}" if self.request.id else f"calc-{project_id}"
@@ -99,7 +107,7 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                     # background_tasks テーブルを更新
                     await db.execute(
                         update(BackgroundTask)
-                        .where(BackgroundTask.name.like(f"%{project_id}%"))
+                        .where(_task_where(project_id, task_record_id))
                         .values(
                             status=TaskStatus.COMPLETED,
                             result={
@@ -156,7 +164,7 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
 
                         await db.execute(
                             update(BackgroundTask)
-                            .where(BackgroundTask.name.like(f"%{project_id}%"))
+                            .where(_task_where(project_id, task_record_id))
                             .values(
                                 status=TaskStatus.COMPLETED,
                                 result={
@@ -201,7 +209,7 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                 async with async_session_err() as db:
                     await db.execute(
                         update(BackgroundTask)
-                        .where(BackgroundTask.name.like(f"%{project_id}%"))
+                        .where(_task_where(project_id, task_record_id))
                         .values(
                             status=TaskStatus.FAILED,
                             error=error_msg,

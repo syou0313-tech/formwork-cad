@@ -57,15 +57,18 @@ class ImportService:
             layer = entity.dxf.layer.upper()
 
             # Determine Member Type
-            member_type = "WALL" # Default
+            # 正典の短形式部材型コード（COL/GIR/WAL/SLB）で書き込む。
+            # 旧実装の長形式（'COLUMN'等）は積算エンジンの分岐に一致せず、
+            # 全部材が汎用式（周長×高さ）で誤計算されていた（2026-06-11 監査で是正）
+            member_type = "WAL"  # Default
             if "COLUMN" in layer or "COL" in layer or layer == "C":
-                member_type = "COLUMN"
+                member_type = "COL"
             elif "BEAM" in layer or "GIR" in layer or layer == "G":
-                member_type = "BEAM"
+                member_type = "GIR"
             elif "SLAB" in layer or "SLB" in layer or layer == "S":
-                member_type = "SLAB"
-            elif "WALL" in layer or layer == "W":
-                member_type = "WALL"
+                member_type = "SLB"
+            elif "WALL" in layer or "WAL" in layer or layer == "W":
+                member_type = "WAL"
             else:
                 # Skip unknown layers? Or import as WALL?
                 # For now, import everything that looks like a shape as WALL if unsure,
@@ -114,8 +117,10 @@ class ImportService:
 
                     width = bounds[2] - bounds[0]
                     depth = bounds[3] - bounds[1]
-                    pos_x = bounds[0]
-                    pos_y = bounds[1]
+                    # pos_x/pos_y/pos_z は部材「中心」（全アプリ共通規約）。
+                    # 旧実装は最小角を入れており、ジオメトリ再生成時に部材が w/2,d/2 ずれた
+                    pos_x = (bounds[0] + bounds[2]) / 2.0
+                    pos_y = (bounds[1] + bounds[3]) / 2.0
 
                     members_data.append({
                         "id": uuid4(),
@@ -128,7 +133,8 @@ class ImportService:
                         "depth": depth,
                         "pos_x": pos_x,
                         "pos_y": pos_y,
-                        "pos_z": 0.0,
+                        # pos_z=中心: 底面を FL(0) に置く → 高さの半分
+                        "pos_z": 1.5,
                         "geometry": wkt,
                         "is_confirmed": False,
                         "is_locked": False

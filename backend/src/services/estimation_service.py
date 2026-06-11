@@ -16,6 +16,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.formwork_result import FormworkResult
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
@@ -70,7 +71,8 @@ class EstimationService:
                    f.name as floor_name, f.elevation,
                    m.floor_id,
                    m.formwork_type, m.location_type,
-                   m.is_locked, m.formwork_area, m.concrete_volume
+                   m.is_locked, m.formwork_area, m.formwork_area_sfcgal,
+                   m.concrete_volume
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -276,19 +278,29 @@ class EstimationService:
         total_cv = 0
 
         for r in results:
-            # D1: ロック部材は再計算で DB 行が更新されない(P1ガード)。
-            # サマリ合計も DB 保存済みの旧値(人間が確定した値)で行単位に整合させ、
-            # 画面・社内Excel内訳書・DB列・サマリを完全一致させる。
-            # ロック中でも formwork_area が未設定(計算前ロックの異常系)は
-            # 数量欠損を避けるため新計算値にフォールバックする。
+            # サマリは「採用値（契約数量のSSoT）」で集計する。
+            # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致させ、
+            # 画面・社内Excel内訳書・監査PDF・サマリの数字を一本化する:
+            #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
+            #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
+            #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
+            # ロック中でも formwork_area 未設定（計算前ロックの異常系）は数量欠損を避けて
+            # 新計算値へフォールバックする。
+            # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
             _m = member_by_id.get(r.member_id)
             _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
             if _locked and _m is not None and _m.formwork_area is not None:
                 fw_sum = float(_m.formwork_area)
                 cv_sum = float(_m.concrete_volume or 0)
+            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
+                fw_sum = float(_sfcgal)
+                cv_sum = r.concrete_volume
             else:
                 fw_sum = r.net_area
                 cv_sum = r.concrete_volume
+            fw_sum = jis_round(fw_sum, 2)
+            cv_sum = jis_round(cv_sum, 3)
 
             # By type
             t = r.member_type

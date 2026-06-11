@@ -162,7 +162,10 @@ async def recalculate(
     from src.tasks.calculation_tasks import calculate_project_geometries
 
     # タスクレコードのIDをCeleryタスクに渡す（完了時にステータス更新するため）
-    celery_task = calculate_project_geometries.delay(str(project_id))
+    # task_record_id を渡して更新対象を ID で厳密化（旧 name-LIKE は別系統タスクと相互汚染）
+    celery_task = calculate_project_geometries.delay(
+        str(project_id), task_record_id=str(task_record.id)
+    )
     
     # Celery タスクIDを結果に保存（進捗追跡用）
     task_record.result = {

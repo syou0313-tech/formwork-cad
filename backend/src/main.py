@@ -28,7 +28,6 @@ from src.api import (
     invitations,
     master_data,
     # members, # unused import
-    neuro_analysis,
     operation_log,
     organizations,
     projects,
@@ -134,7 +133,7 @@ if os.path.exists(uploads_dir):
 
 # API Routers
 app.include_router(health.router, prefix="/api", tags=["Health"])
-app.include_router(auth.router, prefix="/api", tags=["Auth"])
+# auth は /api/auth のみ（旧 /api 二重マウントは /api/login 等の未使用別名を作るだけだった）
 app.include_router(auth.router, prefix="/api/auth", tags=["Authentication"])
 app.include_router(calculation.router, prefix="/api", tags=["Calculation"])
 app.include_router(projects.router, prefix="/api/projects", tags=["Projects"])
@@ -144,9 +143,6 @@ app.include_router(analysis.router, prefix="/api/analysis", tags=["AI Analysis"]
 app.include_router(snapshots.router, prefix="/api", tags=["Snapshots"])
 app.include_router(spatial_calc.router, prefix="/api/spatial-calc", tags=["Spatial Calculation"])
 app.include_router(master_data.router, prefix="/api", tags=["Master Data"])
-app.include_router(
-    neuro_analysis.router, prefix="/api/analysis/neuro-symbolic", tags=["Neuro-Symbolic AI"]
-)
 app.include_router(import_routes.router, prefix="/api", tags=["Import"])
 app.include_router(invitations.router, prefix="/api/invitations", tags=["Invitations"])
 app.include_router(organizations.router, prefix="/api/organizations", tags=["Organizations"])

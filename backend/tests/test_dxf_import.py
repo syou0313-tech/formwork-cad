@@ -62,27 +62,27 @@ class TestDxfLayerMapping:
     """レイヤー → 部材型マッピングの検証"""
 
     def test_column_type_mapping(self, dxf_content, project_id, floor_id):
-        """COL レイヤー → COLUMN タイプ"""
+        """COL レイヤー → COL（柱）タイプ"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        columns = [m for m in result if m['type'] == 'COLUMN']
+        columns = [m for m in result if m['type'] == 'COL']
         assert len(columns) == 2
 
     def test_wall_type_mapping(self, dxf_content, project_id, floor_id):
-        """WALL レイヤー → WALL タイプ"""
+        """WALL レイヤー → WAL（壁）タイプ"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        walls = [m for m in result if m['type'] == 'WALL']
+        walls = [m for m in result if m['type'] == 'WAL']
         assert len(walls) == 1
 
     def test_beam_type_mapping(self, dxf_content, project_id, floor_id):
-        """BEAM レイヤー → BEAM タイプ"""
+        """BEAM レイヤー → GIR（大梁）タイプ"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        beams = [m for m in result if m['type'] == 'BEAM']
+        beams = [m for m in result if m['type'] == 'GIR']
         assert len(beams) == 1
 
     def test_slab_type_mapping(self, dxf_content, project_id, floor_id):
-        """SLB レイヤー → SLAB タイプ"""
+        """SLB レイヤー → SLB（スラブ）タイプ"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        slabs = [m for m in result if m['type'] == 'SLAB']
+        slabs = [m for m in result if m['type'] == 'SLB']
         assert len(slabs) == 1
 
 
@@ -92,21 +92,21 @@ class TestDxfDimensions:
     def test_column_dimensions(self, dxf_content, project_id, floor_id):
         """柱: 600mm → 0.6m"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        col = [m for m in result if m['type'] == 'COLUMN'][0]
+        col = [m for m in result if m['type'] == 'COL'][0]
         assert abs(col['width'] - 0.6) < 0.01
         assert abs(col['depth'] - 0.6) < 0.01
 
     def test_wall_dimensions(self, dxf_content, project_id, floor_id):
         """壁: 幅6400mm=6.4m, 厚200mm=0.2m"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        wall = [m for m in result if m['type'] == 'WALL'][0]
+        wall = [m for m in result if m['type'] == 'WAL'][0]
         assert abs(wall['width'] - 6.4) < 0.01
         assert abs(wall['depth'] - 0.2) < 0.01
 
     def test_slab_dimensions(self, dxf_content, project_id, floor_id):
         """スラブ: 7000x4000mm → 7.0x4.0m"""
         result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        slab = [m for m in result if m['type'] == 'SLAB'][0]
+        slab = [m for m in result if m['type'] == 'SLB'][0]
         assert abs(slab['width'] - 7.0) < 0.01
         assert abs(slab['depth'] - 4.0) < 0.01
 

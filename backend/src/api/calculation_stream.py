@@ -63,11 +63,15 @@ async def stream_calculation(
 
             try:
                 # 最新のタスクを取得
+                # populate_existing: expire_on_commit=False のセッションでは再クエリしても
+                # identity map の古い属性が返り、status が PENDING のまま固まる
+                # （SSE complete が永遠に届かない実障害の根因・2026-06-11 実機監査で確認）
                 stmt = (
                     select(BackgroundTask)
                     .where(BackgroundTask.name == task_name_pattern)
                     .order_by(desc(BackgroundTask.created_at))
                     .limit(1)
+                    .execution_options(populate_existing=True)
                 )
                 result = await db.execute(stmt)
                 task = result.scalar_one_or_none()

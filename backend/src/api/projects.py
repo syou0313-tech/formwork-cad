@@ -102,18 +102,6 @@ async def list_projects(
     org_id: UUID = Depends(get_current_org_id),
 ):
     """プロジェクト一覧を取得"""
-    # Debug Logging
-    import logging
-    debug_logger = logging.getLogger("projects_debug")
-    if not debug_logger.handlers:
-        handler = logging.FileHandler("projects_debug.log")
-        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-        handler.setFormatter(formatter)
-        debug_logger.addHandler(handler)
-        debug_logger.setLevel(logging.INFO)
-
-    debug_logger.info("DEBUG: list_projects access")
-
     # IDOR対策: organization_id でフィルタリング
     try:
         result = await db.execute(
@@ -123,9 +111,7 @@ async def list_projects(
             .order_by(Project.created_at.desc())
         )
         projects = result.scalars().all()
-        debug_logger.info(f"DEBUG: Found {len(projects)} projects")
     except Exception as e:
-        debug_logger.error(f"DEBUG: Error in list_projects: {e}")
         raise
 
     project_list = []
@@ -281,7 +267,7 @@ async def get_project(
                         formwork_area=m.formwork_area,
                         formwork_area_sfcgal=m.formwork_area_sfcgal,
                         geometry=_wkt(m.geometry),
-                        is_locked=m.is_locked,
+                        is_locked=m.is_locked or False,
                         is_anchor=m.is_anchor or False,
                         relative_x=m.relative_x,
                         relative_y=m.relative_y,
@@ -377,7 +363,7 @@ async def update_project(
                         formwork_area=m.formwork_area,
                         formwork_area_sfcgal=m.formwork_area_sfcgal,
                         geometry=_wkt(m.geometry),
-                        is_locked=m.is_locked,
+                        is_locked=m.is_locked or False,
                         is_anchor=m.is_anchor or False,
                         relative_x=m.relative_x,
                         relative_y=m.relative_y,

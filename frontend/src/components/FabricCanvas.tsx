@@ -192,6 +192,17 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
                 let shape: CustomFabricObject | null = null;
 
+                // 移動のみ許可（リサイズ・回転ハンドルは未永続の偽UIだったため無効化。
+                // 寸法変更は部材一覧表/プロパティパネルから行う）
+                const moveOnlyProps = {
+                    hasControls: false,
+                    lockScalingX: true,
+                    lockScalingY: true,
+                    lockRotation: true,
+                    lockMovementX: !!member.is_locked || !!member.is_deleted,
+                    lockMovementY: !!member.is_locked || !!member.is_deleted,
+                };
+
                 if (member.geometry && member.geometry.startsWith('POLYGON')) {
                     const points = parsePolygonWKT(member.geometry);
                     if (points && points.length > 0) {
@@ -201,6 +212,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                             strokeWidth: 2,
                             strokeUniform: true,
                             selectable: true,
+                            ...moveOnlyProps,
                         }) as CustomFabricObject;
                         shape.memberId = member.id;
                         shape.memberType = member.type;
@@ -224,6 +236,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         strokeWidth: 2,
                         strokeUniform: true,
                         selectable: true,
+                        ...moveOnlyProps,
                     }) as CustomFabricObject;
                     shape.memberId = member.id;
                     shape.memberType = member.type;
@@ -314,7 +327,10 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         strokeDashArray: [10, 5],
                         selectable: false,
                         evented: false
-                    });
+                    }) as Line & CustomFabricObject;
+                    // ±50000px の参照線。isGridLine を立てないと autoFit のバウンディングが
+                    // 10万px に汚染され、ズームが下限10%に張り付いて図面が見えなくなる
+                    line.isGridLine = true;
                     canvas.add(line);
 
                     const text = new Text(grid.label, {
@@ -324,10 +340,50 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         fill: '#94a3b8',
                         selectable: false,
                         evented: false
-                    });
+                    }) as Text & CustomFabricObject;
+                    text.isGridLine = true;
                     canvas.add(text);
                 });
             }
+
+            // 部材のドラッグ移動を永続化する（旧実装は見かけだけ動いて保存されない偽UIだった）
+            canvas.on('object:modified', async (opt) => {
+                const obj = opt.target as CustomFabricObject;
+                if (!obj?.memberId || obj.isEditing) return;
+
+                try {
+                    if (obj.type === 'polygon') {
+                        // ポリゴン形状: 変換行列で全頂点をスクリーン→ワールドへ変換し WKT を再構築
+                        const poly = obj as Polygon & CustomFabricObject;
+                        const matrix = poly.calcTransformMatrix() as unknown as number[];
+                        const wPts = poly.points!.map((p) => {
+                            const px = (p.x - poly.pathOffset.x) * matrix[0] + (p.y - poly.pathOffset.y) * matrix[2] + matrix[4];
+                            const py = (p.x - poly.pathOffset.x) * matrix[1] + (p.y - poly.pathOffset.y) * matrix[3] + matrix[5];
+                            return coordinateService.screenToWorld({ x: px, y: py });
+                        });
+                        if (wPts.length > 0 && (wPts[0].x !== wPts[wPts.length - 1].x || wPts[0].y !== wPts[wPts.length - 1].y)) {
+                            wPts.push(wPts[0]);
+                        }
+                        const wkt = `POLYGON((${wPts.map(p => `${p.x} ${p.y}`).join(', ')}))`;
+                        const c = obj.getCenterPoint();
+                        const cw = coordinateService.screenToWorld({ x: c.x, y: c.y });
+                        await useProjectStore.getState().updateMember(obj.memberId, {
+                            pos_x: cw.x, pos_y: cw.y, geometry: wkt,
+                        });
+                    } else {
+                        // 矩形: 中心座標のみ更新（geometry はバックエンドが pos±寸法/2 で再構築）
+                        const c = obj.getCenterPoint();
+                        const cw = coordinateService.screenToWorld({ x: c.x, y: c.y });
+                        await useProjectStore.getState().updateMember(obj.memberId, {
+                            pos_x: cw.x, pos_y: cw.y, geometry: undefined,
+                        });
+                    }
+                    toast.success('位置を保存しました');
+                } catch (e) {
+                    console.error('Move persist failed', e);
+                    toast.error('位置の保存に失敗しました');
+                }
+            });
 
             // Vertex Editing: Double Click
             canvas.on('mouse:dblclick', (opt) => {
@@ -394,11 +450,12 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
                     circle.on('modified', async () => {
                         const pxPoints = handles.map((h: FabricObject) => ({ x: h.left, y: h.top }));
-                        const scale = coordinateService.getScale();
-                        const wPoints = pxPoints.map((p: { x: number; y: number }) => ({
-                            x: p.x / scale,
-                            y: -p.y / scale
-                        }));
+                        // screenToWorld で原点オフセットを考慮して逆変換する。
+                        // 旧実装の x/scale, -y/scale は原点(500,500)を無視しており、
+                        // 保存のたびに約(+10m,-10m)ずれるデータ破壊バグだった（2026-06-11 是正）
+                        const wPoints = pxPoints.map((p: { x: number; y: number }) =>
+                            coordinateService.screenToWorld({ x: p.x, y: p.y })
+                        );
 
                         if (wPoints.length > 0 && (wPoints[0].x !== wPoints[wPoints.length - 1].x || wPoints[0].y !== wPoints[wPoints.length - 1].y)) {
                             wPoints.push(wPoints[0]);
@@ -407,13 +464,14 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         const coordStr = wPoints.map((p: { x: number; y: number }) => `${p.x} ${p.y}`).join(', ');
                         const wkt = `POLYGON((${coordStr}))`;
 
-                        toast.success('形状を更新しました');
-
+                        // 部分PUT（geometryのみ送信）は他フィールドを既定値で潰すため、
+                        // store の updateMember（全フィールドマージ + ロック保護）経由で保存する
                         try {
-                            await membersApi.update(poly.memberId!, {
+                            await useProjectStore.getState().updateMember(poly.memberId!, {
                                 is_confirmed: true,
                                 geometry: wkt
                             });
+                            toast.success('形状を更新しました');
                         } catch (e) {
                             console.error('Update failed', e);
                             toast.error('保存に失敗しました');

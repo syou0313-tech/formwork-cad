@@ -206,27 +206,12 @@ export const analysisApi = {
         });
         return res.data;
     },
-    confirm: async (floorId: string, members: unknown[]) => {
-        const res = await api.post('/api/analysis/confirm', {
-            floor_id: floorId,
-            members: members
-        });
-        return res.data;
-    },
-    // New Neuro-Symbolic Analysis
-    triggerNeuroSymbolicAnalysis: async (projectId: string, instructions?: string) => {
-        const res = await api.post('/api/analysis/neuro-symbolic/calculate', {
-            project_id: projectId,
-            instructions: instructions
-        });
-        return res.data;
-    }
 };
 
 // Snapshots API
 export const snapshotsApi = {
     list: (projectId: string) => api.get(`/api/projects/${projectId}/snapshots`),
-    create: (projectId: string, data: { name: string; description?: string; data: unknown }) =>
+    create: (projectId: string, data: { name: string; description?: string; data?: unknown }) =>
         api.post(`/api/projects/${projectId}/snapshots`, data),
     restore: (snapshotId: string) => api.post(`/api/snapshots/${snapshotId}/restore`),
 };

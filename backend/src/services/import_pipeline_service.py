@@ -160,11 +160,19 @@ class ImportPipelineService:
                 ))
 
             # 3. 部材をDBに登録
+            # ロック済み（人間確定値）・承認済みの部材は再取込でも消さない。
+            # 旧実装の無条件 DELETE は人間が確定した部材まで巻き込んで消していた
+            # （2026-06-11 監査 P0 で是正）
             await db.execute(
-                text("DELETE FROM members WHERE floor_id = :fid"),
+                text("""
+                    DELETE FROM members
+                    WHERE floor_id = :fid
+                      AND COALESCE(is_locked, false) = false
+                      AND COALESCE(is_confirmed, false) = false
+                """),
                 {"fid": floor_id}
             )
-            logger.info(f"Cleared existing members for floor {floor_id}")
+            logger.info(f"Cleared unconfirmed members for floor {floor_id} (locked/confirmed preserved)")
 
             # 3b. grid座標テーブルを構築（梁のスパン計算に使用）
             x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)

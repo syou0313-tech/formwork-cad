@@ -96,6 +96,14 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                 { withCredentials: true }
             );
 
+            // 監視タイムアウト: complete/error が一定時間届かなければ
+            // SSE を見限ってポーリング方式へ切り替える（無限スピナー防止）
+            const watchdog = setTimeout(() => {
+                eventSource.close();
+                toast.info('進捗の受信が滞っています。従来方式で確認します...');
+                fallbackCalculation();
+            }, 120_000);
+
             eventSource.addEventListener('start', (event) => {
                 const data = JSON.parse((event as MessageEvent).data);
                 setCalculationProgress({ current: 0, total: data.total_members, percent: 0 });
@@ -114,16 +122,26 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                 });
             });
 
-            eventSource.addEventListener('complete', (event) => {
+            eventSource.addEventListener('complete', async (event) => {
+                clearTimeout(watchdog);
                 const data = JSON.parse((event as MessageEvent).data);
                 setCalculationResult(data.result);
                 setCalculationProgress(null);
                 setIsCalculating(false);
                 toast.success('積算が完了しました。');
                 eventSource.close();
+                // 部材データを再取得して各行の面積・needs_review を最新化する
+                // （旧実装は合計のみ更新で、部材行が古いまま残る stale 状態だった）
+                try {
+                    const { useProjectStore } = await import('@/store/useProjectStore');
+                    if (projectId) {
+                        await useProjectStore.getState().fetchProject(projectId);
+                    }
+                } catch { /* 再取得失敗は次の操作で整合する */ }
             });
 
             eventSource.addEventListener('error', () => {
+                clearTimeout(watchdog);
                 eventSource.close();
                 toast.error('SSE接続エラー。従来方式で再試行中...');
                 fallbackCalculation();

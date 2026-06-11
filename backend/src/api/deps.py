@@ -16,18 +16,6 @@ from src.db.session import async_session_maker
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     """DBセッションを取得"""
-    # Debug Logging
-    import logging
-    debug_logger = logging.getLogger("db_debug")
-    if not debug_logger.handlers:
-        handler = logging.FileHandler("db_debug.log")
-        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-        handler.setFormatter(formatter)
-        debug_logger.addHandler(handler)
-        debug_logger.setLevel(logging.INFO)
-
-    debug_logger.info("DEBUG: get_db called")
-
     async with async_session_maker() as session:
         try:
             yield session
@@ -44,26 +32,6 @@ async def get_current_user(
 
     HttpOnly Cookieからトークンを取得し、検証後ユーザーを返す
     """
-    import sys
-    # print(f"DEBUG PRINT: Cookies: ...", file=sys.stderr, flush=True)
-
-    # Debug Cookie Logging
-    import logging
-    debug_logger = logging.getLogger("auth_debug")
-    if not debug_logger.handlers:
-        handler = logging.FileHandler("auth_debug.log")
-        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
-        handler.setFormatter(formatter)
-        debug_logger.addHandler(handler)
-        debug_logger.setLevel(logging.INFO)
-
-    debug_logger.info(f"DEBUG: get_current_user called for path: {request.url.path}")
-    debug_logger.info(f"DEBUG: Cookies received: {request.cookies.keys()}")
-    if access_token:
-        debug_logger.info("DEBUG: access_token found in Cookie")
-    else:
-        debug_logger.info("DEBUG: access_token MISSING from Cookie")
-
     if not access_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
