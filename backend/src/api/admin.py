@@ -11,7 +11,7 @@ from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
-from src.db.models import User, Project, Organization, Member, CalculationHistory
+from src.db.models import User, Project, Organization, Member, CalculationHistory, Floor
 from src.config import settings
 
 router = APIRouter()
@@ -77,10 +77,15 @@ async def list_users(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """ユーザー一覧を取得"""
+    """ユーザー一覧を取得（自組織のみ）
+
+    旧実装は全組織のユーザーを返しており、任意組織の admin が
+    他社のメールアドレス・氏名を閲覧できた（2026-06-11 セキュリティ第2弾で是正）
+    """
     result = await db.execute(
         select(User, Organization.name.label("org_name"))
         .join(Organization, User.organization_id == Organization.id)
+        .where(User.organization_id == admin.organization_id)
         .order_by(User.email)
     )
     rows = result.all()
@@ -104,32 +109,50 @@ async def get_usage_stats(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """利用統計を取得"""
-    # 総ユーザー数
-    total_users = await db.scalar(select(func.count()).select_from(User))
-    
-    # 30日以内にログインしたアクティブユーザー
+    """利用統計を取得（自組織のみ・2026-06-11 セキュリティ第2弾で組織スコープ化）"""
+    org_id = admin.organization_id
+
+    # 組織内ユーザー数
+    total_users = await db.scalar(
+        select(func.count()).select_from(User)
+        .where(User.organization_id == org_id)
+    )
+
+    # 30日以内にログインした組織内アクティブユーザー
     thirty_days_ago = datetime.utcnow() - timedelta(days=30)
     active_users = await db.scalar(
         select(func.count()).select_from(User)
+        .where(User.organization_id == org_id)
         .where(User.last_login_at >= thirty_days_ago)
     )
-    
-    # 総プロジェクト数
-    total_projects = await db.scalar(select(func.count()).select_from(Project))
-    
-    # 総部材数
-    total_members = await db.scalar(select(func.count()).select_from(Member))
-    
-    # 総積算回数
+
+    # 組織内プロジェクト数
+    total_projects = await db.scalar(
+        select(func.count()).select_from(Project)
+        .where(Project.organization_id == org_id)
+    )
+
+    # 組織内部材数（members → floors → projects 経由で組織に帰属）
+    total_members = await db.scalar(
+        select(func.count()).select_from(Member)
+        .join(Floor, Member.floor_id == Floor.id)
+        .join(Project, Floor.project_id == Project.id)
+        .where(Project.organization_id == org_id)
+    )
+
+    # 組織内積算回数
     total_calculations = await db.scalar(
         select(func.count()).select_from(CalculationHistory)
+        .join(Project, CalculationHistory.project_id == Project.id)
+        .where(Project.organization_id == org_id)
     )
-    
-    # 今日の積算回数
+
+    # 今日の積算回数（組織内）
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     calculations_today = await db.scalar(
         select(func.count()).select_from(CalculationHistory)
+        .join(Project, CalculationHistory.project_id == Project.id)
+        .where(Project.organization_id == org_id)
         .where(CalculationHistory.created_at >= today_start)
     )
     

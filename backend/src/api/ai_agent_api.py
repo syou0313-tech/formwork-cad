@@ -19,7 +19,8 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user, get_db
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.permissions import Role, has_permission
 from src.db.models import User
 from src.services.ai_agent import AIAgentService, ActionPlan, ActionType
 
@@ -27,6 +28,34 @@ router = APIRouter()
 
 # 確認トークンのキャッシュ（本番はRedis推奨）
 _pending_actions: dict[str, dict] = {}
+
+
+def _require_member_role(current_user: User) -> None:
+    """部材書込系の役割チェック（members API と同一基準・2026-06-11 敵対レビュー指摘）
+
+    AI エージェント経由（preview→execute / restore）は members を UPDATE するため、
+    閲覧専用ロール（viewer）に許すと通常 members API では 403 の操作が通る
+    書込権限昇格の抜け道になる
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=403,
+            detail="AI エージェントで部材を変更する権限がありません",
+        )
+
+
+async def _verify_project_org(db: AsyncSession, project_id: UUID, org_id: UUID) -> None:
+    """プロジェクトが自組織所属であることを検証（2026-06-11 セキュリティ第2弾）
+
+    旧実装は project_id を無検証で受けており、認証済みであれば
+    他組織のプロジェクトに対して AI 操作（preview→execute）を起点化できた
+    """
+    row = (await db.execute(
+        text("SELECT 1 FROM projects WHERE id = :pid AND organization_id = :oid"),
+        {"pid": str(project_id), "oid": str(org_id)},
+    )).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
 
 
 class PreviewRequest(BaseModel):
@@ -65,11 +94,16 @@ async def preview_action(
     request: PreviewRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """
     AI指示を解析してプレビューを生成（実行はしない）
     確認トークンを発行し、5分間有効
     """
+    # 書込系の役割チェック＋自組織のプロジェクトであることを検証
+    _require_member_role(current_user)
+    await _verify_project_org(db, project_id, org_id)
+
     # AI解析
     plan = await AIAgentService.parse_instruction(
         db, project_id, request.instruction
@@ -112,6 +146,7 @@ async def execute_action(
     request: ExecuteRequest,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """
     確認トークン付きで実行（プログラム強制）
@@ -120,6 +155,8 @@ async def execute_action(
     3. 実行
     4. 履歴記録
     """
+    _require_member_role(current_user)
+
     token = request.confirmation_token
 
     # トークン検証
@@ -139,6 +176,9 @@ async def execute_action(
 
     plan: ActionPlan = pending["plan"]
     project_id = UUID(pending["project_id"])
+
+    # 自組織のプロジェクトであることを再検証（多層防御）
+    await _verify_project_org(db, project_id, org_id)
 
     # トークン消費（1回限り）
     del _pending_actions[token]
@@ -167,19 +207,44 @@ async def restore_from_snapshot(
     snapshot_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
-    """スナップショットから復元"""
-    # スナップショット取得
+    """スナップショットから復元
+
+    2026-06-11 セキュリティ第2弾:
+    旧実装は認証のみで組織スコープがなく、他組織のスナップショットIDを
+    指定すると他組織の部材を書き換えられた（クロステナント書込）。
+    自組織のスナップショットに限定し、ロック済み（人間確定）部材は
+    409 で拒否する（黙って確定値の根拠寸法を変えない）。
+    """
+    _require_member_role(current_user)
+
+    # スナップショット取得（自組織のプロジェクトのものに限定）
     sql = text("""
-        SELECT member_id, snapshot_data
-        FROM member_snapshots
-        WHERE id = :snapshot_id
+        SELECT ms.member_id, ms.snapshot_data
+        FROM member_snapshots ms
+        JOIN projects p ON p.id = ms.project_id
+        WHERE ms.id = :snapshot_id
+          AND p.organization_id = :org_id
     """)
-    result = await db.execute(sql, {"snapshot_id": snapshot_id})
+    result = await db.execute(sql, {"snapshot_id": snapshot_id, "org_id": str(org_id)})
     row = result.fetchone()
 
     if not row:
         raise HTTPException(status_code=404, detail="スナップショットが見つかりません")
+
+    # 対象部材の存在・ロック状態を確認
+    member_row = (await db.execute(
+        text("SELECT COALESCE(is_locked, false) AS is_locked FROM members WHERE id = :mid"),
+        {"mid": row.member_id},
+    )).fetchone()
+    if not member_row:
+        raise HTTPException(status_code=404, detail="復元対象の部材が存在しません")
+    if member_row.is_locked:
+        raise HTTPException(
+            status_code=409,
+            detail="ロック済み（人間確定）の部材は復元できません。先にロックを解除してください",
+        )
 
     data = row.snapshot_data
 
@@ -195,6 +260,7 @@ async def restore_from_snapshot(
             pos_y = :pos_y,
             pos_z = :pos_z
         WHERE id = :member_id
+          AND COALESCE(is_locked, false) = false
     """)
     await db.execute(update_sql, {
         "member_id": row.member_id,
@@ -243,15 +309,20 @@ async def create_snapshot(
     if not row:
         return None
 
+    # 旧実装の falsy 判定（`if row.pos_x else None`）は 0.0 を None に潰し、
+    # 原点付近の部材を復元すると NOT NULL 違反になっていた → is not None 判定へ是正
+    def _f(v):
+        return float(v) if v is not None else None
+
     snapshot_data = {
         "name": row.name,
         "type": row.type,
-        "height": float(row.height) if row.height else None,
-        "width": float(row.width) if row.width else None,
-        "depth": float(row.depth) if row.depth else None,
-        "pos_x": float(row.pos_x) if row.pos_x else None,
-        "pos_y": float(row.pos_y) if row.pos_y else None,
-        "pos_z": float(row.pos_z) if row.pos_z else None,
+        "height": _f(row.height),
+        "width": _f(row.width),
+        "depth": _f(row.depth),
+        "pos_x": _f(row.pos_x),
+        "pos_y": _f(row.pos_y),
+        "pos_z": _f(row.pos_z),
     }
 
     # スナップショット保存

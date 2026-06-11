@@ -4,13 +4,14 @@
 """
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
 from src.config import settings
+from src.core.rate_limit import LOGIN_RATE_LIMIT, REFRESH_RATE_LIMIT, limiter
 from src.core.security import (
     create_access_token,
     create_refresh_token,
@@ -53,7 +54,9 @@ class UserInfo(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
+@limiter.limit(LOGIN_RATE_LIMIT)
 async def login_access_token(
+    request: Request,
     response: Response,
     login_data: LoginRequest,
     db: AsyncSession = Depends(get_db),
@@ -61,6 +64,7 @@ async def login_access_token(
     """ログイン
 
     メール/パスワードで認証し、JWTをHttpOnly Cookieにセット
+    （ブルートフォース対策: 10回/分/IP・2026-06-11 セキュリティ第2弾）
     """
     # ユーザー検索
     result = await db.execute(
@@ -101,6 +105,14 @@ async def login_access_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
+    )
+
+    # 期限切れリフレッシュトークンの掃除（同一ユーザー分のみ・蓄積防止）
+    await db.execute(
+        delete(RefreshToken).where(
+            RefreshToken.user_id == user.id,
+            RefreshToken.expires_at < datetime.utcnow(),
+        )
     )
 
     # リフレッシュトークンをDBに保存
@@ -148,12 +160,21 @@ async def login_access_token(
 @router.post("/logout")
 async def logout(
     response: Response,
+    db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    refresh_token: str | None = Cookie(default=None),
 ):
     """ログアウト
 
-    Cookieを削除
+    Cookieを削除し、提示されたリフレッシュトークンを DB からも失効させる
+    （旧実装は Cookie 削除のみで、盗まれたトークンが期限まで有効だった）
     """
+    if refresh_token:
+        await db.execute(
+            delete(RefreshToken).where(RefreshToken.token == refresh_token)
+        )
+        await db.commit()
+
     response.delete_cookie("access_token")
     response.delete_cookie("refresh_token")
 
@@ -161,18 +182,22 @@ async def logout(
 
 
 @router.post("/refresh")
-async def refresh_token(
+@limiter.limit(REFRESH_RATE_LIMIT)
+async def refresh_access_token(
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    refresh_token: str | None = None,
+    refresh_token: str | None = Cookie(default=None),
 ):
     """トークン更新
 
-    リフレッシュトークンから新しいアクセストークンを発行
-    """
-    # Cookieから取得を試みる
-    # Note: 引数として受け取るか、リクエストから直接取得
+    HttpOnly Cookie のリフレッシュトークンから新しいアクセストークンを発行し、
+    リフレッシュトークン自体もローテーションする（旧トークンは即時失効）。
 
+    旧実装はクエリパラメータとして refresh_token を宣言しており
+    Cookie を一切読まなかったため、Cookie 運用では常に 401＝構造的に死んでいた
+    （2026-06-11 セキュリティ第2弾で修理）。
+    """
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -211,12 +236,28 @@ async def refresh_token(
             detail="ユーザーが見つからないか無効化されています",
         )
 
-    # 新しいアクセストークン生成
+    # 新しいトークン生成（リフレッシュトークンはローテーション）
     new_access_token = create_access_token(
         user_id=user.id,
         organization_id=user.organization_id,
         role=user.role,
     )
+    new_refresh_token = create_refresh_token(
+        user_id=user.id,
+        organization_id=user.organization_id,
+        role=user.role,
+    )
+
+    # 旧トークンを失効させ、新トークンを保存（使い回し検知の最小実装）
+    await db.execute(
+        delete(RefreshToken).where(RefreshToken.token == refresh_token)
+    )
+    db.add(RefreshToken(
+        user_id=user.id,
+        token=new_refresh_token,
+        expires_at=datetime.utcnow() + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+    ))
+    await db.commit()
 
     # Cookieにセット
     response.set_cookie(
@@ -226,6 +267,14 @@ async def refresh_token(
         secure=not settings.DEBUG,
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+    response.set_cookie(
+        key="refresh_token",
+        value=new_refresh_token,
+        httponly=True,
+        secure=not settings.DEBUG,
+        samesite="lax",
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     )
 
     return {"status": "success", "message": "トークンを更新しました"}

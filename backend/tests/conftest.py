@@ -18,9 +18,15 @@ from sqlalchemy import text
 
 from src.api.deps import get_db
 from src.config import settings
+from src.core.rate_limit import limiter
 from src.core.security import create_access_token, get_password_hash
 from src.db.models import Base, Organization, User
 from src.main import app
+
+# レートリミッタはテスト全体で無効化する
+# （全テストが同一クライアントIP扱いのため、login 10回/分等が累積発火して
+#  無関係なテストを壊す。レートリミット自体の検証テストだけが一時的に有効化する）
+limiter.enabled = False
 
 # テスト用データベースURL (インメモリSQLiteは空間演算未対応のため、PostgreSQL使用推奨)
 # 実際のテストではテスト用DBを使用

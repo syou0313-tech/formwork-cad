@@ -2,6 +2,7 @@
 セキュリティユーティリティ
 JWT生成/検証、パスワードハッシュ
 """
+import secrets
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -86,7 +87,10 @@ def create_refresh_token(
         "org_id": str(organization_id),
         "role": role,
         "exp": expire,
-        "type": "refresh"
+        "type": "refresh",
+        # jti: トークン一意化。exp は秒精度のため、同一秒内の発行・ローテーションで
+        # 同一文字列となり「旧トークン失効」が機能しなくなるのを防ぐ
+        "jti": secrets.token_hex(8),
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=ALGORITHM)
 
