@@ -263,11 +263,12 @@ def export_project_excel(self, project_id: str, output_path: str):
 
 
 @celery_app.task(bind=True, name="import_ai_layout")
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False):
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1):
     """
     AI図面解析をバックグラウンドで実行
 
     ファイルはtempに保存済み。パイプラインを実行してDBに部材を登録する。
+    page: PDF の場合に解析するページ番号（1始まり）
     """
     import asyncio
     import os
@@ -304,6 +305,7 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                     image_data=content,
                     floor_id=UUID(floor_id),
                     use_mock=use_mock,
+                    page=page,
                 )
 
                 # BackgroundTask テーブルを更新

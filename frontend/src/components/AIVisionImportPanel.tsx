@@ -19,11 +19,29 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [useMock, setUseMock] = useState(false);
+    // 多ページPDF対応: inspect API でページ数を取得し、解析ページを選択する
+    const [pageCount, setPageCount] = useState<number | null>(null);
+    const [page, setPage] = useState(1);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
-            setFile(e.target.files[0]);
+            const selected = e.target.files[0];
+            setFile(selected);
+            setPage(1);
+            setPageCount(null);
+
+            // PDF ならページ数を取得（失敗しても取込自体は可能なので黙ってスキップ）
+            if (currentProject && currentFloorId && selected.name.toLowerCase().endsWith('.pdf')) {
+                try {
+                    const info = await projectsApi.inspectImportFile(
+                        currentProject.id, currentFloorId, selected
+                    );
+                    if (info.is_pdf) setPageCount(info.page_count);
+                } catch {
+                    // inspect 失敗は致命的でない（page=1 のまま取込可能）
+                }
+            }
         }
     };
 
@@ -54,7 +72,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 currentProject.id,
                 currentFloorId,
                 uploadFile,
-                useMock
+                useMock,
+                page
             );
 
             // Refresh project data to show new members（toast 集計に必要）
@@ -148,6 +167,28 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         </div>
                     )}
                 </div>
+
+                {/* PDF ページ選択（多ページ PDF のみ表示・202頁級も指定ページだけ解析） */}
+                {pageCount !== null && pageCount > 1 && (
+                    <div className="flex items-center gap-2 p-2 bg-gray-800 rounded border border-gray-700">
+                        <label htmlFor="pdfPage" className="text-sm text-gray-300 select-none">
+                            📑 解析ページ
+                        </label>
+                        <input
+                            type="number"
+                            id="pdfPage"
+                            min={1}
+                            max={pageCount}
+                            value={page}
+                            onChange={(e) => {
+                                const v = parseInt(e.target.value, 10);
+                                if (!Number.isNaN(v)) setPage(Math.min(Math.max(v, 1), pageCount));
+                            }}
+                            className="w-20 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-sm text-white"
+                        />
+                        <span className="text-xs text-gray-500">/ 全{pageCount}ページ（伏図のページを指定）</span>
+                    </div>
+                )}
 
                 {/* Mock Mode Toggle */}
                 <div className="flex items-center gap-2 mt-4">

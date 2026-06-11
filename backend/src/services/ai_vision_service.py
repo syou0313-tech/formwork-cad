@@ -23,8 +23,14 @@ class AIVisionService:
     def __init__(self):
         self.gemini = GeminiService()
 
-    async def extract_anchor_layout(self, image_data: bytes, project_id: UUID) -> dict[str, Any]:
-        """図面からアンカーベースで部材を抽出する"""
+    async def extract_anchor_layout(
+        self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"
+    ) -> dict[str, Any]:
+        """図面からアンカーベースで部材を抽出する
+
+        image_data は画像（PNG/JPEG）であること。PDF は呼び出し側で
+        DrawingPreprocessService.prepare_image によりページ画像化してから渡す
+        """
         logger.info(f"Starting Anchor-Based AI Extraction for Project: {project_id}")
 
         system_prompt = """あなたは型枠積算の専門家です。
@@ -191,7 +197,8 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 use_pro=True,
-                response_schema=response_schema
+                response_schema=response_schema,
+                mime_type=mime_type,
             )
 
             if not result.get("success"):

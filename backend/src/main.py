@@ -1,8 +1,10 @@
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
+from slowapi.middleware import SlowAPIMiddleware
+
+from src.core.rate_limit import limiter
 
 import time
 from src.core.logger import setup_logging, get_logger
@@ -16,7 +18,6 @@ from src.core.error_handlers import (
 from src.api import (
     admin,
     ai_agent_api,
-    analysis,
     audit,
     auth,
     calculation,
@@ -39,9 +40,6 @@ from src.api import (
 setup_logging()
 logger = get_logger(__name__)
 
-# Rate Limiter設定（60回/分/IPアドレス）
-limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
-
 # App Setup
 app = FastAPI(
     title="Formwork CAD API",
@@ -49,9 +47,12 @@ app = FastAPI(
     version="1.0.0",
 )
 
-# Rate Limiter統合
+# Rate Limiter統合（src/core/rate_limit.py で一元管理）
+# 旧実装は SlowAPIMiddleware 未登録で default_limits が一度も適用されていなかった
+# （2026-06-11 セキュリティ第2弾で是正）
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 
 # 統一エラーハンドラ登録
 app.add_exception_handler(AppError, app_error_handler)
@@ -139,7 +140,8 @@ app.include_router(calculation.router, prefix="/api", tags=["Calculation"])
 app.include_router(projects.router, prefix="/api/projects", tags=["Projects"])
 app.include_router(calculation_stream.router, prefix="/api", tags=["Calculation Stream"])
 app.include_router(export.router, prefix="/api", tags=["Export"])
-app.include_router(analysis.router, prefix="/api/analysis", tags=["AI Analysis"])
+# /api/analysis（プロトタイプ解析・表示専用）は 2026-06-11 パイプライン整理で撤去。
+# AI 取込の正典経路は /api/projects/{id}/floors/{id}/import/ai（import_routes）
 app.include_router(snapshots.router, prefix="/api", tags=["Snapshots"])
 app.include_router(spatial_calc.router, prefix="/api/spatial-calc", tags=["Spatial Calculation"])
 app.include_router(master_data.router, prefix="/api", tags=["Master Data"])

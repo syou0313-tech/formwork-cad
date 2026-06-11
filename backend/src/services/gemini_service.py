@@ -80,6 +80,7 @@ class GeminiService:
         few_shot_examples: Optional[List[Dict]] = None,
         use_pro: bool = True,
         response_schema: Optional[Any] = None, # 翔理論 Phase 8: Schema Support
+        mime_type: str = "image/png",
     ) -> Dict[str, Any]:
         """
         カスタムプロンプトで図面を解析
@@ -91,6 +92,8 @@ class GeminiService:
             few_shot_examples: Few-shot学習用の例
             use_pro: Proモデルを使用（精度重視）
             response_schema: PydanticモデルまたはJSONスキーマ (Optional)
+            mime_type: image_data の実体 MIME（旧実装は PDF の生バイトまで
+                       "image/png" 固定で送っており PDF 解析が壊れていた）
 
         Returns:
             Dict: 解析結果
@@ -128,7 +131,7 @@ class GeminiService:
             response = model.generate_content(
                 [
                     full_prompt,
-                    {"mime_type": "image/png", "data": image_data}
+                    {"mime_type": mime_type, "data": image_data}
                 ],
                 generation_config=generation_config if response_schema else None
             )

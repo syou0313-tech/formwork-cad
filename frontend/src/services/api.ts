@@ -2,7 +2,7 @@
  * API クライアント
  * バックエンドとの通信を一元管理
  */
-import axios from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
 // API_URLをエクスポートしてコンポーネントで使えるようにする
 // デフォルトを空文字にすることで、Next.jsのRewriteプロキシ（/api -> localhost:8000）を経由させる
@@ -16,10 +16,35 @@ export const api = axios.create({
     withCredentials: true, // Cookie（セッション）を含める
 });
 
+// ============================================================
+// アクセストークン自動更新（2026-06-11 セキュリティ第2弾）
+// 401 を受けたら /api/auth/refresh を1回だけ試し、成功なら元リクエストを再送する。
+// 同時多発 401 でも refresh は単一実行（single-flight）。
+// 失敗時のみ従来どおりログイン画面へ誘導する。
+// ============================================================
+
+let refreshPromise: Promise<boolean> | null = null;
+
+function tryRefresh(): Promise<boolean> {
+    if (!refreshPromise) {
+        // interceptor の再帰を避けるため素の axios を使う
+        refreshPromise = axios
+            .post(`${API_URL}/api/auth/refresh`, null, { withCredentials: true })
+            .then(() => true)
+            .catch(() => false)
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
+}
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+
 // エラーハンドリング
 api.interceptors.response.use(
     (response) => response,
-    (error) => {
+    async (error: AxiosError<{ error?: { message?: string }; detail?: string }>) => {
         const status = error.response?.status;
         // 統一エラー形式（新）と従来形式（旧）の両方をサポート
         const msg = error.response?.data?.error?.message
@@ -29,7 +54,21 @@ api.interceptors.response.use(
 
         console.error('API Error:', error.response?.data || error.message);
 
-        // 401 Unauthorized の場合はログイン画面へリダイレクト
+        const original = error.config as RetriableConfig | undefined;
+        const isAuthEndpoint = !!original?.url && (
+            original.url.includes('/api/auth/login') || original.url.includes('/api/auth/refresh')
+        );
+
+        // 401: まずトークン更新を試す（login/refresh 自身と再試行済みは除く）
+        if (status === 401 && original && !original._retried && !isAuthEndpoint) {
+            original._retried = true;
+            const refreshed = await tryRefresh();
+            if (refreshed) {
+                return api(original);
+            }
+        }
+
+        // 401 Unauthorized（更新失敗 or 認証エンドポイント自身）はログイン画面へリダイレクト
         if (status === 401 && typeof window !== 'undefined') {
             // 無限リダイレクトを避けるため、現在のパスを確認
             if (!window.location.pathname.includes('/login')) {
@@ -66,14 +105,23 @@ export const projectsApi = {
         });
         return res.data;
     },
-    importAI: async (projectId: string, floorId: string, file: File, useMock: boolean = false) => {
+    importAI: async (projectId: string, floorId: string, file: File, useMock: boolean = false, page: number = 1) => {
         const formData = new FormData();
         formData.append('file', file);
         const res = await api.post(`/api/projects/${projectId}/floors/${floorId}/import/ai`, formData, {
-            params: { use_mock: useMock },
+            params: { use_mock: useMock, page },
             headers: { 'Content-Type': 'multipart/form-data' },
         });
         return res.data;
+    },
+    // 取込前のファイル検査（実体MIME・PDFページ数）。多ページPDFのページ選択に使う
+    inspectImportFile: async (projectId: string, floorId: string, file: File) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await api.post(`/api/projects/${projectId}/floors/${floorId}/import/ai/inspect`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        return res.data as { mime: string; is_pdf: boolean; page_count: number };
     },
     // Phase 9: 承認（ロック）機能
     approve: async (projectId: string, data: { safety_factor?: number; comment?: string } = {}) => {
@@ -194,19 +242,8 @@ export const spatialCalcApi = {
     },
 };
 
-// AI Analysis API
-export const analysisApi = {
-    upload: async (file: File) => {
-        const formData = new FormData();
-        formData.append('file', file);
-        const res = await api.post('/api/analysis/upload', formData, {
-            headers: {
-                'Content-Type': 'multipart/form-data',
-            },
-        });
-        return res.data;
-    },
-};
+// 旧 AI Analysis API（/api/analysis/upload・表示専用プロトタイプ）は
+// 2026-06-11 パイプライン整理で撤去。AI 取込は projectsApi.importAI を使う
 
 // Snapshots API
 export const snapshotsApi = {

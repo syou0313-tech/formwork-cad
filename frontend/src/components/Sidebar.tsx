@@ -10,7 +10,6 @@ import { CalculationResult } from '@/types';
 
 import { useState } from 'react';
 import { toast } from 'sonner';  // react-hot-toast は Toaster 未マウントで全通知が不可視だった
-import AnalysisModal from './AnalysisModal';
 import { CalculationModal } from './CalculationModal';
 import { MemberGroup } from './MemberGroup';
 import { AIAnalysisPanel } from '../features/editor/components/AIAnalysisPanel';
@@ -29,7 +28,6 @@ export default function Sidebar() {
     // モバイル開閉状態
     const [isMobileOpen, setIsMobileOpen] = useState(false);
 
-    const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
     const [isAIAnalysisPanelOpen, setIsAIAnalysisPanelOpen] = useState(false);
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
     const [isMLITExportPanelOpen, setIsMLITExportPanelOpen] = useState(false);
@@ -462,12 +460,6 @@ export default function Sidebar() {
             {/* モーダル群: ハイドレーション後のみ描画 */}
             {isHydrated && (
                 <>
-                    <AnalysisModal
-                        isOpen={isAnalysisModalOpen}
-                        onClose={() => setIsAnalysisModalOpen(false)}
-                        projectId={currentProject!.id}
-                    />
-
                     {isAIAnalysisPanelOpen && (
                         <AIAnalysisPanel
                             onClose={() => setIsAIAnalysisPanelOpen(false)}

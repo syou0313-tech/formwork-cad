@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from src.services.ai_vision_service import AIVisionService
 from src.services.coordinate_resolver_service import CoordinateResolverService
+from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 from src.db.models import Member, Anchor
 
@@ -108,10 +109,15 @@ class ImportPipelineService:
         project_id: UUID,
         image_data: bytes,
         floor_id: UUID,
-        use_mock: bool = False
+        use_mock: bool = False,
+        page: int = 1,
     ) -> Dict[str, Any]:
-        """アンカーベース・インポートパイプラインを実行"""
-        logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id}")
+        """アンカーベース・インポートパイプラインを実行
+
+        page: PDF の場合に解析対象とするページ番号（1始まり・既定1ページ目）。
+              202頁級の大型 PDF でも指定ページだけを画像化する
+        """
+        logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
         ai_service = AIVisionService()
 
@@ -120,8 +126,19 @@ class ImportPipelineService:
             logger.info("Using AI Vision Mock Data")
             extraction_result = ai_service.mock_extraction()
         else:
-            logger.info("Calling Real AI Vision Service")
-            extraction_result = await ai_service.extract_anchor_layout(image_data, project_id)
+            # 前処理: PDF→指定ページの PNG 化／画像→実体 MIME 判定
+            # （旧実装は PDF の生バイトを image/png として Gemini へ送り壊れていた）
+            try:
+                image_bytes, mime_type, meta = DrawingPreprocessService.prepare_image(
+                    image_data, page=page
+                )
+            except ValueError as e:
+                return {"status": "FAILED", "step": "PREPROCESS", "error": str(e)}
+
+            logger.info(f"Calling Real AI Vision Service ({mime_type}, {meta})")
+            extraction_result = await ai_service.extract_anchor_layout(
+                image_bytes, project_id, mime_type=mime_type
+            )
 
         if not extraction_result.get("success"):
             return {"status": "FAILED", "step": "AI_VISION", "error": extraction_result.get("error")}
