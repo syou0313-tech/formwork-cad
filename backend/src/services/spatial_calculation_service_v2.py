@@ -546,12 +546,33 @@ class SpatialCalculationServiceV2:
                 logger.warning(f"小開口の加算戻しをスキップ: {e}")
                 opn_map = {}
 
+        # スラブ開口の算術控除（幾何側はスラブ開口を減算していないため、
+        # 閾値超の開口のみ底面1面分を控除する。NET モードは threshold=0 で全控除）
+        slab_opn_map = {}
+        try:
+            slab_opn_rows = (await db.execute(sq.SELECT_SLAB_OPENINGS, {
+                "project_id": str(project_id),
+                "threshold": opening_threshold,
+            })).all()
+            slab_opn_map = {str(r[0]): float(r[1]) for r in slab_opn_rows}
+        except Exception as e:
+            logger.warning(f"スラブ開口控除をスキップ: {e}")
+            slab_opn_map = {}
+
         area_map = {}
         breakdown = {}
         for mid, acc in raw.items():
             addback = opn_map.get(str(mid), 0.0)
-            net = acc["gross"] - acc["deduction"] + addback
-            if net > 0.0:
+            # スラブ開口控除は「開口控除前の残面積」を超えない範囲に制限（net≥0 を保証）。
+            # gross のみでクランプすると接続部控除との合算で net<0 → 下の net>0 フィルタで
+            # 部材が無言で脱落し、古い formwork_area_sfcgal が採用値に残存する（敵対レビュー指摘）
+            remaining = max(acc["gross"] - acc["deduction"] + addback, 0.0)
+            slab_opn = min(slab_opn_map.get(str(mid), 0.0), remaining)
+            net = acc["gross"] - acc["deduction"] + addback - slab_opn
+            # スラブ開口を控除した部材は net=0 でも必ず書き込む（0 = 開口が計上面を
+            # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）
+            if net > 0.0 or slab_opn > 0.0:
+                net = max(net, 0.0)
                 area_map[mid] = jis_round(net, 2)
                 breakdown[str(mid)] = {
                     "member_type": member_types.get(mid),
@@ -559,6 +580,7 @@ class SpatialCalculationServiceV2:
                     "gross_faces_area": jis_round(acc["gross"], 2),
                     "contact_deduction": jis_round(acc["deduction"], 2),
                     "small_opening_addback": jis_round(addback, 2),
+                    "slab_opening_deduction": jis_round(slab_opn, 2),
                     "contacts": acc["contacts"],
                     "undetermined_contacts": acc["unknown"],
                     "mode": mode.value,
@@ -620,17 +642,22 @@ class SpatialCalculationServiceV2:
                 note = "、".join(contact_notes) if contact_notes else "上位部材との接触なし"
                 if bd.get("undetermined_contacts"):
                     note += f"、判定不能{bd['undetermined_contacts']}件は控除せず計上(安全側)"
+                slab_opn_part = (
+                    f" − スラブ開口控除 {bd.get('slab_opening_deduction', 0)}"
+                    if bd.get("slab_opening_deduction") else ""
+                )
                 reasoning = (
                     f"型枠面積 {jis_round(area, 2)} m² ＝ 面合計 {bd.get('gross_faces_area', 0)}"
                     f" − 接続部控除 {bd.get('contact_deduction', 0)}"
                     f" ＋ 小開口戻し {bd.get('small_opening_addback', 0)}"
+                    f"{slab_opn_part}"
                     f"（{bd.get('face_count', 0)}面・{note}）"
                 )
                 reason_rows.append({
                     "project_id": str(project_id),
                     "member_id": str(mid),
                     "calculation_type": "formwork_b",
-                    "rule_applied": "3D幾何接触×積算基準補正層(接続部1.0㎡以下控除なし・壁小開口0.5㎡以下控除なし)",
+                    "rule_applied": "3D幾何接触×積算基準補正層(接続部1.0㎡以下控除なし・壁小開口0.5㎡以下控除なし・スラブ開口0.5㎡以下控除なし)",
                     "input_values": json.dumps(bd, ensure_ascii=False),
                     "output_value": area,
                     "reasoning": reasoning[:500],

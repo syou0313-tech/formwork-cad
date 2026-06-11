@@ -32,30 +32,37 @@ class TestColumnFormwork:
 
 
 class TestGirderFormwork:
-    """梁型枠面積計算（柱との接続控除あり）"""
+    """梁型枠面積計算（スラブ接続控除あり）
+
+    2026-06-11 A式精度改善で更新:
+    seed の梁は全て外周梁（スラブは内側1面のみ取り付く）のため、
+    スラブ接続控除は「取り付く側面のみ × 接触長さ」で評価し、
+    1接続部あたり 1.0㎡ 以下は控除しない（公共建築数量積算基準）。
+    旧期待値（両側一律控除: X=8.75 / Y=5.00）は実況と合わない解釈だった。
+    """
 
     def test_x_girder_area(self):
-        """梁X方向1本: (0.35 + 0.6×2) × 7.0 - 0.15 × 7.0 × 2"""
+        """梁X方向1本: (0.35 + 0.6×2) × 7.0 - 0.15 × 7.0 ×（内側1面）"""
         gir_w = 0.350
         gir_h = 0.600
         span = 7.0
         slb_t = 0.150
-        # 展開幅 × スパン - スラブ底面接触控除（両側）
-        gross = (gir_w + gir_h * 2) * span
-        deduction = slb_t * span * 2
+        gross = (gir_w + gir_h * 2) * span          # 10.85
+        deduction = slb_t * span                     # 1.05 > 1.0㎡ → 控除
         net = gross - deduction
-        assert jis_round(net, 2) == 8.75
+        assert jis_round(net, 2) == 9.80
 
     def test_y_girder_area(self):
-        """梁Y方向1本: (0.35 + 0.6×2) × 4.0 - 0.15 × 4.0 × 2"""
+        """梁Y方向1本: 接続部 0.15×4.0 = 0.6㎡ ≤ 1.0㎡ → 控除しない"""
         gir_w = 0.350
         gir_h = 0.600
         span = 4.0
         slb_t = 0.150
-        gross = (gir_w + gir_h * 2) * span
-        deduction = slb_t * span * 2
-        net = gross - deduction
-        assert jis_round(net, 2) == 5.00
+        gross = (gir_w + gir_h * 2) * span          # 6.20
+        connection = slb_t * span                    # 0.60 ≤ 1.0㎡
+        assert connection <= 1.0
+        net = gross                                  # 控除なし
+        assert jis_round(net, 2) == 6.20
 
 
 class TestWallFormwork:
@@ -84,11 +91,15 @@ class TestProjectTotal:
     """プロジェクト合計"""
 
     def test_total_formwork(self):
-        """合計型枠面積: 27.36 + 17.50 + 10.00 + 28.80 + 28.00 = 111.66"""
+        """合計型枠面積: 27.36 + 19.60 + 12.40 + 28.80 + 28.00 = 116.16
+
+        （2026-06-11 A式精度改善後の seed A値手計算。
+        旧 111.66 は両側一律控除の旧解釈による値）
+        """
         col_total = 27.36
-        gir_x_total = 8.75 * 2
-        gir_y_total = 5.00 * 2
+        gir_x_total = 9.80 * 2
+        gir_y_total = 6.20 * 2
         wall_total = 28.80
         slab_total = 28.00
         total = col_total + gir_x_total + gir_y_total + wall_total + slab_total
-        assert jis_round(total, 2) == 111.66
+        assert jis_round(total, 2) == 116.16

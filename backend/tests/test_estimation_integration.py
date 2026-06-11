@@ -244,7 +244,7 @@ class TestCalcSlab:
     def test_basic_slab(self):
         """基本: 7.0 × 4.0 = 28.0 m²"""
         m = make_member(type="SLB", width=7.0, height=0.15, depth=4.0)
-        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0)
+        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0, [])
         assert abs(r.gross_area - 28.0) < 0.01
         assert r.deduction == 0
         assert abs(r.net_area - 28.0) < 0.01
@@ -252,20 +252,20 @@ class TestCalcSlab:
     def test_slab_concrete_volume(self):
         """コンクリート体積: w × h × d"""
         m = make_member(type="SLB", width=7.0, height=0.15, depth=4.0)
-        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0)
+        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0, [])
         # 7.0 × 0.15 × 4.0 = 4.2
         assert abs(r.concrete_volume - 4.2) < 0.001
 
     def test_slab_always_no_deduction(self):
         """スラブは常に控除なし"""
         m = make_member(type="SLB", width=10.0, height=0.2, depth=8.0)
-        r = EstimationService._calc_slab(m, 10.0, 0.2, 8.0)
+        r = EstimationService._calc_slab(m, 10.0, 0.2, 8.0, [])
         assert r.deduction == 0
 
     def test_slab_reason_contains_bottom_only(self):
         """計算根拠に『底面のみ』が含まれること"""
         m = make_member(type="SLB", width=5.0, height=0.15, depth=5.0)
-        r = EstimationService._calc_slab(m, 5.0, 0.15, 5.0)
+        r = EstimationService._calc_slab(m, 5.0, 0.15, 5.0, [])
         assert any("底面のみ" in reason for reason in r.reasons)
 
 
@@ -420,7 +420,7 @@ class TestFormworkResult:
             EstimationService._calc_column(m, 0.6, 3.0, 0.6, []),
             EstimationService._calc_beam(m, 7.0, 0.6, 0.35, []),
             EstimationService._calc_wall(m, 5.0, 3.0, 0.2, []),
-            EstimationService._calc_slab(m, 7.0, 0.15, 4.0),
+            EstimationService._calc_slab(m, 7.0, 0.15, 4.0, []),
             EstimationService._calc_foundation(m, 2.0, 0.6, 1.5),
             EstimationService._calc_foundation_beam(m, 6.0, 0.8, 0.4),
             EstimationService._calc_parapet(m, 8.0, 0.6, 0.2),

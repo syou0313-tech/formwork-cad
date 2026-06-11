@@ -114,6 +114,6 @@ class TestCalcMethodExceptionHandling:
         m.id = "test-slb"
         m.name = "S1"
         m.type = "SLB"
-        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0)
+        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0, [])
         assert r.has_error is False
         assert jis_round(r.net_area, 2) == 28.00

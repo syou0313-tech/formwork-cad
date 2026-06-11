@@ -98,7 +98,7 @@ class TestExistingUnaffected:
 
     def test_slab_unchanged(self):
         m = _make_member('SLB', w=7.0, h=0.15, d=4.0)
-        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0)
+        r = EstimationService._calc_slab(m, 7.0, 0.15, 4.0, [])
         assert jis_round(r.net_area, 2) == 28.0
 
 

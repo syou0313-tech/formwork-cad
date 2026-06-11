@@ -16,7 +16,11 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.calculation_constants import (
+    CONNECTION_THRESHOLD,
+    HYBRID_B_TYPES,
+    SMALL_OPENING_THRESHOLD,
+)
 from src.services.formwork_result import FormworkResult
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
@@ -146,7 +150,7 @@ class EstimationService:
             elif m.type == 'WAL':
                 r = EstimationService._calc_wall(m, w, h, d, openings)
             elif m.type == 'SLB':
-                r = EstimationService._calc_slab(m, w, h, d)
+                r = EstimationService._calc_slab(m, w, h, d, openings)
             elif m.type in ('FND',):
                 r = EstimationService._calc_foundation(m, w, h, d)
             elif m.type in ('FGB',):
@@ -414,7 +418,11 @@ class EstimationService:
         柱: 周長 × 高さ
 
         - 高さ = 梁下まで（seed データでは既に梁下高さ）
-        - 梁取付部: 接続面積 1.0m² 以下なら控除しない
+        - 梁取付部: 実際に柱へ到達している梁のみ接続部として評価し、
+          1接続部あたり 1.0m² 以下なら控除しない（公共建築数量積算基準）
+        - 旧実装の OR 判定（X範囲 or Y範囲の片方が重なれば接触扱い）は
+          遠隔の梁まで控除し得たため、両軸の AABB 重なり判定へ是正。
+          梁が柱を貫通する場合は接続部2面として面ごとに閾値判定する
         """
         try:
             perimeter = 2 * (w + d)
@@ -422,33 +430,53 @@ class EstimationService:
             concrete_vol = w * d * h
 
             # 梁取付部の控除判定
-            deduction = 0
+            deduction = 0.0
             reasons = [f"柱型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
 
-            # 隣接する梁を検出（同じ位置にある梁）
-            beam_contacts = []
+            TOL = 0.001  # 1mm: 「接して」配置された部材の数値誤差を吸収
+            col_x0, col_x1 = m.pos_x - w / 2, m.pos_x + w / 2
+            col_y0, col_y1 = m.pos_y - d / 2, m.pos_y + d / 2
+
             for adj in adjacent:
                 if adj.type not in ('GIR', 'BEM'):
                     continue
-                # 梁が柱位置を通るか判定（簡易: 梁のX範囲に柱Xが含まれるか）
-                beam_x_min = adj.pos_x - (adj.width or 0) / 2
-                beam_x_max = adj.pos_x + (adj.width or 0) / 2
-                beam_y_min = adj.pos_y - (adj.depth or 0) / 2
-                beam_y_max = adj.pos_y + (adj.depth or 0) / 2
+                bw, bh, bd = adj.width or 0, adj.height or 0, adj.depth or 0
+                beam_x0, beam_x1 = adj.pos_x - bw / 2, adj.pos_x + bw / 2
+                beam_y0, beam_y1 = adj.pos_y - bd / 2, adj.pos_y + bd / 2
 
-                col_x, col_y = m.pos_x, m.pos_y
+                # 両軸とも重なり（または接触）して初めて「柱に到達した梁」
+                overlap_x = min(beam_x1, col_x1) - max(beam_x0, col_x0)
+                overlap_y = min(beam_y1, col_y1) - max(beam_y0, col_y0)
+                if overlap_x < -TOL or overlap_y < -TOL:
+                    continue
 
-                if beam_x_min <= col_x <= beam_x_max or beam_y_min <= col_y <= beam_y_max:
-                    # 接触面積 = 梁幅 × 梁せい（柱面に接する部分）
-                    beam_w = adj.depth if abs(adj.pos_y - col_y) < 0.01 else adj.width
-                    contact_area = min(beam_w, w) * (adj.height or 0)
-                    if contact_area > 1.0:
-                        deduction += contact_area
-                        reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² > 1.0m² → 控除")
-                    else:
-                        reasons.append(f"梁({adj.name})接触面 {jis_round(contact_area, 2)} m² ≤ 1.0m² → 控除なし")
+                # 梁の長手方向（平面寸法の大きい方）から接触する柱面を決める
+                if bw >= bd:
+                    # X方向に架かる梁 → 柱の東西面に接触（面幅は柱奥行 d が上限）
+                    contact_w = min(bd, d)
+                    run0, run1, col_run0, col_run1 = beam_x0, beam_x1, col_x0, col_x1
+                else:
+                    # Y方向に架かる梁 → 柱の南北面に接触（面幅は柱幅 w が上限）
+                    contact_w = min(bw, w)
+                    run0, run1, col_run0, col_run1 = beam_y0, beam_y1, col_y0, col_y1
 
-            net = gross - deduction
+                # 梁が柱の両側へ抜ける（通し梁）なら接続部は2面
+                faces = 2 if (run0 < col_run0 - TOL and run1 > col_run1 + TOL) else 1
+                contact_area = contact_w * bh  # 1面（1接続部）あたり
+
+                if contact_area > CONNECTION_THRESHOLD:
+                    deduction += contact_area * faces
+                    reasons.append(
+                        f"梁({adj.name})接続 {faces}面 × {jis_round(contact_area, 2)} m²/面"
+                        f" > {CONNECTION_THRESHOLD}m² → 控除 {jis_round(contact_area * faces, 2)} m²"
+                    )
+                else:
+                    reasons.append(
+                        f"梁({adj.name})接続 {faces}面 × {jis_round(contact_area, 2)} m²/面"
+                        f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
+                    )
+
+            net = max(gross - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='COL',
                 gross_area=gross, deduction=deduction, net_area=net,
@@ -469,7 +497,10 @@ class EstimationService:
         - スパン = 梁の長手方向長さ
         - 底面 = 梁幅 × スパン
         - 側面 = 梁せい × スパン × 2
-        - スラブ接続部: さきの部分として控除
+        - スラブ接続部: スラブが実際に取り付く側面のみ、スラブ厚 × 接触長さを控除
+          （1接続部あたり 1.0m² 以下は控除しない）
+        - 旧実装は階内の最初のスラブを接触判定なしで両側面控除して break しており、
+          端部梁（片側スラブ）の過大控除・離れたスラブの誤控除があったため是正
         """
         try:
             # 梁の長手方向を判定（width > depth なら X方向）
@@ -485,23 +516,63 @@ class EstimationService:
             gross = bottom + sides
             concrete_vol = beam_width * h * span
 
-            deduction = 0
+            deduction = 0.0
             reasons = [
                 f"梁型枠 = 底面({beam_width:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2)",
                 f"  = {jis_round(bottom, 2)} + {jis_round(sides, 2)} = {jis_round(gross, 2)} m²",
             ]
 
-            # スラブ接続部（梁上面にスラブが乗る場合、スラブ厚分の側面を控除）
-            for adj in adjacent:
-                if adj.type == 'SLB':
-                    slab_t = adj.height or 0.15
-                    slab_deduct = slab_t * span * 2  # 両側面のスラブ厚分
-                    if slab_deduct > 1.0:
-                        deduction += slab_deduct
-                        reasons.append(f"スラブ({adj.name})接続 {jis_round(slab_deduct, 2)} m² → 控除")
-                    break  # 1スラブのみ
+            TOL = 0.001  # 1mm: 「接して」配置された部材の数値誤差を吸収
+            bx0, bx1 = m.pos_x - w / 2, m.pos_x + w / 2
+            by0, by1 = m.pos_y - d / 2, m.pos_y + d / 2
+            if w > d:
+                # X方向の梁: 長手=X・直交=Y
+                run0, run1, cross0, cross1 = bx0, bx1, by0, by1
+            else:
+                run0, run1, cross0, cross1 = by0, by1, bx0, bx1
 
-            net = gross - deduction
+            # スラブ接続部（スラブが取り付く側面のみ、スラブ厚 × 接触長さを控除）
+            for adj in adjacent:
+                if adj.type != 'SLB' or adj.id == m.id:
+                    continue
+                sw, sd = adj.width or 0, adj.depth or 0
+                sx0, sx1 = adj.pos_x - sw / 2, adj.pos_x + sw / 2
+                sy0, sy1 = adj.pos_y - sd / 2, adj.pos_y + sd / 2
+                if w > d:
+                    s_run0, s_run1, s_cross0, s_cross1 = sx0, sx1, sy0, sy1
+                else:
+                    s_run0, s_run1, s_cross0, s_cross1 = sy0, sy1, sx0, sx1
+
+                # 長手方向の重なり = 接触長さ（なければ取り付いていない）
+                contact_len = min(run1, s_run1) - max(run0, s_run0)
+                if contact_len <= TOL:
+                    continue
+                # 直交方向にも接触（または重なり）していること
+                if min(cross1, s_cross1) - max(cross0, s_cross0) < -TOL:
+                    continue
+
+                slab_t = adj.height or 0.15
+                # スラブが梁のどちら側へ広がっているか（端部梁は片側のみ）
+                for side_label, covered in (
+                    ("+", s_cross1 > cross1 + TOL),
+                    ("-", s_cross0 < cross0 - TOL),
+                ):
+                    if not covered:
+                        continue
+                    contact_area = slab_t * contact_len
+                    if contact_area > CONNECTION_THRESHOLD:
+                        deduction += contact_area
+                        reasons.append(
+                            f"スラブ({adj.name})接続({side_label}側) {slab_t:.3f}×{contact_len:.3f}"
+                            f"={jis_round(contact_area, 2)} m² > {CONNECTION_THRESHOLD}m² → 控除"
+                        )
+                    else:
+                        reasons.append(
+                            f"スラブ({adj.name})接続({side_label}側) {jis_round(contact_area, 2)} m²"
+                            f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
+                        )
+
+            net = max(gross - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type=m.type,
                 gross_area=gross, deduction=deduction, net_area=net,
@@ -540,11 +611,11 @@ class EstimationService:
 
             for o in openings:
                 o_area = o.width * o.height
-                if o_area > 0.5:
+                if o_area > SMALL_OPENING_THRESHOLD:
                     deduction += o_area * 2  # 両面から控除
-                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² > 0.5m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
+                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² > {SMALL_OPENING_THRESHOLD}m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
                 else:
-                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² ≤ 0.5m² → 控除なし")
+                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² ≤ {SMALL_OPENING_THRESHOLD}m² → 控除なし")
 
             net = gross - deduction
             return FormworkResult(
@@ -560,22 +631,40 @@ class EstimationService:
             )
 
     @staticmethod
-    def _calc_slab(m, w, h, d) -> FormworkResult:
+    def _calc_slab(m, w, h, d, openings) -> FormworkResult:
         """
         スラブ: 底面のみ
 
         - 面積 = 梁内法で囲まれた面積（≒ 幅 × 奥行）
         - 側面の型枠は計上しない（梁の一部として扱う）
+        - 開口（階段穴等）: 1箇所あたり 0.5m² 以下は控除しない。
+          開口の width × height を平面寸法として扱い、底面1面分のみ控除する
         """
         try:
             area = w * d
             concrete_vol = w * d * h
 
+            deduction = 0.0
             reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
 
+            for o in openings:
+                o_area = (o.width or 0) * (o.height or 0)
+                if o_area > SMALL_OPENING_THRESHOLD:
+                    deduction += o_area
+                    reasons.append(
+                        f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m²"
+                        f" > {SMALL_OPENING_THRESHOLD}m² → 底面控除"
+                    )
+                else:
+                    reasons.append(
+                        f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m²"
+                        f" ≤ {SMALL_OPENING_THRESHOLD}m² → 控除なし"
+                    )
+
+            net = max(area - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='SLB',
-                gross_area=area, deduction=0, net_area=area,
+                gross_area=area, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
             )
         except Exception as e:

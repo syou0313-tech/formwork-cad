@@ -404,6 +404,20 @@ SELECT_WALL_OPENINGS = text("""
     GROUP BY o.member_id
 """)
 
+# スラブ開口（階段穴等）: 幾何側はスラブ開口を減算しないため、
+# 補正層が「閾値超の開口のみ」底面1面分を算術控除する（壁の加算戻しと対称の扱い）
+SELECT_SLAB_OPENINGS = text("""
+    SELECT o.member_id, SUM(o.width * o.height) as total_opn_area
+    FROM openings o
+    JOIN members m ON o.member_id = m.id
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :project_id
+      AND m.type = 'SLB'
+      AND COALESCE(m.is_deleted, false) = false
+      AND (o.width * o.height) > :threshold
+    GROUP BY o.member_id
+""")
+
 # === Cluster Recalculation ===
 IDENTIFY_VICTIM_MEMBERS = text("""
     SELECT id FROM members 
