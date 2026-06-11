@@ -311,12 +311,16 @@ class EstimationService:
             by_type[t]["concrete"] += cv_sum
 
             # By classification (S1-B)
-            ck = (r.formwork_type, r.location_type)
-            if ck not in by_classification:
-                by_classification[ck] = {"count": 0, "formwork_area": 0.0, "concrete_volume": 0.0}
-            by_classification[ck]["count"] += 1
-            by_classification[ck]["formwork_area"] += fw_sum
-            by_classification[ck]["concrete_volume"] += cv_sum
+            # 特殊型枠7種は内訳書の「特殊型枠」セクションで別掲するため、
+            # コア区分(by_classification)から除外する（旧実装は両方に計上され
+            # 内訳書の総合計が特殊型枠分だけ過大になる二重計上だった）
+            if r.member_type not in SPECIAL_TYPES:
+                ck = (r.formwork_type, r.location_type)
+                if ck not in by_classification:
+                    by_classification[ck] = {"count": 0, "formwork_area": 0.0, "concrete_volume": 0.0}
+                by_classification[ck]["count"] += 1
+                by_classification[ck]["formwork_area"] += fw_sum
+                by_classification[ck]["concrete_volume"] += cv_sum
 
             total_fw += fw_sum
             total_cv += cv_sum
