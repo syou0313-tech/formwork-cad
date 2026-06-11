@@ -97,7 +97,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             <header className="h-12 bg-card border-b border-border flex items-center px-4 gap-4">
                 <Link href="/projects" className="hover:opacity-80 transition-opacity">
                     <h1 className="font-semibold text-lg tracking-tight">
-                        <span className="text-blue-500">Antigravity</span> CAD
+                        <span className="text-blue-500">型枠</span>積算CAD
                     </h1>
                 </Link>
 
@@ -169,10 +169,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         {viewMode === '2d' ? '3D' : '2D'}
                     </button>
 
-                    <button title="プロジェクトを保存" aria-label="保存"
-                        className="px-4 py-1.5 text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 rounded shadow-sm">
-                        保存
-                    </button>
+                    {/* 編集はセル/パネル単位で即時にサーバ保存される（旧「保存」ボタンは
+                        onClick が無い死にボタンだったため、誤解を生まない状態表示に置換） */}
+                    <div
+                        className="px-3 py-1.5 text-xs text-muted-foreground flex items-center gap-1.5"
+                        title="編集内容は変更のたびに自動でサーバへ保存されます"
+                    >
+                        <span className="w-2 h-2 rounded-full bg-green-500 inline-block" aria-hidden="true" />
+                        自動保存
+                    </div>
                 </div>
             </header>
 

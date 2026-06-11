@@ -123,52 +123,36 @@ async def recalculate(
     await db.commit()
     await db.refresh(task_record)
 
-    # S2-7: 計算前にスナップショットを自動保存
+    # S2-7: 計算前にスナップショットを自動保存（完全版・SnapshotService 一元管理）
     try:
         from src.db.models import Snapshot
-        from sqlalchemy.orm import selectinload
-        proj_result = await db.execute(
-            select(Project)
-            .options(selectinload(Project.floors))
-            .where(Project.id == project_id)
+        from src.services.snapshot_service import SnapshotService
+
+        snapshot_data = await SnapshotService.build_project_data(db, project_id)
+        auto_snapshot = Snapshot(
+            project_id=project_id,
+            name="自動保存 (再計算前)",
+            description="再計算実行前の自動スナップショット",
+            data=snapshot_data,
         )
-        proj = proj_result.scalar_one_or_none()
-        if proj:
-            snapshot_data = {
-                "floors": [
-                    {
-                        "id": str(f.id),
-                        "name": f.name,
-                        "elevation": f.elevation,
-                        "members": [
-                            {
-                                "id": str(m.id),
-                                "type": m.type,
-                                "name": m.name,
-                                "width": m.width,
-                                "height": m.height,
-                                "depth": m.depth,
-                                "pos_x": m.pos_x,
-                                "pos_y": m.pos_y,
-                                "pos_z": m.pos_z,
-                                "formwork_area": m.formwork_area,
-                                "is_confirmed": m.is_confirmed,
-                                "is_locked": m.is_locked,
-                                "is_deleted": m.is_deleted,
-                            }
-                            for m in f.members
-                        ],
-                    }
-                    for f in proj.floors
-                ]
-            }
-            auto_snapshot = Snapshot(
-                project_id=project_id,
-                name=f"自動保存 (再計算前)",
-                description=f"再計算実行前の自動スナップショット",
-                data=snapshot_data,
+        db.add(auto_snapshot)
+        await db.commit()
+
+        # 自動保存の世代上限: 同名の古い自動保存を5世代だけ残して削除
+        # （無限蓄積で人間が付けた復元ポイントが探せなくなるのを防ぐ）
+        AUTO_SNAPSHOT_KEEP = 5
+        old_autos = (await db.execute(
+            select(Snapshot.id)
+            .where(
+                Snapshot.project_id == project_id,
+                Snapshot.name == "自動保存 (再計算前)",
             )
-            db.add(auto_snapshot)
+            .order_by(Snapshot.created_at.desc())
+            .offset(AUTO_SNAPSHOT_KEEP)
+        )).scalars().all()
+        if old_autos:
+            from sqlalchemy import delete as sa_delete
+            await db.execute(sa_delete(Snapshot).where(Snapshot.id.in_(old_autos)))
             await db.commit()
     except Exception as snap_err:
         logger.warning(f"自動スナップショット保存に失敗（計算は継続）: {snap_err}")

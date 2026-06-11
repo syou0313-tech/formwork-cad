@@ -129,7 +129,7 @@ function LoginForm() {
 
                 {/* フッター */}
                 <div className="text-center text-gray-600 text-xs mt-8 space-y-2">
-                    <p>© 2026 Antigravity CAD. All rights reserved.</p>
+                    <p>© 2026 型枠積算CAD. All rights reserved.</p>
                     <p>
                         <a href="/terms" className="hover:text-gray-400 underline underline-offset-2 transition-colors">利用規約</a>
                         <span className="mx-2">·</span>

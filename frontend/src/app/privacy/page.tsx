@@ -9,7 +9,7 @@ export default function PrivacyPage() {
             <header className="h-12 bg-card border-b border-border flex items-center px-6">
                 <Link href="/" className="hover:opacity-80 transition-opacity">
                     <h1 className="font-semibold text-lg tracking-tight">
-                        <span className="text-blue-500">Antigravity</span> CAD
+                        <span className="text-blue-500">型枠</span>積算CAD
                     </h1>
                 </Link>
             </header>

@@ -63,6 +63,15 @@ export const CalculationSummaryPanel = () => {
                     <div className="flex items-center gap-1 border-l border-zinc-700 pl-4 ml-4">
                         <span className="text-xs text-zinc-500 mr-2">出力:</span>
                         <a
+                            href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/internal-breakdown`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-accent/80 hover:bg-accent text-white px-2 py-1 rounded text-xs no-underline flex items-center gap-1 font-bold"
+                            title="社内フォーマットの内訳書Excelを出力（コア型枠・特殊型枠・補助項目・金物手間）"
+                        >
+                            📑 内訳書
+                        </a>
+                        <a
                             href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/csv`}
                             target="_blank"
                             rel="noopener noreferrer"

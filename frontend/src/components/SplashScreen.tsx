@@ -82,7 +82,7 @@ export function SplashScreen({ minDisplayTime = 3000 }: { minDisplayTime?: numbe
                     <div className="relative">
                         <div className="absolute inset-0 bg-blue-500 blur-3xl opacity-20 animate-pulse" />
                         <h1 className="text-5xl md:text-7xl font-bold tracking-tighter bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-400 select-none">
-                            Antigravity
+                            型枠積算CAD
                         </h1>
                     </div>
                     <span className="text-5xl md:text-7xl font-mono font-bold text-white opacity-80 select-none">CAD</span>

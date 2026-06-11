@@ -97,7 +97,7 @@ class TestSpatialCalculationServiceV2:
         # V2 class should have `generate_solids`. Let's assume it inherits or we use legacy for that part.
         # Actually `SpatialCalculationServiceV2` has `calculate_solids`? No, let's use V1 for solid gen as it is shared.
         
-        from src.services.spatial_calculation_service import SpatialCalculationService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as SpatialCalculationService
         pj_id = spatial_project.id
         await SpatialCalculationService.generate_solids(async_db_session, pj_id)
         
@@ -140,7 +140,7 @@ class TestSpatialCalculationServiceV2:
         async_db_session.add(col)
         await async_db_session.commit()
         
-        from src.services.spatial_calculation_service import SpatialCalculationService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as SpatialCalculationService
         pj_id = spatial_project.id
         await SpatialCalculationService.generate_solids(async_db_session, pj_id)
         

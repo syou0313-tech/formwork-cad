@@ -10,6 +10,7 @@ import {
 } from '@tanstack/react-table';
 import { toast } from 'sonner';
 import { useProjectStore, Member, FormworkType, LocationType } from '@/store/useProjectStore';
+import { HYBRID_B_TYPES } from '@/constants/calculation';
 import { EditableCell } from './EditableCell';
 import { membersApi } from '@/services/api';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
@@ -80,9 +81,12 @@ export const SpreadsheetPanel = () => {
         if (filterLocationType) {
             result = result.filter(m => (m.location_type || 'ABOVE_GROUND') === filterLocationType);
         }
-        // Phase 9: AI検査官モード - 確信度が低い部材のみ表示
+        // Phase 9: AI検査官モード - 確信度が低い かつ 未承認 の部材のみ表示
+        // （承認済みを除外しないと、レビューしても一覧から消えず「残り件数」が見えない）
         if (isAiReviewMode) {
-            result = result.filter(m => (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold);
+            result = result.filter(m =>
+                (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold && !m.is_confirmed
+            );
         }
         return result;
     }, [rawData, filterText, filterType, filterFormworkType, filterLocationType, isAiReviewMode, confidenceThreshold]);
@@ -240,6 +244,7 @@ export const SpreadsheetPanel = () => {
                         column={info.column}
                         table={info.table}
                         updateData={handleUpdateData}
+                        editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                     {info.row.original._isGroup && (
                         <span className="text-xs bg-zinc-700 text-zinc-300 px-1.5 rounded ml-2">
@@ -266,6 +271,7 @@ export const SpreadsheetPanel = () => {
                         table={info.table}
                         updateData={handleUpdateData}
                         type="number"
+                        editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
             ),
@@ -282,6 +288,7 @@ export const SpreadsheetPanel = () => {
                         table={info.table}
                         updateData={handleUpdateData}
                         type="number"
+                        editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
             ),
@@ -298,6 +305,7 @@ export const SpreadsheetPanel = () => {
                         table={info.table}
                         updateData={handleUpdateData}
                         type="number"
+                        editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
             ),
@@ -406,11 +414,14 @@ export const SpreadsheetPanel = () => {
             },
         }),
         columnHelper.accessor(m => {
+            // バックエンドのハイブリッド読込（calculation_service.py / HYBRID_B_TYPES）と
+            // 同一ロジックで表示する。画面の行の数字＝合計・内訳書の数字、を崩さない
             const mode = useProjectStore.getState().calculationMode;
-            const area = mode === 'standard'
-                ? (m.formwork_area_sfcgal ?? m.formwork_area)
-                : m.formwork_area;
-            return area;
+            if (m.is_locked) return m.formwork_area;             // 人間確定値
+            if (mode !== 'standard') return m.formwork_area;
+            return HYBRID_B_TYPES.has(m.type)
+                ? (m.formwork_area_sfcgal ?? m.formwork_area)    // 幾何(B)優先
+                : m.formwork_area;                                // 積算式(A): 特殊型枠・形状特異型
         }, {
             id: 'formwork_area_display',
             header: '型枠面積 (m²)',
@@ -424,10 +435,36 @@ export const SpreadsheetPanel = () => {
                 );
             },
         }),
+        columnHelper.accessor('needs_review', {
+            header: '⚠',
+            size: 60,
+            cell: info => {
+                const m = info.row.original;
+                if (m.needs_review) {
+                    return (
+                        <div className="text-center cursor-help" title={m.review_reason || '要確認'}>
+                            ⚠️
+                        </div>
+                    );
+                }
+                const conf = m.confidence_score ?? m.confidence;
+                if (conf !== undefined && conf < 1.0 && !m.is_confirmed) {
+                    return (
+                        <div
+                            className="text-center text-amber-400 text-xs cursor-help"
+                            title={`AI読取の確信度 ${(conf * 100).toFixed(0)}%（未承認）`}
+                        >
+                            {(conf * 100).toFixed(0)}%
+                        </div>
+                    );
+                }
+                return null;
+            },
+        }),
         columnHelper.accessor('is_locked', {
             header: '🔒',
             size: 50,
-            cell: info => <div className="text-center">{info.getValue() ? <span title="Locked">🔒</span> : ''}</div>,
+            cell: info => <div className="text-center">{info.getValue() ? <span title="ロック中（人間確定値・再計算で上書きされません）">🔒</span> : ''}</div>,
         }),
     ], [handleUpdateData, rawData]);
 

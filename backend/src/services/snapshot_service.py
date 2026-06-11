@@ -1,0 +1,222 @@
+"""スナップショットの作成・復元（完全往復）
+
+旧実装の問題（2026-06-11 監査で検出・修正）:
+- 復元時に geometry の Y 境界へ pos_z を使う軸バグ → 部材が誤った平面に再構築される
+- 型枠区分(formwork_type/location_type)・確信度・needs_review・通り芯・開口が
+  スナップショットに含まれず、復元のたびに業務データが消失する
+
+本サービスが「何を保存し何を戻すか」の単一情報源。作成側(自動/手動)と復元側の両方が使う。
+"""
+import logging
+from uuid import UUID, uuid4
+
+from geoalchemy2.elements import WKTElement
+from shapely.geometry import box
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from src.db.models import Floor, Grid, IntegrityStatus, Member, Opening, Project
+
+logger = logging.getLogger(__name__)
+
+
+def _enum_value(v):
+    """SQLAlchemy Enum / str / None を JSON 安全な値へ"""
+    if v is None:
+        return None
+    return v.value if hasattr(v, "value") else v
+
+
+class SnapshotService:
+    """プロジェクト状態の完全スナップショット（floors + grids + members + openings）"""
+
+    @staticmethod
+    async def build_project_data(db: AsyncSession, project_id: UUID) -> dict:
+        """現在のプロジェクト状態を完全な dict にシリアライズする"""
+        proj_result = await db.execute(
+            select(Project)
+            .options(
+                selectinload(Project.floors).selectinload(Floor.members).selectinload(Member.openings),
+                selectinload(Project.floors).selectinload(Floor.grids),
+            )
+            .where(Project.id == project_id)
+        )
+        proj = proj_result.scalar_one_or_none()
+        if proj is None:
+            return {"floors": []}
+
+        floors = []
+        for f in proj.floors:
+            floors.append({
+                "id": str(f.id),
+                "name": f.name,
+                "elevation": f.elevation,
+                "grids": [
+                    {
+                        "id": str(g.id),
+                        "axis_type": g.axis_type,
+                        "label": g.label,
+                        "coordinate": g.coordinate,
+                    }
+                    for g in (f.grids or [])
+                ],
+                "members": [
+                    {
+                        "id": str(m.id),
+                        "type": m.type,
+                        "name": m.name,
+                        "width": m.width,
+                        "height": m.height,
+                        "depth": m.depth,
+                        "pos_x": m.pos_x,
+                        "pos_y": m.pos_y,
+                        "pos_z": m.pos_z,
+                        "offset_x": m.offset_x,
+                        "offset_y": m.offset_y,
+                        "offset_z": m.offset_z,
+                        "grid_id_x": str(m.grid_id_x) if m.grid_id_x else None,
+                        "grid_id_y": str(m.grid_id_y) if m.grid_id_y else None,
+                        "is_confirmed": m.is_confirmed,
+                        "is_locked": m.is_locked,
+                        "is_deleted": m.is_deleted,
+                        "is_snapped": m.is_snapped,
+                        "confidence_score": m.confidence_score,
+                        "integrity_status": _enum_value(m.integrity_status),
+                        "integrity_message": m.integrity_message,
+                        "rebar_size": m.rebar_size,
+                        "formwork_type": _enum_value(m.formwork_type),
+                        "location_type": _enum_value(m.location_type),
+                        "formwork_area": m.formwork_area,
+                        "formwork_area_sfcgal": m.formwork_area_sfcgal,
+                        "concrete_volume": m.concrete_volume,
+                        "effective_area": m.effective_area,
+                        "needs_review": m.needs_review,
+                        "review_reason": m.review_reason,
+                        "openings": [
+                            {
+                                "id": str(o.id),
+                                "type": o.type,
+                                "name": o.name,
+                                "width": o.width,
+                                "height": o.height,
+                                "offset_x": o.offset_x,
+                                "offset_z": o.offset_z,
+                                "area": o.area,
+                                "is_deducted": getattr(o, "is_deducted", None),
+                            }
+                            for o in (m.openings or [])
+                        ],
+                    }
+                    for m in f.members
+                ],
+            })
+        return {"floors": floors, "schema_version": 2}
+
+    @staticmethod
+    async def restore_project_data(db: AsyncSession, project_id: UUID, data: dict) -> dict:
+        """スナップショット dict からプロジェクト状態を復元する。
+
+        - geometry は pos_x/pos_y（正しい軸）で再構築
+        - solid/net geometry は復元しない（次回の積算実行で再生成される）
+        - 旧形式（v1: フィールド欠落）のデータも .get フォールバックで復元可能
+        """
+        # 既存の Floor を全削除（Cascade で members/grids/openings も削除）
+        await db.execute(delete(Floor).where(Floor.project_id == project_id))
+        await db.flush()
+
+        floors_restored = 0
+        members_restored = 0
+
+        for f_data in data.get("floors", []):
+            floor_id = UUID(f_data["id"])
+            db.add(Floor(
+                id=floor_id,
+                project_id=project_id,
+                name=f_data["name"],
+                elevation=f_data.get("elevation", 0.0),
+            ))
+            floors_restored += 1
+
+            for g_data in f_data.get("grids", []):
+                db.add(Grid(
+                    id=UUID(g_data["id"]) if g_data.get("id") else uuid4(),
+                    floor_id=floor_id,
+                    axis_type=g_data["axis_type"],
+                    label=g_data.get("label", ""),
+                    coordinate=g_data.get("coordinate", 0.0),
+                ))
+
+            for m_data in f_data.get("members", []):
+                width = m_data.get("width") or 0.5
+                depth = m_data.get("depth") or 0.5
+                pos_x = m_data.get("pos_x", 0.0)
+                pos_y = m_data.get("pos_y", 0.0)
+
+                # 2D フットプリントは XY 平面（旧実装は Y に pos_z を使う軸バグがあった）
+                polygon = box(
+                    pos_x - width / 2, pos_y - depth / 2,
+                    pos_x + width / 2, pos_y + depth / 2,
+                )
+
+                integrity = m_data.get("integrity_status")
+                try:
+                    integrity_enum = IntegrityStatus(integrity) if integrity else IntegrityStatus.VALID
+                except ValueError:
+                    integrity_enum = IntegrityStatus.VALID
+
+                member = Member(
+                    id=UUID(m_data["id"]),
+                    floor_id=floor_id,
+                    type=m_data["type"],
+                    name=m_data["name"],
+                    width=m_data.get("width"),
+                    height=m_data.get("height"),
+                    depth=m_data.get("depth"),
+                    pos_x=pos_x,
+                    pos_y=pos_y,
+                    pos_z=m_data.get("pos_z", 0.0),
+                    offset_x=m_data.get("offset_x", 0.0),
+                    offset_y=m_data.get("offset_y", 0.0),
+                    offset_z=m_data.get("offset_z", 0.0),
+                    grid_id_x=UUID(m_data["grid_id_x"]) if m_data.get("grid_id_x") else None,
+                    grid_id_y=UUID(m_data["grid_id_y"]) if m_data.get("grid_id_y") else None,
+                    geometry=WKTElement(polygon.wkt, srid=0),
+                    is_confirmed=m_data.get("is_confirmed", False),
+                    is_locked=m_data.get("is_locked", False),
+                    is_deleted=m_data.get("is_deleted", False),
+                    is_snapped=m_data.get("is_snapped", False),
+                    confidence_score=m_data.get("confidence_score", 1.0),
+                    integrity_status=integrity_enum,
+                    integrity_message=m_data.get("integrity_message"),
+                    rebar_size=m_data.get("rebar_size"),
+                    formwork_type=m_data.get("formwork_type") or "NORMAL",
+                    location_type=m_data.get("location_type") or "ABOVE_GROUND",
+                    formwork_area=m_data.get("formwork_area"),
+                    formwork_area_sfcgal=m_data.get("formwork_area_sfcgal"),
+                    concrete_volume=m_data.get("concrete_volume"),
+                    effective_area=m_data.get("effective_area"),
+                    needs_review=m_data.get("needs_review", False),
+                    review_reason=m_data.get("review_reason"),
+                )
+                db.add(member)
+                members_restored += 1
+
+                for o_data in m_data.get("openings", []):
+                    opening_kwargs = dict(
+                        id=UUID(o_data["id"]) if o_data.get("id") else uuid4(),
+                        member_id=member.id,
+                        type=o_data.get("type", "WIN"),
+                        name=o_data.get("name"),
+                        width=o_data.get("width", 0.0),
+                        height=o_data.get("height", 0.0),
+                        offset_x=o_data.get("offset_x", 0.0),
+                        offset_z=o_data.get("offset_z", 0.0),
+                        area=o_data.get("area"),
+                    )
+                    if o_data.get("is_deducted") is not None:
+                        opening_kwargs["is_deducted"] = o_data["is_deducted"]
+                    db.add(Opening(**opening_kwargs))
+
+        await db.commit()
+        return {"floors": floors_restored, "members": members_restored}

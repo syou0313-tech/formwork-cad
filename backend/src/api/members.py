@@ -22,8 +22,16 @@ from src.services.spatial_calculation_service_v2 import SpatialCalculationServic
 router = APIRouter()
 
 
+# 全部材型（計算エンジン estimation_service の14部材型 + 特殊型枠7種と完全一致させる。
+# ここに無い型は API の作成/更新/レスポンス検証で 422/500 になり「編集できない部材」が生まれる）
 MemberType = Literal[
-    'COL', 'GIR', 'BEM', 'WAL', 'SLB', 'STR', 'FND', 'FGB', 'RWL', 'PAR', 'PIT', 'OTH', 'OPN', 'DOM'
+    # コア14部材型
+    'COL', 'GIR', 'BEM', 'WAL', 'SLB', 'STR', 'FND', 'FGB', 'RWL', 'PAR', 'PIT',
+    'DOM', 'EVE', 'HRW',
+    # 特殊型枠7種（檀社長社内フォーマットの特殊型枠セクション）
+    'MIZ', 'KMB', 'JTK', 'YDS', 'LAS', 'UCH', 'SUC',
+    # その他・開口
+    'OTH', 'OPN',
 ]
 
 # 型枠区分（檀社長社内フォーマット用・2026-05-12 追加）
@@ -407,9 +415,17 @@ async def update_member(
     member = await verify_member_access(db, member_id, org_id)
 
     if member.is_locked:
+        # ロック解除（is_locked: true→false）だけは許可する。
+        # 旧実装は解除リクエストも 403 で拒否する「片道ロック」になっており、
+        # 誤ロック時に管理者の全部材一括解除しか戻す手段が無かった。
+        if member_in.is_locked is False:
+            member.is_locked = False
+            await db.commit()
+            await db.refresh(member)
+            return _member_to_response(member)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="この部材はロックされています"
+            detail="この部材はロックされています（解除するにはロックを外してください）"
         )
 
     member.type = member_in.type

@@ -544,58 +544,6 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
       AND solid_geometry IS NOT NULL
 """)
 
-# バッチ差分計算（タイプ別）
-# 対象タイプの部材に対して、上位タイプとの干渉を一括で引く
-BATCH_DIFF_BY_TYPE = text("""
-    UPDATE members target
-    SET net_geometry = (
-        SELECT COALESCE(
-            ST_Force3D(
-                ST_3DDifference(
-                    target.net_geometry,
-                    (SELECT ST_Union(s.solid_geometry)
-                     FROM members s
-                     JOIN floors fs ON s.floor_id = fs.id
-                     WHERE fs.project_id = :project_id
-                       AND s.type = ANY(:subtrahend_types)
-                       AND s.solid_geometry IS NOT NULL
-                       -- Explicit Z-Range Check (Robust against 2D fallback)
-                       AND ST_ZMax(s.solid_geometry) >= ST_ZMin(target.net_geometry)
-                       AND ST_ZMin(s.solid_geometry) <= ST_ZMax(target.net_geometry)
-                       AND s.solid_geometry &&& target.net_geometry
-                       AND ST_3DIntersects(
-                           ST_CollectionExtract(s.solid_geometry, 3), 
-                           ST_CollectionExtract(target.net_geometry, 3)
-                       )
-                    )
-                )
-            ),
-            target.net_geometry
-        )
-    )
-    FROM floors f
-    WHERE target.floor_id = f.id
-      AND f.project_id = :project_id
-      AND target.type = :target_type
-      AND target.solid_geometry IS NOT NULL
-      AND EXISTS (
-          SELECT 1
-          FROM members s
-          JOIN floors fs ON s.floor_id = fs.id
-          WHERE fs.project_id = :project_id
-            AND s.type = ANY(:subtrahend_types)
-            AND s.solid_geometry IS NOT NULL
-            -- Explicit Z-Range Check (Robust against 2D fallback)
-            AND ST_ZMax(s.solid_geometry) >= ST_ZMin(target.net_geometry)
-            AND ST_ZMin(s.solid_geometry) <= ST_ZMax(target.net_geometry)
-            AND s.solid_geometry &&& target.net_geometry
-            AND ST_3DIntersects(
-                ST_CollectionExtract(s.solid_geometry, 3), 
-                ST_CollectionExtract(target.net_geometry, 3)
-            )
-      )
-""")
-
 # バッチ差分計算（安全版 - SFCGAL例外をキャッチ）
 BATCH_DIFF_BY_TYPE_SAFE = text("""
     WITH targets AS (

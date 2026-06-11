@@ -266,85 +266,67 @@ export default function Sidebar() {
                 <MemberEditor memberId={selectedMemberIds[0]} />
             )}
 
-            {/* Revive Panel (Garbage Recovery) */}
-            {selectedMemberIds.length > 0 && currentFloor?.members.some(m => selectedMemberIds.includes(m.id) && m.integrity_status === 'IGNORED') && (
-                <div className="p-2 bg-amber-900/30 border-b border-amber-800 animate-slide-in">
-                    <div className="text-xs text-amber-200 mb-2 font-bold flex items-center gap-2">
-                        <span>♻️</span> ゴミ箱から救出 (Revive)
-                    </div>
-                    <div className="grid grid-cols-1 gap-2">
-                        <button
-                            onClick={async () => {
-                                const { membersApi } = await import('@/services/api');
-                                const { updateMember, clearSelection } = useProjectStore.getState();
-
-                                for (const id of selectedMemberIds) {
-                                    const member = currentFloor?.members.find(m => m.id === id);
-                                    if (!member || member.integrity_status !== 'IGNORED') continue;
-
-                                    const newName = (member.name === 'Unknown' || !member.name) ? '(NO NAME)' : member.name;
-
-                                    try {
-                                        await membersApi.update(id, {
-                                            integrity_status: 'VALID',
-                                            type: 'COL',
-                                            name: newName
-                                        });
-                                        updateMember(id, { integrity_status: 'VALID', type: 'COL', name: newName });
-                                        toast.success(`復活しました: ${newName}`);
-                                    } catch {
-                                        toast.error('復活に失敗しました');
-                                    }
-                                }
-                                clearSelection();
-                            }}
-                            className="w-full py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs font-bold shadow-sm"
-                        >
-                            柱として復活 (Revive as Column)
-                        </button>
-                        <button
-                            onClick={async () => {
-                                const { membersApi } = await import('@/services/api');
-                                const { updateMember, clearSelection } = useProjectStore.getState();
-
-                                for (const id of selectedMemberIds) {
-                                    const member = currentFloor?.members.find(m => m.id === id);
-                                    if (!member || member.integrity_status !== 'IGNORED') continue;
-
-                                    const newName = (member.name === 'Unknown' || !member.name) ? '(NO NAME)' : member.name;
-
-                                    try {
-                                        await membersApi.update(id, {
-                                            integrity_status: 'VALID',
-                                            type: 'WAL',
-                                            name: newName
-                                        });
-                                        updateMember(id, { integrity_status: 'VALID', type: 'WAL', name: newName });
-                                        toast.success(`復活しました: ${newName}`);
-                                    } catch {
-                                        toast.error('復活に失敗しました');
-                                    }
-                                }
-                                clearSelection();
-                            }}
-                            className="w-full py-1.5 bg-zinc-600 hover:bg-zinc-500 text-white rounded text-xs shadow-sm"
-                        >
-                            壁として復活 (Revive as Wall)
-                        </button>
-                    </div>
-                </div>
-            )}
-
-            {/* Ghost Creation (Missing Member Recovery) */}
+            {/* 部材を追加（AIの拾い漏れを人間が補う経路）
+                旧「Ghost Creation」(setCalculationMode を呼ぶだけのデッドボタン) と
+                旧「Revive パネル」(DBに存在しない IGNORED 状態を待ち続ける死に機能・
+                発動しても部分PUTで部材を原点へ飛ばす破壊バグ持ち) を撤去して置換 */}
             <div className="p-2 border-b border-gray-700">
-                <button
-                    onClick={() => {
-                        useProjectStore.getState().setCalculationMode('standard');
-                    }}
-                    className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-bold transition-colors shadow-lg"
-                >
-                    <span>👻</span> 柱を追加 (Ghost Creation)
-                </button>
+                <div className="flex gap-1">
+                    <select
+                        id="add-member-type"
+                        defaultValue="COL"
+                        title="追加する部材の種別"
+                        className="flex-1 bg-zinc-800 border border-zinc-600 rounded px-1 py-1.5 text-xs"
+                    >
+                        <option value="COL">柱</option>
+                        <option value="GIR">大梁</option>
+                        <option value="BEM">小梁</option>
+                        <option value="WAL">壁</option>
+                        <option value="SLB">スラブ</option>
+                        <option value="FND">基礎</option>
+                        <option value="FGB">地中梁</option>
+                        <option value="MIZ">溝型枠</option>
+                        <option value="KMB">釜場型枠</option>
+                        <option value="JTK">人通孔型枠</option>
+                        <option value="YDS">床段差型枠</option>
+                        <option value="LAS">ラス型枠</option>
+                        <option value="UCH">打継止め型枠</option>
+                        <option value="SUC">スラブ打継型枠</option>
+                    </select>
+                    <button
+                        onClick={async () => {
+                            if (!currentFloorId || !currentProject) {
+                                toast.error('階を選択してください');
+                                return;
+                            }
+                            const typeSel = document.getElementById('add-member-type') as HTMLSelectElement | null;
+                            const type = typeSel?.value || 'COL';
+                            try {
+                                const { membersApi } = await import('@/services/api');
+                                const count = (currentFloor?.members.filter(m => m.type === type).length || 0) + 1;
+                                const res = await membersApi.create(currentFloorId, {
+                                    type,
+                                    name: `${type}-追加${count}`,
+                                    pos_x: 0, pos_y: 0, pos_z: 0,
+                                });
+                                const created = res?.data;
+                                await useProjectStore.getState().fetchProject(currentProject.id);
+                                if (created?.id) {
+                                    useProjectStore.getState().clearSelection();
+                                    useProjectStore.getState().selectMember(created.id);
+                                }
+                                toast.success('部材を追加しました。一覧表で寸法・位置を入力してください');
+                            } catch (e: unknown) {
+                                const message = e instanceof Error ? e.message : String(e);
+                                toast.error(`追加に失敗しました: ${message}`);
+                            }
+                        }}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-bold transition-colors shadow-lg"
+                        title="選択した種別の部材を追加し、一覧表で寸法・位置を入力する"
+                    >
+                        ＋追加
+                    </button>
+                </div>
             </div>
 
             {/* 通り芯エディタ */}
@@ -372,10 +354,6 @@ export default function Sidebar() {
                             type={type}
                             members={members}
                             selectedMemberIds={selectedMemberIds}
-                            onSelect={(id) => {
-                                clearSelection();
-                                selectMember(id);
-                            }}
                         />
                     ))}
                 </div>

@@ -9,8 +9,26 @@ import { useProjectStore, Member } from '@/store/useProjectStore';
  * 重大な整合性エラーのみを表示し、人間による裁定を可能にする。
  * 軽微な矛盾（30mm未満のズレ等）は自動スナップで解決されるため表示しない。
  */
+const isIssueMember = (m: Member) =>
+    m.integrity_status === 'WARNING' ||
+    m.integrity_status === 'INVALID' ||
+    m.needs_review === true;
+
 export const WarningList = () => {
-    const { currentProject, currentFloorId, selectMember, clearSelection } = useProjectStore();
+    const { currentProject, currentFloorId, selectMember, clearSelection, setCurrentFloor } = useProjectStore();
+
+    // 他階の要確認件数（「現在階ゼロ＝全館OK」の誤認を防ぐ）
+    const otherFloorIssues = useMemo(() => {
+        if (!currentProject) return [] as { floorId: string; floorName: string; count: number }[];
+        return currentProject.floors
+            .filter(f => f.id !== currentFloorId)
+            .map(f => ({
+                floorId: f.id,
+                floorName: f.name,
+                count: f.members.filter(isIssueMember).length,
+            }))
+            .filter(x => x.count > 0);
+    }, [currentProject, currentFloorId]);
 
     // 重大な警告を持つ部材をフィルタリング
     const warningMembers = useMemo(() => {
@@ -70,11 +88,31 @@ export const WarningList = () => {
         return combined;
     }, [warningMembers, errorMembers]);
 
+    // 他階バッジ（クリックでその階へ移動）
+    const otherFloorBadges = otherFloorIssues.length > 0 && (
+        <div className="px-3 py-2 border-t border-zinc-700 bg-zinc-900/60 text-xs text-gray-400 flex flex-wrap items-center gap-1.5">
+            <span>他の階:</span>
+            {otherFloorIssues.map(x => (
+                <button
+                    key={x.floorId}
+                    onClick={() => setCurrentFloor(x.floorId)}
+                    className="bg-amber-900/50 hover:bg-amber-800 text-amber-200 px-1.5 py-0.5 rounded"
+                    title={`${x.floorName} の要確認部材へ移動`}
+                >
+                    {x.floorName} ⚠{x.count}
+                </button>
+            ))}
+        </div>
+    );
+
     if (allIssueMembers.length === 0) {
         return (
-            <div className="p-4 text-center text-gray-500 text-sm">
-                <span className="text-2xl block mb-2">✅</span>
-                重大な警告はありません
+            <div>
+                <div className="p-4 text-center text-gray-500 text-sm">
+                    <span className="text-2xl block mb-2">✅</span>
+                    この階に重大な警告はありません
+                </div>
+                {otherFloorBadges}
             </div>
         );
     }
@@ -121,6 +159,7 @@ export const WarningList = () => {
                     </div>
                 ))}
             </div>
+            {otherFloorBadges}
         </div>
     );
 };

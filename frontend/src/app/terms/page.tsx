@@ -9,7 +9,7 @@ export default function TermsPage() {
             <header className="h-12 bg-card border-b border-border flex items-center px-6">
                 <Link href="/" className="hover:opacity-80 transition-opacity">
                     <h1 className="font-semibold text-lg tracking-tight">
-                        <span className="text-blue-500">Antigravity</span> CAD
+                        <span className="text-blue-500">型枠</span>積算CAD
                     </h1>
                 </Link>
             </header>
@@ -21,7 +21,7 @@ export default function TermsPage() {
                 <section className="space-y-8 text-sm leading-7 text-foreground/90">
                     <div>
                         <h3 className="font-semibold text-base mb-2">第1条（適用）</h3>
-                        <p>本利用規約（以下「本規約」）は、Antigravity CAD（以下「本サービス」）の利用に関する条件を定めるものです。ユーザーは本規約に同意した上で本サービスを利用するものとします。</p>
+                        <p>本利用規約（以下「本規約」）は、型枠積算CAD（以下「本サービス」）の利用に関する条件を定めるものです。ユーザーは本規約に同意した上で本サービスを利用するものとします。</p>
                     </div>
 
                     <div>

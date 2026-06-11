@@ -559,10 +559,22 @@ async def revoke_approval(
             detail="承認取り消しには管理者権限が必要です"
         )
 
+    # 安全率係数を元に戻す（承認時に乗算した分を除算で復元）。
+    # これを行わないと revoke → 再承認 で係数が複利で掛かる（非冪等事故）
+    applied_factor = (project.settings or {}).get("safety_factor", 1.0)
+    if applied_factor and applied_factor != 1.0:
+        await db.execute(text("""
+            UPDATE members SET formwork_area = formwork_area / :factor
+            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
+              AND formwork_area IS NOT NULL
+              AND COALESCE(is_deleted, false) = false
+        """), {"pid": str(project_id), "factor": applied_factor})
+
     # settings を更新
     project.settings = {
         **(project.settings or {}),
         "status": "draft",
+        "safety_factor": 1.0,
         "revoked_by": str(current_user.id),
         "revoked_at": datetime.utcnow().isoformat()
     }

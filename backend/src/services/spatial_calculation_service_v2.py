@@ -886,6 +886,9 @@ class SpatialCalculationServiceV2:
             return {"updated_count": 0, "safety_factor": 1.0}
 
         # 型枠面積に安全率係数を乗算
+        # 冪等性の担保: 承認フロー側の「承認済みなら400」ガード ＋ 承認取り消し時の除算復元。
+        # ロック部材も対象に含める（承認中は全部材ロック＝再計算が走らないため、
+        # 乗算と除算が全部材で対称になり、手動ロック部材の値も正確に復元される）
         sql = text("""
             UPDATE members
             SET formwork_area = formwork_area * :factor
@@ -893,6 +896,7 @@ class SpatialCalculationServiceV2:
                 SELECT id FROM floors WHERE project_id = :pid
             )
             AND formwork_area IS NOT NULL
+            AND COALESCE(is_deleted, false) = false
         """)
         result = await db.execute(sql, {"factor": safety_factor, "pid": str(project_id)})
         await db.commit()

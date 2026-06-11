@@ -19,10 +19,14 @@ router = APIRouter()
 
 
 class SnapshotCreate(BaseModel):
-    """スナップショット作成リクエスト"""
+    """スナップショット作成リクエスト
+
+    data を省略（または空 dict）した場合はサーバ側で現在のプロジェクト状態を
+    完全シリアライズして保存する（推奨・通り芯/開口/型枠区分を含む完全版）。
+    """
     name: str
     description: str | None = None
-    data: dict
+    data: dict | None = None
 
 
 class SnapshotResponse(BaseModel):
@@ -116,11 +120,17 @@ async def create_snapshot(
     # IDOR対策
     await verify_project_access(db, project_id, org_id)
 
+    # data 未指定ならサーバ側で完全スナップショットを構築する
+    data = snapshot_in.data
+    if not data:
+        from src.services.snapshot_service import SnapshotService
+        data = await SnapshotService.build_project_data(db, project_id)
+
     snapshot = Snapshot(
         project_id=project_id,
         name=snapshot_in.name,
         description=snapshot_in.description,
-        data=snapshot_in.data
+        data=data
     )
 
     db.add(snapshot)
@@ -151,56 +161,33 @@ async def restore_snapshot(
     project_id = snapshot.project_id
     data = snapshot.data
 
+    from src.services.snapshot_service import SnapshotService
+
     try:
-        # 既存のFloorを全削除（CascadeでMemberも削除）
-        await db.execute(delete(Floor).where(Floor.project_id == project_id))
-        await db.flush()
-
-        # データの復元
-        floors_data = data.get("floors", [])
-        for f_data in floors_data:
-            floor_id = UUID(f_data['id'])
-            floor = Floor(
-                id=floor_id,
+        # 復元前の現在状態を安全スナップショットとして保存（復元の取り消しを可能にする）
+        try:
+            current_data = await SnapshotService.build_project_data(db, project_id)
+            db.add(Snapshot(
                 project_id=project_id,
-                name=f_data['name'],
-                elevation=f_data['elevation']
-            )
-            db.add(floor)
+                name="自動保存 (復元前)",
+                description=f"スナップショット「{snapshot.name}」復元前の自動保存",
+                data=current_data,
+            ))
+            await db.commit()
+        except Exception as pre_err:
+            await db.rollback()
+            # 安全スナップショットの失敗は復元を止めない（ログのみ）
+            import logging
+            logging.getLogger(__name__).warning(f"復元前スナップショット失敗: {pre_err}")
 
-            members_data = f_data.get('members', [])
-            for m_data in members_data:
-                width = m_data.get('width', 0.5) or 0.5
-                depth = m_data.get('depth', 0.5) or 0.5
-                pos_x = m_data['pos_x']
-                pos_z = m_data['pos_z']
-
-                minx = pos_x - width / 2
-                maxx = pos_x + width / 2
-                miny = pos_z - depth / 2
-                maxy = pos_z + depth / 2
-                polygon = box(minx, miny, maxx, maxy)
-
-                member = Member(
-                    id=UUID(m_data['id']),
-                    floor_id=floor_id,
-                    type=m_data['type'],
-                    name=m_data['name'],
-                    width=m_data.get('width'),
-                    height=m_data.get('height'),
-                    depth=m_data.get('depth'),
-                    pos_x=pos_x,
-                    pos_y=m_data['pos_y'],
-                    pos_z=pos_z,
-                    geometry=WKTElement(polygon.wkt, srid=0),
-                    is_confirmed=m_data.get('is_confirmed', False),
-                    is_locked=m_data.get('is_locked', False),
-                    is_deleted=m_data.get('is_deleted', False)
-                )
-                db.add(member)
-
-        await db.commit()
-        return {"message": "復元しました", "snapshot_id": str(snapshot.id)}
+        # 完全復元（通り芯・開口・型枠区分・確信度・needs_review を含む。
+        # 旧実装の「Y境界に pos_z を使う軸バグ」も SnapshotService 側で解消済み）
+        stats = await SnapshotService.restore_project_data(db, project_id, data)
+        return {
+            "message": "復元しました",
+            "snapshot_id": str(snapshot.id),
+            **stats,
+        }
 
     except Exception as e:
         await db.rollback()

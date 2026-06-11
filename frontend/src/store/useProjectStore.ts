@@ -35,6 +35,7 @@ export interface Member {
     is_anchor?: boolean;
     relative_x?: number;
     relative_y?: number;
+    pickup_order?: number; // 拾い順（スプレッドシート # 列で使用）
     // Parametric Positioning (Grid + Offset)
     grid_id_x?: string | null;
     grid_id_y?: string | null;
@@ -373,8 +374,9 @@ export const useProjectStore = create<ProjectState>()(
 
                 if (!targetMember) return;
 
-                // Verified Lock Check
+                // Verified Lock Check（無通知 return は phantom 値の温床なので必ず通知する）
                 if (targetMember.is_locked) {
+                    toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
                     return;
                 }
 
@@ -412,7 +414,52 @@ export const useProjectStore = create<ProjectState>()(
 
                 // API Call
                 try {
-                    await membersApi.update(memberId, updatedMember);
+                    const res = await membersApi.update(memberId, updatedMember);
+                    // サーバ確定値で store を上書きする:
+                    // - resolve_dimensions のマスター値補完（0入力→マスター値）を画面に反映
+                    // - バックエンドの増分再計算（recalculate_member_cluster）後の面積を拾う
+                    const serverMember = res?.data;
+                    if (serverMember && serverMember.id) {
+                        const apply = (m: Member) => (m.id === memberId ? { ...m, ...serverMember } : m);
+                        set((s) => {
+                            if (!s.currentProject) return s;
+                            return {
+                                currentProject: {
+                                    ...s.currentProject,
+                                    floors: s.currentProject.floors.map(f => ({
+                                        ...f, members: f.members.map(apply),
+                                    })),
+                                },
+                            };
+                        });
+                    }
+                    // 寸法・座標変更時はバックエンドが background で周辺クラスタを
+                    // 再計算するため、少し待ってから該当部材だけ再取得して面積を最新化する
+                    if (isGeometryChange) {
+                        setTimeout(async () => {
+                            try {
+                                const fresh = await membersApi.get(memberId);
+                                const freshMember = fresh?.data;
+                                if (!freshMember?.id) return;
+                                set((s) => {
+                                    if (!s.currentProject) return s;
+                                    return {
+                                        currentProject: {
+                                            ...s.currentProject,
+                                            floors: s.currentProject.floors.map(f => ({
+                                                ...f,
+                                                members: f.members.map(m =>
+                                                    m.id === memberId ? { ...m, ...freshMember, isDirty: false } : m
+                                                ),
+                                            })),
+                                        },
+                                    };
+                                });
+                            } catch {
+                                // 再取得失敗は致命的でない（次回の積算実行/リロードで整合する）
+                            }
+                        }, 2500);
+                    }
                 } catch {
                     toast.error("部材の更新に失敗しました");
                     // Revert logic omitted for brevity

@@ -120,7 +120,7 @@ class EstimationService:
             if m.type in ('COL','GIR','BEM','SLB','PIT','DOM','EVE') and d == 0:
                 dim_errors.append("奥行(depth)が未入力")
             if dim_errors:
-                guidance = "、".join(dim_errors) + "。SpreadsheetPanel で寸法を入力してください"
+                guidance = "、".join(dim_errors) + "。部材一覧表で寸法を入力してください"
                 r = FormworkResult(
                     member_id=str(m.id), member_name=m.name, member_type=m.type,
                     gross_area=0, deduction=0, net_area=0, concrete_volume=0,

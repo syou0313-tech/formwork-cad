@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/formwork_db"
 
+    # Redis（進捗共有・Celery と同一インスタンス。コンテナ環境では compose の
+    # REDIS_URL=redis://redis:6379/0 が注入される。このフィールドが無いと
+    # ProgressService が localhost へフォールバックし、プロセス間で進捗が共有されない）
+    REDIS_URL: str = "redis://localhost:6379/0"
+
     # Server
     BACKEND_HOST: str = "0.0.0.0"
     BACKEND_PORT: int = 8000

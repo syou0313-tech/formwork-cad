@@ -85,6 +85,8 @@ export const SpreadsheetTable = ({
                         // @ts-expect-error _isGroup is a virtual property
                         const isSelected = selectedMemberIds.includes(row.original.id) || (row.original._isGroup && selectedMemberIds.length > 0 && false);
                         const isDeleted = row.original.is_deleted;
+                        // 要確認部材は行全体をハイライト（主編集面で問題行を識別できるように）
+                        const needsReview = !!row.original.needs_review && !isDeleted;
 
                         // Group Separation Logic (Only in Non-Group Mode)
                         const prevRow = rows[virtualRow.index - 1];
@@ -103,7 +105,7 @@ export const SpreadsheetTable = ({
                                         }
                                     }
                                 }}
-                                className={`spreadsheet-row ${isSelected ? 'selected' : ''} ${isDeleted ? 'deleted' : ''} ${isNewGroup ? 'spreadsheet-row-group-start' : ''}`}
+                                className={`spreadsheet-row ${isSelected ? 'selected' : ''} ${isDeleted ? 'deleted' : ''} ${needsReview ? 'bg-red-950/40' : ''} ${isNewGroup ? 'spreadsheet-row-group-start' : ''}`}
                                 /* eslint-disable-next-line react/forbid-component-props, react/forbid-dom-props */
                                 style={{
                                     height: `${virtualRow.size}px`,

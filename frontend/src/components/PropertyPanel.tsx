@@ -6,6 +6,7 @@
 
 import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/useProjectStore';
+import { HYBRID_B_TYPES } from '@/constants/calculation';
 import { SafetySection } from './properties/SafetySection';
 import { StairSection } from './properties/StairSection';
 import { DimensionSection } from './properties/DimensionSection';
@@ -15,6 +16,8 @@ import { OpeningEditor } from './OpeningEditor';
 import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
 import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
 
+// 正典: backend calculation_constants.py / special_formwork_service.py と一致させる
+// （DOM=土間 / EVE=庇。旧表記の逆転は 2026-06-11 監査で是正済み）
 const MEMBER_TYPE_LABELS: Record<string, string> = {
     COL: '柱',
     GIR: '大梁',
@@ -27,9 +30,17 @@ const MEMBER_TYPE_LABELS: Record<string, string> = {
     RWL: '擁壁',
     PAR: 'パラペット',
     PIT: 'ピット',
-    DOM: '庇',
-    EVE: '土間',
+    DOM: '土間',
+    EVE: '庇',
     HRW: '手摺壁',
+    // 特殊型枠7種（檀社長社内フォーマット・ここから入力できる）
+    MIZ: '溝型枠',
+    KMB: '釜場型枠',
+    JTK: '人通孔型枠',
+    YDS: '床段差型枠',
+    LAS: 'ラス型枠',
+    UCH: '打継止め型枠',
+    SUC: 'スラブ打継型枠',
     OTH: 'その他',
 };
 
@@ -134,41 +145,62 @@ export function PropertyPanel() {
             {/* S2-6: 座標系検証 */}
             <CoordinateDebugSection member={selectedMember} />
 
-            {/* 積算結果 (UX Enhanced) */}
-            <div className="p-4 border-b border-border">
-                <div className="flex items-center justify-between mb-2">
-                    <h4 className="text-xs text-gray-400 uppercase tracking-wider">厳密積算結果</h4>
-                    {selectedMember.isDirty && (
-                        <span className="text-xs bg-yellow-900/50 text-yellow-400 px-2 py-0.5 rounded flex items-center gap-1">
-                            ⚠️ 要再計算
-                        </span>
-                    )}
-                </div>
-                {selectedMember.formwork_area_sfcgal !== undefined && selectedMember.formwork_area_sfcgal !== null ? (
-                    <div className={`text-2xl font-bold ${selectedMember.isDirty ? 'text-gray-500 line-through' : 'text-green-400'}`}>
-                        {selectedMember.formwork_area_sfcgal.toFixed(2)} <span className="text-sm font-normal">m²</span>
+            {/* 要確認（計算エラー等の理由表示） */}
+            {selectedMember.needs_review && (
+                <div className="p-4 border-b border-border bg-red-950/30">
+                    <h4 className="text-xs text-red-400 uppercase tracking-wider mb-1">⚠️ 要確認</h4>
+                    <div className="text-sm text-red-200">
+                        {selectedMember.review_reason || '計算できない状態です。寸法・配置を確認してください。'}
                     </div>
-                ) : (
-                    <div className="text-gray-500 text-sm italic">未計算</div>
-                )}
-                {/* 有効面積（開口控除後） */}
-                {selectedMember.effective_area !== undefined && selectedMember.effective_area !== null && (
-                    <div className="text-sm text-blue-400 mt-1">
-                        有効面積: {selectedMember.effective_area.toFixed(2)} m²
-                        {selectedMember.formwork_area_sfcgal && selectedMember.effective_area < selectedMember.formwork_area_sfcgal && (
-                            <span className="text-xs text-gray-500 ml-1">
-                                (開口控除: -{(selectedMember.formwork_area_sfcgal - selectedMember.effective_area).toFixed(2)})
-                            </span>
+                </div>
+            )}
+
+            {/* 積算結果（採用系統を明示。画面の数字＝合計・内訳書の数字） */}
+            {(() => {
+                const isLocked = !!selectedMember.is_locked;
+                const useGeometry = !isLocked && HYBRID_B_TYPES.has(selectedMember.type)
+                    && selectedMember.formwork_area_sfcgal !== undefined
+                    && selectedMember.formwork_area_sfcgal !== null;
+                const adopted = isLocked
+                    ? selectedMember.formwork_area
+                    : (useGeometry ? selectedMember.formwork_area_sfcgal : selectedMember.formwork_area);
+                const sourceLabel = isLocked
+                    ? '人間確定値（ロック中）'
+                    : (useGeometry ? '幾何計算（積算基準補正済み）' : '積算式計算');
+                return (
+                    <div className="p-4 border-b border-border">
+                        <div className="flex items-center justify-between mb-2">
+                            <h4 className="text-xs text-gray-400 uppercase tracking-wider">型枠面積（採用値）</h4>
+                            {selectedMember.isDirty && (
+                                <span className="text-xs bg-yellow-900/50 text-yellow-400 px-2 py-0.5 rounded flex items-center gap-1">
+                                    ⚠️ 要再計算
+                                </span>
+                            )}
+                        </div>
+                        {adopted !== undefined && adopted !== null ? (
+                            <div className={`text-2xl font-bold ${selectedMember.isDirty ? 'text-gray-500 line-through' : 'text-green-400'}`}>
+                                {adopted.toFixed(2)} <span className="text-sm font-normal">m²</span>
+                            </div>
+                        ) : (
+                            <div className="text-gray-500 text-sm italic">未計算（積算実行を押してください）</div>
+                        )}
+                        <div className="text-xs text-gray-500 mt-1">採用系統: {sourceLabel}</div>
+                        {/* 参考値（採用していない側の系統） */}
+                        {useGeometry && selectedMember.formwork_area !== undefined && selectedMember.formwork_area !== null && (
+                            <div className="text-xs text-gray-600 mt-1">
+                                参考（積算式）: {selectedMember.formwork_area.toFixed(2)} m²
+                            </div>
+                        )}
+                        {!useGeometry && !isLocked
+                            && selectedMember.formwork_area_sfcgal !== undefined
+                            && selectedMember.formwork_area_sfcgal !== null && (
+                            <div className="text-xs text-gray-600 mt-1">
+                                参考（幾何）: {selectedMember.formwork_area_sfcgal.toFixed(2)} m²
+                            </div>
                         )}
                     </div>
-                )}
-                {/* Legacy formwork_area (for reference) */}
-                {selectedMember.formwork_area && (
-                    <div className="text-xs text-gray-600 mt-1">
-                        (簡易計算: {selectedMember.formwork_area.toFixed(2)} m²)
-                    </div>
-                )}
-            </div>
+                );
+            })()}
 
             {/* AI確信度 (To be refactored into ConfidenceSection later) */}
             {(() => {
@@ -183,9 +215,16 @@ export function PropertyPanel() {
                         {(conf * 100).toFixed(0)}%
                     </div>
                     {!selectedMember.is_confirmed && !selectedMember.is_deleted && (
-                        <button className="mt-2 btn-primary text-sm w-full">
+                        <button
+                            className="mt-2 btn-primary text-sm w-full"
+                            onClick={() => updateMember(selectedMember.id, { is_confirmed: true })}
+                            title="AI読取結果を目視確認済みとして承認します"
+                        >
                             確認済みにする
                         </button>
+                    )}
+                    {selectedMember.is_confirmed && (
+                        <div className="mt-2 text-xs text-green-400">✓ 確認済み</div>
                     )}
                 </div>
                 );
