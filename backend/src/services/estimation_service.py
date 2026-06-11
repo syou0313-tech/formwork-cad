@@ -69,7 +69,8 @@ class EstimationService:
                    m.pos_x, m.pos_y, m.pos_z,
                    f.name as floor_name, f.elevation,
                    m.floor_id,
-                   m.formwork_type, m.location_type
+                   m.formwork_type, m.location_type,
+                   m.is_locked, m.formwork_area, m.concrete_volume
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -213,6 +214,7 @@ class EstimationService:
                         needs_review = TRUE,
                         review_reason = :reason
                     WHERE id = :mid
+                      AND COALESCE(is_locked, false) = false
                 """), {
                     "reason": error_reason[:500],
                     "mid": r.member_id,
@@ -227,6 +229,7 @@ class EstimationService:
                         needs_review = FALSE,
                         review_reason = NULL
                     WHERE id = :mid
+                      AND COALESCE(is_locked, false) = false
                 """), {
                     "fw": jis_round(r.net_area, 2),
                     "cv": jis_round(r.concrete_volume, 3),
@@ -269,24 +272,38 @@ class EstimationService:
         total_cv = 0
 
         for r in results:
+            # D1: ロック部材は再計算で DB 行が更新されない(P1ガード)。
+            # サマリ合計も DB 保存済みの旧値(人間が確定した値)で行単位に整合させ、
+            # 画面・社内Excel内訳書・DB列・サマリを完全一致させる。
+            # ロック中でも formwork_area が未設定(計算前ロックの異常系)は
+            # 数量欠損を避けるため新計算値にフォールバックする。
+            _m = member_by_id.get(r.member_id)
+            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            if _locked and _m is not None and _m.formwork_area is not None:
+                fw_sum = float(_m.formwork_area)
+                cv_sum = float(_m.concrete_volume or 0)
+            else:
+                fw_sum = r.net_area
+                cv_sum = r.concrete_volume
+
             # By type
             t = r.member_type
             if t not in by_type:
                 by_type[t] = {"count": 0, "formwork": 0, "concrete": 0}
             by_type[t]["count"] += 1
-            by_type[t]["formwork"] += r.net_area
-            by_type[t]["concrete"] += r.concrete_volume
+            by_type[t]["formwork"] += fw_sum
+            by_type[t]["concrete"] += cv_sum
 
             # By classification (S1-B)
             ck = (r.formwork_type, r.location_type)
             if ck not in by_classification:
                 by_classification[ck] = {"count": 0, "formwork_area": 0.0, "concrete_volume": 0.0}
             by_classification[ck]["count"] += 1
-            by_classification[ck]["formwork_area"] += r.net_area
-            by_classification[ck]["concrete_volume"] += r.concrete_volume
+            by_classification[ck]["formwork_area"] += fw_sum
+            by_classification[ck]["concrete_volume"] += cv_sum
 
-            total_fw += r.net_area
-            total_cv += r.concrete_volume
+            total_fw += fw_sum
+            total_cv += cv_sum
 
         # by_classification を list 形式に変換（順序保証・フロント描画しやすい）
         by_classification_list = [

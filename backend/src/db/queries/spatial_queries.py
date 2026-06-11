@@ -321,6 +321,7 @@ UPDATE_FORMWORK_RESULT = text("""
         needs_review = FALSE,
         review_reason = NULL
     WHERE id = :m
+      AND COALESCE(is_locked, false) = false
 """)
 
 # === Update Effective Areas (formwork - opening deductions) ===
