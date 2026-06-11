@@ -4,11 +4,44 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-05-14（Sprint 2 完了 + 品質基盤強化 + 計算根拠PDF）
+**最終更新**: 2026-06-11（SSoT 第1段ハイブリッド合算 完了・テスト271緑・次=第2段 積算基準補正層）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-06-11 SSoT 第1段（ハイブリッド合算）完了（次回はここから）
+
+5/17 確定ロードマップの第1段を完了。詳細は `REPORT.md` の「2026-06-11 ⭐LATEST⭐」セクション。
+
+- ✅ **seed DB 修復済**: 壁W1 net=28.8（破綻値 -37.35 から復旧）・書込A total=120.09・過剰控除なし
+- ✅ **読込CASE合算実装済**（`calculation_service.py`）: ロック=`formwork_area`(人間確定値) ／ 特殊7型=`formwork_area`(書込A・`SPECIAL_TYPES`正典定数) ／ コア=`COALESCE(formwork_area_sfcgal, formwork_area, 0.0)`(書込B優先・未計算時フォールバック)
+- ✅ **回帰**: test_calculation.py 3件復活 pass・フルスイート **271 passed / 0 failed**・HTTP実機で seed total=132.57（コア書込B 124.14＋特殊書込A 8.43）一致
+- ✅ Blast Radius 検証済: 社内Excel内訳書(MVQ-3)は EstimationService(書込A)直結で非影響＝檀社長フォーマット不変
+- ⚠ **既知の中間状態（意図的）**: 画面合計(132.57)と社内内訳書合計(120.09)は第2段適用まで乖離する（ロードマップどおり）
+- ⚠ **翔さん判断待ち**: `backend/_verify_seed_recalc.py` / `_verify_wall_overlap.py`（git管理外・一時検証用）の削除。recalc 側は「API=書込A一致」前提が第1段で陳腐化＝残すと罠 → 削除推奨
+- **次アクション**: 第2段＝積算基準補正層（控除閾値1.0/0.5㎡・丸め）を書込B出力に適用する設計 → 第3段=MVQ-2（春日井実内訳書±3%照合）
+- 環境メモ: ログインは `demo@example.com` / `password`（admin@example.com は無効化済み）
+
+### ✅ 2026-05-17 SSoT 根本調査・ディープリサーチ完了（第1段は 6/11 完了済・以下は経緯）
+
+> **本筋は別。最優先＝5/18 PetAir CRM MTG（別案件）。** これは formwork-cad の「計算精度の根幹」調査。着手時は圧縮会話を信用せず以下の一次情報から復元すること（Architect OS §1）:
+> 1. `REPORT.md` の「2026-05-17 ⭐LATEST⭐」セクション（根本原因・実測値・出典・教訓の詳細）
+> 2. `git diff`（未コミット 3ファイル: calculation_service.py / estimation_service.py / spatial_queries.py）
+> 3. `engineering/debug-log/2026-05-14-formwork-cad-seed-calc-divergence.md`（前回の起点）
+> 4. 国検証PDF: https://www.mlit.go.jp/jutakukentiku/build/content/001586847.pdf ／ 積算基準: https://www.mlit.go.jp/common/001178206.pdf
+
+**確定した根本原因**: 型枠面積が二重実装（書込A=`formwork_area`/積算式/特殊型枠含む ／ 書込B=`formwork_area_sfcgal`/SFCGAL幾何重なり除去/特殊NULL/非同期Celery）。読込API standard（`calculation_service.py:53`）が書込Bを集計し内訳書(書込A)と不一致。seed実測 書込A=120.09 / 書込B=124.14。`_calc_wall` は柱・梁接触を控除せず積算基準違反。
+
+**ディープリサーチ結論（出典付き・REPORT詳細）**: 幾何単独(案B)も積算式単独(書込A)も不適。国の実証＝「**①3D幾何で形状・重なり取得 → ②積算基準補正層（控除閾値1.0/0.5㎡・丸め・特殊型枠）適用 → 契約数量**」の単一統合パイプラインが正解。現状の書込A/B二重実装は本来これに統合すべき。
+
+**段階ロードマップ**: 第1段=ハイブリッド合算（コア=書込B / 特殊=書込A）+P1ロック不可侵+seed修復 ／ 第2段=積算基準補正層 ／ 第3段=MVQ-2（春日井実内訳書照合）。
+
+**未コミット実装**: P1（is_lockedガード=人間確定値を再計算/SFCGALが上書きしない・両経路）+ P3（暫定単純切替・第1段でCASE合算へ再設計要）+ D1（ロック部材サマリ旧値）。`_calc_wall` 寸法近似控除は seed破綻(壁net=-37.35)で **revert済**。
+
+**⚠ seed DB 修復が必要**: `_verify_seed_recalc.py` 実行で seed(`00000000-0000-4000-a000-000000000001`) の `formwork_area` が破綻値（壁W1 net=-37.35）で更新済。修復手順＝`_calc_wall` revert 済の現コードのまま `docker compose -f docker-compose.dev.yml exec -T backend python _verify_seed_recalc.py` を再実行する（同スクリプトは内部で `EstimationService.calculate_project(seed)` を呼び DB を再書込みするため、revert 済ロジックで積算式値＝壁≒28.80・total≒120.09相当に戻る。seed にロック部材は無いため P1/D1 の影響なし）。検証用一時スクリプト `backend/_verify_wall_overlap.py` `backend/_verify_seed_recalc.py` は git管理外・修復後に削除判断。
+
+**次アクション（本筋PetAir優先のため後回し可・着手時）**: ①seed修復 ②第1段=読込CASE合算の設計詳細化（特殊7型=formwork_area / コア=formwork_area_sfcgal）③P1/D1 の回帰テスト（test_calculation.py 3件は書込B検証＝第1段で復活pass見込み）④Docker は db/backend/redis/ngrok 稼働中・celery-worker は未起動（書込B非同期実行に要起動）。
 
 ### 🟢 Sprint 1B 実装完了（2026-05-14・S1-6 MVQ E2E 検証待ち）
 

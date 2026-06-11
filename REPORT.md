@@ -1,8 +1,8 @@
 ---
 agent: "formwork-cad 開発ターミナル"
-updated: "2026-05-08"
-status: pending
-session_date: "2026-05-08"
+updated: "2026-06-11"
+status: in-progress
+session_date: "2026-06-11"
 ---
 
 # formwork-cad セッション報告 — 2026-05-08
@@ -390,3 +390,80 @@ Architect OS §1 反ハルシネーション5則 #2「完璧と言うなら網�
 ## 検証スクリプト
 
 `scripts/s1_6_mvq345_verification.py` — backend container 内で実行・seed プロジェクトを対象・summary を `/tmp/s1_6_verification/summary.json` に出力
+
+---
+
+# formwork-cad セッション報告 — 2026-05-17
+
+## サマリー（30秒）
+
+5/14 に `engineering/debug-log/2026-05-14-formwork-cad-seed-calc-divergence.md` で認識されていた「API 124.14 vs DB 120.09」乖離の**根本原因を一次情報で完全特定**し、SSoT 方針をディープリサーチで確定。**実装は第1段の一部（P1/P3/D1）まで・未コミット・seed DB 汚染あり（要修復）**。本筋（5/18 PetAir）とは別案件。
+
+## 確定した根本原因（実測・コード一次情報）
+
+型枠面積が**二重実装**: 書込A（`formwork_area` 列・EstimationService・積算式・特殊型枠7種を SpecialFormworkService で計算・含む）と 書込B（`formwork_area_sfcgal` 列・SFCGAL 幾何ブーリアン重なり除去・**特殊型枠は計算せず NULL**・非同期 Celery `calculate_project_geometries`）。読込 API standard（`calculation_service.py:53`）が書込B を集計し、社内 Excel 内訳書（書込A基準・MVQ-3）と構造的に不一致。
+
+seed 実測（project `00000000-0000-4000-a000-000000000001`・15部材）: 書込A=**120.09** / 書込B=**124.14**。型別差: GIR +8.28 / SLB +3.30 / WAL +0.90 / 特殊5型（JTK/KMB/LAS/MIZ/YDS）は書込B NULL（-8.43）。検算 +12.48-8.43=+4.05 一致。
+
+`_calc_wall(m,w,h,d,openings)` は `adjacent` を受け取らず**柱・梁接触を一切控除しない**（積算基準違反・柱×壁を二重計上）。実測Y（最小ケース 柱1.2×1.2×壁5.0）で壁 deduction=0・total 45.36。
+
+## ディープリサーチ結論（出典・取得日 2026-05-17）
+
+- 公共建築数量積算基準（令和5年改定）国交省 https://www.mlit.go.jp/common/001178206.pdf : 型枠は設計数量・接続部控除（柱の梁取付1㎡以下控除なし／壁開口0.5㎡以下控除なし）。docstring と整合・`_calc_wall` 控除欠如は基準違反。
+- 国交省「BIMモデルを活用した数量積算の有効性検証と提言」令和4年度BIMモデル事業 https://www.mlit.go.jp/jutakukentiku/build/content/001586847.pdf : BIM幾何 vs 通常積算は完全一致3.8割・3%未満4.5割・**3%以上1.7割**。ズレ主因＝「積算基準の適用有無」。**幾何単独は契約数量に不適**。
+- https://future-construction.info/2017/06/17/estimation-formwork/ : 「幾何学的面積より多めに丸める方が実費に近い」「企業独自基準あり」。
+
+**正解アーキテクチャ＝「①3D幾何で形状・重なり取得 → ②積算基準補正層（控除閾値1.0/0.5㎡・さきの部分・丸め・特殊型枠）適用 → 契約数量」の単一統合パイプライン。** 案B(幾何)単独も書込A(積算式)単独も不適。現状の書込A/B二重実装は本来1パイプラインに統合すべき＝「根本的仕組み修正」の正体。
+
+## 段階ロードマップ（2026-07 檀社長納品と両立）
+
+| 段 | 内容 |
+|---|---|
+| 1 | ハイブリッド合算（コア=書込B幾何 / 特殊=書込A）+ P1ロック不可侵 + seed修復 |
+| 2 | 書込B出力に積算基準補正層（控除閾値・丸め）適用＝国検証準拠の契約数量 |
+| 3 | MVQ-2（春日井実内訳書と±3%照合・春日井内訳書は全項目詳細済で正解データに使える可能性） |
+
+## 実装状況（未コミット・git diff 3ファイル 30挿入10削除）
+
+- `calculation_service.py`: P3（:53 を `COALESCE(m.formwork_area,0.0)` へ・**暫定単純切替**。第1段では「特殊7型=formwork_area / コア=formwork_area_sfcgal」CASE合算へ再設計要）+ コメント正確化
+- `estimation_service.py`: P1（error/正常 UPDATE に `AND COALESCE(is_locked,false)=false` ×2）+ D1（SELECT に is_locked/formwork_area/concrete_volume 追加・サマリ集計でロック部材はDB旧値）
+- `spatial_queries.py`: P1（`UPDATE_FORMWORK_RESULT` に is_lockedガード）
+- `_calc_wall` 寸法近似控除は **revert 済**（seed で壁 net=-37.35 過剰控除に破綻したため。寸法近似で幾何重なりを正確算出は不可＝書込Bが存在する理由）
+
+## ⚠ seed DB 汚染（要修復）
+
+`_verify_seed_recalc.py` 実行で seed の `formwork_area` が破綻ロジック（壁W1 net=-37.35）で更新された。`_calc_wall` revert 済の現コードで `EstimationService.calculate_project(seed)` を再実行すれば積算式値（壁≒28.80）に戻る。検証用一時スクリプト `backend/_verify_wall_overlap.py` `backend/_verify_seed_recalc.py` は git 管理外・要削除判断。
+
+## 教訓（implementation-patterns 候補）
+
+- 書込/読込の計算ロジック二重実装は乖離の温床（必ず SSoT を1つに）
+- 寸法近似で 3D 幾何の重なり接触面を正確算出は本質的に不可能
+- `net<0` ガードを「既存パターン非整合」として外した判断は誤り（Boundary 不足）
+- 積算ソフトは「幾何が正確」ではない。積算基準の丸めが実費に近い（ドメイン知識の重要性）
+
+# formwork-cad セッション報告 — 2026-06-11 ⭐LATEST⭐
+
+## サマリー（30秒）
+
+5/17 確定ロードマップの**第1段（ハイブリッド合算）を完了**。①seed DB 修復 ②読込 API standard の CASE 合算実装（コア=書込B / 特殊=書込A / ロック=人間確定値）③回帰テスト全緑（**271 passed**・P3暫定で死んでいた test_calculation.py 3件が復活）。HTTP 実機検証で seed total=132.57（=コア書込B 124.14＋特殊書込A 8.43）を確認。
+
+## 実施内容（時系列・全て実測検証済み）
+
+1. **seed DB 修復**: 文書化手順どおり `_verify_seed_recalc.py` 再実行 → 壁W1 net=28.8（破綻値 -37.35 から復旧）・total=120.09・過剰控除部材なし・当時のP3一気通貫一致を確認
+2. **第1段 CASE 合算**（`calculation_service.py`）: P3 暫定単純切替（全部 書込A）を CASE 式へ再設計
+   - ロック部材 → `formwork_area`（人間確定値・P1/D1 と整合）
+   - 特殊7型（`SPECIAL_TYPES` 正典定数を import・ハードコードなし）→ `formwork_area`
+   - コア → `COALESCE(formwork_area_sfcgal, formwork_area, 0.0)`（書込B優先・未計算時は書込Aフォールバック＝数量欠損防止）
+3. **Blast Radius 検証**: 参照元5系統を列挙。社内Excel内訳書（MVQ-3）は `EstimationService`（書込A）直結で**非影響**＝檀社長フォーマット不変。net/diff モードは詳細行上書き後に再集計で非破壊。画面（calculation API）と汎用エクスポート（export.py）は同一値で整合
+4. **テスト**: test_calculation.py 3件 fail→**pass 復活**（書込B検証テスト・REPORT 5/17 の見込みどおり）。フルスイート **271 passed / 0 failed**
+5. **HTTP 実機検証**: backend 再起動後、`GET /calculation?mode=standard` で total=132.57・型別値が DB 実測（書込A/書込B）と完全一致
+
+## 既知の状態（意図的・第2段で解消）
+
+- **画面合計（132.57・ハイブリッド）と社内内訳書合計（120.09・書込A）は一時的に乖離**。これはロードマップどおりの中間状態で、第2段（書込B出力への積算基準補正層＝控除閾値1.0/0.5㎡・丸め）適用で契約数量に統合される
+- admin@example.com は無効化済み（ログインは demo@example.com が有効）
+
+## 残課題・翔さん判断待ち
+
+- **検証用一時スクリプトの削除判断**: `backend/_verify_seed_recalc.py` / `backend/_verify_wall_overlap.py`（git管理外）。seed 修復完了で役目終了。特に recalc 側は「API=書込A 一致」前提が第1段で陳腐化したため、残すと誤判定の罠になる → **削除推奨**
+- **次段着手**: 第2段＝積算基準補正層（控除閾値・丸めを書込B出力に適用）の設計
