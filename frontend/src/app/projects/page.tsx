@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { projectsApi } from '@/services/api';
+import { useAuthStore } from '@/store/useAuthStore';
 import { toast } from 'sonner';
 
 interface Project {
@@ -30,6 +31,7 @@ interface Project {
 
 export default function ProjectsPage() {
     const router = useRouter();
+    const { user, checkAuth } = useAuthStore();
     const [projects, setProjects] = useState<Project[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -40,6 +42,8 @@ export default function ProjectsPage() {
 
     useEffect(() => {
         loadProjects();
+        checkAuth();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const loadProjects = async () => {
@@ -108,11 +112,11 @@ export default function ProjectsPage() {
     const getStatusBadge = (status?: string) => {
         switch (status) {
             case 'calculated':
-                return <span className="px-2 py-0.5 text-xs rounded bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>;
+                return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>;
             case 'outdated':
-                return <span className="px-2 py-0.5 text-xs rounded bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
+                return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
             default:
-                return <span className="px-2 py-0.5 text-xs rounded bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;
+                return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;
         }
     };
 
@@ -143,6 +147,14 @@ export default function ProjectsPage() {
                     <span className="text-sm text-gray-500">
                         {projects.length} 現場
                     </span>
+                    {user && ['owner', 'admin'].includes(user.role.toLowerCase()) && (
+                        <Link
+                            href="/admin"
+                            className="text-sm px-3 py-1.5 rounded bg-amber-600/20 text-amber-400 border border-amber-600/40 hover:bg-amber-600/30 transition-colors"
+                        >
+                            ⚙️ 管理画面
+                        </Link>
+                    )}
                     <Link href="/" className="text-sm text-gray-500 hover:text-white transition-colors">
                         ← ホーム
                     </Link>
