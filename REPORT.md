@@ -639,3 +639,17 @@ test_ai_config.py 11本。本セッションで検証（下記）の上コミッ
 - GEMINI_API_KEY の実キー登録（翔さん側・管理画面🤖AIタブから約2分・マニュアル別紙参照）
   → 登録後に実図面での AI 読み取り検証（HANDOFF 残課題2）
 - マニュアルの担当者名・連絡先・システムURLが空欄（footer ＿＿部分）。試用開始時に記入
+
+## 追記（同日・翔さん追加依頼）: Gemini APIキー取得の詳細手順書
+
+「もっと具体的なAPI取得方法を細かく説明した資料が欲しい」を受け
+`docs/customer-materials/gemini-api-detailed-guide.html / .pdf` を新規作成。
+- 既存の図解画像5枚（images/guide-step*.png・従来どの資料からも未参照）をワーカー検証の上で
+  初めて埋め込み活用（実画面モックの日本語図解・PII写り込みなし確認済み）
+- 現行フローを一次情報で裏取り: キー作成ページ=aistudio.google.com/apikey・
+  「Create API key」・初回は規約同意・既定プロジェクトのままでOK（ai.google.dev/gemini-api/docs/api-key）
+- 無料枠は Flash 系のみ（2026-04改定・本システムは gemini-2.0-flash で対象）・
+  **無料枠は入力データがAI品質改善に使われ得る規約**のため「機密図面の運用ルールは試用開始時に相談」
+  の注意ボックスを新設（Web検索裏取り・規約改定があり得る旨も明記）
+- 英語UI読み替え表・つまずき対処6項目・視覚検証で major 1件（モバイル表はみ出し）検出→
+  th/url/btn の折返しCSSで修正・scrollWidth 514→390 実測で解消確認

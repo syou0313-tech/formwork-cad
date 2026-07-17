@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Gemini APIキー取得の詳細手順書（画面つき）</title>
+<style>
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    color: var(--ink); line-height: 1.9; font-size: 14px;
+    max-width: 860px; margin: 0 auto; padding: 24px;
+  }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 14px; margin-bottom: 24px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
+  .lead { font-size: 13.5px; color: #555; margin-top: 6px; }
+  h2 {
+    color: var(--navy); font-size: 17px; margin: 30px 0 10px;
+    border-left: 6px solid var(--accent); padding-left: 10px;
+  }
+  h3 { color: var(--navy); font-size: 14.5px; margin: 16px 0 6px; }
+  .stepbox {
+    border: 1px solid var(--line); background: #fff; margin-bottom: 18px;
+  }
+  .stepbox .head {
+    background: var(--navy); color: #fff; padding: 8px 14px; font-weight: bold; font-size: 15px;
+  }
+  .stepbox .head .sub { color: var(--accent); font-size: 12px; margin-right: 8px; letter-spacing: 1px; }
+  .stepbox .body { padding: 14px 16px; }
+  .stepbox img {
+    display: block; width: 100%; max-width: 720px; margin: 10px auto;
+    border: 1px solid var(--line);
+  }
+  .caption { text-align: center; font-size: 12px; color: #777; margin-top: -4px; margin-bottom: 8px; }
+  ol.sub { padding-left: 1.6em; margin: 8px 0; }
+  ol.sub li { margin-bottom: 6px; }
+  .btn {
+    display: inline-block; font-weight: bold; background: var(--bg-soft);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 13px;
+    white-space: nowrap;
+  }
+  .url {
+    font-family: Consolas, Menlo, monospace; background: var(--bg-soft);
+    border: 1px solid var(--line); padding: 2px 8px; font-size: 13.5px;
+  }
+  .warn {
+    border: 2px solid var(--warn); background: #fef2f2; padding: 12px 14px; margin: 12px 0;
+  }
+  .warn b { color: var(--warn); }
+  .callout { background: var(--bg-soft); border-left: 4px solid var(--accent); padding: 12px 14px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); color: var(--navy); white-space: nowrap; }
+  footer { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  @media (max-width: 560px) {
+    th { white-space: normal; }
+    .url { word-break: break-all; white-space: normal; }
+    .btn { white-space: normal; }
+  }
+  @media print {
+    body { padding: 0; font-size: 12.5px; }
+    .stepbox, .callout, .warn, h2 { page-break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="doc-type">DETAILED SETUP GUIDE</div>
+  <h1>Gemini APIキー取得の詳細手順書（画面つき）</h1>
+  <div class="lead">
+    型枠積算CADの「図面のAI読み取り」に必要な合鍵（APIキー）を、パソコンの画面を見ながら1つずつ発行できるように、
+    概要版「AI図面読み取りのご利用準備」をさらに細かくした手順書です。所要時間はおよそ10分です。
+  </div>
+</header>
+
+<h2>ご用意いただくもの</h2>
+<table>
+  <tr>
+    <th>パソコン</th>
+    <td>ブラウザは <b>Google Chrome（クローム）推奨</b>。Edge（エッジ）でも可能です。</td>
+  </tr>
+  <tr>
+    <th>Googleアカウント</th>
+    <td>
+      Gmail（ジーメール）をお使いであれば、そのメールアドレスとパスワードがそのまま使えます。<br>
+      お持ちでない場合は無料で作れます（本書の最後の「よくあるつまずき」参照）。
+      <b>会社用に1つ作成されることをおすすめします。</b>
+    </td>
+  </tr>
+  <tr>
+    <th>メモの用意</th>
+    <td>発行される合鍵（英数字の列）を控えるため、メモ帳ソフトか紙のメモをご用意ください。</td>
+  </tr>
+</table>
+<div class="callout">
+  本書の画像は<b>画面のイメージ図</b>です。Google側の画面は英語で表示されたり、配置が変わったりすることがありますが、
+  <b>押すボタンの名前は変わりません</b>。英語表示のときの読み替え表を各所に載せています。
+</div>
+
+<h2>手順（全5ステップ）</h2>
+
+<!-- STEP 1 -->
+<div class="stepbox">
+  <div class="head"><span class="sub">STEP 1</span>Google AI Studio のページを開く</div>
+  <div class="body">
+    <ol class="sub">
+      <li>ブラウザ（Chrome）を起動します。</li>
+      <li>画面上部の<b>アドレス欄</b>（検索窓ではなく一番上の細長い欄）をクリックし、次のとおり入力して Enter キーを押します。<br>
+        <span class="url">aistudio.google.com</span></li>
+      <li>「Google AI Studio」のページが開きます。</li>
+      <li>画面の中に <span class="btn">Get API key（APIキーを取得）</span> というボタンがあります。
+        <b>画面の左側または右上</b>にあります。これをクリックします。</li>
+    </ol>
+    <img src="images/guide-step1-aistudio.png" alt="Google AI Studio のトップ画面のイメージ">
+    <div class="caption">画面イメージ: Google AI Studio のトップページ。「Get API key」を押す</div>
+    <div class="callout" style="margin-bottom:0;">
+      <b>近道:</b> アドレス欄に <span class="url">aistudio.google.com/apikey</span> と直接入力すると、
+      STEP 3 のAPIキー管理ページへ一足飛びに進めます（ログインは求められます）。
+    </div>
+  </div>
+</div>
+
+<!-- STEP 2 -->
+<div class="stepbox">
+  <div class="head"><span class="sub">STEP 2</span>Googleアカウントでログインする</div>
+  <div class="body">
+    <ol class="sub">
+      <li>Googleのログイン画面が出たら、<b>Gmailのメールアドレス</b>を入力して <span class="btn">次へ</span> を押します。</li>
+      <li>続いて<b>パスワード</b>を入力して <span class="btn">次へ</span> を押します。</li>
+      <li>スマートフォンに「ログインしようとしていますか？」という確認が届くことがあります（2段階認証）。
+        その場合はスマートフォン側で「<b>はい</b>」を押してください。</li>
+      <li><b>初めて Google AI Studio を使うときだけ</b>、利用規約への同意画面が表示されます。
+        内容を確認し、チェックを入れて <span class="btn">同意する（Accept）</span> を押します。</li>
+    </ol>
+    <img src="images/guide-step2-login.png" alt="Googleログイン画面のイメージ">
+    <div class="caption">画面イメージ: Googleのログイン画面。メールアドレス → パスワードの順に入力</div>
+  </div>
+</div>
+
+<!-- STEP 3 -->
+<div class="stepbox">
+  <div class="head"><span class="sub">STEP 3</span>「APIキーを作成」ボタンを押す</div>
+  <div class="body">
+    <ol class="sub">
+      <li>APIキーの管理ページが開きます（アドレス欄が <span class="url">aistudio.google.com/apikey</span> になっています）。</li>
+      <li><span class="btn">＋ Create API key（APIキーを作成）</span> というボタンをクリックします。</li>
+      <li>「どのプロジェクトに作りますか」という選択画面が出ることがあります。
+        その場合は<b>最初から表示されているもの（既定のプロジェクト）のまま</b>で構いません。
+        そのまま作成を進めてください。</li>
+    </ol>
+    <img src="images/guide-step3-create.png" alt="APIキー作成ページのイメージ">
+    <div class="caption">画面イメージ: APIキー管理ページ。「＋ Create API key」を押す</div>
+  </div>
+</div>
+
+<!-- STEP 4 -->
+<div class="stepbox">
+  <div class="head"><span class="sub">STEP 4</span>合鍵（APIキー）をコピーして控える</div>
+  <div class="body">
+    <ol class="sub">
+      <li>数秒待つと「APIキーが作成されました」と表示され、<b>「AIza」で始まる長い英数字（39文字程度）</b>が画面に出ます。
+        これが合鍵です。</li>
+      <li>英数字の横にある <span class="btn">コピー</span> ボタン（四角が2枚重なったマーク）をクリックします。
+        これで合鍵がパソコンに記憶されます。</li>
+      <li>メモ帳ソフトを開いて貼り付け（右クリック→貼り付け、または Ctrl キー＋V）、保存してください。</li>
+      <li><span class="btn">完了（Done）</span> または <span class="btn">✕</span> で画面を閉じます。</li>
+    </ol>
+    <img src="images/guide-step4-copy.png" alt="APIキー作成完了ダイアログのイメージ">
+    <div class="caption">画面イメージ: 合鍵の表示画面。コピーして控える</div>
+    <div class="warn" style="margin-bottom:0;">
+      <b>【重要】この英数字の取り扱い</b><br>
+      この英数字を知っている人は、御社の名義でAIを利用できてしまいます。<b>銀行の暗証番号と同じ扱い</b>でお願いします。
+      <ul style="padding-left: 1.4em; margin-top: 4px;">
+        <li>メール・FAX・LINEでの送付は避け、担当者へ<b>直接（対面・お電話）</b>でお伝えください</li>
+        <li>紙に控えた場合は、施錠できる場所での保管をおすすめします</li>
+        <li>万一漏れた心配がある場合も大丈夫です。同じページ（<span class="url">aistudio.google.com/apikey</span>）でいつでも<b>削除・再発行</b>できます</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- STEP 5 -->
+<div class="stepbox">
+  <div class="head"><span class="sub">STEP 5</span>型枠積算CADに合鍵を登録する</div>
+  <div class="body">
+    <ol class="sub">
+      <li>型枠積算CADにログインし、現場一覧の右上にある <span class="btn">⚙️ 管理画面</span> を押します。</li>
+      <li>最初に「<b>図面AI読み取りの設定（APIキー）</b>」の画面が表示されます。</li>
+      <li>「APIキーを貼り付け」の欄をクリックし、控えた合鍵を貼り付けます（右クリック→貼り付け、または Ctrl＋V）。</li>
+      <li><span class="btn">キーを保存</span> を押します。</li>
+      <li><span class="btn">接続テスト</span> を押し、「<b>✓ Gemini に接続できました。図面のAI読み取りが利用可能です。</b>」と出れば<b>すべて完了</b>です。</li>
+    </ol>
+    <img src="images/guide-step5-cad-setting.png" alt="型枠積算CADの管理画面のイメージ">
+    <div class="caption">画面イメージ: 型枠積算CADの管理画面。貼り付け → キーを保存 → 接続テスト</div>
+    <div class="callout" style="margin-bottom:0;">
+      この登録作業は、担当者（下記連絡先）が代行することもできます。その場合は STEP 4 まで行っていただき、合鍵を直接お渡しください。
+    </div>
+  </div>
+</div>
+
+<h2>英語表示のときの読み替え表</h2>
+<p>Googleの画面は英語で表示されることがあります。押すボタンは以下のとおり読み替えてください。</p>
+<table>
+  <tr><th>英語表示</th><th>意味</th><th>いつ出るか</th></tr>
+  <tr><td><b>Get API key</b></td><td>APIキーを取得</td><td>STEP 1（トップページ）</td></tr>
+  <tr><td><b>Sign in</b></td><td>ログイン</td><td>STEP 2</td></tr>
+  <tr><td><b>Next</b></td><td>次へ</td><td>STEP 2（メール・パスワード入力後）</td></tr>
+  <tr><td><b>I accept / Accept</b></td><td>同意する</td><td>STEP 2（初回の規約画面）</td></tr>
+  <tr><td><b>Create API key</b></td><td>APIキーを作成</td><td>STEP 3</td></tr>
+  <tr><td><b>Copy</b></td><td>コピー</td><td>STEP 4</td></tr>
+  <tr><td><b>Done / Close</b></td><td>完了 / 閉じる</td><td>STEP 4</td></tr>
+</table>
+
+<h2>料金について</h2>
+<div class="callout">
+  <ul style="padding-left: 1.4em;">
+    <li>合鍵の発行は<b>無料</b>です。クレジットカードの登録も不要です。</li>
+    <li>AIの利用には<b>無料枠</b>があります（本システムが使う「Flash」系のAIは無料枠の対象です）。
+      <b>試用はまず無料の範囲で開始</b>し、カード登録をしなければ、無料枠を超えて勝手に課金されることはありません。</li>
+    <li>本格利用の段階では、読み取る図面の量に応じた利用料が Google から発生します
+      （一般的な使い方で<b>月数百円〜数千円程度</b>が目安。実際の利用量を試用期間で確認してご報告します）。</li>
+    <li>無料枠の範囲・料金は Google 側の改定で変わることがあります。最新は担当者にご確認ください。</li>
+  </ul>
+</div>
+
+<h2>図面データの取り扱いについて（大切なお知らせ）</h2>
+<div class="warn">
+  <b>無料枠でのご利用時の注意</b><br>
+  AI読み取りの際、図面データは Google のAIに送信されます。Googleの規約上、<b>無料枠で送信したデータはAIの品質改善に利用されることがあります</b>
+  （有料契約に切り替えると利用されなくなります）。<br>
+  そのため、<b>機密性の高い図面（守秘義務のある元請け図面など）をAI読み取りにかける際の運用ルール</b>は、
+  試用開始時に担当者と決めさせてください。まずは差し支えのない図面からのお試しをおすすめします。
+</div>
+
+<h2>よくあるつまずきと対処</h2>
+<table>
+  <tr>
+    <th>Googleアカウントがない</th>
+    <td>STEP 2 のログイン画面にある「アカウントを作成」から無料で作れます（10分程度・携帯電話番号の確認あり）。
+        作成のお手伝いもできますので、お気軽にご連絡ください。</td>
+  </tr>
+  <tr>
+    <th>「Get API key」が見つからない</th>
+    <td>アドレス欄に <span class="url">aistudio.google.com/apikey</span> と直接入力してください。APIキーのページに直行できます。</td>
+  </tr>
+  <tr>
+    <th>電話番号の確認を求められた</th>
+    <td>Googleの本人確認です。携帯電話番号を入力し、届いた数字（確認コード）を画面に入力してください。</td>
+  </tr>
+  <tr>
+    <th>控えた英数字を失くした</th>
+    <td><span class="url">aistudio.google.com/apikey</span> を開くと発行済みの合鍵が一覧で見られます。
+        見られない場合は、同じページで新しい合鍵を作り直せます（古い合鍵は削除してください）。</td>
+  </tr>
+  <tr>
+    <th>CADの「接続テスト」で失敗する</th>
+    <td>①貼り付けた文字列の前後に余分な空白が入っていないか ②「AIza」から始まっているか ③コピーの途中で文字が欠けていないか、
+        をご確認のうえ、もう一度貼り付けて「キーを保存」→「接続テスト」をお試しください。それでも失敗する場合は担当者へ。</td>
+  </tr>
+  <tr>
+    <th>とにかく分からなくなった</th>
+    <td>下記の担当者までご連絡ください。<b>お電話やご訪問で、画面を一緒に見ながらお手伝いします。</b></td>
+  </tr>
+</table>
+
+<footer>
+  発行日: 2026年7月17日　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）<br>
+  ※ 本書の画像は画面のイメージ図です。Google・Gemini の画面構成や料金は変更されることがあります。最新の情報は Google AI Studio の公式ページをご確認ください。
+</footer>
+
+</body>
+</html>
