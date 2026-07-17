@@ -184,10 +184,18 @@ class TestAdminOrgScope:
         # 自組織のユーザーは admin_user のみ（other_admin_user は数えない）
         assert resp.json()["total_users"] == 1
 
-    async def test_admin_users_requires_admin_role(self, client: AsyncClient, test_user: User):
-        client.cookies.update(_cookies_for(test_user))  # role=owner
+    async def test_admin_users_requires_admin_role(self, client: AsyncClient, test_member_user: User):
+        # member は admin 未満 → 403（owner は admin 以上のため許可・別テストで確認）
+        client.cookies.update(_cookies_for(test_member_user))
         resp = await client.get("/api/admin/users")
         assert resp.status_code == 403
+
+    async def test_owner_can_access_admin(self, client: AsyncClient, test_user: User):
+        """owner（最上位ロール）は管理画面に入れる（2026-06-12 require_admin 階層化）。
+        檀社長の owner アカウントが AI設定に到達できることの担保"""
+        client.cookies.update(_cookies_for(test_user))  # role=owner
+        resp = await client.get("/api/admin/ai-config")
+        assert resp.status_code == 200
 
 
 # ============================================================

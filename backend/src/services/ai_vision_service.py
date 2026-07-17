@@ -20,8 +20,9 @@ class AIVisionService:
     - 拾い順序は型枠積算の業務フロー（柱→梁→壁→スラブ）に従う
     """
 
-    def __init__(self):
-        self.gemini = GeminiService()
+    def __init__(self, api_key: str | None = None):
+        # api_key は管理画面で登録した組織別キー（未指定時は GeminiService が env へフォールバック）
+        self.gemini = GeminiService(api_key=api_key)
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"

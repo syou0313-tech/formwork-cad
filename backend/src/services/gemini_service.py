@@ -29,15 +29,17 @@ class GeminiService:
     - 全ての解析ステップをログに記録
     """
 
-    def __init__(self):
-        if settings.GEMINI_API_KEY:
-            genai.configure(api_key=settings.GEMINI_API_KEY)
+    def __init__(self, api_key: Optional[str] = None):
+        # 鍵の優先順: 明示引数（管理画面でDB登録した組織別キー）> 環境変数（開発・既定）
+        resolved_key = api_key or settings.GEMINI_API_KEY
+        if resolved_key:
+            genai.configure(api_key=resolved_key)
             # 翔理論 v6.0: 最新モデルに更新
             self.model = genai.GenerativeModel('gemini-2.0-flash')
             self.flash_model = genai.GenerativeModel('gemini-2.0-flash')
             self.enabled = True
         else:
-            logger.warning("GEMINI_API_KEY is not set. Running in MOCK mode.")
+            logger.warning("Gemini APIキー未設定。MOCK モードで動作します。")
             self.enabled = False
 
     async def call_vision_model_direct(self, image_path: str, prompt: str) -> str:

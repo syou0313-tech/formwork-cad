@@ -510,3 +510,26 @@ class Anchor(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
     project = relationship("Project", back_populates="anchors")
+
+
+class OrganizationSetting(Base):
+    """組織ごとの設定値（暗号化が必要な秘密情報を含む）
+
+    2026-06-12 追加: Gemini APIキー等を組織単位で保管する。
+    value_encrypted は Fernet で暗号化して保存し、平文を DB に置かない
+    （feedback_api_key_management: 管理画面UI→DB暗号化 の組織標準パターン）。
+    """
+    __tablename__ = "organization_settings"
+    __table_args__ = (
+        Index("ix_organization_settings_org", "organization_id"),
+    )
+
+    organization_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    key = Column(String(64), primary_key=True)
+    value_encrypted = Column(Text, nullable=False)
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)

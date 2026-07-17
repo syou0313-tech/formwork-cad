@@ -29,15 +29,28 @@ interface SystemSettings {
     calculation_formula_notes: string;
 }
 
+interface AiConfigStatus {
+    configured: boolean;
+    source: string;          // "organization" | "environment" | "none"
+    masked: string | null;
+}
+
 export default function AdminPage() {
     const router = useRouter();
     const [stats, setStats] = useState<UsageStats | null>(null);
     const [users, setUsers] = useState<UserItem[]>([]);
     const [settings, setSettings] = useState<SystemSettings | null>(null);
     const [aiPrompt, setAiPrompt] = useState('');
-    const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai'>('stats');
+    const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai'>('ai');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+
+    // AI設定（Gemini APIキー）
+    const [aiConfig, setAiConfig] = useState<AiConfigStatus | null>(null);
+    const [apiKeyInput, setApiKeyInput] = useState('');
+    const [savingKey, setSavingKey] = useState(false);
+    const [testing, setTesting] = useState(false);
+    const [keyMessage, setKeyMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
     useEffect(() => {
         fetchData();
@@ -76,10 +89,78 @@ export default function AdminPage() {
                 const data = await aiRes.json();
                 setAiPrompt(data.prompt);
             }
+
+            // AI設定（Gemini APIキー）状態取得
+            const cfgRes = await fetch('/api/admin/ai-config', { credentials: 'include' });
+            if (cfgRes.ok) {
+                setAiConfig(await cfgRes.json());
+            }
         } catch {
             setError('データの取得に失敗しました');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const refreshAiConfig = async () => {
+        const cfgRes = await fetch('/api/admin/ai-config', { credentials: 'include' });
+        if (cfgRes.ok) setAiConfig(await cfgRes.json());
+    };
+
+    const handleSaveApiKey = async () => {
+        if (!apiKeyInput.trim()) {
+            setKeyMessage({ ok: false, text: 'APIキーを貼り付けてください。' });
+            return;
+        }
+        setSavingKey(true);
+        setKeyMessage(null);
+        try {
+            const res = await fetch('/api/admin/ai-config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ api_key: apiKeyInput.trim() }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                setApiKeyInput('');
+                await refreshAiConfig();
+                setKeyMessage({ ok: true, text: 'APIキーを保存しました。「接続テスト」で確認できます。' });
+            } else {
+                setKeyMessage({ ok: false, text: data.detail || data.error?.message || '保存に失敗しました。' });
+            }
+        } catch {
+            setKeyMessage({ ok: false, text: '保存に失敗しました。通信状況をご確認ください。' });
+        } finally {
+            setSavingKey(false);
+        }
+    };
+
+    const handleTestApiKey = async () => {
+        setTesting(true);
+        setKeyMessage(null);
+        try {
+            const res = await fetch('/api/admin/ai-config/test', {
+                method: 'POST',
+                credentials: 'include',
+            });
+            const data = await res.json();
+            setKeyMessage({ ok: data.success, text: data.message });
+        } catch {
+            setKeyMessage({ ok: false, text: '接続テストに失敗しました。' });
+        } finally {
+            setTesting(false);
+        }
+    };
+
+    const handleDeleteApiKey = async () => {
+        if (!confirm('登録済みのAPIキーを削除します。よろしいですか？')) return;
+        try {
+            await fetch('/api/admin/ai-config', { method: 'DELETE', credentials: 'include' });
+            await refreshAiConfig();
+            setKeyMessage({ ok: true, text: 'APIキーを削除しました。' });
+        } catch {
+            setKeyMessage({ ok: false, text: '削除に失敗しました。' });
         }
     };
 
@@ -319,25 +400,129 @@ export default function AdminPage() {
 
                 {/* AIタブ */}
                 {activeTab === 'ai' && (
-                    <div className="bg-gray-800 rounded-lg p-6 space-y-4">
-                        <div>
-                            <label className="block text-sm font-medium mb-2">
-                                AIプロンプトテンプレート
-                            </label>
-                            <textarea
-                                value={aiPrompt}
-                                onChange={(e) => setAiPrompt(e.target.value)}
-                                rows={10}
-                                className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600 font-mono text-sm"
-                                placeholder="AIへの指示を入力..."
-                            />
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        {/* Gemini APIキー設定（左2カラム・主役） */}
+                        <div className="lg:col-span-2 bg-gray-800 rounded-lg p-6 space-y-4">
+                            <div className="flex items-center justify-between">
+                                <h3 className="text-lg font-bold text-amber-400">図面AI読み取りの設定（APIキー）</h3>
+                                {aiConfig?.configured ? (
+                                    <span className="px-3 py-1 rounded-full text-sm bg-green-700 text-green-100">
+                                        ● 設定済み
+                                    </span>
+                                ) : (
+                                    <span className="px-3 py-1 rounded-full text-sm bg-gray-600 text-gray-200">
+                                        ○ 未設定
+                                    </span>
+                                )}
+                            </div>
+
+                            <p className="text-sm text-gray-300 leading-relaxed">
+                                図面（PDF）をAIで自動読み取りするには、Google「Gemini」のAPIキー（合鍵）が必要です。
+                                取得方法は配布の「AI図面読み取りのご利用準備」ガイドをご覧ください。
+                                ここに貼り付けて保存すると、すぐにご利用いただけます。
+                            </p>
+
+                            {aiConfig?.configured && (
+                                <div className="text-sm bg-gray-700/60 border border-gray-600 rounded px-4 py-2">
+                                    現在のキー: <span className="font-mono text-amber-300">{aiConfig.masked}</span>
+                                    {aiConfig.source === 'environment' && (
+                                        <span className="ml-2 text-gray-400">（システム既定値）</span>
+                                    )}
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="block text-sm font-medium mb-2">
+                                    APIキーを貼り付け（「AIza」で始まる文字列）
+                                </label>
+                                <input
+                                    type="password"
+                                    value={apiKeyInput}
+                                    onChange={(e) => setApiKeyInput(e.target.value)}
+                                    autoComplete="off"
+                                    placeholder="AIza••••••••••••••••••••••••••••••••••"
+                                    className="w-full px-4 py-3 bg-gray-700 rounded border border-gray-600 font-mono text-sm tracking-wide"
+                                />
+                            </div>
+
+                            <div className="flex flex-wrap gap-3">
+                                <button
+                                    onClick={handleSaveApiKey}
+                                    disabled={savingKey}
+                                    className="px-6 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-600 rounded font-medium"
+                                >
+                                    {savingKey ? '保存中…' : 'キーを保存'}
+                                </button>
+                                <button
+                                    onClick={handleTestApiKey}
+                                    disabled={testing || !aiConfig?.configured}
+                                    className="px-6 py-2 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 rounded font-medium"
+                                >
+                                    {testing ? 'テスト中…' : '接続テスト'}
+                                </button>
+                                {aiConfig?.configured && aiConfig.source === 'organization' && (
+                                    <button
+                                        onClick={handleDeleteApiKey}
+                                        className="px-4 py-2 text-sm text-red-300 hover:text-red-200 border border-red-800 rounded"
+                                    >
+                                        削除
+                                    </button>
+                                )}
+                            </div>
+
+                            {keyMessage && (
+                                <div className={`text-sm rounded px-4 py-3 ${keyMessage.ok
+                                    ? 'bg-green-900/40 border border-green-700 text-green-200'
+                                    : 'bg-red-900/40 border border-red-700 text-red-200'
+                                    }`}>
+                                    {keyMessage.ok ? '✓ ' : '⚠ '}{keyMessage.text}
+                                </div>
+                            )}
                         </div>
-                        <button
-                            onClick={handleSaveAiPrompt}
-                            className="px-6 py-2 bg-amber-600 hover:bg-amber-700 rounded font-medium"
-                        >
-                            プロンプトを保存
-                        </button>
+
+                        {/* 手順カード（右1カラム・檀社長向けの道しるべ） */}
+                        <div className="bg-gray-800 rounded-lg p-6 space-y-3">
+                            <h4 className="font-bold text-amber-400">かんたん3ステップ</h4>
+                            <ol className="text-sm text-gray-300 space-y-3 list-none">
+                                <li className="flex gap-2">
+                                    <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">1</span>
+                                    <span>Google AI Studio で合鍵（APIキー）を発行（ガイド参照・無料）</span>
+                                </li>
+                                <li className="flex gap-2">
+                                    <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">2</span>
+                                    <span>左の欄に貼り付けて「キーを保存」</span>
+                                </li>
+                                <li className="flex gap-2">
+                                    <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">3</span>
+                                    <span>「接続テスト」で✓が出れば完了。図面のAI読み取りが使えます</span>
+                                </li>
+                            </ol>
+                            <div className="text-xs text-gray-400 border-t border-gray-700 pt-3 mt-2">
+                                うまくいかない場合は担当者までご連絡ください。お電話・ご訪問でお手伝いします。
+                            </div>
+                        </div>
+
+                        {/* AIプロンプト（社内用・下段に格納） */}
+                        <details className="lg:col-span-3 bg-gray-800 rounded-lg p-6">
+                            <summary className="cursor-pointer text-sm text-gray-400">
+                                AIプロンプトテンプレート（上級者向け設定）
+                            </summary>
+                            <div className="mt-4 space-y-3">
+                                <textarea
+                                    value={aiPrompt}
+                                    onChange={(e) => setAiPrompt(e.target.value)}
+                                    rows={10}
+                                    className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600 font-mono text-sm"
+                                    placeholder="AIへの指示を入力..."
+                                />
+                                <button
+                                    onClick={handleSaveAiPrompt}
+                                    className="px-6 py-2 bg-amber-600 hover:bg-amber-700 rounded font-medium"
+                                >
+                                    プロンプトを保存
+                                </button>
+                            </div>
+                        </details>
                     </div>
                 )}
             </div>

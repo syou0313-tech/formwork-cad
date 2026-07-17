@@ -119,7 +119,19 @@ class ImportPipelineService:
         """
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
-        ai_service = AIVisionService()
+        # APIキーの解決: project → organization の登録キー（管理画面でDB登録）を優先。
+        # 未登録なら GeminiService が環境変数へフォールバックする（mock 時は不要）
+        api_key = None
+        if not use_mock:
+            from src.services.settings_service import SettingsService
+            org_row = (await db.execute(
+                text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)},
+            )).first()
+            if org_row:
+                api_key = await SettingsService.get_gemini_api_key(db, org_row[0])
+
+        ai_service = AIVisionService(api_key=api_key)
 
         # 1. AI抽出
         if use_mock:

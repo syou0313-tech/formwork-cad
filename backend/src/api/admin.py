@@ -13,6 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, get_db
 from src.db.models import User, Project, Organization, Member, CalculationHistory, Floor
 from src.config import settings
+from src.services.settings_service import SettingsService, GEMINI_API_KEY
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -62,8 +67,15 @@ class MasterDataItem(BaseModel):
 # ============================================================
 
 async def require_admin(current_user: User = Depends(get_current_user)):
-    """管理者権限チェック"""
-    if current_user.role != "admin":
+    """管理者権限チェック（admin 以上＝owner も含む・2026-06-12 階層判定へ是正）
+
+    旧実装は role == "admin" の厳密一致で、組織の最上位ロールである owner を
+    管理画面から締め出していた（owner ≥ admin の階層と矛盾）。
+    檀社長のような owner アカウントが AI設定（APIキー登録）に到達できるよう、
+    ロール階層で admin 以上を許可する。
+    """
+    from src.core.permissions import Role, has_permission
+    if not has_permission(current_user.role, Role.ADMIN):
         raise HTTPException(status_code=403, detail="管理者権限が必要です")
     return current_user
 
@@ -281,3 +293,105 @@ async def update_ai_prompt(
         "message": "AIプロンプトを更新しました",
         "prompt": prompt,
     }
+
+
+# ============================================================
+# AI設定（Gemini APIキー）— 組織別・DB暗号化保存
+# 2026-06-12: 図面AI読み取り機能の鍵を管理画面から登録できるようにする。
+# 平文は保存せず、取得時はマスク表示のみ（鍵そのものはAPIで返さない）。
+# ============================================================
+
+class GeminiKeyUpdate(BaseModel):
+    """Gemini APIキー登録リクエスト"""
+    api_key: str
+
+
+class GeminiKeyStatus(BaseModel):
+    """Gemini APIキーの設定状態（鍵そのものは含めない）"""
+    configured: bool
+    source: str            # "organization" | "environment" | "none"
+    masked: str | None     # 例: "AIza••••••••1a2b"（末尾のみ）
+
+
+def _mask_key(key: str) -> str:
+    """鍵を末尾4文字だけ残してマスクする（漏洩面を最小化）"""
+    if len(key) <= 8:
+        return "••••"
+    return f"{key[:4]}••••••••{key[-4:]}"
+
+
+@router.get("/ai-config", response_model=GeminiKeyStatus)
+async def get_ai_config(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """自組織の Gemini APIキー設定状態を取得（鍵本体は返さない）"""
+    org_key = await SettingsService.get_gemini_api_key(db, admin.organization_id)
+    if org_key:
+        return GeminiKeyStatus(configured=True, source="organization", masked=_mask_key(org_key))
+    if settings.GEMINI_API_KEY:
+        return GeminiKeyStatus(
+            configured=True, source="environment", masked=_mask_key(settings.GEMINI_API_KEY)
+        )
+    return GeminiKeyStatus(configured=False, source="none", masked=None)
+
+
+@router.put("/ai-config")
+async def update_ai_config(
+    body: GeminiKeyUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """自組織の Gemini APIキーを登録/更新（Fernet 暗号化して保存）"""
+    key = body.api_key.strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="APIキーを入力してください")
+    # 形式の軽い検証（Google AI Studio のキーは "AIza" で始まる39文字程度）
+    if not key.startswith("AIza") or len(key) < 30:
+        raise HTTPException(
+            status_code=400,
+            detail="APIキーの形式が正しくないようです（「AIza」で始まる文字列をご確認ください）",
+        )
+    await SettingsService.set_secret(db, admin.organization_id, GEMINI_API_KEY, key, admin.id)
+    await db.commit()
+    return {"message": "APIキーを保存しました", "masked": _mask_key(key)}
+
+
+@router.delete("/ai-config")
+async def delete_ai_config(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """自組織の Gemini APIキーを削除（環境変数フォールバックへ戻る）"""
+    await SettingsService.delete_secret(db, admin.organization_id, GEMINI_API_KEY)
+    await db.commit()
+    return {"message": "APIキーを削除しました"}
+
+
+@router.post("/ai-config/test")
+async def test_ai_config(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """登録済みキーで Gemini への接続を実テストする（疎通確認）
+
+    管理者本人が自組織のキーで実行する想定。鍵が無効なら success=False を返す。
+    """
+    org_key = await SettingsService.get_gemini_api_key(db, admin.organization_id)
+    resolved = org_key or settings.GEMINI_API_KEY
+    if not resolved:
+        return {"success": False, "message": "APIキーが設定されていません。先に保存してください。"}
+
+    # 最小コストの疎通確認（モデル一覧の取得。無効キーは認証エラーで即失敗）
+    import google.generativeai as genai
+    try:
+        genai.configure(api_key=resolved)
+        # list_models は同期・軽量。1件取得できれば疎通OK
+        next(iter(genai.list_models()), None)
+        return {"success": True, "message": "Gemini に接続できました。図面のAI読み取りが利用可能です。"}
+    except Exception as e:
+        logger.warning(f"Gemini 接続テスト失敗: {e}")
+        return {
+            "success": False,
+            "message": "接続できませんでした。APIキーが正しいか、Google AI Studio で有効かをご確認ください。",
+        }
