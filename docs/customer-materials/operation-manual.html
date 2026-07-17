@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>型枠積算CAD 操作マニュアル</title>
+<style>
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+    color: var(--ink); line-height: 1.9; font-size: 14px;
+    max-width: 860px; margin: 0 auto; padding: 24px;
+  }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 14px; margin-bottom: 24px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
+  .lead { font-size: 13.5px; color: #555; margin-top: 6px; }
+  h2 {
+    color: var(--navy); font-size: 17px; margin: 28px 0 10px;
+    border-left: 6px solid var(--accent); padding-left: 10px;
+  }
+  h3 { color: var(--navy); font-size: 14.5px; margin: 16px 0 6px; }
+  .steps { counter-reset: step; margin: 12px 0; }
+  .step {
+    position: relative; border: 1px solid var(--line); background: #fff;
+    padding: 14px 16px 14px 64px; margin-bottom: 10px; min-height: 64px;
+  }
+  .step::before {
+    counter-increment: step; content: counter(step);
+    position: absolute; left: 14px; top: 14px;
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--navy); color: #fff; font-weight: bold; font-size: 18px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .step b { color: var(--navy); }
+  .btn {
+    display: inline-block; font-weight: bold; background: var(--bg-soft);
+    border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 13px;
+    white-space: nowrap;
+  }
+  .warn {
+    border: 2px solid var(--warn); background: #fef2f2; padding: 12px 14px; margin: 12px 0;
+  }
+  .warn b { color: var(--warn); }
+  .callout { background: var(--bg-soft); border-left: 4px solid var(--accent); padding: 12px 14px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--bg-soft); color: var(--navy); white-space: nowrap; }
+  .flow {
+    display: flex; align-items: stretch; gap: 6px; margin: 14px 0; flex-wrap: wrap;
+  }
+  .flow .box {
+    flex: 1; min-width: 120px; border: 2px solid var(--navy); border-radius: 6px;
+    padding: 10px 8px; text-align: center; background: #fff;
+  }
+  .flow .box .no { color: var(--accent); font-weight: bold; font-size: 12px; }
+  .flow .box .tt { color: var(--navy); font-weight: bold; font-size: 13.5px; }
+  .flow .arrow { align-self: center; color: var(--accent); font-weight: bold; font-size: 18px; }
+  footer { margin-top: 32px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  @media (max-width: 560px) {
+    .flow { flex-direction: column; }
+    .flow .arrow { transform: rotate(90deg); align-self: center; }
+  }
+  @media print { body { padding: 0; font-size: 12.5px; } .step, .callout, .warn, h2 { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="doc-type">OPERATION MANUAL</div>
+  <h1>型枠積算CAD 操作マニュアル</h1>
+  <div class="lead">図面の取り込みから、型枠数量の内訳書（Excel）を出すまでの操作手順をご案内します。</div>
+</header>
+
+<h2>全体の流れ（5ステップ）</h2>
+<div class="flow">
+  <div class="box"><div class="no">STEP 1</div><div class="tt">ログイン</div></div>
+  <div class="arrow">▶</div>
+  <div class="box"><div class="no">STEP 2</div><div class="tt">現場を作る</div></div>
+  <div class="arrow">▶</div>
+  <div class="box"><div class="no">STEP 3</div><div class="tt">図面を取り込む</div></div>
+  <div class="arrow">▶</div>
+  <div class="box"><div class="no">STEP 4</div><div class="tt">確認・修正</div></div>
+  <div class="arrow">▶</div>
+  <div class="box"><div class="no">STEP 5</div><div class="tt">積算・内訳書</div></div>
+</div>
+<div class="callout">
+  はじめてお使いになる時だけ、STEP 1 のあとに「<b>AI読み取りの準備（APIキーの登録）</b>」が1回必要です（本書の「はじめての準備」参照）。2回目からは不要です。
+</div>
+
+<h2>STEP 1　画面を開いてログイン</h2>
+<div class="steps">
+  <div class="step">
+    ブラウザ（Google Chrome 推奨）で、<b>お渡ししているシステムのアドレス</b>を開きます。<br>
+    「型枠積算CAD」の画面が表示されたら、<span class="btn">プロジェクト一覧へ</span> を押します。
+  </div>
+  <div class="step">
+    ログイン画面で、お渡ししている<b>メールアドレス</b>と<b>パスワード</b>を入力し、
+    <span class="btn">ログイン</span> を押します。
+  </div>
+  <div class="step">
+    <b>「📋 現場一覧」</b>の画面が開けば成功です。ここが作業の起点になります。
+  </div>
+</div>
+
+<h2>はじめての準備　AI読み取りの設定（初回のみ）</h2>
+<p>
+  図面のAI読み取りには、Google社の「Gemini（ジェミニ）」の<b>APIキー（合鍵のような文字列）</b>が必要です。
+  合鍵の発行方法は、別紙「<b>AI図面読み取りのご利用準備</b>」をご覧ください。発行した合鍵は、次の手順でソフトに登録します。
+</p>
+<div class="steps">
+  <div class="step">
+    現場一覧の右上にある <span class="btn">⚙️ 管理画面</span> を押します。<br>
+    「管理者ダッシュボード」が開き、最初に<b>「図面AI読み取りの設定（APIキー）」</b>の画面が表示されます。
+  </div>
+  <div class="step">
+    「<b>APIキーを貼り付け（「AIza」で始まる文字列）</b>」の欄に、発行した合鍵を貼り付けて
+    <span class="btn">キーを保存</span> を押します。
+  </div>
+  <div class="step">
+    <span class="btn">接続テスト</span> を押します。<br>
+    「<b>Gemini に接続できました。図面のAI読み取りが利用可能です。</b>」と出れば準備完了です。<br>
+    画面右上の表示が「<b>● 設定済み</b>」に変わります。
+  </div>
+  <div class="step">
+    <span class="btn">← プロジェクト一覧</span> を押して、現場一覧に戻ります。
+  </div>
+</div>
+<div class="warn">
+  <b>【重要】合鍵（APIキー）の取り扱い</b><br>
+  合鍵は銀行の暗証番号と同じ扱いでお願いします。登録後は画面に全体が表示されることはなく、暗号化して保管されます。
+  万一漏れた心配がある場合は、Google AI Studio でいつでも無効化・再発行できます（別紙ガイド参照）。
+</div>
+
+<h2>STEP 2　現場（工事案件）を作る</h2>
+<div class="steps">
+  <div class="step">
+    現場一覧の「<b>🏗️ 新規現場作成</b>」の欄に、現場名を入力します。<br>
+    （例: ○○マンション新築工事、△△邸改修工事）
+  </div>
+  <div class="step">
+    <span class="btn">作成して開始</span> を押すと、その現場の編集画面が開きます。<br>
+    作った現場は現場一覧に並び、いつでも開き直せます。<b>複数の現場を並行して管理できます</b>。
+  </div>
+</div>
+
+<h2>STEP 3　図面を取り込む</h2>
+<p>取り込み方法は2つあります。図面の形に合わせてお選びください。</p>
+
+<h3>方法A　図面PDFをAIで読み取る（おすすめ）</h3>
+<div class="steps">
+  <div class="step">
+    編集画面の左メニュー下部にある <span class="btn">👁️ AI Vision Import (New)</span> を押します。
+  </div>
+  <div class="step">
+    「<b>クリックしてファイルを選択</b>」を押し、図面ファイルを選びます。<br>
+    対応形式: PDF・PNG・JPG（1ファイル 10MB まで）
+  </div>
+  <div class="step">
+    ページ数の多いPDFの場合、「<b>📑 解析ページ</b>」という欄が出ます。<br>
+    <b>伏図（ふせず）が載っているページの番号</b>を指定してください（1ページずつ解析します）。
+  </div>
+  <div class="step">
+    <span class="btn">🚀 解析開始 (Run Pipeline)</span> を押します。<br>
+    AIが柱・梁・壁などの部材を拾い上げ、完了すると「インポート完了: ○○部材」と表示されます。
+  </div>
+</div>
+<div class="warn">
+  <b>「🧪 デモ用モックモードを使用」のチェックについて</b><br>
+  これは<b>お試し体験用</b>のスイッチです。チェックが入っていると、実際の図面ではなく<b>練習用の見本データ</b>が取り込まれます。
+  実際の図面を読み取る時は、<b>チェックを外して</b>ください。
+</div>
+
+<h3>方法B　CADデータ（DXF）を取り込む</h3>
+<div class="steps">
+  <div class="step">
+    Jw_cad などのCADソフトから、図面を <b>DXF形式</b>で書き出しておきます。
+  </div>
+  <div class="step">
+    画面下の部材一覧の上部にある <span class="btn">📥 DXFインポート</span> を押し、DXFファイルを選びます。<br>
+    完了すると「インポート完了: ○○部材を追加しました」と表示されます。
+  </div>
+</div>
+
+<h2>STEP 4　読み取り結果の確認・修正</h2>
+<p>
+  AIの読み取りは<b>積算の下書き</b>です。数字を確定する前に、人の目での確認をお願いします。
+  確認を効率よく進める仕掛けが「AI検査官」です。
+</p>
+
+<h3>AI検査官で「自信のない部材」だけを確認する</h3>
+<div class="steps">
+  <div class="step">
+    画面下の部材一覧の右上にある「<b>🔍 AI検査官</b>」にチェックを入れます。<br>
+    AIの読み取りに<b>自信が低い部材だけ</b>が一覧に絞り込まれ、それぞれに確信度（%）が表示されます。
+  </div>
+  <div class="step">
+    各部材の<b>寸法・種別・数値</b>を図面と見比べ、違っていれば一覧の上で直接修正します。
+  </div>
+  <div class="step">
+    問題なければ部材を選択し、<span class="btn">✅ ○件承認</span> を押します。<br>
+    承認した部材は「確認済み」となり、一覧から消えていきます。<b>全部消えたら確認完了</b>です。
+  </div>
+</div>
+
+<h3>便利な操作</h3>
+<table>
+  <tr><th>探す・絞り込む</th><td>部材一覧の上部で「名称で検索」「全種別」「全仕上げ」「全部位」の絞り込みができます。</td></tr>
+  <tr><th>まとめて直す</th><td>複数の部材を選択して <b>✏️ ○件一括編集</b> を押すと、寸法（幅・高さ・奥行）、仕上げ（普通/打放）、部位（基礎/地上/設備）をまとめて変更できます。空欄のままの項目は変更されません。</td></tr>
+  <tr><th>細かく直す</th><td>部材を1つ選ぶと、画面右側のパネルで寸法・位置・型枠区分などを細かく編集できます。</td></tr>
+  <tr><th>確定値を守る</th><td>手で直して確定した部材は、右側パネルの <b>🔒（ロック）</b>を押しておくと、再計算やAIが値を上書きしなくなります。</td></tr>
+  <tr><th>画面の切り替え</th><td>キーボードの <b>Space</b> で図面の2D表示と3D表示を切り替えられます。数字の <b>1〜9</b> で階の切り替えができます。</td></tr>
+</table>
+
+<h2>STEP 5　積算を実行して、内訳書を出す</h2>
+
+<h3>積算の実行</h3>
+<div class="steps">
+  <div class="step">
+    左メニュー下部の <span class="btn">📐 厳密積算を実行</span> を押します。<br>
+    進み具合が表示され、完了すると「<b>積算結果レポート</b>」が自動で開きます。
+  </div>
+  <div class="step">
+    レポートでは<b>型枠総面積・部材別内訳・階別内訳</b>が確認できます。<br>
+    「詳細データ」タブで部材ごとの数値、<span class="btn">Audit</span> ボタンで<b>計算の根拠（何をどれだけ控除したか）</b>まで確認できます。
+  </div>
+</div>
+<div class="callout">
+  部材を修正した後は、ボタンが「<b>厳密積算を実行 (再計算)</b>」に変わります。もう一度押せば最新の数字に更新されます。
+  現場一覧に「<b>⚠ 要再計算</b>」と出ている現場も同様です。
+</div>
+
+<h3>内訳書（Excel）を出す</h3>
+<div class="steps">
+  <div class="step">
+    部材一覧の上部にある「出力:」の <span class="btn">📑 内訳書</span> を押します。<br>
+    社内フォーマットの内訳書Excelがダウンロードされます。
+  </div>
+  <div class="step">
+    Excelを開くと、<b>コア型枠（普通/打放 × 基礎/地上/設備）・特殊型枠（溝・釜場・人通孔など）・補助項目（運搬費など）・金物手間</b>の順に数量が並んでいます。
+  </div>
+  <div class="step">
+    <b>単価の列に金額を入力</b>すると、金額欄が自動計算されます（数式入り）。これで内訳書の完成です。
+  </div>
+</div>
+
+<h3>その他の出力</h3>
+<table>
+  <tr><th>📄 CSV / 📊 Excel</th><td>部材ごとの数量データ一覧。集計や社内の別資料への流用に。</td></tr>
+  <tr><th>📐 JWW(DXF)</th><td>図面データとして書き出し。Jw_cad などで開けます。</td></tr>
+  <tr><th>🏛️ 官公庁帳票</th><td>左メニューのボタンから、数量集計表（総括）・符号別数量表・階別集計表を出力できます。</td></tr>
+</table>
+
+<h2>こまったときは</h2>
+<table>
+  <tr>
+    <th>ログインできない</th>
+    <td>メールアドレス・パスワードの打ち間違いをご確認ください。解決しない場合は下記の担当者までご連絡ください。</td>
+  </tr>
+  <tr>
+    <th>AI読み取りが動かない</th>
+    <td>合鍵（APIキー）が未登録の可能性があります。<b>⚙️ 管理画面</b>を開き、「● 設定済み」になっているか、<b>接続テスト</b>が成功するかをご確認ください。</td>
+  </tr>
+  <tr>
+    <th>読み取り結果が図面と違う</th>
+    <td>解析ページの指定が伏図のページになっているかご確認ください。AIの読み取りは下書きですので、AI検査官で修正・承認してから積算してください。</td>
+  </tr>
+  <tr>
+    <th>内訳書の数字が古い気がする</th>
+    <td>部材を修正した後に再計算していない可能性があります。<b>厳密積算を実行 (再計算)</b> を押してから、もう一度内訳書を出してください。</td>
+  </tr>
+  <tr>
+    <th>その他、操作に迷ったら</th>
+    <td>下記の担当者までご連絡ください。お電話やご訪問でお手伝いします。</td>
+  </tr>
+</table>
+
+<footer>
+  発行日: 2026年7月17日　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）<br>
+  ※ 画面の文言・構成は改良により変わることがあります。
+</footer>
+
+</body>
+</html>

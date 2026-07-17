@@ -1,8 +1,8 @@
 ---
 agent: "formwork-cad 開発ターミナル"
-updated: "2026-06-11"
+updated: "2026-07-17"
 status: in-progress
-session_date: "2026-06-11"
+session_date: "2026-07-17"
 ---
 
 # formwork-cad セッション報告 — 2026-05-08
@@ -580,3 +580,62 @@ backend **316 passed / 0 failed**・tsc src 0・next build 成功・実機スモ
 
 HANDOFF.md「残課題（更新後・優先順）」を参照。最優先は檀社長ヒアリング（翔さん側）・
 GEMINI_API_KEY 設定後の実図面検証（AI Vision のキー不要部分は本セッションで完了済み）。
+
+---
+
+# 2026-07-17 檀社長向け操作マニュアル作成＆実機操作検証
+
+## 依頼
+
+「檀社長の操作マニュアル。GeminiのAPI設定方法等。を作成＆操作して欲しい」（翔さん）
+
+## 重要な発見: 前セッション成果物が未コミットで残置
+
+2026-06-12 セッションの**組織別 Gemini APIキー管理機能が丸ごと未コミット**だった:
+admin.py の ai-config 3+1 エンドポイント／settings_service.py／core/crypto.py（Fernet・
+JWT_SECRET_KEY から鍵導出）／migration `20260612_org_settings`／admin UI 🤖AIタブ／
+test_ai_config.py 11本。本セッションで検証（下記）の上コミット確定。
+**教訓: 「修正は本番反映（コミット）までを1単位」は formwork-cad でも同じ。**
+
+## 成果物
+
+1. **docs/customer-materials/operation-manual.html / .pdf** — 檀社長向け操作マニュアル。
+   既存 gemini-api-guide.html とデザイン・トーン統一（合鍵メタファ・印刷A4対応）。
+   構成: 5ステップ全体図→ログイン→初回のみAPIキー登録（⚙️管理画面→貼付→キーを保存→
+   接続テスト）→現場作成→図面取込（AI/DXF）→AI検査官で確認・承認→厳密積算→📑内訳書。
+   **記載した全ボタン文言は実ファイルで裏取り**（Explore 報告に存在しないコンポーネント
+   「CalculationSummaryPanel直下配置」等の誤りがあり、裏取りで排除・実体は
+   spreadsheet/CalculationSummaryPanel.tsx と確認）
+2. **管理画面への導線新設**（frontend/src/app/projects/page.tsx）— /admin はURL直打ちのみ
+   だったため、現場一覧ヘッダーに owner/admin ロール限定「⚙️ 管理画面」リンクを追加
+   （useAuthStore.checkAuth 呼出＋role判定・3箇所の最小変更）
+3. 軽微修正: 「✓ 計算済み」等バッジに whitespace-nowrap（2行折返し解消）・
+   マニュアルのモバイル幅フロー図を縦積み＋矢印90度回転CSS
+
+## 検証（すべて実測）
+
+- backend **328 passed / 0 failed**（基準316＋test_ai_config 11＋owner到達1）
+- migration `20260612_org_settings` = alembic head 適用済み実測
+- AI設定API往復: 未設定{configured:false}→形式不正400（AIza検証）→保存→
+  {source:"organization", masked:"AIza••••••••abcd"}→疎通テスト（無効キーで
+  success:false の平易メッセージ）→削除→none（ダミーキー・開発DBのみ）
+- Playwright 実機ウォークスルー: ログイン→現場一覧（⚙️管理画面リンク表示=1件）→
+  管理画面AIタブ（既定表示・キーを保存/接続テスト/○未設定）→エディタ（厳密積算/
+  AI Vision Import/DXFインポート/内訳書/AI検査官/官公庁帳票 全文言OK）→
+  AI Visionパネル（ファイル選択/解析開始/モックモードOK）
+- 📑内訳書DL: HTTP 200 / xlsx 実体 6,899 bytes
+- 視覚検証ワーカー2巡: major 0・minor 3→2件修正済み・1件据え置き
+  （「承認して確定」の折返しは2列グリッド幅由来・nowrapは溢れリスクのため容認）
+
+## 環境メモ
+
+- セッション前半、auto mode 安全分類器の障害で Bash 全遮断（既知の fail-closed）。
+  読み取り系のみで裏取りを進め、モード切替後にビルド・実機検証を実施
+- 檀社長の実運用アカウントは owner ロール想定（demo@example.com も owner・
+  require_admin は 2026-06-12 に owner≥admin の階層判定へ是正済み）
+
+## 残課題
+
+- GEMINI_API_KEY の実キー登録（翔さん側・管理画面🤖AIタブから約2分・マニュアル別紙参照）
+  → 登録後に実図面での AI 読み取り検証（HANDOFF 残課題2）
+- マニュアルの担当者名・連絡先・システムURLが空欄（footer ＿＿部分）。試用開始時に記入
