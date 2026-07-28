@@ -15,6 +15,7 @@ from geoalchemy2.shape import to_shape
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Project, User
+from src.services.calculation_constants import HYBRID_B_TYPES
 
 router = APIRouter()
 
@@ -119,8 +120,10 @@ async def list_projects(
         # 階数
         floor_count = len(p.floors)
 
-        # 部材数
-        member_count = sum(len(f.members) for f in p.floors)
+        # 部材数（削除済みを除く＝エディタ表示と同じ母集団）
+        member_count = sum(
+            1 for f in p.floors for m in f.members if not getattr(m, 'is_deleted', False)
+        )
 
         # 型枠面積・コンクリート量（計算済みなら集計）
         total_formwork = 0.0
@@ -130,8 +133,18 @@ async def list_projects(
 
         for f in p.floors:
             for m in f.members:
-                # formwork_area/concrete_volumeがモデルに存在しない可能性があるためgetattr使用
-                fw_area = getattr(m, 'formwork_area', None)
+                if getattr(m, 'is_deleted', False):
+                    continue
+                # 採用値は calculation_service の CASE 合算と同一規則（SSoT）:
+                # ロック=人間確定値 / コア型=幾何補正値優先 / それ以外=積算式値
+                fw_a = getattr(m, 'formwork_area', None)
+                fw_b = getattr(m, 'formwork_area_sfcgal', None)
+                if getattr(m, 'is_locked', False):
+                    fw_area = fw_a
+                elif m.type in HYBRID_B_TYPES:
+                    fw_area = fw_b if fw_b is not None else fw_a
+                else:
+                    fw_area = fw_a
                 cv_volume = getattr(m, 'concrete_volume', None)
                 if fw_area is not None:
                     total_formwork += fw_area
