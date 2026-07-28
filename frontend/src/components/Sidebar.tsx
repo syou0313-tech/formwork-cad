@@ -57,6 +57,78 @@ export default function Sidebar() {
 
     const progressBarRef = useRef<HTMLDivElement>(null);
 
+    // 階の追加・複製フォーム（2026-07-28 フェーズ1-1: RC多層階の入力）
+    const [floorForm, setFloorForm] = useState<{ mode: 'add' | 'dup'; name: string; elevation: string } | null>(null);
+    const [floorBusy, setFloorBusy] = useState(false);
+
+    const _nextFloorDefaults = () => {
+        const floors = currentProject?.floors ?? [];
+        const maxElev = floors.length ? Math.max(...floors.map(f => f.elevation)) : 0;
+        return { name: `${floors.length + 1}F`, elevation: String(maxElev + 3) };
+    };
+    const openAddFloor = () => setFloorForm({ mode: 'add', ..._nextFloorDefaults() });
+    const openDupFloor = () => {
+        if (!currentFloorId) return;
+        setFloorForm({ mode: 'dup', ..._nextFloorDefaults() });
+    };
+
+    const submitFloorForm = async () => {
+        if (!currentProject || !floorForm) return;
+        const elevation = parseFloat(floorForm.elevation);
+        const name = floorForm.name.trim();
+        if (!name || Number.isNaN(elevation)) {
+            toast.error('階名と高さ（m）を入力してください');
+            return;
+        }
+        setFloorBusy(true);
+        try {
+            const { floorsApi } = await import('@/services/api');
+            const created = floorForm.mode === 'add'
+                ? await floorsApi.create(currentProject.id, { name, elevation })
+                : await floorsApi.duplicate(currentFloorId!, { name, elevation });
+            await useProjectStore.getState().fetchProject(currentProject.id);
+            setCurrentFloor(created.id);
+            setFloorForm(null);
+            toast.success(floorForm.mode === 'add'
+                ? `階「${created.name}」を追加しました`
+                : `階「${created.name}」を作成しました（部材 ${created.member_count} 件を複製）`);
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '階の操作に失敗しました');
+        } finally {
+            setFloorBusy(false);
+        }
+    };
+
+    const renameFloor = async () => {
+        if (!currentProject || !currentFloorId || !currentFloor) return;
+        const name = window.prompt('新しい階名を入力してください', currentFloor.name);
+        if (!name || name.trim() === currentFloor.name) return;
+        try {
+            const { floorsApi } = await import('@/services/api');
+            await floorsApi.update(currentFloorId, { name: name.trim() });
+            await useProjectStore.getState().fetchProject(currentProject.id);
+            toast.success(`階名を「${name.trim()}」に変更しました`);
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '階名の変更に失敗しました');
+        }
+    };
+
+    const deleteFloor = async () => {
+        if (!currentProject || !currentFloorId || !currentFloor) return;
+        const memberCount = currentFloor.members?.length ?? 0;
+        if (!window.confirm(`階「${currentFloor.name}」を削除しますか？\n所属する部材 ${memberCount} 件も削除されます。`)) return;
+        try {
+            const { floorsApi } = await import('@/services/api');
+            await floorsApi.remove(currentFloorId);
+            await useProjectStore.getState().fetchProject(currentProject.id);
+            const remaining = useProjectStore.getState().currentProject?.floors ?? [];
+            if (remaining.length > 0) setCurrentFloor(remaining[0].id);
+            toast.success(`階「${currentFloor.name}」を削除しました`);
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '階の削除に失敗しました');
+        }
+    };
+
     useEffect(() => {
         if (progressBarRef.current) {
             progressBarRef.current.style.width = `${calculationProgress}%`;
@@ -216,7 +288,62 @@ export default function Sidebar() {
                             {floor.name}
                         </button>
                     ))}
+                    <button
+                        onClick={openAddFloor}
+                        aria-label="階を追加"
+                        title="階を追加"
+                        className="px-3 py-1 text-sm rounded border border-dashed border-gray-500 text-gray-300 hover:bg-border"
+                    >
+                        ＋
+                    </button>
                 </div>
+                <div className="flex gap-1 mt-1">
+                    <button onClick={openDupFloor} title="表示中の階を複製して新しい階を作る"
+                        className="flex-1 px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">
+                        ⧉ この階を複製
+                    </button>
+                    <button onClick={renameFloor} title="階名を変更"
+                        className="px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">
+                        ✎
+                    </button>
+                    <button onClick={deleteFloor} title="表示中の階を削除"
+                        className="px-2 py-1 text-xs rounded bg-secondary hover:bg-red-900 text-gray-300">
+                        🗑
+                    </button>
+                </div>
+                {floorForm && (
+                    <div className="mt-2 p-2 rounded bg-secondary/60 border border-border space-y-1.5">
+                        <div className="text-xs text-gray-300">
+                            {floorForm.mode === 'add' ? '階を追加' : `「${currentFloor?.name}」を複製`}
+                        </div>
+                        <div className="flex gap-1">
+                            <input
+                                value={floorForm.name}
+                                onChange={(e) => setFloorForm({ ...floorForm, name: e.target.value })}
+                                placeholder="階名（例: 2F）"
+                                className="w-20 px-2 py-1 text-xs bg-gray-800 border border-gray-600 rounded"
+                            />
+                            <input
+                                value={floorForm.elevation}
+                                onChange={(e) => setFloorForm({ ...floorForm, elevation: e.target.value })}
+                                placeholder="高さm"
+                                inputMode="decimal"
+                                className="w-16 px-2 py-1 text-xs bg-gray-800 border border-gray-600 rounded"
+                            />
+                            <span className="text-xs text-gray-500 self-center">m</span>
+                        </div>
+                        <div className="flex gap-1">
+                            <button onClick={submitFloorForm} disabled={floorBusy}
+                                className="flex-1 px-2 py-1 text-xs rounded bg-primary text-white disabled:opacity-50">
+                                {floorBusy ? '作成中…' : '作成'}
+                            </button>
+                            <button onClick={() => setFloorForm(null)}
+                                className="px-2 py-1 text-xs rounded bg-secondary hover:bg-border">
+                                キャンセル
+                            </button>
+                        </div>
+                    </div>
+                )}
                 <div className="mt-2 pt-2 border-t border-gray-700/50">
                     <button
                         onClick={toggleShowAllFloors}

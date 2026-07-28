@@ -134,6 +134,26 @@ export const projectsApi = {
     },
 };
 
+// Floors API（2026-07-28 フェーズ1-1: RC多層階の入力を可能にする）
+export const floorsApi = {
+    create: async (projectId: string, data: { name: string; elevation: number }) => {
+        const res = await api.post(`/api/projects/${projectId}/floors`, data);
+        return res.data;
+    },
+    duplicate: async (floorId: string, data: { name: string; elevation: number }) => {
+        const res = await api.post(`/api/floors/${floorId}/duplicate`, data);
+        return res.data;
+    },
+    update: async (floorId: string, data: { name?: string; elevation?: number }) => {
+        const res = await api.patch(`/api/floors/${floorId}`, data);
+        return res.data;
+    },
+    remove: async (floorId: string) => {
+        const res = await api.delete(`/api/floors/${floorId}`);
+        return res.data;
+    },
+};
+
 // Members API
 export const membersApi = {
     list: (floorId: string) => api.get(`/api/floors/${floorId}/members`),

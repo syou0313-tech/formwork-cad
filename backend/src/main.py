@@ -162,6 +162,10 @@ from src.api import openings, grids
 app.include_router(openings.router, prefix="/api", tags=["Openings"])
 app.include_router(grids.router, prefix="/api", tags=["Grids"])
 
+# Floor CRUD（2026-07-28 フェーズ1-1: 階の追加・複製・更新・削除）
+from src.api import floors
+app.include_router(floors.router, prefix="/api", tags=["Floors"])
+
 
 @app.get("/")
 def read_root():
