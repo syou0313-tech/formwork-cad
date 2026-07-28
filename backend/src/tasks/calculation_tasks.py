@@ -263,7 +263,7 @@ def export_project_excel(self, project_id: str, output_path: str):
 
 
 @celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600)
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace"):
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace", preserve_file: bool = False):
     """
     AI図面解析をバックグラウンドで実行
 
@@ -377,8 +377,10 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
         self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
     finally:
-        # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
+        # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）。
+        # 保管済み図面（preserve_file=True）は再利用資産のため削除しない
+        if not preserve_file:
+            try:
+                os.remove(file_path)
+            except OSError:
+                pass

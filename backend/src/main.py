@@ -170,6 +170,10 @@ app.include_router(floors.router, prefix="/api", tags=["Floors"])
 from src.api import member_schedules
 app.include_router(member_schedules.router, prefix="/api", tags=["Member Schedules"])
 
+# 図面保管（2026-07-28 フェーズ1-3: 大容量PDFの一回アップロード・再利用）
+from src.api import drawings
+app.include_router(drawings.router, prefix="/api", tags=["Drawings"])
+
 
 @app.get("/")
 def read_root():

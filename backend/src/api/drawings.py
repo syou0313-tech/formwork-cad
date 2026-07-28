@@ -1,0 +1,124 @@
+"""図面ファイル API（2026-07-28 フェーズ1-3）
+
+- POST   /projects/{id}/drawings                     : 図面をアップロードして保管（1回だけ）
+- GET    /projects/{id}/drawings                     : 保管済み図面の一覧
+- GET    /projects/{id}/drawings/{did}/pages/{n}/thumbnail : ページサムネイル（PNG）
+- DELETE /projects/{id}/drawings/{did}               : 図面の削除（実体・キャッシュ含む）
+"""
+import logging
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.core.permissions import Role, has_permission
+from src.db.models import Drawing, Project, User
+from src.services.drawing_service import DrawingService
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+async def _verify_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Project:
+    result = await db.execute(
+        select(Project).where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    return project
+
+
+def _require_member(current_user: User) -> None:
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="図面を操作する権限がありません")
+
+
+def _row(d: Drawing) -> dict:
+    return {
+        "id": d.id, "filename": d.filename, "mime": d.mime,
+        "size_bytes": d.size_bytes, "page_count": d.page_count,
+        "created_at": d.created_at,
+    }
+
+
+@router.post("/projects/{project_id}/drawings")
+async def upload_drawing(
+    project_id: UUID,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """図面をアップロードして保管する（以後の取込・寸法表読取は再送なしで参照）"""
+    _require_member(current_user)
+    await _verify_project(db, project_id, org_id)
+    content = await file.read()
+    try:
+        row = await DrawingService.save_upload(db, project_id, file.filename or "", content)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": f"図面「{row.filename}」を保管しました（全{row.page_count}頁）", **_row(row)}
+
+
+@router.get("/projects/{project_id}/drawings")
+async def list_drawings(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    await _verify_project(db, project_id, org_id)
+    rows = (await db.execute(
+        select(Drawing).where(Drawing.project_id == project_id)
+        .order_by(Drawing.created_at.desc())
+    )).scalars().all()
+    return {"total": len(rows), "drawings": [_row(r) for r in rows]}
+
+
+@router.get("/projects/{project_id}/drawings/{drawing_id}/pages/{page}/thumbnail")
+async def page_thumbnail(
+    project_id: UUID,
+    drawing_id: UUID,
+    page: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """ページ選択用サムネイル（低解像度PNG・ディスクキャッシュ付き）"""
+    await _verify_project(db, project_id, org_id)
+    drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+    if not drawing:
+        raise HTTPException(status_code=404, detail="図面が見つかりません")
+    try:
+        data = DrawingService.thumbnail_png(drawing, page)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=410, detail=str(e))
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.delete("/projects/{project_id}/drawings/{drawing_id}")
+async def delete_drawing(
+    project_id: UUID,
+    drawing_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    _require_member(current_user)
+    await _verify_project(db, project_id, org_id)
+    drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+    if not drawing:
+        raise HTTPException(status_code=404, detail="図面が見つかりません")
+    DrawingService.delete_files(drawing)
+    await db.execute(delete(Drawing).where(Drawing.id == drawing_id))
+    await db.commit()
+    return {"message": f"図面「{drawing.filename}」を削除しました"}

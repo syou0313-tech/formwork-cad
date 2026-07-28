@@ -544,6 +544,29 @@ class MemberSchedule(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
 
 
+class Drawing(Base):
+    """図面ファイルの保管（2026-07-28 フェーズ1-3）
+
+    UACJ 級（129MB・202頁）の図面を毎回アップロードし直さず、一度保管して
+    取込・寸法表読取・ページプレビューから参照するための台帳。
+    実体ファイルは uploads/drawings/{project_id}/{id} に置く（DBにはパスのみ）。
+    """
+    __tablename__ = "drawings"
+    __table_args__ = (
+        Index("ix_drawings_project_id", "project_id"),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    filename = Column(String(255), nullable=False)   # 元のファイル名（表示用）
+    mime = Column(String(64), nullable=False)        # application/pdf | image/png | image/jpeg
+    size_bytes = Column(Integer, nullable=False)
+    page_count = Column(Integer, nullable=False, default=1)
+    path = Column(String(512), nullable=False)       # サーバ内の実体パス
+    created_at = Column(DateTime, server_default=func.now())
+
+
 class OrganizationSetting(Base):
     """組織ごとの設定値（暗号化が必要な秘密情報を含む）
 

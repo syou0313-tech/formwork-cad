@@ -47,6 +47,42 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
     useEffect(() => { refreshSchedules(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
+    // 保管済み図面（2026-07-28 フェーズ1-3: 大容量PDFの再送回避）
+    type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
+    const [drawings, setDrawings] = useState<DrawingRow[]>([]);
+    const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+    const [storingDrawing, setStoringDrawing] = useState(false);
+    const selectedDrawing = drawings.find(d => d.id === selectedDrawingId) ?? null;
+
+    const refreshDrawings = async () => {
+        if (!currentProject) return;
+        try {
+            const { drawingsApi } = await import('@/services/api');
+            const data = await drawingsApi.list(currentProject.id);
+            setDrawings(data.drawings ?? []);
+        } catch { /* 一覧取得失敗は致命的でない */ }
+    };
+    useEffect(() => { refreshDrawings(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    const handleStoreDrawing = async () => {
+        if (!currentProject || !file) return;
+        setStoringDrawing(true);
+        const toastId = toast.loading(`図面を保管中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
+        try {
+            const { drawingsApi } = await import('@/services/api');
+            const res = await drawingsApi.upload(currentProject.id, file);
+            await refreshDrawings();
+            setSelectedDrawingId(res.id);
+            setFile(null);
+            setPage(1);
+            toast.success(res.message, { id: toastId });
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '図面の保管に失敗しました', { id: toastId });
+        } finally {
+            setStoringDrawing(false);
+        }
+    };
+
     const handleImportSchedule = async () => {
         if (!currentProject || !scheduleFile) return;
         setScheduleBusy(true);
@@ -91,8 +127,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             toast.error('プロジェクトまたは階が選択されていません');
             return;
         }
-        if (!file && !useMock) {
-            toast.error('ファイルを選択してください');
+        if (!file && !selectedDrawingId && !useMock) {
+            toast.error('ファイルを選択するか、保管済み図面を選んでください');
             return;
         }
 
@@ -107,15 +143,14 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 uploadFile = new File(["dummy"], "mock_drawing.pdf", { type: "application/pdf" });
             }
 
-            if (!uploadFile) throw new Error("File is required");
-
             const result = await projectsApi.importAI(
                 currentProject.id,
                 currentFloorId,
                 uploadFile,
                 useMock,
                 page,
-                importMode
+                importMode,
+                selectedDrawingId
             );
 
             // Celery 非同期経路（202 + task_id）は完了までポーリングする。
@@ -265,6 +300,52 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
                 <div className="text-sm font-bold text-indigo-300">② 伏図（配置図）</div>
 
+                {/* 保管済み図面の選択（大容量PDFの再送回避・2026-07-28 フェーズ1-3） */}
+                {drawings.length > 0 && (
+                    <div className="p-2 rounded border border-gray-700 bg-gray-800/60 space-y-2">
+                        <select
+                            value={selectedDrawingId ?? ''}
+                            onChange={(e) => { setSelectedDrawingId(e.target.value || null); setPage(1); }}
+                            className="w-full px-2 py-1.5 text-xs bg-gray-800 border border-gray-600 rounded"
+                        >
+                            <option value="">（都度ファイルをアップロードする）</option>
+                            {drawings.map(d => (
+                                <option key={d.id} value={d.id}>
+                                    📁 {d.filename}（全{d.page_count}頁・{(d.size_bytes / 1024 / 1024).toFixed(1)}MB）
+                                </option>
+                            ))}
+                        </select>
+                        {selectedDrawing && currentProject && (
+                            <div className="flex gap-2 items-start">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                    src={`/api/projects/${currentProject.id}/drawings/${selectedDrawing.id}/pages/${page}/thumbnail`}
+                                    alt={`${page}ページ目のプレビュー`}
+                                    className="w-28 border border-gray-600 rounded bg-white"
+                                />
+                                <div className="space-y-1.5 text-xs text-gray-300">
+                                    <div>ページ {page} / {selectedDrawing.page_count}</div>
+                                    <div className="flex gap-1">
+                                        <button onClick={() => setPage(p => Math.max(1, p - 1))}
+                                            disabled={page <= 1}
+                                            className="px-2 py-0.5 rounded bg-secondary hover:bg-border disabled:opacity-30">◀ 前</button>
+                                        <button onClick={() => setPage(p => Math.min(selectedDrawing.page_count, p + 1))}
+                                            disabled={page >= selectedDrawing.page_count}
+                                            className="px-2 py-0.5 rounded bg-secondary hover:bg-border disabled:opacity-30">次 ▶</button>
+                                        <input
+                                            type="number" min={1} max={selectedDrawing.page_count}
+                                            value={page}
+                                            onChange={(e) => setPage(Math.min(selectedDrawing.page_count, Math.max(1, parseInt(e.target.value) || 1)))}
+                                            className="w-14 px-1 py-0.5 bg-gray-800 border border-gray-600 rounded"
+                                        />
+                                    </div>
+                                    <div className="text-gray-500">このページを解析対象にします</div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* File Drop Area */}
                 <div
                     className={`
@@ -292,7 +373,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         <div>
                             <div className="text-2xl mb-2">📤</div>
                             <div className="text-sm font-medium">クリックしてファイルを選択</div>
-                            <div className="text-xs text-gray-500 mt-1">PDF, PNG, JPG (Max 10MB)</div>
+                            <div className="text-xs text-gray-500 mt-1">PDF, PNG, JPG（最大300MB・大きな図面は下の「保管」推奨）</div>
                             <div className="text-xs text-gray-500">※ドラッグ&ドロップは未対応</div>
                         </div>
                     )}
@@ -370,9 +451,19 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 </div>
 
                 {/* Action Buttons */}
+                {file && !selectedDrawingId && (
+                    <button
+                        onClick={handleStoreDrawing}
+                        disabled={storingDrawing}
+                        className="w-full px-3 py-1.5 text-xs rounded border border-dashed border-gray-500 text-gray-300 hover:bg-gray-800 disabled:opacity-40"
+                    >
+                        {storingDrawing ? '保管中…' : '☁ この図面を保管して再利用する（202頁級のPDFはこちら）'}
+                    </button>
+                )}
+
                 <button
                     onClick={handleImport}
-                    disabled={loading || (!file && !useMock)}
+                    disabled={loading || (!file && !useMock && !selectedDrawingId)}
                     className={`w-full py-3 rounded font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-all
                         ${loading
                             ? 'bg-gray-600 cursor-not-allowed'

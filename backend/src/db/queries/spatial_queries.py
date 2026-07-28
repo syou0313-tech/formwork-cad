@@ -233,11 +233,17 @@ GENERATE_SOLIDS = text("""
 -- pos_z は部材「中心」の絶対Z（ThreeCanvas の BoxGeometry 配置・seed と同一規約）。
 -- 押し出しは底面起点のため、translate は pos_z - height/2（底面Z）で行う。
 -- 旧実装は pos_z を底面扱いし全部材が h/2 浮いていた（接触判定・ブーリアンの系統誤差の根因）
+-- ST_Force3D: geometry 列は 2D/3D(Z=0) が混在し得るため入口で必ず 3D 化する。
+-- ST_IsEmpty 除外: 特殊型枠（ラス=面積のみ・床段差=延長のみ等）は片寸法が正当に 0 で、
+-- スナップ・修復後のフットプリントが POLYGON EMPTY になる。空の ST_Extrude は
+-- Z なし立体を返し、Z 型の solid_geometry 列が拒否して UPDATE 全体（=取込・積算）が
+-- 死ぬため対象から外す（特殊型枠は A式専用で立体不要・2026-07-28 実測で根治）
 UPDATE members m SET solid_geometry = ST_Translate(ST_Extrude(
-        ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001)), 0, 0, 
+        ST_Force3D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001))), 0, 0,
         GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
     ), 0, 0, ROUND((COALESCE(m.pos_z, 0) - COALESCE(m.height, 3.0) / 2.0)::numeric, 3)::float)
-FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL;
+FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
+  AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001)));
 """)
 
 # === Formwork Calculation (v4.0) ===

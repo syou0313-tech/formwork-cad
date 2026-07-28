@@ -60,7 +60,8 @@ def _row(r: MemberSchedule) -> dict:
 @router.post("/projects/{project_id}/import/schedule")
 async def import_schedule(
     project_id: UUID,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照）"),
     page: int = Query(1, ge=1, description="PDF の場合に読み取るページ番号（1始まり）"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -70,7 +71,19 @@ async def import_schedule(
     _require_member(current_user)
     await _verify_project(db, project_id, org_id)
 
-    content = await file.read()
+    if drawing_id is not None:
+        from src.services.drawing_service import DrawingService
+        drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+        if drawing is None:
+            raise HTTPException(status_code=404, detail="指定の図面が見つかりません")
+        try:
+            content = DrawingService.read_bytes(drawing)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=410, detail=str(e))
+    elif file is not None:
+        content = await file.read()
+    else:
+        raise HTTPException(status_code=400, detail="file か drawing_id のどちらかを指定してください")
     mime = DrawingPreprocessService.detect_mime(content)
     if mime is None:
         raise HTTPException(status_code=400,

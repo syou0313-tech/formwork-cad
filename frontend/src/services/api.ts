@@ -105,11 +105,11 @@ export const projectsApi = {
         });
         return res.data;
     },
-    importAI: async (projectId: string, floorId: string, file: File, useMock: boolean = false, page: number = 1, mode: 'replace' | 'append' = 'replace') => {
+    importAI: async (projectId: string, floorId: string, file: File | null, useMock: boolean = false, page: number = 1, mode: 'replace' | 'append' = 'replace', drawingId: string | null = null) => {
         const formData = new FormData();
-        formData.append('file', file);
+        if (file && !drawingId) formData.append('file', file);
         const res = await api.post(`/api/projects/${projectId}/floors/${floorId}/import/ai`, formData, {
-            params: { use_mock: useMock, page, mode },
+            params: { use_mock: useMock, page, mode, ...(drawingId ? { drawing_id: drawingId } : {}) },
             headers: { 'Content-Type': 'multipart/form-data' },
         });
         return res.data;
@@ -132,6 +132,25 @@ export const projectsApi = {
         const res = await api.post(`/api/projects/${projectId}/revoke-approval`);
         return res.data;
     },
+};
+
+// 図面保管 API（2026-07-28 フェーズ1-3: 大容量PDFの一回アップロード・再利用）
+export const drawingsApi = {
+    upload: async (projectId: string, file: File) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await api.post(`/api/projects/${projectId}/drawings`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 600000,  // 129MB 級のアップロードに耐える
+        });
+        return res.data;
+    },
+    list: async (projectId: string) => {
+        const res = await api.get(`/api/projects/${projectId}/drawings`);
+        return res.data;
+    },
+    thumbnailUrl: (projectId: string, drawingId: string, page: number) =>
+        `/api/projects/${projectId}/drawings/${drawingId}/pages/${page}/thumbnail`,
 };
 
 // 部材符号表 API（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）

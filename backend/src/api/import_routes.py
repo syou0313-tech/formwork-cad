@@ -126,7 +126,8 @@ async def inspect_ai_import_file(
 async def import_ai_layout(
     project_id: UUID,
     floor_id: UUID,
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照。再送不要）"),
     use_mock: bool = False,
     page: int = Query(1, ge=1, description="PDF の場合に解析するページ番号（1始まり）"),
     mode: str = Query("replace", pattern="^(replace|append)$",
@@ -139,16 +140,31 @@ async def import_ai_layout(
     PDF/画像をAI解析し、部材レイアウトをインポートする (Phase 6)
 
     PDF は指定ページ（既定1ページ目）だけを画像化して解析する。
-    多ページ PDF は /import/ai/inspect でページ数を取得し、page で指定する
+    入力は file（都度アップロード）か drawing_id（保管済み図面の参照）のどちらか。
     """
     # 1. Access Check
     await _verify_project_and_floor(db, project_id, floor_id, org_id)
 
-    # 2. Read File
-    try:
-        content = await file.read()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Failed to read file")
+    # 2. 入力の解決: 保管済み図面（大容量PDFの再送回避）を優先
+    stored_drawing = None
+    if drawing_id is not None:
+        from src.services.drawing_service import DrawingService
+        stored_drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+        if stored_drawing is None:
+            raise HTTPException(status_code=404, detail="指定の図面が見つかりません")
+        try:
+            content = DrawingService.read_bytes(stored_drawing)
+        except FileNotFoundError as e:
+            raise HTTPException(status_code=410, detail=str(e))
+    elif file is not None:
+        try:
+            content = await file.read()
+        except Exception:
+            raise HTTPException(status_code=400, detail="Failed to read file")
+    elif use_mock:
+        content = b""
+    else:
+        raise HTTPException(status_code=400, detail="file か drawing_id のどちらかを指定してください")
 
     # 3-4. ファイル実体の検証（Content-Type・拡張子は偽装可能なため信用しない）
     # モックモードは画像データを一切使わない（mock_extraction 直行・前処理もスキップ）ため
@@ -189,16 +205,23 @@ async def import_ai_layout(
         await db.commit()
         await db.refresh(task_record)
 
-        upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
-        os.makedirs(upload_dir, exist_ok=True)
-        tmp_path = os.path.join(upload_dir, f"import_{task_record.id}.tmp")
-        with open(tmp_path, "wb") as f:
-            f.write(content)
+        if stored_drawing is not None:
+            # 保管済み図面は実体を直接参照（129MB級のコピーを作らない・削除もしない）
+            task_path = stored_drawing.path
+            preserve_file = True
+        else:
+            upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
+            os.makedirs(upload_dir, exist_ok=True)
+            task_path = os.path.join(upload_dir, f"import_{task_record.id}.tmp")
+            with open(task_path, "wb") as f:
+                f.write(content)
+            preserve_file = False
 
         # Celery タスク発行（task_record.id を渡し、完了時の結果書込先を一意特定する）
         from src.tasks.calculation_tasks import import_ai_layout_task
         import_ai_layout_task.delay(
-            str(project_id), str(floor_id), tmp_path, use_mock, page, str(task_record.id), mode
+            str(project_id), str(floor_id), task_path, use_mock, page,
+            str(task_record.id), mode, preserve_file
         )
 
         return JSONResponse(

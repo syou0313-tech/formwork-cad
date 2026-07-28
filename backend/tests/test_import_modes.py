@@ -7,6 +7,7 @@
 """
 from uuid import uuid4
 
+from geoalchemy2.elements import WKTElement
 from sqlalchemy import text
 
 from src.db.models import Floor, Member, Project
@@ -22,7 +23,13 @@ async def _make_floor(db, org, user):
     locked = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="確定W1",
                     width=4.0, depth=0.2, height=3.0, pos_x=2, pos_y=0, pos_z=1.5,
                     is_locked=True, formwork_area=29.7)
-    db.add_all([project, floor, unconfirmed, locked])
+    # 特殊型枠（ラス）: 片寸法が正当に 0 → フットプリントは縮退（スナップ後 EMPTY）。
+    # 旧実装は空ジオメトリの ST_Extrude が Z なし立体を返し取込全体が死んだ（2026-07-28 根治の回帰固定）
+    degenerate = Member(id=uuid4(), floor_id=floor.id, type="LAS", name="ラス-T",
+                        width=2.0, depth=0.0, height=0.0, pos_x=5, pos_y=5, pos_z=0,
+                        is_locked=True, formwork_area=2.0,
+                        geometry=WKTElement("POLYGON((5 5, 7 5, 7 5, 5 5, 5 5))", srid=0))
+    db.add_all([project, floor, unconfirmed, locked, degenerate])
     await db.commit()
     return project, floor
 
