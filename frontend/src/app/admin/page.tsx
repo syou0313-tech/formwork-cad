@@ -433,14 +433,14 @@ export default function AdminPage() {
 
                             <div>
                                 <label className="block text-sm font-medium mb-2">
-                                    APIキーを貼り付け（「AIza」で始まる文字列）
+                                    APIキーを貼り付け（「AIza」または「AQ.」で始まる文字列）
                                 </label>
                                 <input
                                     type="password"
                                     value={apiKeyInput}
                                     onChange={(e) => setApiKeyInput(e.target.value)}
                                     autoComplete="off"
-                                    placeholder="AIza••••••••••••••••••••••••••••••••••"
+                                    placeholder="AIza•••••••••••••••• / AQ.••••••••••••••••"
                                     className="w-full px-4 py-3 bg-gray-700 rounded border border-gray-600 font-mono text-sm tracking-wide"
                                 />
                             </div>

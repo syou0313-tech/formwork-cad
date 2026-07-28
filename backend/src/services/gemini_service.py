@@ -34,9 +34,10 @@ class GeminiService:
         resolved_key = api_key or settings.GEMINI_API_KEY
         if resolved_key:
             genai.configure(api_key=resolved_key)
-            # 翔理論 v6.0: 最新モデルに更新
-            self.model = genai.GenerativeModel('gemini-2.0-flash')
-            self.flash_model = genai.GenerativeModel('gemini-2.0-flash')
+            # 固定版は新規キーで打ち切られる（2.0/2.5 は 2026-07 実測で quota 0 / 404）ため
+            # Google のローリングエイリアスで現行 flash を追従する
+            self.model = genai.GenerativeModel('gemini-flash-latest')
+            self.flash_model = genai.GenerativeModel('gemini-flash-latest')
             self.enabled = True
         else:
             logger.warning("Gemini APIキー未設定。MOCK モードで動作します。")

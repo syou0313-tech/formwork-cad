@@ -346,11 +346,11 @@ async def update_ai_config(
     key = body.api_key.strip()
     if not key:
         raise HTTPException(status_code=400, detail="APIキーを入力してください")
-    # 形式の軽い検証（Google AI Studio のキーは "AIza" で始まる39文字程度）
-    if not key.startswith("AIza") or len(key) < 30:
+    # 形式の軽い検証（Google のキーは旧形式 "AIza"（39文字程度）と新形式 "AQ."（可変長）の2系統）
+    if not (key.startswith("AIza") or key.startswith("AQ.")) or len(key) < 30:
         raise HTTPException(
             status_code=400,
-            detail="APIキーの形式が正しくないようです（「AIza」で始まる文字列をご確認ください）",
+            detail="APIキーの形式が正しくないようです（「AIza」または「AQ.」で始まる文字列をご確認ください）",
         )
     await SettingsService.set_secret(db, admin.organization_id, GEMINI_API_KEY, key, admin.id)
     await db.commit()

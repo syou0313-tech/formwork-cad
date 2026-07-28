@@ -3,7 +3,7 @@
 固定する仕様:
 - 鍵は Fernet 暗号化で DB 保存され、平文も鍵本体も API から返らない（マスクのみ）
 - 管理画面（admin role）のみ登録可・組織スコープ（他組織の鍵を見ない/触らない）
-- 形式検証（AIza 始まり）
+- 形式検証（旧形式 AIza / 新形式 AQ. の2系統）
 - 取込パイプラインが project→org の登録キーを解決し、未登録なら env フォールバック
 """
 from uuid import uuid4
@@ -118,6 +118,15 @@ class TestAiConfigApi:
         client.cookies.update(_cookies(admin_user))
         r = await client.put("/api/admin/ai-config", json={"api_key": "wrong-format"})
         assert r.status_code == 400
+
+    async def test_new_format_aq_accepted(self, client: AsyncClient, admin_user: User):
+        # Google が 2026 年時点で発行する新形式キーは "AQ." 始まり（旧 "AIza" のみの検証だと実キーを弾く）
+        new_key = "AQ.Test_dummy_new_format_key_for_unit_test_0001"
+        client.cookies.update(_cookies(admin_user))
+        r = await client.put("/api/admin/ai-config", json={"api_key": new_key})
+        assert r.status_code == 200, r.text
+        assert new_key not in r.text, "応答に平文の鍵を含めない"
+        assert r.json()["masked"].endswith(new_key[-4:])
 
     async def test_member_forbidden(self, client: AsyncClient, test_member_user: User):
         # member は admin 未満 → 403（owner/admin は許可）
