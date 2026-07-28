@@ -120,6 +120,7 @@ interface ProjectState {
     selectedMemberIds: string[];
     viewMode: '2d' | '3d';
     isMeasurementMode: boolean; // 計測モードフラグ
+    drawMode: string | null; // 作図モード（部材型 or null・2026-07-29 フェーズ2-5）
     isLoading: boolean;
     error: string | null;
 
@@ -133,6 +134,7 @@ interface ProjectState {
     toggleViewMode: () => void;
     setViewMode: (mode: '2d' | '3d') => void;
     setMeasurementMode: (enabled: boolean) => void;
+    setDrawMode: (type: string | null) => void;
     setLoading: (loading: boolean) => void;
     setError: (error: string | null) => void;
 
@@ -186,6 +188,7 @@ export const useProjectStore = create<ProjectState>()(
             selectedMemberIds: [],
             viewMode: '2d',
             isMeasurementMode: false,
+            drawMode: null,
             isLoading: false,
             error: null,
 
@@ -225,7 +228,8 @@ export const useProjectStore = create<ProjectState>()(
 
             setViewMode: (mode) => set({ viewMode: mode }),
 
-            setMeasurementMode: (enabled) => set({ isMeasurementMode: enabled }),
+            setMeasurementMode: (enabled) => set({ isMeasurementMode: enabled, drawMode: null }),
+            setDrawMode: (type) => set({ drawMode: type, isMeasurementMode: false }),
 
             setLoading: (loading) => set({ isLoading: loading }),
 

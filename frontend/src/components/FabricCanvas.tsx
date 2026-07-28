@@ -55,10 +55,11 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         aiBackgroundImage,
         aiAnalysisResult,
         showAllFloors,
-        isMeasurementMode
+        isMeasurementMode,
+        drawMode
     } = useProjectStore();
 
-    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef, measureModeRef } = useFabricCanvas({
+    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef, measureModeRef, drawModeRef } = useFabricCanvas({
         width,
         height,
         onSetSelection: setSelection,
@@ -580,6 +581,112 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             canvas.off('mouse:down', onDown);
         };
     }, [isMeasurementMode, zoom, fabricRef, measureModeRef]);
+
+
+    // 作図モード（2026-07-29 フェーズ2-5: キャンバス上のドラッグで部材を新規作成）
+    // 旧実装は「部材追加＝原点(0,0)に生成→数値手入力」のみで、図面を見ながら配置できなかった
+    const drawStartRef = useRef<{ x: number; y: number } | null>(null);
+    const drawPreviewRef = useRef<Rect | null>(null);
+    useEffect(() => {
+        const canvas = fabricRef.current;
+        if (!canvas) return;
+        drawModeRef.current = !!drawMode;
+
+        if (!drawMode) {
+            if (drawPreviewRef.current) {
+                canvas.remove(drawPreviewRef.current);
+                drawPreviewRef.current = null;
+            }
+            drawStartRef.current = null;
+            if (!isMeasurementMode) {
+                canvas.skipTargetFind = false;
+                canvas.selection = true;
+                canvas.defaultCursor = 'default';
+            }
+            return;
+        }
+
+        canvas.skipTargetFind = true;
+        canvas.selection = false;
+        canvas.defaultCursor = 'crosshair';
+
+        const DEFAULT_HEIGHTS: Record<string, number> = {
+            COL: 3.0, WAL: 3.0, GIR: 0.6, BEM: 0.5, SLB: 0.15, FND: 0.8, FGB: 0.8,
+        };
+
+        const onDown = (opt: { e: Event }) => {
+            const evt = opt.e;
+            if (evt instanceof MouseEvent && (evt.altKey || evt.button !== 0)) return;
+            const pnt = canvas.getScenePoint(evt as MouseEvent);
+            drawStartRef.current = { x: pnt.x, y: pnt.y };
+            const preview = new Rect({
+                left: pnt.x, top: pnt.y, width: 1, height: 1,
+                fill: 'rgba(96,165,250,0.2)', stroke: '#60a5fa',
+                strokeWidth: 1.5 / zoom, strokeDashArray: [6 / zoom, 4 / zoom],
+                selectable: false, evented: false,
+            });
+            drawPreviewRef.current = preview;
+            canvas.add(preview);
+        };
+        const onMove = (opt: { e: Event }) => {
+            const start = drawStartRef.current;
+            const preview = drawPreviewRef.current;
+            if (!start || !preview) return;
+            const pnt = canvas.getScenePoint(opt.e as MouseEvent);
+            preview.set({
+                left: Math.min(start.x, pnt.x), top: Math.min(start.y, pnt.y),
+                width: Math.abs(pnt.x - start.x), height: Math.abs(pnt.y - start.y),
+            });
+            canvas.requestRenderAll();
+        };
+        const onUp = async (opt: { e: Event }) => {
+            const start = drawStartRef.current;
+            drawStartRef.current = null;
+            const preview = drawPreviewRef.current;
+            if (preview) { canvas.remove(preview); drawPreviewRef.current = null; }
+            if (!start || !currentProject || !currentFloorId) return;
+            const pnt = canvas.getScenePoint(opt.e as MouseEvent);
+
+            const widthM = coordinateService.pixelsToMeters(Math.abs(pnt.x - start.x));
+            const depthM = coordinateService.pixelsToMeters(Math.abs(pnt.y - start.y));
+            if (widthM < 0.05 || depthM < 0.05) {
+                toast.info('小さすぎます。ドラッグで範囲を指定してください');
+                canvas.requestRenderAll();
+                return;
+            }
+            const centerWorld = coordinateService.screenToWorld({
+                x: (start.x + pnt.x) / 2, y: (start.y + pnt.y) / 2,
+            });
+            const floor = currentProject.floors.find(f => f.id === currentFloorId);
+            const h = DEFAULT_HEIGHTS[drawMode] ?? 3.0;
+            const count = (floor?.members ?? []).filter(m => m.type === drawMode && !m.is_deleted).length;
+            try {
+                const { membersApi } = await import('@/services/api');
+                await membersApi.create(currentFloorId, {
+                    type: drawMode,
+                    name: `${drawMode}-${count + 1}`,
+                    width: Math.round(widthM * 100) / 100,
+                    depth: Math.round(depthM * 100) / 100,
+                    height: h,
+                    pos_x: Math.round(centerWorld.x * 100) / 100,
+                    pos_y: Math.round(centerWorld.y * 100) / 100,
+                    pos_z: (floor?.elevation ?? 0) + h / 2,
+                });
+                await useProjectStore.getState().fetchProject(currentProject.id);
+                toast.success(`${drawMode}-${count + 1} を作成しました（${widthM.toFixed(2)}×${depthM.toFixed(2)}m・高さ${h}m）`);
+            } catch (e: any) {
+                toast.error(e.response?.data?.detail || '部材の作成に失敗しました');
+            }
+        };
+        canvas.on('mouse:down', onDown);
+        canvas.on('mouse:move', onMove);
+        canvas.on('mouse:up', onUp);
+        return () => {
+            canvas.off('mouse:down', onDown);
+            canvas.off('mouse:move', onMove);
+            canvas.off('mouse:up', onUp);
+        };
+    }, [drawMode, isMeasurementMode, zoom, fabricRef, drawModeRef, currentProject, currentFloorId]);
 
     // Selection style & Auto-Zoom
     const autoFitCallback = useCallback(() => autoFit(), [autoFit]);

@@ -35,7 +35,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const [isExportPanelOpen, setExportPanelOpen] = useState(false);
 
     const {
-        currentProject, currentFloorId, viewMode, isMeasurementMode,
+        currentProject, currentFloorId, viewMode, isMeasurementMode, drawMode, setDrawMode,
         toggleViewMode, setMeasurementMode, setFloorMembers,
     } = useProjectStore();
     const { logout, user } = useAuthStore();
@@ -162,6 +162,33 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         <span aria-hidden="true">📏</span> 計測
                     </button>
 
+
+                    <div className={`flex items-center gap-1 px-1.5 py-1 rounded border transition-colors
+                        ${drawMode ? 'bg-blue-600/20 border-blue-500' : 'bg-secondary border-input'}`}>
+                        <button onClick={() => setDrawMode(drawMode ? null : 'WAL')}
+                            title={drawMode ? '作図モードを終了' : 'キャンバス上のドラッグで部材を作成'}
+                            aria-label={drawMode ? '作図モードを終了' : '作図モードを開始'}
+                            aria-pressed={!!drawMode}
+                            className="text-xs font-medium flex items-center gap-1">
+                            <span aria-hidden="true">✏️</span> 作図
+                        </button>
+                        {drawMode && (
+                            <select
+                                value={drawMode}
+                                onChange={(e) => setDrawMode(e.target.value)}
+                                title="作図する部材の種類"
+                                className="text-xs bg-gray-800 border border-gray-600 rounded px-1 py-0.5"
+                            >
+                                <option value="WAL">壁</option>
+                                <option value="COL">柱</option>
+                                <option value="GIR">大梁</option>
+                                <option value="BEM">小梁</option>
+                                <option value="SLB">スラブ</option>
+                                <option value="FND">基礎</option>
+                            </select>
+                        )}
+                    </div>
+
                     <button onClick={toggleViewMode}
                         title={viewMode === '2d' ? '3Dビューに切り替え' : '2Dビューに切り替え'}
                         aria-label={viewMode === '2d' ? '3Dビューに切り替え' : '2Dビューに切り替え'}
@@ -192,6 +219,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         {isMeasurementMode && (
                             <div className="absolute top-4 left-4 bg-black/70 text-white px-3 py-1 rounded text-sm pointer-events-none">
                                 計測モード: 始点と終点をクリック
+                            </div>
+                        )}
+                        {drawMode && (
+                            <div className="absolute top-4 left-4 bg-black/70 text-white px-3 py-1 rounded text-sm pointer-events-none">
+                                作図モード: ドラッグした範囲に部材を作成します
                             </div>
                         )}
                     </div>

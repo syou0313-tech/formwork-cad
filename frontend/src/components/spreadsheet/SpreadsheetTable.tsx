@@ -95,6 +95,7 @@ export const SpreadsheetTable = ({
                         return (
                             <div
                                 key={row.id}
+                                data-ss-row
                                 data-index={virtualRow.index}
                                 ref={rowVirtualizer.measureElement}
                                 onClick={() => {
@@ -115,6 +116,7 @@ export const SpreadsheetTable = ({
                                 {row.getVisibleCells().map(cell => (
                                     <div
                                         key={cell.id}
+                                        data-ss-cell
                                         className={`spreadsheet-cell ${cell.column.id === 'name' ? 'pl-4' : ''}`}
                                     >
                                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
