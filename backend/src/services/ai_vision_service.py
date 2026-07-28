@@ -212,6 +212,73 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             logger.exception(f"Unexpected error in AIVisionService: {e}")
             return {"success": False, "error": str(e)}
 
+    async def extract_member_schedule(
+        self, image_data: bytes, mime_type: str = "image/png"
+    ) -> dict[str, Any]:
+        """断面リスト（柱・梁リスト等）頁から 符号→断面寸法 の対応表を抽出する。
+
+        2026-07-28 フェーズ1-2（2段階読み取りの第1段）:
+        実図面は伏図に符号のみ・寸法は別頁の断面リストに載るのが標準。
+        ここで抽出した表を member_schedules に保存し、伏図取込時に符号で引当てる。
+        寸法は図面慣行どおり mm で受け取り、呼び出し側で m へ換算する。
+        """
+        system_prompt = """あなたは日本の建築構造図の断面リスト（柱リスト・大梁リスト・小梁リスト・壁リスト等）を読むエキスパートです。
+
+この画像から、部材符号と断面寸法の対応表を抽出してください。
+
+ルール:
+- symbol: 図面の部材符号をそのまま（例: C1, C2, G1, B2, FG1, W15, S1。階プレフィクス付きは 2C1 のように保持）
+- member_type: C系=COL / G系(大梁)=GIR / B系(小梁)=BEM / FG系(基礎梁)=FGB / W系(壁)=WAL / S系(スラブ)=SLB / 不明=OTH
+- width_mm / depth_mm: 断面寸法 b×D を mm で（例: 600×600 → width_mm=600, depth_mm=600。
+  梁は b（幅）を width_mm、D（せい）を depth_mm に）
+- 壁は厚み t を width_mm に、スラブは厚み t を width_mm に入れ、depth_mm は null
+- remarks: 寸法表記の原文（例: "600×600"、"t=180"）
+- confidence: 読み取りの確信度 0.0-1.0。表が不鮮明・値が推測なら低く
+- 配筋（主筋・帯筋・あばら筋）の情報は抽出不要
+- 同一符号が階別に複数載る場合は全行を出力する（例: 2C1 と 3C1 は別行）
+- 表以外の部分（凡例・注記）から符号を創作しない"""
+
+        user_prompt = "この断面リストから部材符号と断面寸法の対応表を抽出してください。"
+
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "schedules": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "symbol": {"type": "STRING"},
+                            "member_type": {"type": "STRING"},
+                            "width_mm": {"type": "NUMBER", "nullable": True},
+                            "depth_mm": {"type": "NUMBER", "nullable": True},
+                            "remarks": {"type": "STRING", "nullable": True},
+                            "confidence": {"type": "NUMBER", "nullable": True},
+                        },
+                        "required": ["symbol", "member_type"],
+                    },
+                },
+            },
+            "required": ["schedules"],
+        }
+
+        try:
+            result = await self.gemini.analyze_with_prompt(
+                image_data=image_data,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                use_pro=True,
+                response_schema=response_schema,
+                mime_type=mime_type,
+            )
+            if not result.get("success"):
+                logger.error(f"Schedule Extraction Failed: {result.get('error')}")
+                return {"success": False, "error": result.get("error"), "schedules": []}
+            return result
+        except Exception as e:
+            logger.exception(f"Unexpected error in extract_member_schedule: {e}")
+            return {"success": False, "error": str(e), "schedules": []}
+
     def mock_extraction(self) -> dict[str, Any]:
         """テスト用モックデータ — 2x2スパンの小規模建物"""
         return {

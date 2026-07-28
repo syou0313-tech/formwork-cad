@@ -134,6 +134,24 @@ export const projectsApi = {
     },
 };
 
+// 部材符号表 API（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）
+export const schedulesApi = {
+    importSchedule: async (projectId: string, file: File, page: number = 1) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await api.post(`/api/projects/${projectId}/import/schedule`, formData, {
+            params: { page },
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 120000,  // Gemini 読み取りは数十秒かかる
+        });
+        return res.data;
+    },
+    list: async (projectId: string) => {
+        const res = await api.get(`/api/projects/${projectId}/schedules`);
+        return res.data;
+    },
+};
+
 // Floors API（2026-07-28 フェーズ1-1: RC多層階の入力を可能にする）
 export const floorsApi = {
     create: async (projectId: string, data: { name: string; elevation: number }) => {

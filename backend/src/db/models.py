@@ -512,6 +512,38 @@ class Anchor(Base):
     project = relationship("Project", back_populates="anchors")
 
 
+class MemberSchedule(Base):
+    """部材符号表（断面リストの読み取り結果）
+
+    2026-07-28 フェーズ1-2: 実図面は伏図に符号（C1/G1等）のみ・断面寸法は
+    別ページの断面リストに載るのが標準。断面リスト頁のAI読み取り結果を
+    符号→寸法の対応表として保持し、伏図取込時に符号で引当てる。
+    人間が管理UIから上書き可能（AI読取値は既定であって固定でない）。
+    """
+    __tablename__ = "member_schedules"
+    __table_args__ = (
+        Index("ix_member_schedules_project_id", "project_id"),
+        Index("uq_member_schedules_project_symbol", "project_id", "symbol", unique=True),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+
+    symbol = Column(String(32), nullable=False)      # 正規化済み符号（C1, G1, B2 …）
+    member_type = Column(String(10), nullable=False)  # COL/GIR/BEM/WAL/SLB/OTH
+    width = Column(Float, nullable=True)              # m（断面 b）
+    depth = Column(Float, nullable=True)              # m（断面 D）
+    height = Column(Float, nullable=True)             # m（部材高さ・壁/スラブ厚等の補助）
+    remarks = Column(String(255), nullable=True)      # 図面注記（例: 600×600 主筋…）
+    source_page = Column(Integer, nullable=True)      # 読み取り元ページ番号
+    confidence = Column(Float, default=1.0)           # AI確信度（人間上書きで1.0）
+    is_manual = Column(Boolean, default=False)        # 人間が上書きした行=再読取で消さない
+
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class OrganizationSetting(Base):
     """組織ごとの設定値（暗号化が必要な秘密情報を含む）
 

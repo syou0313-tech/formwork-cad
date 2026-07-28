@@ -1,0 +1,139 @@
+"""部材符号表（AI 2段階読み取りの第1段）の回帰テスト（2026-07-28 フェーズ1-2）
+
+固定する仕様:
+- 符号の正規化: 全角/空白/ハイフンを吸収して C1 に寄せる
+- 保存: mm→m 換算・同一符号は上書き・人間上書き行（is_manual）は再読取から保護
+- 引当: 完全一致優先→階プレフィクス付き（2C1→C1）の一意フォールバック・
+  曖昧（2C1/3C1 併存）なら引当てない・引当部材は確信度0.9へ
+"""
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from src.db.models import MemberSchedule, Project
+from src.services.member_schedule_service import (
+    MemberScheduleService, _infer_type, normalize_symbol,
+)
+
+
+class TestNormalizeSymbol:
+    def test_variants_converge(self):
+        assert normalize_symbol("C1") == "C1"
+        assert normalize_symbol("c-1") == "C1"
+        assert normalize_symbol("Ｃ１") == "C1"
+        assert normalize_symbol(" C 1 ") == "C1"
+
+    def test_floor_prefix_preserved(self):
+        assert normalize_symbol("2C1") == "2C1"
+
+    def test_empty(self):
+        assert normalize_symbol("") == ""
+        assert normalize_symbol(None) == ""
+
+
+class TestInferType:
+    def test_prefixes(self):
+        assert _infer_type("C1", None) == "COL"
+        assert _infer_type("G3", "INVALID") == "GIR"
+        assert _infer_type("FG1", None) == "FGB"
+        assert _infer_type("2C1", None) == "COL"   # 階プレフィクスを外して判定
+        assert _infer_type("W15", None) == "WAL"
+
+    def test_ai_type_wins_when_valid(self):
+        assert _infer_type("X9", "SLB") == "SLB"
+
+    def test_unknown(self):
+        assert _infer_type("Z9", None) == "OTH"
+
+
+async def _make_project(db, org, user):
+    project = Project(id=uuid4(), organization_id=org.id,
+                      name="符号表テスト", created_by=user.id)
+    db.add(project)
+    await db.commit()
+    return project
+
+
+class TestSaveExtracted:
+    async def test_mm_to_m_and_upsert(self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        stats = await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600},
+             {"symbol": "G1", "member_type": "GIR", "width_mm": 400, "depth_mm": 700}],
+            source_page=12)
+        assert stats == {"saved": 2, "skipped_manual": 0}
+
+        rows = {r.symbol: r for r in (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project.id)
+        )).scalars().all()}
+        assert rows["C1"].width == 0.6 and rows["C1"].depth == 0.6
+        assert rows["G1"].width == 0.4 and rows["G1"].depth == 0.7
+
+        # 再読取で上書き（is_manual=False の行）
+        pid = project.id  # expire_all 後の ORM 属性アクセス（同期リフレッシュ）を避ける
+        await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "C-1", "member_type": "COL", "width_mm": 650, "depth_mm": 650}])
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid,
+                                         MemberSchedule.symbol == "C1")
+        )).scalar_one()
+        assert c1.width == 0.65, "C-1 は正規化されて C1 行を上書きする"
+
+    async def test_manual_rows_protected(self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600}])
+        row = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project.id)
+        )).scalar_one()
+        row.is_manual = True
+        row.width = 0.7
+        await async_db_session.commit()
+
+        pid = project.id  # expire_all 後の ORM 属性アクセスを避ける
+        stats = await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600}])
+        assert stats["skipped_manual"] == 1
+        async_db_session.expire_all()
+        row2 = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid)
+        )).scalar_one()
+        assert row2.width == 0.7, "人間の上書きはAI再読取で消えない"
+
+
+class TestApplyToMembers:
+    async def test_exact_and_prefix_fallback(self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600},
+             {"symbol": "2G1", "member_type": "GIR", "width_mm": 400, "depth_mm": 700}])
+
+        members = [
+            {"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0, "confidence": 0.4},
+            {"name": "G1", "type": "GIR", "confidence": 0.4},   # 2G1 が一意→引当
+            {"name": "B9", "type": "BEM", "confidence": 0.4},   # 表になし
+        ]
+        out, matched = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert matched == 2
+        assert out[0]["width"] == 0.6 and out[0]["confidence"] == 0.9
+        assert out[1]["width"] == 0.4 and out[1]["depth"] == 0.7
+        assert "width" not in out[2] or out[2].get("width") is None or out[2].get("confidence") == 0.4
+
+    async def test_ambiguous_prefix_not_applied(self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "2C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600},
+             {"symbol": "3C1", "member_type": "COL", "width_mm": 550, "depth_mm": 550}])
+        members = [{"name": "C1", "type": "COL", "confidence": 0.4}]
+        out, matched = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert matched == 0, "階違いで曖昧な符号は誤寸法を入れず未確定のまま"
+        assert out[0]["confidence"] == 0.4

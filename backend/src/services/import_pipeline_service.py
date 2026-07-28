@@ -198,6 +198,13 @@ class ImportPipelineService:
         building_dims = extraction_result.get("building_dimensions", {})
         logger.info(f"AI extracted {len(members_data)} members, building: {building_dims}")
 
+        # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
+        # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、
+        # 事前に読み込んだ member_schedules の寸法を符号（name）で確定させる
+        from src.services.member_schedule_service import MemberScheduleService
+        members_data, schedule_matched = await MemberScheduleService.apply_to_members(
+            db, project_id, members_data)
+
         try:
             # 2. Anchorテーブルに建物寸法を記録
             await db.execute(
@@ -310,6 +317,7 @@ class ImportPipelineService:
             return {
                 "status": "SUCCESS",
                 "extracted_count": len(members_data),
+                "schedule_matched": schedule_matched,
                 "building_dimensions": building_dims,
                 "resolved_count": resolved_count,
                 "dimension_validation": validation,

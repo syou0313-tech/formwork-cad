@@ -166,6 +166,10 @@ app.include_router(grids.router, prefix="/api", tags=["Grids"])
 from src.api import floors
 app.include_router(floors.router, prefix="/api", tags=["Floors"])
 
+# 部材符号表（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）
+from src.api import member_schedules
+app.include_router(member_schedules.router, prefix="/api", tags=["Member Schedules"])
+
 
 @app.get("/")
 def read_root():

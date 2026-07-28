@@ -29,6 +29,42 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const cancelledRef = useRef(false);
     useEffect(() => () => { cancelledRef.current = true; }, []);
 
+    // ① 寸法表（断面リスト）の読み込み状態（2026-07-28 フェーズ1-2）
+    const [scheduleFile, setScheduleFile] = useState<File | null>(null);
+    const [schedulePage, setSchedulePage] = useState(1);
+    const [scheduleBusy, setScheduleBusy] = useState(false);
+    const [scheduleTotal, setScheduleTotal] = useState(0);
+    const [schedulePreview, setSchedulePreview] = useState<Array<{ symbol: string; width: number | null; depth: number | null }>>([]);
+
+    const refreshSchedules = async () => {
+        if (!currentProject) return;
+        try {
+            const { schedulesApi } = await import('@/services/api');
+            const data = await schedulesApi.list(currentProject.id);
+            setScheduleTotal(data.total ?? 0);
+            setSchedulePreview((data.schedules ?? []).slice(0, 6));
+        } catch { /* 一覧取得失敗は致命的でない */ }
+    };
+    useEffect(() => { refreshSchedules(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    const handleImportSchedule = async () => {
+        if (!currentProject || !scheduleFile) return;
+        setScheduleBusy(true);
+        const toastId = toast.loading('寸法表を読み取り中…（数十秒かかります）');
+        try {
+            const { schedulesApi } = await import('@/services/api');
+            const res = await schedulesApi.importSchedule(currentProject.id, scheduleFile, schedulePage);
+            setScheduleTotal(res.total ?? 0);
+            setSchedulePreview((res.schedules ?? []).slice(0, 6));
+            const skipped = res.skipped_manual > 0 ? `（手修正済み ${res.skipped_manual} 件は保護）` : '';
+            toast.success(`寸法表を読み取りました: ${res.saved} 件${skipped}`, { id: toastId });
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '寸法表の読み取りに失敗しました', { id: toastId });
+        } finally {
+            setScheduleBusy(false);
+        }
+    };
+
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
             const selected = e.target.files[0];
@@ -87,6 +123,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             // 「インポート完了: undefined 部材」の成功偽装 toast を出していた。
             // ポーリングは axios 経由（素の fetch は 401 自動リフレッシュ契約を迂回する）
             let extractedCount: number = result.extracted_count ?? 0;
+            let scheduleMatched: number = result.schedule_matched ?? 0;
             let warningMessage: string | null = null;
             if (result.task_id) {
                 const startedAt = Date.now();
@@ -108,6 +145,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     }
                     if (task.status === 'COMPLETED') {
                         extractedCount = task.result?.members_created ?? 0;
+                        scheduleMatched = task.result?.schedule_matched ?? 0;
                         warningMessage = task.result?.warning ?? null;
                         break;
                     }
@@ -145,7 +183,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     }
                 );
             } else {
-                toast.success(`インポート完了: ${extractedCount} 部材`, { id: toastId });
+                const matchedNote = scheduleMatched > 0 ? `（寸法表から ${scheduleMatched} 件引当）` : '';
+                toast.success(`インポート完了: ${extractedCount} 部材${matchedNote}`, { id: toastId });
             }
             if (warningMessage) {
                 toast.warning(`寸法検証の注意: ${warningMessage}`, { duration: 10000 });
@@ -180,9 +219,51 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             {/* Content */}
             <div className="space-y-4">
                 <div className="p-3 bg-indigo-900/30 border border-indigo-500/50 rounded text-sm text-indigo-200">
-                    PDFまたは画像図面をアップロードして、
-                    AIが「アンカー基準」で部材を自動抽出します。
+                    実際の構造図は「①寸法表（断面リスト）→②伏図（配置図）」の順で読み込むと、
+                    伏図の符号（C1・G1 等）に寸法が自動で入ります。
                 </div>
+
+                {/* ① 寸法表（断面リスト）2026-07-28 フェーズ1-2 */}
+                <div className="p-3 rounded border border-amber-600/40 bg-amber-900/10 space-y-2">
+                    <div className="flex items-center justify-between">
+                        <div className="text-sm font-bold text-amber-300">① 寸法表（断面リスト）</div>
+                        <div className="text-xs text-gray-400">
+                            登録済み: <span className="text-amber-300 font-bold">{scheduleTotal}</span> 符号
+                        </div>
+                    </div>
+                    <div className="flex gap-2 items-center">
+                        <input
+                            type="file"
+                            accept=".pdf,.png,.jpg,.jpeg"
+                            onChange={(e) => setScheduleFile(e.target.files?.[0] ?? null)}
+                            className="text-xs text-gray-300 flex-1 min-w-0"
+                        />
+                        <input
+                            type="number" min={1}
+                            value={schedulePage}
+                            onChange={(e) => setSchedulePage(Math.max(1, parseInt(e.target.value) || 1))}
+                            title="読み取るページ番号"
+                            className="w-14 px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded"
+                        />
+                        <button
+                            onClick={handleImportSchedule}
+                            disabled={scheduleBusy || !scheduleFile}
+                            className="px-2 py-1 text-xs rounded bg-amber-700 hover:bg-amber-600 disabled:opacity-40"
+                        >
+                            {scheduleBusy ? '読取中…' : '読み込む'}
+                        </button>
+                    </div>
+                    {schedulePreview.length > 0 && (
+                        <div className="text-xs text-gray-400 leading-relaxed">
+                            {schedulePreview.map(s =>
+                                `${s.symbol} ${s.width ? Math.round(s.width * 1000) : '?'}×${s.depth ? Math.round(s.depth * 1000) : '−'}`
+                            ).join(' ／ ')}
+                            {scheduleTotal > schedulePreview.length && ` …ほか${scheduleTotal - schedulePreview.length}件`}
+                        </div>
+                    )}
+                </div>
+
+                <div className="text-sm font-bold text-indigo-300">② 伏図（配置図）</div>
 
                 {/* File Drop Area */}
                 <div
