@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { applyHistoryAndSync } from '@/hooks/useUndoRedo';
 import { SnapshotModal } from './SnapshotModal';
 
 export const HistoryControl = () => {
@@ -28,7 +29,7 @@ export const HistoryControl = () => {
     return (
         <div className="flex items-center gap-2 mr-4 bg-secondary/50 rounded-lg p-1 border border-border">
             <button
-                onClick={() => temporal.getState().undo()}
+                onClick={() => void applyHistoryAndSync(() => temporal.getState().undo(), '元に戻しました')}
                 disabled={!canUndo}
                 className="p-1.5 hover:bg-accent/20 rounded disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
                 title="元に戻す (Ctrl+Z)"
@@ -36,7 +37,7 @@ export const HistoryControl = () => {
                 ↩️
             </button>
             <button
-                onClick={() => temporal.getState().redo()}
+                onClick={() => void applyHistoryAndSync(() => temporal.getState().redo(), 'やり直しました')}
                 disabled={!canRedo}
                 className="p-1.5 hover:bg-accent/20 rounded disabled:opacity-30 disabled:hover:bg-transparent transition-colors"
                 title="やり直し (Ctrl+Shift+Z)"

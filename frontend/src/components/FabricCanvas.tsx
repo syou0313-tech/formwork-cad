@@ -54,10 +54,11 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         isAiPreviewMode,
         aiBackgroundImage,
         aiAnalysisResult,
-        showAllFloors
+        showAllFloors,
+        isMeasurementMode
     } = useProjectStore();
 
-    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef } = useFabricCanvas({
+    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef, measureModeRef } = useFabricCanvas({
         width,
         height,
         onSetSelection: setSelection,
@@ -509,6 +510,76 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
     useEffect(() => {
         hasAutoFittedRef.current = false;
     }, [currentFloorId]);
+
+
+    // 計測モード（2026-07-28 フェーズ2-3: 旧実装はボタンとオーバーレイのみの偽UIだった）
+    // 1クリック目=始点・2クリック目=終点で距離(m)を表示。次のクリックで新しい計測を開始。
+    const measureStartRef = useRef<{ x: number; y: number } | null>(null);
+    useEffect(() => {
+        const canvas = fabricRef.current;
+        if (!canvas) return;
+        measureModeRef.current = isMeasurementMode;
+
+        const removeArtifacts = () => {
+            canvas.getObjects()
+                .filter((o) => (o as CustomFabricObject & { isMeasurement?: boolean }).isMeasurement)
+                .forEach((o) => canvas.remove(o));
+        };
+
+        if (!isMeasurementMode) {
+            removeArtifacts();
+            measureStartRef.current = null;
+            canvas.skipTargetFind = false;
+            canvas.selection = true;
+            canvas.defaultCursor = 'default';
+            canvas.requestRenderAll();
+            return;
+        }
+
+        canvas.skipTargetFind = true;   // 部材を掴まずクリック座標だけ拾う
+        canvas.selection = false;
+        canvas.defaultCursor = 'crosshair';
+
+        const markerProps = { selectable: false, evented: false, isMeasurement: true } as Record<string, unknown>;
+        const onDown = (opt: { e: Event }) => {
+            const evt = opt.e;
+            if (evt instanceof MouseEvent && (evt.altKey || evt.button !== 0)) return;  // パン操作は素通し
+            const p = canvas.getScenePoint(evt as MouseEvent);
+            if (!measureStartRef.current) {
+                removeArtifacts();
+                measureStartRef.current = { x: p.x, y: p.y };
+                canvas.add(new Circle({
+                    left: p.x - 4 / zoom, top: p.y - 4 / zoom, radius: 4 / zoom,
+                    fill: '#fbbf24', ...markerProps,
+                }));
+            } else {
+                const s0 = measureStartRef.current;
+                measureStartRef.current = null;
+                const distM = coordinateService.pixelsToMeters(Math.hypot(p.x - s0.x, p.y - s0.y));
+                canvas.add(new Line([s0.x, s0.y, p.x, p.y], {
+                    stroke: '#fbbf24', strokeWidth: 2 / zoom, strokeDashArray: [6 / zoom, 4 / zoom],
+                    ...markerProps,
+                }));
+                canvas.add(new Circle({
+                    left: p.x - 4 / zoom, top: p.y - 4 / zoom, radius: 4 / zoom,
+                    fill: '#fbbf24', ...markerProps,
+                }));
+                canvas.add(new Text(`${distM.toFixed(2)} m`, {
+                    left: (s0.x + p.x) / 2 + 8 / zoom,
+                    top: (s0.y + p.y) / 2 - 10 / zoom,
+                    fontSize: 16 / zoom,
+                    fill: '#fbbf24',
+                    backgroundColor: 'rgba(10,10,15,0.85)',
+                    ...markerProps,
+                }));
+            }
+            canvas.requestRenderAll();
+        };
+        canvas.on('mouse:down', onDown);
+        return () => {
+            canvas.off('mouse:down', onDown);
+        };
+    }, [isMeasurementMode, zoom, fabricRef, measureModeRef]);
 
     // Selection style & Auto-Zoom
     const autoFitCallback = useCallback(() => autoFit(), [autoFit]);

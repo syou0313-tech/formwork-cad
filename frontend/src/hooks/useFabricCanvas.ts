@@ -48,6 +48,8 @@ export function useFabricCanvas({
     // グリッド描画関数 (Viewport依存)
     // 再構築中の選択イベント抑止（FabricCanvas の rebuild が set/clear する）
     const suspendSelectionRef = useRef(false);
+    // 計測モード中はパン・選択を止め、クリックを計測点として扱う（FabricCanvas が set する）
+    const measureModeRef = useRef(false);
 
     const drawGrid = useCallback((canvas: Canvas) => {
         // 既存のグリッド削除
@@ -216,6 +218,7 @@ export function useFabricCanvas({
             const isAltOrMiddle = evt.altKey || evt.button === 1;
             const clickedOnEmpty = !opt.target;
 
+            if (measureModeRef.current && !isAltOrMiddle) return;  // 計測クリックをパンにしない
             if (isAltOrMiddle || (evt.button === 0 && clickedOnEmpty)) {
                 isDragging = true;
                 canvas.selection = false;
@@ -285,5 +288,5 @@ export function useFabricCanvas({
         canvas.requestRenderAll();
     }, [width, height, drawGrid]);
 
-    return { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef };
+    return { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef, measureModeRef };
 }
