@@ -174,14 +174,10 @@ async def import_ai_layout(
     # 5. 非同期実行を試みる（Redis/Celeryが利用可能な場合）
     try:
         from src.celery_app import celery_app
-        # ファイルを一時保存
-        upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
-        os.makedirs(upload_dir, exist_ok=True)
-        tmp_path = os.path.join(upload_dir, f"import_{project_id}_{floor_id}.tmp")
-        with open(tmp_path, "wb") as f:
-            f.write(content)
 
-        # BackgroundTask レコード作成
+        # BackgroundTask レコードを先に作成し、その id で一時ファイル名を一意化する
+        # （旧実装の project+floor 固定名は連続取込で「先行タスクの os.remove が
+        #   後続の入力を消す」「後発 POST が先行の入力を上書きする」競合を起こした）
         task_record = BackgroundTask(
             name=f"ai-import-{project_id}",
             status=TaskStatus.PENDING,
@@ -191,10 +187,16 @@ async def import_ai_layout(
         await db.commit()
         await db.refresh(task_record)
 
-        # Celery タスク発行
+        upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
+        os.makedirs(upload_dir, exist_ok=True)
+        tmp_path = os.path.join(upload_dir, f"import_{task_record.id}.tmp")
+        with open(tmp_path, "wb") as f:
+            f.write(content)
+
+        # Celery タスク発行（task_record.id を渡し、完了時の結果書込先を一意特定する）
         from src.tasks.calculation_tasks import import_ai_layout_task
         import_ai_layout_task.delay(
-            str(project_id), str(floor_id), tmp_path, use_mock, page
+            str(project_id), str(floor_id), tmp_path, use_mock, page, str(task_record.id)
         )
 
         return JSONResponse(

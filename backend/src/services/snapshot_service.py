@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from geoalchemy2.elements import WKTElement
 from shapely.geometry import box
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -93,6 +93,10 @@ class SnapshotService:
                         "effective_area": m.effective_area,
                         "needs_review": m.needs_review,
                         "review_reason": m.review_reason,
+                        "parent_member_id": str(m.parent_member_id) if m.parent_member_id else None,
+                        "offset_from_parent_x": m.offset_from_parent_x,
+                        "offset_from_parent_y": m.offset_from_parent_y,
+                        "offset_from_parent_z": m.offset_from_parent_z,
                         "openings": [
                             {
                                 "id": str(o.id),
@@ -121,12 +125,27 @@ class SnapshotService:
         - solid/net geometry は復元しない（次回の積算実行で再生成される）
         - 旧形式（v1: フィールド欠落）のデータも .get フォールバックで復元可能
         """
-        # 既存の Floor を全削除（Cascade で members/grids/openings も削除）
+        # 既存データの削除は FK 依存順に明示的に行う。
+        # DB の FK は grids.floor_id / members.floor_id / members.parent_member_id が
+        # NO ACTION のため、floors への bulk DELETE は FK 違反で必ず失敗する
+        # （ORM の relationship cascade は bulk delete では発火しない・2026-07-28 実測）。
+        # members 削除で calculation_reasons / openings / rebars は DB CASCADE で消える。
+        floor_ids = select(Floor.id).where(Floor.project_id == project_id)
+        await db.execute(
+            update(Member)
+            .where(Member.floor_id.in_(floor_ids))
+            .values(parent_member_id=None)
+        )
+        await db.execute(delete(Member).where(Member.floor_id.in_(floor_ids)))
+        await db.execute(delete(Grid).where(Grid.floor_id.in_(floor_ids)))
         await db.execute(delete(Floor).where(Floor.project_id == project_id))
         await db.flush()
 
         floors_restored = 0
         members_restored = 0
+        # 親子リンクは全部材の INSERT 後に張る（親が後方の行にあると FK 先が未挿入のため）
+        member_objs: dict[str, Member] = {}
+        parent_links: dict[str, str] = {}
 
         for f_data in data.get("floors", []):
             floor_id = UUID(f_data["id"])
@@ -198,8 +217,14 @@ class SnapshotService:
                     effective_area=m_data.get("effective_area"),
                     needs_review=m_data.get("needs_review", False),
                     review_reason=m_data.get("review_reason"),
+                    offset_from_parent_x=m_data.get("offset_from_parent_x"),
+                    offset_from_parent_y=m_data.get("offset_from_parent_y"),
+                    offset_from_parent_z=m_data.get("offset_from_parent_z"),
                 )
                 db.add(member)
+                member_objs[m_data["id"]] = member
+                if m_data.get("parent_member_id"):
+                    parent_links[m_data["id"]] = m_data["parent_member_id"]
                 members_restored += 1
 
                 for o_data in m_data.get("openings", []):
@@ -217,6 +242,13 @@ class SnapshotService:
                     if o_data.get("is_deducted") is not None:
                         opening_kwargs["is_deducted"] = o_data["is_deducted"]
                     db.add(Opening(**opening_kwargs))
+
+        # 親子リンクの復元（スナップショット外の親を指す旧データは安全に無視）
+        if parent_links:
+            await db.flush()
+            for child_id, parent_id in parent_links.items():
+                if parent_id in member_objs:
+                    member_objs[child_id].parent_member_id = UUID(parent_id)
 
         await db.commit()
         return {"floors": floors_restored, "members": members_restored}

@@ -5,10 +5,10 @@
  */
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
-import { projectsApi } from '@/services/api';
+import { projectsApi, spatialCalcApi } from '@/services/api';
 
 interface AIVisionImportPanelProps {
     onClose: () => void;
@@ -23,6 +23,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [pageCount, setPageCount] = useState<number | null>(null);
     const [page, setPage] = useState(1);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    // アンマウント後にポーリングを止める（パネルを閉じても裏で走り続ける野良ループ防止）
+    const cancelledRef = useRef(false);
+    useEffect(() => () => { cancelledRef.current = true; }, []);
 
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files && e.target.files[0]) {
@@ -76,6 +79,41 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 page
             );
 
+            // Celery 非同期経路（202 + task_id）は完了までポーリングする。
+            // 旧実装は 202 応答に存在しない extracted_count を即読みし、解析中でも
+            // 「インポート完了: undefined 部材」の成功偽装 toast を出していた。
+            // ポーリングは axios 経由（素の fetch は 401 自動リフレッシュ契約を迂回する）
+            let extractedCount: number = result.extracted_count ?? 0;
+            let warningMessage: string | null = null;
+            if (result.task_id) {
+                const startedAt = Date.now();
+                const TIMEOUT_MS = 10 * 60 * 1000;
+                for (;;) {
+                    await new Promise(resolve => setTimeout(resolve, 2000));
+                    if (cancelledRef.current) {
+                        toast.dismiss(toastId);
+                        return;
+                    }
+                    if (Date.now() - startedAt > TIMEOUT_MS) {
+                        throw new Error('AI解析がタイムアウトしました。時間をおいて再実行してください');
+                    }
+                    let task;
+                    try {
+                        task = await spatialCalcApi.getTaskStatus(result.task_id);
+                    } catch {
+                        continue;  // 一時的な通信断はリトライ（タイムアウトが上限）
+                    }
+                    if (task.status === 'COMPLETED') {
+                        extractedCount = task.result?.members_created ?? 0;
+                        warningMessage = task.result?.warning ?? null;
+                        break;
+                    }
+                    if (task.status === 'FAILED') {
+                        throw new Error(task.result?.message || task.error || 'AI解析に失敗しました');
+                    }
+                }
+            }
+
             // Refresh project data to show new members（toast 集計に必要）
             await useProjectStore.getState().fetchProject(currentProject.id);
 
@@ -91,7 +129,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
             if (lowConfidenceCount > 0) {
                 toast.success(
-                    `インポート完了: ${result.extracted_count} 部材（確信度 < ${threshold.toFixed(1)} が ${lowConfidenceCount} 件）`,
+                    `インポート完了: ${extractedCount} 部材（確信度 < ${threshold.toFixed(1)} が ${lowConfidenceCount} 件）`,
                     {
                         id: toastId,
                         duration: 10000,
@@ -104,7 +142,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     }
                 );
             } else {
-                toast.success(`インポート完了: ${result.extracted_count} 部材`, { id: toastId });
+                toast.success(`インポート完了: ${extractedCount} 部材`, { id: toastId });
+            }
+            if (warningMessage) {
+                toast.warning(`寸法検証の注意: ${warningMessage}`, { duration: 10000 });
             }
 
             onClose();
@@ -125,7 +166,12 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     <span className="text-2xl">👁️</span>
                     <h2 className="text-lg font-bold">AI Vision Import</h2>
                 </div>
-                <button onClick={onClose} className="text-gray-400 hover:text-white text-xl">✕</button>
+                <button
+                    onClick={onClose}
+                    disabled={loading}
+                    title={loading ? '解析中は閉じられません' : undefined}
+                    className="text-gray-400 hover:text-white text-xl disabled:opacity-30 disabled:cursor-not-allowed"
+                >✕</button>
             </div>
 
             {/* Content */}

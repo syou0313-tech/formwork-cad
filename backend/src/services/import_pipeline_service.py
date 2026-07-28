@@ -15,6 +15,20 @@ from src.db.models import Member, Anchor
 logger = logging.getLogger(__name__)
 
 
+def _num(value, default: float) -> float:
+    """Gemini応答の数値フィールドを安全にfloat化する。
+
+    response_schema で nullable 宣言したフィールドは「キーが存在して値が null」が
+    正常応答のため、m.get(key, default) では防げず float(None) で取込全体が死ぬ。
+    """
+    if value is None:
+        return float(default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
 class ImportPipelineService:
     """
     Import Pipeline — アンカーベース座標系対応
@@ -217,17 +231,21 @@ class ImportPipelineService:
                     floor_id=floor_id,
                     type=m.get("type", "OTH"),
                     name=m.get("name", "Unknown"),
-                    width=float(m.get("width", 0.0)),
-                    depth=float(m.get("depth", 0.0)),
-                    height=float(m.get("height", 3.0)),
-                    is_anchor=m.get("is_anchor", False),
-                    relative_x=float(m.get("relative_x", 0.0)),
-                    relative_y=float(m.get("relative_y", 0.0)),
+                    # スキーマで nullable 宣言済みのため null は正常応答。float(None) で
+                    # 取込全体が死なないよう _num で防御する
+                    width=_num(m.get("width"), 0.0),
+                    depth=_num(m.get("depth"), 0.0),
+                    height=_num(m.get("height"), 3.0),
+                    is_anchor=bool(m.get("is_anchor") or False),
+                    relative_x=_num(m.get("relative_x"), 0.0),
+                    relative_y=_num(m.get("relative_y"), 0.0),
                     pickup_order=m.get("pickup_order"),
-                    confidence_score=float(m.get("confidence", 1.0)),
-                    pos_x=float(m.get("_center_x", 0.0)),
-                    pos_y=float(m.get("_center_y", 0.0)),
-                    pos_z=float(m.get("pos_z", 0.0)) if m.get("pos_z") is not None else 0.0,
+                    # 確信度なし＝「AIが自信を示していない」。1.0既定はレビュー網から
+                    # 抜ける逆転バグのため、要レビュー側(0.5)に倒す
+                    confidence_score=_num(m.get("confidence"), 0.5),
+                    pos_x=_num(m.get("_center_x"), 0.0),
+                    pos_y=_num(m.get("_center_y"), 0.0),
+                    pos_z=_num(m.get("pos_z"), 0.0),
                 )
                 db.add(new_member)
                 new_members.append(new_member)

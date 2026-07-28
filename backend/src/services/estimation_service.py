@@ -46,6 +46,16 @@ LOCATION_TYPE_LABELS = {
 }
 
 
+def _horizontal_length(m) -> float:
+    """壁系部材（WAL/FND/FGB）の水平延長（m）。
+
+    長手の判定は _calc_wall / _calc_foundation_beam と同一契約の max(width, depth)。
+    AI取込の Y 方向部材はスパンが depth に格納されるため、width 固定は壁厚を
+    延長と誤認して補助項目（目地棒・止水板）が桁違いに過小になる（2026-07-28 敵対レビュー検出）。
+    """
+    return max(float(m.width or 0), float(m.depth or 0))
+
+
 def _classification_label(formwork_type: str, location_type: str) -> str:
     """型枠区分の組み合わせから日本語ラベルを生成"""
     ft = FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type)
@@ -273,6 +283,27 @@ class EstimationService:
 
         await db.commit()
 
+        # 採用値（契約数量のSSoT）を部材ごとに一度だけ確定し、明細行とサマリの両方で同一値を使う。
+        # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致:
+        #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
+        #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
+        #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
+        # ロック中でも formwork_area 未設定（計算前ロックの異常系）は数量欠損を避けて
+        # 新計算値へフォールバックする。
+        # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
+        adopted_by_member: dict = {}
+        for r in results:
+            _m = member_by_id.get(r.member_id)
+            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
+            if _locked and _m is not None and _m.formwork_area is not None:
+                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume or 0), "locked"
+            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
+                _fw, _cv, _src = float(_sfcgal), r.concrete_volume, "geometry_b"
+            else:
+                _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
+            adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
+
         # サマリー
         by_type = {}
         by_floor = {}
@@ -282,29 +313,7 @@ class EstimationService:
         total_cv = 0
 
         for r in results:
-            # サマリは「採用値（契約数量のSSoT）」で集計する。
-            # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致させ、
-            # 画面・社内Excel内訳書・監査PDF・サマリの数字を一本化する:
-            #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
-            #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
-            #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
-            # ロック中でも formwork_area 未設定（計算前ロックの異常系）は数量欠損を避けて
-            # 新計算値へフォールバックする。
-            # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
-            _m = member_by_id.get(r.member_id)
-            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
-            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
-            if _locked and _m is not None and _m.formwork_area is not None:
-                fw_sum = float(_m.formwork_area)
-                cv_sum = float(_m.concrete_volume or 0)
-            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
-                fw_sum = float(_sfcgal)
-                cv_sum = r.concrete_volume
-            else:
-                fw_sum = r.net_area
-                cv_sum = r.concrete_volume
-            fw_sum = jis_round(fw_sum, 2)
-            cv_sum = jis_round(cv_sum, 3)
+            fw_sum, cv_sum, _ = adopted_by_member[r.member_id]
 
             # By type
             t = r.member_type
@@ -354,9 +363,22 @@ class EstimationService:
         ]
 
         # S1-D: 補助項目の算出
+        # 目地棒・止水板の母数=壁/基礎壁の水平延長（m）。
+        # 長手の判定は _calc_wall / _calc_foundation_beam と同じ契約 max(width, depth)
+        # （Y方向部材はスパンが depth に入るため width 固定だと壁厚を延長と誤認し桁違いに過小）
+        wall_length = sum(
+            _horizontal_length(m) for m in member_by_id.values()
+            if m.type == "WAL" and not getattr(m, "is_deleted", False)
+        )
+        foundation_length = sum(
+            _horizontal_length(m) for m in member_by_id.values()
+            if m.type in ("FND", "FGB") and not getattr(m, "is_deleted", False)
+        )
         summary_for_aux = {
             "total_formwork": jis_round(total_fw, 2),
             "by_type": by_type,
+            "wall_length": jis_round(wall_length, 2),
+            "foundation_length": jis_round(foundation_length, 2),
         }
         auxiliary_items = [
             {
@@ -389,6 +411,9 @@ class EstimationService:
                     "gross_area": jis_round(r.gross_area, 2),
                     "deduction": jis_round(r.deduction, 2),
                     "net_area": jis_round(r.net_area, 2),
+                    # 採用値（契約数量）と出所。明細行の合計が総合計と常に一致する唯一のカラム
+                    "adopted_area": adopted_by_member[r.member_id][0],
+                    "area_source": adopted_by_member[r.member_id][2],
                     "concrete_volume": jis_round(r.concrete_volume, 3),
                     "reasons": r.reasons,
                     "has_error": r.has_error,

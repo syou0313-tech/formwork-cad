@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import bindparam, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -495,13 +495,27 @@ async def approve_project(
             detail="このプロジェクトは既に承認済みです"
         )
 
-    # 1. 安全率係数を適用
+    # 1. 採用値を formwork_area へ確定コピー（承認＝ロック後は formwork_area が採用値になるため、
+    #    コア型で幾何補正値(B)を採用していた部材はここで同期しないと承認の瞬間に数量が変わる）
+    await db.execute(
+        text("""
+            UPDATE members SET formwork_area = formwork_area_sfcgal
+            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
+            AND COALESCE(is_locked, false) = false
+            AND type IN :b_types
+            AND formwork_area_sfcgal IS NOT NULL
+            AND COALESCE(is_deleted, false) = false
+        """).bindparams(bindparam("b_types", expanding=True)),
+        {"pid": str(project_id), "b_types": list(HYBRID_B_TYPES)},
+    )
+
+    # 2. 安全率係数を適用
     if request.safety_factor != 1.0:
         await SpatialCalculationServiceV2.apply_safety_factor(
             db, project_id, request.safety_factor
         )
 
-    # 2. settings を更新
+    # 3. settings を更新
     project.settings = {
         **(project.settings or {}),
         "status": "approved",
@@ -511,7 +525,7 @@ async def approve_project(
         "comment": request.comment
     }
 
-    # 3. 全部材をロック
+    # 4. 全部材をロック
     await db.execute(text("""
         UPDATE members SET is_locked = true
         WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)

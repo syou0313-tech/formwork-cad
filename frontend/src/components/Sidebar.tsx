@@ -89,67 +89,45 @@ export default function Sidebar() {
         setCalculationProgress(0);
         setCalculationMessage('計算ジョブを初期化中...');
 
-        // Use a promise toast for better UX
+        // header 系統（/calculation/recalc = Celery で B幾何→A積算式が併走・スナップショット取得込み）に一本化。
+        // 旧 Sidebar 独自経路は書込Aを実行せず特殊型枠が古い値のまま残り、SSE も localhost:8000 直結で
+        // リモート利用時に必ず失敗していた（2026-07-28 監査 0-2）。
         const promise = (async () => {
-            const { spatialCalcApi, calculationApi, API_URL } = await import('@/services/api');
+            // axios 経由（素の fetch は 401→refresh→再送の自動リフレッシュ契約を迂回する）
+            const { calculationApi, spatialCalcApi } = await import('@/services/api');
 
-            // Step 1: Start background job (returns immediately with task_id, though we poll by project_id)
-            await spatialCalcApi.startCalculation(currentProject.id);
+            const startRes = await calculationApi.recalc(currentProject.id);
+            const taskId = startRes.data?.task_id;
+            if (!taskId) throw new Error('タスクIDが取得できませんでした');
 
-            // Step 2: Subscribe to SSE Stream
-            // Note: EventSource doesn't go through Next.js proxy, so we need direct backend URL
-            // When API_URL is empty (Next.js proxy mode), use localhost:8000 for direct SSE connection
-            const sseBaseUrl = API_URL || 'http://localhost:8000';
-            const streamUrl = `${sseBaseUrl}/api/projects/${currentProject.id}/calculation/stream`;
+            setCalculationMessage('積算を実行中...');
+            const startedAt = Date.now();
+            const TIMEOUT_MS = 10 * 60 * 1000;
+            for (;;) {
+                await new Promise(resolve => setTimeout(resolve, 2000));
+                if (Date.now() - startedAt > TIMEOUT_MS) {
+                    throw new Error('積算がタイムアウトしました。時間をおいて再実行してください');
+                }
+                let statusData;
+                try {
+                    statusData = await spatialCalcApi.getTaskStatus(taskId);
+                } catch {
+                    continue;  // 一時的な通信断はリトライ（タイムアウトが上限）
+                }
+                if (statusData.status === 'COMPLETED') break;
+                if (statusData.status === 'FAILED') {
+                    throw new Error(statusData.error || '積算に失敗しました');
+                }
+                setCalculationProgress(prev => Math.min(90, (prev || 0) + 5));
+            }
 
-            return new Promise<void>((resolve, reject) => {
-                const eventSource = new EventSource(streamUrl, { withCredentials: true });
+            const report = await calculationApi.get(currentProject.id);
+            setCalculationResult(report.data);
+            await useProjectStore.getState().fetchProject(currentProject.id);
 
-                eventSource.onopen = () => {};
-
-                eventSource.addEventListener('progress', (event) => {
-                    try {
-                        const data = JSON.parse((event as MessageEvent).data);
-                        setCalculationProgress(data.percent);
-                        setCalculationMessage(data.message || '処理中...');
-                    } catch { }
-                });
-
-                eventSource.addEventListener('complete', async () => {
-                    try {
-                        eventSource.close();
-
-                        // Step 3: Fetch updated report & Refresh UI
-                        const report = await calculationApi.get(currentProject.id);
-                        setCalculationResult(report.data);
-                        await useProjectStore.getState().fetchProject(currentProject.id);
-
-                        setCalculationMessage('完了');
-                        setCalculationProgress(100);
-
-                        // Step 5: Open modal (delay slightly for UX)
-                        setTimeout(() => setIsCalculationModalOpen(true), 500);
-
-                        resolve();
-                    } catch (e) {
-                        reject(e);
-                    }
-                });
-
-                eventSource.addEventListener('error', (event) => {
-                    const errorData = (event as MessageEvent).data;
-                    let errorMsg = '通信エラーが発生しました';
-                    if (errorData) {
-                        try {
-                            const parsed = JSON.parse(errorData);
-                            errorMsg = parsed.message || errorMsg;
-                        } catch { }
-                    }
-
-                    eventSource.close();
-                    reject(new Error(errorMsg));
-                });
-            });
+            setCalculationMessage('完了');
+            setCalculationProgress(100);
+            setTimeout(() => setIsCalculationModalOpen(true), 500);
         })();
 
         toast.promise(promise, {

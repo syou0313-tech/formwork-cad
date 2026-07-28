@@ -262,8 +262,8 @@ def export_project_excel(self, project_id: str, output_path: str):
         raise
 
 
-@celery_app.task(bind=True, name="import_ai_layout")
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1):
+@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600)
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None):
     """
     AI図面解析をバックグラウンドで実行
 
@@ -309,17 +309,27 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 )
 
                 # BackgroundTask テーブルを更新
+                # 対象は task_db_id で一意特定する（旧実装の name 一致更新は
+                # 同名の過去タスク行まで巻き込み、かつパイプラインの実キー
+                # extracted_count でなく存在しない members_created を読んで常に0だった）
                 status = TaskStatus.COMPLETED if result.get("status") != "FAILED" else TaskStatus.FAILED
+                validation = result.get("dimension_validation") or {}
+                where_clause = (
+                    BackgroundTask.id == UUID(task_db_id) if task_db_id
+                    else BackgroundTask.name == f"ai-import-{project_id}"
+                )
                 await db.execute(
                     update(BackgroundTask)
-                    .where(BackgroundTask.name == f"ai-import-{project_id}")
+                    .where(where_clause)
                     .values(
                         status=status,
                         result={
                             "progress": 100,
                             "message": "AI解析完了" if status == TaskStatus.COMPLETED else f"エラー: {result.get('error')}",
                             "status": "success" if status == TaskStatus.COMPLETED else "failed",
-                            "members_created": result.get("members_created", 0),
+                            "members_created": result.get("extracted_count", 0),
+                            "resolved_count": result.get("resolved_count", 0),
+                            "warning": validation.get("message") if validation.get("status") == "WARNING" else None,
                         },
                     ),
                 )
@@ -329,16 +339,44 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
 
         result = asyncio.run(run_import())
 
-        # temp ファイル削除
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
-
         logger.info(f"AI import completed for project: {project_id}")
         return {"status": "success", "project_id": project_id, "result": str(result)}
 
     except Exception as e:
         logger.error(f"AI import failed: {e}")
+        # BackgroundTask 行を FAILED で終端させる。run_import の外へ抜ける例外
+        # （tmp消失の open 失敗・SoftTimeLimitExceeded・DB接続断）では行が PENDING の
+        # まま残り、フロントのポーリングが実エラーを表示できず10分タイムアウトしていた
+        try:
+            async def mark_failed():
+                url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+                engine = create_async_engine(url)
+                session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+                async with session_factory() as db:
+                    where_clause = (
+                        BackgroundTask.id == UUID(task_db_id) if task_db_id
+                        else BackgroundTask.name == f"ai-import-{project_id}"
+                    )
+                    await db.execute(
+                        update(BackgroundTask)
+                        .where(where_clause)
+                        .values(
+                            status=TaskStatus.FAILED,
+                            error=str(e),
+                            result={"progress": 0, "message": f"エラー: {str(e)}", "status": "failed"},
+                        )
+                    )
+                    await db.commit()
+                await engine.dispose()
+
+            asyncio.run(mark_failed())
+        except Exception as mark_err:
+            logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
+    finally:
+        # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）
+        try:
+            os.remove(file_path)
+        except OSError:
+            pass

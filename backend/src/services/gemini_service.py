@@ -8,6 +8,7 @@ Gemini API 連携サービス
 2. プロンプトテンプレートを設定（翔さん設計）
 3. analyze_image()またはanalyze_with_prompt()を呼び出し
 """
+import asyncio
 import json
 import logging
 from typing import Any, Dict, List, Optional
@@ -131,13 +132,28 @@ class GeminiService:
                 generation_config["response_schema"] = response_schema
 
             # 画像解析実行
-            response = model.generate_content(
-                [
-                    full_prompt,
-                    {"mime_type": mime_type, "data": image_data}
-                ],
-                generation_config=generation_config if response_schema else None
-            )
+            # - to_thread: generate_content は同期I/Oのためイベントループを塞がない
+            # - 429（無料枠のRPM/日次上限）は 15/30/60 秒の指数バックオフで最大3回リトライ
+            attempts = 0
+            while True:
+                try:
+                    response = await asyncio.to_thread(
+                        model.generate_content,
+                        [
+                            full_prompt,
+                            {"mime_type": mime_type, "data": image_data}
+                        ],
+                        generation_config=generation_config if response_schema else None,
+                    )
+                    break
+                except Exception as e:
+                    if "429" in str(e) and attempts < 3:
+                        attempts += 1
+                        delay = 15 * (2 ** (attempts - 1))
+                        logger.warning(f"Gemini 429: {delay}秒待機してリトライ {attempts}/3")
+                        await asyncio.sleep(delay)
+                        continue
+                    raise
 
             text = response.text
 
@@ -174,10 +190,17 @@ class GeminiService:
             }
         except Exception as e:
             error_str = str(e)
-            # 429エラーは再送出してリトライロジックに任せる
+            # リトライ3回を使い切った 429 は、ユーザーが対処できる文言で構造化返却する
+            # （旧実装の re-raise は受け手のリトライ実装が存在せず即失敗していた）
             if "429" in error_str:
-                logger.warning(f"Rate limit hit: {e}")
-                raise  # 呼び出し側でリトライを処理
+                logger.warning(f"Rate limit: リトライ上限到達: {e}")
+                return {
+                    "success": False,
+                    "error": "AIの利用上限に達しました。1〜2分待ってから再実行してください。",
+                    "members": [],
+                    "openings": [],
+                    "rebars": [],
+                }
             logger.exception("Gemini API呼び出し中にエラー")
             return {
                 "success": False,

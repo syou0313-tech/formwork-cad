@@ -27,24 +27,21 @@ class AuxiliaryItemsService:
         """summary（EstimationService.calculate_project の返り値）から補助項目を算出
 
         Args:
-            summary: by_type, total_formwork 等を含む dict
+            summary: by_type, total_formwork, wall_length, foundation_length 等を含む dict
 
         Returns:
             list[AuxiliaryItem]
         """
         total = summary.get("total_formwork", 0)
-        by_type = summary.get("by_type", {})
-
-        wall_area = by_type.get("WAL", {}).get("formwork", 0)
-        fnd_area = sum(
-            by_type.get(t, {}).get("formwork", 0)
-            for t in ("FND", "FGB")
-        )
+        # 目地棒・止水板は延長（m）が実務単位。母数は壁/基礎壁の水平延長合計
+        # （旧実装は㎡連動＝単価が延長m単価の項目に㎡数量が載り金額列が崩壊していた）
+        wall_length = summary.get("wall_length", 0)
+        foundation_length = summary.get("foundation_length", 0)
 
         return [
             AuxiliaryItem("運搬費", total, "m²", "コア型枠合計面積"),
             AuxiliaryItem("躯体補修費", total, "m²", "コア型枠合計面積"),
-            AuxiliaryItem("打継目地棒", wall_area, "m²", "壁型枠面積に連動"),
-            AuxiliaryItem("誘発目地棒", wall_area, "m²", "壁型枠面積に連動"),
-            AuxiliaryItem("止水板", fnd_area, "m²", "基礎部型枠面積に連動"),
+            AuxiliaryItem("打継目地棒", wall_length, "m", "壁延長に連動"),
+            AuxiliaryItem("誘発目地棒", wall_length, "m", "壁延長に連動"),
+            AuxiliaryItem("止水板", foundation_length, "m", "基礎部壁延長に連動"),
         ]
