@@ -19,6 +19,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [useMock, setUseMock] = useState(false);
+    // 取込モード: replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記
+    const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
     // 多ページPDF対応: inspect API でページ数を取得し、解析ページを選択する
     const [pageCount, setPageCount] = useState<number | null>(null);
     const [page, setPage] = useState(1);
@@ -76,7 +78,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 currentFloorId,
                 uploadFile,
                 useMock,
-                page
+                page,
+                importMode
             );
 
             // Celery 非同期経路（202 + task_id）は完了までポーリングする。
@@ -235,6 +238,41 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         <span className="text-xs text-gray-500">/ 全{pageCount}ページ（伏図のページを指定）</span>
                     </div>
                 )}
+
+                {/* 取込モード（2026-07-28 フェーズ1-4: 無警告の置き換えを廃止） */}
+                <div className="mt-4 p-2 rounded bg-gray-800/70 border border-gray-700 space-y-1.5">
+                    <div className="text-xs text-gray-400">取り込み方法</div>
+                    <label className="flex items-start gap-2 text-sm text-gray-300 cursor-pointer">
+                        <input type="radio" name="importMode" checked={importMode === 'replace'}
+                            onChange={() => setImportMode('replace')} className="mt-1" />
+                        <span>
+                            置き換え
+                            {(() => {
+                                const floor = currentProject?.floors.find(f => f.id === currentFloorId);
+                                const unconfirmed = floor?.members.filter(
+                                    m => !m.is_deleted && !m.is_locked && !m.is_confirmed).length ?? 0;
+                                return unconfirmed > 0 ? (
+                                    <span className="block text-xs text-amber-400">
+                                        ⚠ この階の未確定部材 {unconfirmed} 件が置き換えられます
+                                        （確定済み・ロック済みは保持。直前の状態は自動保存され復元できます）
+                                    </span>
+                                ) : (
+                                    <span className="block text-xs text-gray-500">この階に読み取り結果を新規配置します</span>
+                                );
+                            })()}
+                        </span>
+                    </label>
+                    <label className="flex items-start gap-2 text-sm text-gray-300 cursor-pointer">
+                        <input type="radio" name="importMode" checked={importMode === 'append'}
+                            onChange={() => setImportMode('append')} className="mt-1" />
+                        <span>
+                            追記
+                            <span className="block text-xs text-gray-500">
+                                既存の部材を残したまま追加します（複数ページから1つの階を組み立てる時）
+                            </span>
+                        </span>
+                    </label>
+                </div>
 
                 {/* Mock Mode Toggle */}
                 <div className="flex items-center gap-2 mt-4">

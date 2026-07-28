@@ -105,11 +105,11 @@ export const projectsApi = {
         });
         return res.data;
     },
-    importAI: async (projectId: string, floorId: string, file: File, useMock: boolean = false, page: number = 1) => {
+    importAI: async (projectId: string, floorId: string, file: File, useMock: boolean = false, page: number = 1, mode: 'replace' | 'append' = 'replace') => {
         const formData = new FormData();
         formData.append('file', file);
         const res = await api.post(`/api/projects/${projectId}/floors/${floorId}/import/ai`, formData, {
-            params: { use_mock: useMock, page },
+            params: { use_mock: useMock, page, mode },
             headers: { 'Content-Type': 'multipart/form-data' },
         });
         return res.data;

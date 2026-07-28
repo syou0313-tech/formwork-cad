@@ -300,7 +300,7 @@ export default function Sidebar() {
                 <div className="flex gap-1 mt-1">
                     <button onClick={openDupFloor} title="表示中の階を複製して新しい階を作る"
                         className="flex-1 px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">
-                        ⧉ この階を複製
+                        この階を複製
                     </button>
                     <button onClick={renameFloor} title="階名を変更"
                         className="px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">

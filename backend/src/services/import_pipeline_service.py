@@ -149,6 +149,7 @@ class ImportPipelineService:
         floor_id: UUID,
         use_mock: bool = False,
         page: int = 1,
+        mode: str = "replace",
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
@@ -227,19 +228,33 @@ class ImportPipelineService:
                 ))
 
             # 3. 部材をDBに登録
-            # ロック済み（人間確定値）・承認済みの部材は再取込でも消さない。
-            # 旧実装の無条件 DELETE は人間が確定した部材まで巻き込んで消していた
-            # （2026-06-11 監査 P0 で是正）
-            await db.execute(
-                text("""
-                    DELETE FROM members
-                    WHERE floor_id = :fid
-                      AND COALESCE(is_locked, false) = false
-                      AND COALESCE(is_confirmed, false) = false
-                """),
-                {"fid": floor_id}
-            )
-            logger.info(f"Cleared unconfirmed members for floor {floor_id} (locked/confirmed preserved)")
+            # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
+            #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
+            # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
+            if mode == "replace":
+                from src.db.models import Snapshot
+                from src.services.snapshot_service import SnapshotService
+                snapshot_data = await SnapshotService.build_project_data(db, project_id)
+                db.add(Snapshot(
+                    project_id=project_id,
+                    name="自動保存 (AI取込前)",
+                    description=f"AI取込（置き換え・page {page}）実行前の自動保存",
+                    data=snapshot_data,
+                ))
+                await db.flush()
+
+                await db.execute(
+                    text("""
+                        DELETE FROM members
+                        WHERE floor_id = :fid
+                          AND COALESCE(is_locked, false) = false
+                          AND COALESCE(is_confirmed, false) = false
+                    """),
+                    {"fid": floor_id}
+                )
+                logger.info(f"Cleared unconfirmed members for floor {floor_id} (locked/confirmed preserved)")
+            else:
+                logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
 
             # 3b. grid座標テーブルを構築（梁のスパン計算に使用）
             x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)

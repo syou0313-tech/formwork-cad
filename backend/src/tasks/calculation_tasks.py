@@ -263,7 +263,7 @@ def export_project_excel(self, project_id: str, output_path: str):
 
 
 @celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600)
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None):
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace"):
     """
     AI図面解析をバックグラウンドで実行
 
@@ -306,6 +306,7 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                     floor_id=UUID(floor_id),
                     use_mock=use_mock,
                     page=page,
+                    mode=mode,
                 )
 
                 # BackgroundTask テーブルを更新

@@ -129,6 +129,8 @@ async def import_ai_layout(
     file: UploadFile = File(...),
     use_mock: bool = False,
     page: int = Query(1, ge=1, description="PDF の場合に解析するページ番号（1始まり）"),
+    mode: str = Query("replace", pattern="^(replace|append)$",
+                      description="replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -196,7 +198,7 @@ async def import_ai_layout(
         # Celery タスク発行（task_record.id を渡し、完了時の結果書込先を一意特定する）
         from src.tasks.calculation_tasks import import_ai_layout_task
         import_ai_layout_task.delay(
-            str(project_id), str(floor_id), tmp_path, use_mock, page, str(task_record.id)
+            str(project_id), str(floor_id), tmp_path, use_mock, page, str(task_record.id), mode
         )
 
         return JSONResponse(
@@ -217,6 +219,7 @@ async def import_ai_layout(
             floor_id=floor_id,
             use_mock=use_mock,
             page=page,
+            mode=mode,
         )
 
         if pipeline_result.get("status") == "FAILED":
