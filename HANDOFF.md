@@ -4,13 +4,29 @@
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 **Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-07-17（檀社長向け操作マニュアル完成＋Gemini APIキー管理を実機検証・コミット確定。詳細=REPORT.md「2026-07-17」）
+**最終更新**: 2026-07-28（Gemini 実キー組み込み完了＝AI Vision 実戦化。詳細=REPORT.md「2026-07-28」）
 
 ---
 
 ## 現在の状態
 
-### 🟢 2026-07-17 檀社長向け操作マニュアル＆APIキー管理の確定 ※次回はここから
+### 🟢 2026-07-28 Gemini 実キー組み込み完了（AI Vision 実戦化）※次回はここから
+
+- **実キー登録済み**: 翔さん提供の新形式キー（AQ. 始まり）を管理画面AI設定API経由で
+  組織 `0d78d371…`（demo の組織）に Fernet 暗号化・DB保存。疎通テスト success 実測
+- **潜伏バグ3件を連鎖発見・根治**（詳細 REPORT.md）:
+  ① 形式検証が AIza のみで新形式を400で弾く → 両形式受理
+  ② `google-generativeai` 0.3.2 が `response_schema` 未対応で実モード抽出が構造的死亡 → 0.8.6
+  ③ `gemini-2.0-flash` は新規キーで quota 0・2.5系は新規提供終了 → `gemini-flash-latest` エイリアス化
+- **一気通貫実証**: 合成図面から COL/WAL を寸法・confidence 付きで正抽出（実 Gemini 呼び出し）
+- **検証**: backend 329 passed / 0 failed（回帰テスト1件新設・再ビルド後イメージで再実測）・
+  顧客向け資料3点を新形式表記に更新（HTML+PDF再生成）
+- **ログイン注意**: `admin@example.com` は 2026-06-11 無効化済み。**demo@example.com / password を使う**
+  （CLAUDE.md/HANDOFF の旧記載は本セッションで是正済み）
+- **次アクション（翔さん判断待ち）**: UACJ 実図面での検証は、無料枠の「入力データが AI 品質改善に
+  使われ得る」規約があるため、檀社長の機密図面を送る運用ルール（有料枠切替含む）を決めてから実施
+
+### 🟢 2026-07-17 檀社長向け操作マニュアル＆APIキー管理の確定
 
 - **操作マニュアル完成**: `docs/customer-materials/operation-manual.html` / `.pdf`
   （ログイン→APIキー登録→現場作成→図面取込→AI検査官→積算→内訳書。全ボタン文言を実裏取り）。
@@ -54,9 +70,8 @@ inspect 3頁PDF・ブルートフォース429遮断）
 
 **残課題（更新後・優先順）:**
 1. **檀社長ヒアリング事項**（変わらず最優先・翔さん側）: 補助項目5種の実算出規則／階段パラメータ／スラブ小口
-2. **AI Vision実戦化の残り**: Gemini APIキー登録（翔さん側・**管理画面🤖AIタブから登録可**・
-   2026-07-17 マニュアル完成）→実図面での解析検証。
-   PDF分割・ページ選択・MIME修理は完了済＝キー登録後すぐ実戦投入可
+2. ~~AI Vision実戦化~~ ✅キー登録・SDK/モデル修理・合成図面実証まで完了（2026-07-28）。
+   残=UACJ実図面での検証（機密図面の送信運用ルールを檀社長と決めてから・翔さん判断）
 3. A式の更なる精度（柱-梁・梁-スラブ・スラブ開口は完了。残=壁-柱/壁-梁接触のA式控除等）
 4. ~~セキュリティ第2弾~~ ✅完了（残: レートリミッタは単一uvicornプロセス前提・
    refresh同時多タブ競合は単一タブ運用前提の割り切り＝多人数SaaS化時に再設計）
@@ -436,7 +451,7 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 ## 開発環境
 
 - **URL**: http://localhost:3800/projects/00000000-0000-4000-a000-000000000001
-- **Login**: `admin@example.com` / `password`（`demo@example.com` も可）
+- **Login**: `demo@example.com` / `password`（`admin@example.com` は 2026-06-11 無効化済み・使用不可）
 - **Docker**: WSL ネイティブ docker-ce 29.4.3 + Compose v5.1.3
 - **コンテナ**: db (5434) / backend (8800) / frontend (3800) / redis (6379) / celery-worker / ngrok (4041)
 - **起動**: `docker compose -f docker-compose.dev.yml up -d`

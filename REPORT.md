@@ -1,8 +1,8 @@
 ---
 agent: "formwork-cad 開発ターミナル"
-updated: "2026-07-17"
+updated: "2026-07-28"
 status: in-progress
-session_date: "2026-07-17"
+session_date: "2026-07-28"
 ---
 
 # formwork-cad セッション報告 — 2026-05-08
@@ -653,3 +653,49 @@ test_ai_config.py 11本。本セッションで検証（下記）の上コミッ
   の注意ボックスを新設（Web検索裏取り・規約改定があり得る旨も明記）
 - 英語UI読み替え表・つまずき対処6項目・視覚検証で major 1件（モバイル表はみ出し）検出→
   th/url/btn の折返しCSSで修正・scrollWidth 514→390 実測で解消確認
+
+# 2026-07-28 Gemini 実キー組み込み＝AI Vision 実戦化（3つの潜伏バグを連鎖発見・根治）
+
+## 経緯
+
+翔さんから Gemini API 実キー（Google 新形式・プロジェクト番号 195595790675）を受領し
+「ソフトに組み込んで」の指示。設計どおり管理画面AI設定API（Fernet 暗号化・DB保存）経由で
+登録した。キーそのものは git 管理ファイルに一切書いていない（保存先は DB のみ・暗号文実測済み）。
+
+## 発見と修正（3件連鎖・すべてMOCKモードでは到達しない経路の潜伏バグ）
+
+1. **形式検証が実キーを弾く**: `admin.py` PUT /ai-config が「AIza 始まり」のみ受理。
+   Google の新形式キーは「AQ.」始まりで 400 になる。→ 両形式受理に修正・
+   フロント文言/placeholder・顧客向け資料3点（HTML+PDF再生成）も同期
+2. **SDK が古く実モード抽出が構造的に死亡**: `google-generativeai==0.3.2`（2023年末）に対し
+   コードは `response_schema`/`response_mime_type`（2024中盤〜の機能）を要求 =
+   実キーでの AI 抽出は一度も動いたことがない状態だった。→ 0.8.6 へ更新
+   （依存衝突なし・requirements/イメージ再ビルド/CI の3連鎖確認済み）
+3. **モデル指定が新規キーで利用不能**: `gemini-2.0-flash` は free tier quota 0（limit: 0 実測）・
+   `gemini-2.5-flash` は「新規ユーザー提供終了」404。→ ローリングエイリアス
+   `gemini-flash-latest` に変更（固定版の打ち切り再発を構造的に回避）
+
+## 検証（すべて実測）
+
+- 合成図面（機密性なし・柱C1 600×600＋壁W1 t=200）の一気通貫: AIVisionService →
+  Gemini 実呼び出し → 構造化JSON → **COL/WAL 2部材を寸法・confidence 付きで正抽出**
+- backend **329 passed / 0 failed**（基準328＋AQ.形式受理の回帰テスト1件新設）・再ビルド後イメージ上で再実測
+- 管理画面API往復: 登録→masked "AQ.A••••••••yZMA"→疎通テスト success:true
+- DB 直接検査: value_encrypted は Fernet 暗号文のみ・平文リークなし
+- フロント再ビルド→admin チャンクに新文言反映を実測
+
+## 途中の割り込み対応: ログイン不可報告
+
+- 実測: 実ブラウザ（Playwright）でログイン→現場一覧まで全緑・API 200・失敗リクエストのログなし
+- 確定事実: `admin@example.com` は 2026-06-11 に意図的無効化済みだが、CLAUDE.md と
+  HANDOFF 開発環境欄に「Login: admin@example.com」の旧情報が残置 → demo@example.com に是正
+- フロント再ビルド直後のため旧タブの stale chunk の可能性も案内（Ctrl+F5）
+
+## 残課題・翔さん判断待ち
+
+- **実図面（UACJ）での検証は未実施**: 無料枠は「入力データが AI 品質改善に使われ得る」規約のため、
+  檀社長の機密図面を送る運用ルール（有料枠切替含む）を相談してから実施する（勝手に送信しない）
+- `ai_service.py` は参照元ゼロの死蔵コード（gemini-1.5-pro 指定・実行経路外）→ 削除判断
+- `google-generativeai` SDK は Google が保守終了宣言（FutureWarning）。`google-genai` への
+  移行は別セッションで計画（動作影響なし・急ぎでない）
+- admin@example.com 復活の要否（現状 demo@example.com が唯一のアクティブ owner）
