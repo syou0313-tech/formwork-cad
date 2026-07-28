@@ -567,6 +567,28 @@ class Drawing(Base):
     created_at = Column(DateTime, server_default=func.now())
 
 
+class UnitPrice(Base):
+    """単価マスタ（2026-07-28 フェーズ1-5）
+
+    内訳書の単価列を自動で埋めるための組織別マスタ。
+    item_key の体系: CORE:{仕上げ}:{部位} / SPECIAL:{型} / AUX:{名称} / HW:{名称}。
+    出力後のExcel手修正も引き続き可能（マスタは既定値であって固定でない）。
+    """
+    __tablename__ = "unit_prices"
+    __table_args__ = (
+        Index("uq_unit_prices_org_key", "organization_id", "item_key", unique=True),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id = Column(UUID(as_uuid=True),
+                             ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
+    item_key = Column(String(64), nullable=False)
+    label = Column(String(64), nullable=False)
+    unit = Column(String(16), nullable=False, default="m²")
+    price = Column(Float, nullable=True)   # 円。未設定は None（内訳書では手入力欄のまま）
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
 class OrganizationSetting(Base):
     """組織ごとの設定値（暗号化が必要な秘密情報を含む）
 

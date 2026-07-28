@@ -87,6 +87,20 @@ class InternalBreakdownExportService:
         summary = calc_result.get("summary", {}) or {}
         by_classification = summary.get("by_classification", []) or []
 
+        # 単価マスタ（フェーズ1-5）: 登録済み単価を単価列（F）に自動記入する。
+        # 未登録の行は従来どおり空欄＝手入力。出力後のExcel手修正も引き続き可能。
+        # db=None は単体テスト（計算モック）の契約＝マスタなしの従来動作にフォールバック
+        price_map: dict = {}
+        if db is not None:
+            from sqlalchemy import text as _sql_text
+            from src.services.unit_price_service import UnitPriceService
+            _org_row = (await db.execute(
+                _sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)},
+            )).first()
+            if _org_row:
+                price_map = await UnitPriceService.get_price_map(db, _org_row[0])
+
         # Workbook 作成
         wb = Workbook()
         ws = wb.active
@@ -151,7 +165,9 @@ class InternalBreakdownExportService:
             ws.cell(row=row, column=3, value=spec).alignment = LEFT_ALIGN
             ws.cell(row=row, column=4, value=formwork_area).alignment = RIGHT_ALIGN
             ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-            ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN  # 単価は手入力
+            _core_price = price_map.get(
+                f"CORE:{item.get('formwork_type')}:{item.get('location_type')}")
+            ws.cell(row=row, column=6, value=_core_price).alignment = RIGHT_ALIGN  # マスタ→未登録は手入力
             ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
             ws.cell(row=row, column=8, value="").alignment = LEFT_ALIGN
 
@@ -192,7 +208,8 @@ class InternalBreakdownExportService:
                 ws.cell(row=row, column=2, value=item.get("label", "")).alignment = LEFT_ALIGN
                 ws.cell(row=row, column=4, value=item.get("formwork_area", 0)).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=6,
+                        value=price_map.get(f"SPECIAL:{item.get('type')}")).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
                 for col_idx in range(1, 9):
                     ws.cell(row=row, column=col_idx).border = BORDER
@@ -230,7 +247,8 @@ class InternalBreakdownExportService:
                 ws.cell(row=row, column=3, value=item.get("basis", "")).alignment = LEFT_ALIGN
                 ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value=item.get("unit", "m²")).alignment = CENTER_ALIGN
-                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=6,
+                        value=price_map.get(f"AUX:{item.get('name')}")).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
                 for col_idx in range(1, 9):
                     ws.cell(row=row, column=col_idx).border = BORDER
@@ -265,7 +283,8 @@ class InternalBreakdownExportService:
                 ws.cell(row=row, column=2, value=item.get("type", "")).alignment = LEFT_ALIGN
                 ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value="箇所").alignment = CENTER_ALIGN
-                ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=6,
+                        value=price_map.get(f"HW:{item.get('type')}")).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
                 for col_idx in range(1, 9):
                     ws.cell(row=row, column=col_idx).border = BORDER

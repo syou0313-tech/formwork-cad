@@ -41,7 +41,56 @@ export default function AdminPage() {
     const [users, setUsers] = useState<UserItem[]>([]);
     const [settings, setSettings] = useState<SystemSettings | null>(null);
     const [aiPrompt, setAiPrompt] = useState('');
-    const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai'>('ai');
+    const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai' | 'prices'>('ai');
+
+    // 単価マスタ（2026-07-28 フェーズ1-5）
+    type PriceRow = { item_key: string; label: string; unit: string; price: number | null };
+    const [priceRows, setPriceRows] = useState<PriceRow[]>([]);
+    const [priceDraft, setPriceDraft] = useState<Record<string, string>>({});
+    const [savingPrices, setSavingPrices] = useState(false);
+    const [priceMessage, setPriceMessage] = useState<string | null>(null);
+
+    const loadPrices = async () => {
+        try {
+            const res = await fetch('/api/admin/unit-prices', { credentials: 'include' });
+            if (!res.ok) return;
+            const data = await res.json();
+            setPriceRows(data.items ?? []);
+            const draft: Record<string, string> = {};
+            for (const it of data.items ?? []) draft[it.item_key] = it.price != null ? String(it.price) : '';
+            setPriceDraft(draft);
+        } catch { /* 取得失敗は表示のみ */ }
+    };
+    useEffect(() => { if (activeTab === 'prices') loadPrices(); }, [activeTab]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    const savePrices = async () => {
+        setSavingPrices(true);
+        setPriceMessage(null);
+        try {
+            const items = priceRows.map(r => ({
+                item_key: r.item_key,
+                label: r.label,
+                unit: r.unit,
+                price: priceDraft[r.item_key] === '' || priceDraft[r.item_key] == null
+                    ? null : parseFloat(priceDraft[r.item_key]),
+            }));
+            const bad = items.find(i => i.price != null && (Number.isNaN(i.price) || i.price < 0));
+            if (bad) { setPriceMessage(`数値を確認してください: ${bad.item_key}`); return; }
+            const res = await fetch('/api/admin/unit-prices', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({ items }),
+            });
+            const data = await res.json();
+            setPriceMessage(res.ok ? data.message : (data.detail || '保存に失敗しました'));
+            if (res.ok) await loadPrices();
+        } catch {
+            setPriceMessage('保存に失敗しました');
+        } finally {
+            setSavingPrices(false);
+        }
+    };
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -240,6 +289,7 @@ export default function AdminPage() {
                         { key: 'settings', label: '⚙️ 設定' },
                         { key: 'master', label: '📋 マスター' },
                         { key: 'ai', label: '🤖 AI' },
+                        { key: 'prices', label: '💴 単価' },
                     ].map((tab) => (
                         <button
                             key={tab.key}
@@ -395,6 +445,55 @@ export default function AdminPage() {
                                 </div>
                             </div>
                         </div>
+                    </div>
+                )}
+
+                {/* 単価マスタタブ（2026-07-28 フェーズ1-5） */}
+                {activeTab === 'prices' && (
+                    <div className="bg-gray-800 rounded-lg p-6 space-y-4 max-w-3xl">
+                        <div className="flex items-center justify-between">
+                            <h3 className="text-lg font-bold text-amber-400">単価マスタ（内訳書に自動記入）</h3>
+                            <button
+                                onClick={savePrices}
+                                disabled={savingPrices}
+                                className="px-6 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-600 rounded font-medium"
+                            >
+                                {savingPrices ? '保存中…' : '保存'}
+                            </button>
+                        </div>
+                        <p className="text-sm text-gray-300">
+                            ここで登録した単価が内訳書Excelの「単価」列に自動で入ります（金額は数量×単価で自動計算）。
+                            空欄のままの項目は従来どおりExcel上で手入力できます。出力後の手修正も可能です。
+                        </p>
+                        {priceMessage && (
+                            <div className="text-sm px-3 py-2 rounded bg-gray-700/70 border border-gray-600">{priceMessage}</div>
+                        )}
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="text-left text-gray-400 border-b border-gray-600">
+                                    <th className="py-2">項目</th>
+                                    <th className="py-2 w-20">単位</th>
+                                    <th className="py-2 w-40">単価（円）</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {priceRows.map(r => (
+                                    <tr key={r.item_key} className="border-b border-gray-700/60">
+                                        <td className="py-1.5">{r.label}</td>
+                                        <td className="py-1.5 text-gray-400">{r.unit}</td>
+                                        <td className="py-1.5">
+                                            <input
+                                                inputMode="decimal"
+                                                value={priceDraft[r.item_key] ?? ''}
+                                                onChange={(e) => setPriceDraft({ ...priceDraft, [r.item_key]: e.target.value })}
+                                                placeholder="未設定"
+                                                className="w-32 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-right"
+                                            />
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
                 )}
 

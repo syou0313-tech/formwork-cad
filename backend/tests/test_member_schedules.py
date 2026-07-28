@@ -137,3 +137,38 @@ class TestApplyToMembers:
             async_db_session, project.id, members)
         assert matched == 0, "階違いで曖昧な符号は誤寸法を入れず未確定のまま"
         assert out[0]["confidence"] == 0.4
+
+
+class TestUnitPrices:
+    """単価マスタ（2026-07-28 フェーズ1-5）の回帰"""
+
+    async def test_catalog_merge_and_upsert(self, async_db_session, test_organization):
+        from src.services.unit_price_service import UnitPriceService, CATALOG
+        oid = test_organization.id
+
+        items = await UnitPriceService.list_with_catalog(async_db_session, oid)
+        assert len(items) == len(CATALOG)
+        assert all(i["price"] is None for i in items)
+
+        saved = await UnitPriceService.upsert_bulk(async_db_session, oid, [
+            {"item_key": "CORE:NORMAL:ABOVE_GROUND", "price": 1200},
+            {"item_key": "AUX:止水板", "price": 800},
+        ])
+        assert saved == 2
+        pm = await UnitPriceService.get_price_map(async_db_session, oid)
+        assert pm == {"CORE:NORMAL:ABOVE_GROUND": 1200.0, "AUX:止水板": 800.0}
+
+        # None で未設定に戻す（get_price_map から消える）
+        await UnitPriceService.upsert_bulk(async_db_session, oid, [
+            {"item_key": "AUX:止水板", "price": None},
+        ])
+        pm2 = await UnitPriceService.get_price_map(async_db_session, oid)
+        assert "AUX:止水板" not in pm2
+
+    async def test_org_scoped(self, async_db_session, test_organization, other_organization):
+        from src.services.unit_price_service import UnitPriceService
+        await UnitPriceService.upsert_bulk(async_db_session, test_organization.id, [
+            {"item_key": "CORE:NORMAL:FOUNDATION", "price": 999},
+        ])
+        pm_other = await UnitPriceService.get_price_map(async_db_session, other_organization.id)
+        assert pm_other == {}, "単価は組織スコープ（他組織に漏れない）"

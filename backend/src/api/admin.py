@@ -395,3 +395,47 @@ async def test_ai_config(
             "success": False,
             "message": "接続できませんでした。APIキーが正しいか、Google AI Studio で有効かをご確認ください。",
         }
+
+
+# ============================================================
+# 単価マスタ（2026-07-28 フェーズ1-5）
+# 内訳書の単価列を自動で埋める組織別マスタ。owner/admin が管理画面から編集する。
+# ============================================================
+
+class UnitPriceItem(BaseModel):
+    item_key: str
+    label: str | None = None
+    unit: str | None = None
+    price: float | None = None
+
+
+class UnitPriceBulk(BaseModel):
+    items: list[UnitPriceItem]
+
+
+@router.get("/unit-prices")
+async def list_unit_prices(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """既定カタログ＋登録済み単価のマージ一覧"""
+    from src.services.unit_price_service import UnitPriceService
+    items = await UnitPriceService.list_with_catalog(db, admin.organization_id)
+    return {"items": items}
+
+
+@router.put("/unit-prices")
+async def update_unit_prices(
+    body: UnitPriceBulk,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """単価の一括保存（price=null は未設定へ戻す）"""
+    for item in body.items:
+        if item.price is not None and not (0 <= item.price <= 10_000_000):
+            raise HTTPException(status_code=400,
+                                detail=f"単価が範囲外です: {item.item_key}")
+    from src.services.unit_price_service import UnitPriceService
+    saved = await UnitPriceService.upsert_bulk(
+        db, admin.organization_id, [i.model_dump() for i in body.items])
+    return {"message": f"単価を保存しました（{saved} 件）", "saved": saved}
