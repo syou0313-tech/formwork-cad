@@ -1,5 +1,7 @@
 
 import logging
+import re
+import unicodedata
 from uuid import UUID
 from typing import Dict, Any
 
@@ -61,22 +63,35 @@ class ImportPipelineService:
 
     @staticmethod
     def _resolve_grid_index(grid_label: str, grid_count: int) -> int | None:
-        """通り芯ラベル → インデックス。丸数字(①-⑳)、数字、アルファベットに対応"""
+        """通り芯ラベル → インデックス。
+
+        対応形式: 丸数字(①-⑳)・数字・単独アルファベット・
+        実図面標準の X1/Y1 形式（全角・区切り記号つき含む。2026-07-28 追加。
+        旧実装は X1 形式を解決できず梁スパン計算が無言でスキップされていた）
+        """
         if not grid_label:
             return None
 
-        # 丸数字 ①-⑳
+        # 丸数字 ①-⑳（NFKC 正規化で数字になる前に原文で判定）
         circled = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
         if grid_label in circled:
             return circled.index(grid_label)
 
+        # 全角（Ｘ１ 等）→ 半角へ正規化
+        label = unicodedata.normalize("NFKC", str(grid_label)).strip().upper()
+
+        # X1 / Y1 形式（軸接頭辞 + 番号。X-1 / X 1 の区切りも許容）
+        m = re.fullmatch(r"[XY]\s*[-‐－]?\s*(\d+)", label)
+        if m:
+            return int(m.group(1)) - 1
+
         # 数字 (1, 2, ...)
-        if grid_label.isdigit():
-            return int(grid_label) - 1
+        if label.isdigit():
+            return int(label) - 1
 
         # アルファベット (A, B, C, ...)
-        if len(grid_label) == 1 and grid_label.isalpha():
-            return ord(grid_label.upper()) - ord('A')
+        if len(label) == 1 and label.isalpha():
+            return ord(label) - ord('A')
 
         return None
 
@@ -101,8 +116,17 @@ class ImportPipelineService:
         to_idx = ImportPipelineService._resolve_grid_index(to_grid, len(coords))
 
         if from_idx is None or to_idx is None:
+            # 無言スキップにしない: ログ＋要レビュー化（寸法が図面と食い違う源になるため）
+            logger.warning(
+                f"通り芯ラベルを解決できずスパン計算をスキップ: "
+                f"{member_data.get('name')} from={from_grid} to={to_grid}")
+            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
             return member_data
         if from_idx >= len(coords) or to_idx >= len(coords):
+            logger.warning(
+                f"通り芯番号が座標表の範囲外: {member_data.get('name')} "
+                f"from={from_grid}({from_idx}) to={to_grid}({to_idx}) 座標数={len(coords)}")
+            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
             return member_data
 
         span = abs(coords[to_idx] - coords[from_idx])

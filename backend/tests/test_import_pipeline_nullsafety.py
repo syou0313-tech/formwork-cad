@@ -40,3 +40,40 @@ class TestConfidenceDefaultPolicy:
     def test_null_confidence_is_review_side(self):
         m = {"confidence": None}
         assert _num(m.get("confidence"), 0.5) == 0.5
+
+
+class TestGridLabelResolution:
+    """通り芯ラベル解決（2026-07-28 フェーズ1-6: 実図面標準 X1/Y1 対応）"""
+
+    def _resolve(self, label):
+        from src.services.import_pipeline_service import ImportPipelineService
+        return ImportPipelineService._resolve_grid_index(label, 10)
+
+    def test_x1_style(self):
+        assert self._resolve("X1") == 0
+        assert self._resolve("Y3") == 2
+        assert self._resolve("x10") == 9
+
+    def test_fullwidth_and_separator(self):
+        assert self._resolve("Ｘ１") == 0     # 全角
+        assert self._resolve("X-2") == 1      # ハイフン区切り
+        assert self._resolve("Y 4") == 3      # 空白区切り
+
+    def test_legacy_formats_still_work(self):
+        assert self._resolve("①") == 0        # 丸数字
+        assert self._resolve("3") == 2        # 素の数字
+        assert self._resolve("B") == 1        # アルファベット
+
+    def test_invalid_returns_none(self):
+        assert self._resolve("") is None
+        assert self._resolve("通り") is None
+        assert self._resolve("XA") is None
+
+    def test_unresolved_beam_is_flagged_for_review(self):
+        """解決不能な梁は無言スキップでなく確信度を下げて要レビュー側に倒す"""
+        from src.services.import_pipeline_service import ImportPipelineService
+        m = {"type": "GIR", "name": "G1", "from_grid": "??", "to_grid": "X2",
+             "direction": "X", "confidence": 0.9}
+        out = ImportPipelineService._resolve_beam_geometry(m, [0.0, 6.0], [0.0])
+        assert out.get("width") is None or "width" not in out  # スパン未設定のまま
+        assert out["confidence"] == 0.5
