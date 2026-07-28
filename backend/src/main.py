@@ -70,8 +70,9 @@ origins = [
 
 from src.config import settings as _settings
 
-# ngrok用: 開発環境のみ許可（本番では無効）
-_ngrok_regex = r"https://[a-z0-9\-]+\.ngrok-free\.app" if _settings.DEBUG else None
+# ngrok用: 開発環境のみ許可（本番では無効）。
+# 実トンネルは .ngrok-free.dev を払い出す（旧 .app のみの正規表現は実環境に不一致・2026-07-28 是正）
+_ngrok_regex = r"https://[a-z0-9\-]+\.ngrok-free\.(app|dev)" if _settings.DEBUG else None
 
 app.add_middleware(
     CORSMiddleware,
@@ -124,13 +125,9 @@ async def log_requests(request: Request, call_next):
         }, exc_info=True)
         raise e
 
-from fastapi.staticfiles import StaticFiles
-import os
-
-# Static Files (Uploads) - Use /app/uploads in Docker, ./uploads locally
-uploads_dir = "/app/uploads" if os.path.exists("/app/uploads") else "./uploads"
-if os.path.exists(uploads_dir):
-    app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
+# 2026-07-28 フェーズ2-2: /uploads の StaticFiles 無認証マウントを撤去。
+# 顧客の機密図面（保管図面・取込一時ファイル）が ngrok 経由でも素通しだった。
+# 図面へのアクセスは認証付き API（drawings.py）のみとする
 
 # API Routers
 app.include_router(health.router, prefix="/api", tags=["Health"])

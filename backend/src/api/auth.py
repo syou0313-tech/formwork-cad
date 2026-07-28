@@ -53,6 +53,20 @@ class UserInfo(BaseModel):
 # ============================================================
 
 
+def _cookie_secure(request: Request) -> bool:
+    """Cookie の Secure 属性。https 経由（ngrok 等・X-Forwarded-Proto）なら必ず付与する。
+
+    dev は localhost(http) と ngrok(https) を同一インスタンスで併用するため、
+    DEBUG 固定でなくリクエストの実スキームで判定する（2026-07-28 フェーズ2-2）。
+    """
+    if request.headers.get("x-forwarded-proto", "").lower() == "https":
+        return True
+    if request.url.scheme == "https":
+        return True
+    return not settings.DEBUG
+
+
+
 @router.post("/login", response_model=LoginResponse)
 @limiter.limit(LOGIN_RATE_LIMIT)
 async def login_access_token(
@@ -132,7 +146,7 @@ async def login_access_token(
         key="access_token",
         value=access_token,
         httponly=True,
-        secure=not settings.DEBUG,  # 本番のみSecure
+        secure=_cookie_secure(request),
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
@@ -140,7 +154,7 @@ async def login_access_token(
         key="refresh_token",
         value=refresh_token,
         httponly=True,
-        secure=not settings.DEBUG,
+        secure=_cookie_secure(request),
         samesite="lax",
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     )
@@ -264,7 +278,7 @@ async def refresh_access_token(
         key="access_token",
         value=new_access_token,
         httponly=True,
-        secure=not settings.DEBUG,
+        secure=_cookie_secure(request),
         samesite="lax",
         max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
@@ -272,7 +286,7 @@ async def refresh_access_token(
         key="refresh_token",
         value=new_refresh_token,
         httponly=True,
-        secure=not settings.DEBUG,
+        secure=_cookie_secure(request),
         samesite="lax",
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     )

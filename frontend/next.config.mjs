@@ -18,10 +18,9 @@ const nextConfig = {
                 source: '/api/:path*',
                 destination: `${backendUrl}/api/:path*`,
             },
-            {
-                source: '/uploads/:path*',
-                destination: `${backendUrl}/uploads/:path*`,
-            },
+            // /uploads の転送は 2026-07-28 フェーズ2-2 で撤去。
+            // 機密図面が ngrok 経由でも無認証ダウンロード可能だった（backend 側の
+            // StaticFiles マウントも同時撤去。図面アクセスは認証付き API のみ）
         ];
     },
 };

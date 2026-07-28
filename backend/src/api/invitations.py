@@ -5,7 +5,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,12 +64,26 @@ class InvitationAcceptResponse(BaseModel):
     user: dict
 
 
+
+
+def _invite_base_url(request: Request) -> str:
+    """招待URLの基点。ブラウザの Origin（ngrok 等の実公開URL）を優先する。
+
+    旧実装は settings.INVITATION_BASE_URL（既定 localhost:3000）固定で、
+    ngrok 経由で作った招待リンクが檀社長の端末から開けなかった（2026-07-28 是正）。
+    """
+    origin = request.headers.get("origin") or ""
+    if origin.startswith("http://") or origin.startswith("https://"):
+        return f"{origin}/invite"
+    return settings.INVITATION_BASE_URL
+
 # ============================================================
 # Endpoints
 # ============================================================
 
 @router.post("", response_model=InvitationResponse)
 async def create_invitation(
+    request: Request,
     data: InvitationCreate,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -141,7 +155,7 @@ async def create_invitation(
     await db.refresh(invitation)
 
     # 招待URLを生成
-    invitation_link = f"{settings.INVITATION_BASE_URL}/{token}"
+    invitation_link = f"{_invite_base_url(request)}/{token}"
 
     return InvitationResponse(
         id=str(invitation.id),
@@ -154,6 +168,7 @@ async def create_invitation(
 
 @router.get("", response_model=list[InvitationResponse])
 async def list_invitations(
+    request: Request,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -178,7 +193,7 @@ async def list_invitations(
             id=str(inv.id),
             email=inv.email,
             role=inv.role,
-            invitation_link=f"{settings.INVITATION_BASE_URL}/{inv.token}",
+            invitation_link=f"{_invite_base_url(request)}/{inv.token}",
             expires_at=inv.expires_at,
         )
         for inv in invitations
