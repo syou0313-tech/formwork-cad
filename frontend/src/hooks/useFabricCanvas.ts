@@ -30,7 +30,7 @@ interface CustomFabricObject extends FabricObject {
 interface UseFabricCanvasOptions {
     width: number;
     height: number;
-    onSelectMember: (id: string) => void;
+    onSetSelection: (ids: string[]) => void;
     onClearSelection: () => void;
     onZoomChange: (zoom: number) => void;
 }
@@ -38,7 +38,7 @@ interface UseFabricCanvasOptions {
 export function useFabricCanvas({
     width,
     height,
-    onSelectMember,
+    onSetSelection,
     onClearSelection,
     onZoomChange,
 }: UseFabricCanvasOptions) {
@@ -46,6 +46,9 @@ export function useFabricCanvas({
     const fabricRef = useRef<Canvas | null>(null);
 
     // グリッド描画関数 (Viewport依存)
+    // 再構築中の選択イベント抑止（FabricCanvas の rebuild が set/clear する）
+    const suspendSelectionRef = useRef(false);
+
     const drawGrid = useCallback((canvas: Canvas) => {
         // 既存のグリッド削除
         const objects = canvas.getObjects();
@@ -247,18 +250,23 @@ export function useFabricCanvas({
             }
         });
 
-        // Selection Events
-        canvas.on('selection:created', (e) => {
-            const selected = e.selected || [];
-            if (selected.length > 0) {
-                const ids = selected
-                    .map((obj) => (obj as CustomFabricObject).memberId)
-                    .filter((id): id is string => !!id);
-                ids.forEach(id => onSelectMember(id));
-            }
-        });
+        // Selection Events（2026-07-28 フェーズ2-3 改修）
+        // - 置き換え選択: getActiveObjects の全量を store に反映（旧: クリック毎に追加式で増殖）
+        // - selection:updated 対応: 部材から別の部材へ直接クリックした時のイベント
+        // - suspendSelectionRef: 再構築中の clear が発火する selection:cleared で
+        //   選択が勝手に解除される問題の抑止（FabricCanvas 側が再構築中に true にする）
+        const applySelection = () => {
+            if (suspendSelectionRef.current) return;
+            const ids = canvas.getActiveObjects()
+                .map((obj) => (obj as CustomFabricObject).memberId)
+                .filter((id): id is string => !!id);
+            onSetSelection(ids);
+        };
+        canvas.on('selection:created', applySelection);
+        canvas.on('selection:updated', applySelection);
 
         canvas.on('selection:cleared', () => {
+            if (suspendSelectionRef.current) return;
             onClearSelection();
         });
 
@@ -266,7 +274,7 @@ export function useFabricCanvas({
             canvas.dispose();
             fabricRef.current = null;
         };
-    }, [width, height, drawGrid, onSelectMember, onClearSelection, onZoomChange]);
+    }, [width, height, drawGrid, onSetSelection, onClearSelection, onZoomChange]);
 
     // サイズ変更への追従
     useEffect(() => {
@@ -277,5 +285,5 @@ export function useFabricCanvas({
         canvas.requestRenderAll();
     }, [width, height, drawGrid]);
 
-    return { canvasRef, fabricRef, drawGrid, autoFit };
+    return { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef };
 }

@@ -127,6 +127,7 @@ interface ProjectState {
     setProject: (project: Project | null) => void;
     setCurrentFloor: (floorId: string | null) => void;
     selectMember: (memberId: string) => void;
+    setSelection: (memberIds: string[]) => void;
     deselectMember: (memberId: string) => void;
     clearSelection: () => void;
     toggleViewMode: () => void;
@@ -201,6 +202,10 @@ export const useProjectStore = create<ProjectState>()(
 
             setCurrentFloor: (floorId) => set({ currentFloorId: floorId }),
 
+            // キャンバスからの選択は「置き換え」（クリックのたびに増える追加式は
+            // 2026-07-28 監査で選択破綻の一因と確定。リスト側の追加選択は selectMember を継続使用）
+            setSelection: (memberIds) =>
+                set({ selectedMemberIds: [...new Set(memberIds)] }),
             selectMember: (memberId) =>
                 set((state) => ({
                     selectedMemberIds: [...state.selectedMemberIds, memberId],

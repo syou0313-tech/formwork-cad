@@ -48,7 +48,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         currentProject,
         currentFloorId,
         selectedMemberIds,
-        selectMember,
+        setSelection,
         clearSelection,
         hiddenTypes,
         isAiPreviewMode,
@@ -57,13 +57,17 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         showAllFloors
     } = useProjectStore();
 
-    const { canvasRef, fabricRef, drawGrid, autoFit } = useFabricCanvas({
+    const { canvasRef, fabricRef, drawGrid, autoFit, suspendSelectionRef } = useFabricCanvas({
         width,
         height,
-        onSelectMember: selectMember,
+        onSetSelection: setSelection,
         onClearSelection: clearSelection,
         onZoomChange: setZoom,
     });
+
+    // 再構築時のスタイル適用に使う現在選択（deps に入れると毎クリック全再構築になるため ref 経由）
+    const selectedIdsRef = useRef<string[]>([]);
+    selectedIdsRef.current = selectedMemberIds;
 
     // データ描画
     const hasAutoFittedRef = useRef(false);
@@ -72,6 +76,8 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
         const canvas = fabricRef.current;
         if (!canvas) return;
 
+        // 再構築中の clear は selection:cleared を発火させ選択が勝手に解除されるため抑止する
+        suspendSelectionRef.current = true;
         canvas.clear();
         canvas.backgroundColor = '#0a0a0f';
 
@@ -188,7 +194,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 if (hiddenTypes.includes(member.type)) return;
 
                 const color = MEMBER_COLORS[member.type] || '#ccc';
-                const isSelected = selectedMemberIds.includes(member.id);
+                const isSelected = selectedIdsRef.current.includes(member.id);
 
                 let shape: CustomFabricObject | null = null;
 
@@ -347,6 +353,9 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             }
 
             // 部材のドラッグ移動を永続化する（旧実装は見かけだけ動いて保存されない偽UIだった）
+            // 再構築ごとにハンドラが蓄積し1回のドラッグでN回PUTされる問題の防止
+            canvas.off('object:modified');
+            canvas.off('mouse:dblclick');
             canvas.on('object:modified', async (opt) => {
                 const obj = opt.target as CustomFabricObject;
                 if (!obj?.memberId || obj.isEditing) return;
@@ -493,7 +502,8 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
             hasAutoFittedRef.current = true;
         }
 
-    }, [currentProject, currentFloorId, width, height, isAiPreviewMode, hiddenTypes, drawGrid, autoFit, showAllFloors, aiAnalysisResult, aiBackgroundImage, selectedMemberIds, fabricRef]);
+        suspendSelectionRef.current = false;
+    }, [currentProject, currentFloorId, width, height, isAiPreviewMode, hiddenTypes, drawGrid, autoFit, showAllFloors, aiAnalysisResult, aiBackgroundImage, fabricRef, suspendSelectionRef]);
 
     // Reset AutoFit flag when floor changes
     useEffect(() => {
@@ -538,28 +548,8 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
 
         canvas.requestRenderAll();
 
-        if (hasSelection && selectedMemberIds.length === 1 && minX !== Infinity) {
-            const padding = 100;
-            const targetWidth = maxX - minX + (padding * 2);
-            const targetHeight = maxY - minY + (padding * 2);
-
-            const scaleX = width / targetWidth;
-            const scaleY = height / targetHeight;
-            let targetZoom = Math.min(scaleX, scaleY);
-            targetZoom = Math.min(Math.max(targetZoom, 0.1), 5.0);
-
-            const centerX = (minX + maxX) / 2;
-            const centerY = (minY + maxY) / 2;
-
-            canvas.setZoom(targetZoom);
-            setZoom(targetZoom);
-
-            const vpt = canvas.viewportTransform!;
-            vpt[4] = (width / 2) - centerX * targetZoom;
-            vpt[5] = (height / 2) - centerY * targetZoom;
-
-            canvas.requestRenderAll();
-        }
+        // 強制オートズーム（部材を選ぶたびに視点ジャンプ）は 2026-07-28 廃止。
+        // 図面の文脈を保ったまま選択できる。全体表示はツールバーの autoFit ボタンで明示実行
 
     }, [selectedMemberIds, zoom, width, height, fabricRef]);
 
