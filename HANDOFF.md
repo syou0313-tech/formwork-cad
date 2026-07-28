@@ -3,8 +3,13 @@
 **パス**: `/home/syou/Projects/formwork-cad`
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
-**Plan ファイル**: `~/.claude/plans/a1-3-ux-pro-vivid-simon.md`
-**最終更新**: 2026-07-28（Gemini 実キー組み込み完了＝AI Vision 実戦化。詳細=REPORT.md「2026-07-28」）
+<!-- CURRENT_PLAN_START -->
+- canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
+- active_implementation_plan: /home/syou/.claude/plans/formwork-cad-100ten.md
+- archived: 上記以外のすべての plans/*.md は archived 扱い（旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため本プランで正式置換・2026-07-28）
+<!-- CURRENT_PLAN_END -->
+
+**最終更新**: 2026-07-28（Gemini 実キー組み込み＋全方位監査→60点→100点ロードマップ策定。詳細=REPORT.md「2026-07-28」）
 
 ---
 
