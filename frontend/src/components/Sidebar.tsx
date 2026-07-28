@@ -14,6 +14,7 @@ import { CalculationModal } from './CalculationModal';
 import { MemberGroup } from './MemberGroup';
 import { AIAnalysisPanel } from '../features/editor/components/AIAnalysisPanel';
 import { MLITExportPanel } from './MLITExportPanel';
+import { AccuracyCheckModal } from './AccuracyCheckModal';
 import { CalculationDetailPanel } from './CalculationDetailPanel';
 import { MemberEditor } from './MemberEditor';
 import { WarningList } from './WarningList';
@@ -31,6 +32,7 @@ export default function Sidebar() {
     const [isAIAnalysisPanelOpen, setIsAIAnalysisPanelOpen] = useState(false);
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
     const [isMLITExportPanelOpen, setIsMLITExportPanelOpen] = useState(false);
+    const [isAccuracyOpen, setIsAccuracyOpen] = useState(false);
     const [isVisionImportPanelOpen, setIsVisionImportPanelOpen] = useState(false);
     const [isCalcDetailPanelOpen, setIsCalcDetailPanelOpen] = useState(false);
     const [calculationResult, setCalculationResult] = useState<CalculationResult | null>(null);
@@ -544,6 +546,14 @@ export default function Sidebar() {
                         <span>🏛️</span> 官公庁帳票
                     </button>
                     <button
+                        onClick={() => setIsAccuracyOpen(true)}
+                        aria-label="実績と照合（±3%判定）"
+                        title="過去の拾い実績と比べて ±3% 判定"
+                        className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
+                    >
+                        <span>📐</span> 実績照合
+                    </button>
+                    <button
                         onClick={handleApprove}
                         disabled={isApproved || isApproving}
                         aria-label={isApproved ? '承認済み' : 'プロジェクトを承認して確定する'}
@@ -571,6 +581,9 @@ export default function Sidebar() {
                         />
                     )}
 
+                    {isAccuracyOpen && (
+                        <AccuracyCheckModal onClose={() => setIsAccuracyOpen(false)} />
+                    )}
                     {isMLITExportPanelOpen && (
                         <MLITExportPanel
                             onClose={() => setIsMLITExportPanelOpen(false)}

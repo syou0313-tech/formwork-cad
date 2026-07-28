@@ -318,6 +318,31 @@ class InternalBreakdownExportService:
         for col_idx in range(1, 9):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+        grand_total_row = row
+        row += 1
+
+        # === 法定福利費（2026-07-29 フェーズ4-3）===
+        # 建設業の見積書は法定福利費の明示が国交省指導の標準。率は会社ごとに異なるため
+        # F列（率）に手入力すると金額が自動計算される（未入力なら0円のまま）
+        ws.cell(row=row, column=2, value="法定福利費").alignment = LEFT_ALIGN
+        ws.cell(row=row, column=3, value="率をF列へ手入力（例: 0.16）").alignment = LEFT_ALIGN
+        ws.cell(row=row, column=4, value=1).alignment = RIGHT_ALIGN
+        ws.cell(row=row, column=5, value="式").alignment = CENTER_ALIGN
+        ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+        ws.cell(row=row, column=7,
+                value=f"=IFERROR(G{grand_total_row}*F{row},0)").alignment = RIGHT_ALIGN
+        for col_idx in range(1, 9):
+            ws.cell(row=row, column=col_idx).border = BORDER
+        welfare_row = row
+        row += 1
+
+        ws.cell(row=row, column=2, value="合計（法定福利費込み）").font = Font(name="游ゴシック", bold=True, size=12)
+        ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+        ws.cell(row=row, column=7,
+                value=f"=G{grand_total_row}+G{welfare_row}").alignment = RIGHT_ALIGN
+        for col_idx in range(1, 9):
+            ws.cell(row=row, column=col_idx).border = BORDER
+            ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
 
         # BytesIO へ保存
         output = io.BytesIO()

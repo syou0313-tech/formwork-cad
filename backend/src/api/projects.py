@@ -495,6 +495,20 @@ async def approve_project(
             detail="このプロジェクトは既に承認済みです"
         )
 
+    # 0. 提出版スナップショット（2026-07-29 フェーズ3-4）:
+    #    承認＝元請へ提出する数量の確定。後日の変更契約・数量紛争で参照する証跡として
+    #    承認直前の全状態を凍結する（復元も可能）。失敗時は承認を中止（証跡なき確定を作らない）
+    from src.db.models import Snapshot
+    from src.services.snapshot_service import SnapshotService
+    _submit_data = await SnapshotService.build_project_data(db, project_id)
+    db.add(Snapshot(
+        project_id=project_id,
+        name=f"提出版 ({datetime.utcnow().strftime('%Y-%m-%d')})",
+        description=f"承認（安全率 {request.safety_factor}）時点の提出数量の凍結。承認者: {current_user.email}",
+        data=_submit_data,
+    ))
+    await db.flush()
+
     # 1. 採用値を formwork_area へ確定コピー（承認＝ロック後は formwork_area が採用値になるため、
     #    コア型で幾何補正値(B)を採用していた部材はここで同期しないと承認の瞬間に数量が変わる）
     await db.execute(

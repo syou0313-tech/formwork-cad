@@ -171,6 +171,10 @@ app.include_router(member_schedules.router, prefix="/api", tags=["Member Schedul
 from src.api import drawings
 app.include_router(drawings.router, prefix="/api", tags=["Drawings"])
 
+# 実績照合（2026-07-29 フェーズ3-1: ±3% 判定の実測手段）
+from src.api import accuracy
+app.include_router(accuracy.router, prefix="/api", tags=["Accuracy"])
+
 
 @app.get("/")
 def read_root():
