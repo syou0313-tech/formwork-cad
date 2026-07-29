@@ -966,3 +966,14 @@ ultracode モードでマルチエージェント監査を実施した。
   ngrok.yml に domain: 1行→私がシート再生成** で恒久URL化（5分）。
   それまでは ngrok コンテナを再起動しない運用
 - demo の新パスワードは会話ログ参照（翔さん用・チャット内で通知済み）
+
+# 2026-07-29（続き2） 固定ドメインなし運用の確定とURL変更検知
+
+- **翔さん決定**: ngrok 固定ドメインは用意しない（PC常時稼働運用）。書類はLINE渡しのため
+  URL変更時のリカバリはシート再発行→再送で軽い、という前提で成立
+- **正確なリスク記録**: URLが変わるのはPC電源断だけでなく「ngrok再起動」全般
+  （Windows Update 自動再起動・Docker再起動・停電）。AI側は ngrok コンテナを再起動しない運用
+- **検知の自動化**: scripts/ngrok_url_check.sh（cron 15分毎）が URL 変化を検知したら
+  Windows ダウンロードフォルダへ「【要対応】…URLが変わりました.txt」を配置
+  （新旧URL＋対応手順つき）。期待URLは ~/.formwork-ngrok-url に保持
+- お渡しPDF 3点は C:\Users\syou\Downloads へ配置済み（LINE送付用・日本語ファイル名）
