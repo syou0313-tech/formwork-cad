@@ -940,3 +940,29 @@ ultracode モードでマルチエージェント監査を実施した。
 - 3-3 視覚トレーサビリティ（行→図面ハイライト・±3%実証後の信頼UX強化）
 - google-genai SDK移行（動作影響なし・保守終了警告のみ・別セッションで計画移行）
 - 死蔵掃除 subscriptions/quota・Rebar・exec_env（削除は翔さん判断ルール）
+
+# 2026-07-29（続き） ngrok 公開の檀社長お渡し準備 完了
+
+## 実施内容
+
+- **公開URL実測**: https://…ngrok-free.dev で 檀社長の実体験を実ブラウザ検証
+  （英語確認ページ初回1回→Visit Site→トップ→ログイン→現場一覧→エディタ全緑・consoleエラー0）
+- **檀社長アカウント発行**: dan@katawaku.jp（admin・demo組織＝Gemini鍵/単価マスタ共用）
+- **公開前の弱資格情報を解消**: demo@example.com を強パスワードへ変更（監査P0の残件）
+- **お渡しシート作成**: URL・ログイン情報・初回のVisit Site手順・設定済み事項・利用時間の注意を1枚に。
+  認証情報入りの記入済み一式は git 管理外（docs/customer-materials/handover/）・
+  テンプレートのみコミット（認証情報コミット禁止の絶対境界を遵守）
+- マニュアル発行日を第2版（2026-07-29）へ更新・PDF再生成
+
+## 翔さんへの引き渡し物（Windowsパス）
+
+- お渡しシート: \\wsl.localhost\Ubuntu\home\syou\Projects\formwork-cad\docs\customer-materials\handover\onboarding-sheet.pdf
+- 操作マニュアル第2版: \\wsl.localhost\Ubuntu\home\syou\Projects\formwork-cad\docs\customer-materials\operation-manual.pdf
+- ヒアリング票: \\wsl.localhost\Ubuntu\home\syou\Projects\formwork-cad\docs\customer-materials\hearing-sheet.pdf
+
+## 注意（残る翔さん側1手順）
+
+- 現URLは ngrok 再起動で変わる暫定URL。**dashboard.ngrok.com/domains で固定ドメインを1本予約→
+  ngrok.yml に domain: 1行→私がシート再生成** で恒久URL化（5分）。
+  それまでは ngrok コンテナを再起動しない運用
+- demo の新パスワードは会話ログ参照（翔さん用・チャット内で通知済み）

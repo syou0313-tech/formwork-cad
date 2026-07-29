@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>型枠積算CAD ご利用開始のご案内</title>
+<style>
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+         color: var(--ink); line-height: 1.9; font-size: 14px; max-width: 860px; margin: 0 auto; padding: 24px; }
+  header { border-bottom: 4px solid var(--navy); padding-bottom: 14px; margin-bottom: 20px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
+  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
+  h2 { color: var(--navy); font-size: 16px; margin: 22px 0 8px; border-left: 6px solid var(--accent); padding-left: 10px; }
+  .url-box { border: 3px solid var(--navy); background: var(--bg-soft); padding: 14px 18px; margin: 10px 0;
+             font-size: 18px; font-weight: bold; color: var(--navy); word-break: break-all; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: left; }
+  th { background: var(--bg-soft); color: var(--navy); white-space: nowrap; width: 32%; }
+  .cred { font-family: Consolas, Menlo, monospace; font-size: 16px; font-weight: bold; }
+  .steps { counter-reset: step; margin: 10px 0; }
+  .step { position: relative; border: 1px solid var(--line); background: #fff;
+          padding: 12px 14px 12px 58px; margin-bottom: 8px; min-height: 54px; }
+  .step::before { counter-increment: step; content: counter(step);
+          position: absolute; left: 12px; top: 12px; width: 32px; height: 32px; border-radius: 50%;
+          background: var(--navy); color: #fff; font-weight: bold; font-size: 16px;
+          display: flex; align-items: center; justify-content: center; }
+  .step b { color: var(--navy); }
+  .warn { border: 2px solid var(--warn); background: #fef2f2; padding: 12px 14px; margin: 12px 0; }
+  .warn b { color: var(--warn); }
+  .callout { background: var(--bg-soft); border-left: 4px solid var(--accent); padding: 10px 14px; margin: 10px 0; }
+  footer { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  @media print { body { padding: 0; font-size: 12.5px; } .step, .warn, .callout { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="doc-type">GETTING STARTED</div>
+  <h1>型枠積算CAD ご利用開始のご案内</h1>
+  <div style="font-size:13px;color:#555;margin-top:6px;">この1枚で、お手元のパソコンからシステムをお使いいただけます。</div>
+</header>
+
+<h2>システムのアドレス（URL）</h2>
+<div class="url-box">{{SYSTEM_URL}}</div>
+<div class="callout">パソコンのブラウザ（<b>Google Chrome 推奨</b>）でこのアドレスを開いてください。
+2回目からすぐ開けるよう、<b>お気に入り（ブックマーク）登録</b>をおすすめします。</div>
+
+<h2>ログイン情報（大切に保管してください）</h2>
+<table>
+  <tr><th>メールアドレス</th><td class="cred">{{LOGIN_EMAIL}}</td></tr>
+  <tr><th>パスワード</th><td class="cred">{{LOGIN_PASSWORD}}</td></tr>
+</table>
+<div class="warn"><b>パスワードの取り扱い</b><br>
+この紙は他の方の目に触れない場所で保管してください。パスワードの変更をご希望の際は担当までご連絡ください。</div>
+
+<h2>はじめて開くときの手順（初回のみ）</h2>
+<div class="steps">
+  <div class="step">上のアドレスを開きます。<b>英語の確認画面</b>が出たら、青い
+    「<b>Visit Site</b>」ボタンを押してください（システムの安全確認画面です。初回だけ表示されます）。</div>
+  <div class="step">「型枠積算CAD」の画面が出たら「<b>プロジェクト一覧へ</b>」を押し、
+    上記のメールアドレスとパスワードでログインします。</div>
+  <div class="step">「📋 現場一覧」が表示されたら準備完了です。<br>
+    操作の詳細は別紙「<b>操作マニュアル</b>」をご覧ください。</div>
+</div>
+
+<h2>あらかじめ設定済みのもの</h2>
+<div class="callout">
+  <b>図面のAI読み取りは設定済みです。</b>お客様側での準備作業はありません。<br>
+  練習用の「サンプル案件」も入っていますので、自由に触ってお試しください（壊れても大丈夫です）。
+</div>
+
+<h2>ご利用にあたっての注意</h2>
+<table>
+  <tr><th>利用できる時間</th><td>本システムは試用期間中、担当側のパソコンで稼働しています。
+    つながらない時は下記の担当までご連絡ください（システム起動をいたします）。</td></tr>
+  <tr><th>推奨環境</th><td>Windows パソコン ＋ Google Chrome（スマートフォンでも閲覧できますが、操作はパソコンを推奨します）</td></tr>
+  <tr><th>図面の取り扱い</th><td>お預かりした図面データは、数量拾いの目的にのみ使用します。</td></tr>
+</table>
+
+<footer>
+  発行日: {{ISSUE_DATE}}　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）
+</footer>
+</body>
+</html>

@@ -81,3 +81,4 @@ backend/dev_tools/
 # 環境ごとに変わるため追跡しない。
 /ngrok.yml
 backend/uploads/
+docs/customer-materials/handover/
