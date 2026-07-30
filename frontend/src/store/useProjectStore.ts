@@ -50,6 +50,14 @@ export interface Member {
     // 型枠区分（檀社長社内フォーマット用・S1-G）
     formwork_type?: FormworkType;       // 普通(NORMAL) / 打放(EXPOSED)
     location_type?: LocationType;       // 基礎(FOUNDATION) / 地上(ABOVE_GROUND) / 設備基礎(EQUIPMENT_FOUNDATION)
+    // 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+    // 手入力・DXF取込の部材は未設定＝図面まで辿れない
+    source_drawing_id?: string | null;
+    source_page?: number | null;
+    /** 図面ページに対する [x_min, y_min, x_max, y_max]（0.0-1.0 正規化） */
+    source_bbox?: number[] | null;
+    /** 取込時点のAI読取値（width/depth/height は m・confidence・schedule_symbol） */
+    ai_extracted?: Record<string, unknown> | null;
 }
 
 export interface Opening {

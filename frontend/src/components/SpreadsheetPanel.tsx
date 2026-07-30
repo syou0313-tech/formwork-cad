@@ -16,6 +16,7 @@ import { membersApi } from '@/services/api';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
 import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 import { BulkEditModal } from './spreadsheet/BulkEditModal';
+import { BreakdownPanel } from './spreadsheet/BreakdownPanel';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
@@ -41,6 +42,10 @@ export const SpreadsheetPanel = () => {
     const [showBulkEdit, setShowBulkEdit] = React.useState(false);
     const [filterFormworkType, setFilterFormworkType] = React.useState<string>('');
     const [filterLocationType, setFilterLocationType] = React.useState<string>('');
+    // 3-3 視覚トレーサビリティ: 内訳書タブと、内訳書の行から辿ってきた絞り込み
+    const [activeTab, setActiveTab] = React.useState<'members' | 'breakdown'>('members');
+    const [showSelectedOnly, setShowSelectedOnly] = React.useState(false);
+    const [breakdownMemberIds, setBreakdownMemberIds] = React.useState<string[]>([]);
 
     const {
         currentProject,
@@ -88,8 +93,14 @@ export const SpreadsheetPanel = () => {
                 (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold && !m.is_confirmed
             );
         }
+        // 3-3: 内訳書の行から「表で確認」で来た場合、その行の部材だけに絞る
+        if (showSelectedOnly && breakdownMemberIds.length > 0) {
+            const ids = new Set(breakdownMemberIds);
+            result = result.filter(m => ids.has(m.id));
+        }
         return result;
-    }, [rawData, filterText, filterType, filterFormworkType, filterLocationType, isAiReviewMode, confidenceThreshold]);
+    }, [rawData, filterText, filterType, filterFormworkType, filterLocationType,
+        isAiReviewMode, confidenceThreshold, showSelectedOnly, breakdownMemberIds]);
 
     const data = useMemo(() => {
         if (!isGroupMode) return filteredData;
@@ -487,12 +498,43 @@ export const SpreadsheetPanel = () => {
         <div className="spreadsheet-panel" role="region" aria-label="部材一覧スプレッドシート">
             <div className="spreadsheet-header flex justify-between items-center">
                 <div className="flex gap-4 items-center">
-                    <span>部材一覧 ({data.length} 件)</span>
+                    {/* 部材一覧 ⇔ 内訳書 の切替（3-3 視覚トレーサビリティ）。
+                        同じ下部パネル内で切り替えることで 1 画面内に収める */}
+                    <div className="flex items-center gap-1 bg-zinc-800 p-0.5 rounded" role="tablist">
+                        <button
+                            role="tab"
+                            aria-selected={activeTab === 'members'}
+                            onClick={() => setActiveTab('members')}
+                            className={`px-3 py-1 rounded text-xs transition-colors ${activeTab === 'members'
+                                ? 'bg-accent text-white font-bold' : 'text-zinc-400 hover:text-zinc-200'}`}
+                        >
+                            部材一覧 ({data.length})
+                        </button>
+                        <button
+                            role="tab"
+                            aria-selected={activeTab === 'breakdown'}
+                            onClick={() => setActiveTab('breakdown')}
+                            title="出力する内訳書と同じ行を表示し、行から部材を辿れます"
+                            className={`px-3 py-1 rounded text-xs transition-colors ${activeTab === 'breakdown'
+                                ? 'bg-accent text-white font-bold' : 'text-zinc-400 hover:text-zinc-200'}`}
+                        >
+                            📑 内訳書
+                        </button>
+                    </div>
                     {selectedMemberIds.length > 0 && (
                         <span className="text-blue-400 font-bold">{selectedMemberIds.length} 件選択中</span>
                     )}
+                    {activeTab === 'members' && showSelectedOnly && (
+                        <button
+                            onClick={() => setShowSelectedOnly(false)}
+                            className="px-2 py-0.5 text-xs bg-blue-900/60 hover:bg-blue-800 text-blue-200 rounded"
+                            title="内訳書の行で絞り込み中。クリックで解除"
+                        >
+                            内訳書の行で絞込中 ✕
+                        </button>
+                    )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className={`flex items-center gap-3 ${activeTab === 'breakdown' ? 'hidden' : ''}`}>
                     {/* フィルタ検索 */}
                     <input
                         type="text"
@@ -644,13 +686,31 @@ export const SpreadsheetPanel = () => {
             )}
 
             {/* Table (Header + Virtualized Body) */}
-            <SpreadsheetTable
-                table={table}
-                data={data}
-                selectedMemberIds={selectedMemberIds}
-                selectMember={selectMember}
-                isGroupMode={isGroupMode}
-            />
+            {activeTab === 'members' ? (
+                <SpreadsheetTable
+                    table={table}
+                    data={data}
+                    selectedMemberIds={selectedMemberIds}
+                    selectMember={selectMember}
+                    isGroupMode={isGroupMode}
+                />
+            ) : (
+                <BreakdownPanel
+                    onInspectMembers={(memberIds) => {
+                        // 内訳書の行 → その部材だけを表で確認する。
+                        // 他のフィルタが効いたままだと「行の部材が出てこない」ため同時に解除する
+                        setFilterText('');
+                        setFilterType('');
+                        setFilterFormworkType('');
+                        setFilterLocationType('');
+                        setAiReviewMode(false);
+                        setIsGroupMode(false);
+                        setBreakdownMemberIds(memberIds);
+                        setShowSelectedOnly(true);
+                        setActiveTab('members');
+                    }}
+                />
+            )}
         </div>
     );
 };

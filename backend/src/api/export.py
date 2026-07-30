@@ -152,6 +152,27 @@ async def export_internal_breakdown(
         raise InternalError(f"内訳書出力エラー: {str(e)}")
 
 
+@router.get("/projects/{project_id}/export/internal-breakdown/rows")
+async def internal_breakdown_rows(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """内訳書と同じ行構成を JSON で返す（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+
+    出力Excelと同一の集計（InternalBreakdownExportService）を使うため、
+    画面プレビューとExcelが乖離しない。各行の member_ids で
+    「内訳書の行 → 図面上のどの部材か」を画面上で辿れる。
+    """
+    await verify_project_access(db, project_id, org_id)
+
+    try:
+        return await InternalBreakdownExportService.rows(db=db, project_id=project_id)
+    except Exception as e:
+        raise InternalError(f"内訳書行の取得エラー: {str(e)}")
+
+
 # ============================================================
 # 計算根拠 PDF 出力（MVQ-4: 監査証跡）
 # ============================================================

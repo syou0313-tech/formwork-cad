@@ -106,6 +106,13 @@ class MemberResponse(BaseModel):
     # 型枠区分（檀社長社内フォーマット用）
     formwork_type: FormworkTypeLiteral = 'NORMAL'
     location_type: LocationTypeLiteral = 'ABOVE_GROUND'
+    # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+    # 「この部材はどの図面の何頁のどこから読んだか」＋取込時のAI読取値。
+    # 手入力・DXF取込は None＝辿れないことをそのまま返す
+    source_drawing_id: UUID | None = None
+    source_page: int | None = None
+    source_bbox: list[float] | None = None
+    ai_extracted: dict | None = None
 
 
 # ============================================================
@@ -199,6 +206,10 @@ def _member_to_response(m: Member) -> MemberResponse:
         review_reason=m.review_reason,
         formwork_type=(m.formwork_type.value if hasattr(m.formwork_type, 'value') else (m.formwork_type or 'NORMAL')),
         location_type=(m.location_type.value if hasattr(m.location_type, 'value') else (m.location_type or 'ABOVE_GROUND')),
+        source_drawing_id=m.source_drawing_id,
+        source_page=m.source_page,
+        source_bbox=m.source_bbox,
+        ai_extracted=m.ai_extracted,
     )
 
 

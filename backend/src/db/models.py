@@ -345,6 +345,20 @@ class Member(Base):
     relative_y = Column(Float, nullable=True)
     pickup_order = Column(Integer, nullable=True)
 
+    # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+    # 「この数量はどの図面の何頁のどこから読んだ値か」を保持する。
+    # 職人が数量を目で検算できる状態＝±3%を信じられる条件（ロードマップ 3-3）。
+    # 手入力・DXF取込の部材は NULL（出所なし）＝辿れないことを正直に表す。
+    source_drawing_id = Column(UUID(as_uuid=True),
+                               ForeignKey("drawings.id", ondelete="SET NULL"), nullable=True)
+    source_page = Column(Integer, nullable=True)       # 読み取り元ページ番号（1始まり）
+    # AI が示した図面上の外接矩形。[x_min, y_min, x_max, y_max]・頁画像に対する 0.0-1.0 正規化。
+    # 画像サイズに依存しないため、後から解像度を変えても枠がずれない
+    source_bbox = Column(JSONB, nullable=True)
+    # 取込時点の AI 読取値（寸法 m・確信度）。現在値と並べて「AIは何と読んだか」を示す。
+    # 人間が寸法を直した後も取込時の値が残るため、修正の履歴が消えない
+    ai_extracted = Column(JSONB, nullable=True)
+
     floor = relationship("Floor", back_populates="members", foreign_keys=[floor_id])
     grid_x = relationship("Grid", foreign_keys=[grid_id_x])
     grid_y = relationship("Grid", foreign_keys=[grid_id_y])

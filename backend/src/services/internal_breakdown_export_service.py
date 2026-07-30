@@ -29,6 +29,7 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.estimation_service import EstimationService
+from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
 
@@ -349,3 +350,113 @@ class InternalBreakdownExportService:
         wb.save(output)
         output.seek(0)
         return output.getvalue()
+
+    @staticmethod
+    async def rows(db: AsyncSession, project_id: UUID) -> dict:
+        """内訳書と同じ行構成を JSON で返す（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+
+        Excel と同じ EstimationService.calculate_project を唯一の出所にすることで、
+        画面プレビューと出力Excelが恒久的に一致する（別集計を書くと必ず乖離する）。
+        各行の member_ids により「内訳書の行 → 図面上のどの部材の積み上げか」を
+        逆引きでき、職人が数量を目で検算できる状態を作る。
+
+        member_ids が空の行は「部材の積み上げでない行」（補助項目・金物手間）で、
+        traceable=False で明示する。数量の出所を曖昧にしない。
+        """
+        calc_result = await EstimationService.calculate_project(db, project_id)
+        summary = calc_result.get("summary", {}) or {}
+
+        price_map: dict = {}
+        if db is not None:
+            from sqlalchemy import text as _sql_text
+            from src.services.unit_price_service import UnitPriceService
+            _org_row = (await db.execute(
+                _sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)},
+            )).first()
+            if _org_row:
+                price_map = await UnitPriceService.get_price_map(db, _org_row[0])
+
+        sections: list[dict] = []
+
+        # === コア型枠（by_classification）===
+        core_rows = []
+        for item in summary.get("by_classification", []) or []:
+            label = item.get("label", "")
+            parts = label.split(" ", 1) if label else ["", ""]
+            core_rows.append({
+                "name": parts[0] if parts else "",
+                "spec": parts[1] if len(parts) > 1 else "",
+                "quantity": item.get("formwork_area", 0),
+                "unit": "m²",
+                "unit_price": price_map.get(
+                    f"CORE:{item.get('formwork_type')}:{item.get('location_type')}"),
+                "count": item.get("count", 0),
+                "member_ids": item.get("member_ids", []) or [],
+                "traceable": True,
+            })
+        if core_rows:
+            sections.append({"key": "core", "title": "型枠工事", "rows": core_rows,
+                             "subtotal": jis_round(sum(r["quantity"] for r in core_rows), 2),
+                             "subtotal_unit": "m²"})
+
+        # === 特殊型枠 ===
+        special_rows = []
+        for item in summary.get("special_formwork", []) or []:
+            special_rows.append({
+                "name": item.get("label", ""),
+                "spec": "",
+                "quantity": item.get("formwork_area", 0),
+                "unit": "m²",
+                "unit_price": price_map.get(f"SPECIAL:{item.get('type')}"),
+                "count": item.get("count", 0),
+                "member_ids": item.get("member_ids", []) or [],
+                "traceable": True,
+            })
+        if special_rows:
+            sections.append({"key": "special", "title": "特殊型枠", "rows": special_rows,
+                             "subtotal": jis_round(sum(r["quantity"] for r in special_rows), 2),
+                             "subtotal_unit": "m²"})
+
+        # === 補助項目（コア型枠面積・延長からの自動算出＝個別部材に紐づかない）===
+        aux_rows = []
+        for item in summary.get("auxiliary_items", []) or []:
+            aux_rows.append({
+                "name": item.get("name", ""),
+                "spec": item.get("basis", ""),
+                "quantity": item.get("quantity", 0),
+                "unit": item.get("unit", "m²"),
+                "unit_price": price_map.get(f"AUX:{item.get('name')}"),
+                "count": None,
+                "member_ids": [],
+                "traceable": False,
+            })
+        if aux_rows:
+            sections.append({"key": "auxiliary", "title": "補助項目", "rows": aux_rows,
+                             "subtotal": None, "subtotal_unit": None})
+
+        # === 打込み金物手間（人間が settings に入力した値）===
+        hw_rows = []
+        for item in summary.get("embedded_hardware", []) or []:
+            if not item.get("quantity", 0) > 0:
+                continue
+            hw_rows.append({
+                "name": item.get("type", ""),
+                "spec": "",
+                "quantity": item.get("quantity", 0),
+                "unit": "箇所",
+                "unit_price": price_map.get(f"HW:{item.get('type')}"),
+                "count": None,
+                "member_ids": [],
+                "traceable": False,
+            })
+        if hw_rows:
+            sections.append({"key": "hardware", "title": "打込み金物手間", "rows": hw_rows,
+                             "subtotal": None, "subtotal_unit": None})
+
+        return {
+            "sections": sections,
+            # 総合計は Excel の D 列総合計と同じ定義（コア型枠＋特殊型枠の面積のみ。
+            # 補助項目・金物手間は単位が異なるため面積合計に含めない）
+            "total_formwork": summary.get("total_formwork", 0),
+        }

@@ -153,6 +153,48 @@ export const drawingsApi = {
         `/api/projects/${projectId}/drawings/${drawingId}/pages/${page}/thumbnail`,
 };
 
+// 内訳書 API（2026-07-30 フェーズ3-3: 視覚トレーサビリティ）
+// 出力Excelと同じ集計を JSON で受け取り、行→部材の逆引きに使う
+export interface BreakdownRow {
+    name: string;
+    spec: string;
+    quantity: number;
+    unit: string;
+    unit_price: number | null;
+    count: number | null;
+    member_ids: string[];
+    traceable: boolean;
+}
+
+export interface BreakdownSection {
+    key: string;
+    title: string;
+    rows: BreakdownRow[];
+    subtotal: number | null;
+    subtotal_unit: string | null;
+}
+
+export const breakdownApi = {
+    rows: async (projectId: string) => {
+        const res = await api.get(`/api/projects/${projectId}/export/internal-breakdown/rows`);
+        return res.data as { sections: BreakdownSection[]; total_formwork: number };
+    },
+};
+
+// 実績照合 API（2026-07-29 フェーズ3-1）
+// 共有 api インスタンス経由＝401 の自動リフレッシュが効く
+// （素の axios 直呼びはトークン期限切れで作業中に強制ログアウトになる）
+export const accuracyApi = {
+    get: async (projectId: string) => {
+        const res = await api.get(`/api/projects/${projectId}/accuracy-check`);
+        return res.data;
+    },
+    put: async (projectId: string, actuals: Record<string, number | null>) => {
+        const res = await api.put(`/api/projects/${projectId}/accuracy-check`, { actuals });
+        return res.data;
+    },
+};
+
 // 部材符号表 API（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）
 export const schedulesApi = {
     importSchedule: async (projectId: string, file: File, page: number = 1) => {

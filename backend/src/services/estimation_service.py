@@ -309,6 +309,10 @@ class EstimationService:
         by_floor = {}
         # 型枠区分別集計（S1-B 追加）: key=(formwork_type, location_type)
         by_classification: dict[tuple[str, str], dict] = {}
+        # 3-3 視覚トレーサビリティ: 内訳書の各行がどの部材の積み上げかを保持する。
+        # 数量は既存ロジックのまま（追加のみ）で、行→部材の逆引きを可能にする
+        member_ids_by_classification: dict[tuple[str, str], list] = {}
+        member_ids_by_type: dict[str, list] = {}
         total_fw = 0
         total_cv = 0
 
@@ -322,6 +326,7 @@ class EstimationService:
             by_type[t]["count"] += 1
             by_type[t]["formwork"] += fw_sum
             by_type[t]["concrete"] += cv_sum
+            member_ids_by_type.setdefault(t, []).append(str(r.member_id))
 
             # By classification (S1-B)
             # 特殊型枠7種は内訳書の「特殊型枠」セクションで別掲するため、
@@ -334,6 +339,7 @@ class EstimationService:
                 by_classification[ck]["count"] += 1
                 by_classification[ck]["formwork_area"] += fw_sum
                 by_classification[ck]["concrete_volume"] += cv_sum
+                member_ids_by_classification.setdefault(ck, []).append(str(r.member_id))
 
             total_fw += fw_sum
             total_cv += cv_sum
@@ -347,6 +353,7 @@ class EstimationService:
                 "count": v["count"],
                 "formwork_area": jis_round(v["formwork_area"], 2),
                 "concrete_volume": jis_round(v["concrete_volume"], 3),
+                "member_ids": member_ids_by_classification.get((ft, lt), []),
             }
             for (ft, lt), v in sorted(by_classification.items())
         ]
@@ -358,6 +365,7 @@ class EstimationService:
                 "label": SPECIAL_LABELS[t],
                 "count": by_type[t]["count"],
                 "formwork_area": jis_round(by_type[t]["formwork"], 2),
+                "member_ids": member_ids_by_type.get(t, []),
             }
             for t in SPECIAL_TYPES if t in by_type
         ]

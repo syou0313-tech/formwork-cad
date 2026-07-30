@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 MAX_DRAWING_BYTES = 300 * 1024 * 1024
 THUMB_WIDTH = 280   # ページ選択用サムネイルの幅（px）
 THUMB_DPI = 40      # サムネイル変換の解像度（軽量・全文判読は目的でない）
+# 照合表示用（3-3 視覚トレーサビリティ）: 図面の寸法文字を人間が読める解像度。
+# サムネイル(280px)では符号も寸法も読めず「目で検算する」目的を満たさない。
+VIEW_WIDTH = 1800
+VIEW_DPI = 150
 
 _EXT_BY_MIME = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg"}
 
@@ -111,6 +115,41 @@ class DrawingService:
 
         ratio = THUMB_WIDTH / img.width
         img = img.convert("RGB").resize((THUMB_WIDTH, max(1, int(img.height * ratio))))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        data = buf.getvalue()
+        with open(cache_path, "wb") as f:
+            f.write(data)
+        return data
+
+    @staticmethod
+    def page_png(drawing: Drawing, page: int) -> bytes:
+        """照合表示用のページ画像（3-3 視覚トレーサビリティ・ディスクキャッシュ付き）
+
+        サムネイルと違い「図面の寸法・符号を人間が読める」ことが目的なので
+        解像度を上げる。202頁級でも指定1頁だけを変換するため全体コストは増えない。
+        """
+        if page < 1 or page > drawing.page_count:
+            raise ValueError(f"ページ番号が範囲外です: {page}（全{drawing.page_count}頁）")
+
+        cache_path = f"{drawing.path}.p{page}.view.png"
+        if os.path.exists(cache_path):
+            with open(cache_path, "rb") as f:
+                return f.read()
+
+        content = DrawingService.read_bytes(drawing)
+        if drawing.mime == "application/pdf":
+            png = DrawingPreprocessService.pdf_page_to_png_bytes(content, page, dpi=VIEW_DPI)
+            img = Image.open(io.BytesIO(png))
+        else:
+            img = Image.open(io.BytesIO(content))
+
+        # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
+        if img.width > VIEW_WIDTH:
+            ratio = VIEW_WIDTH / img.width
+            img = img.resize((VIEW_WIDTH, max(1, int(img.height * ratio))))
+        img = img.convert("RGB")
+
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         data = buf.getvalue()

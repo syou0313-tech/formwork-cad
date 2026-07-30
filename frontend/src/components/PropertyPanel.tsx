@@ -15,6 +15,7 @@ import { ClassificationSection } from './properties/ClassificationSection';
 import { OpeningEditor } from './OpeningEditor';
 import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
 import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
+import { DrawingTraceSection } from './properties/DrawingTraceSection';
 
 // 正典: backend calculation_constants.py / special_formwork_service.py と一致させる
 // （DOM=土間 / EVE=庇。旧表記の逆転は 2026-06-11 監査で是正済み）
@@ -133,6 +134,10 @@ export function PropertyPanel() {
             {/* 寸法・位置 (Structured Departments) */}
             <DimensionSection member={selectedMember} />
             <PositionSection member={selectedMember} />
+
+            {/* 図面の出所（3-3 視覚トレーサビリティ）: 寸法のすぐ下に置く。
+                「この寸法はどこから来たか」は寸法を見た直後に確認したい情報 */}
+            <DrawingTraceSection member={selectedMember} />
 
             {/* 開口部エディタ (WAL型部材のみ) */}
             {selectedMember.type === 'WAL' && (

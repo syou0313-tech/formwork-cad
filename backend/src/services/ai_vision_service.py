@@ -126,6 +126,13 @@ class AIVisionService:
 - FL+1000 等のタグがあれば pos_z に変換（メートル単位）
 - なければ null（デフォルト階高を使用）
 
+## 図面上の位置（bbox_2d）— 人間が読み取り結果を検算するために必須
+各部材に、その部材が描かれている図面上の外接矩形を bbox_2d として記録する。
+- 形式: [x_min, y_min, x_max, y_max]
+- 画像の左上を (0.0, 0.0)、右下を (1.0, 1.0) とする正規化座標
+- 柱・基礎は断面の矩形、梁・壁は線状範囲を囲む矩形、スラブは囲まれた範囲
+- 位置を特定できない部材は null（推測で枠を作らない）
+
 ## 出力形式
 pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 壁...）
 """
@@ -155,6 +162,12 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                             "to_grid": {"type": "STRING", "nullable": True},
                             "grid_location": {"type": "STRING", "nullable": True},
                             "direction": {"type": "STRING", "nullable": True},
+                            # 図面上の外接矩形（正規化 0.0-1.0・視覚トレーサビリティ 3-3）
+                            "bbox_2d": {
+                                "type": "ARRAY",
+                                "items": {"type": "NUMBER"},
+                                "nullable": True,
+                            },
                             "properties": {
                                 "type": "OBJECT",
                                 "properties": {
@@ -286,28 +299,36 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             "members": [
                 {"type": "COL", "name": "C1", "width": 0.6, "depth": 0.6,
                  "is_anchor": True, "relative_x": 0.0, "relative_y": 0.0,
-                 "pickup_order": 1, "confidence": 1.0},
+                 "pickup_order": 1, "confidence": 1.0,
+                 "bbox_2d": [0.70, 0.62, 0.76, 0.68]},
                 {"type": "COL", "name": "C2", "width": 0.6, "depth": 0.6,
                  "is_anchor": False, "relative_x": -7.0, "relative_y": 0.0,
-                 "pickup_order": 2, "confidence": 1.0},
+                 "pickup_order": 2, "confidence": 1.0,
+                 "bbox_2d": [0.24, 0.62, 0.30, 0.68]},
                 {"type": "COL", "name": "C3", "width": 0.6, "depth": 0.6,
                  "is_anchor": False, "relative_x": 0.0, "relative_y": 6.0,
-                 "pickup_order": 3, "confidence": 1.0},
+                 "pickup_order": 3, "confidence": 1.0,
+                 "bbox_2d": [0.70, 0.22, 0.76, 0.28]},
                 {"type": "COL", "name": "C4", "width": 0.6, "depth": 0.6,
                  "is_anchor": False, "relative_x": -7.0, "relative_y": 6.0,
-                 "pickup_order": 4, "confidence": 1.0},
+                 "pickup_order": 4, "confidence": 1.0,
+                 "bbox_2d": [0.24, 0.22, 0.30, 0.28]},
                 {"type": "GIR", "name": "G1", "width": 0.3, "depth": 0.6, "height": 0.8,
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 0.0,
-                 "pickup_order": 5, "confidence": 1.0},
+                 "pickup_order": 5, "confidence": 1.0,
+                 "bbox_2d": [0.30, 0.63, 0.70, 0.67]},
                 {"type": "GIR", "name": "G2", "width": 0.3, "depth": 0.6, "height": 0.8,
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 6.0,
-                 "pickup_order": 6, "confidence": 1.0},
+                 "pickup_order": 6, "confidence": 1.0,
+                 "bbox_2d": [0.30, 0.23, 0.70, 0.27]},
                 {"type": "WAL", "name": "W1", "width": 0.18, "depth": 6.0, "height": 3.0,
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 3.0,
-                 "pickup_order": 7, "confidence": 0.9},
+                 "pickup_order": 7, "confidence": 0.9,
+                 "bbox_2d": [0.46, 0.27, 0.50, 0.63]},
                 {"type": "SLB", "name": "S1", "width": 7.0, "depth": 6.0, "height": 0.15,
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 3.0,
-                 "pickup_order": 8, "confidence": 0.95},
+                 "pickup_order": 8, "confidence": 0.95,
+                 "bbox_2d": [0.24, 0.22, 0.76, 0.68]},
             ],
             "building_dimensions": {
                 "width": 7.0,

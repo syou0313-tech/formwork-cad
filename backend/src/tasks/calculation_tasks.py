@@ -263,12 +263,13 @@ def export_project_excel(self, project_id: str, output_path: str):
 
 
 @celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600)
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace", preserve_file: bool = False):
+def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace", preserve_file: bool = False, drawing_id: str | None = None):
     """
     AI図面解析をバックグラウンドで実行
 
     ファイルはtempに保存済み。パイプラインを実行してDBに部材を登録する。
     page: PDF の場合に解析するページ番号（1始まり）
+    drawing_id: 保管済み図面から取り込んだ場合の図面ID（部材の出所として記録・3-3）
     """
     import asyncio
     import os
@@ -307,6 +308,7 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                     use_mock=use_mock,
                     page=page,
                     mode=mode,
+                    drawing_id=UUID(drawing_id) if drawing_id else None,
                 )
 
                 # BackgroundTask テーブルを更新

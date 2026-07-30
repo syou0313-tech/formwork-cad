@@ -61,6 +61,12 @@ class MemberResponse(BaseModel):
     review_reason: str | None = None  # S1-3: 計算エラー理由
     formwork_type: str | None = None
     location_type: str | None = None
+    # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+    # プロジェクト読込時点で持っておく（照合パネルが部材ごとに再取得しないで済む）
+    source_drawing_id: UUID | None = None
+    source_page: int | None = None
+    source_bbox: list[float] | None = None
+    ai_extracted: dict | None = None
 
 
 class GridResponse(BaseModel):
@@ -291,6 +297,10 @@ async def get_project(
                         review_reason=m.review_reason,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
+                        source_drawing_id=m.source_drawing_id,
+                        source_page=m.source_page,
+                        source_bbox=m.source_bbox,
+                        ai_extracted=m.ai_extracted,
                     ) for m in f.members
                 ],
                 grids=[
@@ -387,6 +397,10 @@ async def update_project(
                         review_reason=m.review_reason,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
+                        source_drawing_id=m.source_drawing_id,
+                        source_page=m.source_page,
+                        source_bbox=m.source_bbox,
+                        ai_extracted=m.ai_extracted,
                     ) for m in f.members
                 ],
                 grids=[

@@ -10,6 +10,7 @@
 import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
+import { accuracyApi } from '@/services/api';
 
 interface Row {
     label: string;
@@ -36,12 +37,10 @@ export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose 
     const load = async () => {
         if (!currentProject) return;
         try {
-            const { default: axios } = await import('axios');
-            const res = await axios.get(`/api/projects/${currentProject.id}/accuracy-check`,
-                { withCredentials: true });
-            setReport(res.data);
+            const data = await accuracyApi.get(currentProject.id);
+            setReport(data);
             const d: Record<string, string> = {};
-            for (const r of res.data.rows) d[r.label] = r.actual != null ? String(r.actual) : '';
+            for (const r of data.rows) d[r.label] = r.actual != null ? String(r.actual) : '';
             setDraft(d);
         } catch {
             toast.error('照合データの取得に失敗しました');
@@ -63,10 +62,8 @@ export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose 
                     return;
                 }
             }
-            const { default: axios } = await import('axios');
-            const res = await axios.put(`/api/projects/${currentProject.id}/accuracy-check`,
-                { actuals }, { withCredentials: true });
-            setReport(res.data);
+            const data = await accuracyApi.put(currentProject.id, actuals);
+            setReport(data);
             toast.success('実績を保存して照合しました');
         } catch (e: any) {
             toast.error(e.response?.data?.detail || '保存に失敗しました');

@@ -142,6 +142,31 @@ class ImportPipelineService:
         return member_data
 
     @staticmethod
+    def _normalize_bbox(value) -> list | None:
+        """AI の bbox_2d を [x_min, y_min, x_max, y_max]（0.0-1.0）に正規化する。
+
+        壊れた値（要素数違い・数値でない・範囲外・面積0）は保存しない。
+        枠が図面のどこかにズレて出るくらいなら「出所なし」の方が誠実
+        （間違った位置に赤枠を出すと、検算する人間を逆に欺く）。
+        """
+        if not isinstance(value, (list, tuple)) or len(value) != 4:
+            return None
+        try:
+            nums = [float(v) for v in value]
+        except (TypeError, ValueError):
+            return None
+        if any(n != n or n < -0.05 or n > 1.05 for n in nums):  # NaN・明らかな範囲外
+            return None
+        x0, y0, x1, y1 = nums
+        # 逆転して返ってくることがあるため昇順に整える
+        x0, x1 = min(x0, x1), max(x0, x1)
+        y0, y1 = min(y0, y1), max(y0, y1)
+        if (x1 - x0) <= 0 or (y1 - y0) <= 0:
+            return None
+        clamp = lambda n: max(0.0, min(1.0, n))  # noqa: E731
+        return [clamp(x0), clamp(y0), clamp(x1), clamp(y1)]
+
+    @staticmethod
     async def run_import_pipeline(
         db: AsyncSession,
         project_id: UUID,
@@ -150,11 +175,15 @@ class ImportPipelineService:
         use_mock: bool = False,
         page: int = 1,
         mode: str = "replace",
+        drawing_id: UUID | None = None,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
         page: PDF の場合に解析対象とするページ番号（1始まり・既定1ページ目）。
               202頁級の大型 PDF でも指定ページだけを画像化する
+        drawing_id: 保管済み図面から取り込んだ場合の図面ID。部材の出所として記録し、
+              内訳書の数量を図面上で検算できるようにする（3-3 視覚トレーサビリティ）。
+              都度アップロード（保管しない）の場合は None ＝出所を辿れない
         """
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
@@ -273,25 +302,45 @@ class ImportPipelineService:
                 if m.get("type") in ("GIR", "BEM", "FGB") and m.get("from_grid"):
                     m = ImportPipelineService._resolve_beam_geometry(m, x_coords, y_coords)
 
+                _w = _num(m.get("width"), 0.0)
+                _d = _num(m.get("depth"), 0.0)
+                _h = _num(m.get("height"), 3.0)
+                _conf = _num(m.get("confidence"), 0.5)
+
                 new_member = Member(
                     floor_id=floor_id,
                     type=m.get("type", "OTH"),
                     name=m.get("name", "Unknown"),
                     # スキーマで nullable 宣言済みのため null は正常応答。float(None) で
                     # 取込全体が死なないよう _num で防御する
-                    width=_num(m.get("width"), 0.0),
-                    depth=_num(m.get("depth"), 0.0),
-                    height=_num(m.get("height"), 3.0),
+                    width=_w,
+                    depth=_d,
+                    height=_h,
                     is_anchor=bool(m.get("is_anchor") or False),
                     relative_x=_num(m.get("relative_x"), 0.0),
                     relative_y=_num(m.get("relative_y"), 0.0),
                     pickup_order=m.get("pickup_order"),
                     # 確信度なし＝「AIが自信を示していない」。1.0既定はレビュー網から
                     # 抜ける逆転バグのため、要レビュー側(0.5)に倒す
-                    confidence_score=_num(m.get("confidence"), 0.5),
+                    confidence_score=_conf,
                     pos_x=_num(m.get("_center_x"), 0.0),
                     pos_y=_num(m.get("_center_y"), 0.0),
                     pos_z=_num(m.get("pos_z"), 0.0),
+                    # 図面出所（3-3 視覚トレーサビリティ）。
+                    # 人間が寸法を直しても ai_extracted は取込時の値のまま残すため、
+                    # 「AIは何と読み、人はどう直したか」が後から並べて見られる
+                    source_drawing_id=drawing_id,
+                    source_page=page,
+                    source_bbox=ImportPipelineService._normalize_bbox(m.get("bbox_2d")),
+                    ai_extracted={
+                        "width": _w, "depth": _d, "height": _h,
+                        "confidence": _conf,
+                        "name": m.get("name"),
+                        "type": m.get("type"),
+                        # 符号表（断面リスト）で寸法を確定した場合はその符号を残す。
+                        # 「この寸法は伏図でなく断面リスト由来」が照合時に分かる
+                        "schedule_symbol": m.get("_schedule_symbol"),
+                    },
                 )
                 db.add(new_member)
                 new_members.append(new_member)

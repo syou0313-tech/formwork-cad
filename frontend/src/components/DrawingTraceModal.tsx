@@ -1,0 +1,228 @@
+'use client';
+
+/**
+ * 図面照合モーダル（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
+ *
+ * 左に図面ページ（AIが読んだ箇所を枠で表示）、右に「AIが読んだ値」と「現在の値」を並置する。
+ * 職人が数量を信じるには、数字の裏にある図面をその場で見比べられることが要る。
+ *
+ * 数値は縦積みにせず左右に並べる（横並びで同時に見える＝比較が成立する）。
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { Member, useProjectStore } from '@/store/useProjectStore';
+import { drawingsApi } from '@/services/api';
+
+interface Props {
+    member: Member;
+    onClose: () => void;
+}
+
+interface DrawingRow {
+    id: string;
+    filename: string;
+    page_count: number;
+}
+
+/** m 表記を図面慣行の mm へ。0/未設定は「—」（0mm と書くと実寸に見える） */
+const toMm = (v: number | null | undefined): string =>
+    v === null || v === undefined || v === 0 ? '—' : `${Math.round(v * 1000)}`;
+
+export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
+    const { currentProject } = useProjectStore();
+    const [drawings, setDrawings] = useState<DrawingRow[]>([]);
+    const [zoomToBox, setZoomToBox] = useState(true);
+
+    useEffect(() => {
+        if (!currentProject) return;
+        drawingsApi.list(currentProject.id)
+            .then(d => setDrawings(d.drawings ?? []))
+            .catch(() => setDrawings([]));  // 図面台帳が引けなくても数値の並置は成立させる
+    }, [currentProject]);
+
+    // Esc で閉じる（モーダルの基本作法）
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [onClose]);
+
+    const drawing = drawings.find(d => d.id === member.source_drawing_id);
+    const bbox = member.source_bbox;
+    const ai = member.ai_extracted;
+
+    const imageUrl = currentProject && member.source_drawing_id && member.source_page
+        ? `/api/projects/${currentProject.id}/drawings/${member.source_drawing_id}/pages/${member.source_page}/image`
+        : null;
+
+    /** bbox 周辺だけを拡大表示するためのスタイル（周囲の文脈が要るので余白を付ける） */
+    const zoomStyle = useMemo(() => {
+        if (!bbox || !zoomToBox) return undefined;
+        const [x0, y0, x1, y1] = bbox;
+        const padX = Math.max((x1 - x0) * 1.5, 0.06);
+        const padY = Math.max((y1 - y0) * 1.5, 0.06);
+        const vx0 = Math.max(0, x0 - padX);
+        const vy0 = Math.max(0, y0 - padY);
+        const vx1 = Math.min(1, x1 + padX);
+        const vy1 = Math.min(1, y1 + padY);
+        const w = vx1 - vx0;
+        const h = vy1 - vy0;
+        if (w <= 0 || h <= 0) return undefined;
+        return {
+            transform: `scale(${1 / Math.max(w, h)})`,
+            transformOrigin: `${((vx0 + vx1) / 2) * 100}% ${((vy0 + vy1) / 2) * 100}%`,
+        } as React.CSSProperties;
+    }, [bbox, zoomToBox]);
+
+    // ai_extracted は JSONB 由来で型が緩いため、表示前に文字列/数値へ寄せる
+    const aiText = (key: string): string => {
+        const v = ai?.[key];
+        return v === null || v === undefined || v === '' ? '—' : String(v);
+    };
+    const aiNum = (key: string): number | undefined => {
+        const v = ai?.[key];
+        return typeof v === 'number' ? v : undefined;
+    };
+
+    const rows: { label: string; aiValue: string; nowValue: string }[] = [
+        { label: '符号', aiValue: aiText('name'), nowValue: member.name },
+        { label: '部材種別', aiValue: aiText('type'), nowValue: member.type },
+        { label: '幅 (mm)', aiValue: toMm(aiNum('width')), nowValue: toMm(member.width) },
+        { label: '奥行 (mm)', aiValue: toMm(aiNum('depth')), nowValue: toMm(member.depth) },
+        { label: '高さ (mm)', aiValue: toMm(aiNum('height')), nowValue: toMm(member.height) },
+    ];
+
+    return (
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4"
+            onClick={onClose} role="dialog" aria-modal="true" aria-label="図面と照合">
+            <div className="bg-zinc-900 border border-zinc-700 rounded-lg w-full max-w-[1400px] h-[88vh] flex flex-col"
+                onClick={(e) => e.stopPropagation()}>
+
+                <div className="flex items-center justify-between px-4 py-2 border-b border-zinc-700 shrink-0">
+                    <div className="flex items-baseline gap-3">
+                        <h2 className="font-bold">図面と照合: {member.name}</h2>
+                        <span className="text-xs text-zinc-400">
+                            {drawing
+                                ? `${drawing.filename} / ${member.source_page} 頁`
+                                : member.source_page
+                                    ? `${member.source_page} 頁（図面は削除済み）`
+                                    : '図面の出所なし'}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        {bbox && (
+                            <label className="text-xs flex items-center gap-1.5 cursor-pointer select-none">
+                                <input type="checkbox" checked={zoomToBox}
+                                    onChange={(e) => setZoomToBox(e.target.checked)} />
+                                読取箇所を拡大
+                            </label>
+                        )}
+                        <button onClick={onClose} aria-label="閉じる"
+                            className="px-2 py-1 text-sm bg-zinc-800 hover:bg-zinc-700 rounded">✕</button>
+                    </div>
+                </div>
+
+                {/* 図面と数値を左右に並べる（縦積みだと見比べられない） */}
+                <div className="flex-1 flex min-h-0">
+                    <div className="flex-1 bg-zinc-950 overflow-auto flex items-center justify-center p-2">
+                        {imageUrl ? (
+                            <div className="relative overflow-hidden max-h-full">
+                                {/* 拡大は画像と枠をまとめた入れ物に掛ける。
+                                    別々に transform を掛けると transform-origin の % が
+                                    各要素の大きさに対して解決され、枠だけ位置がずれる */}
+                                <div className="relative inline-block" style={zoomStyle}>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img src={imageUrl} alt={`${member.name} の読み取り元図面`}
+                                        className="max-w-full max-h-[76vh] object-contain block" />
+                                    {bbox && (
+                                        <div
+                                            className="absolute border-2 border-red-500 bg-red-500/10 pointer-events-none"
+                                            style={{
+                                                left: `${bbox[0] * 100}%`,
+                                                top: `${bbox[1] * 100}%`,
+                                                width: `${(bbox[2] - bbox[0]) * 100}%`,
+                                                height: `${(bbox[3] - bbox[1]) * 100}%`,
+                                            }}
+                                        />
+                                    )}
+                                </div>
+                            </div>
+                        ) : (
+                            <div className="text-sm text-zinc-500 text-center px-6">
+                                この部材には読み取り元の図面がありません。<br />
+                                手入力・DXF取込の部材、または図面を保管せずに取り込んだ部材です。
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="w-[380px] border-l border-zinc-700 overflow-auto shrink-0">
+                        <div className="px-4 py-2 border-b border-zinc-800">
+                            <h3 className="text-xs text-zinc-400 uppercase tracking-wider">AI読取値 と 現在値</h3>
+                        </div>
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="text-xs text-zinc-500 border-b border-zinc-800">
+                                    <th className="text-left font-normal px-3 py-1.5">項目</th>
+                                    <th className="text-right font-normal px-3 py-1.5">AIの読取</th>
+                                    <th className="text-right font-normal px-3 py-1.5">現在</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {rows.map(r => {
+                                    const changed = r.aiValue !== '—' && r.aiValue !== r.nowValue;
+                                    return (
+                                        <tr key={r.label} className="border-b border-zinc-800/60">
+                                            <td className="px-3 py-1.5 text-zinc-400">{r.label}</td>
+                                            <td className="px-3 py-1.5 text-right font-mono text-zinc-400">{r.aiValue}</td>
+                                            <td className={`px-3 py-1.5 text-right font-mono ${changed ? 'text-amber-300 font-bold' : ''}`}>
+                                                {r.nowValue}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+
+                        {rows.some(r => r.aiValue !== '—' && r.aiValue !== r.nowValue) && (
+                            <div className="px-3 py-2 text-xs text-amber-300/90">
+                                色付きの行は、AIの読取値から人が修正した項目です。
+                            </div>
+                        )}
+
+                        <div className="px-3 py-3 border-t border-zinc-800 space-y-2 text-xs">
+                            {ai?.confidence != null && (
+                                <div className="flex justify-between">
+                                    <span className="text-zinc-500">取込時のAI確信度</span>
+                                    <span className="font-mono">{(Number(ai.confidence) * 100).toFixed(0)}%</span>
+                                </div>
+                            )}
+                            {ai?.schedule_symbol ? (
+                                <div className="flex justify-between">
+                                    <span className="text-zinc-500">寸法の出所</span>
+                                    <span>断面リストの符号 {String(ai.schedule_symbol)}</span>
+                                </div>
+                            ) : ai ? (
+                                <div className="flex justify-between">
+                                    <span className="text-zinc-500">寸法の出所</span>
+                                    <span>この図面から直接読取</span>
+                                </div>
+                            ) : null}
+                            <div className="flex justify-between">
+                                <span className="text-zinc-500">型枠面積（採用値）</span>
+                                <span className="font-mono text-green-400">
+                                    {(member.formwork_area_sfcgal ?? member.formwork_area) != null
+                                        ? `${(member.formwork_area_sfcgal ?? member.formwork_area)!.toFixed(2)} m²`
+                                        : '未計算'}
+                                </span>
+                            </div>
+                            {!bbox && imageUrl && (
+                                <div className="text-zinc-500 pt-1">
+                                    AIが図面上の位置を特定できなかったため、枠は表示していません。
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};

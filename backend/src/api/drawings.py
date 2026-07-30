@@ -105,6 +105,34 @@ async def page_thumbnail(
                     headers={"Cache-Control": "private, max-age=86400"})
 
 
+@router.get("/projects/{project_id}/drawings/{drawing_id}/pages/{page}/image")
+async def page_image(
+    project_id: UUID,
+    drawing_id: UUID,
+    page: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """照合表示用のページ画像（PNG・寸法文字が読める解像度・ディスクキャッシュ付き）
+
+    2026-07-30 フェーズ3-3: 内訳書の数量を図面上で目視検算するために使う。
+    サムネイル(280px)は判読できないため別系統にしている。
+    """
+    await _verify_project(db, project_id, org_id)
+    drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
+    if not drawing:
+        raise HTTPException(status_code=404, detail="図面が見つかりません")
+    try:
+        data = DrawingService.page_png(drawing, page)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=410, detail=str(e))
+    return Response(content=data, media_type="image/png",
+                    headers={"Cache-Control": "private, max-age=86400"})
+
+
 @router.delete("/projects/{project_id}/drawings/{drawing_id}")
 async def delete_drawing(
     project_id: UUID,

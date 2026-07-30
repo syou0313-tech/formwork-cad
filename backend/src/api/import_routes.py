@@ -221,7 +221,9 @@ async def import_ai_layout(
         from src.tasks.calculation_tasks import import_ai_layout_task
         import_ai_layout_task.delay(
             str(project_id), str(floor_id), task_path, use_mock, page,
-            str(task_record.id), mode, preserve_file
+            str(task_record.id), mode, preserve_file,
+            # 保管済み図面から取り込んだ場合のみ出所を辿れる（3-3 視覚トレーサビリティ）
+            str(drawing_id) if stored_drawing is not None else None,
         )
 
         return JSONResponse(
@@ -243,6 +245,7 @@ async def import_ai_layout(
             use_mock=use_mock,
             page=page,
             mode=mode,
+            drawing_id=drawing_id if stored_drawing is not None else None,
         )
 
         if pipeline_result.get("status") == "FAILED":
