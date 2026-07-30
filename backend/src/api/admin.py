@@ -108,7 +108,7 @@ async def list_users(
             email=user.email,
             full_name=user.full_name,
             role=user.role,
-            is_active=user.is_active,
+            is_active=bool(user.is_active),  # NULL は無効扱い（DB 側 server_default と二重防御）
             last_login_at=user.last_login_at,
             organization_name=org_name,
         )

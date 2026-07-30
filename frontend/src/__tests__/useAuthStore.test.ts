@@ -4,10 +4,17 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useAuthStore } from '@/store/useAuthStore';
+import { api } from '@/services/api';
 
-// fetch モック
+// fetch モック（login / logout は認証エンドポイント自身のため素の fetch のまま）
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
+
+// checkAuth は共有 api クライアント経由（401 自動リフレッシュを効かせるため・2026-07-31）
+vi.mock('@/services/api', () => ({
+    api: { get: vi.fn() },
+}));
+const mockApiGet = vi.mocked(api.get);
 
 describe('useAuthStore', () => {
     beforeEach(() => {
@@ -19,6 +26,7 @@ describe('useAuthStore', () => {
             error: null,
         });
         mockFetch.mockClear();
+        mockApiGet.mockReset();
     });
 
     describe('login', () => {
@@ -99,10 +107,7 @@ describe('useAuthStore', () => {
                 organization_id: 'org_456',
             };
 
-            mockFetch.mockResolvedValueOnce({
-                ok: true,
-                json: async () => mockUser,
-            });
+            mockApiGet.mockResolvedValueOnce({ data: mockUser });
 
             const { result } = renderHook(() => useAuthStore());
 
@@ -110,15 +115,14 @@ describe('useAuthStore', () => {
                 await result.current.checkAuth();
             });
 
+            expect(mockApiGet).toHaveBeenCalledWith('/api/auth/me');
             expect(result.current.user).toEqual(mockUser);
             expect(result.current.isAuthenticated).toBe(true);
         });
 
         it('未認証時はログアウト状態を維持', async () => {
-            mockFetch.mockResolvedValueOnce({
-                ok: false,
-                status: 401,
-            });
+            // 共有クライアントは非2xxで reject する（リフレッシュ失敗後もここに来る）
+            mockApiGet.mockRejectedValueOnce(new Error('Request failed with status code 401'));
 
             const { result } = renderHook(() => useAuthStore());
 

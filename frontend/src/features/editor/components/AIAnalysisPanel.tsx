@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { operationLogsApi, aiAgentApi, apiErrorMessage } from '@/services/api';
 
 interface AIAnalysisPanelProps {
     onClose: () => void;
@@ -45,12 +46,7 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => 
     const fetchHistory = useCallback(async () => {
         if (!projectId) return;
         try {
-            const res = await fetch(`/api/operation-logs?project_id=${projectId}`, {
-                credentials: 'include'
-            });
-            if (res.ok) {
-                setHistory(await res.json());
-            }
+            setHistory(await operationLogsApi.list<OperationLog[]>(projectId));
         } catch {
             console.error('履歴取得エラー');
         }
@@ -69,14 +65,7 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => 
         setResult(null);
 
         try {
-            const res = await fetch(`/api/ai-agent/preview?project_id=${projectId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ instruction: instructions }),
-            });
-
-            const data: PreviewResponse = await res.json();
+            const data = await aiAgentApi.preview<PreviewResponse>(projectId, instructions);
 
             if (data.success && data.confirmation_token) {
                 setPreview(data);
@@ -84,8 +73,8 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => 
             } else {
                 setError(data.description);
             }
-        } catch {
-            setError('プレビュー取得に失敗しました');
+        } catch (err) {
+            setError(apiErrorMessage(err, 'プレビュー取得に失敗しました'));
         } finally {
             setLoading(false);
         }
@@ -99,23 +88,18 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => 
         setShowConfirm(false);
 
         try {
-            const res = await fetch('/api/ai-agent/execute', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ confirmation_token: preview.confirmation_token }),
-            });
-
-            const data = await res.json();
+            const data = await aiAgentApi.execute<{ success: boolean; message: string }>(
+                preview.confirmation_token
+            );
 
             if (data.success) {
                 setResult({ success: true, message: data.message });
                 fetchHistory();
             } else {
-                setError(data.message || data.detail);
+                setError(data.message);
             }
-        } catch {
-            setError('実行に失敗しました');
+        } catch (err) {
+            setError(apiErrorMessage(err, '実行に失敗しました'));
         } finally {
             setLoading(false);
             setPreview(null);
@@ -133,19 +117,15 @@ export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => 
         if (!projectId) return;
 
         try {
-            const res = await fetch(`/api/operation-logs/undo?project_id=${projectId}`, {
-                method: 'POST',
-                credentials: 'include',
-            });
-            const data = await res.json();
+            const data = await operationLogsApi.undo<{ success: boolean; message: string }>(projectId);
             if (data.success) {
                 setResult({ success: true, message: data.message });
                 fetchHistory();
             } else {
                 setError(data.message);
             }
-        } catch {
-            setError('元に戻すに失敗しました');
+        } catch (err) {
+            setError(apiErrorMessage(err, '元に戻すに失敗しました'));
         }
     };
 

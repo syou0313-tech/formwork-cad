@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
+import { organizationsApi, apiErrorMessage } from '@/services/api';
 
 interface Organization {
     id: string;
@@ -17,7 +18,7 @@ interface Organization {
 
 export default function OrganizationSettingsPage() {
     const router = useRouter();
-    const { user, isAuthenticated, isLoading } = useAuthStore();
+    const { user, isAuthenticated, isLoading, checkAuth } = useAuthStore();
 
     const [organization, setOrganization] = useState<Organization | null>(null);
     const [loading, setLoading] = useState(true);
@@ -31,14 +32,9 @@ export default function OrganizationSettingsPage() {
     useEffect(() => {
         const fetchOrganization = async () => {
             try {
-                const response = await fetch('/api/organizations/current', {
-                    credentials: 'include',
-                });
-                if (response.ok) {
-                    const data = await response.json();
-                    setOrganization(data);
-                    setName(data.name);
-                }
+                const data = await organizationsApi.current<Organization>();
+                setOrganization(data);
+                setName(data.name);
             } catch {
                 setError('組織情報の取得に失敗しました');
             } finally {
@@ -46,10 +42,14 @@ export default function OrganizationSettingsPage() {
             }
         };
 
-        if (isAuthenticated) {
-            fetchOrganization();
+        // ユーザー管理画面と同じ理由（URL 直打ち＝フルリロードでストアが空になる）で、
+        // 未認証状態なら先に認証状態を復元してから取得する
+        if (!isAuthenticated) {
+            checkAuth();
+            return;
         }
-    }, [isAuthenticated]);
+        fetchOrganization();
+    }, [isAuthenticated, checkAuth]);
 
     // 権限チェック (ownerのみ)
     const canEdit = user?.role === 'owner';
@@ -63,23 +63,11 @@ export default function OrganizationSettingsPage() {
         setSuccess(null);
 
         try {
-            const response = await fetch('/api/organizations/current', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ name }),
-            });
-
-            if (response.ok) {
-                setSuccess('組織名を更新しました');
-                const data = await response.json();
-                setOrganization(data);
-            } else {
-                const data = await response.json();
-                setError(data.detail || '更新に失敗しました');
-            }
-        } catch {
-            setError('ネットワークエラーが発生しました');
+            const data = await organizationsApi.updateCurrent<Organization>({ name });
+            setSuccess('組織名を更新しました');
+            setOrganization(data);
+        } catch (err) {
+            setError(apiErrorMessage(err, '更新に失敗しました'));
         } finally {
             setSaving(false);
         }

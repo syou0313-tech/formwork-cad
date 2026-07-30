@@ -429,6 +429,14 @@ export const gridsApi = {
     },
 };
 
+// 計算根拠・開口処理 API（計算詳細パネル）
+export const calculationDetailApi = {
+    reasons: async <T = unknown>(projectId: string) =>
+        (await api.get<T>(`/api/projects/${projectId}/calculation-reasons`)).data,
+    processOpenings: async <T = unknown>(projectId: string) =>
+        (await api.post<T>(`/api/projects/${projectId}/openings/process`)).data,
+};
+
 // Openings API
 export const openingsApi = {
     list: async (memberId: string) => {
@@ -446,5 +454,98 @@ export const openingsApi = {
     delete: async (openingId: string) => {
         const res = await api.delete(`/api/openings/${openingId}`);
         return res.data;
+    },
+};
+
+// ============================================================
+// 素の fetch 直呼びの一掃（2026-07-31）
+// 素の fetch は上の interceptor を通らないため、アクセストークンが切れた瞬間に
+// 401 がそのまま画面へ出る＝作業中に強制ログアウトになる（7/28・7/30 と同じ類型の再発）。
+// 認証が要るブラウザ側の呼び出しは、以下のモジュール経由で必ず共有 api を通す。
+// ※ Next.js の route handler（src/app/api/auth/*）はサーバー側で動くため対象外。
+// ============================================================
+
+/** axios エラーから画面表示用のメッセージを取り出す（各画面の inline 表示を維持するため） */
+export function apiErrorMessage(err: unknown, fallback: string): string {
+    if (axios.isAxiosError(err)) {
+        const data = err.response?.data as
+            { detail?: string; message?: string; error?: { message?: string } } | undefined;
+        const detail = data?.detail;
+        if (typeof detail === 'string' && detail) return detail;
+        if (data?.error?.message) return data.error.message;
+        if (typeof data?.message === 'string' && data.message) return data.message;
+    }
+    return fallback;
+}
+
+/** axios エラーの HTTP ステータス（ネットワーク断など応答が無い場合は undefined） */
+export function apiErrorStatus(err: unknown): number | undefined {
+    return axios.isAxiosError(err) ? err.response?.status : undefined;
+}
+
+// 管理画面 API（統計・ユーザー・システム設定・AIプロンプト・Gemini鍵・単価マスタ）
+export const adminApi = {
+    stats: async <T = unknown>() => (await api.get<T>('/api/admin/stats')).data,
+    users: async <T = unknown>() => (await api.get<T>('/api/admin/users')).data,
+    getSettings: async <T = unknown>() => (await api.get<T>('/api/admin/settings')).data,
+    saveSettings: async (settings: unknown) =>
+        (await api.put('/api/admin/settings', settings)).data,
+    getAiPrompt: async <T = unknown>() => (await api.get<T>('/api/admin/ai-prompt')).data,
+    saveAiPrompt: async (prompt: string) =>
+        (await api.put('/api/admin/ai-prompt', { prompt })).data,
+    getAiConfig: async <T = unknown>() => (await api.get<T>('/api/admin/ai-config')).data,
+    saveAiConfig: async (apiKey: string) =>
+        (await api.put('/api/admin/ai-config', { api_key: apiKey })).data,
+    deleteAiConfig: async () => (await api.delete('/api/admin/ai-config')).data,
+    testAiConfig: async <T = unknown>() => (await api.post<T>('/api/admin/ai-config/test')).data,
+    getUnitPrices: async <T = unknown>() => (await api.get<T>('/api/admin/unit-prices')).data,
+    saveUnitPrices: async <T = unknown>(items: unknown[]) =>
+        (await api.put<T>('/api/admin/unit-prices', { items })).data,
+};
+
+// 組織 API（組織設定・メンバー一覧）
+export const organizationsApi = {
+    current: async <T = unknown>() => (await api.get<T>('/api/organizations/current')).data,
+    updateCurrent: async <T = unknown>(data: { name: string }) =>
+        (await api.put<T>('/api/organizations/current', data)).data,
+    users: async <T = unknown>() => (await api.get<T>('/api/organizations/current/users')).data,
+};
+
+// 招待 API（組織設定画面から使う認証必須の3本。招待受諾ページ側は未ログイン前提のため対象外）
+export const invitationsApi = {
+    list: async <T = unknown>() => (await api.get<T>('/api/invitations')).data,
+    create: async <T = unknown>(data: { email: string; role: string }) =>
+        (await api.post<T>('/api/invitations', data)).data,
+    revoke: async (invitationId: string) =>
+        (await api.delete(`/api/invitations/${invitationId}`)).data,
+};
+
+// 操作ログ API（AI窓口エージェントの履歴・元に戻す）
+export const operationLogsApi = {
+    list: async <T = unknown>(projectId: string) =>
+        (await api.get<T>('/api/operation-logs', { params: { project_id: projectId } })).data,
+    undo: async <T = unknown>(projectId: string) =>
+        (await api.post<T>('/api/operation-logs/undo', null, { params: { project_id: projectId } })).data,
+};
+
+// AI窓口エージェント API（プレビュー → 確認 → 実行の2段階フロー）
+export const aiAgentApi = {
+    preview: async <T = unknown>(projectId: string, instruction: string) =>
+        (await api.post<T>('/api/ai-agent/preview', { instruction },
+            { params: { project_id: projectId } })).data,
+    execute: async <T = unknown>(confirmationToken: string) =>
+        (await api.post<T>('/api/ai-agent/execute', { confirmation_token: confirmationToken })).data,
+};
+
+// 国交省様式エクスポート API（xlsx バイナリ＋ファイル名は Content-Disposition から取得）
+export const mlitExportApi = {
+    download: async (projectId: string, reportType: string) => {
+        const res = await api.get(`/api/projects/${projectId}/export/mlit/${reportType}`, {
+            responseType: 'blob',
+        });
+        const disposition = (res.headers['content-disposition'] as string | undefined) ?? '';
+        const match = disposition.match(/filename\*?=['"]?(?:UTF-8'')?([^'";]+)/);
+        const filename = match ? decodeURIComponent(match[1]) : `report_${reportType}.xlsx`;
+        return { blob: res.data as Blob, filename };
     },
 };

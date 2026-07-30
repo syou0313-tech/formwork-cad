@@ -2,6 +2,7 @@
  * 認証状態管理 (Zustand)
  */
 import { create } from 'zustand';
+import { api } from '@/services/api';
 
 interface User {
     id: string;
@@ -42,6 +43,9 @@ export const useAuthStore = create<AuthState>((set) => ({
 
     setError: (error) => set({ error }),
 
+    // login / logout は素の fetch のまま（意図的）。
+    // 401 の自動リフレッシュは interceptor 側で認証エンドポイント自身を除外しており、
+    // ここを共有クライアントに通すと「パスワード違い」に共通エラートーストが二重で出る。
     login: async (email: string, password: string) => {
         set({ isLoading: true, error: null });
 
@@ -114,28 +118,20 @@ export const useAuthStore = create<AuthState>((set) => ({
         window.location.href = '/login';
     },
 
+    // 共有 api クライアント経由（2026-07-31）。素の fetch では 401 の自動リフレッシュを
+    // 迂回するため、アクセストークンが切れた瞬間に「未ログイン」と判定してしまう。
+    // 同じ画面（/projects）の projectsApi はリフレッシュして成功するので、
+    // ヘッダーだけログアウト表示になる不整合が起きていた。
     checkAuth: async () => {
         set({ isLoading: true });
 
         try {
-            const response = await fetch('/api/auth/me', {
-                credentials: 'include',
+            const response = await api.get('/api/auth/me');
+            set({
+                user: response.data,
+                isAuthenticated: true,
+                isLoading: false,
             });
-
-            if (response.ok) {
-                const user = await response.json();
-                set({
-                    user,
-                    isAuthenticated: true,
-                    isLoading: false,
-                });
-            } else {
-                set({
-                    user: null,
-                    isAuthenticated: false,
-                    isLoading: false,
-                });
-            }
         } catch {
             set({
                 user: null,

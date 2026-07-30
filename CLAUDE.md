@@ -23,7 +23,7 @@ cd ~/Projects/formwork-cad && claude
 
 ## 開発環境
 - URL: http://localhost:3800/projects/00000000-0000-4000-a000-000000000001
-- Login: demo@example.com / password（admin@example.com は 2026-06-11 無効化済み）
+- Login: demo@example.com（⚠ 2026-07-31 実測で `password` は 401。パスワードは翔さんに確認。admin@example.com / test@example.com は無効化済み）
 - Docker: db(5434), backend(8800), frontend(3800), redis(6379), celery-worker
 
 ## 🚫 コンテキスト隔離ルール

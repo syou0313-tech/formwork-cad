@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
+import { mlitExportApi } from '@/services/api';
 
 interface MLITExportPanelProps {
     onClose: () => void;
@@ -47,31 +48,13 @@ export const MLITExportPanel: React.FC<MLITExportPanelProps> = ({ onClose }) => 
         setLoading(reportType);
 
         try {
-            const response = await fetch(
-                `/api/projects/${projectId}/export/mlit/${reportType}`,
-                { credentials: 'include' }
-            );
-
-            if (!response.ok) {
-                throw new Error('エクスポートに失敗しました');
-            }
+            // ファイル名は Content-Disposition から取得（RFC 5987 の UTF-8 エンコード対応）
+            const { blob, filename } = await mlitExportApi.download(projectId, reportType);
 
             // ダウンロード処理
-            const blob = await response.blob();
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-
-            // ファイル名を取得
-            const disposition = response.headers.get('content-disposition');
-            let filename = `report_${reportType}.xlsx`;
-            if (disposition) {
-                const match = disposition.match(/filename\*?=['"]?(?:UTF-8'')?([^'";]+)/);
-                if (match) {
-                    filename = decodeURIComponent(match[1]);
-                }
-            }
-
             a.download = filename;
             document.body.appendChild(a);
             a.click();

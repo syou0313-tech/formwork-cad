@@ -59,7 +59,7 @@ async def get_current_organization(
         id=str(org.id),
         name=org.name,
         slug=org.slug,
-        is_active=org.is_active,
+        is_active=bool(org.is_active),
         created_at=org.created_at.isoformat()
     )
 
@@ -95,7 +95,7 @@ async def update_current_organization(
         id=str(org.id),
         name=org.name,
         slug=org.slug,
-        is_active=org.is_active,
+        is_active=bool(org.is_active),
         created_at=org.created_at.isoformat()
     )
 
@@ -120,7 +120,7 @@ async def list_organization_users(
             email=u.email,
             full_name=u.full_name,
             role=u.role,
-            is_active=u.is_active,
+            is_active=bool(u.is_active),
             last_login_at=u.last_login_at.isoformat() if u.last_login_at else None,
             created_at=u.created_at.isoformat()
         )

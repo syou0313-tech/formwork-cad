@@ -10,11 +10,35 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-07-31（図面取込「沈黙ゼロ」改修完了＝import-trust 子プラン。WS-G フル版のみ翔さん判断待ち。詳細=REPORT.md「2026-07-31」）
+**最終更新**: 2026-07-31（同日続き: 401 迂回の一掃＝素 fetch を共有クライアントへ統一。詳細=REPORT.md「2026-07-31（同日続き）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-07-31（同日続き） 401 迂回の一掃 完了（詳細=REPORT.md「2026-07-31（同日続き）」）
+
+7/30 にスコープ外として残した「素の `fetch` 直呼び」を一掃。素の fetch は interceptor を通らず、
+アクセストークン切れで**作業中に強制ログアウト**になる（7/28・7/30 と同じ類型の3度目の予備軍だった）。
+
+- **統一**: 管理画面・組織設定・ユーザー管理・計算詳細・AI窓口・国交省様式・`useCalculation`・
+  `checkAuth` の計30箇所を共有 `api` 経由へ。`services/api.ts` に `adminApi`/`organizationsApi`/
+  `invitationsApi`/`operationLogsApi`/`aiAgentApi`/`calculationDetailApi`/`mlitExportApi` を追加
+- **意図的に据え置き**: `login`/`logout`（認証エンドポイント自身・トースト二重化を避ける）／
+  Next route handler `app/api/auth/*`（サーバー側）／招待受諾ページ（**backend 実測で公開API＝未ログイン前提**）／
+  統合テスト。それぞれコードにコメントで理由を明記
+- **同時に直した既存バグ3件**: ①設定2画面が URL 直打ちで永久スピナー（API 呼び出し0件を実測。
+  未認証なら先に `checkAuth`）②`organizations/users.is_active` の NULL で 500
+  （2026-06-11 の bool migration が members だけの取りこぼし → migration `20260731_bool_defaults_auth`。
+  **users の NULL は無効化の実体なので false で埋め、無効化アカウントを復活させない**）
+  ③管理画面の設定保存が失敗しても「保存しました」と表示
+- **検証**: backend **451 passed / 0 failed**（開始時基準と同数）・frontend テストは変更前と同結果
+  （stash で基準実測）・tsc 新規0・next build 成功・**実機E2E 13項目 PASS**。
+  本命＝access_token だけ削除 → 401 → refresh 200 → 再送 200 → 強制ログアウトなしを実測
+- **翔さん判断待ち**: ① `demo@example.com` / `password` が実測でログイン不可（HANDOFF/CLAUDE.md の
+  記載と食い違い。アカウントは有効なのでパスワード変更と推測・勝手にリセットしていない）
+  ② middleware は access_token クッキー消失時にリフレッシュを試さず即ログイン画面（リロード・直リンクは
+  今回の修正では救えない・スコープ外）
 
 ### 🟢 2026-07-31 図面取込「沈黙ゼロ」改修 完了（import-trust 子プラン・詳細=REPORT.md「2026-07-31」）
 
@@ -60,7 +84,7 @@
   壊れた bbox は保存せず None（誤位置の赤枠は検算する人間を逆に欺く）
 - **同時修正**: 実績照合が素の axios 直呼びで 401 自動リフレッシュを迂回していた（作業中に強制ログアウトの原因）→ 共有クライアントへ統一
 - **検証**: backend **395 passed / 0 failed**（新規20件）・frontend tsc 新規エラー0・実機E2E全緑（内訳書行→ハイライト→絞込／照合モーダルの枠位置／console 0）
-- **残る既知事項**: 素の `fetch` 直呼びが admin/settings/invite など約30箇所に残存（同じ401迂回。今回はスコープ外＝翔さん判断）
+- ~~**残る既知事項**: 素の `fetch` 直呼びが admin/settings/invite など約30箇所に残存~~ ✅ 2026-07-31（同日続き）で一掃済み
 
 ### 🟢 2026-07-29 残作業一括完遂 ※残=翔さん側6件＋明示見送り（REPORT.md「2026-07-29」参照）
 
@@ -546,7 +570,8 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 ## 開発環境
 
 - **URL**: http://localhost:3800/projects/00000000-0000-4000-a000-000000000001
-- **Login**: `demo@example.com` / `password`（`admin@example.com` は 2026-06-11 無効化済み・使用不可）
+- **Login**: `demo@example.com`（⚠ 2026-07-31 実測で `password` では 401＝パスワードが記載と食い違う。
+  アカウント自体は有効・owner。正しいパスワードは翔さんのみ把握。`admin@example.com` / `test@example.com` は無効化済み）
 - **Docker**: WSL ネイティブ docker-ce 29.4.3 + Compose v5.1.3
 - **コンテナ**: db (5434) / backend (8800) / frontend (3800) / redis (6379) / celery-worker / ngrok (4041)
 - **起動**: `docker compose -f docker-compose.dev.yml up -d`

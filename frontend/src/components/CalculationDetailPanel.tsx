@@ -7,6 +7,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
+import { calculationDetailApi } from '@/services/api';
 
 interface CalculationDetailPanelProps {
     onClose: () => void;
@@ -49,13 +50,8 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
         if (!projectId) return;
         setLoading(true);
         try {
-            const res = await fetch(`/api/projects/${projectId}/calculation-reasons`, {
-                credentials: 'include'
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setReasons(data.reasons || []);
-            }
+            const data = await calculationDetailApi.reasons<{ reasons?: CalculationReason[] }>(projectId);
+            setReasons(data.reasons || []);
         } catch (err) {
             console.error('計算根拠取得エラー:', err);
         } finally {
@@ -68,20 +64,15 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
         if (!projectId) return;
         setLoading(true);
         try {
-            const res = await fetch(`/api/projects/${projectId}/openings/process`, {
-                method: 'POST',
-                credentials: 'include'
-            });
-            if (res.ok) {
-                const data = await res.json();
-                setOpeningResults(data.members_with_openings || []);
-                toast.success(`開口処理完了: 控除${data.total_deduction}m²`);
-                fetchReasons(); // 計算根拠も更新
-            } else {
-                toast.error('開口処理に失敗しました');
-            }
+            const data = await calculationDetailApi.processOpenings<{
+                members_with_openings?: OpeningResult[];
+                total_deduction: number;
+            }>(projectId);
+            setOpeningResults(data.members_with_openings || []);
+            toast.success(`開口処理完了: 控除${data.total_deduction}m²`);
+            fetchReasons(); // 計算根拠も更新
         } catch (err) {
-            toast.error('開口処理エラー');
+            toast.error('開口処理に失敗しました');
             console.error(err);
         } finally {
             setLoading(false);

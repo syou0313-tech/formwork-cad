@@ -6,6 +6,7 @@
 import { useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import { CalculationService, CalculationMode } from '@/services/CalculationService';
+import { calculationApi, spatialCalcApi, apiErrorMessage } from '@/services/api';
 import { CalculationResult } from '@/types';
 
 interface CalculationProgress {
@@ -32,24 +33,26 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
         if (!projectId) return;
 
         try {
-            const startRes = await fetch(`/api/projects/${projectId}/calculation/recalc`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-            });
-            const startData = await startRes.json();
+            const startData = await calculationApi.calculate(projectId);
             const taskId = startData.task_id;
 
             if (!taskId) throw new Error('タスクIDが取得できませんでした');
 
             let completed = false;
+            let pollErrors = 0;
             while (!completed) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
 
-                const statusRes = await fetch(`/api/spatial-calc/tasks/${taskId}`, {
-                    credentials: 'include',
-                });
-                const statusData = await statusRes.json();
+                // 共有クライアントは非2xxで throw するため、監視を一時的な通信エラーで
+                // 打ち切らないよう連続失敗3回までは再試行する（積算自体はサーバ側で継続中）
+                let statusData;
+                try {
+                    statusData = await spatialCalcApi.getTaskStatus(taskId);
+                    pollErrors = 0;
+                } catch (err) {
+                    if (++pollErrors >= 3) throw err;
+                    continue;
+                }
 
                 if (statusData.status === 'COMPLETED') {
                     completed = true;
@@ -80,16 +83,7 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
         setCalculationProgress(null);
 
         try {
-            const startRes = await fetch(`/api/projects/${projectId}/calculation/recalc`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-            });
-
-            if (!startRes.ok) {
-                const errData = await startRes.json();
-                throw new Error(errData.detail || 'Failed to start calculation');
-            }
+            await calculationApi.calculate(projectId);
 
             const eventSource = new EventSource(
                 `/api/projects/${projectId}/calculation/stream`,
@@ -146,9 +140,9 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                 toast.error('SSE接続エラー。従来方式で再試行中...');
                 fallbackCalculation();
             });
-        } catch {
+        } catch (err) {
             setIsCalculating(false);
-            toast.error('計算を開始できませんでした');
+            toast.error(apiErrorMessage(err, '計算を開始できませんでした'));
         }
     }, [projectId, fallbackCalculation]);
 

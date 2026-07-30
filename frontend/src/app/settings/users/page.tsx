@@ -6,6 +6,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
+import { organizationsApi, invitationsApi, apiErrorMessage } from '@/services/api';
 
 interface User {
     id: string;
@@ -34,7 +35,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export default function UsersSettingsPage() {
     const router = useRouter();
-    const { user: currentUser, isAuthenticated } = useAuthStore();
+    const { user: currentUser, isAuthenticated, checkAuth } = useAuthStore();
 
     const [users, setUsers] = useState<User[]>([]);
     const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -57,17 +58,13 @@ export default function UsersSettingsPage() {
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [usersRes, invitationsRes] = await Promise.all([
-                    fetch('/api/organizations/current/users', { credentials: 'include' }),
-                    fetch('/api/invitations', { credentials: 'include' }),
+                const [usersData, invitationsData] = await Promise.all([
+                    organizationsApi.users<User[]>(),
+                    invitationsApi.list<Invitation[]>(),
                 ]);
 
-                if (usersRes.ok) {
-                    setUsers(await usersRes.json());
-                }
-                if (invitationsRes.ok) {
-                    setInvitations(await invitationsRes.json());
-                }
+                setUsers(usersData);
+                setInvitations(invitationsData);
             } catch {
                 setError('データの取得に失敗しました');
             } finally {
@@ -75,10 +72,15 @@ export default function UsersSettingsPage() {
             }
         };
 
-        if (isAuthenticated) {
-            fetchData();
+        // このページはアプリ内にリンクが無く URL 直打ちで開く＝毎回フルリロードになる。
+        // その場合ストアは空（isAuthenticated=false）なので、旧実装は取得が一度も走らず
+        // スピナーのまま固まっていた（実測: API 呼び出し 0 件）。まず認証状態を復元する。
+        if (!isAuthenticated) {
+            checkAuth();
+            return;
         }
-    }, [isAuthenticated]);
+        fetchData();
+    }, [isAuthenticated, checkAuth]);
 
     // 招待を作成
     const handleInvite = async (e: React.FormEvent) => {
@@ -90,28 +92,16 @@ export default function UsersSettingsPage() {
         setSuccess(null);
 
         try {
-            const response = await fetch('/api/invitations', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({
-                    email: inviteEmail,
-                    role: inviteRole,
-                }),
+            const newInvitation = await invitationsApi.create<Invitation>({
+                email: inviteEmail,
+                role: inviteRole,
             });
-
-            if (response.ok) {
-                const newInvitation = await response.json();
-                setInvitations([newInvitation, ...invitations]);
-                setSuccess(`${inviteEmail} への招待を作成しました`);
-                setInviteEmail('');
-                setShowInviteForm(false);
-            } else {
-                const data = await response.json();
-                setError(data.detail || '招待の作成に失敗しました');
-            }
-        } catch {
-            setError('ネットワークエラーが発生しました');
+            setInvitations([newInvitation, ...invitations]);
+            setSuccess(`${inviteEmail} への招待を作成しました`);
+            setInviteEmail('');
+            setShowInviteForm(false);
+        } catch (err) {
+            setError(apiErrorMessage(err, '招待の作成に失敗しました'));
         } finally {
             setInviting(false);
         }
@@ -133,17 +123,11 @@ export default function UsersSettingsPage() {
         if (!confirm('この招待を取り消しますか？')) return;
 
         try {
-            const response = await fetch(`/api/invitations/${invitationId}`, {
-                method: 'DELETE',
-                credentials: 'include',
-            });
-
-            if (response.ok) {
-                setInvitations(invitations.filter(i => i.id !== invitationId));
-                setSuccess('招待を取り消しました');
-            }
-        } catch {
-            setError('招待の取り消しに失敗しました');
+            await invitationsApi.revoke(invitationId);
+            setInvitations(invitations.filter(i => i.id !== invitationId));
+            setSuccess('招待を取り消しました');
+        } catch (err) {
+            setError(apiErrorMessage(err, '招待の取り消しに失敗しました'));
         }
     };
 

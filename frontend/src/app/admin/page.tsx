@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { adminApi, apiErrorMessage, apiErrorStatus } from '@/services/api';
 
 interface UsageStats {
     total_users: number;
@@ -52,9 +53,7 @@ export default function AdminPage() {
 
     const loadPrices = async () => {
         try {
-            const res = await fetch('/api/admin/unit-prices', { credentials: 'include' });
-            if (!res.ok) return;
-            const data = await res.json();
+            const data = await adminApi.getUnitPrices<{ items?: PriceRow[] }>();
             setPriceRows(data.items ?? []);
             const draft: Record<string, string> = {};
             for (const it of data.items ?? []) draft[it.item_key] = it.price != null ? String(it.price) : '';
@@ -76,17 +75,11 @@ export default function AdminPage() {
             }));
             const bad = items.find(i => i.price != null && (Number.isNaN(i.price) || i.price < 0));
             if (bad) { setPriceMessage(`数値を確認してください: ${bad.item_key}`); return; }
-            const res = await fetch('/api/admin/unit-prices', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ items }),
-            });
-            const data = await res.json();
-            setPriceMessage(res.ok ? data.message : (data.detail || '保存に失敗しました'));
-            if (res.ok) await loadPrices();
-        } catch {
-            setPriceMessage('保存に失敗しました');
+            const data = await adminApi.saveUnitPrices<{ message?: string }>(items);
+            setPriceMessage(data.message ?? '単価を保存しました');
+            await loadPrices();
+        } catch (err) {
+            setPriceMessage(apiErrorMessage(err, '保存に失敗しました'));
         } finally {
             setSavingPrices(false);
         }
@@ -110,40 +103,32 @@ export default function AdminPage() {
             setLoading(true);
             setError(null);
 
-            // 統計情報取得
-            const statsRes = await fetch('/api/admin/stats', { credentials: 'include' });
-            if (statsRes.status === 403) {
-                setError('管理者権限が必要です');
-                return;
-            }
-            if (statsRes.ok) {
-                setStats(await statsRes.json());
+            // 統計情報取得（403 = 権限不足はここで打ち切り。以降は個別に失敗を許容する）
+            try {
+                setStats(await adminApi.stats<UsageStats>());
+            } catch (err) {
+                if (apiErrorStatus(err) === 403) {
+                    setError('管理者権限が必要です');
+                    return;
+                }
+                throw err;
             }
 
+            // 以降は1本失敗しても他のタブは表示できるようにする（旧 fetch の res.ok 判定と同じ許容）
             // ユーザー一覧取得
-            const usersRes = await fetch('/api/admin/users', { credentials: 'include' });
-            if (usersRes.ok) {
-                setUsers(await usersRes.json());
-            }
+            try { setUsers(await adminApi.users<UserItem[]>()); } catch { /* 表示のみ省略 */ }
 
             // システム設定取得
-            const settingsRes = await fetch('/api/admin/settings', { credentials: 'include' });
-            if (settingsRes.ok) {
-                setSettings(await settingsRes.json());
-            }
+            try { setSettings(await adminApi.getSettings<SystemSettings>()); } catch { /* 同上 */ }
 
             // AIプロンプト取得
-            const aiRes = await fetch('/api/admin/ai-prompt', { credentials: 'include' });
-            if (aiRes.ok) {
-                const data = await aiRes.json();
+            try {
+                const data = await adminApi.getAiPrompt<{ prompt: string }>();
                 setAiPrompt(data.prompt);
-            }
+            } catch { /* 同上 */ }
 
             // AI設定（Gemini APIキー）状態取得
-            const cfgRes = await fetch('/api/admin/ai-config', { credentials: 'include' });
-            if (cfgRes.ok) {
-                setAiConfig(await cfgRes.json());
-            }
+            try { setAiConfig(await adminApi.getAiConfig<AiConfigStatus>()); } catch { /* 同上 */ }
         } catch {
             setError('データの取得に失敗しました');
         } finally {
@@ -152,8 +137,9 @@ export default function AdminPage() {
     };
 
     const refreshAiConfig = async () => {
-        const cfgRes = await fetch('/api/admin/ai-config', { credentials: 'include' });
-        if (cfgRes.ok) setAiConfig(await cfgRes.json());
+        try {
+            setAiConfig(await adminApi.getAiConfig<AiConfigStatus>());
+        } catch { /* 取得失敗時は直前の表示を維持する */ }
     };
 
     const handleSaveApiKey = async () => {
@@ -164,22 +150,15 @@ export default function AdminPage() {
         setSavingKey(true);
         setKeyMessage(null);
         try {
-            const res = await fetch('/api/admin/ai-config', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ api_key: apiKeyInput.trim() }),
+            await adminApi.saveAiConfig(apiKeyInput.trim());
+            setApiKeyInput('');
+            await refreshAiConfig();
+            setKeyMessage({ ok: true, text: 'APIキーを保存しました。「接続テスト」で確認できます。' });
+        } catch (err) {
+            setKeyMessage({
+                ok: false,
+                text: apiErrorMessage(err, '保存に失敗しました。通信状況をご確認ください。'),
             });
-            const data = await res.json();
-            if (res.ok) {
-                setApiKeyInput('');
-                await refreshAiConfig();
-                setKeyMessage({ ok: true, text: 'APIキーを保存しました。「接続テスト」で確認できます。' });
-            } else {
-                setKeyMessage({ ok: false, text: data.detail || data.error?.message || '保存に失敗しました。' });
-            }
-        } catch {
-            setKeyMessage({ ok: false, text: '保存に失敗しました。通信状況をご確認ください。' });
         } finally {
             setSavingKey(false);
         }
@@ -189,14 +168,10 @@ export default function AdminPage() {
         setTesting(true);
         setKeyMessage(null);
         try {
-            const res = await fetch('/api/admin/ai-config/test', {
-                method: 'POST',
-                credentials: 'include',
-            });
-            const data = await res.json();
+            const data = await adminApi.testAiConfig<{ success: boolean; message: string }>();
             setKeyMessage({ ok: data.success, text: data.message });
-        } catch {
-            setKeyMessage({ ok: false, text: '接続テストに失敗しました。' });
+        } catch (err) {
+            setKeyMessage({ ok: false, text: apiErrorMessage(err, '接続テストに失敗しました。') });
         } finally {
             setTesting(false);
         }
@@ -205,40 +180,32 @@ export default function AdminPage() {
     const handleDeleteApiKey = async () => {
         if (!confirm('登録済みのAPIキーを削除します。よろしいですか？')) return;
         try {
-            await fetch('/api/admin/ai-config', { method: 'DELETE', credentials: 'include' });
+            await adminApi.deleteAiConfig();
             await refreshAiConfig();
             setKeyMessage({ ok: true, text: 'APIキーを削除しました。' });
-        } catch {
-            setKeyMessage({ ok: false, text: '削除に失敗しました。' });
+        } catch (err) {
+            setKeyMessage({ ok: false, text: apiErrorMessage(err, '削除に失敗しました。') });
         }
     };
 
     const handleSaveSettings = async () => {
         if (!settings) return;
         try {
-            await fetch('/api/admin/settings', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify(settings),
-            });
+            // 旧実装は res.ok を見ておらず、400/500 でも「保存しました」と表示していた
+            // （axios は非2xxで throw するため catch 側で正しく失敗を伝えられる）
+            await adminApi.saveSettings(settings);
             alert('設定を保存しました');
-        } catch {
-            alert('設定の保存に失敗しました');
+        } catch (err) {
+            alert(apiErrorMessage(err, '設定の保存に失敗しました'));
         }
     };
 
     const handleSaveAiPrompt = async () => {
         try {
-            await fetch('/api/admin/ai-prompt', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                credentials: 'include',
-                body: JSON.stringify({ prompt: aiPrompt }),
-            });
+            await adminApi.saveAiPrompt(aiPrompt);
             alert('AIプロンプトを保存しました');
-        } catch {
-            alert('AIプロンプトの保存に失敗しました');
+        } catch (err) {
+            alert(apiErrorMessage(err, 'AIプロンプトの保存に失敗しました'));
         }
     };
 

@@ -1145,3 +1145,89 @@ worktree 実装＋敵対レビュー3視点で以下を確定したが、**seed 
    （保管すれば失敗調査・照合・再取込が可能になる）
 3. seed_and_calculate.py の期待値更新（2026-06-12 正典へ）
 4. ウィザードの視覚検証つづき（スクリーンショット4枚ループは初版のみ実施）
+
+---
+
+# 2026-07-31（同日続き） 401 迂回の一掃（素 fetch → 共有クライアント統一）
+
+## 背景
+
+7/30 セッションで「素の `fetch` 直呼びが admin/settings/invite など約30箇所に残存（同じ401迂回）」を
+スコープ外として残していた。素の fetch は `services/api.ts` の interceptor を通らないため、
+アクセストークンが切れた瞬間に 401 がそのまま画面に出る＝**作業中に強制ログアウト**になる。
+7/28（AI取込パネル）・7/30（実績照合）と同じ類型を2回その場修正しており、3度目の再発予備軍だった。
+檀社長が試用を始める局面で「作業中に落ちる」は最も避けたい失敗のため、翔さんの選択でこれを実施。
+
+## 実測した残存箇所（13ファイル・40箇所）と仕分け
+
+| 区分 | 箇所 | 対応 |
+|---|---|---|
+| 認証が要るブラウザ側の呼び出し | 7ファイル・29箇所 | **共有 `api` へ統一**（下記） |
+| `useAuthStore.checkAuth`（`/api/auth/me`） | 1箇所 | **共有 `api` へ統一**（理由は下記） |
+| `useAuthStore.login` / `logout` | 2箇所 | 据え置き（意図的・コメント明記） |
+| Next.js route handler `src/app/api/auth/*` | 3箇所 | 対象外（サーバー側で動く BFF プロキシ。interceptor と無関係） |
+| 招待受諾ページ `invite/[token]` | 2箇所 | 対象外（backend 実測で `verify`/`accept` は `get_current_user` なしの公開API＝未ログイン前提。共有クライアントの 401 リダイレクトは招待フローを壊す） |
+| 統合テスト `spatial_api.test.ts` | 3箇所 | 対象外（backend を直叩きするテストハーネス） |
+
+## 実装
+
+- `services/api.ts` に不足していたモジュールを追加（既存 `xxxApi` の規約に合わせる）:
+  `adminApi`（統計/ユーザー/システム設定/AIプロンプト/Gemini鍵/単価マスタ）・`organizationsApi`・
+  `invitationsApi`（認証必須の3本のみ）・`operationLogsApi`・`aiAgentApi`・`calculationDetailApi`・
+  `mlitExportApi`（blob＋Content-Disposition からのファイル名復元を1箇所に集約）
+- `apiErrorMessage(err, fallback)` / `apiErrorStatus(err)` を追加。axios は非2xxで throw するため、
+  各画面の inline エラー表示（「保存に失敗しました」等）を落とさずに移行するための共通ヘルパー
+- 変換した画面: 管理画面 / 組織設定 / ユーザー管理 / 計算詳細パネル / AI窓口エージェント /
+  国交省様式パネル / `useCalculation`（積算実行・タスクポーリング）
+- `checkAuth` を共有クライアントへ: `/projects` は `projectsApi`（リフレッシュして成功）と
+  `checkAuth`（素 fetch で 401 のまま）が同居しており、**トークン期限切れでヘッダーだけログアウト表示**に
+  なる不整合があった
+
+## 同時に見つけて直した既存バグ（3件・いずれも実測で確認）
+
+1. **設定2画面が URL 直打ちで永久スピナー**: `if (isAuthenticated) fetchData()` の条件が、
+   フルリロード時は常に false（Zustand は初期化され、これらの画面は `checkAuth` を呼んでいない）。
+   実測: `/settings/users` を開いて **API 呼び出し 0 件**・body 空。しかもこの2画面はアプリ内から
+   リンクされておらず URL 直打ち専用＝到達しても必ず固まる状態だった。→ 未認証なら先に `checkAuth()`
+2. **組織・ユーザー系 API が 500**: `organizations.is_active` / `users.is_active` が NULL で
+   pydantic の `bool` 検証に落ちていた（実測 NULL: 組織 1/1・ユーザー 2/5）。
+   2026-06-11 の `20260611_bool_defaults` は **members だけ**を直しており取りこぼしていた。
+   → migration `20260731_bool_defaults_auth`（backfill＋server_default）＋アプリ層 `bool()` ガード。
+   **バックフィル値の判断**: `users.is_active` の NULL は認証 `if not user.is_active` で
+   「ログイン不可」として機能していた＝ admin@example.com の意図的無効化の実体。
+   true で埋めると無効化アカウントが復活するため **false** で埋め、意味を保存した
+   （実測: 移行後も admin/test は無効・画面上も「無効」表示）
+3. **管理画面の設定保存が失敗しても「保存しました」**: 旧 `handleSaveSettings` は `res.ok` を
+   見ずに alert していた。axios は非2xxで throw するため catch 側で正しく失敗を伝えるようになった
+
+## 変換による副作用の手当て
+
+- `useCalculation` のフォールバックポーリングは、旧実装だと 5xx 応答もJSONとして読み流して
+  ポーリングを続けていた。throw に変わると一時的な通信エラーで監視が打ち切られるため、
+  **連続3回失敗までは再試行**するようにした（積算自体はサーバ側で継続しているため）
+
+## 検証（すべて実測）
+
+- backend **451 passed / 0 failed**（セッション開始時の基準値と同数＝回帰なし）
+- frontend `vitest`: 変更前 13 failed/21 passed → 変更後も同じ（stash して基準を実測。
+  失敗は CoordinateService 7・Performance 1・integration 5 で**変更前から存在**）。
+  `useAuthStore.test.ts` は共有クライアントのモックへ更新し **5 passed**
+- `tsc`: 新規エラー 0（既存の useUndoRedo / useProjectStore / e2e の未解決依存のみ）・`next build` 成功
+- **実機E2E（実ブラウザ・使い捨てアカウント）13項目 PASS**。本命の検証＝
+  **access_token だけ削除 → 単価取得が 401 → `/api/auth/refresh` 200 → 単価取得 200 で再送 →
+  ログイン画面へ飛ばされず access_token 再発行**（＝強制ログアウトの根が断てたことを実測で確認）
+- 残った console エラー2種は切り分け済み: ① 検証で意図的に起こした 401 ②
+  `page.goto` による強制遷移が Next.js のプリフェッチを中断した際の RSC エラー
+  （**変更していない経路＝ログイン→goto だけで再現**するテスト手法由来・アプリ欠陥ではない）
+- 検証用アカウント（`e2e_401_check@example.com`）は refresh_tokens ごと削除済み・ユーザーは元の4件
+
+## 見つけたが直していないこと（翔さん判断）
+
+- **`demo@example.com` / `password` でログインできない**（実測 401「メールアドレスまたはパスワードが
+  正しくありません」）。HANDOFF・CLAUDE.md の開発環境欄は今もこの組合せを案内している。
+  アカウント自体は有効（is_active=t・owner）なのでパスワードが変わったと思われる。
+  勝手にリセットすると翔さん側の運用と食い違うため未実施
+- middleware は `access_token` クッキーが**無い**と即ログイン画面へ飛ばす。クッキー自体が期限切れで
+  消えた後の「画面遷移」は、今回直した XHR 経路と違って復帰できない（リフレッシュを試さない）。
+  SPA 内の操作は今回の修正で復帰するが、リロード・直リンクは落ちる。直すなら middleware で
+  refresh を試す設計が要る（スコープ外）
