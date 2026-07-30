@@ -578,6 +578,9 @@ class Drawing(Base):
     size_bytes = Column(Integer, nullable=False)
     page_count = Column(Integer, nullable=False, default=1)
     path = Column(String(512), nullable=False)       # サーバ内の実体パス
+    # AI頁役割分類の保存（WS-E・2026-07-31）。分類は既定値であって固定でない
+    # （一括取込ウィザードで人間が上書きした値が実行計画になる）
+    page_roles = Column(JSONB, nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 
 

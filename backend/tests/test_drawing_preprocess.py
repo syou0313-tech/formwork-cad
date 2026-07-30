@@ -174,7 +174,9 @@ class TestImportApiEntrance:
         client.cookies.update(auth_cookies)
         # Celery 経路を遮断して同期フォールバック（モックパイプライン）を通す
         with patch("src.tasks.calculation_tasks.import_ai_layout_task") as task:
-            task.delay.side_effect = RuntimeError("celery unavailable (test)")
+            # WS-C（2026-07-31）で発行が delay → apply_async に変わった（celery task_id を
+            # 事前採番してキャンセルAPIが revoke に使うため）。遮断対象も追従する
+            task.apply_async.side_effect = RuntimeError("celery unavailable (test)")
             resp = await client.post(
                 f"/api/projects/{project.id}/floors/{floor.id}/import/ai?use_mock=true",
                 files={"file": ("mock_drawing.pdf", b"dummy", "application/pdf")},

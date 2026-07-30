@@ -5,15 +5,46 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: /home/syou/.claude/plans/formwork-cad-100ten.md
-- archived: 上記以外のすべての plans/*.md は archived 扱い（旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため本プランで正式置換・2026-07-28）
+- active_implementation_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（親・正典ロードマップ）
+- active_child_plan: /home/syou/.claude/plans/formwork-cad-import-trust.md（子・図面取込「沈黙ゼロ」改修。100ten フェーズ1-2/1-4/2-6/4-4/4-5 の深掘り。**意図的な親子2本併走**＝plans-diagnose 呼称分裂警告は本宣言で解消・2026-07-30）
+- archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-07-30（フェーズ3-3 視覚トレーサビリティ完了。詳細=REPORT.md「2026-07-30」）
+**最終更新**: 2026-07-31（図面取込「沈黙ゼロ」改修完了＝import-trust 子プラン。WS-G フル版のみ翔さん判断待ち。詳細=REPORT.md「2026-07-31」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-07-31 図面取込「沈黙ゼロ」改修 完了（import-trust 子プラン・詳細=REPORT.md「2026-07-31」）
+
+7/30 実運用（8頁PDF）で露見した問題群を一括根治。**数量SSoT: seed 採用合計 130.12 不変・部材単位も正典一致を実測**。
+
+- **AIの沈黙根絶**: 受け入れ検証ゲート新設（空応答・通り芯矛盾・柱0本を却下/要確認/警告の3段階判定。
+  **却下時はDBに一切書かない**＝replace のDELETEより前で遮断）。矛盾したまま「AI解析完了」と表示しない
+  （警告N件を別の顔で表示）。英語内部エラーは error_codes 辞書で日本語化
+- **進捗の見える化**: background_tasks への中間進捗（8段階・日本語）＋進捗カード（横並びステップバー・
+  経過時間・頁チップ・右下浮遊・パネルを閉じても/リロードしても追跡継続）。10分タイムアウト廃止→
+  stall検知＋中止ボタン（celery revoke）
+- **複数ページ一括取込**: 頁役割のAI判定（実Gemini実測で伏図/符号表/表紙を0.95で正判定）→
+  人間確認（AI判定は初期値）→符号表先読み→伏図順次取込（階別 replace/append 自動）→立体計算は最後に1回。
+  ウィザードUI（Sidebar「📚 図面一括取込」・従来1頁方式も併存）
+- **通り芯ラベル対応表**: 「X5=5番目」の暗黙変換廃止（ラベル×座標の完全一致・X3始まり/欠番対応・
+  頁種別の自己申告）。7/30 の X5〜X7 範囲外参照は今後ゲート却下になる
+- **不足を人間に促す**: readiness API＋ヘッダーチップ（符号表0件・柱0本・図面未保管・直近取込警告）＋
+  積算実行前ゲート（error のみ実行不可・warning は確認の上実行可）
+- **Gemini 修理**: use_pro 実効化・pro不可時は flash 自動フォールバック＋警告通知・
+  max_output_tokens/finish_reason 検査（「JSONパースエラー」の正体＝応答切れの根治）・モデル名DB設定可
+- **立体計算（安全サブセット）**: テナント境界バグ修正（他案件の部材まで減算候補評価）・
+  SFCGAL NOTICEダンプ抑制（CPU97%の一因）・face_idx衝突予防・完全消滅部材の0確定
+
+**⚠ 翔さん判断待ち（WS-G フル版・数値が変わるため未反映）**: 分断耐性＋バッチ一本化の完全実装は
+`docs/proposals/2026-07-31-ws-g-full-subtraction.patch` に証跡保存。適用すると SLB 28.85→31.3
+（スラブ小口・ノッチ面の計上＝**檀社長ヒアリング未決項目そのもの**）。
+一次発見:「旧バッチ再計算経路は実質無減算だった」（二重欠陥・実測証明つき、詳細=REPORT）。
+
+**次アクション**: ①檀社長の8頁PDFを「図面保管」→一括取込ウィザードで再実行（実PDF精度の再実測）
+②スラブ小口の扱いをヒアリングで確定→WS-G フル版の適用判断 ③seed_and_calculate.py の期待値更新
 
 ### 🟢 2026-07-30 フェーズ3-3 視覚トレーサビリティ 完了（見送り解除・翔さん指示）
 

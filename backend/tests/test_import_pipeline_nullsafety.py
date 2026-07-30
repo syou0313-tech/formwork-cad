@@ -77,3 +77,32 @@ class TestGridLabelResolution:
         out = ImportPipelineService._resolve_beam_geometry(m, [0.0, 6.0], [0.0])
         assert out.get("width") is None or "width" not in out  # スパン未設定のまま
         assert out["confidence"] == 0.5
+
+
+class TestBuildGridCoords:
+    """grid_spacings の null 耐性（2026-07-30 実測クラッシュの回帰固定）
+
+    response_schema で nullable 宣言済みのキーは「キーが存在して値が null」が
+    正常応答。旧実装の .get(key, []) は None を返し for ループで TypeError
+    → 8頁PDFの8頁目で取込が2回連続クラッシュした。
+    """
+
+    def _build(self, dims):
+        from src.services.import_pipeline_service import ImportPipelineService
+        return ImportPipelineService._build_grid_coords(dims)
+
+    def test_null_spacings_do_not_crash(self):
+        # 2026-07-30 実測の実応答: {'width': 0.0, 'depth': 0.0,
+        #  'grid_spacings_x': None, 'grid_spacings_y': None}
+        x, y = self._build({"width": 0.0, "depth": 0.0,
+                            "grid_spacings_x": None, "grid_spacings_y": None})
+        assert x == [0.0] and y == [0.0]
+
+    def test_missing_keys_do_not_crash(self):
+        x, y = self._build({})
+        assert x == [0.0] and y == [0.0]
+
+    def test_valid_spacings_accumulate(self):
+        x, y = self._build({"grid_spacings_x": [3.4, 4.6], "grid_spacings_y": [4.9]})
+        assert x == [0.0, 3.4, 8.0]
+        assert y == [0.0, 4.9]

@@ -1056,3 +1056,92 @@ ultracode モードでマルチエージェント監査を実施した。
   Windows ダウンロードフォルダへ「【要対応】…URLが変わりました.txt」を配置
   （新旧URL＋対応手順つき）。期待URLは ~/.formwork-ngrok-url に保持
 - お渡しPDF 3点は C:\Users\syou\Downloads へ配置済み（LINE送付用・日本語ファイル名）
+
+# 2026-07-31 図面取込「沈黙ゼロ」改修（import-trust プラン一括実装）
+
+## 背景
+
+2026-07-30 に翔さんが実運用（8頁PDF）で踏んだ問題群（進捗が見えない・AIの空応答でクラッシュ・
+矛盾しても「AI解析完了」・1回1頁のみ・英語内部エラー表示・立体計算7分）を、
+子プラン `~/.claude/plans/formwork-cad-import-trust.md`（100ten の親子併走・翔さん承認済み）として一括実装。
+実装はマルチエージェント編成（設計3体→実装＝メインセッション→WS-Gはworktree並行1体＋敵対レビュー3体）。
+
+## 実装（WS-A〜G）
+
+- **WS-A 土台**: `_build_grid_coords` null耐性（8頁目2回連続クラッシュの根治・実測応答で回帰固定）／
+  `core/error_codes.py` 新設（E_*/W_* 辞書・日本語文言・classify_exception。error 列には生詳細を保存）／
+  Gemini 修理: use_pro 実効化（旧実装は両スロット flash＝pro指定が構造的無効）・`gemini-pro-latest` 既定＋
+  **404/quota で flash 自動フォールバック（W_MODEL_FALLBACK として人間に通知）**・
+  max_output_tokens=65536 常時指定＋finish_reason 検査（「JSONパースエラー」の正体＝応答切れの根治）・
+  モデル名は DB(組織別)>env>既定 の3経路
+- **WS-B 受け入れ検証ゲート**: `extraction_validation_service.py` 新設。
+  **replace のスナップショット・DELETE より前**に検証し、却下時はDBに一切書かない（部材無傷を統合テストで固定）。
+  却下=E_PAGE_NOT_PLAN/E_NO_MEMBERS/E_DIM_ZERO/E_GRID_NONE/E_GRID_RANGE(未解決率>30%)、
+  要確認=柱0本・部分未解決・寸法乖離>20%、警告=同一位置重複除去・モデルフォールバック。
+  タスク結果契約: rejected/warning/success を別の顔に（「AI解析完了（警告N件）」）。
+  符号表0件のまま伏図取込で W_SCHEDULE_EMPTY 案内（202応答+結果に恒久記録）
+- **WS-C 進捗の見える化**: `task_progress.py`（**専用engine別セッション**で background_tasks 行へ即時commit。
+  同一engine共有はプール競合で pg_temp 関数が消える障害を実機スモークで検出→根治）。
+  段階マップ 8点（PREPROCESS5→…→CALC75→DONE100・日本語）。フロントは
+  `importTaskWatcher`（コンポーネント外シングルトン・パネルを閉じても/リロードしても追跡継続・
+  10分タイムアウト廃止→5分無更新のstall検知＋中止ボタン）＋ `ImportProgressCard`（横並びステップバー・
+  経過時間・頁チップ・右下浮遊）。キャンセルAPI `POST /tasks/{id}/cancel`（celery revoke）
+- **WS-D 通り芯ラベル対応表**: プロンプトに STEP0（頁種別の自己申告・部材を創作しない）＋
+  STEP1 を「ラベル×累積座標のセット」（X3始まり対応・複数棟は主要1棟のみ）へ差替。
+  受側 `_build_grid_maps`/`_resolve_grid_position`＝**表があれば完全一致のみ**（X5=5番目の暗黙変換を廃止。
+  2026-07-30 実測の X5〜X7 範囲外参照はゲート却下になる）。表なし応答はレガシー添字解決で後方互換
+- **WS-E 複数ページ一括取込**: `classify_page`（flash・100dpi）＋`Drawing.page_roles`
+  （migration `20260731_drawing_page_roles`・nullable JSONB 1列のみ）＋
+  `POST /drawings/{id}/classify-pages`・`POST /import/ai/batch`。
+  中核ループは `batch_import_service.py`（celery殻から分離しユニットテスト可能に）:
+  符号表頁→伏図頁の順・階ごとに初回のみ指定mode以降append・頁失敗は記録して継続・
+  **立体計算は全頁登録後に1回だけ**（run_import_pipeline に run_calculation フラグ追加）
+- **WS-F フロント**: 一括取込ウィザード（全幅モーダル4ステップ・頁カードグリッド・
+  AI判定は初期値で人間の修正が常に勝つ・旧パネルは「1頁ずつ（従来方式）」として併存）／
+  readiness API+ヘッダーチップ+積算前ゲート（error=部材0件のみ実行不可・warningは確認の上実行可）／
+  `errorMessages.ts`（フロント安全網）
+- **WS-G 立体計算（安全サブセットのみ反映）**: per-member 経路の EXISTS を
+  同一プロジェクト・生存部材に限定（**他案件・他テナントの部材まで減算候補評価していたテナント境界バグの修正**）／
+  SFCGAL NOTICE 全文ダンプの抑制（DB CPU 97% の一因）／CALC_FACE_CONTACTS の face_idx を
+  WITH ORDINALITY 化（入れ子ジオメトリでの面キー衝突の予防）／完全消滅部材の sfcgal=0 明示
+
+## WS-G の残り（翔さん判断待ち・数値が変わるため未反映）
+
+worktree 実装＋敵対レビュー3視点で以下を確定したが、**seed 部材単位検証で SLB 28.85→31.3 の変化を検出**
+（分断耐性により今までスキップされていた減算が効く→スラブ小口・ノッチ面が計上される。
+スラブ小口は檀社長ヒアリング未決項目そのもの）。承認済みプランのゲート
+「数値が変わる変更は翔さん確認後に反映」に従い**未配線**。全実装は
+`docs/proposals/2026-07-31-ws-g-full-subtraction.patch`（607行）に証跡保存:
+- 分断耐性 iterative_3d_diff（ST_Dump→ClusterIntersecting 殻分解→殻ごと減算→再結合）
+- **一次発見: 旧バッチ再計算経路は実質無減算だった**（①関数の CollectionExtract 中間表現で2本目以降が必ず失敗
+  ②ST_IsValid 門番が成功減算を全書込拒否＝二重欠陥・dev DB実測）
+- 取込/再計算のバッチ一本化・statement_timeout・レビュー指摘の修正案
+
+## 実測検証
+
+- backend: WS 完了ごとに全回帰（コミット時点の最終値はコミットメッセージ参照。基準395→新規追加）
+- **数量SSoT**: seed 採用合計 **130.12 不変**・部材単位も 2026-06-11 正典と完全一致
+  （COL6.84×4/GIR-X11.27×2/GIR-Y6.62×2/SLB28.85/WAL29.70/特殊8.43）
+- 実機スモーク（mock）: 202→RUNNING(中間進捗)→COMPLETED・8部材・警告0
+- **実機E2E（実Gemini・合成3頁PDF）**: 頁分類=伏図/符号表/表紙を confidence0.95 で正判定（階2Fも抽出）→
+  一括取込=符号表3符号保存→伏図10部材・**符号表引当10件**（引当が実戦で初めて機能）→
+  警告1件（W_MODEL_FALLBACK=pro不可でflash解析を人間に通知）→「一括取込完了（警告1件）」
+- frontend: tsc 0 エラー・next build 成功・イメージ再ビルド反映
+
+## 事故と復旧（隠さない）
+
+- SSoT検証で `scripts/seed_and_calculate.py` を実行した際、同スクリプトが Phase1 時代の
+  「seed 案件を削除→コア10部材のみ再作成」仕様だったため、**seed デモ案件の特殊型枠5部材を消してしまった**
+  （設計文書の検証手順を中身を読まず実行した私のミス。檀社長の実案件には無影響）。
+  フェーズ0-7 の日次バックアップ（7/30 12:00 世代）から5部材を新階IDへ載せ替えて完全復旧→
+  統合再計算→130.12 一致を確認。**同スクリプトは期待値も 2026-06-12 A式改善前のまま陳腐化**
+  （「Phase 1 不合格」表示は正）→ 更新要 TODO として残す
+
+## 残課題
+
+1. **WS-G フル版の判断**（翔さん）: スラブ小口計上（28.85→31.3）を檀社長ヒアリングと合わせて決定 →
+   patch 適用＋v5.0 再較正
+2. **実PDF再実測**（WS-D プロンプト変更後の精度検証）: 檀社長の8頁PDF を「図面保管」経由で再取込
+   （保管すれば失敗調査・照合・再取込が可能になる）
+3. seed_and_calculate.py の期待値更新（2026-06-12 正典へ）
+4. ウィザードの視覚検証つづき（スクリーンショット4枚ループは初版のみ実施）

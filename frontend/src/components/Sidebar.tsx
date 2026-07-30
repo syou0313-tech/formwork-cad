@@ -19,6 +19,8 @@ import { CalculationDetailPanel } from './CalculationDetailPanel';
 import { MemberEditor } from './MemberEditor';
 import { WarningList } from './WarningList';
 import { AIVisionImportPanel } from './AIVisionImportPanel';
+import { ImportWizard } from '@/features/import-wizard/ImportWizard';
+import { confirmReadinessGate } from '@/features/readiness/ReadinessChips';
 import { GridEditor } from './GridEditor';
 
 export default function Sidebar() {
@@ -34,6 +36,7 @@ export default function Sidebar() {
     const [isMLITExportPanelOpen, setIsMLITExportPanelOpen] = useState(false);
     const [isAccuracyOpen, setIsAccuracyOpen] = useState(false);
     const [isVisionImportPanelOpen, setIsVisionImportPanelOpen] = useState(false);
+    const [isImportWizardOpen, setIsImportWizardOpen] = useState(false);
     const [isCalcDetailPanelOpen, setIsCalcDetailPanelOpen] = useState(false);
     const [calculationResult, setCalculationResult] = useState<CalculationResult | null>(null);
     const [isCalculating, setIsCalculating] = useState(false);
@@ -159,6 +162,8 @@ export default function Sidebar() {
 
     const handleCalculate = async () => {
         if (!currentProject) return;
+        // WS-F: 積算前ゲート — error（部材0件等）は実行不可・warning は確認の上で実行可
+        if (!(await confirmReadinessGate(currentProject.id))) return;
         setIsCalculating(true);
         setCalculationProgress(0);
         setCalculationMessage('計算ジョブを初期化中...');
@@ -530,11 +535,18 @@ export default function Sidebar() {
                         <span>📊</span> 計算詳細
                     </button>
                     <button
-                        onClick={() => setIsVisionImportPanelOpen(true)}
-                        aria-label="AI Vision Importを開く"
+                        onClick={() => setIsImportWizardOpen(true)}
+                        aria-label="図面一括取込ウィザードを開く"
                         className="col-span-2 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-emerald-900/20 font-bold"
                     >
-                        <span>👁️</span> AI Vision Import (New)
+                        <span>📚</span> 図面一括取込（全ページ）
+                    </button>
+                    <button
+                        onClick={() => setIsVisionImportPanelOpen(true)}
+                        aria-label="AI Vision Import（1頁ずつ）を開く"
+                        className="col-span-2 py-1.5 px-3 bg-secondary hover:bg-accent border border-input text-secondary-foreground rounded text-xs flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                        <span>👁️</span> 1頁ずつ取り込む（従来方式）
                     </button>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -599,6 +611,12 @@ export default function Sidebar() {
                     {isVisionImportPanelOpen && (
                         <AIVisionImportPanel
                             onClose={() => setIsVisionImportPanelOpen(false)}
+                        />
+                    )}
+
+                    {isImportWizardOpen && (
+                        <ImportWizard
+                            onClose={() => setIsImportWizardOpen(false)}
                         />
                     )}
 

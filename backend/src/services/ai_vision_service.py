@@ -20,9 +20,15 @@ class AIVisionService:
     - 拾い順序は型枠積算の業務フロー（柱→梁→壁→スラブ）に従う
     """
 
-    def __init__(self, api_key: str | None = None):
-        # api_key は管理画面で登録した組織別キー（未指定時は GeminiService が env へフォールバック）
-        self.gemini = GeminiService(api_key=api_key)
+    def __init__(
+        self,
+        api_key: str | None = None,
+        model_pro: str | None = None,
+        model_flash: str | None = None,
+    ):
+        # api_key・モデル名は管理画面で登録した組織別値
+        # （未指定時は GeminiService が env → ハードコード既定へフォールバック）
+        self.gemini = GeminiService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"
@@ -43,11 +49,26 @@ class AIVisionService:
 
 ## 抽出手順（この順番で実行すること）
 
-### STEP 1: 通り芯と建物全長の読み取り
-1. X方向（東西）の通り芯を見つけ、全長（最も外側の通り芯間距離）を読む
-2. Y方向（南北）の通り芯を見つけ、全長を読む
-3. 通り芯間の個別寸法を全て読む（例: X1-X2間 = 7.0m, X2-X3間 = 6.5m）
-4. 結果を building_dimensions に記録する
+### STEP 0: ページ種別の自己判定（最初に必ず行う）
+この画像が伏図（床伏図・梁伏図・基礎伏図＝通り芯グリッド上に部材が配置される図）か判定する。
+伏図でない場合（断面リスト・立面図・断面図・詳細図・表紙・仕様書等）:
+- page_type にその種別を記す（SCHEDULE / ELEVATION / SECTION / DETAIL / COVER_OR_NOTES / OTHER）
+- page_type_reason に判定理由を1行で書く
+- members は空配列、building_dimensions は width=0, depth=0 で返して終了する
+- **見えていない部材を創作しない**
+伏図の場合は page_type = "FLOOR_PLAN" とし、以降のSTEPを実行する。
+
+### STEP 1: 通り芯の読み取り（ラベルと座標のセット）
+1. X方向（東西）の通り芯を全て見つけ、図面に印字されたラベルをそのまま読む
+   （X1, X2… / ①②… / 全角Ｘ１も原文どおり。**X1から連番と決めつけない**。
+   X3 から始まる図面なら X3 が最初のラベル）
+2. 最も西（左）の通り芯を position = 0.0 とし、通り芯間寸法(m)を累積した座標を各ラベルに与える
+3. grid_labels_x に [{"label":"X3","position":0.0},{"label":"X4","position":6.5},…] の形式で記録する
+4. Y方向（南北）も同様に grid_labels_y へ（最も南（下）が 0.0）
+5. 建物全長（最外通り芯間距離）を width / depth に、通り芯間の個別寸法を
+   grid_spacings_x / grid_spacings_y にも記録する（従来互換）
+6. **1枚に複数の構造物（別棟・別ブロック）が載っている場合は、最も大きい1棟のみを対象とし**、
+   scale_info.scale の末尾に「他棟あり」と注記する。複数棟の通り芯を混ぜない
 
 ### STEP 2: アンカー柱の決定
 1. 図面の南側（下側）の一番右の柱を見つける
@@ -76,6 +97,8 @@ class AIVisionService:
 - direction: "X"（東西方向）or "Y"（南北方向）
 - width, depth: 梁の断面寸法 b×D（m単位）
 - height: 梁成（m単位）= depth と同じ値
+**from_grid / to_grid は STEP 1 の grid_labels に記したラベル文字列と完全一致で書くこと。**
+grid_labels に載せていないラベルを参照しない（座標を決められない）。
 通り芯ラベルが特定できない場合は null とし confidence を下げる。
 
 ### STEP 5: 小梁の拾い出し（BEM）
@@ -189,10 +212,37 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                         "width": {"type": "NUMBER"},
                         "depth": {"type": "NUMBER"},
                         "grid_spacings_x": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True},
-                        "grid_spacings_y": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True}
+                        "grid_spacings_y": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True},
+                        # ラベル×座標の対応表（WS-D・2026-07-31）。「X5=5番目」の暗黙変換を廃し、
+                        # X3始まり・欠番・複数棟ラベルでも参照が座標に正しく解決できる
+                        "grid_labels_x": {
+                            "type": "ARRAY", "nullable": True,
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING"},
+                                    "position": {"type": "NUMBER"},
+                                },
+                                "required": ["label", "position"],
+                            },
+                        },
+                        "grid_labels_y": {
+                            "type": "ARRAY", "nullable": True,
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING"},
+                                    "position": {"type": "NUMBER"},
+                                },
+                                "required": ["label", "position"],
+                            },
+                        },
                     },
                     "required": ["width", "depth"]
                 },
+                # ページ種別の自己申告（STEP 0）。伏図でないページは受け入れゲートが却下する
+                "page_type": {"type": "STRING"},
+                "page_type_reason": {"type": "STRING", "nullable": True},
                 "scale_info": {
                     "type": "OBJECT",
                     "properties": {
@@ -224,6 +274,63 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         except Exception as e:
             logger.exception(f"Unexpected error in AIVisionService: {e}")
             return {"success": False, "error": str(e)}
+
+    async def classify_page(
+        self, image_data: bytes, mime_type: str = "image/png"
+    ) -> dict[str, Any]:
+        """図面セット中の1頁の役割を判定する（WS-E・複数ページ一括取込の第0段）。
+
+        文字の精読は不要なため flash・低DPI画像で呼ぶ（コスト最小化）。
+        判定は既定値であって固定でない（UIで人間が上書きした値が実行計画になる）
+        """
+        system_prompt = """あなたは日本の建築構造図面のエキスパートです。
+この画像が図面セットの中でどの種類のページかを判定してください。
+
+- FLOOR_PLAN: 伏図（床伏図・梁伏図・基礎伏図。通り芯グリッド上に部材符号が配置される図）
+- SCHEDULE: 断面リスト（柱リスト・大梁リスト・小梁リスト・壁リスト等、符号と断面寸法の表）
+- ELEVATION: 立面図
+- SECTION: 断面図・軸組図
+- DETAIL: 部分詳細図・配筋詳細
+- COVER_OR_NOTES: 表紙・特記仕様書・凡例・目次
+- OTHER: 上記以外
+
+ルール:
+- title には図枠のタイトル（例: 「2階床伏図」「柱リスト」）をそのまま書く（読めなければ null）
+- floor_label にはタイトルから階の表記を抜き出す（例: "2F", "B1", "R"。なければ null）
+- 判定に迷う場合は confidence を下げる
+- 表紙の目次から他頁の内容を推測しない（**見えている頁だけ**を判定する）"""
+
+        user_prompt = "このページの種類を判定してください。"
+
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "page_type": {"type": "STRING"},
+                "title": {"type": "STRING", "nullable": True},
+                "floor_label": {"type": "STRING", "nullable": True},
+                "confidence": {"type": "NUMBER"},
+            },
+            "required": ["page_type", "confidence"],
+        }
+
+        try:
+            result = await self.gemini.analyze_with_prompt(
+                image_data=image_data,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                use_pro=False,  # 分類は軽量モデルで十分
+                response_schema=response_schema,
+                mime_type=mime_type,
+            )
+            if not result.get("success"):
+                logger.warning(f"Page classification failed: {result.get('error')}")
+                return {"success": False, "error": result.get("error"),
+                        "page_type": "OTHER", "confidence": 0.0}
+            return result
+        except Exception as e:
+            logger.exception(f"Unexpected error in classify_page: {e}")
+            return {"success": False, "error": str(e),
+                    "page_type": "OTHER", "confidence": 0.0}
 
     async def extract_member_schedule(
         self, image_data: bytes, mime_type: str = "image/png"

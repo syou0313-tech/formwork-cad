@@ -182,6 +182,33 @@ interface ProjectState {
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<void>;
+
+    // WS-C（2026-07-30）: 実行中のAI取込タスク。パネルを閉じても・リロードしても
+    // importTaskWatcher が追跡を続けるため、UI state でなく store に置く（undo対象外）
+    activeImportTask: ActiveImportTask | null;
+    setActiveImportTask: (task: ActiveImportTask | null) => void;
+}
+
+export interface ActiveImportTask {
+    taskId: string;
+    projectId: string;
+    floorId: string | null;
+    startedAt: number;              // epoch ms（経過時間表示用）
+    status: string;                 // PENDING | RUNNING | COMPLETED | FAILED
+    lastResult: {
+        progress?: number;
+        phase?: string;
+        message?: string;
+        status?: string;            // success | warning | rejected | failed | cancelled
+        warnings?: Array<{ code: string; message: string }>;
+        errors?: Array<{ code: string; message: string }>;
+        // WS-E（一括取込）で使用
+        current_page?: number;
+        total_pages?: number;
+        pages?: Array<{ page: number; role: string; status: string;
+                        members_created?: number; saved?: number }>;
+    } | null;
+    stalledSince: number | null;    // 5分間更新なしの検知時刻（null=正常）
 }
 
 
@@ -669,6 +696,10 @@ export const useProjectStore = create<ProjectState>()(
             confidenceThreshold: 0.7,
             setAiReviewMode: (enabled) => set({ isAiReviewMode: enabled }),
             setConfidenceThreshold: (threshold) => set({ confidenceThreshold: threshold }),
+
+            // WS-C: 実行中AI取込タスクの追跡（書き込み元は importTaskWatcher のみ）
+            activeImportTask: null,
+            setActiveImportTask: (task) => set({ activeImportTask: task }),
             bulkConfirmMembers: async (memberIds) => {
                 const state = get();
                 if (!state.currentProject || !state.currentFloorId) return;

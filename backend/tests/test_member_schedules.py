@@ -119,9 +119,10 @@ class TestApplyToMembers:
             {"name": "G1", "type": "GIR", "confidence": 0.4},   # 2G1 が一意→引当
             {"name": "B9", "type": "BEM", "confidence": 0.4},   # 表になし
         ]
-        out, matched = await MemberScheduleService.apply_to_members(
+        out, matched, table_rows = await MemberScheduleService.apply_to_members(
             async_db_session, project.id, members)
         assert matched == 2
+        assert table_rows == 2
         assert out[0]["width"] == 0.6 and out[0]["confidence"] == 0.9
         assert out[1]["width"] == 0.4 and out[1]["depth"] == 0.7
         assert "width" not in out[2] or out[2].get("width") is None or out[2].get("confidence") == 0.4
@@ -133,9 +134,10 @@ class TestApplyToMembers:
             [{"symbol": "2C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600},
              {"symbol": "3C1", "member_type": "COL", "width_mm": 550, "depth_mm": 550}])
         members = [{"name": "C1", "type": "COL", "confidence": 0.4}]
-        out, matched = await MemberScheduleService.apply_to_members(
+        out, matched, table_rows = await MemberScheduleService.apply_to_members(
             async_db_session, project.id, members)
         assert matched == 0, "階違いで曖昧な符号は誤寸法を入れず未確定のまま"
+        assert table_rows == 2
         assert out[0]["confidence"] == 0.4
 
 

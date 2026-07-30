@@ -1,0 +1,59 @@
+"""background_tasks への中間進捗ライター（2026-07-30 import-trust WS-C）
+
+背景（実測）:
+- 旧実装の進捗は celery の update_state（Redis 結果バックエンド）に書かれ、
+  UI がポーリングする DB の background_tasks 行には完了時まで何も反映されなかった
+  → 8分23秒の解析中、画面は PENDING/0% のまま（「進んでいるか分からない」の根因）
+
+設計:
+- 業務トランザクションと **別セッション** で即時 commit する。
+  パイプライン本体のセッションで書くと (a) 失敗時 rollback が進捗行まで巻き戻す
+  (b) 業務 commit 境界と混線する
+- 進捗書込の失敗で本処理を殺さない（握り潰してログのみ）
+- NullProgressReporter が既定＝同期フォールバック経路・既存テストは無変更で通る
+"""
+from __future__ import annotations
+
+import logging
+from uuid import UUID
+
+from sqlalchemy import update
+
+from src.db.models import BackgroundTask, TaskStatus
+
+logger = logging.getLogger(__name__)
+
+
+class NullProgressReporter:
+    """進捗を書かない無害な既定実装（同期フォールバック・テスト用）"""
+
+    async def report(self, phase: str, progress: int, message: str,
+                     extra: dict | None = None) -> None:
+        return None
+
+
+class TaskProgressReporter(NullProgressReporter):
+    def __init__(self, session_factory, task_db_id: UUID):
+        self._session_factory = session_factory
+        self._task_db_id = task_db_id
+
+    async def report(self, phase: str, progress: int, message: str,
+                     extra: dict | None = None) -> None:
+        try:
+            async with self._session_factory() as db:
+                await db.execute(
+                    update(BackgroundTask)
+                    .where(BackgroundTask.id == self._task_db_id)
+                    .values(
+                        status=TaskStatus.RUNNING,
+                        result={
+                            "progress": int(progress),
+                            "phase": phase,
+                            "message": message,
+                            **(extra or {}),
+                        },
+                    )
+                )
+                await db.commit()
+        except Exception:
+            logger.warning("進捗更新に失敗（処理は継続）", exc_info=True)

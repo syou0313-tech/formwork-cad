@@ -87,6 +87,12 @@ async def async_db_session(async_db_engine) -> AsyncGenerator[AsyncSession, None
 
 
 @pytest_asyncio.fixture(scope="function")
+async def async_session_factory(async_db_engine):
+    """セッション工場そのもの（TaskProgressReporter 等、別セッションを自作する対象のテスト用）"""
+    return async_sessionmaker(async_db_engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest_asyncio.fixture(scope="function")
 async def client(async_db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     """テスト用HTTPクライアント（DBセッション注入）"""
 

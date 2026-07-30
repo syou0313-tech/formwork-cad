@@ -8,7 +8,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
-import { projectsApi, spatialCalcApi } from '@/services/api';
+import { projectsApi } from '@/services/api';
+import { importTaskWatcher } from '@/services/importTaskWatcher';
+import { ImportProgressCard } from '@/components/ImportProgressCard';
 
 interface AIVisionImportPanelProps {
     onClose: () => void;
@@ -25,9 +27,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [pageCount, setPageCount] = useState<number | null>(null);
     const [page, setPage] = useState(1);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    // アンマウント後にポーリングを止める（パネルを閉じても裏で走り続ける野良ループ防止）
-    const cancelledRef = useRef(false);
-    useEffect(() => () => { cancelledRef.current = true; }, []);
+    // WS-C: ポーリングは importTaskWatcher（コンポーネント外シングルトン）が担う。
+    // パネルを閉じても追跡が続くため、旧 cancelledRef 方式は廃止
+    const activeImportTask = useProjectStore(s => s.activeImportTask);
 
     // ① 寸法表（断面リスト）の読み込み状態（2026-07-28 フェーズ1-2）
     const [scheduleFile, setScheduleFile] = useState<File | null>(null);
@@ -153,79 +155,29 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 selectedDrawingId
             );
 
-            // Celery 非同期経路（202 + task_id）は完了までポーリングする。
-            // 旧実装は 202 応答に存在しない extracted_count を即読みし、解析中でも
-            // 「インポート完了: undefined 部材」の成功偽装 toast を出していた。
-            // ポーリングは axios 経由（素の fetch は 401 自動リフレッシュ契約を迂回する）
-            let extractedCount: number = result.extracted_count ?? 0;
-            let scheduleMatched: number = result.schedule_matched ?? 0;
-            let warningMessage: string | null = null;
+            // 符号表ファースト案内（WS-B: 202 応答に W_SCHEDULE_EMPTY が載る）
+            if (result.warning?.message) {
+                toast.warning(result.warning.message, { duration: 12000 });
+            }
+
             if (result.task_id) {
-                const startedAt = Date.now();
-                const TIMEOUT_MS = 10 * 60 * 1000;
-                for (;;) {
-                    await new Promise(resolve => setTimeout(resolve, 2000));
-                    if (cancelledRef.current) {
-                        toast.dismiss(toastId);
-                        return;
-                    }
-                    if (Date.now() - startedAt > TIMEOUT_MS) {
-                        throw new Error('AI解析がタイムアウトしました。時間をおいて再実行してください');
-                    }
-                    let task;
-                    try {
-                        task = await spatialCalcApi.getTaskStatus(result.task_id);
-                    } catch {
-                        continue;  // 一時的な通信断はリトライ（タイムアウトが上限）
-                    }
-                    if (task.status === 'COMPLETED') {
-                        extractedCount = task.result?.members_created ?? 0;
-                        scheduleMatched = task.result?.schedule_matched ?? 0;
-                        warningMessage = task.result?.warning ?? null;
-                        break;
-                    }
-                    if (task.status === 'FAILED') {
-                        throw new Error(task.result?.message || task.error || 'AI解析に失敗しました');
-                    }
-                }
-            }
-
-            // Refresh project data to show new members（toast 集計に必要）
-            await useProjectStore.getState().fetchProject(currentProject.id);
-
-            // S1-1: 低確信度部材の件数を集計して CTA toast を出す
-            const store = useProjectStore.getState();
-            const threshold = store.confidenceThreshold;
-            const floor = store.currentProject?.floors.find(f => f.id === currentFloorId);
-            const lowConfidenceCount = floor?.members.filter(m => {
-                if (m.is_deleted) return false;
-                const conf = m.confidence_score ?? m.confidence ?? 1.0;
-                return conf < threshold;
-            }).length ?? 0;
-
-            if (lowConfidenceCount > 0) {
-                toast.success(
-                    `インポート完了: ${extractedCount} 部材（確信度 < ${threshold.toFixed(1)} が ${lowConfidenceCount} 件）`,
-                    {
-                        id: toastId,
-                        duration: 10000,
-                        action: {
-                            label: 'AI検査官モードで確認',
-                            onClick: () => {
-                                useProjectStore.getState().setAiReviewMode(true);
-                            },
-                        },
-                    }
-                );
+                // WS-C: 追跡は importTaskWatcher へ委譲。
+                // 旧実装（この場での for(;;) 2秒ポーリング＋10分固定タイムアウト）は
+                // パネルを閉じると追跡が切れ、バックエンド正常でもUIだけ失敗表示になっていた。
+                // 進捗は右下の ImportProgressCard（store駆動）で追え、リロードしても復帰する
+                importTaskWatcher.start({
+                    taskId: result.task_id,
+                    projectId: currentProject.id,
+                    floorId: currentFloorId,
+                    toastId,
+                });
+                onClose();
             } else {
-                const matchedNote = scheduleMatched > 0 ? `（寸法表から ${scheduleMatched} 件引当）` : '';
-                toast.success(`インポート完了: ${extractedCount} 部材${matchedNote}`, { id: toastId });
+                // 同期フォールバック経路（celery なし）: 即時結果が返る
+                await useProjectStore.getState().fetchProject(currentProject.id);
+                toast.success(`インポート完了: ${result.extracted_count ?? 0} 部材`, { id: toastId });
+                onClose();
             }
-            if (warningMessage) {
-                toast.warning(`寸法検証の注意: ${warningMessage}`, { duration: 10000 });
-            }
-
-            onClose();
 
         } catch (error: any) {
             console.error(error);
@@ -246,13 +198,15 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 <button
                     onClick={onClose}
                     disabled={loading}
-                    title={loading ? '解析中は閉じられません' : undefined}
+                    title={loading ? '送信中…' : '閉じる（解析中でも進捗は右下カードで追えます）'}
                     className="text-gray-400 hover:text-white text-xl disabled:opacity-30 disabled:cursor-not-allowed"
                 >✕</button>
             </div>
 
             {/* Content */}
             <div className="space-y-4">
+                {/* 実行中タスクの進捗（WS-C。パネルを開き直した時もここに出る） */}
+                {activeImportTask && <ImportProgressCard />}
                 <div className="p-3 bg-indigo-900/30 border border-indigo-500/50 rounded text-sm text-indigo-200">
                     実際の構造図は「①寸法表（断面リスト）→②伏図（配置図）」の順で読み込むと、
                     伏図の符号（C1・G1 等）に寸法が自動で入ります。

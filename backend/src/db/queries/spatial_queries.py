@@ -715,7 +715,10 @@ WITH face_dump AS (
         m.id,
         m.floor_id,
         m.type,
-        d.path[1] AS face_idx,
+        -- face_idx は WITH ORDINALITY の連番（部材内で常に一意）。
+        -- 旧 d.path[1] は入れ子ジオメトリでピース番号に潰れ、複数の面が同一キーに
+        -- 畳まれて面積が過小になり得た（2026-07-31 敵対レビュー・現行格納形では等価）
+        d.face_ord AS face_idx,
         d.geom as face_geom,
         m.solid_geometry as solid
     FROM members m
@@ -726,7 +729,7 @@ WITH face_dump AS (
             THEN COALESCE(m.net_geometry, m.solid_geometry)
             ELSE ST_Force3D(COALESCE(m.net_geometry, m.solid_geometry))
         END
-    ) d
+    ) WITH ORDINALITY AS d(path, geom, face_ord)
     WHERE f.project_id = :project_id
       AND COALESCE(m.is_deleted, false) = false
 ),

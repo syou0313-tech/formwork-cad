@@ -151,6 +151,45 @@ export const drawingsApi = {
     },
     thumbnailUrl: (projectId: string, drawingId: string, page: number) =>
         `/api/projects/${projectId}/drawings/${drawingId}/pages/${page}/thumbnail`,
+    // WS-E: 頁役割のAI判定（202 + task_id。結果は Drawing.page_roles にも保存される）
+    classifyPages: async (projectId: string, drawingId: string) => {
+        const res = await api.post(`/api/projects/${projectId}/drawings/${drawingId}/classify-pages`);
+        return res.data;
+    },
+};
+
+// WS-E: 複数ページ一括取込
+export interface BatchPageEntry {
+    page: number;
+    role: 'FLOOR_PLAN' | 'SCHEDULE';
+    floor_id?: string | null;
+}
+export const batchImportApi = {
+    start: async (projectId: string, floorId: string, drawingId: string,
+                  mode: 'replace' | 'append', pages: BatchPageEntry[]) => {
+        const res = await api.post(
+            `/api/projects/${projectId}/floors/${floorId}/import/ai/batch`,
+            { drawing_id: drawingId, mode, pages });
+        return res.data;  // 202 { task_id }
+    },
+};
+
+// WS-F: 積算準備チェックリスト
+export interface ReadinessItem {
+    key: string;
+    level: 'ok' | 'warning' | 'error';
+    label_ja: string;
+    count: number | null;
+    hint_ja?: string | null;
+}
+export const readinessApi = {
+    get: async (projectId: string): Promise<{
+        items: ReadinessItem[];
+        summary: { errors: number; warnings: number; ok: number; can_calculate: boolean };
+    }> => {
+        const res = await api.get(`/api/projects/${projectId}/readiness`);
+        return res.data;
+    },
 };
 
 // 内訳書 API（2026-07-30 フェーズ3-3: 視覚トレーサビリティ）
@@ -315,9 +354,14 @@ export const spatialCalcApi = {
         });
         return res.data; // { task_id: '...', message: '...' }
     },
-    // Poll task status
+    // Poll task status（AI取込・頁分類・積算タスク共通）
     getTaskStatus: async (taskId: string) => {
         const res = await api.get(`/api/spatial-calc/tasks/${taskId}`);
+        return res.data;
+    },
+    // Cancel a running task (WS-C: celery revoke best-effort + status=cancelled)
+    cancelTask: async (taskId: string) => {
+        const res = await api.post(`/api/spatial-calc/tasks/${taskId}/cancel`);
         return res.data;
     },
     // Get Net Geometries (SFCGAL results)

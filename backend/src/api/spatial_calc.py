@@ -128,6 +128,52 @@ async def get_task_status(
     }
 
 
+@router.post("/tasks/{task_id}/cancel")
+async def cancel_task(
+    task_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """実行中タスクの中止（WS-C・2026-07-30）
+
+    ベストエフォート: celery revoke(terminate=True) でワーカー子プロセスを止める。
+    パイプラインは業務トランザクション内で走るため、途中終了しても rollback で
+    顧客データは無傷（受け入れゲートと同じ保証構造）。
+    ワーカーが直前に完了していた場合は完了が勝つ競合があり得る（許容）。
+    テナント絞りは get_task_status と同じ制約（BackgroundTask に organization_id なし・
+    UUID 推測困難＋認証必須）。organization_id 追加時に org 照合を入れること。
+    """
+    result = await db.execute(select(BackgroundTask).where(BackgroundTask.id == task_id))
+    task = result.scalar_one_or_none()
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+        return {"id": task.id, "status": task.status,
+                "message": "タスクは既に終了しています"}
+
+    celery_task_id = (task.result or {}).get("celery_task_id")
+    if celery_task_id:
+        try:
+            from src.celery_app import celery_app
+            celery_app.control.revoke(celery_task_id, terminate=True)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).warning(
+                f"celery revoke に失敗（DB側は中止扱いにする）: {celery_task_id}", exc_info=True)
+
+    task.status = TaskStatus.FAILED
+    task.result = {
+        **(task.result or {}),
+        "progress": 100,
+        "status": "cancelled",
+        "message": "ユーザーの操作で中止しました",
+    }
+    task.error = "cancelled by user"
+    await db.commit()
+    return {"id": task.id, "status": task.status, "message": "中止しました"}
+
+
 @router.get("/floors/{floor_id}/net-geometries")
 async def get_floor_geometries(
     floor_id: UUID,

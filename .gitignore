@@ -82,3 +82,6 @@ backend/dev_tools/
 /ngrok.yml
 backend/uploads/
 docs/customer-materials/handover/
+
+# Claude Code のセッション worktree（WS-G 等の並行実装作業場・コミット対象外）
+/.claude/

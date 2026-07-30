@@ -143,6 +143,10 @@ app.include_router(snapshots.router, prefix="/api", tags=["Snapshots"])
 app.include_router(spatial_calc.router, prefix="/api/spatial-calc", tags=["Spatial Calculation"])
 app.include_router(master_data.router, prefix="/api", tags=["Master Data"])
 app.include_router(import_routes.router, prefix="/api", tags=["Import"])
+
+# 積算準備チェックリスト（WS-F・2026-07-31: 足りない物を人間に促す）
+from src.api import readiness
+app.include_router(readiness.router, prefix="/api", tags=["Readiness"])
 app.include_router(invitations.router, prefix="/api/invitations", tags=["Invitations"])
 app.include_router(organizations.router, prefix="/api/organizations", tags=["Organizations"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Admin Dashboard"])

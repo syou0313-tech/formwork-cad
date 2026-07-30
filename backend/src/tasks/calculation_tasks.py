@@ -284,6 +284,7 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
 
     logger.info(f"Starting AI import for project: {project_id}, floor: {floor_id}")
 
+    progress_engine = None  # finally での dispose 用（作成前の例外でも参照可能に）
     try:
         self.update_state(state='PROGRESS', meta={'status': 'AI解析中', 'progress': 10})
 
@@ -296,7 +297,27 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
         engine = create_async_engine(async_db_url)
         async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
+        # 進捗レポーター（WS-C）: 業務トランザクションと別セッションで
+        # background_tasks 行へ即時反映する。UI は同じ行を2秒毎ポーリング済み。
+        #
+        # ⚠ 専用 engine が必須（同一 engine の共有は不可・2026-07-31 実機スモークで検出）:
+        # 空間計算は pg_temp 関数（コネクションローカル）に依存しており、
+        # レポーターが同じプールのコネクションを奪うとパイプラインの後続文が
+        # 別コネクションに載り替わり「schema "pg_temp" does not exist」で死ぬ
+        from src.services.task_progress import TaskProgressReporter
+        progress_engine = create_async_engine(async_db_url) if task_db_id else None
+        reporter = (
+            TaskProgressReporter(
+                sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
+                UUID(task_db_id),
+            ) if task_db_id else None
+        )
+
         async def run_import():
+            # 投入後無音の根治: 実行開始を即座に RUNNING で可視化する
+            if reporter:
+                await reporter.report("START", 3, "解析を開始しました")
+
             async with async_session() as db:
                 self.update_state(state='PROGRESS', meta={'status': 'パイプライン実行中', 'progress': 30})
 
@@ -309,31 +330,63 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                     page=page,
                     mode=mode,
                     drawing_id=UUID(drawing_id) if drawing_id else None,
+                    progress=reporter,
                 )
 
                 # BackgroundTask テーブルを更新
                 # 対象は task_db_id で一意特定する（旧実装の name 一致更新は
                 # 同名の過去タスク行まで巻き込み、かつパイプラインの実キー
                 # extracted_count でなく存在しない members_created を読んで常に0だった）
-                status = TaskStatus.COMPLETED if result.get("status") != "FAILED" else TaskStatus.FAILED
+                #
+                # 結果契約（WS-B・2026-07-30。既存キーは全維持＝旧UIポーリング互換）:
+                # - REJECTED（受け入れ検証ゲート却下・DB無傷）→ FAILED + result.status="rejected"
+                # - 警告あり成功 → COMPLETED + result.status="warning"（「AI解析完了」と同じ顔をさせない）
+                # - クリーン成功 → COMPLETED + result.status="success"
+                raw_status = result.get("status")
+                is_failed = raw_status in ("FAILED", "REJECTED")
+                status = TaskStatus.FAILED if is_failed else TaskStatus.COMPLETED
                 validation = result.get("dimension_validation") or {}
+                warnings_list = result.get("warnings") or []
                 where_clause = (
                     BackgroundTask.id == UUID(task_db_id) if task_db_id
                     else BackgroundTask.name == f"ai-import-{project_id}"
                 )
+                # 表示文言: パイプラインが構造化エラー（日本語・error_code付き）を
+                # 返した場合はそれを使い、生の英語詳細は error 列に残す（調査用）
+                fail_message = result.get("error") or "AI解析に失敗しました"
+                if raw_status == "REJECTED":
+                    message = f"取り込みを中止しました: {fail_message}"
+                    result_status = "rejected"
+                elif is_failed:
+                    message = f"エラー: {fail_message}"
+                    result_status = "failed"
+                elif warnings_list:
+                    message = f"AI解析完了（警告{len(warnings_list)}件）"
+                    result_status = "warning"
+                else:
+                    message = "AI解析完了"
+                    result_status = "success"
                 await db.execute(
                     update(BackgroundTask)
                     .where(where_clause)
                     .values(
                         status=status,
+                        error=(result.get("error_detail") or result.get("error")) if is_failed else None,
                         result={
                             "progress": 100,
-                            "message": "AI解析完了" if status == TaskStatus.COMPLETED else f"エラー: {result.get('error')}",
-                            "status": "success" if status == TaskStatus.COMPLETED else "failed",
+                            "message": message,
+                            "status": result_status,
+                            "error_code": result.get("error_code"),
+                            "errors": result.get("errors"),
+                            "warnings": warnings_list,
                             "members_created": result.get("extracted_count", 0),
                             "schedule_matched": result.get("schedule_matched", 0),
                             "resolved_count": result.get("resolved_count", 0),
-                            "warning": validation.get("message") if validation.get("status") == "WARNING" else None,
+                            # 旧キー互換（既存UIは result.warning を単文表示する）
+                            "warning": (
+                                validation.get("message") if validation.get("status") == "WARNING"
+                                else (warnings_list[0]["message"] if warnings_list else None)
+                            ),
                         },
                     ),
                 )
@@ -342,6 +395,10 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 return result
 
         result = asyncio.run(run_import())
+
+        if progress_engine is not None:
+            asyncio.run(progress_engine.dispose())
+            progress_engine = None
 
         logger.info(f"AI import completed for project: {project_id}")
         return {"status": "success", "project_id": project_id, "result": str(result)}
@@ -353,6 +410,9 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
         # まま残り、フロントのポーリングが実エラーを表示できず10分タイムアウトしていた
         try:
             async def mark_failed():
+                # 表示は日本語のコード文言・生の例外詳細は error 列へ（P6・WS-A）
+                from src.core.error_codes import classify_exception, user_message
+                code = classify_exception(e)
                 url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
                 engine = create_async_engine(url)
                 session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -367,7 +427,8 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                         .values(
                             status=TaskStatus.FAILED,
                             error=str(e),
-                            result={"progress": 0, "message": f"エラー: {str(e)}", "status": "failed"},
+                            result={"progress": 0, "message": f"エラー: {user_message(code)}",
+                                    "status": "failed", "error_code": code},
                         )
                     )
                     await db.commit()
@@ -379,6 +440,12 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
         self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
     finally:
+        # 進捗レポーター専用 engine の回収（異常経路でも接続を残さない）
+        if progress_engine is not None:
+            try:
+                asyncio.run(progress_engine.dispose())
+            except Exception:
+                pass
         # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）。
         # 保管済み図面（preserve_file=True）は再利用資産のため削除しない
         if not preserve_file:
@@ -386,3 +453,220 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 os.remove(file_path)
             except OSError:
                 pass
+
+
+@celery_app.task(bind=True, name="classify_drawing_pages", soft_time_limit=900)
+def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_id: str):
+    """保管済み図面の全頁の役割（伏図/符号表/立面・断面/詳細/表紙/その他）をAI判定する。
+
+    WS-E（2026-07-31）一括取込の第0段。結果は Drawing.page_roles と
+    background_tasks.result に保存し、UIが初期値として表示する
+    （人間の修正が常に勝つ＝分類は既定値であって固定でない）。
+    文字精読が不要なため flash・100dpi で呼びコストを抑える。
+    """
+    import asyncio
+
+    from sqlalchemy import select, update
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from src.config import settings
+    from src.db.models import BackgroundTask, Drawing, TaskStatus
+    from src.services.ai_vision_service import AIVisionService
+    from src.services.drawing_preprocess_service import DrawingPreprocessService
+    from src.services.drawing_service import DrawingService
+    from src.services.settings_service import SettingsService
+    from src.services.task_progress import TaskProgressReporter
+
+    logger.info(f"Classifying drawing pages: project={project_id} drawing={drawing_id}")
+    async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+    engine = create_async_engine(async_db_url)
+    session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    progress_engine = create_async_engine(async_db_url)
+    reporter = TaskProgressReporter(
+        sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
+        UUID(task_db_id))
+
+    async def run() -> dict:
+        async with session_factory() as db:
+            drawing = (await db.execute(
+                select(Drawing).where(Drawing.id == UUID(drawing_id),
+                                      Drawing.project_id == UUID(project_id))
+            )).scalar_one_or_none()
+            if drawing is None:
+                raise ValueError("指定の図面が見つかりません")
+            content = DrawingService.read_bytes(drawing)
+
+            from sqlalchemy import text as sql_text
+            org_row = (await db.execute(
+                sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": project_id})).first()
+            api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
+            model_pro, model_flash = (await SettingsService.get_gemini_models(db, org_row[0])
+                                      if org_row else (None, None))
+            ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+
+            is_pdf = drawing.mime == "application/pdf"
+            page_count = drawing.page_count if is_pdf else 1
+            pages: list[dict] = []
+            for p in range(1, page_count + 1):
+                await reporter.report(
+                    "CLASSIFY", 5 + int(p / page_count * 90),
+                    f"{p}/{page_count}頁目の種類を判定しています",
+                    extra={"current_page": p, "total_pages": page_count, "pages": pages})
+                if is_pdf:
+                    png = DrawingPreprocessService.pdf_page_to_png_bytes(content, p, dpi=100)
+                    mime = "image/png"
+                else:
+                    png, mime = content, drawing.mime
+                res = await ai.classify_page(png, mime_type=mime)
+                pages.append({
+                    "page": p,
+                    "role": res.get("page_type") or "OTHER",
+                    "title": res.get("title"),
+                    "floor_label": res.get("floor_label"),
+                    "confidence": res.get("confidence", 0.0),
+                    "ok": bool(res.get("success")),
+                })
+
+            drawing.page_roles = pages
+            await db.execute(
+                update(BackgroundTask)
+                .where(BackgroundTask.id == UUID(task_db_id))
+                .values(status=TaskStatus.COMPLETED,
+                        result={"progress": 100, "phase": "DONE", "status": "success",
+                                "message": f"頁の種類を判定しました（全{page_count}頁）",
+                                "pages": pages, "total_pages": page_count}))
+            await db.commit()
+            return {"pages": pages}
+
+    try:
+        result = asyncio.run(run())
+        return {"status": "success", "drawing_id": drawing_id,
+                "page_count": len(result["pages"])}
+    except Exception as e:
+        logger.exception(f"Page classification failed: {e}")
+        try:
+            async def mark_failed():
+                from src.core.error_codes import classify_exception, user_message
+                code = classify_exception(e)
+                async with session_factory() as db:
+                    await db.execute(
+                        update(BackgroundTask)
+                        .where(BackgroundTask.id == UUID(task_db_id))
+                        .values(status=TaskStatus.FAILED, error=str(e),
+                                result={"progress": 0, "status": "failed",
+                                        "message": f"エラー: {user_message(code)}",
+                                        "error_code": code}))
+                    await db.commit()
+            asyncio.run(mark_failed())
+        except Exception as mark_err:
+            logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
+        raise
+    finally:
+        try:
+            asyncio.run(progress_engine.dispose())
+            asyncio.run(engine.dispose())
+        except Exception:
+            pass
+
+
+@celery_app.task(bind=True, name="import_ai_batch", soft_time_limit=3600)
+def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_id: str,
+                         mode: str, pages_plan: list, task_db_id: str):
+    """複数ページ一括取込（WS-E・2026-07-31）。
+
+    人間確認済みの実行計画 pages_plan（[{page, role, floor_id?}]）を1タスク直列で処理する:
+    1. SCHEDULE 頁を先に読み member_schedules へ保存（符号表ファーストの構造的保証）
+    2. FLOOR_PLAN 頁を順に run_import_pipeline（階ごとに初回のみ指定 mode・以降 append・
+       立体計算はスキップ）
+    3. 最後に1回だけ立体計算＋型枠面積（頁数×数分への悪化を構造的に防ぐ）
+    頁単位の失敗・却下は記録して次頁へ継続する（全滅のみ FAILED）。
+    """
+    import asyncio
+
+    from sqlalchemy import select, update
+    from sqlalchemy import text as sql_text
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from src.config import settings
+    from src.db.models import BackgroundTask, Drawing, TaskStatus
+    from src.services.ai_vision_service import AIVisionService
+    from src.services.batch_import_service import BatchImportService
+    from src.services.drawing_service import DrawingService
+    from src.services.settings_service import SettingsService
+    from src.services.task_progress import TaskProgressReporter
+
+    logger.info(f"Batch AI import: project={project_id} drawing={drawing_id} "
+                f"pages={[p.get('page') for p in pages_plan]}")
+    async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+    engine = create_async_engine(async_db_url)
+    session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    progress_engine = create_async_engine(async_db_url)
+    reporter = TaskProgressReporter(
+        sessionmaker(progress_engine, class_=AsyncSession, expire_on_commit=False),
+        UUID(task_db_id))
+
+    async def run() -> dict:
+        async with session_factory() as db:
+            drawing = (await db.execute(
+                select(Drawing).where(Drawing.id == UUID(drawing_id),
+                                      Drawing.project_id == UUID(project_id))
+            )).scalar_one_or_none()
+            if drawing is None:
+                raise ValueError("指定の図面が見つかりません")
+            content = DrawingService.read_bytes(drawing)
+
+            org_row = (await db.execute(
+                sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": project_id})).first()
+            api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
+            model_pro, model_flash = (await SettingsService.get_gemini_models(db, org_row[0])
+                                      if org_row else (None, None))
+            ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+
+            # 中核ループはサービス側（順序・mode決定・失敗継続・計算1回をテスト可能に分離）
+            outcome = await BatchImportService.run(
+                db=db, ai=ai, content=content,
+                project_id=UUID(project_id), default_floor_id=UUID(default_floor_id),
+                drawing_id=UUID(drawing_id), mode=mode,
+                pages_plan=pages_plan, reporter=reporter,
+            )
+
+            await db.execute(
+                update(BackgroundTask)
+                .where(BackgroundTask.id == UUID(task_db_id))
+                .values(status=TaskStatus[outcome["task_status"]],
+                        result=outcome["result"]))
+            await db.commit()
+            return {"status": outcome["result"]["status"]}
+
+    try:
+        result = asyncio.run(run())
+        return {"status": result["status"], "project_id": project_id}
+    except Exception as e:
+        logger.exception(f"Batch AI import failed: {e}")
+        try:
+            async def mark_failed():
+                from src.core.error_codes import classify_exception, user_message
+                code = classify_exception(e)
+                async with session_factory() as db:
+                    await db.execute(
+                        update(BackgroundTask)
+                        .where(BackgroundTask.id == UUID(task_db_id))
+                        .values(status=TaskStatus.FAILED, error=str(e),
+                                result={"progress": 0, "status": "failed",
+                                        "message": f"エラー: {user_message(code)}",
+                                        "error_code": code}))
+                    await db.commit()
+            asyncio.run(mark_failed())
+        except Exception as mark_err:
+            logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
+        raise
+    finally:
+        try:
+            asyncio.run(progress_engine.dispose())
+            asyncio.run(engine.dispose())
+        except Exception:
+            pass

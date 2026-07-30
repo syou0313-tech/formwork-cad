@@ -75,3 +75,65 @@ class TestImportModes:
             "SELECT name FROM members WHERE floor_id = :f"), {"f": str(floor.id)})).all()]
         assert "旧C1" in names and "確定W1" in names, "追記モードは既存を消さない"
         assert len(names) > before, "新部材が追記されている"
+
+
+class TestValidationGateProtectsData:
+    """受け入れ検証ゲート（2026-07-30 WS-B）の生命線:
+    却下時は replace でもスナップショット・DELETE・INSERT が一切走らない＝顧客データ無傷
+    """
+
+    async def test_rejected_import_leaves_members_intact(
+        self, async_db_session, test_organization, test_user, monkeypatch,
+    ):
+        from src.services.ai_vision_service import AIVisionService
+        project, floor = await _make_floor(async_db_session, test_organization, test_user)
+
+        # 2026-07-30 実測の実応答（8頁目・2回連続クラッシュさせたもの）を注入
+        monkeypatch.setattr(AIVisionService, "mock_extraction", lambda self: {
+            "success": True,
+            "members": [{"type": "SLB", "name": "S?", "is_anchor": False,
+                         "relative_x": 0.0, "relative_y": 0.0, "pickup_order": 1}],
+            "building_dimensions": {"width": 0.0, "depth": 0.0,
+                                    "grid_spacings_x": None, "grid_spacings_y": None},
+        })
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=project.id, image_data=b"",
+            floor_id=floor.id, use_mock=True, mode="replace",
+        )
+        assert result["status"] == "REJECTED"
+        assert result["step"] == "VALIDATION_GATE"
+        assert result["error_code"] == "E_DIM_ZERO"
+        assert "読み取れませんでした" in result["error"], "顧客に見せられる日本語である"
+
+        # 既存部材（未確定含む）が1件も消えていない
+        names = [r[0] for r in (await async_db_session.execute(text(
+            "SELECT name FROM members WHERE floor_id = :f AND COALESCE(is_deleted,false)=false"),
+            {"f": str(floor.id)})).all()]
+        assert "旧C1" in names, "却下時は未確定部材も消えない（DELETE 未実行）"
+        assert "確定W1" in names
+
+        # スナップショットも作られない（却下＝DBに何も書かない）
+        snap = (await async_db_session.execute(text(
+            "SELECT count(*) FROM snapshots WHERE project_id = :p"),
+            {"p": str(project.id)})).scalar_one()
+        assert snap == 0
+
+    async def test_success_with_warnings_returns_warnings(
+        self, async_db_session, test_organization, test_user, monkeypatch,
+    ):
+        """柱0本＝要確認で受理し、warnings が結果に載る（沈黙しない）"""
+        from src.services.ai_vision_service import AIVisionService
+        project, floor = await _make_floor(async_db_session, test_organization, test_user)
+
+        base = AIVisionService(api_key=None).mock_extraction()
+        base["members"] = [m for m in base["members"] if m["type"] != "COL"]
+        monkeypatch.setattr(AIVisionService, "mock_extraction", lambda self: base)
+
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=project.id, image_data=b"",
+            floor_id=floor.id, use_mock=True, mode="append",
+        )
+        assert result["status"] == "SUCCESS"
+        assert result["gate_verdict"] == "NEEDS_REVIEW"
+        codes = [w["code"] for w in result["warnings"]]
+        assert "W_NO_COLUMNS" in codes

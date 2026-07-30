@@ -362,12 +362,19 @@ class SpatialCalculationServiceV2:
         total_updated = 0
         for target_type, subtrahend_types in priority_chain:
             subtrahend_list = "', '".join(subtrahend_types)
+            # WS-G 安全サブセット（2026-07-31）: EXISTS を同一プロジェクト・生存部材に限定。
+            # 旧版は floors JOIN が無く、座標が重なる他案件・他テナントの部材や
+            # ソフト削除済み部材まで減算候補に評価していた（テナント境界 兼 正確性）
             find_sql = text(f"""
                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
                 WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
+                  AND COALESCE(m.is_deleted, false) = false
                   AND EXISTS (
-                      SELECT 1 FROM members s WHERE s.type IN ('{subtrahend_list}') 
+                      SELECT 1 FROM members s JOIN floors fs ON s.floor_id = fs.id
+                      WHERE fs.project_id = :project_id
+                      AND s.type IN ('{subtrahend_list}')
                       AND s.solid_geometry IS NOT NULL
+                      AND COALESCE(s.is_deleted, false) = false
                       AND ST_ZMax(s.solid_geometry) >= ST_ZMin(m.net_geometry)
                       AND ST_ZMin(s.solid_geometry) <= ST_ZMax(m.net_geometry)
                       AND s.solid_geometry &&& m.net_geometry
@@ -379,11 +386,15 @@ class SpatialCalculationServiceV2:
                 try:
                     # Savepoint per member calculation
                     async with db.begin_nested():
+                        # SFCGAL は減算失敗のたび全ジオメトリを有理数表記で NOTICE ダンプする
+                        # （数KB×数百回＝2026-07-30 実測の DB CPU 97% の一因）。数値に影響しない
+                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
                         calc_sql = text(f"""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
                                 SELECT array_agg(s.solid_geometry) FROM members s JOIN floors fs ON s.floor_id = fs.id
-                                WHERE fs.project_id = :project_id AND s.type IN ('{subtrahend_list}') 
+                                WHERE fs.project_id = :project_id AND s.type IN ('{subtrahend_list}')
                                 AND s.solid_geometry IS NOT NULL
+                                AND COALESCE(s.is_deleted, false) = false
                                 AND ST_ZMax(s.solid_geometry) >= ST_ZMin(members.net_geometry)
                                 AND ST_ZMin(s.solid_geometry) <= ST_ZMax(members.net_geometry)
                                 AND s.solid_geometry &&& members.net_geometry
@@ -411,6 +422,8 @@ class SpatialCalculationServiceV2:
             for row in (await db.execute(wall_op_sql, {"project_id": str(project_id)})).all():
                 try:
                     async with db.begin_nested():
+                        # NOTICE ダンプ抑制（上記と同じ・数値に影響しない）
+                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
                         # Pass array of geometries directly to iterative_3d_diff
                         await db.execute(text("""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, :geoms)
@@ -677,6 +690,18 @@ class SpatialCalculationServiceV2:
                         """), row)
                     except Exception:
                         pass  # ログ書込み失敗は計算結果に影響させない
+
+            # 1b. 完全消滅部材（減算で体積ゼロ＝空ジオメトリ）の型枠を 0 に確定する。
+            # 面が出ないため area_map に載らず、旧値が無言残置されて採用され続ける
+            # （2026-07-31 敵対レビュー確定）。0 は「上位部材に完全に食われた」正当な値
+            await db.execute(text("""
+                UPDATE members m SET formwork_area_sfcgal = 0
+                FROM floors f
+                WHERE m.floor_id = f.id AND f.project_id = CAST(:pid AS uuid)
+                  AND COALESCE(m.is_locked, false) = false
+                  AND COALESCE(m.is_deleted, false) = false
+                  AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
+            """), {"pid": str(project_id)})
 
             # 2. 計算できなかった部材にフラグを立てる（NULLのみ。0は全面接触として容認）
             await db.execute(sq.FLAG_UNQUANTIFIABLE_MEMBERS, {"pid": str(project_id)})

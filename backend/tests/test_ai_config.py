@@ -176,3 +176,119 @@ class TestAiConfigApi:
         r = await client.post("/api/admin/ai-config/test")
         assert r.status_code == 200
         assert r.json()["success"] is False  # 偽キーは認証エラー
+
+
+# ============================================================
+# モデル設定（2026-07-30 import-trust WS-A: use_pro 実効化）
+# ============================================================
+
+class TestGeminiModelConfig:
+    """固定する仕様:
+    - pro/flash が別モデルとして初期化される（旧実装は両方 flash で use_pro が無効）
+    - モデル名の優先順: 明示引数（DB・組織別）> config（env）> ハードコード既定
+    - max_output_tokens が generation_config に常時入る（未指定は JSON 途中切れの主因）
+    """
+
+    def test_pro_and_flash_models_distinct_by_default(self, monkeypatch):
+        import src.services.gemini_service as gs
+        created = []
+
+        class FakeModel:
+            def __init__(self, name):
+                self.model_name = name
+                created.append(name)
+
+        monkeypatch.setattr(gs.genai, "configure", lambda **kw: None)
+        monkeypatch.setattr(gs.genai, "GenerativeModel", FakeModel)
+        svc = gs.GeminiService(api_key="AIzaTEST_dummy")
+        assert svc.enabled
+        assert svc.model_pro_name != svc.model_flash_name
+        assert created == [svc.model_pro_name, svc.model_flash_name]
+
+    def test_explicit_args_override_settings(self, monkeypatch):
+        import src.services.gemini_service as gs
+        monkeypatch.setattr(gs.genai, "configure", lambda **kw: None)
+        monkeypatch.setattr(gs.genai, "GenerativeModel", lambda name: name)
+        svc = gs.GeminiService(api_key="AIzaTEST_dummy",
+                               model_pro="org-pro", model_flash="org-flash")
+        assert svc.model_pro_name == "org-pro"
+        assert svc.model_flash_name == "org-flash"
+
+    def test_max_output_tokens_configured(self):
+        from src.config import settings
+        assert settings.GEMINI_MAX_OUTPUT_TOKENS >= 8192
+
+
+class TestGeminiResponseGuards:
+    """応答実体検査: 空応答→E_AI_BLOCKED / MAX_TOKENS→E_AI_TRUNCATED（日本語文言）"""
+
+    @staticmethod
+    def _service(monkeypatch, response):
+        import src.services.gemini_service as gs
+        monkeypatch.setattr(gs.genai, "configure", lambda **kw: None)
+
+        class FakeModel:
+            def __init__(self, name):
+                self.name = name
+
+            def generate_content(self, *a, **kw):
+                return response
+
+        monkeypatch.setattr(gs.genai, "GenerativeModel", FakeModel)
+        return gs.GeminiService(api_key="AIzaTEST_dummy")
+
+    @pytest.mark.asyncio
+    async def test_empty_candidates_returns_blocked(self, monkeypatch):
+        class R:
+            candidates = []
+        svc = self._service(monkeypatch, R())
+        out = await svc.analyze_with_prompt(b"img", "sys", "user")
+        assert out["success"] is False
+        assert out["error_code"] == "E_AI_BLOCKED"
+        assert "AI" in out["error"] and "NoneType" not in out["error"]
+
+    @pytest.mark.asyncio
+    async def test_max_tokens_returns_truncated(self, monkeypatch):
+        class FR:
+            name = "MAX_TOKENS"
+
+        class Cand:
+            finish_reason = FR()
+
+        class R:
+            candidates = [Cand()]
+        svc = self._service(monkeypatch, R())
+        out = await svc.analyze_with_prompt(b"img", "sys", "user")
+        assert out["success"] is False
+        assert out["error_code"] == "E_AI_TRUNCATED"
+        assert "切れ" in out["error"]
+
+    @pytest.mark.asyncio
+    async def test_pro_unavailable_falls_back_to_flash(self, monkeypatch):
+        """pro が 404 → flash で完走し model_fallback=True が返る"""
+        import src.services.gemini_service as gs
+        monkeypatch.setattr(gs.genai, "configure", lambda **kw: None)
+
+        class GoodResponse:
+            text = '{"members": []}'
+
+            class _C:
+                finish_reason = None
+            candidates = [_C()]
+
+        class FakeModel:
+            def __init__(self, name):
+                self.name = name
+
+            def generate_content(self, *a, **kw):
+                if "pro" in self.name:
+                    raise Exception("404 models/gemini-pro-latest is not found")
+                return GoodResponse()
+
+        monkeypatch.setattr(gs.genai, "GenerativeModel", FakeModel)
+        svc = gs.GeminiService(api_key="AIzaTEST_dummy",
+                               model_pro="fake-pro", model_flash="fake-flash")
+        out = await svc.analyze_with_prompt(b"img", "sys", "user", use_pro=True)
+        assert out["success"] is True
+        assert out["model_fallback"] is True
+        assert out["model_used"] == "fake-flash"

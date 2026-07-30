@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 # 設定キー（DBの organization_settings.key）
 GEMINI_API_KEY = "gemini_api_key"
+# モデル名（秘密情報ではないが、既存の key-value 基盤に相乗りして
+# 組織別上書きを可能にする。未設定なら None → config の env/既定値へフォールバック）
+GEMINI_MODEL_PRO = "gemini_model_pro"
+GEMINI_MODEL_FLASH = "gemini_model_flash"
 
 
 class SettingsService:
@@ -70,3 +74,12 @@ class SettingsService:
     async def get_gemini_api_key(db: AsyncSession, organization_id: UUID) -> str | None:
         """組織の Gemini APIキーを取得（管理画面で登録した値）"""
         return await SettingsService.get_secret(db, organization_id, GEMINI_API_KEY)
+
+    @staticmethod
+    async def get_gemini_models(
+        db: AsyncSession, organization_id: UUID,
+    ) -> tuple[str | None, str | None]:
+        """組織別のモデル名上書き（pro, flash）。未設定は None＝config へフォールバック"""
+        pro = await SettingsService.get_secret(db, organization_id, GEMINI_MODEL_PRO)
+        flash = await SettingsService.get_secret(db, organization_id, GEMINI_MODEL_FLASH)
+        return pro, flash

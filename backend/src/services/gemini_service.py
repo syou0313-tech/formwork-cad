@@ -30,19 +30,34 @@ class GeminiService:
     - 全ての解析ステップをログに記録
     """
 
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model_pro: Optional[str] = None,
+        model_flash: Optional[str] = None,
+    ):
         # 鍵の優先順: 明示引数（管理画面でDB登録した組織別キー）> 環境変数（開発・既定）
+        # モデル名の優先順: 明示引数（DB・組織別）> 環境変数（config）> ハードコード既定
+        # 旧実装は両スロットに flash が入っており use_pro=True が構造的に無効だった
+        # （2026-07-30 実測）。pro が 404/quota の環境では analyze_with_prompt が
+        # flash へ自動フォールバックするため、pro 既定化で取込が止まることはない
         resolved_key = api_key or settings.GEMINI_API_KEY
+        self.model_pro_name = model_pro or settings.GEMINI_MODEL_PRO
+        self.model_flash_name = model_flash or settings.GEMINI_MODEL_FLASH
         if resolved_key:
             genai.configure(api_key=resolved_key)
-            # 固定版は新規キーで打ち切られる（2.0/2.5 は 2026-07 実測で quota 0 / 404）ため
-            # Google のローリングエイリアスで現行 flash を追従する
-            self.model = genai.GenerativeModel('gemini-flash-latest')
-            self.flash_model = genai.GenerativeModel('gemini-flash-latest')
+            self.model = genai.GenerativeModel(self.model_pro_name)
+            self.flash_model = genai.GenerativeModel(self.model_flash_name)
             self.enabled = True
         else:
             logger.warning("Gemini APIキー未設定。MOCK モードで動作します。")
             self.enabled = False
+
+    @staticmethod
+    def _is_model_unavailable(error_text: str) -> bool:
+        """モデル自体が使えない系のエラーか（→ flash へのフォールバック対象）"""
+        t = error_text.lower()
+        return any(s in t for s in ("404", "not found", "does not exist", "is not supported", "permission"))
 
     async def call_vision_model_direct(self, image_path: str, prompt: str) -> str:
         """
@@ -126,7 +141,9 @@ class GeminiService:
                 full_prompt = f"{system_prompt}\n{examples_text}\n{user_prompt}"
 
             # Generation Configの構築
-            generation_config = {}
+            # max_output_tokens は常時指定: 未指定だと大きい図面で JSON が途中で切れ
+            # 「JSONパースエラー」として表面化していた（2026-07-30 実測の解析失敗）
+            generation_config = {"max_output_tokens": settings.GEMINI_MAX_OUTPUT_TOKENS}
             if response_schema:
                 generation_config["response_mime_type"] = "application/json"
                 generation_config["response_schema"] = response_schema
@@ -134,7 +151,10 @@ class GeminiService:
             # 画像解析実行
             # - to_thread: generate_content は同期I/Oのためイベントループを塞がない
             # - 429（無料枠のRPM/日次上限）は 15/30/60 秒の指数バックオフで最大3回リトライ
+            # - pro が利用不可（404等）または 429 リトライ枯渇の場合は flash へ1回だけ
+            #   フォールバックして完走させる（model_fallback として結果に記録）
             attempts = 0
+            model_fallback = False
             while True:
                 try:
                     response = await asyncio.to_thread(
@@ -143,17 +163,57 @@ class GeminiService:
                             full_prompt,
                             {"mime_type": mime_type, "data": image_data}
                         ],
-                        generation_config=generation_config if response_schema else None,
+                        generation_config=generation_config,
                     )
                     break
                 except Exception as e:
-                    if "429" in str(e) and attempts < 3:
+                    error_text = str(e)
+                    can_fallback = use_pro and not model_fallback and model is self.model
+                    if can_fallback and self._is_model_unavailable(error_text):
+                        logger.warning(
+                            f"高精度モデル {self.model_pro_name} が利用不可のため "
+                            f"{self.model_flash_name} へフォールバック: {e}")
+                        model = self.flash_model
+                        model_fallback = True
+                        attempts = 0
+                        continue
+                    if "429" in error_text and attempts < 3:
                         attempts += 1
                         delay = 15 * (2 ** (attempts - 1))
                         logger.warning(f"Gemini 429: {delay}秒待機してリトライ {attempts}/3")
                         await asyncio.sleep(delay)
                         continue
+                    if "429" in error_text and can_fallback:
+                        # pro の quota 枯渇（新規キーは quota 0 の実測あり）→ flash で完走を試みる
+                        logger.warning(
+                            f"高精度モデル {self.model_pro_name} の利用上限のため "
+                            f"{self.model_flash_name} へフォールバック: {e}")
+                        model = self.flash_model
+                        model_fallback = True
+                        attempts = 0
+                        continue
                     raise
+
+            # 応答の実体検査（response.text 参照前）: 空応答・トークン上限切れを
+            # 「JSONパースエラー」でなく原因種別つきの日本語で返す
+            from src.core.error_codes import user_message
+            candidates = getattr(response, "candidates", None) or []
+            if not candidates:
+                return {
+                    "success": False,
+                    "error": user_message("E_AI_BLOCKED"),
+                    "error_code": "E_AI_BLOCKED",
+                    "members": [], "openings": [], "rebars": [],
+                }
+            finish_reason = getattr(candidates[0], "finish_reason", None)
+            finish_name = getattr(finish_reason, "name", str(finish_reason) if finish_reason is not None else "")
+            if finish_name == "MAX_TOKENS":
+                return {
+                    "success": False,
+                    "error": user_message("E_AI_TRUNCATED"),
+                    "error_code": "E_AI_TRUNCATED",
+                    "members": [], "openings": [], "rebars": [],
+                }
 
             text = response.text
 
@@ -172,6 +232,9 @@ class GeminiService:
             result_dict = {
                 "success": True,
                 "raw_response": text,
+                # どのモデルで解析したか（フォールバック発生時は警告として人間に届ける）
+                "model_used": self.model_flash_name if (not use_pro or model_fallback) else self.model_pro_name,
+                "model_fallback": model_fallback,
             }
             if isinstance(parsed, dict):
                 result_dict.update(parsed)
@@ -183,12 +246,17 @@ class GeminiService:
 
         except json.JSONDecodeError as e:
             logger.error(f"JSON parse error: {e}")
+            from src.core.error_codes import user_message
             return {
                 "success": False,
-                "error": f"JSONパースエラー: {e}",
+                # 表示は日本語・詳細は error_detail（従来の message は顧客に生パース位置を見せていた）
+                "error": user_message("E_AI_PARSE"),
+                "error_code": "E_AI_PARSE",
+                "error_detail": f"JSONパースエラー: {e}",
                 "raw_response": text if 'text' in locals() else "",
             }
         except Exception as e:
+            from src.core.error_codes import classify_exception, user_message
             error_str = str(e)
             # リトライ3回を使い切った 429 は、ユーザーが対処できる文言で構造化返却する
             # （旧実装の re-raise は受け手のリトライ実装が存在せず即失敗していた）
@@ -196,15 +264,20 @@ class GeminiService:
                 logger.warning(f"Rate limit: リトライ上限到達: {e}")
                 return {
                     "success": False,
-                    "error": "AIの利用上限に達しました。1〜2分待ってから再実行してください。",
+                    "error": user_message("E_AI_RATE_LIMIT"),
+                    "error_code": "E_AI_RATE_LIMIT",
+                    "error_detail": error_str,
                     "members": [],
                     "openings": [],
                     "rebars": [],
                 }
             logger.exception("Gemini API呼び出し中にエラー")
+            code = classify_exception(e)
             return {
                 "success": False,
-                "error": str(e),
+                "error": user_message(code) if code != "E_INTERNAL" else error_str,
+                "error_code": code,
+                "error_detail": error_str,
             }
 
     async def analyze_with_rag(

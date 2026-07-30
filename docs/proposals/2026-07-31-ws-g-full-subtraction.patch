@@ -1,0 +1,607 @@
+diff --git a/backend/src/db/queries/spatial_queries.py b/backend/src/db/queries/spatial_queries.py
+index 8123ed3..6b32fc4 100644
+--- a/backend/src/db/queries/spatial_queries.py
++++ b/backend/src/db/queries/spatial_queries.py
+@@ -546,6 +546,101 @@ UPDATE_GEOMETRY_HASHES = text("""
+ # Phase 1: バッチ計算 - タイプ別一括差分SQL
+ # =============================================================================
+ 
++# 反復3D差分のセッションローカル関数（取込 per-member 経路と再計算バッチ経路の
++# 共通定義・WS-G 案A/案B）。従来は2定義が非対称に併存し、バッチ側は減算のたびに
++# ST_CollectionExtract で MultiPolygon 化していたため、2個目以降の減算で
++# ST_MakeSolid/ST_3DDifference が必ず失敗し無言スキップされていた（dev DB 実測）。
++#
++# 設計:
++# - res は PolyhedralSurface のまま保持する（次の ST_MakeSolid が通る唯一の表現）
++# - 分断耐性（案B）: 減算で部材が2ピース以上に分断されると res が非接続多殻になり、
++#   次の ST_3DDifference 内部の Solid 検証が
++#   「PolyhedralSurface (shell) 0 is invalid: not connected」で即死する。
++#   失敗時は ST_Dump で面に分解 → ST_ClusterIntersecting で連結成分（殻）に
++#   グループ化 → 殻ごとに PolyhedralSurface を再構成して個別に減算 →
++#   ST_Collect で再結合する。殻単体の減算失敗はその殻だけスキップ（局所化）。
++# - SET client_min_messages = warning（案C）: SFCGAL が失敗のたびに全ジオメトリを
++#   有理数表記で NOTICE ダンプする（数KB×数百回＝DB CPU 97% の一因）。
++#   関数スコープの GUC なので呼出経路（per-member / バッチ / クラスタ再計算）を
++#   問わず実行中だけ抑制され、セッションへ漏れない。
++# - 減算結果が空（部材が完全に食われた）場合も res に反映する（旧 per-member 準拠。
++#   旧バッチ版は空を握り潰して原形を残す非対称があった）
++CREATE_ITERATIVE_3D_DIFF_FUNC = text("""
++CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[])
++RETURNS geometry
++LANGUAGE plpgsql
++SET client_min_messages = warning
++AS $$
++DECLARE
++    res geometry := target;
++    sub geometry;
++    diff_geom geometry;
++    shell geometry;
++    piece geometry;
++    pieces geometry[];
++    saw_shell boolean;
++BEGIN
++    IF subtrahends IS NULL THEN RETURN target; END IF;
++    FOREACH sub IN ARRAY subtrahends LOOP
++        IF res IS NULL OR ST_IsEmpty(res) THEN RETURN res; END IF;
++        BEGIN
++            res := ST_Force3D(ST_3DDifference(
++                ST_MakeSolid(res),
++                ST_MakeSolid(sub)
++            ));
++            -- ST_IsValid は PolyhedralSurface/TIN 非対応（Unknown geometry type で
++            -- 例外化しサブトランザクションを浪費する）ため対象型を限定する
++            IF ST_GeometryType(res) NOT IN ('ST_PolyhedralSurface', 'ST_Tin')
++               AND NOT ST_IsValid(res) THEN
++                res := ST_MakeValid(res);
++            END IF;
++        EXCEPTION WHEN OTHERS THEN
++            -- 分断耐性フォールバック（案B）: 殻単位に分解して個別に減算する
++            BEGIN
++                pieces := '{}';
++                saw_shell := false;
++                FOR shell IN
++                    SELECT unnest(ST_ClusterIntersecting(d.geom))
++                    FROM ST_Dump(res) d
++                    WHERE ST_GeometryType(d.geom) IN ('ST_Polygon', 'ST_Triangle')
++                LOOP
++                    saw_shell := true;
++                    piece := shell;
++                    IF shell &&& sub THEN
++                        BEGIN
++                            -- MULTIPOLYGON→POLYHEDRALSURFACE の WKT 再構成は
++                            -- PostGIS に直接コンストラクタが無いための正攻法
++                            -- （既存 test_opening_subtraction.py と同じ手法）
++                            piece := ST_Force3D(ST_3DDifference(
++                                ST_MakeSolid(ST_GeomFromText(REPLACE(
++                                    ST_AsText(ST_CollectionExtract(shell, 3), 15),
++                                    'MULTIPOLYGON', 'POLYHEDRALSURFACE'))),
++                                ST_MakeSolid(sub)
++                            ));
++                        EXCEPTION WHEN OTHERS THEN
++                            piece := shell;  -- この殻だけ減算スキップ（従来挙動の局所化）
++                        END;
++                    END IF;
++                    IF piece IS NOT NULL AND NOT ST_IsEmpty(piece) THEN
++                        pieces := pieces || piece;
++                    END IF;
++                END LOOP;
++                -- 全殻が食われた場合は空、分解自体が不成立（殻ゼロ）なら res を保持
++                IF array_length(pieces, 1) IS NOT NULL THEN
++                    res := ST_Collect(pieces);
++                ELSIF saw_shell THEN
++                    res := ST_Force3D(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY', 0));
++                END IF;
++            EXCEPTION WHEN OTHERS THEN
++                NULL;  -- フォールバック不能 → この減算をスキップ（従来挙動）
++            END;
++        END;
++    END LOOP;
++    RETURN res;
++END;
++$$;
++""")
++
+ # net_geometryを一括初期化
+ BATCH_INIT_NET_GEOMETRY = text("""
+     UPDATE members m
+@@ -564,10 +659,22 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
+       AND solid_geometry IS NOT NULL
+ """)
+ 
+-# バッチ差分計算（安全版 - SFCGAL例外をキャッチ）
++# バッチ差分計算（安全版 - SFCGAL例外は pg_temp.iterative_3d_diff 内でキャッチ）
++#
++# WS-G 案A の書込セマンティクス統一:
++# - 旧版は結果を MultiPolygon 正規化して ST_IsValid で門番していたが、SFCGAL の
++#   正しい減算結果（三角形スープの MultiPolygonZ）は GEOS 2D 検証で必ず invalid に
++#   なるため（dev DB 実測: 梁−柱の正常減算が valid=f）、成功した減算がすべて
++#   書込拒否され「バッチ経路は実質無減算」だった。
++# - per-member 経路（取込）は関数の返値をそのまま書く実績仕様のため、それに一致させる
++#   （raw_net をそのまま書込・PolyhedralSurface 格納は取込経路で実運用実績あり）。
++# - 減算者は per-member 経路と同じ「同一プロジェクト全域」（旧版は同一フロア限定で、
++#   階跨ぎの減算が per-member と非対称だった）。&&& の3Dバウンディングボックス
++#   プレフィルタが per-member 版の ZMax/ZMin 条件を包含する。
++# - array_agg に ORDER BY s.id: 減算順を決定化（数量の再現性）
+ BATCH_DIFF_BY_TYPE_SAFE = text("""
+     WITH targets AS (
+-        SELECT m.id, m.net_geometry, m.floor_id
++        SELECT m.id, m.net_geometry
+         FROM members m
+         JOIN floors f ON m.floor_id = f.id
+         WHERE f.project_id = :project_id
+@@ -576,7 +683,7 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
+           AND COALESCE(m.is_deleted, false) = false
+     ),
+     subtrahends AS (
+-        SELECT m.id, m.solid_geometry, m.floor_id
++        SELECT m.id, m.solid_geometry
+         FROM members m
+         JOIN floors f ON m.floor_id = f.id
+         WHERE f.project_id = :project_id
+@@ -592,33 +699,18 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
+                 ELSE
+                     pg_temp.iterative_3d_diff(
+                         t.net_geometry,
+-                        array_agg(s.solid_geometry)
++                        array_agg(s.solid_geometry ORDER BY s.id)
+                     )
+                 END as raw_net
+         FROM targets t
+-        LEFT JOIN subtrahends s ON s.floor_id = t.floor_id
+-            AND s.solid_geometry &&& t.net_geometry
++        LEFT JOIN subtrahends s ON s.solid_geometry &&& t.net_geometry
+         GROUP BY t.id, t.net_geometry
+-    ),
+-    -- PolyhedralSurface を必ず MultiPolygon へ正規化してから ST_IsValid に渡す。
+-    -- iterative_3d_diff が全減算失敗で target(PolyhedralSurface) をそのまま返すケースでも
+-    -- ST_IsValid(PolyhedralSurface) の「Unknown geometry type」でクエリ全体が落ちない
+-    -- (AsyncPG Type 13 エラー対策も兼ねる)
+-    normed AS (
+-        SELECT
+-            d.id,
+-            CASE WHEN ST_GeometryType(d.raw_net) = 'ST_PolyhedralSurface'
+-                 THEN (SELECT ST_CollectionExtract(ST_Collect(geom), 3) FROM ST_Dump(d.raw_net))
+-                 ELSE d.raw_net END as new_net
+-        FROM diffs d
+-        WHERE d.raw_net IS NOT NULL
+     )
+     UPDATE members m
+-    SET net_geometry = n.new_net
+-    FROM normed n
+-    WHERE m.id = n.id
+-      AND n.new_net IS NOT NULL
+-      AND ST_IsValid(n.new_net)
++    SET net_geometry = d.raw_net
++    FROM diffs d
++    WHERE m.id = d.id
++      AND d.raw_net IS NOT NULL
+ """)
+ 
+ # タイプ別の部材カウント取得（進捗計算用）
+diff --git a/backend/src/services/spatial_calculation_service_v2.py b/backend/src/services/spatial_calculation_service_v2.py
+index 8102302..4bfaf38 100644
+--- a/backend/src/services/spatial_calculation_service_v2.py
++++ b/backend/src/services/spatial_calculation_service_v2.py
+@@ -312,39 +312,8 @@ class SpatialCalculationServiceV2:
+         except Exception:
+             await db.rollback()
+ 
+-        # Define temporary helper function
+-        func_sql = text("""
+-        CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[]) 
+-        RETURNS geometry AS $$
+-        DECLARE
+-            res geometry := target;
+-            sub geometry;
+-            subdivided_result geometry;
+-        BEGIN
+-            IF subtrahends IS NULL THEN RETURN target; END IF;
+-            FOREACH sub IN ARRAY subtrahends LOOP
+-                IF ST_IsEmpty(res) THEN RETURN res; END IF;
+-                BEGIN
+-                    -- Optimization: Ensure inputs are valid solids
+-                    -- Force3D and MakeSolid are crucial
+-                    res := ST_Force3D(ST_3DDifference(
+-                        ST_MakeSolid(res), 
+-                        ST_MakeSolid(sub)
+-                    ));
+-                    IF NOT ST_IsValid(res) THEN res := ST_MakeValid(res); END IF;
+-                EXCEPTION WHEN OTHERS THEN 
+-                    -- Fallback: try simple difference
+-                    NULL;
+-                END;
+-                -- Keep res as PolyhedralSurface (or whatever the result is) for next iteration
+-                -- Do NOT extract polygons yet, as that breaks "Solid" status for next MakeSolid call
+-            END LOOP;
+-            -- ST_SnapToGrid は PolyhedralSurface 非対応のため使用しない
+-            RETURN res;
+-        END;
+-        $$ LANGUAGE plpgsql;
+-        """)
+-        await db.execute(func_sql)
++        # 共通の反復差分関数を定義（バッチ経路と同一定義・分断耐性つき。WS-G 案A/案B）
++        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
+         await db.commit()
+ 
+         # Initialize net_geometry
+@@ -362,11 +331,16 @@ class SpatialCalculationServiceV2:
+         total_updated = 0
+         for target_type, subtrahend_types in priority_chain:
+             subtrahend_list = "', '".join(subtrahend_types)
++            # WS-G 案C: EXISTS を同一プロジェクトに限定する。
++            # 旧版は floors への JOIN が無く、座標が重なる他案件・他テナントの
++            # 部材まで候補評価していた（テナント境界 兼 無駄な候補抽出の根治）
+             find_sql = text(f"""
+                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
+                 WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
+                   AND EXISTS (
+-                      SELECT 1 FROM members s WHERE s.type IN ('{subtrahend_list}') 
++                      SELECT 1 FROM members s JOIN floors fs ON s.floor_id = fs.id
++                      WHERE fs.project_id = :project_id
++                      AND s.type IN ('{subtrahend_list}')
+                       AND s.solid_geometry IS NOT NULL
+                       AND ST_ZMax(s.solid_geometry) >= ST_ZMin(m.net_geometry)
+                       AND ST_ZMin(s.solid_geometry) <= ST_ZMax(m.net_geometry)
+@@ -379,10 +353,15 @@ class SpatialCalculationServiceV2:
+                 try:
+                     # Savepoint per member calculation
+                     async with db.begin_nested():
++                        # WS-G 案C/案D: SFCGAL の NOTICE ダンプ抑制＋部材単位の
++                        # 実行時間上限（1部材の暴走が取込全体を人質に取らない）
++                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
++                        await db.execute(text("SET LOCAL statement_timeout = '15s'"))
++                        # array_agg に ORDER BY s.id: 減算順を決定化（数量の再現性）
+                         calc_sql = text(f"""
+                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
+-                                SELECT array_agg(s.solid_geometry) FROM members s JOIN floors fs ON s.floor_id = fs.id
+-                                WHERE fs.project_id = :project_id AND s.type IN ('{subtrahend_list}') 
++                                SELECT array_agg(s.solid_geometry ORDER BY s.id) FROM members s JOIN floors fs ON s.floor_id = fs.id
++                                WHERE fs.project_id = :project_id AND s.type IN ('{subtrahend_list}')
+                                 AND s.solid_geometry IS NOT NULL
+                                 AND ST_ZMax(s.solid_geometry) >= ST_ZMin(members.net_geometry)
+                                 AND ST_ZMin(s.solid_geometry) <= ST_ZMax(members.net_geometry)
+@@ -411,6 +390,9 @@ class SpatialCalculationServiceV2:
+             for row in (await db.execute(wall_op_sql, {"project_id": str(project_id)})).all():
+                 try:
+                     async with db.begin_nested():
++                        # WS-G 案C/案D: NOTICEダンプ抑制＋部材単位タイムアウト
++                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
++                        await db.execute(text("SET LOCAL statement_timeout = '15s'"))
+                         # Pass array of geometries directly to iterative_3d_diff
+                         await db.execute(text("""
+                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, :geoms)
+@@ -820,9 +802,15 @@ class SpatialCalculationServiceV2:
+ 
+         if on_progress:
+             await on_progress(20, "ネットジオメトリを計算中（差分処理）...")
+-        n_upd = await SpatialCalculationServiceV2.calculate_net_geometries_optimized(
++        # WS-G 案A: 取込経路の net 計算を再計算タスクと同じバッチ版へ一本化。
++        # per-member 版（calculate_net_geometries_optimized）は部材数×往復で
++        # 26部材7分（取込全体の84%）を占めていた。差分関数・書込セマンティクスは
++        # 統一済みのため数量は per-member 版と一致する（test_batch_equals_legacy_
++        # per_member_on_seed が等価性ゲート）
++        net_result = await SpatialCalculationServiceV2.calculate_net_geometries_batch(
+             db, project_id
+         )
++        n_upd = net_result["affected_count"]
+ 
+         if on_progress:
+             await on_progress(70, "計算結果を検証中...")
+@@ -1005,46 +993,10 @@ class SpatialCalculationServiceV2:
+         logger.info(f"Starting batch net geometry calculation for {project_id}")
+ 
+         # === Step 0: Define Helper Function ===
+-        # Ensure pg_temp.iterative_3d_diff exists in this session
+-        func_sql = text("""
+-        CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[]) 
+-        RETURNS geometry AS $$
+-        DECLARE
+-            res geometry := target;
+-            sub geometry;
+-            diff_geom geometry;
+-        BEGIN
+-            IF subtrahends IS NULL THEN RETURN target; END IF;
+-            
+-            FOREACH sub IN ARRAY subtrahends LOOP
+-                IF ST_IsEmpty(res) THEN RETURN res; END IF;
+-                
+-                BEGIN
+-                    -- Try direct 3D difference
+-                    -- We must ensure both inputs are treated as Solids
+-                    diff_geom := ST_3DDifference(
+-                        ST_MakeSolid(res),
+-                        ST_MakeSolid(sub)
+-                    );
+-                    
+-                    -- If result is valid and not empty, update res
+-                    IF diff_geom IS NOT NULL AND NOT ST_IsEmpty(diff_geom) THEN
+-                         -- Force 3D and Extract Polygons (to handle MultiSurface outcome)
+-                         res := ST_CollectionExtract(ST_Force3D(diff_geom), 3);
+-                    END IF;
+-                    
+-                EXCEPTION WHEN OTHERS THEN
+-                    -- On error (e.g. topology issues), skip this subtraction and continue
+-                    -- RAISE NOTICE 'Diff failed, skipping subtrahend: %', SQLERRM;
+-                    CONTINUE;
+-                END;
+-            END LOOP;
+-            
+-            RETURN res;
+-        END;
+-        $$ LANGUAGE plpgsql;
+-        """)
+-        await db.execute(func_sql)
++        # 共通の反復差分関数（per-member 経路と同一定義・分断耐性つき。WS-G 案A/案B）。
++        # 旧バッチ専用版は減算のたびに ST_CollectionExtract で MultiPolygon 化しており、
++        # 2個目以降の減算が ST_MakeSolid(MultiPolygon) で必ず失敗→無言スキップだった
++        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
+         await db.commit()
+ 
+         # === Step 1: net_geometry を solid_geometry で初期化 ===
+@@ -1075,6 +1027,8 @@ class SpatialCalculationServiceV2:
+                         phase="BATCH_DIFF"
+                     )
+ 
++                # WS-G 案C: SFCGAL の NOTICE ダンプ抑制（型別トランザクション単位）
++                await db.execute(text("SET LOCAL client_min_messages = WARNING"))
+                 # バッチ差分SQL実行
+                 result = await db.execute(sq.BATCH_DIFF_BY_TYPE_SAFE, {
+                     "project_id": str(project_id),
+@@ -1123,6 +1077,9 @@ class SpatialCalculationServiceV2:
+             for row in (await db.execute(wall_op_sql, {"project_id": str(project_id)})).all():
+                 try:
+                     async with db.begin_nested():
++                        # WS-G 案C/案D: NOTICEダンプ抑制＋部材単位タイムアウト
++                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
++                        await db.execute(text("SET LOCAL statement_timeout = '15s'"))
+                         # Pass geometry array directly
+                         await db.execute(text("""
+                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, :geoms)
+@@ -1192,6 +1149,9 @@ class SpatialCalculationServiceV2:
+         for t_id in ids:
+             try:
+                 async with db.begin_nested():
++                    # WS-G 案C/案D: NOTICEダンプ抑制＋部材単位タイムアウト
++                    await db.execute(text("SET LOCAL client_min_messages = WARNING"))
++                    await db.execute(text("SET LOCAL statement_timeout = '15s'"))
+                     calc_sql = text(f"""
+                         UPDATE members SET net_geometry = (
+                             SELECT COALESCE(
+diff --git a/backend/tests/test_spatial_calculation_v2.py b/backend/tests/test_spatial_calculation_v2.py
+index 80589d8..bfb37b7 100644
+--- a/backend/tests/test_spatial_calculation_v2.py
++++ b/backend/tests/test_spatial_calculation_v2.py
+@@ -159,5 +159,232 @@ class TestSpatialCalculationServiceV2:
+         res2 = await SpatialCalculationServiceV2.run_optimized_pipeline(
+             async_db_session, pj_id, task_id=None, force_recalc=False
+         )
+-        
++
+         assert res2["mode"] == "skipped"
++
++
++# ============================================================
++# WS-G: 立体計算の修理（分断耐性・経路一本化・SSoT等価）
++# ============================================================
++
++# 分断された net_geometry（非接続多殻/GeometryCollection）の総体積を
++# 殻単位に分解して合算する検証用SQL。
++# ST_Volume は非接続 PolyhedralSurface を直接受けると
++# 「Solid is invalid: not connected」で落ちるため、
++# 面に分解→連結成分（殻）ごとに再ソリッド化→体積合算する（dev DB 実測済の手法）
++SPLIT_AWARE_VOLUME_SQL = text("""
++    SELECT COALESCE(SUM(ST_Volume(ST_MakeSolid(ST_GeomFromText(REPLACE(
++               ST_AsText(ST_CollectionExtract(c.shell, 3), 15),
++               'MULTIPOLYGON', 'POLYHEDRALSURFACE'))))), 0) AS total_volume,
++           COUNT(*) AS shell_count
++    FROM (
++        SELECT unnest(ST_ClusterIntersecting(d.geom)) AS shell
++        FROM members m, LATERAL ST_Dump(m.net_geometry) d
++        WHERE m.id = :mid
++          AND ST_GeometryType(d.geom) IN ('ST_Polygon', 'ST_Triangle')
++    ) c
++""")
++
++
++@pytest.mark.asyncio
++class TestSplitResilience:
++    """WS-G 案B: 減算による部材分断後も後続の減算が適用されることの検証"""
++
++    async def _seed_split_scenario(self, db: AsyncSession, floor_id):
++        """再現SQLと同形状: スラブ帯(0..10)を中央貫通の梁2本で減算する配置。
++
++        1本目の減算でスラブが2ピースに分断され（非接続多殻）、
++        旧実装では2本目の減算が ST_MakeSolid 失敗で無言スキップされていた。
++        期待体積: 10*1*0.2 - 0.2 - 0.2 = 1.6 m3
++        """
++        slab = Member(
++            id=uuid4(), floor_id=floor_id, name="SplitSlab", type="SLB",
++            pos_x=5.0, pos_y=0.5, pos_z=0.1,
++            width=10.0, depth=1.0, height=0.2,
++        )
++        beams = []
++        for i, bx in enumerate([5.0, 8.0]):
++            beams.append(Member(
++                id=uuid4(), floor_id=floor_id, name=f"CutBeam{i+1}", type="GIR",
++                pos_x=bx, pos_y=0.5, pos_z=0.1,
++                width=1.0, depth=2.0, height=1.2,
++            ))
++        db.add_all([slab] + beams)
++        await db.commit()
++        return slab.id
++
++    async def test_split_target_second_subtraction_applied(
++        self,
++        async_db_session: AsyncSession,
++        spatial_project: Project,
++        spatial_floor: Floor,
++    ):
++        """分断→2本目の減算が両経路（バッチ/per-member）で適用される"""
++        pj_id = spatial_project.id
++        fl_id = spatial_floor.id
++        slab_id = await self._seed_split_scenario(async_db_session, fl_id)
++
++        await SpatialCalculationServiceV2.generate_polygons_from_params(
++            async_db_session, pj_id
++        )
++        await SpatialCalculationServiceV2.generate_solids(async_db_session, pj_id)
++
++        # --- 経路1: バッチ版（再計算タスク・取込の一本化先） ---
++        await SpatialCalculationServiceV2.calculate_net_geometries_batch(
++            async_db_session, pj_id
++        )
++        row = (await async_db_session.execute(
++            SPLIT_AWARE_VOLUME_SQL, {"mid": str(slab_id)}
++        )).fetchone()
++        # 分断後3ピース（0..4.5 / 5.5..7.5 / 8.5..10）= 0.9 + 0.4 + 0.3
++        assert row[1] >= 2, f"分断されているはず (shells={row[1]})"
++        assert abs(float(row[0]) - 1.6) < 0.01, (
++            f"バッチ経路: 2本目の減算が適用されていない (volume={row[0]}, "
++            f"旧実装だと1.8=2本目スキップ)"
++        )
++
++        # --- 経路2: per-member 版（内部で net を再初期化して再計算） ---
++        await SpatialCalculationServiceV2.calculate_net_geometries_optimized(
++            async_db_session, pj_id
++        )
++        row = (await async_db_session.execute(
++            SPLIT_AWARE_VOLUME_SQL, {"mid": str(slab_id)}
++        )).fetchone()
++        assert row[1] >= 2, f"分断されているはず (shells={row[1]})"
++        assert abs(float(row[0]) - 1.6) < 0.01, (
++            f"per-member経路: 2本目の減算が適用されていない (volume={row[0]})"
++        )
++
++
++@pytest.mark.asyncio
++class TestImportPipelineUnification:
++    """WS-G 案A: 取込経路（run_full_pipeline）の net 計算がバッチ版へ一本化"""
++
++    async def test_import_uses_batch_pipeline(
++        self,
++        async_db_session: AsyncSession,
++        spatial_project: Project,
++        spatial_floor: Floor,
++        monkeypatch,
++    ):
++        pj_id = spatial_project.id
++        called = {}
++
++        async def fake_batch(db, project_id, task_id=None):
++            called["batch"] = True
++            return {"affected_count": 0, "execution_time_ms": 0, "mode": "batch"}
++
++        async def fake_optimized(db, project_id, session_id=None):
++            called["optimized"] = True
++            return 0
++
++        monkeypatch.setattr(
++            SpatialCalculationServiceV2, "calculate_net_geometries_batch", fake_batch
++        )
++        monkeypatch.setattr(
++            SpatialCalculationServiceV2,
++            "calculate_net_geometries_optimized",
++            fake_optimized,
++        )
++
++        result = await SpatialCalculationServiceV2.run_full_pipeline(
++            async_db_session, pj_id
++        )
++
++        assert called.get("batch") is True, "取込経路がバッチ版を呼んでいない"
++        assert "optimized" not in called, (
++            "取込経路が per-member 版（レガシー）を呼んでいる: 一本化が壊れている"
++        )
++        assert result["net_updated"] == 0
++
++
++@pytest.mark.asyncio
++class TestBatchEqualsLegacyOnSeed:
++    """WS-G 案A の等価性ゲート: seed 形状で両実装の formwork_area_sfcgal 全一致"""
++
++    async def _seed_core_members(self, db: AsyncSession, floor_id):
++        """scripts/seed_and_calculate.py のコア10部材（柱4・梁4・壁1・スラブ1）を
++        同一パラメータで再現する（member() ヘルパーと同じ pos_z=bot+h/2 規約）"""
++        x1, x2, y1, y2 = 0.0, 7.0, 0.0, 4.0
++        fl, h_story, slb_t = 0.0, 3.0, 0.150
++        slb_bot = fl + h_story - slb_t          # 2.85
++        col_w = col_d = 0.600
++        col_h = slb_bot - fl                    # 2.85
++        gir_w, gir_h = 0.350, 0.600
++        gir_bot = slb_bot - gir_h               # 2.25
++        wal_t, wal_h = 0.200, gir_bot - fl      # 2.25
++        wal_l = x2 - x1 - col_w                 # 6.4
++
++        def mk(mtype, name, cx, cy, bot_z, w, h, d):
++            return Member(
++                id=uuid4(), floor_id=floor_id, type=mtype, name=name,
++                pos_x=cx, pos_y=cy, pos_z=bot_z + h / 2,
++                width=w, height=h, depth=d,
++            )
++
++        members = []
++        for gx in [x1, x2]:
++            for gy in [y1, y2]:
++                members.append(mk('COL', 'C1', gx, gy, fl, col_w, col_h, col_d))
++        for gy in [y1, y2]:
++            members.append(mk('GIR', 'G1-X', (x1 + x2) / 2, gy, gir_bot,
++                              x2 - x1, gir_h, gir_w))
++        for gx in [x1, x2]:
++            members.append(mk('GIR', 'G1-Y', gx, (y1 + y2) / 2, gir_bot,
++                              gir_w, gir_h, y2 - y1))
++        members.append(mk('WAL', 'W1', (x1 + x2) / 2, y1, fl, wal_l, wal_h, wal_t))
++        members.append(mk('SLB', 'S1', (x1 + x2) / 2, (y1 + y2) / 2, slb_bot,
++                          x2 - x1, slb_t, y2 - y1))
++        db.add_all(members)
++        await db.commit()
++        return [m.id for m in members]
++
++    async def test_batch_equals_legacy_per_member_on_seed(
++        self,
++        async_db_session: AsyncSession,
++        spatial_project: Project,
++        spatial_floor: Floor,
++    ):
++        pj_id = spatial_project.id
++        member_ids = await self._seed_core_members(async_db_session, spatial_floor.id)
++
++        await SpatialCalculationServiceV2.generate_polygons_from_params(
++            async_db_session, pj_id
++        )
++        await SpatialCalculationServiceV2.generate_solids(async_db_session, pj_id)
++
++        # --- 経路1: per-member 版（レガシー・取込の旧経路） ---
++        await SpatialCalculationServiceV2.calculate_net_geometries_optimized(
++            async_db_session, pj_id
++        )
++        legacy_map = await SpatialCalculationServiceV2.compute_formwork_areas(
++            async_db_session, pj_id
++        )
++
++        # net をリセットして条件を揃える
++        await async_db_session.execute(
++            text("UPDATE members SET net_geometry = NULL WHERE floor_id = :fid"),
++            {"fid": str(spatial_floor.id)},
++        )
++        await async_db_session.commit()
++
++        # --- 経路2: バッチ版（一本化先） ---
++        await SpatialCalculationServiceV2.calculate_net_geometries_batch(
++            async_db_session, pj_id
++        )
++        batch_map = await SpatialCalculationServiceV2.compute_formwork_areas(
++            async_db_session, pj_id
++        )
++
++        # 全部材で jis_round(2桁) 済みの formwork_area_sfcgal が完全一致すること
++        assert set(legacy_map.keys()) == set(batch_map.keys()), (
++            f"面積が算出された部材集合が不一致: "
++            f"legacy={len(legacy_map)}件 batch={len(batch_map)}件"
++        )
++        assert len(legacy_map) > 0, "面積が1件も算出されていない（テスト前提が壊れている）"
++        mismatches = {
++            mid: (legacy_map[mid], batch_map[mid])
++            for mid in legacy_map
++            if legacy_map[mid] != batch_map[mid]
++        }
++        assert not mismatches, f"部材単位で不一致: {mismatches}"

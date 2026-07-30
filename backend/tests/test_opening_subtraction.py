@@ -117,7 +117,10 @@ async def test_opening_subtraction(async_db_session):
             ST_AsText(ST_CollectionExtract(net_geometry, 3)) as n_txt,
             ST_NPoints(solid_geometry) as s_points,
             ST_NPoints(net_geometry) as n_points,
-            ST_IsValid(net_geometry) as is_valid
+            -- WS-G（2026-07-31）: 統一関数は PolyhedralSurface のまま格納する。
+            -- ST_IsValid は PS/TIN 非対応（Unknown geometry type エラー）のため型で回避
+            CASE WHEN ST_GeometryType(net_geometry) IN ('ST_PolyhedralSurface', 'ST_Tin')
+                 THEN NULL ELSE ST_IsValid(net_geometry) END as is_valid
         FROM members WHERE id = :mid
     """)
     result = await db_session.execute(verify_query, {"mid": wall_id})

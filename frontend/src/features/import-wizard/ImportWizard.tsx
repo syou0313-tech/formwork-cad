@@ -1,0 +1,459 @@
+/**
+ * 図面一括取込ウィザード（WS-F・2026-07-31 import-trust プラン）
+ *
+ * 4ステップ: ①図面選択 → ②頁の役割（AI判定を人間が修正） → ③実行確認 → ④進捗
+ * - 全画面幅モーダル（max-w-6xl）・横並びレイアウト（縦スタック禁止ルール準拠）
+ * - AI判定は初期値であって固定でない（人間の修正が常に勝つ）
+ * - 実行後の追跡は importTaskWatcher（パネルを閉じても継続）
+ */
+'use client';
+
+import React, { useEffect, useMemo, useReducer, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { toast } from 'sonner';
+import { useProjectStore } from '@/store/useProjectStore';
+import { batchImportApi, drawingsApi, schedulesApi, spatialCalcApi } from '@/services/api';
+import { importTaskWatcher } from '@/services/importTaskWatcher';
+import { ImportProgressCard } from '@/components/ImportProgressCard';
+import { formatApiError } from '@/constants/errorMessages';
+
+type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
+
+interface PageRow {
+    page: number;
+    role: Role;
+    aiRole: string | null;       // AI 初期判定（修正差分の表示用）
+    title: string | null;
+    floorLabel: string | null;
+    confidence: number | null;
+    floorId: string | null;      // FLOOR_PLAN のみ
+}
+
+interface WizardState {
+    step: 1 | 2 | 3 | 4;
+    drawingId: string | null;
+    pages: PageRow[];
+    mode: 'replace' | 'append';
+}
+
+type Action =
+    | { type: 'SET_DRAWING'; drawingId: string | null }
+    | { type: 'SET_PAGES'; pages: PageRow[] }
+    | { type: 'PATCH_PAGE'; page: number; patch: Partial<PageRow> }
+    | { type: 'SET_MODE'; mode: 'replace' | 'append' }
+    | { type: 'GO'; step: WizardState['step'] };
+
+function reducer(state: WizardState, action: Action): WizardState {
+    switch (action.type) {
+        case 'SET_DRAWING':
+            return { ...state, drawingId: action.drawingId, pages: [] };
+        case 'SET_PAGES':
+            return { ...state, pages: action.pages };
+        case 'PATCH_PAGE':
+            return {
+                ...state,
+                pages: state.pages.map(p => p.page === action.page ? { ...p, ...action.patch } : p),
+            };
+        case 'SET_MODE':
+            return { ...state, mode: action.mode };
+        case 'GO':
+            return { ...state, step: action.step };
+        default:
+            return state;
+    }
+}
+
+const ROLE_LABEL: Record<string, string> = {
+    FLOOR_PLAN: '伏図（部材を拾う）',
+    SCHEDULE: '符号表（寸法を読む）',
+    SKIP: '対象外',
+};
+
+// AI 判定 → ウィザードの3択への丸め
+function toRole(aiRole: string | null | undefined): Role {
+    if (aiRole === 'FLOOR_PLAN') return 'FLOOR_PLAN';
+    if (aiRole === 'SCHEDULE') return 'SCHEDULE';
+    return 'SKIP';
+}
+
+export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    const { currentProject, currentFloorId } = useProjectStore();
+    const activeImportTask = useProjectStore(s => s.activeImportTask);
+    const [state, dispatch] = useReducer(reducer, {
+        step: 1, drawingId: null, pages: [], mode: 'replace',
+    });
+
+    // ---- 図面一覧（Step1） ----
+    type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
+    const [drawings, setDrawings] = useState<DrawingRow[]>([]);
+    const [uploading, setUploading] = useState(false);
+    const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
+    const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
+
+    const refresh = async () => {
+        if (!currentProject) return;
+        try {
+            const data = await drawingsApi.list(currentProject.id);
+            setDrawings(data.drawings ?? []);
+        } catch { /* 一覧失敗は致命的でない */ }
+        try {
+            const s = await schedulesApi.list(currentProject.id);
+            setScheduleTotal(s.total ?? 0);
+        } catch { /* 同上 */ }
+    };
+    useEffect(() => { refresh(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    const handleUpload = async (file: File) => {
+        if (!currentProject) return;
+        setUploading(true);
+        const toastId = toast.loading(`図面を保管中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
+        try {
+            const res = await drawingsApi.upload(currentProject.id, file);
+            await refresh();
+            dispatch({ type: 'SET_DRAWING', drawingId: res.id });
+            toast.success(res.message ?? '図面を保管しました', { id: toastId });
+        } catch (e: any) {
+            toast.error(formatApiError(e), { id: toastId });
+        } finally {
+            setUploading(false);
+        }
+    };
+
+    // ---- 頁分類（Step2 遷移時） ----
+    const [classifying, setClassifying] = useState(false);
+
+    const startClassify = async () => {
+        if (!currentProject || !state.drawingId || !selectedDrawing) return;
+        dispatch({ type: 'GO', step: 2 });
+        setClassifying(true);
+        try {
+            const res = await drawingsApi.classifyPages(currentProject.id, state.drawingId);
+            // 過去の判定キャッシュがあれば即時表示し、新判定は完了後に上書き
+            if (res.cached_page_roles) applyClassification(res.cached_page_roles);
+            if (res.task_id) {
+                // 分類タスクを軽量ポーリング（取込と違い数十秒・完了で頁一覧を更新）
+                for (;;) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    let task;
+                    try { task = await spatialCalcApi.getTaskStatus(res.task_id); } catch { continue; }
+                    if (task.status === 'COMPLETED') {
+                        applyClassification(task.result?.pages ?? []);
+                        break;
+                    }
+                    if (task.status === 'FAILED') {
+                        toast.warning('AI判定に失敗したため、全頁を手動で選択してください');
+                        applyClassification(null);
+                        break;
+                    }
+                }
+            }
+        } catch (e: any) {
+            toast.warning(`AI判定を実行できませんでした（${formatApiError(e)}）。全頁を手動で選択してください`);
+            applyClassification(null);
+        } finally {
+            setClassifying(false);
+        }
+    };
+
+    const applyClassification = (aiPages: any[] | null) => {
+        if (!selectedDrawing) return;
+        const count = selectedDrawing.page_count;
+        const byPage = new Map<number, any>((aiPages ?? []).map(p => [p.page, p]));
+        const rows: PageRow[] = Array.from({ length: count }, (_, i) => {
+            const p = i + 1;
+            const ai = byPage.get(p);
+            const prev = state.pages.find(r => r.page === p);
+            return {
+                page: p,
+                // 人間が既に修正済みの行は AI 再判定で上書きしない（人間の修正が常に勝つ）
+                role: prev && prev.aiRole !== null ? prev.role : toRole(ai?.role),
+                aiRole: ai?.role ?? null,
+                title: ai?.title ?? null,
+                floorLabel: ai?.floor_label ?? null,
+                confidence: ai?.confidence ?? null,
+                floorId: prev?.floorId ?? currentFloorId ?? null,
+            };
+        });
+        dispatch({ type: 'SET_PAGES', pages: rows });
+    };
+
+    // ---- 実行（Step3 → Step4） ----
+    const plan = useMemo(() => ({
+        schedules: state.pages.filter(p => p.role === 'SCHEDULE'),
+        plans: state.pages.filter(p => p.role === 'FLOOR_PLAN'),
+        skips: state.pages.filter(p => p.role === 'SKIP'),
+    }), [state.pages]);
+
+    const handleRun = async () => {
+        if (!currentProject || !currentFloorId || !state.drawingId) return;
+        const toastId = toast.loading('一括取込を開始しています…');
+        try {
+            const entries = [...plan.schedules, ...plan.plans].map(p => ({
+                page: p.page,
+                role: p.role as 'FLOOR_PLAN' | 'SCHEDULE',
+                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : null,
+            }));
+            const res = await batchImportApi.start(
+                currentProject.id, currentFloorId, state.drawingId, state.mode, entries);
+            importTaskWatcher.start({
+                taskId: res.task_id, projectId: currentProject.id,
+                floorId: currentFloorId, toastId,
+            });
+            dispatch({ type: 'GO', step: 4 });
+        } catch (e: any) {
+            toast.error(formatApiError(e), { id: toastId });
+        }
+    };
+
+    if (!currentProject) return null;
+    if (typeof document === 'undefined') return null;
+    const floors = currentProject.floors ?? [];
+
+    const stepChip = (n: WizardState['step'], label: string) => (
+        <div className={`flex items-center gap-1.5 ${state.step === n ? 'text-indigo-300 font-bold' : 'text-gray-500'}`}>
+            <span className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs
+                ${state.step > n ? 'bg-emerald-600' : state.step === n ? 'bg-indigo-600' : 'bg-gray-700'}`}>
+                {state.step > n ? '✓' : n}
+            </span>
+            <span className="text-sm">{label}</span>
+        </div>
+    );
+
+    // Portal 必須: 本コンポーネントは Sidebar（transition-transform 付き aside）内から
+    // 開かれるが、transform を持つ祖先の内側では fixed が viewport 基準にならず、
+    // モーダルがサイドバー幅（w-64）に閉じ込められる（2026-07-31 視覚検証ループで実検出）
+    return createPortal(
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-6">
+            <div className="w-full max-w-6xl max-h-[92vh] bg-gray-900 border border-gray-700 rounded-lg shadow-2xl text-white flex flex-col">
+                {/* ヘッダー: タイトル + ステップバー（横並び） */}
+                <div className="flex items-center gap-6 px-5 py-3 border-b border-gray-700 shrink-0">
+                    <h2 className="text-lg font-bold shrink-0">📚 図面一括取込</h2>
+                    <div className="flex items-center gap-4 flex-1">
+                        {stepChip(1, '図面選択')}
+                        <div className="h-px w-6 bg-gray-600" />
+                        {stepChip(2, '頁の役割')}
+                        <div className="h-px w-6 bg-gray-600" />
+                        {stepChip(3, '実行確認')}
+                        <div className="h-px w-6 bg-gray-600" />
+                        {stepChip(4, '進捗')}
+                    </div>
+                    <button onClick={onClose}
+                        title="閉じる（実行中の取込は右下カードで追えます）"
+                        className="text-gray-400 hover:text-white text-xl">✕</button>
+                </div>
+
+                {/* 本体: 左カラム + メイン領域（スクロールはメイン内のみ） */}
+                <div className="flex flex-1 min-h-0">
+                    {/* 左カラム */}
+                    <div className="w-64 shrink-0 border-r border-gray-700 p-4 space-y-3 overflow-y-auto">
+                        <div className="text-xs text-gray-400">保管済み図面</div>
+                        {drawings.length === 0 && (
+                            <div className="text-xs text-gray-500">まだ保管された図面がありません</div>
+                        )}
+                        {drawings.map(d => (
+                            <button key={d.id}
+                                onClick={() => dispatch({ type: 'SET_DRAWING', drawingId: d.id })}
+                                className={`w-full text-left px-2 py-1.5 rounded text-xs border
+                                    ${state.drawingId === d.id
+                                        ? 'border-indigo-500 bg-indigo-900/30 text-indigo-200'
+                                        : 'border-gray-700 hover:bg-gray-800 text-gray-300'}`}>
+                                📁 {d.filename}
+                                <span className="block text-gray-500">
+                                    全{d.page_count}頁・{(d.size_bytes / 1024 / 1024).toFixed(1)}MB
+                                </span>
+                            </button>
+                        ))}
+                        <label className={`block w-full text-center px-2 py-2 rounded border border-dashed text-xs cursor-pointer
+                            ${uploading ? 'border-gray-600 text-gray-500' : 'border-gray-500 text-gray-300 hover:bg-gray-800'}`}>
+                            {uploading ? '保管中…' : '＋ 新しい図面を保管'}
+                            <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="hidden"
+                                disabled={uploading}
+                                onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
+                        </label>
+                        <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">
+                            符号表の登録:{' '}
+                            <span className={scheduleTotal === 0 ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
+                                {scheduleTotal ?? '—'} 符号
+                            </span>
+                            {scheduleTotal === 0 && (
+                                <div className="text-amber-400/80 mt-1">
+                                    符号表頁を「符号表」に指定すると先に読み取ります
+                                </div>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* メイン領域 */}
+                    <div className="flex-1 min-w-0 p-4 overflow-y-auto">
+                        {state.step === 1 && (
+                            <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
+                                <div className="text-4xl">🗂️</div>
+                                <div className="text-sm text-gray-300">
+                                    左の一覧から図面を選ぶか、新しい図面を保管してください。<br />
+                                    <span className="text-gray-500 text-xs">
+                                        一括取込は保管済み図面が対象です（頁をまたいで参照するため）。
+                                        1頁だけ取り込む場合は従来の「AI Vision Import」も使えます。
+                                    </span>
+                                </div>
+                                <button
+                                    disabled={!state.drawingId}
+                                    onClick={startClassify}
+                                    className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
+                                    選択した図面の頁を判定する →
+                                </button>
+                            </div>
+                        )}
+
+                        {state.step === 2 && (
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-3 text-sm">
+                                    <span className="font-bold text-indigo-300">頁の役割を確認・修正してください</span>
+                                    {classifying && (
+                                        <span className="text-xs text-gray-400 flex items-center gap-1.5">
+                                            <span className="animate-spin h-3 w-3 border-2 border-indigo-400 border-t-transparent rounded-full" />
+                                            AIが頁の種類を判定中…（判定は初期値です。いつでも修正できます）
+                                        </span>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-4 xl:grid-cols-5 gap-3">
+                                    {state.pages.map(p => (
+                                        <div key={p.page}
+                                            className={`rounded border p-2 space-y-1.5
+                                                ${p.role === 'SKIP' ? 'border-gray-700 opacity-60' : 'border-gray-600'}`}>
+                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                            <img
+                                                src={drawingsApi.thumbnailUrl(currentProject.id, state.drawingId!, p.page)}
+                                                alt={`${p.page}頁`}
+                                                loading="lazy"
+                                                className="w-full border border-gray-700 rounded bg-white"
+                                            />
+                                            <div className="flex items-center justify-between text-[11px] text-gray-400">
+                                                <span>p{p.page}</span>
+                                                {p.aiRole && (
+                                                    <span title={`AI判定: ${p.aiRole}${p.confidence != null ? `（確信度${p.confidence.toFixed(1)}）` : ''}`}
+                                                        className={(p.confidence ?? 1) < 0.7 ? 'text-amber-400' : 'text-gray-500'}>
+                                                        🤖{p.aiRole === 'FLOOR_PLAN' ? '伏図' : p.aiRole === 'SCHEDULE' ? '符号表' : '他'}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {p.title && (
+                                                <div className="text-[11px] text-gray-300 truncate" title={p.title}>{p.title}</div>
+                                            )}
+                                            <select
+                                                value={p.role}
+                                                onChange={e => dispatch({
+                                                    type: 'PATCH_PAGE', page: p.page,
+                                                    patch: { role: e.target.value as Role },
+                                                })}
+                                                className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
+                                                <option value="FLOOR_PLAN">{ROLE_LABEL.FLOOR_PLAN}</option>
+                                                <option value="SCHEDULE">{ROLE_LABEL.SCHEDULE}</option>
+                                                <option value="SKIP">{ROLE_LABEL.SKIP}</option>
+                                            </select>
+                                            {p.role === 'FLOOR_PLAN' && (
+                                                <select
+                                                    value={p.floorId ?? ''}
+                                                    onChange={e => dispatch({
+                                                        type: 'PATCH_PAGE', page: p.page,
+                                                        patch: { floorId: e.target.value || null },
+                                                    })}
+                                                    className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
+                                                    {floors.map(f => (
+                                                        <option key={f.id} value={f.id}>階: {f.name}</option>
+                                                    ))}
+                                                </select>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                                <div className="flex justify-between pt-2">
+                                    <button onClick={() => dispatch({ type: 'GO', step: 1 })}
+                                        className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
+                                    <button
+                                        disabled={classifying && state.pages.length === 0}
+                                        onClick={() => dispatch({ type: 'GO', step: 3 })}
+                                        className="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
+                                        実行内容の確認 →
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {state.step === 3 && (
+                            <div className="space-y-4 max-w-3xl">
+                                <div className="text-sm font-bold text-indigo-300">この内容で実行します</div>
+                                <div className="grid grid-cols-3 gap-3 text-sm">
+                                    <div className="rounded border border-amber-600/50 bg-amber-900/10 p-3">
+                                        <div className="font-bold text-amber-300 mb-1">① 符号表を先に読取</div>
+                                        {plan.schedules.length === 0
+                                            ? <div className="text-xs text-gray-500">なし{(scheduleTotal ?? 0) === 0 && '（⚠ 符号表未登録のまま伏図を拾います）'}</div>
+                                            : plan.schedules.map(p => <div key={p.page} className="text-xs">p{p.page} {p.title ?? ''}</div>)}
+                                    </div>
+                                    <div className="rounded border border-indigo-600/50 bg-indigo-900/10 p-3">
+                                        <div className="font-bold text-indigo-300 mb-1">② 伏図を順に取込</div>
+                                        {plan.plans.length === 0
+                                            ? <div className="text-xs text-red-400">なし（1頁も取り込みません）</div>
+                                            : plan.plans.map(p => (
+                                                <div key={p.page} className="text-xs">
+                                                    p{p.page} → {floors.find(f => f.id === p.floorId)?.name ?? '?'}
+                                                </div>
+                                            ))}
+                                    </div>
+                                    <div className="rounded border border-gray-700 p-3">
+                                        <div className="font-bold text-gray-400 mb-1">対象外</div>
+                                        {plan.skips.map(p => <div key={p.page} className="text-xs text-gray-500">p{p.page}</div>)}
+                                    </div>
+                                </div>
+
+                                <div className="rounded border border-gray-700 p-3 space-y-1.5 text-sm">
+                                    <div className="text-xs text-gray-400">既存部材の扱い（各階の最初の伏図頁に適用・2頁目以降は自動で追記）</div>
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input type="radio" checked={state.mode === 'replace'}
+                                            onChange={() => dispatch({ type: 'SET_MODE', mode: 'replace' })} />
+                                        <span>置き換え <span className="text-xs text-gray-500">（未確定部材を置換・確定/ロック済みは保持・直前状態は自動保存）</span></span>
+                                    </label>
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input type="radio" checked={state.mode === 'append'}
+                                            onChange={() => dispatch({ type: 'SET_MODE', mode: 'append' })} />
+                                        <span>追記 <span className="text-xs text-gray-500">（既存部材を残したまま追加）</span></span>
+                                    </label>
+                                </div>
+
+                                <div className="text-xs text-gray-500">
+                                    立体計算は全頁の登録後に1回だけ実行されます（頁ごとには走りません）。
+                                </div>
+
+                                <div className="flex justify-between">
+                                    <button onClick={() => dispatch({ type: 'GO', step: 2 })}
+                                        className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
+                                    <button
+                                        disabled={plan.plans.length === 0 && plan.schedules.length === 0}
+                                        onClick={handleRun}
+                                        className="px-5 py-2 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-bold">
+                                        🚀 一括取込を実行
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
+                        {state.step === 4 && (
+                            <div className="max-w-3xl space-y-3">
+                                {activeImportTask
+                                    ? <ImportProgressCard />
+                                    : <div className="text-sm text-gray-400">取込は完了しました（結果はトーストと部材一覧をご確認ください）。</div>}
+                                <div className="text-xs text-gray-500">
+                                    このウィザードを閉じても取込は続き、進捗は画面右下に表示されます。
+                                </div>
+                                <div className="flex justify-end">
+                                    <button onClick={onClose}
+                                        className="px-4 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">閉じる</button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>,
+        document.body,
+    );
+};

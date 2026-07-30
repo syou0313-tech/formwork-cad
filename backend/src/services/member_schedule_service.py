@@ -95,7 +95,7 @@ class MemberScheduleService:
     @staticmethod
     async def apply_to_members(
         db: AsyncSession, project_id: UUID, members_data: list[dict],
-    ) -> tuple[list[dict], int]:
+    ) -> tuple[list[dict], int, int]:
         """伏図の部材リストに符号表の寸法を引当てる。
 
         - 完全一致を最優先
@@ -103,12 +103,16 @@ class MemberScheduleService:
           部材符号（C1）で終わる」一意候補にフォールバック
           （候補が複数階分あって曖昧なら引当てない＝誤寸法より未確定を選ぶ）
         - 引当てた部材は確信度を 0.9 以上へ（寸法の根拠が符号表にあるため）
+
+        戻り値: (members_data, 引当件数, 符号表の行数)。
+        行数 0（表が未読込）と「表はあるが引当 0 件」を呼び出し側が区別し、
+        前者は W_SCHEDULE_EMPTY 警告として人間に届ける（2026-07-30 WS-B）
         """
         rows = (await db.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project_id)
         )).scalars().all()
         if not rows:
-            return members_data, 0
+            return members_data, 0, 0
 
         by_symbol = {r.symbol: r for r in rows}
         matched = 0
@@ -134,4 +138,4 @@ class MemberScheduleService:
             matched += 1
 
         logger.info(f"符号表引当: {matched}/{len(members_data)} 件（表 {len(rows)} 行）")
-        return members_data, matched
+        return members_data, matched, len(rows)

@@ -8,6 +8,7 @@ from typing import Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
+from src.config import settings
 from src.services.ai_vision_service import AIVisionService
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
@@ -47,9 +48,14 @@ class ImportPipelineService:
 
     @staticmethod
     def _build_grid_coords(building_dims: dict) -> tuple[list[float], list[float]]:
-        """grid_spacings から累積座標リストを構築"""
-        x_spacings = building_dims.get("grid_spacings_x", [])
-        y_spacings = building_dims.get("grid_spacings_y", [])
+        """grid_spacings から累積座標リストを構築
+
+        `or []` が必須: response_schema で nullable 宣言済みのキーは
+        「キーが存在して値が null」が正常応答のため .get(key, []) では防げず、
+        None のイテレートで取込全体が死ぬ（2026-07-30 実測・_num と同型のバグ）
+        """
+        x_spacings = building_dims.get("grid_spacings_x") or []
+        y_spacings = building_dims.get("grid_spacings_y") or []
 
         x_coords = [0.0]
         for s in x_spacings:
@@ -96,7 +102,62 @@ class ImportPipelineService:
         return None
 
     @staticmethod
-    def _resolve_beam_geometry(member_data: dict, x_coords: list[float], y_coords: list[float]) -> dict:
+    def _build_grid_maps(building_dims: dict) -> tuple[dict[str, float] | None, dict[str, float] | None]:
+        """grid_labels_x/y（ラベル×座標の対応表・WS-D）→ {正規化ラベル: 座標} 辞書。
+
+        表が無い（旧プロンプトの応答・mock）場合は None ＝レガシー添字解決へフォールバック。
+        正規化は符号表と同じ規則（NFKC・大文字化・空白/ハイフン除去）で、
+        「Ｘ３」「X-3」「X 3」を全て「X3」に寄せる
+        """
+        from src.services.member_schedule_service import normalize_symbol
+
+        def build(labels) -> dict[str, float] | None:
+            if not labels:
+                return None
+            result: dict[str, float] = {}
+            for item in labels:
+                if not isinstance(item, dict):
+                    continue
+                label = normalize_symbol(str(item.get("label") or ""))
+                pos = item.get("position")
+                if not label or pos is None:
+                    continue
+                try:
+                    result[label] = float(pos)
+                except (TypeError, ValueError):
+                    continue
+            return result or None
+
+        return (build(building_dims.get("grid_labels_x")),
+                build(building_dims.get("grid_labels_y")))
+
+    @staticmethod
+    def _resolve_grid_position(
+        grid_label: str, grid_map: dict[str, float] | None, coords: list[float],
+    ) -> float | None:
+        """通り芯ラベル → 座標(m)。
+
+        - ラベル表（grid_map）がある場合: **完全一致のみ**。表に無いラベルは None
+          （添字への暗黙フォールバックは「X5=5番目」バグの再導入になるため行わない）
+        - ラベル表が無い場合: レガシー添字解決（丸数字・数字・アルファベット・X1形式）
+        """
+        from src.services.member_schedule_service import normalize_symbol
+
+        if grid_map is not None:
+            return grid_map.get(normalize_symbol(str(grid_label)))
+        idx = ImportPipelineService._resolve_grid_index(grid_label, len(coords))
+        if idx is None or idx >= len(coords):
+            return None
+        return coords[idx]
+
+    @staticmethod
+    def _resolve_beam_geometry(
+        member_data: dict,
+        x_coords: list[float],
+        y_coords: list[float],
+        x_map: dict[str, float] | None = None,
+        y_map: dict[str, float] | None = None,
+    ) -> dict:
         """from_grid/to_grid から梁のスパン・中心座標を計算"""
         from_grid = member_data.get("from_grid")
         to_grid = member_data.get("to_grid")
@@ -106,31 +167,27 @@ class ImportPipelineService:
             return member_data
 
         if direction == "X":
-            coords = x_coords
+            coords, grid_map = x_coords, x_map
         elif direction == "Y":
-            coords = y_coords
+            coords, grid_map = y_coords, y_map
         else:
             return member_data
 
-        from_idx = ImportPipelineService._resolve_grid_index(from_grid, len(coords))
-        to_idx = ImportPipelineService._resolve_grid_index(to_grid, len(coords))
+        from_pos = ImportPipelineService._resolve_grid_position(from_grid, grid_map, coords)
+        to_pos = ImportPipelineService._resolve_grid_position(to_grid, grid_map, coords)
 
-        if from_idx is None or to_idx is None:
-            # 無言スキップにしない: ログ＋要レビュー化（寸法が図面と食い違う源になるため）
+        if from_pos is None or to_pos is None:
+            # 無言スキップにしない: ログ＋要レビュー化（寸法が図面と食い違う源になるため）。
+            # 件数は受け入れゲートが同じ規則で集計し、比率超過なら取込ごと却下する
             logger.warning(
                 f"通り芯ラベルを解決できずスパン計算をスキップ: "
-                f"{member_data.get('name')} from={from_grid} to={to_grid}")
-            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
-            return member_data
-        if from_idx >= len(coords) or to_idx >= len(coords):
-            logger.warning(
-                f"通り芯番号が座標表の範囲外: {member_data.get('name')} "
-                f"from={from_grid}({from_idx}) to={to_grid}({to_idx}) 座標数={len(coords)}")
+                f"{member_data.get('name')} from={from_grid} to={to_grid} "
+                f"(ラベル表{'あり' if grid_map is not None else 'なし'})")
             member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
             return member_data
 
-        span = abs(coords[to_idx] - coords[from_idx])
-        center = (coords[from_idx] + coords[to_idx]) / 2
+        span = abs(to_pos - from_pos)
+        center = (from_pos + to_pos) / 2
 
         if direction == "X":
             member_data["width"] = span
@@ -176,6 +233,8 @@ class ImportPipelineService:
         page: int = 1,
         mode: str = "replace",
         drawing_id: UUID | None = None,
+        progress=None,
+        run_calculation: bool = True,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
@@ -184,12 +243,20 @@ class ImportPipelineService:
         drawing_id: 保管済み図面から取り込んだ場合の図面ID。部材の出所として記録し、
               内訳書の数量を図面上で検算できるようにする（3-3 視覚トレーサビリティ）。
               都度アップロード（保管しない）の場合は None ＝出所を辿れない
+        progress: TaskProgressReporter（WS-C）。celery 経路が渡し、各段の進捗を
+              background_tasks 行へ即時反映する。None＝進捗を書かない（同期経路・テスト互換）
+        run_calculation: False で最終の立体計算・積算をスキップ（WS-E の複数頁一括取込が
+              全頁登録後に1回だけ計算するための分離。既定 True＝単頁経路は従来どおり）
         """
+        from src.services.task_progress import NullProgressReporter
+        progress = progress or NullProgressReporter()
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
         # APIキーの解決: project → organization の登録キー（管理画面でDB登録）を優先。
         # 未登録なら GeminiService が環境変数へフォールバックする（mock 時は不要）
         api_key = None
+        model_pro = None
+        model_flash = None
         if not use_mock:
             from src.services.settings_service import SettingsService
             org_row = (await db.execute(
@@ -198,8 +265,9 @@ class ImportPipelineService:
             )).first()
             if org_row:
                 api_key = await SettingsService.get_gemini_api_key(db, org_row[0])
+                model_pro, model_flash = await SettingsService.get_gemini_models(db, org_row[0])
 
-        ai_service = AIVisionService(api_key=api_key)
+        ai_service = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
 
         # 1. AI抽出
         if use_mock:
@@ -208,31 +276,72 @@ class ImportPipelineService:
         else:
             # 前処理: PDF→指定ページの PNG 化／画像→実体 MIME 判定
             # （旧実装は PDF の生バイトを image/png として Gemini へ送り壊れていた）
+            await progress.report("PREPROCESS", 5, "図面を画像化しています")
             try:
                 image_bytes, mime_type, meta = DrawingPreprocessService.prepare_image(
                     image_data, page=page
                 )
             except ValueError as e:
-                return {"status": "FAILED", "step": "PREPROCESS", "error": str(e)}
+                from src.core.error_codes import user_message
+                return {"status": "FAILED", "step": "PREPROCESS",
+                        "error": user_message("E_PREPROCESS", reason=str(e)),
+                        "error_code": "E_PREPROCESS", "error_detail": str(e)}
 
             logger.info(f"Calling Real AI Vision Service ({mime_type}, {meta})")
+            await progress.report(
+                "AI_EXTRACT", 15, "AIが図面を解析しています（数分かかることがあります）")
             extraction_result = await ai_service.extract_anchor_layout(
                 image_bytes, project_id, mime_type=mime_type
             )
 
         if not extraction_result.get("success"):
-            return {"status": "FAILED", "step": "AI_VISION", "error": extraction_result.get("error")}
+            return {"status": "FAILED", "step": "AI_VISION",
+                    "error": extraction_result.get("error"),
+                    "error_code": extraction_result.get("error_code"),
+                    "error_detail": extraction_result.get("error_detail")}
 
-        members_data = extraction_result.get("members", [])
-        building_dims = extraction_result.get("building_dimensions", {})
+        await progress.report("VALIDATE", 45, "読み取り結果を検証しています")
+
+        members_data = extraction_result.get("members") or []
+        building_dims = extraction_result.get("building_dimensions") or {}
         logger.info(f"AI extracted {len(members_data)} members, building: {building_dims}")
+
+        # 1c. 受け入れ検証ゲート（WS-B・2026-07-30）
+        # 位置が生命線: replace のスナップショット・DELETE・INSERT の **前**。
+        # 却下＝DBに一切書かない＝顧客データ完全無傷、を構造で保証する
+        from src.services.extraction_validation_service import ExtractionValidationService
+        x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
+        x_map, y_map = ImportPipelineService._build_grid_maps(building_dims)
+        gate = ExtractionValidationService.validate(
+            extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
+        if gate.verdict == "REJECT":
+            reject_codes = [f.code for f in gate.findings if f.severity == "reject"]
+            logger.warning(f"取込却下（VALIDATION_GATE）: {reject_codes}")
+            first = next(f for f in gate.findings if f.severity == "reject")
+            return {
+                "status": "REJECTED",
+                "step": "VALIDATION_GATE",
+                "error": first.message,
+                "error_code": first.code,
+                "errors": [f.as_dict() for f in gate.findings],
+            }
+        members_data = gate.members_data
+        warnings: list[dict] = [f.as_dict() for f in gate.findings]
 
         # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
         # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、
-        # 事前に読み込んだ member_schedules の寸法を符号（name）で確定させる
+        # 事前に読み込んだ member_schedules の寸法を符号（name）で確定させる。
+        # 表が空のまま取り込んだ事実は警告として恒久記録する（W_SCHEDULE_EMPTY・P10）
+        from src.core.error_codes import user_message
         from src.services.member_schedule_service import MemberScheduleService
-        members_data, schedule_matched = await MemberScheduleService.apply_to_members(
+        await progress.report("SCHEDULE_MATCH", 50, "符号表と照合しています")
+        members_data, schedule_matched, schedule_rows = await MemberScheduleService.apply_to_members(
             db, project_id, members_data)
+        if schedule_rows == 0 and not use_mock:
+            warnings.append({
+                "code": "W_SCHEDULE_EMPTY", "severity": "warning",
+                "message": user_message("W_SCHEDULE_EMPTY"), "detail": None,
+            })
 
         try:
             # 2. Anchorテーブルに建物寸法を記録
@@ -292,15 +401,16 @@ class ImportPipelineService:
             else:
                 logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
 
-            # 3b. grid座標テーブルを構築（梁のスパン計算に使用）
-            x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
+            # 3b. grid座標テーブル（ゲート（1c）で構築済みのものを使用）
             logger.info(f"Grid coords: X={x_coords}, Y={y_coords}")
+            await progress.report("REGISTER", 60, "部材を登録しています")
 
             new_members = []
             for m in members_data:
                 # 梁系(GIR/BEM/FGB)でfrom_grid/to_gridがあれば座標・スパンを解決
                 if m.get("type") in ("GIR", "BEM", "FGB") and m.get("from_grid"):
-                    m = ImportPipelineService._resolve_beam_geometry(m, x_coords, y_coords)
+                    m = ImportPipelineService._resolve_beam_geometry(
+                        m, x_coords, y_coords, x_map=x_map, y_map=y_map)
 
                 _w = _num(m.get("width"), 0.0)
                 _d = _num(m.get("depth"), 0.0)
@@ -351,17 +461,43 @@ class ImportPipelineService:
 
             # 4. 座標解決
             logger.info("Resolving coordinates from anchor...")
+            await progress.report("RESOLVE", 70, "座標を解決しています")
             resolved_count = await CoordinateResolverService.resolve_coordinates(db, project_id)
             logger.info(f"Resolved {resolved_count} members")
 
-            # 5. 検証
+            # 5. 検証（第2ゲート: AI申告寸法 vs 配置実測。乖離が閾値超なら要確認警告）
             validation = await CoordinateResolverService.validate_total_length(db, project_id)
             if validation.get("status") == "WARNING":
                 logger.warning(f"Dimension validation warning: {validation.get('message')}")
+                ai_dims = validation.get("ai_dimensions") or {}
+                ratio = max(
+                    (float(validation.get("diff_x") or 0.0) / float(ai_dims["width"]))
+                    if ai_dims.get("width") else 0.0,
+                    (float(validation.get("diff_y") or 0.0) / float(ai_dims["depth"]))
+                    if ai_dims.get("depth") else 0.0,
+                )
+                if ratio > settings.IMPORT_DIM_MISMATCH_RATIO:
+                    calc_dims = validation.get("calculated_dimensions") or {}
+                    warnings.append({
+                        "code": "W_DIM_MISMATCH", "severity": "review",
+                        "message": user_message(
+                            "W_DIM_MISMATCH",
+                            ai=f"{ai_dims.get('width', 0):.2f}×{ai_dims.get('depth', 0):.2f}",
+                            actual=f"{calc_dims.get('width', 0):.2f}×{calc_dims.get('depth', 0):.2f}",
+                            pct=round(ratio * 100),
+                        ),
+                        "detail": validation,
+                    })
 
-            # 6. 積算実行
-            logger.info("Running Spatial Calculation...")
-            calc_result = await SpatialCalculationServiceV2.run_full_pipeline(db, project_id)
+            # 6. 積算実行（一括取込では最終頁の後に1回だけ実行される）
+            if run_calculation:
+                logger.info("Running Spatial Calculation...")
+                await progress.report(
+                    "CALC", 75, "立体計算を実行しています（最も時間がかかる工程です）")
+                calc_result = await SpatialCalculationServiceV2.run_full_pipeline(db, project_id)
+            else:
+                logger.info("Skipping Spatial Calculation (batch mode: run once at the end)")
+                calc_result = {"skipped": True}
 
             return {
                 "status": "SUCCESS",
@@ -370,6 +506,8 @@ class ImportPipelineService:
                 "building_dimensions": building_dims,
                 "resolved_count": resolved_count,
                 "dimension_validation": validation,
+                "warnings": warnings,
+                "gate_verdict": gate.verdict,
                 "calculation_result": calc_result
             }
 

@@ -1,0 +1,112 @@
+"""案件の「積算準備」チェックリスト API（WS-F・2026-07-31 import-trust プラン）
+
+「足りない物を人間に促す」の実装。何が揃っていて何が足りないかを
+案件単位で返し、UI はヘッダーのチップ列＋積算実行前ゲートで表示する。
+判定は防御でなく導線（feedback_function_over_guards）: error は「積算が
+物理的に成立しない」場合のみ。それ以外は warning ＝確認の上で実行可。
+"""
+import logging
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.db.models import Drawing, MemberSchedule, Project, User
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+
+@router.get("/projects/{project_id}/readiness")
+async def get_readiness(
+    project_id: UUID,
+    threshold: float = Query(0.7, ge=0.0, le=1.0, description="要確認とみなす確信度の閾値"),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    result = await db.execute(
+        select(Project).where(Project.id == project_id)
+        .where(Project.organization_id == org_id))
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    items: list[dict] = []
+
+    def add(key: str, level: str, label: str, count=None, hint: str | None = None):
+        items.append({"key": key, "level": level, "label_ja": label,
+                      "count": count, "hint_ja": hint})
+
+    # --- 部材（積算の物理的前提） ---
+    row = (await db.execute(text("""
+        SELECT count(*) AS total,
+               count(*) FILTER (WHERE m.type = 'COL') AS columns,
+               count(*) FILTER (WHERE COALESCE(m.confidence_score, 1.0) < :th
+                                AND COALESCE(m.is_confirmed, false) = false
+                                AND COALESCE(m.is_locked, false) = false) AS needs_review
+        FROM members m JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
+    """), {"pid": str(project_id), "th": threshold})).first()
+    total, columns, needs_review = row[0], row[1], row[2]
+
+    if total == 0:
+        add("members", "error", "部材がありません",
+            0, "図面の取り込みか手動追加を行ってください（このままでは積算できません）")
+    else:
+        add("members", "ok", f"部材 {total} 件", total)
+        if columns == 0:
+            add("columns", "warning", "柱が0本です",
+                0, "壁式構造でなければ拾い漏れの可能性があります。図面と見比べてください")
+        if needs_review > 0:
+            add("needs_review", "warning", f"要確認部材 {needs_review} 件",
+                needs_review, "AI検査官モードで確信度の低い部材を確認してください")
+
+    # --- 符号表（2段階読み取りの1段目） ---
+    schedule_count = (await db.execute(
+        select(func.count()).select_from(MemberSchedule)
+        .where(MemberSchedule.project_id == project_id))).scalar_one()
+    if schedule_count == 0:
+        add("schedule", "warning", "符号表（断面リスト）が未読込です",
+            0, "寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を推奨します")
+    else:
+        add("schedule", "ok", f"符号表 {schedule_count} 符号", schedule_count)
+
+    # --- 図面保管（失敗調査・再取込・照合の前提） ---
+    drawing_count = (await db.execute(
+        select(func.count()).select_from(Drawing)
+        .where(Drawing.project_id == project_id))).scalar_one()
+    if drawing_count == 0:
+        add("drawing_stored", "warning", "図面が保管されていません",
+            0, "「図面を保管」を使うと再取込・読み取り結果の検算・失敗時の調査ができます")
+    else:
+        add("drawing_stored", "ok", f"保管図面 {drawing_count} 件", drawing_count)
+
+    # --- 直近のAI取込の警告（取り込んだが要確認のまま、を消さない） ---
+    last = (await db.execute(text("""
+        SELECT result FROM background_tasks
+        WHERE name IN (:n1, :n2) ORDER BY created_at DESC LIMIT 1
+    """), {"n1": f"ai-import-{project_id}",
+           "n2": f"ai-import-batch-{project_id}"})).first()
+    if last and last[0]:
+        r = last[0]
+        if r.get("status") == "warning" and r.get("warnings"):
+            add("last_import", "warning",
+                f"直近の取込に警告 {len(r['warnings'])} 件",
+                len(r["warnings"]), r["warnings"][0].get("message"))
+        elif r.get("status") in ("rejected", "failed"):
+            add("last_import", "warning", "直近の取込が失敗しています",
+                None, r.get("message"))
+
+    errors = len([i for i in items if i["level"] == "error"])
+    warnings = len([i for i in items if i["level"] == "warning"])
+    return {
+        "items": items,
+        "summary": {
+            "errors": errors,
+            "warnings": warnings,
+            "ok": len(items) - errors - warnings,
+            "can_calculate": errors == 0,
+        },
+    }

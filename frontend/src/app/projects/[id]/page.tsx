@@ -18,6 +18,9 @@ import { CalculationModal } from '@/components/CalculationModal';
 import { HistoryControl } from '@/components/HistoryControl';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { ImportProgressCard } from '@/components/ImportProgressCard';
+import { importTaskWatcher } from '@/services/importTaskWatcher';
+import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useCalculation } from '@/hooks/useCalculation';
@@ -30,6 +33,10 @@ interface ProjectPageProps {
 export default function ProjectPage({ params }: ProjectPageProps) {
     const [isHydrated, setIsHydrated] = useState(false);
     useEffect(() => { setIsHydrated(true); }, []);
+
+    // WS-C: リロード後もAI取込タスクの追跡を復帰する（sessionStorage 経由）
+    useEffect(() => { importTaskWatcher.resume(); }, []);
+    const activeImportTask = useProjectStore(s => s.activeImportTask);
 
     const [isCalculationModalOpen, setCalculationModalOpen] = useState(false);
     const [isExportPanelOpen, setExportPanelOpen] = useState(false);
@@ -94,6 +101,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
     return (
         <div className="h-screen flex flex-col">
+            {/* WS-C: AI取込の進捗（右下浮遊・パネルを閉じても追跡が見える） */}
+            {activeImportTask && <ImportProgressCard floating />}
             <header className="h-12 bg-card border-b border-border flex items-center px-4 gap-4">
                 <Link href="/projects" className="hover:opacity-80 transition-opacity">
                     <h1 className="font-semibold text-lg tracking-tight">
@@ -108,6 +117,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     <div className="text-sm text-muted-foreground">
                         {currentProject?.name || 'No Project'}
                     </div>
+                    {/* WS-F: 積算準備チェック（足りない物を常時可視化） */}
+                    <ReadinessChips />
                 </div>
 
                 <div className="flex items-center gap-3">

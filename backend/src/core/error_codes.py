@@ -1,0 +1,68 @@
+"""AI取込パイプラインのエラーコード辞書（2026-07-30 import-trust プラン WS-A）
+
+目的:
+- 「'NoneType' object is not iterable」のような内部例外を顧客に見せない
+- 失敗の種別をコードで固定し、UI・ログ・テストが同じ語彙で会話できるようにする
+
+規約:
+- E_*: エラー（取込却下・失敗）。W_*: 警告（受理するが人間の確認を促す）
+- 文言はすべて日本語・「次に何をすべきか」を含める（error_handlers の既存方針と同じ）
+- 生の例外文字列は background_tasks.error 列に従来どおり保存する（開発調査用）。
+  本辞書は表示用 message の SSoT であり、例外詳細の置き換えではない
+"""
+from __future__ import annotations
+
+import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+ERROR_MESSAGES: dict[str, str] = {
+    # --- 取込却下（受け入れ検証ゲート） ---
+    "E_PAGE_NOT_PLAN": "このページは伏図ではないようです（AI判定: {page_type}）。伏図（床伏図・基礎伏図・梁伏図）のページを選び直してください。",
+    "E_NO_MEMBERS": "部材を1件も読み取れませんでした。ページの選択や図面の画質を確認してください。",
+    "E_DIM_ZERO": "建物寸法を読み取れませんでした。伏図のページか、通り芯寸法が判読できる図面かを確認してください。",
+    "E_GRID_NONE": "通り芯を読み取れませんでした。梁の位置が決められないため取り込みを中止しました。",
+    "E_GRID_RANGE": "部材が参照する通り芯（{labels}）が通り芯表に見つかりません。読み取りが混線している可能性が高いため取り込みを中止しました。",
+    # --- AI呼び出しの失敗 ---
+    "E_AI_TRUNCATED": "AIの応答が長すぎて途中で切れました。図面を分割するか、もう一度実行してください。",
+    "E_AI_BLOCKED": "AIが応答を返しませんでした。時間をおいて再実行してください。",
+    "E_AI_RATE_LIMIT": "AIの利用上限に達しました。1〜2分待ってから再実行してください。",
+    "E_AI_PARSE": "AIの応答を解釈できませんでした。もう一度実行してください。",
+    "E_PREPROCESS": "図面ファイルを処理できませんでした（{reason}）。",
+    "E_INTERNAL": "処理中に内部エラーが発生しました。再実行しても解決しない場合は管理者に連絡してください。",
+    # --- 警告（受理するが要確認） ---
+    "W_DIM_MISMATCH": "建物寸法の不一致: AI読取 {ai}m に対し部材配置の実測 {actual}m（乖離 {pct}%）。取込結果を図面と見比べて確認してください。",
+    "W_NO_COLUMNS": "柱を1本も検出できませんでした。壁式構造でなければ拾い漏れの可能性があります。",
+    "W_DUP_MEMBER": "同一位置の重複部材 {count} 件を除外しました（{names}）。",
+    "W_GRID_NONE": "通り芯を読み取れませんでした（梁のスパン計算は行われません）。",
+    "W_GRID_REF_PARTIAL": "一部の部材（{count}件）の通り芯参照を解決できませんでした。該当部材は要確認にしました。",
+    "W_SCHEDULE_EMPTY": "符号表（断面リスト）が未読込です。寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を実行することを推奨します。",
+    "W_MODEL_FALLBACK": "高精度モデルが利用できなかったため標準モデルで解析しました。",
+}
+
+
+def user_message(code: str, **params) -> str:
+    """コード → 日本語文言。未知コード・埋め込み失敗でも例外にしない（表示系を殺さない）"""
+    template = ERROR_MESSAGES.get(code)
+    if template is None:
+        logger.warning(f"未知のエラーコード: {code}")
+        template = ERROR_MESSAGES["E_INTERNAL"]
+    try:
+        return template.format(**params)
+    except (KeyError, IndexError):
+        # パラメータ不足はプレースホルダを残したまま返すより素の文面を返す
+        return template.replace("{", "｛").replace("}", "｝")
+
+
+def classify_exception(e: Exception) -> str:
+    """例外 → エラーコード。表示用の分類であり、詳細は error 列の生文字列で追う"""
+    text = str(e)
+    if "429" in text or "quota" in text.lower():
+        return "E_AI_RATE_LIMIT"
+    if isinstance(e, json.JSONDecodeError):
+        return "E_AI_PARSE"
+    if isinstance(e, ValueError):
+        # 前処理（MIME判定・PDF頁化）は ValueError で報告される（drawing_preprocess_service）
+        return "E_PREPROCESS"
+    return "E_INTERNAL"
