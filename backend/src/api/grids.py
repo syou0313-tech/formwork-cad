@@ -78,6 +78,39 @@ async def verify_grid_access(
     return grid
 
 
+
+async def _reject_duplicate_label(
+    db: AsyncSession, floor_id: UUID, axis_type: str, label: str,
+    exclude_grid_id: UUID | None = None,
+) -> None:
+    """同一階・同一軸で同じラベルの通り芯を拒否する（2026-07-31）
+
+    通り芯は梁・壁の長さを決める正典。ラベル→座標の解決は辞書で行うため、
+    同じラベルが2本あると **後勝ちで片方が黙って採用され、間違った長さで
+    計算が完走してしまう**（エラーにならないので人が気づけない）。
+    階名が「階「1F」は既に存在します」で拒否されるのと同じ扱いに揃える。
+    表記ゆれ（Ｘ３ / X-3 / X 3）は符号表と同じ規則で正規化してから比較する。
+    """
+    from src.services.member_schedule_service import normalize_symbol
+
+    target = normalize_symbol(label or "")
+    if not target:
+        return
+    rows = (await db.execute(
+        select(Grid).where(Grid.floor_id == floor_id, Grid.axis_type == axis_type)
+    )).scalars().all()
+    for g in rows:
+        if exclude_grid_id and g.id == exclude_grid_id:
+            continue
+        if normalize_symbol(g.label or "") == target:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"通り芯「{g.label}」は既にこの階に存在します"
+                       f"（座標 {g.coordinate}m）。同じラベルが2本あると"
+                       f"梁や壁の長さが取り違えられます",
+            )
+
+
 # ============================================================
 # エンドポイント
 # ============================================================
@@ -138,6 +171,8 @@ async def create_grid(
             detail="axis_type は 'X' または 'Y' である必要があります",
         )
 
+    await _reject_duplicate_label(db, floor_id, grid_in.axis_type, grid_in.label)
+
     grid = Grid(
         floor_id=floor_id,
         axis_type=grid_in.axis_type,
@@ -179,6 +214,9 @@ async def update_grid(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="axis_type は 'X' または 'Y' である必要があります",
         )
+
+    await _reject_duplicate_label(db, grid.floor_id, grid_in.axis_type,
+                                  grid_in.label, exclude_grid_id=grid.id)
 
     grid.axis_type = grid_in.axis_type
     grid.label = grid_in.label

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useProjectStore, Grid } from '@/store/useProjectStore';
-import { gridsApi } from '@/services/api';
+import { gridsApi, apiErrorMessage } from '@/services/api';
 import { toast } from 'sonner';
 
 export function GridEditor() {
@@ -35,8 +35,10 @@ export function GridEditor() {
             setNewLabel('');
             setNewCoordinate('');
             toast.success('通り芯を追加しました');
-        } catch {
-            toast.error('通り芯の追加に失敗しました');
+        } catch (e) {
+            // 重複拒否など、サーバが返した理由をそのまま見せる
+            // （「失敗しました」だけでは人が直せない）
+            toast.error(apiErrorMessage(e, '通り芯の追加に失敗しました'));
         }
     };
 
@@ -52,8 +54,8 @@ export function GridEditor() {
             await fetchProject(currentProject.id);
             setEditingId(null);
             toast.success('通り芯を更新しました');
-        } catch {
-            toast.error('通り芯の更新に失敗しました');
+        } catch (e) {
+            toast.error(apiErrorMessage(e, '通り芯の更新に失敗しました'));
         }
     };
 

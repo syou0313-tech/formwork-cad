@@ -78,6 +78,27 @@ async def get_readiness(
             add("edge_face_policy", "ok",
                 f"小口: {'拾う' if policy == 'include' else '拾わない'}", None)
 
+    # --- 通り芯ラベルの重複 ---
+    # 通り芯は梁・壁の長さを決める正典。同じラベルが2本あるとラベル→座標の解決が
+    # 後勝ちになり、**間違った長さのまま計算が完走する**（エラーにならず気づけない）。
+    # 新規登録は API 側で拒否済みだが、既に入っている重複は
+    # 「どちらが図面の値か」を人が図面で確かめないと決められないため自動統合しない。
+    # ここで名指しして人に直してもらう（2026-07-31 翔さん判断）
+    dup_rows = (await db.execute(text("""
+        SELECT g.axis_type, g.label, count(*) AS n
+        FROM grids g JOIN floors f ON g.floor_id = f.id
+        WHERE f.project_id = :pid
+        GROUP BY g.floor_id, g.axis_type, g.label
+        HAVING count(*) > 1
+        ORDER BY g.axis_type, g.label
+    """), {"pid": str(project_id)})).all()
+    if dup_rows:
+        names = "・".join(f"{r[1]}（{r[2]}本）" for r in dup_rows[:5])
+        add("grid_duplicates", "warning",
+            f"通り芯ラベルの重複 {len(dup_rows)} 件", len(dup_rows),
+            f"{names}。同じラベルが複数あると梁や壁の長さが取り違えられます。"
+            f"図面と見比べて余分な方を削除してください")
+
     # --- 符号表（2段階読み取りの1段目） ---
     schedule_count = (await db.execute(
         select(func.count()).select_from(MemberSchedule)
