@@ -6,14 +6,14 @@ from uuid import UUID
 from typing import Dict, Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text
+from sqlalchemy import text, select
 
 from src.config import settings
 from src.services.ai_vision_service import AIVisionService
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
-from src.db.models import Member, Anchor
+from src.db.models import Member, Anchor, Floor
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +150,53 @@ class ImportPipelineService:
             return None
         return coords[idx]
 
+    # 高さが「階高」で決まる立上り部材（伏図には高さが描かれない）
+    VERTICAL_TYPES = ("COL", "WAL", "PAR", "HRW", "RWL")
+
+    @staticmethod
+    async def _resolve_floor_height(db: AsyncSession, floor_id: UUID) -> float | None:
+        """当該階の階高（＝直上階の登録高さとの差）。導けなければ None。
+
+        伏図に柱・壁の高さは描かれていないため、AI は height を返せない
+        （プロンプト STEP3 にも柱の height 指示は無い）。唯一根拠のある値は
+        階の登録高さ（Floor.elevation）の差なので、それがあれば使う。
+        """
+        floor = (await db.execute(
+            select(Floor).where(Floor.id == floor_id)
+        )).scalar_one_or_none()
+        if floor is None:
+            return None
+
+        rows = (await db.execute(
+            select(Floor.elevation).where(Floor.project_id == floor.project_id)
+        )).scalars().all()
+        above = [e for e in rows if e is not None and e > (floor.elevation or 0.0)]
+        if not above:
+            return None   # 最上階／単一階＝上が無いので階高を決められない
+        height = min(above) - (floor.elevation or 0.0)
+        return height if height > 0 else None
+
+    @staticmethod
+    def _resolve_member_height(m: dict, floor_height: float | None) -> tuple[float, bool]:
+        """部材の高さと「要レビューにすべきか」を返す。
+
+        優先順: AI/符号表の申告値 → 階高（立上り部材のみ）→ 既定 3.0m（要レビュー）。
+        既定 3.0m は図面にも階データにも根拠が無い値なので、黙って確定させない。
+        """
+        declared = _num(m.get("height"), 0.0)
+        if declared > 0:
+            return declared, False
+
+        if m.get("type") in ImportPipelineService.VERTICAL_TYPES and floor_height:
+            m["_height_source"] = "floor_elevation"
+            return floor_height, False
+
+        logger.warning(
+            f"高さの根拠が無いため既定3.0mを仮置き: {m.get('name')} "
+            f"({m.get('type')}) — 要レビューへ")
+        m["_height_source"] = "default_3m"
+        return 3.0, True
+
     @staticmethod
     def _resolve_beam_geometry(
         member_data: dict,
@@ -189,12 +236,38 @@ class ImportPipelineService:
         span = abs(to_pos - from_pos)
         center = (from_pos + to_pos) / 2
 
+        # AI の申告契約（プロンプト STEP4・response_schema）:
+        #   width = 梁幅 b ／ depth = 梁せい D ／ height = 梁成（= D）
+        # 一方 _calc_beam / _calc_foundation_beam の契約は
+        #   スパン = max(width, depth) ／ 梁幅 = min(width, depth) ／ せい = height
+        # 旧実装は X 方向で width（＝b）をスパンで上書きしており、**梁幅 b が
+        # どこにも残らず、min(width, depth) が「せい」を拾って底面幅に化けていた**
+        # （実測: 幅0.4×せい0.7×スパン6.0 の梁が X 方向 12.6m² / Y 方向 10.8m² と
+        #   向きだけで 16.7% ズレる。3Dソリッドの Y 方向厚みも同じ理由で太っていた）。
+        # スパンを入れる軸の断面寸法を、もう一方の軸へ退避してから上書きする。
+        section_b = member_data.get("width")    # 断面の幅 b
+        section_d = member_data.get("depth")    # 断面のせい D
+        height = member_data.get("height")
+
         if direction == "X":
             member_data["width"] = span
+            member_data["depth"] = section_b    # 幅 b を退避（旧実装はここで b を捨てていた）
             member_data["_center_x"] = center
         elif direction == "Y":
             member_data["depth"] = span
-            member_data["_center_y"] = center
+            member_data["_center_y"] = center   # width は b のまま＝退避不要
+
+        # せいは height が正典。未申告なら断面の D で補う（3.0m 既定への転落を防ぐ）
+        if not height and section_d:
+            member_data["height"] = section_d
+
+        # 断面寸法が読めていない梁は「黙って 0 や既定値で計算される」ことを避け、
+        # 通り芯未解決と同じ扱いで要レビューへ落とす（沈黙ゼロ）
+        if not section_b or not member_data.get("height"):
+            logger.warning(
+                f"梁の断面寸法が不足（幅={section_b} せい={member_data.get('height')}）: "
+                f"{member_data.get('name')} — 要レビューへ")
+            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
 
         return member_data
 
@@ -405,6 +478,13 @@ class ImportPipelineService:
             logger.info(f"Grid coords: X={x_coords}, Y={y_coords}")
             await progress.report("REGISTER", 60, "部材を登録しています")
 
+            # 立上り部材の高さは伏図に描かれていない（柱の高さ指示はプロンプトにも無い）。
+            # 階の登録高さから階高を導ければそれを使い、導けなければ既定 3.0m のまま
+            # 要レビューへ落とす（根拠のない 3.0m を黙って確定値にしない）
+            floor_height = await ImportPipelineService._resolve_floor_height(db, floor_id)
+            if floor_height:
+                logger.info(f"階高 {floor_height:.3f} m を高さ未申告部材の既定に使用")
+
             new_members = []
             for m in members_data:
                 # 梁系(GIR/BEM/FGB)でfrom_grid/to_gridがあれば座標・スパンを解決
@@ -414,8 +494,11 @@ class ImportPipelineService:
 
                 _w = _num(m.get("width"), 0.0)
                 _d = _num(m.get("depth"), 0.0)
-                _h = _num(m.get("height"), 3.0)
                 _conf = _num(m.get("confidence"), 0.5)
+                _h, _h_review = ImportPipelineService._resolve_member_height(
+                    m, floor_height)
+                if _h_review:
+                    _conf = min(_conf, 0.5)
 
                 new_member = Member(
                     floor_id=floor_id,
@@ -444,6 +527,9 @@ class ImportPipelineService:
                     source_bbox=ImportPipelineService._normalize_bbox(m.get("bbox_2d")),
                     ai_extracted={
                         "width": _w, "depth": _d, "height": _h,
+                        # 高さの出所（申告値 / 階高から導出 / 根拠なしの既定3m）。
+                        # 「この高さは何を根拠に入ったのか」を後から人間が追えるようにする
+                        "height_source": m.get("_height_source", "declared"),
                         "confidence": _conf,
                         "name": m.get("name"),
                         "type": m.get("type"),

@@ -68,8 +68,12 @@ class TestResolvePosition:
 class TestBeamGeometryWithLabels:
     def test_x3_start_drawing_resolves_span(self):
         """X3始まりの図面: 旧実装は X3→添字2 と誤解釈してスパンがズレていた"""
+        # 断面寸法（幅b・せいD）を持たせる: 2026-07-31 の断面契約修正で、
+        # 断面が読めていない梁は要レビューへ落ちるようになったため
+        # （このテストの主旨は通り芯解決なので、実データ相当の寸法を与える）
         m = {"type": "GIR", "name": "G1", "from_grid": "X3", "to_grid": "X5",
-             "direction": "X", "confidence": 0.9}
+             "direction": "X", "confidence": 0.9,
+             "width": 0.4, "depth": 0.7, "height": 0.7}
         out = ImportPipelineService._resolve_beam_geometry(
             m, [0.0], [0.0], x_map={"X3": 0.0, "X4": 6.5, "X5": 13.0}, y_map=None)
         assert out["width"] == 13.0

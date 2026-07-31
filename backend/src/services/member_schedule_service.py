@@ -93,6 +93,53 @@ class MemberScheduleService:
         return {"saved": saved, "skipped_manual": skipped_manual}
 
     @staticmethod
+    def _apply_section(m: dict, row) -> None:
+        """符号表の断面寸法を部材へ書き戻す（部材型ごとに入れ先が違う）。
+
+        符号表プロンプトの契約:
+          梁・柱 → width_mm = b（幅） / depth_mm = D（せい）
+          壁・スラブ → width_mm = 厚み t のみ（depth_mm は null）
+
+        一方、伏図側は壁・スラブの「厚み」を別の軸に持つ:
+          壁   → 厚みは width か depth（プロンプト本文と例示データで指示が割れている）
+          スラブ → 厚みは height（平面寸法が width/depth）
+
+        旧実装は型を見ずに width_mm を width へ入れていたため、**壁の長さが厚みで
+        上書きされて消えていた**（実測: 長さ6.0×高さ3.0の壁 36.0m² → 1.08m²）。
+        厚みは必ず「厚みの軸」へ書く。
+        """
+        mtype = (m.get("type") or "").upper()
+        t = row.width  # 壁・スラブでは厚み、それ以外では b
+
+        if mtype == "SLB":
+            # スラブ厚は height（平面寸法 width/depth は伏図の読み取りが正典）
+            if t is not None:
+                m["height"] = t
+            return
+
+        if mtype == "WAL":
+            # 壁厚は width / depth のうち薄い側。長さ側は絶対に触らない
+            if t is not None:
+                w0 = float(m.get("width") or 0.0)
+                d0 = float(m.get("depth") or 0.0)
+                if d0 <= w0:
+                    m["depth"] = t
+                else:
+                    m["width"] = t
+            return
+
+        # 柱・梁: b×D をそのまま
+        if row.width is not None:
+            m["width"] = row.width
+        if row.depth is not None:
+            m["depth"] = row.depth
+            # 梁のせいは height が正典（_calc_beam の側面積 = せい×スパン×2）。
+            # 断面リストで D を確定したのに height が伏図読みのままだと、
+            # 側面積だけ古い値で計算される（符号表引当の効果が半分しか出ない）
+            if mtype in ("GIR", "BEM", "FGB"):
+                m["height"] = row.depth
+
+    @staticmethod
     async def apply_to_members(
         db: AsyncSession, project_id: UUID, members_data: list[dict],
     ) -> tuple[list[dict], int, int]:
@@ -129,10 +176,7 @@ class MemberScheduleService:
                     row = suffix_hits[0]
             if row is None:
                 continue
-            if row.width is not None:
-                m["width"] = row.width
-            if row.depth is not None:
-                m["depth"] = row.depth
+            MemberScheduleService._apply_section(m, row)
             m["confidence"] = max(float(m.get("confidence") or 0.5), 0.9)
             m["_schedule_symbol"] = row.symbol
             matched += 1

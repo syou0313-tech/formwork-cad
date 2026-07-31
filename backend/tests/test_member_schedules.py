@@ -127,6 +127,89 @@ class TestApplyToMembers:
         assert out[1]["width"] == 0.4 and out[1]["depth"] == 0.7
         assert "width" not in out[2] or out[2].get("width") is None or out[2].get("confidence") == 0.4
 
+    async def test_wall_thickness_does_not_destroy_length(
+            self, async_db_session, test_organization, test_user):
+        """壁の符号表は「厚み」しか持たない。厚みを長さ側へ書くと長さが消える
+
+        旧実装は型を見ずに width_mm を width へ入れており、伏図が
+        「長さ=width / 厚=depth」で返した壁の長さが厚みで潰れていた
+        （実測: 長さ6.0×高さ3.0 の壁が 36.0m² → 1.08m²）
+        """
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "W1", "member_type": "WAL", "width_mm": 180, "depth_mm": None}])
+
+        members = [
+            # 伏図が「長さ=width / 厚=depth」で返した壁
+            {"name": "W1", "type": "WAL", "width": 6.0, "depth": 0.2, "height": 3.0},
+        ]
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert matched == 1
+        assert out[0]["width"] == 6.0      # 長さは保持
+        assert out[0]["depth"] == 0.18     # 厚みだけ符号表で更新
+
+    async def test_wall_thickness_when_flat_axes_reversed(
+            self, async_db_session, test_organization, test_user):
+        """伏図が「厚=width / 長さ=depth」で返しても同じ結果になる"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "W1", "member_type": "WAL", "width_mm": 180, "depth_mm": None}])
+
+        members = [{"name": "W1", "type": "WAL", "width": 0.2, "depth": 6.0, "height": 3.0}]
+        out, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert out[0]["depth"] == 6.0      # 長さは保持
+        assert out[0]["width"] == 0.18     # 厚みだけ更新
+
+    async def test_slab_thickness_goes_to_height(
+            self, async_db_session, test_organization, test_user):
+        """スラブ厚は height。平面寸法（width/depth）を潰さない"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "S1", "member_type": "SLB", "width_mm": 180, "depth_mm": None}])
+
+        members = [{"name": "S1", "type": "SLB", "width": 7.0, "depth": 6.0, "height": 0.15}]
+        out, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert (out[0]["width"], out[0]["depth"]) == (7.0, 6.0)
+        assert out[0]["height"] == 0.18
+
+    async def test_beam_depth_also_updates_height(
+            self, async_db_session, test_organization, test_user):
+        """梁のせいは height が正典。符号表の D を height にも反映する
+
+        反映しないと側面積（せい×スパン×2）だけ伏図読みの古い値で計算される
+        """
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "G1", "member_type": "GIR", "width_mm": 400, "depth_mm": 700}])
+
+        members = [{"name": "G1", "type": "GIR", "width": 0.3, "depth": 0.6, "height": 0.6}]
+        out, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert out[0]["width"] == 0.4
+        assert out[0]["depth"] == 0.7
+        assert out[0]["height"] == 0.7
+
+    async def test_column_height_untouched(
+            self, async_db_session, test_organization, test_user):
+        """柱の depth は断面寸法。height（階高側）を書き換えてはいけない"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 800, "depth_mm": 800}])
+
+        members = [{"name": "C1", "type": "COL", "width": 0.6, "depth": 0.6, "height": 3.0}]
+        out, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert (out[0]["width"], out[0]["depth"]) == (0.8, 0.8)
+        assert out[0]["height"] == 3.0
+
     async def test_ambiguous_prefix_not_applied(self, async_db_session, test_organization, test_user):
         project = await _make_project(async_db_session, test_organization, test_user)
         await MemberScheduleService.save_extracted(
