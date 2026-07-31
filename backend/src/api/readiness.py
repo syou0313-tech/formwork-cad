@@ -30,7 +30,8 @@ async def get_readiness(
     result = await db.execute(
         select(Project).where(Project.id == project_id)
         .where(Project.organization_id == org_id))
-    if not result.scalar_one_or_none():
+    project = result.scalar_one_or_none()
+    if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
     items: list[dict] = []
@@ -62,6 +63,20 @@ async def get_readiness(
         if needs_review > 0:
             add("needs_review", "warning", f"要確認部材 {needs_review} 件",
                 needs_review, "AI検査官モードで確信度の低い部材を確認してください")
+
+        # --- 小口（端部の見付け面）の扱い ---
+        # スラブ小口・梁端部小口を型枠に計上するかは「現場による」（檀社長ヒアリング回答）。
+        # 会社の固定ルールにせず、**図面を読み込んで解析した後に人間へ問う**（翔さん指示 2026-07-31）。
+        # 部材が入って初めて意味を持つ問いなので、解析済み（total > 0）のときだけ出す。
+        settings = project.settings or {}
+        policy = settings.get("edge_face_policy")
+        if policy not in ("include", "exclude"):
+            add("edge_face_policy", "warning", "小口の扱いが未確定です", None,
+                "スラブ・梁の端部（小口）を型枠に拾うかは現場によって変わります。"
+                "この案件でどちらにするかを選んでください")
+        else:
+            add("edge_face_policy", "ok",
+                f"小口: {'拾う' if policy == 'include' else '拾わない'}", None)
 
     # --- 符号表（2段階読み取りの1段目） ---
     schedule_count = (await db.execute(

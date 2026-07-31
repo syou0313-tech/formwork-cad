@@ -452,6 +452,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
     }, []);
 
     const [showAllFloors, setShowAllFloors] = useState(true);
+    // 3Dに描く階（空集合 = 全階層）。ボタンで階を選ぶと、選んだ階だけを同時に表示する。
+    // 既定は全階層（翔さん指示・2026-07-31）
+    const [visibleFloorIds, setVisibleFloorIds] = useState<string[]>([]);
 
     // ラベル用スプライト作成ヘルパー
     const createLabelSprite = (text: string, color: string = '#ffffff') => {
@@ -533,7 +536,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
         // 描画対象の階リストを作成
         const targetFloors = showAllFloors
-            ? currentProject.floors
+            ? (visibleFloorIds.length > 0
+                ? currentProject.floors.filter(f => visibleFloorIds.includes(f.id))
+                : currentProject.floors)
             : currentProject.floors.filter(f => f.id === currentFloorId);
 
         // 1. Calculate Project Bounding Box
@@ -716,7 +721,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             setTimeout(fitCamera, 100);
             shouldFitCameraRef.current = false;
         }
-    }, [sceneReady, currentProject, currentFloorId, createMemberMesh, fitCamera, showAllFloors, hiddenTypes, showEffectiveGeometry, netGeometries]);
+    }, [sceneReady, currentProject, currentFloorId, createMemberMesh, fitCamera, showAllFloors, visibleFloorIds, hiddenTypes, showEffectiveGeometry, netGeometries]);
 
     // 選択状態が変わったらマテリアル/色を更新
     useEffect(() => {
@@ -767,7 +772,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             // Iterate `currentProject` loops again (Cost: O(N)). 10,000 items is negligible (1-2ms).
 
             const targetFloors = showAllFloors
-                ? currentProject?.floors || []
+                ? (visibleFloorIds.length > 0
+                    ? (currentProject?.floors || []).filter(f => visibleFloorIds.includes(f.id))
+                    : currentProject?.floors || [])
                 : currentProject?.floors.filter(f => f.id === currentFloorId) || [];
 
             targetFloors.forEach(floor => {
@@ -796,7 +803,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
             if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
         }
-    }, [selectedMemberIds, currentProject, currentFloorId, showAllFloors]);
+    }, [selectedMemberIds, currentProject, currentFloorId, showAllFloors, visibleFloorIds]);
 
     return (
         <>
@@ -820,6 +827,51 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                             {showAllFloors ? '全階層ビュー' : 'フロアビュー'}
                         </span>
                     </button>
+
+                    {/* 階の選択（全階層ビュー時）。押した階だけを同時に表示する。
+                        1つも選ばなければ全階層（既定・翔さん指示 2026-07-31） */}
+                    {showAllFloors && (currentProject?.floors?.length ?? 0) > 1 && (
+                        <div className="bg-black/60 border border-gray-700 rounded-lg backdrop-blur-md p-2">
+                            <div className="flex items-center justify-between mb-1.5 px-1">
+                                <span className="text-[11px] text-gray-400">表示する階</span>
+                                {visibleFloorIds.length > 0 && (
+                                    <button
+                                        onClick={() => setVisibleFloorIds([])}
+                                        className="text-[11px] text-purple-300 hover:text-white"
+                                        title="全ての階を表示に戻す"
+                                    >
+                                        全階層
+                                    </button>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-1 max-w-[200px]">
+                                {[...(currentProject?.floors ?? [])]
+                                    .sort((a, b) => (a.elevation ?? 0) - (b.elevation ?? 0))
+                                    .map(f => {
+                                        const on = visibleFloorIds.length === 0
+                                            || visibleFloorIds.includes(f.id);
+                                        return (
+                                            <button
+                                                key={f.id}
+                                                onClick={() => setVisibleFloorIds(prev =>
+                                                    prev.includes(f.id)
+                                                        ? prev.filter(id => id !== f.id)
+                                                        // 未選択状態（＝全階層）から1つ押したらその階だけにする
+                                                        : (prev.length === 0 ? [f.id] : [...prev, f.id]))}
+                                                aria-pressed={on}
+                                                title={`${f.name}（GL+${(f.elevation ?? 0).toFixed(2)}m）を表示/非表示`}
+                                                className={`px-2 py-1 rounded text-xs font-medium border transition-colors
+                                                    ${on
+                                                        ? 'bg-purple-600/80 border-purple-400 text-white'
+                                                        : 'bg-black/40 border-gray-700 text-gray-500 hover:text-gray-300'}`}
+                                            >
+                                                {f.name}
+                                            </button>
+                                        );
+                                    })}
+                            </div>
+                        </div>
+                    )}
 
                     {/* Auto-Fit Button */}
                     <button
