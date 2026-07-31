@@ -246,8 +246,11 @@ class ImportPipelineService:
             member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
             return member_data
 
-        span = abs(to_pos - from_pos)
-        center = (from_pos + to_pos) / 2
+        # 通り芯座標は間隔の累積和なので、差分に浮動小数点誤差が乗る
+        # （実測: 78.2 - 72.1 = 6.1000000000000085）。図面の寸法は mm 単位なので
+        # μm 精度へ丸めても情報は落ちず、DB と照合画面に出る値が図面どおりになる
+        span = round(abs(to_pos - from_pos), 6)
+        center = round((from_pos + to_pos) / 2, 6)
 
         if member_data.get("type") == "WAL":
             # 壁の断面は「厚み」1値のみ（梁のような b×D ではない）。
