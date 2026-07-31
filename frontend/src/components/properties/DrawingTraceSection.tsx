@@ -17,13 +17,17 @@ export const DrawingTraceSection: React.FC<{ member: Member }> = ({ member }) =>
 
     const hasSource = !!(member.source_drawing_id && member.source_page);
     const bbox = member.source_bbox;
-    const ai = member.ai_extracted as { width?: number; depth?: number; height?: number } | null | undefined;
+    type Dims = { width?: number; depth?: number; height?: number };
+    const ai = member.ai_extracted as (Dims & { derived?: Dims }) | null | undefined;
 
-    // AI読取値と現在値がずれているか（人が直したか）を一目で出す
-    const edited = !!ai && (
-        (ai.width != null && Math.abs((member.width ?? 0) - ai.width) > 0.0005) ||
-        (ai.depth != null && Math.abs((member.depth ?? 0) - ai.depth) > 0.0005) ||
-        (ai.height != null && Math.abs((member.height ?? 0) - ai.height) > 0.0005)
+    // 「人が直したか」は幾何処理が確定した値との差で判定する。
+    // AI の読取値との差は、通り芯からのスパン導出や階高の適用でも生じるため
+    // 修正の印にならない（旧レコードは derived が無いので従来どおり ai 自体を使う）。
+    const confirmed: Dims | undefined = ai?.derived ?? ai ?? undefined;
+    const edited = !!confirmed && (
+        (confirmed.width != null && Math.abs((member.width ?? 0) - confirmed.width) > 0.0005) ||
+        (confirmed.depth != null && Math.abs((member.depth ?? 0) - confirmed.depth) > 0.0005) ||
+        (confirmed.height != null && Math.abs((member.height ?? 0) - confirmed.height) > 0.0005)
     );
 
     const imageUrl = currentProject && hasSource

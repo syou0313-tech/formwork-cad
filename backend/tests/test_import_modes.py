@@ -137,3 +137,58 @@ class TestValidationGateProtectsData:
         assert result["gate_verdict"] == "NEEDS_REVIEW"
         codes = [w["code"] for w in result["warnings"]]
         assert "W_NO_COLUMNS" in codes
+
+
+class TestProvenanceIsNotOverwritten:
+    """ai_extracted は「AIが読んだ値」であって「システムが確定した値」ではない
+
+    旧実装は幾何処理（通り芯からのスパン導出・階高の適用）を通した後の値を
+    ai_extracted に記録していたため、照合モーダルが「AIはスパンを幅として読んだ」
+    かのように人間へ見せていた＝チェック役に渡す証拠が汚れていた。
+    """
+
+    async def test_read_and_derived_are_recorded_separately(
+        self, async_db_session, test_organization, test_user,
+    ):
+        project, floor = await _make_floor(async_db_session, test_organization, test_user)
+        await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=project.id, image_data=b"",
+            floor_id=floor.id, use_mock=True, mode="replace",
+        )
+
+        rows = (await async_db_session.execute(text(
+            "SELECT name, type, width, depth, height, ai_extracted FROM members "
+            "WHERE floor_id = :f AND ai_extracted IS NOT NULL"), {"f": str(floor.id)})).all()
+        assert rows, "取込部材に出所が記録されている"
+
+        for name, mtype, width, depth, height, ai in rows:
+            assert "derived" in ai, f"{name}: 確定値が読取値と別に記録されている"
+            # 確定値は DB に入った実値と一致する（照合の基準になる）
+            assert abs((ai["derived"]["width"] or 0) - (width or 0)) < 1e-9
+            assert abs((ai["derived"]["depth"] or 0) - (depth or 0)) < 1e-9
+            assert abs((ai["derived"]["height"] or 0) - (height or 0)) < 1e-9
+            # 高さの出所が必ず分かる（申告値/階高/根拠なしの既定3m）
+            assert ai.get("height_source") in ("declared", "floor_elevation", "default_3m")
+
+    async def test_beam_read_width_is_not_replaced_by_span(
+        self, async_db_session, test_organization, test_user,
+    ):
+        """通り芯でスパンを確定した梁でも、AIが読んだ梁幅がそのまま残る"""
+        project, floor = await _make_floor(async_db_session, test_organization, test_user)
+        await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=project.id, image_data=b"",
+            floor_id=floor.id, use_mock=True, mode="replace",
+        )
+
+        beams = (await async_db_session.execute(text(
+            "SELECT name, width, depth, ai_extracted FROM members "
+            "WHERE floor_id = :f AND type IN ('GIR','BEM','FGB') "
+            "AND ai_extracted IS NOT NULL"), {"f": str(floor.id)})).all()
+        assert beams, "モック抽出に梁が含まれる"
+
+        for name, width, depth, ai in beams:
+            span = max(width or 0, depth or 0)
+            read_w = ai.get("width")
+            if read_w is not None:
+                assert abs(read_w - span) > 1e-9 or span == 0, (
+                    f"{name}: AI読取値がスパンで塗り替えられている（証拠が汚れる）")

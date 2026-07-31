@@ -83,12 +83,20 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
         return typeof v === 'number' ? v : undefined;
     };
 
-    const rows: { label: string; aiValue: string; nowValue: string }[] = [
-        { label: '符号', aiValue: aiText('name'), nowValue: member.name },
-        { label: '部材種別', aiValue: aiText('type'), nowValue: member.type },
-        { label: '幅 (mm)', aiValue: toMm(aiNum('width')), nowValue: toMm(member.width) },
-        { label: '奥行 (mm)', aiValue: toMm(aiNum('depth')), nowValue: toMm(member.depth) },
-        { label: '高さ (mm)', aiValue: toMm(aiNum('height')), nowValue: toMm(member.height) },
+    // 役割の分離（2026-07-31）: 「AIが読んだ値」と「幾何処理が確定した値」は別物。
+    // 梁は通り芯からスパンを導くため、AIの読取(幅b)と確定値(スパン)が違って当然で、
+    // これを同じ列で比べると「人が直した」と誤表示される。3列に分けて出す。
+    // 旧レコード（derived が無い）は従来どおり ai_extracted 自体を確定値として扱う。
+    const derived = (ai?.derived as { width?: number; depth?: number; height?: number } | undefined)
+        ?? { width: aiNum('width'), depth: aiNum('depth'), height: aiNum('height') };
+    const hasDerived = ai?.derived != null;
+
+    const rows: { label: string; aiValue: string; calcValue: string; nowValue: string }[] = [
+        { label: '符号', aiValue: aiText('name'), calcValue: aiText('name'), nowValue: member.name },
+        { label: '部材種別', aiValue: aiText('type'), calcValue: aiText('type'), nowValue: member.type },
+        { label: '幅 (mm)', aiValue: toMm(aiNum('width')), calcValue: toMm(derived.width), nowValue: toMm(member.width) },
+        { label: '奥行 (mm)', aiValue: toMm(aiNum('depth')), calcValue: toMm(derived.depth), nowValue: toMm(member.depth) },
+        { label: '高さ (mm)', aiValue: toMm(aiNum('height')), calcValue: toMm(derived.height), nowValue: toMm(member.height) },
     ];
 
     return (
@@ -156,23 +164,35 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
 
                     <div className="w-[380px] border-l border-zinc-700 overflow-auto shrink-0">
                         <div className="px-4 py-2 border-b border-zinc-800">
-                            <h3 className="text-xs text-zinc-400 uppercase tracking-wider">AI読取値 と 現在値</h3>
+                            <h3 className="text-xs text-zinc-400 uppercase tracking-wider">AIの読取 → 幾何の確定 → 現在値</h3>
                         </div>
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-xs text-zinc-500 border-b border-zinc-800">
                                     <th className="text-left font-normal px-3 py-1.5">項目</th>
                                     <th className="text-right font-normal px-3 py-1.5">AIの読取</th>
+                                    {hasDerived && (
+                                        <th className="text-right font-normal px-3 py-1.5">幾何の確定</th>
+                                    )}
                                     <th className="text-right font-normal px-3 py-1.5">現在</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {rows.map(r => {
-                                    const changed = r.aiValue !== '—' && r.aiValue !== r.nowValue;
+                                    // 「人が直した」は確定値との差で判定する（AIの読取との差は
+                                    // 通り芯からのスパン導出でも生じるため、修正の印にならない）
+                                    const changed = r.calcValue !== '—' && r.calcValue !== r.nowValue;
+                                    const derivedFromRead = hasDerived
+                                        && r.aiValue !== '—' && r.aiValue !== r.calcValue;
                                     return (
                                         <tr key={r.label} className="border-b border-zinc-800/60">
                                             <td className="px-3 py-1.5 text-zinc-400">{r.label}</td>
                                             <td className="px-3 py-1.5 text-right font-mono text-zinc-400">{r.aiValue}</td>
+                                            {hasDerived && (
+                                                <td className={`px-3 py-1.5 text-right font-mono ${derivedFromRead ? 'text-sky-300' : 'text-zinc-400'}`}>
+                                                    {r.calcValue}
+                                                </td>
+                                            )}
                                             <td className={`px-3 py-1.5 text-right font-mono ${changed ? 'text-amber-300 font-bold' : ''}`}>
                                                 {r.nowValue}
                                             </td>
@@ -182,9 +202,14 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                             </tbody>
                         </table>
 
-                        {rows.some(r => r.aiValue !== '—' && r.aiValue !== r.nowValue) && (
+                        {rows.some(r => r.calcValue !== '—' && r.calcValue !== r.nowValue) && (
                             <div className="px-3 py-2 text-xs text-amber-300/90">
-                                色付きの行は、AIの読取値から人が修正した項目です。
+                                橙色の行は、確定値から人が修正した項目です。
+                            </div>
+                        )}
+                        {hasDerived && rows.some(r => r.aiValue !== '—' && r.aiValue !== r.calcValue) && (
+                            <div className="px-3 py-2 text-xs text-sky-300/90">
+                                青色の行は、通り芯や階の登録高さから幾何処理が確定させた値です（AIの読取ミスではありません）。
                             </div>
                         )}
 

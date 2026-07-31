@@ -487,6 +487,17 @@ class ImportPipelineService:
 
             new_members = []
             for m in members_data:
+                # 「AIが読んだ寸法」は幾何処理より前に控えておく。
+                # 後段はスパンを width/depth へ代入するため、処理後の値を ai_extracted に
+                # 記録すると、照合モーダルが「AIはスパンを幅として読んだ」かのように
+                # 人間へ見せてしまう（チェック役に渡す証拠が汚れる）。
+                # 符号表引当（第1段）は AI 読み取りの一部なのでここでは確定済みでよい。
+                read_dims = {
+                    "width": m.get("width"),
+                    "depth": m.get("depth"),
+                    "height": m.get("height"),
+                }
+
                 # 梁系(GIR/BEM/FGB)でfrom_grid/to_gridがあれば座標・スパンを解決
                 if m.get("type") in ("GIR", "BEM", "FGB") and m.get("from_grid"):
                     m = ImportPipelineService._resolve_beam_geometry(
@@ -526,7 +537,15 @@ class ImportPipelineService:
                     source_page=page,
                     source_bbox=ImportPipelineService._normalize_bbox(m.get("bbox_2d")),
                     ai_extracted={
-                        "width": _w, "depth": _d, "height": _h,
+                        # AIが読んだ寸法そのもの（幾何処理で上書きされる前の値）。
+                        # 人間が「AIは何と読んだか」を検算するための証拠なので、
+                        # システムが導出した値で塗り替えない
+                        "width": read_dims["width"],
+                        "depth": read_dims["depth"],
+                        "height": read_dims["height"],
+                        # 幾何処理で確定した値（通り芯から導いたスパン等）。
+                        # 読み取り値と並べて「どこが導出されたか」が分かるようにする
+                        "derived": {"width": _w, "depth": _d, "height": _h},
                         # 高さの出所（申告値 / 階高から導出 / 根拠なしの既定3m）。
                         # 「この高さは何を根拠に入ったのか」を後から人間が追えるようにする
                         "height_source": m.get("_height_source", "declared"),
