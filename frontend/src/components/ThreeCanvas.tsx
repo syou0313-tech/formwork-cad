@@ -277,7 +277,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
     }, [width, height]);
 
     // 部材を3Dメッシュとして作成
-    const createMemberMesh = useCallback((member: Member): THREE.Mesh => {
+    const createMemberMesh = useCallback((member: Member, elevation: number = 0): THREE.Mesh => {
         let color = MEMBER_COLORS[member.type] || MEMBER_COLORS.OTH;
 
         // Phase 5: Structural Integrity Highlight
@@ -309,14 +309,21 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             geometry = new THREE.BoxGeometry(w, h, d);
         }
 
+        // 深度を書き込む（2026-07-31）。
+        // 旧実装は transparent + depthWrite:false だったため深度バッファが更新されず、
+        // 描画順だけで前後が決まっていた。結果、スラブの下にある柱がスラブの上に
+        // 描かれるなど「部材の位置が物理的におかしい」見え方になっていた。
+        // 部材同士は貫入しない前提の立体なので、不透明＋深度書込みが正しい。
+        // 選択部材のみ半透明にして内部の視認性を残す。
         const material = new THREE.MeshPhongMaterial({
             color: color,
-            transparent: true,
-            opacity: isSelected ? 0.9 : 0.7,
-            side: THREE.DoubleSide,
-            depthWrite: false,
+            transparent: isSelected,
+            opacity: isSelected ? 0.75 : 1.0,
+            // 面の裏表を正しく扱う（DoubleSide は法線が裏返った面まで描き、前後判定を乱す）
+            side: showEffectiveGeometry ? THREE.DoubleSide : THREE.FrontSide,
+            depthWrite: true,
             emissive: isSelected ? 0xffffff : 0x000000,
-            emissiveIntensity: isSelected ? 0.2 : 0,
+            emissiveIntensity: isSelected ? 0.25 : 0,
             wireframe: showEffectiveGeometry && !netGeometries.has(member.id)
         });
 
@@ -326,8 +333,9 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
             // SFCGAL has absolute coordinates
             mesh.position.set(0, 0, 0);
         } else {
-            // BoxGeometry: 中心座標で配置
-            mesh.position.set(pos.x, pos.y, pos.z);
+            // BoxGeometry: 中心座標で配置。
+            // pos_z は階内相対のため、全階層ビュー用に階の登録高さを足す（表示専用・積算に影響なし）
+            mesh.position.set(pos.x, pos.y + elevation, pos.z);
         }
 
         // Sho Theory Task 3 - Rebar Visualization
@@ -580,10 +588,10 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
 
         // 2-A. Render Complex Members (Individual Meshes)
-        // NOTE: pos_z は絶対座標。worldToThree() で Three.js Y に変換済み。elevation 加算は不要。
+        // pos_z は階内相対。全階層ビューで階が重ならないよう Floor.elevation を足す
         targetFloors.forEach(floor => {
             complexMembers.filter(m => floor.members.some(fm => fm.id === m.id)).forEach(member => {
-                const mesh = createMemberMesh(member);
+                const mesh = createMemberMesh(member, floor.elevation || 0);
                 scene.add(mesh);
                 memberMeshesRef.current.set(member.id, mesh);
             });
@@ -627,8 +635,12 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
                     z: member.pos_z,
                 });
 
-                // pos_z は絶対座標。worldToThree() で Y に変換済み。elevation 加算は不要。
-                const finalY = pos.y;
+                // pos_z は「その階の床からの高さ」（AI取込も伏図の FL+1000 等を階内相対で入れる）。
+                // 全階層ビューでは階の登録高さ（Floor.elevation）を足さないと、全ての階が
+                // 同じ高さに重なり「柱や梁の位置が物理的におかしい」見え方になる（2026-07-31 実測）。
+                // 数量計算は階内スコープ（c.floor_id = w.floor_id）なので、この加算は表示専用で
+                // 積算値には影響しない。
+                const finalY = pos.y + (item.elevation || 0);
 
                 dummy.position.set(pos.x, finalY, pos.z);
                 dummy.scale.set(w, h, d);
