@@ -253,3 +253,41 @@ class TestBatchOrdering:
         )
         assert outcome["task_status"] == "FAILED"
         assert "calc" not in [c[0] for c in calls], "全滅時は立体計算を走らせない"
+
+
+class TestUnclassifiedPagesAreSurfaced:
+    """判定できなかった頁を「その他」と同じ顔で流さない（2026-07-31）
+
+    実測: 無料枠のレート制限で実図面5頁すべてが判定不能になった際、旧実装は
+    status=success・「頁の種類を判定しました（全5頁）」と表示し、page_roles には
+    role=OTHER / confidence=0.0 が入るだけだった。伏図が1頁でも紛れると、
+    その階の数量がまるごとゼロのまま気づけない。
+    """
+
+    def _summarize(self, pages):
+        """calculation_tasks の完了メッセージ組み立てと同じ規則"""
+        failed = [p["page"] for p in pages if not p.get("ok")]
+        if failed:
+            return "warning", failed
+        return "success", []
+
+    def test_all_failed_pages_are_named(self):
+        pages = [{"page": n, "role": "OTHER", "ok": False} for n in range(1, 6)]
+        status, failed = self._summarize(pages)
+        assert status == "warning"
+        assert failed == [1, 2, 3, 4, 5]
+
+    def test_partial_failure_is_still_warning(self):
+        pages = [{"page": 1, "role": "SCHEDULE", "ok": True},
+                 {"page": 2, "role": "FLOOR_PLAN", "ok": True},
+                 {"page": 3, "role": "OTHER", "ok": False}]
+        status, failed = self._summarize(pages)
+        assert status == "warning"
+        assert failed == [3]
+
+    def test_all_ok_is_success(self):
+        pages = [{"page": 1, "role": "SCHEDULE", "ok": True},
+                 {"page": 2, "role": "FLOOR_PLAN", "ok": True}]
+        status, failed = self._summarize(pages)
+        assert status == "success"
+        assert failed == []

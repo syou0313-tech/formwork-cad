@@ -27,6 +27,10 @@ interface PageRow {
     floorLabel: string | null;
     confidence: number | null;
     floorId: string | null;      // FLOOR_PLAN のみ
+    // AI が判定できたか。false は「その他と判定した」ではなく「判定できなかった」。
+    // レート制限等で落ちた伏図がスキップ既定に紛れると階まるごと数量から消える
+    aiOk: boolean;
+    aiError: string | null;
 }
 
 interface WizardState {
@@ -171,6 +175,8 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 title: ai?.title ?? null,
                 floorLabel: ai?.floor_label ?? null,
                 confidence: ai?.confidence ?? null,
+                aiOk: ai ? ai.ok !== false : true,
+                aiError: ai?.error ?? null,
                 floorId: prev?.floorId ?? currentFloorId ?? null,
             };
         });
@@ -183,6 +189,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         plans: state.pages.filter(p => p.role === 'FLOOR_PLAN'),
         skips: state.pages.filter(p => p.role === 'SKIP'),
     }), [state.pages]);
+
+    // AIが判定できなかった頁（「その他と判定した頁」とは別物）
+    const unclassified = useMemo(
+        () => state.pages.filter(p => !p.aiOk), [state.pages]);
 
     const handleRun = async () => {
         if (!currentProject || !currentFloorId || !state.drawingId) return;
@@ -319,7 +329,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                     {state.pages.map(p => (
                                         <div key={p.page}
                                             className={`rounded border p-2 space-y-1.5
-                                                ${p.role === 'SKIP' ? 'border-gray-700 opacity-60' : 'border-gray-600'}`}>
+                                                ${!p.aiOk ? 'border-red-500' : p.role === 'SKIP' ? 'border-gray-700 opacity-60' : 'border-gray-600'}`}>
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
                                                 src={drawingsApi.thumbnailUrl(currentProject.id, state.drawingId!, p.page)}
@@ -329,7 +339,14 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                             />
                                             <div className="flex items-center justify-between text-[11px] text-gray-400">
                                                 <span>p{p.page}</span>
-                                                {p.aiRole && (
+                                                {!p.aiOk ? (
+                                                    // 「判定できなかった」を「その他」と同じ顔で出さない。
+                                                    // 伏図が1頁落ちると階まるごと数量から消えるため必ず目に入れる
+                                                    <span title={p.aiError ?? 'AIが頁の種類を判定できませんでした'}
+                                                        className="text-red-400 font-bold">
+                                                        ⚠ 判定できず・要選択
+                                                    </span>
+                                                ) : p.aiRole && (
                                                     <span title={`AI判定: ${p.aiRole}${p.confidence != null ? `（確信度${p.confidence.toFixed(1)}）` : ''}`}
                                                         className={(p.confidence ?? 1) < 0.7 ? 'text-amber-400' : 'text-gray-500'}>
                                                         🤖{p.aiRole === 'FLOOR_PLAN' ? '伏図' : p.aiRole === 'SCHEDULE' ? '符号表' : '他'}
@@ -382,6 +399,24 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         {state.step === 3 && (
                             <div className="space-y-4 max-w-3xl">
                                 <div className="text-sm font-bold text-indigo-300">この内容で実行します</div>
+
+                                {/* AIが判定できなかった頁は、対象外へ黙って流さず必ず名指しで見せる。
+                                    伏図が1頁落ちるとその階の数量がまるごとゼロになる */}
+                                {unclassified.length > 0 && (
+                                    <div className="rounded border border-red-500 bg-red-900/20 p-3 text-sm">
+                                        <div className="font-bold text-red-300">
+                                            ⚠ AIが種類を判定できなかった頁が {unclassified.length} 件あります
+                                            （p{unclassified.map(p => p.page).join(', p')}）
+                                        </div>
+                                        <div className="text-xs text-gray-300 mt-1">
+                                            この頁が伏図だった場合、その階の数量はゼロのままになります。
+                                            前の手順に戻って種類を選ぶか、対象外でよいか確認してください。
+                                        </div>
+                                        {unclassified[0].aiError && (
+                                            <div className="text-xs text-gray-400 mt-1">理由: {unclassified[0].aiError}</div>
+                                        )}
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-3 gap-3 text-sm">
                                     <div className="rounded border border-amber-600/50 bg-amber-900/10 p-3">
                                         <div className="font-bold text-amber-300 mb-1">① 符号表を先に読取</div>

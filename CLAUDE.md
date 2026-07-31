@@ -25,6 +25,8 @@ cd ~/Projects/formwork-cad && claude
 - URL: http://localhost:3800/projects/00000000-0000-4000-a000-000000000001
 - Login: demo@example.com（⚠ 2026-07-31 実測で `password` は 401。パスワードは翔さんに確認。admin@example.com / test@example.com は無効化済み）
 - Docker: db(5434), backend(8800), frontend(3800), redis(6379), celery-worker
+- ⚠ コード変更後は **`docker compose -f docker-compose.dev.yml restart backend celery-worker`**。
+  celery-worker を忘れると取込・頁分類・積算だけ旧コードで動く（pytest は通るので気づけない）
 
 ## 🚫 コンテキスト隔離ルール
 このセッションは formwork-cad 専用です。

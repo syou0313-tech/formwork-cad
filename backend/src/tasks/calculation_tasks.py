@@ -520,22 +520,43 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                 else:
                     png, mime = content, drawing.mime
                 res = await ai.classify_page(png, mime_type=mime)
-                pages.append({
+                ok = bool(res.get("success"))
+                entry = {
                     "page": p,
                     "role": res.get("page_type") or "OTHER",
                     "title": res.get("title"),
                     "floor_label": res.get("floor_label"),
                     "confidence": res.get("confidence", 0.0),
-                    "ok": bool(res.get("success")),
-                })
+                    "ok": ok,
+                }
+                if not ok:
+                    # 判定できなかった頁を「その他」と同じ顔で出さない。
+                    # レート制限などで落ちた伏図がスキップ既定に紛れると、階まるごと
+                    # 数量から消える（実測: 無料枠の 429 で 8頁中3頁が判定不能になった）
+                    # gemini_service 側で日本語化済みの文言がそのまま入る
+                    entry["error"] = res.get("error") or "AIが頁の種類を判定できませんでした"
+                    logger.warning(f"頁{p}の種類を判定できませんでした: {res.get('error')}")
+                pages.append(entry)
 
             drawing.page_roles = pages
+            # 判定できなかった頁を「成功」で包まない。伏図が1頁落ちると階まるごと
+            # 数量から消えるため、件数を必ず人間に見せる（沈黙ゼロ）
+            failed = [p_["page"] for p_ in pages if not p_.get("ok")]
+            if failed:
+                message = (f"頁の種類を判定しました（全{page_count}頁）。"
+                           f"うち{len(failed)}頁は判定できませんでした"
+                           f"（頁 {', '.join(str(n) for n in failed)}）。"
+                           f"取り込む頁か必ず確認してください")
+                result_status = "warning"
+            else:
+                message = f"頁の種類を判定しました（全{page_count}頁）"
+                result_status = "success"
             await db.execute(
                 update(BackgroundTask)
                 .where(BackgroundTask.id == UUID(task_db_id))
                 .values(status=TaskStatus.COMPLETED,
-                        result={"progress": 100, "phase": "DONE", "status": "success",
-                                "message": f"頁の種類を判定しました（全{page_count}頁）",
+                        result={"progress": 100, "phase": "DONE", "status": result_status,
+                                "message": message, "unclassified_pages": failed,
                                 "pages": pages, "total_pages": page_count}))
             await db.commit()
             return {"pages": pages}

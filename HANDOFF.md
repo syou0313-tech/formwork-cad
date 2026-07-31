@@ -10,11 +10,33 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-07-31（同日続き4: 実図面を人手で読み取りゴールデンデータ化。詳細=REPORT.md「2026-07-31（同日続き4）」）
+**最終更新**: 2026-07-31（同日続き5: 実図面をソフトへ取込＋2D/3D実機検証。詳細=REPORT.md「2026-07-31（同日続き5）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-07-31（同日続き5） 実図面の取込と 2D/3D 実機検証（詳細=REPORT.md「同日続き5」）
+
+翔さん指示で、顧客図面をソフトへ取り込む所から2D/3D表示までを実行・検証した。
+
+- **2D/3D とも正しく描画されることを実機で確認**（表示層の検証は AI のレート制限に左右されないよう
+  AI層から切離し、私が原図から読み取った実寸法で1ベイ投入）。
+  柱の型枠面積 13.30 m² が手計算と完全一致。3Dの上下関係・通り芯ラベル表示も正常。console エラー0
+- 🔴 **最重要**: **celery-worker の再起動漏れで、当日の取込系修正が実運用経路で効いていなかった**。
+  `./backend:/app` はマウントされていてもワーカーは起動時に import 済み。
+  **pytest は backend コンテナで直接 import するため全部緑なのに実運用だけ旧挙動**という形。
+  → 手順を `restart backend celery-worker` に是正（HANDOFF 2箇所・CLAUDE.md）
+- **頁分類の沈黙を根治**: 判定できなかった頁が「その他」と同じ顔で対象外へ流れていた
+  （伏図が1頁落ちるとその階の数量がゼロのまま）。status=warning ＋ 頁番号の名指し ＋
+  理由（「AIの利用上限に達しました」）を記録し、UI は赤枠「⚠ 判定できず・要選択」＋実行確認で警告。
+  **worker 再起動後に同じ図面で実測して効くことを確認**
+- ⚠ **AI取込は無料枠では成立しない（実測）**: 実図面5頁は**全頁が判定失敗**（15→30→60秒の
+  リトライを尽くして脱落）。合成8頁でも3頁脱落。`gemini-3.1-pro` は日次上限到達済み。
+  **モデルの能力でなく枠の問題＝有料枠切替は精度以前に「頁が落ちない」ための前提条件**
+- **新規発見2件**: ①梁の採用値は幾何(B式)で**端部小口を含む**（b4×9.1が18.84 / A式18.20・差0.64＝
+  0.4×0.8×2）→ WS-G の判断対象に梁端部も含める必要 ②**通り芯ラベルの重複登録が拒否されない**
+  （階名は拒否されるのに非対称。二度押しで座標解決の正典が壊れる）
 
 ### 🟢 2026-07-31（同日続き4） 実図面のゴールデンデータ新設（MVQ-2 の前提が整った）
 
@@ -273,7 +295,11 @@ inspect 3頁PDF・ブルートフォース429遮断）
 5. UX: 計測モード未実装・Undo のDB同期・積算実行2系統の統一（変わらず）
 6. 死蔵判断（翔さん）: subscriptions/quota・Rebar一式・operation_log undo 半実装
 7. docs: SYSTEM_OVERVIEW/README陳腐化（~~檀社長向け操作マニュアル~~ ✅2026-07-17完成）
-8. dev運用: uvicorn --reload なし（コード変更ごとに `docker compose restart backend` 必須）
+8. dev運用: uvicorn --reload なし。コード変更ごとに **`docker compose -f docker-compose.dev.yml restart backend celery-worker`**
+   （⚠ **celery-worker の再起動を忘れると、取込・頁分類・積算は旧コードで動き続ける**。
+   `./backend:/app` はマウントされていてもワーカープロセスは起動時に import 済み。
+   pytest は backend コンテナで直接 import するため**テストは通るのに実運用だけ旧挙動**という
+   最も気づきにくい形になる。2026-07-31 に実際に嵌った）
 
 ### 🟢 2026-06-11 全面改修（監査9観点→第2段完遂・契約数量SSoT統合）
 
@@ -318,7 +344,11 @@ inspect 3頁PDF・ブルートフォース429遮断）
    積算実行2系統（header/Sidebar）の統一
 6. 死蔵判断（翔さん）: subscriptions/quota・Rebar一式・operation_log undo 半実装
 7. docs: SYSTEM_OVERVIEW/README陳腐化・旧PoC文書8本のアーカイブ・檀社長向け操作マニュアル
-8. dev運用: uvicorn --reload なし（コード変更ごとに `docker compose restart backend` 必須）
+8. dev運用: uvicorn --reload なし。コード変更ごとに **`docker compose -f docker-compose.dev.yml restart backend celery-worker`**
+   （⚠ **celery-worker の再起動を忘れると、取込・頁分類・積算は旧コードで動き続ける**。
+   `./backend:/app` はマウントされていてもワーカープロセスは起動時に import 済み。
+   pytest は backend コンテナで直接 import するため**テストは通るのに実運用だけ旧挙動**という
+   最も気づきにくい形になる。2026-07-31 に実際に嵌った）
 
 ### ✅ 2026-06-11 SSoT 第1段（ハイブリッド合算）完了（経緯）
 
