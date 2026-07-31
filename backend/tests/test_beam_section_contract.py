@@ -127,3 +127,61 @@ class TestMissingSectionGoesToReview:
     def test_complete_section_keeps_confidence(self):
         out = _resolve("X", width=0.4, depth=0.7, height=0.7, confidence=0.9)
         assert out["confidence"] == 0.9
+
+
+class TestWallLengthFromGrid:
+    """壁の長さも通り芯から決める（2026-07-31）
+
+    旧実装は梁系だけを解決しており、壁の長さは AI の引き算任せだった
+    （「X5=5番目」と同類の誤りが残る経路）。役割分担どおり、AI は
+    「どの通り芯からどの通り芯までか」だけを読み、長さは幾何側で決める。
+    """
+    def _wall(self, direction, **kw):
+        m = {"type": "WAL", "name": f"W-{direction}", "height": 3.0, "confidence": 0.9,
+             "from_grid": f"{direction}1", "to_grid": f"{direction}2",
+             "direction": direction}
+        m.update(kw)
+        return ImportPipelineService._resolve_beam_geometry(
+            m, [0.0, 7.0], [0.0, 6.0], x_map={"X1": 0.0, "X2": 7.0},
+            y_map={"Y1": 0.0, "Y2": 6.0})
+
+    def test_x_wall_length_comes_from_grid(self):
+        out = self._wall("X", width=0.18)
+        assert out["width"] == 7.0     # 長さ＝通り芯間
+        assert out["depth"] == 0.18    # 厚み
+
+    def test_y_wall_length_comes_from_grid(self):
+        out = self._wall("Y", width=0.18)
+        assert out["depth"] == 6.0
+        assert out["width"] == 0.18
+
+    def test_wall_area_matches_grid_span(self):
+        out = self._wall("Y", width=0.18)
+        r = EstimationService._calc_wall(_Stub(), out["width"], out["height"], out["depth"], [])
+        assert round(r.gross_area, 6) == 36.0    # 6.0 × 3.0 × 2面
+
+    def test_legacy_payload_with_length_in_depth_still_works(self):
+        """旧流儀（長さを depth に入れる応答）でも厚みと長さが取り違わらない"""
+        out = self._wall("Y", width=0.18, depth=6.0)
+        assert out["depth"] == 6.0
+        assert out["width"] == 0.18
+
+    def test_wall_without_grid_keeps_ai_dimensions(self):
+        """通り芯が読めない壁は従来どおり AI 申告値を使う（後方互換）"""
+        m = {"type": "WAL", "name": "W", "width": 0.18, "depth": 5.0,
+             "height": 3.0, "confidence": 0.9}
+        out = ImportPipelineService._resolve_beam_geometry(
+            m, [0.0, 7.0], [0.0, 6.0], x_map={"X1": 0.0}, y_map={"Y1": 0.0})
+        assert (out["width"], out["depth"]) == (0.18, 5.0)
+        assert out["confidence"] == 0.9
+
+    def test_missing_thickness_goes_to_review(self):
+        out = self._wall("Y", confidence=0.95)
+        assert out["confidence"] <= 0.5
+
+    def test_gate_counts_walls_too(self):
+        """受け入れゲートが数える部材型と、取込が解決する部材型を一致させる"""
+        from src.services.import_pipeline_service import GRID_REF_TYPES
+        from src.services.extraction_validation_service import _grid_ref_types
+        assert "WAL" in GRID_REF_TYPES
+        assert _grid_ref_types() == GRID_REF_TYPES

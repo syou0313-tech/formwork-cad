@@ -109,8 +109,12 @@ grid_labels に載せていないラベルを参照しない（座標を決め�
 ### STEP 6: 壁の拾い出し（WAL）
 柱間を埋める壁を抽出する。
 - 外壁（建物外周）と内壁（間仕切）を両方拾う
-- 壁厚は depth に記録（m単位）
-- from_grid, to_grid で壁がどの通り芯間にあるか記録
+- **壁厚は width に記録（m単位）**。壁の「長さ」は書かなくてよい
+  （通り芯から自動計算する。図面の寸法線を足し引きして長さを出そうとしないこと）
+- from_grid: 始点の通り芯ラベル / to_grid: 終点の通り芯ラベル
+- direction: "X"（東西に延びる壁）or "Y"（南北に延びる壁）
+**from_grid / to_grid は STEP 1 の grid_labels に記したラベル文字列と完全一致で書くこと。**
+通り芯ラベルが特定できない壁のみ、長さを depth に入れて confidence を下げる
 
 ### STEP 7: スラブの拾い出し（SLB）
 梁に囲まれた範囲のスラブを抽出する。
@@ -428,7 +432,10 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 6.0,
                  "pickup_order": 6, "confidence": 1.0,
                  "bbox_2d": [0.30, 0.23, 0.70, 0.27]},
-                {"type": "WAL", "name": "W1", "width": 0.18, "depth": 6.0, "height": 3.0,
+                # 壁も通り芯参照で長さを決める（2026-07-31）。厚み 0.18 は width、
+                # 長さは Y1→Y2 の 6.0 が幾何側で確定する（従来の depth=6.0 と同値）
+                {"type": "WAL", "name": "W1", "width": 0.18, "height": 3.0,
+                 "from_grid": "Y1", "to_grid": "Y2", "direction": "Y",
                  "is_anchor": False, "relative_x": -3.5, "relative_y": 3.0,
                  "pickup_order": 7, "confidence": 0.9,
                  "bbox_2d": [0.46, 0.27, 0.50, 0.63]},

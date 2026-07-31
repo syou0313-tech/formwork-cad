@@ -22,8 +22,12 @@ from src.core.error_codes import user_message
 
 logger = logging.getLogger(__name__)
 
-# 通り芯を参照して配置される部材型（_resolve_beam_geometry の対象と同一）
-GRID_REF_TYPES = ("GIR", "BEM", "FGB")
+# 通り芯を参照して配置される部材型（_resolve_beam_geometry の対象と同一）。
+# 正典は import_pipeline_service 側に置き、取込がスキップする部材とゲートが数える
+# 部材がズレないようにする（相互参照になるため関数内 import で受け取る）
+def _grid_ref_types() -> tuple[str, ...]:
+    from src.services.import_pipeline_service import GRID_REF_TYPES as _t
+    return _t
 
 
 @dataclass
@@ -95,7 +99,8 @@ class ExtractionValidationService:
         grids_present = (len(x_coords) > 1 or len(y_coords) > 1
                          or bool(x_map) or bool(y_map))
         ref_beams = [m for m in members
-                     if m.get("type") in GRID_REF_TYPES and (m.get("from_grid") or m.get("to_grid"))]
+                     if m.get("type") in _grid_ref_types()
+                     and (m.get("from_grid") or m.get("to_grid"))]
         if not grids_present:
             if ref_beams:
                 # 梁が通り芯を参照するのに通り芯が読めていない＝配置が決められない

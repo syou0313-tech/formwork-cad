@@ -17,6 +17,12 @@ from src.db.models import Member, Anchor, Floor
 
 logger = logging.getLogger(__name__)
 
+# 通り芯を参照して長さ・位置が決まる部材型（正典）。
+# 受け入れゲート（extraction_validation_service）も同じ定義を使い、
+# 「取込側でスキップされる部材」と「ゲートが数える部材」を必ず一致させる。
+# 2026-07-31: 壁を追加（従来は梁系のみで、壁の長さは AI の引き算任せだった）
+GRID_REF_TYPES = ("GIR", "BEM", "FGB", "WAL")
+
 
 def _num(value, default: float) -> float:
     """Gemini応答の数値フィールドを安全にfloat化する。
@@ -205,7 +211,14 @@ class ImportPipelineService:
         x_map: dict[str, float] | None = None,
         y_map: dict[str, float] | None = None,
     ) -> dict:
-        """from_grid/to_grid から梁のスパン・中心座標を計算"""
+        """from_grid/to_grid から梁・壁のスパン（長さ）と中心座標を計算
+
+        長さを AI の算術に任せず通り芯座標から機械的に決める。
+        役割分担（拾うのがAI／計算するのが幾何）に沿って、AI は「どの通り芯から
+        どの通り芯までか」だけを読み、長さの計算はここで行う。
+        2026-07-31 に壁（WAL）も対象へ追加（従来は梁系のみで、壁の長さは AI の
+        引き算任せ＝「X5=5番目」と同類の誤りが残る経路だった）。
+        """
         from_grid = member_data.get("from_grid")
         to_grid = member_data.get("to_grid")
         direction = member_data.get("direction")
@@ -235,6 +248,32 @@ class ImportPipelineService:
 
         span = abs(to_pos - from_pos)
         center = (from_pos + to_pos) / 2
+
+        if member_data.get("type") == "WAL":
+            # 壁の断面は「厚み」1値のみ（梁のような b×D ではない）。
+            # _calc_wall の契約は 長さ=max(width,depth) / 厚=min(width,depth) なので、
+            # 進行方向の軸へスパン、直交軸へ厚みを入れる。
+            # 伏図プロンプトは「壁厚は depth」、例示データは width が厚みと割れているため、
+            # 申告された2値のうち薄い方を厚みとして採る（どちらの流儀でも壊れない）
+            dims = [float(v) for v in (member_data.get("width"), member_data.get("depth"))
+                    if v not in (None, "") and float(v) > 0]
+            thickness = min(dims) if dims else None
+
+            if direction == "X":
+                member_data["width"] = span
+                member_data["depth"] = thickness
+                member_data["_center_x"] = center
+            else:
+                member_data["depth"] = span
+                member_data["width"] = thickness
+                member_data["_center_y"] = center
+
+            if not thickness:
+                logger.warning(
+                    f"壁厚が読めていない: {member_data.get('name')} — 要レビューへ")
+                member_data["confidence"] = min(
+                    float(member_data.get("confidence") or 0.5), 0.5)
+            return member_data
 
         # AI の申告契約（プロンプト STEP4・response_schema）:
         #   width = 梁幅 b ／ depth = 梁せい D ／ height = 梁成（= D）
@@ -498,8 +537,8 @@ class ImportPipelineService:
                     "height": m.get("height"),
                 }
 
-                # 梁系(GIR/BEM/FGB)でfrom_grid/to_gridがあれば座標・スパンを解決
-                if m.get("type") in ("GIR", "BEM", "FGB") and m.get("from_grid"):
+                # 梁系(GIR/BEM/FGB)と壁(WAL)で from_grid/to_grid があれば長さ・座標を解決
+                if m.get("type") in GRID_REF_TYPES and m.get("from_grid"):
                     m = ImportPipelineService._resolve_beam_geometry(
                         m, x_coords, y_coords, x_map=x_map, y_map=y_map)
 
