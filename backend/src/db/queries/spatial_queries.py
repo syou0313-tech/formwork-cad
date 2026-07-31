@@ -282,6 +282,8 @@ face_props AS (
         fd.id,
         fd.type,
         fd.face_geom,
+        fd.width,
+        fd.depth,
         pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
         pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
     FROM valid_faces fd
@@ -720,6 +722,8 @@ WITH face_dump AS (
         -- 畳まれて面積が過小になり得た（2026-07-31 敵対レビュー・現行格納形では等価）
         d.face_ord AS face_idx,
         d.geom as face_geom,
+        m.width,
+        m.depth,
         m.solid_geometry as solid
     FROM members m
     JOIN floors f ON m.floor_id = f.id
@@ -744,6 +748,9 @@ face_props AS (
         fd.type,
         fd.face_idx,
         fd.face_geom,
+        -- 小口判定に長手方向が要るため部材の平面寸法を持ち回る
+        fd.width,
+        fd.depth,
         pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
         pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
     FROM valid_faces fd
@@ -756,7 +763,22 @@ side_faces AS (
         fp.face_geom,
         fp.outward_normal,
         fp.face_area,
-        CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind
+        CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind,
+        -- 小口（こぐち）＝部材の「端部の見付け面」。
+        --   スラブ: 板の外周の厚み部分（側面すべて）
+        --   梁・地中梁・壁: 長手方向の両端にある面（法線が長手軸と平行）
+        --   柱: 4側面はいずれも型枠であって小口ではない
+        -- 拾うか拾わないかは現場によって変わるため、案件設定で切り替える
+        -- （檀社長ヒアリング回答「現場による」・2026-07-31）
+        CASE
+            WHEN ST_Z(fp.outward_normal) < -0.9 THEN false
+            WHEN fp.type IN ('SLB', 'SLA') THEN true
+            WHEN fp.type IN ('GIR', 'BEM', 'FGB', 'WAL') THEN
+                CASE WHEN COALESCE(fp.width, 0) >= COALESCE(fp.depth, 0)
+                     THEN ABS(ST_X(fp.outward_normal)) > 0.9
+                     ELSE ABS(ST_Y(fp.outward_normal)) > 0.9 END
+            ELSE false
+        END as is_edge_face
     FROM face_props fp
     WHERE face_area > 0.0001
       AND (
@@ -773,6 +795,7 @@ SELECT
     sf.type AS member_type,
     sf.face_idx,
     sf.face_kind,
+    sf.is_edge_face,
     sf.face_area,
     m2.id AS other_id,
     m2.type AS other_type,

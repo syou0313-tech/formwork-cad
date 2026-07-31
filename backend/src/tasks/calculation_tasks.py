@@ -9,7 +9,14 @@ from src.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
-@celery_app.task(bind=True, name="calculate_project_geometries")
+# 積算（3D幾何生成＋面単位の接触計算）は部材数に比例して重い。
+# 実測（2026-07-31）: 159部材で面接触クエリだけ60秒・3D生成込みで既定の300秒を超過し
+# SoftTimeLimitExceeded で FAILED になった。実案件は数百〜千部材規模になるため、
+# 既定（celery_app の 300/600秒）ではなくこのタスク専用の上限を持たせる。
+# 詰まったタスクがワーカー枠を占有する副作用は、UI 側の停滞検知（5分無更新）と
+# 中止ボタン（celery revoke）で人間が打ち切れる。
+@celery_app.task(bind=True, name="calculate_project_geometries",
+                 soft_time_limit=1800, time_limit=2100)
 def calculate_project_geometries(self, project_id: str, force_recalc: bool = False, task_record_id: str | None = None):
     """
     プロジェクトの3D幾何計算をバックグラウンドで実行

@@ -463,7 +463,8 @@ class SpatialCalculationServiceV2:
     async def compute_formwork_breakdown(
         db: AsyncSession,
         project_id: UUID,
-        mode: CalculationMode = CalculationMode.STANDARD
+        mode: CalculationMode = CalculationMode.STANDARD,
+        edge_face_policy: str | None = None,
     ) -> tuple:
         """[Core Logic] v5.0 面単位接触面積 × 積算基準補正層（第2段）
 
@@ -501,9 +502,32 @@ class SpatialCalculationServiceV2:
         logger.debug(f"compute_formwork_breakdown: {len(rows)} face-contact rows")
 
         # 面ごとに接触を集約（同一面に複数の上位部材が接触し得る）
+        # 小口（端部の見付け面）を計上するかは案件ごとの人間の判断。
+        # 未指定は現状維持＝計上する（選ぶまで数字を勝手に動かさない）。
+        # 「拾わない」を選んだ案件だけ、小口面を集計から外す（2026-07-31 翔さん指示）
+        if edge_face_policy is None:
+            # 案件ごとの人間の判断（Project.settings.edge_face_policy）を読む。
+            # 未設定なら現状維持＝小口を計上する（選ぶまで数字を勝手に動かさない）
+            row = (await db.execute(
+                text("SELECT settings FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)})).first()
+            settings_json = (row[0] if row else None) or {}
+            if isinstance(settings_json, dict):
+                edge_face_policy = settings_json.get("edge_face_policy")
+
+        exclude_edge = (edge_face_policy == "exclude")
+        excluded_edge_area = 0.0
+        excluded_edge_faces: set = set()   # 同一面が接触相手ごとに複数行来るため重複を除く
+
         faces = {}
         member_types = {}
         for r in rows:
+            if exclude_edge and getattr(r, "is_edge_face", False):
+                fkey = (r.member_id, r.face_idx)
+                if fkey not in excluded_edge_faces:
+                    excluded_edge_faces.add(fkey)
+                    excluded_edge_area += float(r.face_area)
+                continue
             key = (r.member_id, r.face_idx)
             f = faces.setdefault(key, {
                 "face_kind": r.face_kind,
@@ -516,6 +540,11 @@ class SpatialCalculationServiceV2:
                     "other_type": r.other_type,
                     "contact_area": float(r.contact_area) if r.contact_area is not None else -1.0,
                 })
+
+        if exclude_edge:
+            logger.info(
+                f"小口を計上しない設定のため {len(excluded_edge_faces)} 面 "
+                f"（合計 {excluded_edge_area:.2f} m²）を集計から除外した")
 
         # 部材ごとに補正層を適用
         raw = {}
