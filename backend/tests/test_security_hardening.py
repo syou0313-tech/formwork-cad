@@ -7,6 +7,11 @@
    （旧実装はクエリパラメータ宣言で Cookie を読まず、構造的に死んでいた）
 3. admin API: /admin/users・/admin/stats は自組織スコープ
 4. ai-agent: restore/preview の組織スコープ・ロック部材の復元拒否
+5. レートリミッタの鍵関数がプロキシ経由でも実クライアント単位で効く
+
+2026-08-01 追加（製品監査 critical）:
+6. 操作ログ API: 履歴取得・undo は自組織のプロジェクトのみ（他組織は 404 かつ無改変）
+7. 網羅チェック: project_id を受ける全ルートが組織依存を持つ（新しい漏れの再発防止）
 """
 from uuid import uuid4
 
@@ -337,3 +342,247 @@ class TestClientIpKey:
     def test_no_xff_uses_peer(self):
         req = self._req("172.19.0.1", None)
         assert client_ip_key(req) == "172.19.0.1"
+
+
+# ============================================================
+# 6. 操作ログ API の組織スコープ（2026-08-01 製品監査 critical）
+# ============================================================
+
+import json  # noqa: E402
+
+from src.services.operation_log_service import log_operation  # noqa: E402
+
+
+async def _make_update_log(
+    db: AsyncSession, user_id, project_id, member_id, *, old_value: dict, new_value: dict
+) -> None:
+    """undo 対象になる UPDATE ログを1件用意する
+
+    log_operation() は JSONB 列に dict をそのまま渡すため asyncpg が DataError で落ちる
+    （2026-08-01 実測・本テストのスコープ外の既知バグ）。テーブル生成と行の挿入は
+    本番と同じサービスに任せ、JSON 列だけ ::jsonb キャストで後入れする。
+    """
+    await log_operation(
+        db, user_id=user_id, project_id=project_id, action_type="UPDATE",
+        target_table="members", target_id=member_id, target_name="C1",
+    )
+    await db.execute(text("""
+        UPDATE operation_logs
+        SET old_value = CAST(:old AS jsonb), new_value = CAST(:new AS jsonb)
+        WHERE project_id = :pid
+    """), {"old": json.dumps(old_value), "new": json.dumps(new_value), "pid": str(project_id)})
+    await db.commit()
+
+
+async def _members_fingerprint(db: AsyncSession, project_id) -> str:
+    """プロジェクト配下の部材全行の指紋。1行でも変わればハッシュが変わる"""
+    row = (await db.execute(text("""
+        SELECT md5(COALESCE(string_agg(
+                   m.id::text || m.name || m.width::text || m.depth::text || m.height::text,
+                   ',' ORDER BY m.id), ''))
+        FROM members m JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid
+    """), {"pid": str(project_id)})).first()
+    return row[0]
+
+
+class TestOperationLogOrgScope:
+    """固定する仕様: /api/operation-logs は自組織のプロジェクトしか触れない
+
+    旧実装は project_id を無検証で受けていたため、認証さえ通れば
+    他組織の操作履歴の閲覧と、undo 経由での他組織部材の書き換えができた。
+    """
+
+    async def test_get_logs_cross_org_404(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+        test_user: User, other_user: User, other_organization: Organization,
+    ):
+        """他組織プロジェクトの操作履歴は 404（存在も明かさない）"""
+        project, member = await _make_project_with_member(
+            async_db_session, other_organization.id, other_user.id,
+        )
+        await _make_update_log(
+            async_db_session, other_user.id, project.id, member.id,
+            old_value={"height": 2.85}, new_value={"height": 9.99},
+        )
+
+        client.cookies.update(_cookies_for(test_user))
+        resp = await client.get(f"/api/operation-logs?project_id={project.id}")
+        assert resp.status_code == 404, "他組織の操作履歴は読めない"
+
+    async def test_undo_cross_org_404_and_no_write(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+        test_user: User, other_user: User, other_organization: Organization,
+    ):
+        """他組織プロジェクトの undo は 404 かつ部材が1行も変わらない
+
+        404 を返すだけでなく「DB に触っていない」ことまで固定する
+        （検証を UPDATE の後ろに置く実装では 404 でも書き換わってしまうため）
+        """
+        project, member = await _make_project_with_member(
+            async_db_session, other_organization.id, other_user.id,
+        )
+        await async_db_session.execute(
+            text("UPDATE members SET height = 9.99 WHERE id = :mid"), {"mid": str(member.id)}
+        )
+        await async_db_session.commit()
+        await _make_update_log(
+            async_db_session, other_user.id, project.id, member.id,
+            old_value={"height": 2.85}, new_value={"height": 9.99},
+        )
+        before = await _members_fingerprint(async_db_session, project.id)
+
+        client.cookies.update(_cookies_for(test_user))
+        resp = await client.post(f"/api/operation-logs/undo?project_id={project.id}")
+        assert resp.status_code == 404, "他組織プロジェクトの undo は遮断"
+
+        after = await _members_fingerprint(async_db_session, project.id)
+        assert after == before, "他組織の部材は1行も書き換わらない"
+
+        log_count = (await async_db_session.execute(
+            text("SELECT count(*) FROM operation_logs WHERE project_id = :pid"),
+            {"pid": str(project.id)},
+        )).scalar()
+        assert log_count == 1, "他組織の操作ログも削除されない"
+
+    async def test_own_org_undo_still_works(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+        test_user: User, test_organization: Organization,
+    ):
+        """自組織のプロジェクトなら従来どおり undo できる（正常系の非破壊）"""
+        project, member = await _make_project_with_member(
+            async_db_session, test_organization.id, test_user.id,
+        )
+        await async_db_session.execute(
+            text("UPDATE members SET height = 9.99 WHERE id = :mid"), {"mid": str(member.id)}
+        )
+        await async_db_session.commit()
+        await _make_update_log(
+            async_db_session, test_user.id, project.id, member.id,
+            old_value={"height": 2.85}, new_value={"height": 9.99},
+        )
+
+        client.cookies.update(_cookies_for(test_user))
+        logs = await client.get(f"/api/operation-logs?project_id={project.id}")
+        assert logs.status_code == 200, logs.text
+        assert len(logs.json()) == 1
+
+        resp = await client.post(f"/api/operation-logs/undo?project_id={project.id}")
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["success"] is True
+
+        height = (await async_db_session.execute(
+            text("SELECT height FROM members WHERE id = :mid"), {"mid": str(member.id)}
+        )).scalar()
+        assert abs(float(height) - 2.85) < 0.001, "old_value の寸法へ戻る"
+
+
+# ============================================================
+# 7. 網羅チェック: project_id を受ける全ルートが組織依存を持つ
+# ============================================================
+
+from fastapi.routing import APIRoute  # noqa: E402
+
+from src.api.deps import get_current_org_id  # noqa: E402
+from src.main import app  # noqa: E402
+
+# 組織検証を免除するルート。除外は必ず理由を書く（空 = 例外なし）
+# 書式: ("METHOD", "/api/path")
+#
+# ここに載せる＝「組織検証が無いことを承知のうえで許容している」という宣言。
+# 追加するときは必ず理由と、なぜ許容できるのかを書くこと。
+_ORG_SCOPE_EXEMPT: dict[tuple[str, str], str] = {
+    # BackgroundTask に organization_id 列が無いため、タスクIDから所属組織を辿れない
+    # （backend/src/api/spatial_calc.py の該当箇所にも同じ理由が明記されている）。
+    # タスクIDはUUIDで推測が困難、かつ認証必須であることを根拠に既存として許容している。
+    # ただし「他組織の計算ジョブを中止できる」状態ではあるので、
+    # BackgroundTask に組織列を持たせる改修で解消すべき負債（2026-08-01 明示化）。
+    ("GET", "/api/spatial-calc/tasks/{task_id}"): "BackgroundTaskに組織列が無い（既存の受容済みリスク・要解消）",
+    ("POST", "/api/spatial-calc/tasks/{task_id}/cancel"): "同上。他組織のジョブを中止できる状態（要解消）",
+}
+
+
+def _flatten_dependency_calls(dependant, acc: set | None = None) -> set:
+    """ルートの依存関係ツリーを平坦化して呼び出し可能オブジェクトを集める"""
+    acc = acc if acc is not None else set()
+    for sub in dependant.dependencies:
+        if sub.call is not None:
+            acc.add(sub.call)
+        _flatten_dependency_calls(sub, acc)
+    return acc
+
+
+def _routes_taking_any_id(only_project: bool = False) -> list[tuple[str, str, APIRoute]]:
+    """識別子（*_id）をパス/クエリ/ボディで受ける全ルートを列挙する
+
+    project_id だけを見ていると、member_id / floor_id / task_id しか受けない
+    新しいルートが組織検証なしで追加されても網に掛からない
+    （実際 spatial-calc の task_id 系2本が漏れていた）。
+    識別子全般へ広げ、例外は _ORG_SCOPE_EXEMPT に理由付きで載せる方針にする。
+    """
+    found: list[tuple[str, str, APIRoute]] = []
+    for route in app.routes:
+        if not isinstance(route, APIRoute):
+            continue
+        param_names = {
+            p.name for p in route.dependant.path_params + route.dependant.query_params
+        }
+        if route.body_field is not None:
+            model_fields = getattr(route.body_field.type_, "model_fields", None) or {}
+            param_names |= set(model_fields.keys())
+        if only_project:
+            if "project_id" not in param_names:
+                continue
+        elif not any(n.endswith("_id") for n in param_names):
+            continue
+        for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
+            found.append((method, route.path, route))
+    return found
+
+
+class TestAllProjectRoutesAreOrgScoped:
+    """固定する仕様: project_id を受けるルートは必ず組織依存 (get_current_org_id) を持つ
+
+    個別 API の見落とし（operation_log がまさにそれだった）を、
+    新しい API が増えた時点で機械的に検知するための網羅テスト。
+    """
+
+    def test_every_id_taking_route_depends_on_org_id(self):
+        """識別子を受ける全ルートに組織検証があること（例外は理由付きで明示）"""
+        violations = [
+            f"{method} {path}"
+            for method, path, route in _routes_taking_any_id()
+            if get_current_org_id not in _flatten_dependency_calls(route.dependant)
+            and (method, path) not in _ORG_SCOPE_EXEMPT
+        ]
+        assert not violations, (
+            "識別子を受けるのに組織検証がないルート（他組織のデータに触れる恐れ）: "
+            + ", ".join(sorted(violations))
+            + "\n組織検証を入れるか、理由を書いて _ORG_SCOPE_EXEMPT に載せること"
+        )
+
+    def test_exempt_list_has_no_stale_entries(self):
+        """免除リストに、もう存在しないルートや実は組織検証済みのルートが残っていないこと
+
+        免除は「承知のうえで許容している」宣言なので、
+        解消されたのに載りっぱなしだと実態と食い違う。
+        """
+        actual = {(m, p) for m, p, _ in _routes_taking_any_id()}
+        stale = [f"{m} {p}" for (m, p) in _ORG_SCOPE_EXEMPT if (m, p) not in actual]
+        assert not stale, f"存在しないルートが免除リストに残っている: {stale}"
+
+        now_scoped = [
+            f"{m} {p}"
+            for m, p, route in _routes_taking_any_id()
+            if (m, p) in _ORG_SCOPE_EXEMPT
+            and get_current_org_id in _flatten_dependency_calls(route.dependant)
+        ]
+        assert not now_scoped, (
+            "組織検証が入ったのに免除リストに残っている（負債が解消済み）: "
+            + ", ".join(now_scoped)
+        )
+
+    def test_scan_actually_finds_routes(self):
+        """走査が0件に空振りして「常に緑」になっていないことの担保"""
+        assert len(_routes_taking_any_id(only_project=True)) >= 30
+        assert len(_routes_taking_any_id()) >= 60

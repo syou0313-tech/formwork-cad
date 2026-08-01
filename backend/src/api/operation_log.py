@@ -11,10 +11,34 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_user, get_db
-from src.db.models import User
+from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.db.models import Project, User
 
 router = APIRouter()
+
+
+async def verify_project_access(
+    db: AsyncSession,
+    project_id: UUID,
+    org_id: UUID
+) -> Project:
+    """プロジェクトへのアクセス権限を検証 (IDOR対策)
+
+    他組織のプロジェクトIDでも 404 を返す。「権限がない」(403) だと
+    プロジェクトの存在自体が漏れるため、既存API（export/readiness/members）と
+    同じく存在しないものとして扱う。
+    """
+    result = await db.execute(
+        select(Project)
+        .where(Project.id == project_id)
+        .where(Project.organization_id == org_id)
+    )
+    project = result.scalar_one_or_none()
+
+    if not project:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    return project
 
 
 class OperationLog(BaseModel):
@@ -44,8 +68,11 @@ async def get_operation_logs(
     limit: int = 20,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """操作履歴を取得"""
+    await verify_project_access(db, project_id, org_id)
+
     # テーブルが存在しない場合は空リストを返す
     check_table = text("""
         SELECT EXISTS (
@@ -101,8 +128,12 @@ async def undo_last_operation(
     project_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """直前の操作を元に戻す"""
+    # 他組織のプロジェクトを起点にした部材書き換えを遮断する（DB更新の前に検証する）
+    await verify_project_access(db, project_id, org_id)
+
     # テーブル存在チェック
     check_table = text("""
         SELECT EXISTS (

@@ -1,6 +1,7 @@
 """
 テスト設定・フィクスチャ
 """
+import time
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from pathlib import Path
 # Add backend directory to sys.path to allow imports from src
 sys.path.append(str(Path(__file__).parent.parent))
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -38,11 +40,74 @@ else:
 
 
 # ============================================================
+# テストDBの単一利用（同時実行の直列化）
+# ============================================================
+
+# アドバイザリロックのキー。このリポジトリのテスト専用の任意の定数
+_TEST_DB_LOCK_KEY = 20260801_0001
+# 先行プロセスの待ち時間上限（秒）。全テスト実行が10分規模のため余裕を取る
+_TEST_DB_LOCK_WAIT_SECONDS = 1800
+
+
+@pytest.fixture(scope="session", autouse=True)
+def exclusive_test_database():
+    """同じテストDBを2つの pytest プロセスが同時に使わないよう直列化する
+
+    なぜ要るか:
+        下の async_db_engine は関数ごとに create_all / drop_all する。別プロセスが
+        同じ formwork_test_dev を触っていると、片方の drop_all が相手のテスト実行中に
+        走り、UndefinedTableError / DuplicateTableError で散発的に落ちる。
+        2026-08-01 実測: 単独実行は 6/6 緑、同じテストを2プロセス同時実行すると
+        両方が error（UndefinedTableError 12件）になることを再現した。
+        並列サブエージェントが同時に pytest を回す運用のため、実際に踏む。
+
+    どう直すか:
+        PostgreSQL のセッションアドバイザリロックで「同時に1プロセスだけ」を機械的に保証する。
+        接続が切れると自動解放されるので、異常終了してもロックは残らない。
+        DB へ繋げない環境（DB 不要な単体テストだけを回す場合）では黙って素通りする
+        ＝この仕組みが原因で新たに落ちることはない。
+    """
+    import psycopg2
+
+    dsn = TEST_DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+    try:
+        conn = psycopg2.connect(dsn)
+    except Exception as e:  # DB が無い環境では直列化を諦めて続行する
+        print(f"DEBUG_FIXTURE: テストDBへ接続できないため直列化をスキップします: {e}",
+              flush=True)
+        yield
+        return
+
+    conn.autocommit = True
+    deadline = time.monotonic() + _TEST_DB_LOCK_WAIT_SECONDS
+    waited = False
+    try:
+        with conn.cursor() as cur:
+            while True:
+                cur.execute("SELECT pg_try_advisory_lock(%s)", (_TEST_DB_LOCK_KEY,))
+                if cur.fetchone()[0]:
+                    break
+                if time.monotonic() > deadline:
+                    raise TimeoutError(
+                        f"テストDB {dsn.rsplit('/', 1)[-1]} を別の pytest プロセスが "
+                        f"{_TEST_DB_LOCK_WAIT_SECONDS} 秒以上使い続けています"
+                    )
+                if not waited:
+                    print("DEBUG_FIXTURE: 別プロセスがテストDBを使用中。解放待ち...",
+                          flush=True)
+                    waited = True
+                time.sleep(1.0)
+        yield
+    finally:
+        conn.close()  # ロックはセッション終了で解放される
+
+
+# ============================================================
 # Database Fixtures
 # ============================================================
 
 @pytest_asyncio.fixture(scope="function")
-async def async_db_engine():
+async def async_db_engine(exclusive_test_database):
     """テスト用非同期DBエンジン"""
     print("DEBUG_FIXTURE: Setting up async_db_engine...", flush=True)
     async_url = TEST_DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
