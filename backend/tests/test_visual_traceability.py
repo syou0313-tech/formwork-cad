@@ -158,3 +158,39 @@ class TestBboxNormalization:
     ])
     def test_broken_bbox_becomes_none(self, bad):
         assert ImportPipelineService._normalize_bbox(bad) is None
+
+
+# ============================================================
+# 部材固有の属性（properties）の取込（2026-08-01 段階1-2）
+# ============================================================
+
+
+class TestPropertiesNormalization:
+    """AI が読んだ階段の段情報を取り込む形に整えること。
+
+    何を固定する仕様か:
+        Gemini の応答スキーマは全キー nullable のため、値の無いキーが null で
+        並んだ dict が普通に返る。null だけの dict を保存すると「入力済み」に
+        見えてしまい、人が段数を入れるべき階段が要確認から漏れる。
+    """
+
+    def test_values_are_kept(self):
+        assert ImportPipelineService._normalize_properties(
+            {"step_count": 12, "riser": 150, "tread": 300}
+        ) == {"step_count": 12, "riser": 150, "tread": 300}
+
+    def test_null_keys_are_dropped(self):
+        """値なし(null)のキーは落とす（他部材型のキーが null で並ぶため）"""
+        assert ImportPipelineService._normalize_properties(
+            {"step_count": 12, "riser": 150, "tread": None, "pitch_mm": None}
+        ) == {"step_count": 12, "riser": 150}
+
+    @pytest.mark.parametrize("empty", [
+        None,
+        {},
+        {"step_count": None, "riser": None, "tread": None},  # 全て null＝未入力
+        "step_count=12",                                     # 型違いは解釈しない
+        [12, 150, 300],                                      # 型違いは解釈しない
+    ])
+    def test_empty_or_broken_becomes_none(self, empty):
+        assert ImportPipelineService._normalize_properties(empty) is None

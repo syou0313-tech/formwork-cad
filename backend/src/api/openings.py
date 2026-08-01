@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, Opening, User
+from src.services.calculation_constants import OPENING_AWARE_TYPES
 from src.services.opening_service import OpeningProcessingService
 
 router = APIRouter()
@@ -46,6 +47,10 @@ class OpeningResponse(BaseModel):
     is_deducted: bool = False
     edge_area: float | None = None
     geometry_2d: str | None = None
+    # 数量に反映されない部材型に登録された場合の警告（2026-08-01 段階1-4）。
+    # 登録自体は拒否しない（図面上は実在する開口なので記録は残す）が、
+    # 「保存された＝数量に効いた」と誤解させないため画面へ返す
+    warning: str | None = None
 
 
 # ============================================================
@@ -104,7 +109,36 @@ def _get_geometry_2d_wkt(opening: Opening) -> str | None:
         return None
 
 
-def _to_response(opening: Opening) -> OpeningResponse:
+# 旧表記 → 現行表記の対応。SLA は「スラブの旧表記」（calculation_constants.PRIORITY_MAP）で、
+# 幾何B（spatial_queries）や HYBRID_B_TYPES は SLB と同一に扱うのに、
+# 開口の控除だけは SLB しか見ていない（積算A の分岐でも SLA は _calc_generic 行き）。
+# ここで SLA を黙って SLB 扱いに広げると、誰も指示していないのに数量（＝金額）が動く。
+# 動かさずに「種別を SLB に直せば控除される」という出口だけを人へ見せる。
+LEGACY_TYPE_ALIASES: dict[str, str] = {"SLA": "SLB"}
+
+
+def unsupported_type_warning(member_type: str | None) -> str | None:
+    """開口が数量に反映されない部材型なら警告文、反映される型なら None
+
+    「登録できたのに数量が1円も動かない」を人が気づけるようにするための文言。
+    判定の正典は calculation_constants.OPENING_AWARE_TYPES（積算A・幾何Bと共有）。
+    """
+    if member_type in OPENING_AWARE_TYPES:
+        return None
+    alias = LEGACY_TYPE_ALIASES.get(member_type or "")
+    if alias:
+        return (
+            f"この部材の種別は {member_type}（{alias} の旧表記）です。"
+            f"開口の控除は {alias} にしか効かないため、この開口は型枠数量に反映されません。"
+            f"部材の種別を {alias} に直すと控除されます"
+        )
+    return (
+        f"この部材（{member_type}）では開口は型枠数量に反映されません"
+        f"（反映対象は壁(WAL)・スラブ(SLB)のみ）。記録として保存しますが面積は減りません"
+    )
+
+
+def _to_response(opening: Opening, warning: str | None = None) -> OpeningResponse:
     return OpeningResponse(
         id=opening.id,
         member_id=opening.member_id,
@@ -118,6 +152,7 @@ def _to_response(opening: Opening) -> OpeningResponse:
         is_deducted=opening.is_deducted or False,
         edge_area=opening.edge_area,
         geometry_2d=_get_geometry_2d_wkt(opening),
+        warning=warning,
     )
 
 
@@ -133,16 +168,31 @@ async def list_openings(
     org_id: UUID = Depends(get_current_org_id),
 ):
     """部材の開口部一覧を取得"""
-    await verify_member_access(db, member_id, org_id)
+    member = await verify_member_access(db, member_id, org_id)
 
     result = await db.execute(
         select(Opening).where(Opening.member_id == member_id)
     )
     openings = result.scalars().all()
 
+    # 既に登録済みの開口も「効いていない」ことを一覧で見えるようにする。
+    # 追加時に一度警告を出しただけでは、後から画面を開いた人には分からない
+    warning = unsupported_type_warning(member.type)
+    reflected = warning is None
+
     return {
-        "openings": [_to_response(o) for o in openings],
+        "openings": [_to_response(o, warning) for o in openings],
         "total": len(openings),
+        # 既存契約の維持: 「登録済みの開口が実際に無視されている」ときだけ非 null。
+        # 画面はこれを警告バナー（強）として出す
+        "warning": warning if openings else None,
+        # 追加（2026-08-01 段階1-4 是正）: 開口が0件でも「この部材型では効かない」ことを
+        # 事前に知らせるための素の事実。0件時は注意書き（弱）として出し、
+        # 「登録してみたが何も起きない」を発生前に防ぐ
+        "member_type": member.type,
+        "is_quantity_reflected": reflected,
+        "type_notice": warning,
+        "ignored_count": 0 if reflected else len(openings),
     }
 
 
@@ -183,7 +233,7 @@ async def create_opening(
         _recalculate_openings, db, member, project_id
     )
 
-    return _to_response(opening)
+    return _to_response(opening, unsupported_type_warning(member.type))
 
 
 @router.put("/openings/{opening_id}", response_model=OpeningResponse)
@@ -226,7 +276,7 @@ async def update_opening(
         _recalculate_openings, db, member, project_id
     )
 
-    return _to_response(opening)
+    return _to_response(opening, unsupported_type_warning(member.type))
 
 
 @router.delete("/openings/{opening_id}")

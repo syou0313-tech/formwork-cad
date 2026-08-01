@@ -43,6 +43,11 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
     const [activeTab, setActiveTab] = useState<TabId>('reasons');
     const [loading, setLoading] = useState(false);
     const [reasons, setReasons] = useState<CalculationReason[]>([]);
+    // 「表示できているのは全部ではない」を隠さないための件数（2026-08-01 是正）。
+    // 旧実装は最新100件だけを黙って表示しており、
+    // 「開口を数量に反映していない」等の注意書きが読まれないまま消えていた
+    const [reasonTotal, setReasonTotal] = useState(0);
+    const [reasonTruncated, setReasonTruncated] = useState(false);
     const [openingResults, setOpeningResults] = useState<OpeningResult[]>([]);
 
     // 計算根拠を取得
@@ -50,8 +55,12 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
         if (!projectId) return;
         setLoading(true);
         try {
-            const data = await calculationDetailApi.reasons<{ reasons?: CalculationReason[] }>(projectId);
+            const data = await calculationDetailApi.reasons<{
+                reasons?: CalculationReason[]; total?: number; truncated?: boolean;
+            }>(projectId);
             setReasons(data.reasons || []);
+            setReasonTotal(data.total ?? (data.reasons?.length ?? 0));
+            setReasonTruncated(data.truncated === true);
         } catch (err) {
             console.error('計算根拠取得エラー:', err);
         } finally {
@@ -123,6 +132,15 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                         <div className="p-3 bg-blue-900/30 border border-blue-500 rounded text-sm text-blue-200">
                             全ての計算ステップを記録しています。監査時に「なぜこの数字になったか」を説明できます。
                         </div>
+                        {/* 表示件数が全件より少ないことを黙らない。
+                            「ここに出ていない＝そんな根拠は無い」と誤読されると
+                            注意書き（開口を反映していない等）を見落とす */}
+                        {reasonTruncated && (
+                            <div className="p-2 bg-amber-900/30 border border-amber-600 rounded text-xs text-amber-200">
+                                ⚠ 全 {reasonTotal} 件のうち新しい {reasons.length} 件だけを表示しています。
+                                古い根拠はこの一覧に出ていません。
+                            </div>
+                        )}
                         {loading ? (
                             <div className="text-center text-gray-400 py-8">読み込み中...</div>
                         ) : reasons.length === 0 ? (

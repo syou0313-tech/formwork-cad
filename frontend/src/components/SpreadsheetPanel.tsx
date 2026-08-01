@@ -62,6 +62,7 @@ export const SpreadsheetPanel = () => {
         setAiReviewMode,
         setConfidenceThreshold,
         bulkConfirmMembers,
+        bulkUpdateClassification,
     } = useProjectStore();
 
     const rawData = useMemo(() => {
@@ -675,10 +676,33 @@ export const SpreadsheetPanel = () => {
             {showBulkEdit && (
                 <BulkEditModal
                     selectedCount={selectedMemberIds.length}
-                    onApply={(updates) => {
-                        selectedMemberIds.forEach(id => updateMember(id, updates as Partial<Member>));
+                    onApply={async (updates) => {
+                        const ids = [...selectedMemberIds];
                         setShowBulkEdit(false);
-                        toast.success(`${selectedMemberIds.length}件を一括更新しました`);
+
+                        // 型枠区分（仕上げ・部位）と寸法で経路を分ける。
+                        // 区分は面積を変えないので一括APIで1回にまとめ、
+                        // 寸法は幾何再計算が要るので従来どおり1件ずつ確定させる
+                        const { formwork_type, location_type, ...dimensions } = updates as {
+                            formwork_type?: FormworkType;
+                            location_type?: LocationType;
+                        } & Record<string, unknown>;
+
+                        const messages: string[] = [];
+                        if (formwork_type || location_type) {
+                            const changed = await bulkUpdateClassification(ids, {
+                                ...(formwork_type ? { formwork_type } : {}),
+                                ...(location_type ? { location_type } : {}),
+                            });
+                            // 件数はサーバの実績を出す（ロック済みは変更されない）
+                            if (changed > 0) messages.push(`${changed}件の型枠区分を変更しました`);
+                        }
+                        if (Object.keys(dimensions).length > 0) {
+                            ids.forEach(id => updateMember(id, dimensions as Partial<Member>));
+                            messages.push(`${ids.length}件の寸法を更新しました`);
+                        }
+
+                        if (messages.length > 0) toast.success(messages.join(' / '));
                         clearSelection();
                     }}
                     onClose={() => setShowBulkEdit(false)}

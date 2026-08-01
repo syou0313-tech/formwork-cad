@@ -12,6 +12,7 @@ mock の合成図面では出てこない実案件の特徴（不等間隔スパ
 """
 from src.services.import_pipeline_service import ImportPipelineService
 from src.services.estimation_service import EstimationService
+from src.utils.jis_round import jis_round
 from tests.golden import uacj_2f as G
 
 
@@ -149,6 +150,65 @@ class TestQuantitiesFromRealSections:
         w, d = G.COLUMN_SECTIONS_2F["C1"]
         r = EstimationService._calc_column(_Stub(), w, 3.0, d, [])
         assert round(r.gross_area, 6) == 11.4
+
+    def test_stair_picks_up_the_faces_whose_dimensions_are_entered(self):
+        """階段は底板斜面だけでなく蹴上も拾う。側板は「せい」入力があるときだけ（段階1-2）
+
+        何を固定する仕様か:
+            拾う面は檀社長ヒアリング F-1「階段は全て拾う＝底面・蹴上げ・側板・踊り場」。
+            ただし各面の算式（F-2 拾いに使う寸法）は未回答＝未確定のため、
+            入力された寸法だけで拾える面を計上する。
+            段数・蹴上・踏面が入っていれば底板斜面＋蹴上 = 6.99 m² と一致し、
+            旧実装の底板斜面のみ 4.83 m² には戻らないこと。
+            側板のせいは未入力なので側板は 0（推測で足さない）。
+        ※ この寸法だけは原図読み取りではない（tests/golden/uacj_2f.py の注記参照）
+        """
+        c = G.STAIR_CASE
+
+        class _Stair(_Stub):
+            type = "STR"
+            properties = {"step_count": c["step_count"],
+                          "riser": c["riser_mm"], "tread": c["tread_mm"]}
+
+        r = EstimationService._calc_stairs(_Stair(), c["width"], c["rise"], c["run"])
+        assert jis_round(r.gross_area, 2) == G.STAIR_TOTAL_AREA
+        assert jis_round(r.gross_area, 2) != G.STAIR_LEGACY_SOFFIT_ONLY_AREA
+        # 面ごとの内訳（どこを拾ったか）も固定する。合計だけ合わせても
+        # 「別の面を足して偶然一致」を見逃す
+        assert round(r.gross_area, 6) == round(
+            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA, 6)
+        assert any("側板のせいが未入力" in s and "計上していない" in s for s in r.reasons), r.reasons
+
+    def test_stair_side_board_uses_the_entered_depth_not_the_riser(self):
+        """側板は入力された「せい」で拾う（蹴上を流用しない）
+
+        何を固定する仕様か:
+            せい 250mm を入れたら 斜長 × 0.25 × 2面 が加わること。
+            蹴上 150mm を流用する旧式なら 1.207477 m² にしかならず 9.00 にならない。
+        """
+        c = G.STAIR_CASE
+
+        class _Stair(_Stub):
+            type = "STR"
+            properties = {"step_count": c["step_count"],
+                          "riser": c["riser_mm"], "tread": c["tread_mm"],
+                          "side_depth": G.STAIR_SIDE_DEPTH_MM_EXAMPLE}
+
+        r = EstimationService._calc_stairs(_Stair(), c["width"], c["rise"], c["run"])
+        assert jis_round(r.gross_area, 2) == G.STAIR_TOTAL_AREA_WITH_SIDE
+        assert round(r.gross_area, 6) == round(
+            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA + G.STAIR_SIDE_AREA_FOR_EXAMPLE, 6)
+
+    def test_stair_without_step_count_keeps_legacy_area(self):
+        """段数が未入力の階段は現行値（底板斜面のみ）のまま＝推測で増やさない"""
+        c = G.STAIR_CASE
+
+        class _Stair(_Stub):
+            type = "STR"
+            properties = None
+
+        r = EstimationService._calc_stairs(_Stair(), c["width"], c["rise"], c["run"])
+        assert jis_round(r.gross_area, 2) == G.STAIR_LEGACY_SOFFIT_ONLY_AREA
 
     def test_slab_s1_thickness_is_not_used_as_plan_dimension(self):
         """S1 = t180。スラブ型枠は底面のみ＝板厚は面積に入らない

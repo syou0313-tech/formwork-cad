@@ -1,7 +1,7 @@
 """
 部材 API (認証・IDOR対策済み)
 """
-from typing import Literal
+from typing import Literal, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -9,13 +9,18 @@ from geoalchemy2 import WKTElement
 from geoalchemy2.shape import to_shape
 from pydantic import BaseModel
 from shapely.geometry import box
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
+from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, User
+from src.services.formwork_classification_service import (
+    DEFAULT_FORMWORK_TYPE,
+    FormworkClassificationService,
+)
 from src.services.master_data_service import MasterDataService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
@@ -37,6 +42,23 @@ MemberType = Literal[
 # 型枠区分（檀社長社内フォーマット用・2026-05-12 追加）
 FormworkTypeLiteral = Literal['NORMAL', 'EXPOSED']
 LocationTypeLiteral = Literal['FOUNDATION', 'ABOVE_GROUND', 'EQUIPMENT_FOUNDATION']
+
+
+def _resolved_location_type(member_type: str, requested: str | None) -> str:
+    """新規部材の部位区分。未指定なら部材型から機械判定する（正典は1箇所）
+
+    区分の判定規則を members.py に書き写すと、取込経路（import_pipeline_service）と
+    手入力経路で「同じ FND なのに区分が違う」が起きる。判定は
+    FormworkClassificationService だけが持ち、ここは呼ぶだけにする。
+    """
+    if requested is not None:
+        return requested
+    return FormworkClassificationService.location_type_for(member_type).value
+
+
+def _resolved_formwork_type(requested: str | None) -> str:
+    """新規部材の仕上げ区分。打放（EXPOSED）は判定根拠が未確定なので自動判定しない"""
+    return requested if requested is not None else DEFAULT_FORMWORK_TYPE.value
 
 
 class MemberCreate(BaseModel):
@@ -61,8 +83,18 @@ class MemberCreate(BaseModel):
     is_locked: bool = False
     is_deleted: bool = False
     # 型枠区分（檀社長社内フォーマット用）
-    formwork_type: FormworkTypeLiteral = 'NORMAL'
-    location_type: LocationTypeLiteral = 'ABOVE_GROUND'
+    # 未指定(None)の扱いは経路で分かれる。
+    #   新規作成 → FormworkClassificationService で部材型から機械判定する。
+    #             固定既定 'ABOVE_GROUND' のままだと、手で足した FND が
+    #             取込由来の FND と別区分になり、同じ基礎部材に別単価が当たる
+    #             （location_type は内訳書の単価キー CORE:{formwork_type}:{location_type}）
+    #   更新     → 保存済みの値を残す（指定漏れで人が決めた区分を消さない）
+    formwork_type: FormworkTypeLiteral | None = None
+    location_type: LocationTypeLiteral | None = None
+    # 部材固有の属性（2026-08-01 段階1-2）。階段の step_count / riser / tread 等。
+    # 未指定(None)は「変更しない」＝既存値を消さない。空にするなら明示的に {} を送る
+    # （画面は部材全体を PUT で送り返すため、指定漏れで段数が消えると数量が黙って減る）
+    properties: dict | None = None
 
 
 class MemberResponse(BaseModel):
@@ -113,6 +145,8 @@ class MemberResponse(BaseModel):
     source_page: int | None = None
     source_bbox: list[float] | None = None
     ai_extracted: dict | None = None
+    # 部材固有の属性（階段の段数・蹴上・踏面等）
+    properties: dict | None = None
 
 
 # ============================================================
@@ -210,6 +244,7 @@ def _member_to_response(m: Member) -> MemberResponse:
         source_page=m.source_page,
         source_bbox=m.source_bbox,
         ai_extracted=m.ai_extracted,
+        properties=m.properties,
     )
 
 
@@ -310,8 +345,9 @@ async def create_member(
         is_confirmed=member_in.is_confirmed,
         is_locked=member_in.is_locked,
         is_deleted=member_in.is_deleted,
-        formwork_type=member_in.formwork_type,
-        location_type=member_in.location_type,
+        formwork_type=_resolved_formwork_type(member_in.formwork_type),
+        location_type=_resolved_location_type(member_in.type, member_in.location_type),
+        properties=member_in.properties,
     )
 
     db.add(member)
@@ -365,8 +401,9 @@ async def bulk_create_members(
             is_confirmed=m_in.is_confirmed,
             is_locked=m_in.is_locked,
             is_deleted=m_in.is_deleted,
-            formwork_type=m_in.formwork_type,
-            location_type=m_in.location_type,
+            formwork_type=_resolved_formwork_type(m_in.formwork_type),
+            location_type=_resolved_location_type(m_in.type, m_in.location_type),
+            properties=m_in.properties,
         )
         new_members_db.append(new_member)
 
@@ -456,8 +493,26 @@ async def update_member(
     member.is_locked = member_in.is_locked
 
     # 型枠区分（檀社長社内フォーマット用）
-    member.formwork_type = member_in.formwork_type
-    member.location_type = member_in.location_type
+    # 未指定(None)は「今回は触っていない」＝保存済みの値を残す。
+    # 人が区分を変えたら確定印を立てる。立てないと AI 再取込（replace）の
+    # DELETE 条件（is_locked=false かつ is_confirmed=false）に引っかかって
+    # 削除され、自動判定の既定値で作り直される＝人の判断が黙って消える。
+    # 「値が変わったときだけ」に絞る（画面は部材全体を PUT で送り返すため、
+    # 寸法だけ直した部材まで確定扱いにすると確定の意味が薄れる）
+    _old_ft = str(getattr(member.formwork_type, "value", member.formwork_type) or "")
+    _old_lt = str(getattr(member.location_type, "value", member.location_type) or "")
+    _new_ft = member_in.formwork_type if member_in.formwork_type is not None else _old_ft
+    _new_lt = member_in.location_type if member_in.location_type is not None else _old_lt
+    member.formwork_type = _new_ft
+    member.location_type = _new_lt
+    if (_new_ft != _old_ft or _new_lt != _old_lt) and not member_in.is_confirmed:
+        member.is_confirmed = True
+
+    # 部材固有の属性（階段の段数・蹴上・踏面等）。
+    # None は「今回は触っていない」＝保存済みの値を残す。金額に効く入力を
+    # リクエストの指定漏れで黙って消さないため、消去は明示的な {} だけを受ける
+    if member_in.properties is not None:
+        member.properties = member_in.properties
 
     width, depth, height = MasterDataService.resolve_dimensions(
         member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
@@ -607,7 +662,47 @@ async def delete_member(
 class BulkUpdateRequest(BaseModel):
     """一括更新リクエスト"""
     member_ids: list[UUID]
-    updates: dict  # is_confirmed, is_deleted, needs_review, etc.
+    updates: dict  # is_confirmed, is_deleted, needs_review, formwork_type, etc.
+
+
+# 一括更新で書き換えてよい列と、その値の検証規則。
+# 型枠区分は単価が 1.3〜2 倍変わる金額直結の値なので、綴り違い（'FOUNDAION' 等）を
+# DB エラー(500)に落とさず 422 で「何が正しいか」を返す
+_BULK_BOOL_FIELDS = ("is_confirmed", "is_deleted", "is_locked", "needs_review")
+_BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
+    "formwork_type": get_args(FormworkTypeLiteral),
+    "location_type": get_args(LocationTypeLiteral),
+}
+_BULK_ALLOWED_FIELDS = set(_BULK_BOOL_FIELDS) | set(_BULK_ENUM_FIELDS) | {"review_reason"}
+
+# 人が値を決め直した列。ここが変わったら「人間が確定させた部材」として印を付ける。
+# AI 再取込（replace）の DELETE 条件は is_locked / is_confirmed が両方 false の部材だけを
+# 消すので、印が付かないと人が直した型枠区分が再取込で自動判定値へ黙って戻る
+# （単価が 1.3〜2 倍変わる値なので、戻ったことに金額で気づく＝手遅れになる）
+_HUMAN_DECISION_FIELDS = frozenset(_BULK_ENUM_FIELDS)
+
+
+def _validate_bulk_updates(updates: dict) -> dict:
+    """許可列だけを取り出し、値が列の型に合うことを確かめる"""
+    safe: dict = {}
+    for key, value in updates.items():
+        if key not in _BULK_ALLOWED_FIELDS:
+            continue  # 未知のキーは黙って捨てる（既存挙動）
+        if key in _BULK_ENUM_FIELDS:
+            allowed = _BULK_ENUM_FIELDS[key]
+            if value not in allowed:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{key} に指定できるのは {', '.join(allowed)} のみです（受信値: {value}）",
+                )
+        elif key in _BULK_BOOL_FIELDS and not isinstance(value, bool):
+            raise HTTPException(
+                status_code=422, detail=f"{key} には true / false を指定してください（受信値: {value}）",
+            )
+        elif key == "review_reason" and value is not None and not isinstance(value, str):
+            raise HTTPException(status_code=422, detail="review_reason には文字列を指定してください")
+        safe[key] = value
+    return safe
 
 
 @router.patch("/floors/{floor_id}/members/bulk-update")
@@ -618,7 +713,18 @@ async def bulk_update_members(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
 ):
-    """部材を一括更新（レビュー承認・削除等）"""
+    """部材を一括更新（レビュー承認・型枠区分の一括変更等）
+
+    型枠区分（普通/打放・基礎部/地上部/設備基礎）はAIが決めない値なので、
+    部材表で複数選択して人間がまとめて確定させる導線がここに要る。
+    ロック中（人間確定値）の部材は対象外＝黙って書き換えない。
+
+    型枠区分を変えた部材には is_confirmed=true を同時に立てる。
+    立てないと AI 再取込（replace）の DELETE 条件
+    （is_locked=false かつ is_confirmed=false）に引っかかって削除され、
+    人が決めた区分が自動判定値で作り直される＝黙って元に戻る。
+    呼び出し側が is_confirmed を明示している場合はその指定を尊重する。
+    """
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -627,30 +733,43 @@ async def bulk_update_members(
 
     await verify_floor_access(db, floor_id, org_id)
 
-    # 許可されたフィールドのみ
-    allowed_fields = {
-        "is_confirmed", "is_deleted", "is_locked", "needs_review", "review_reason",
-        "formwork_type", "location_type",  # 型枠区分（檀社長社内フォーマット用）
-    }
-    safe_updates = {k: v for k, v in body.updates.items() if k in allowed_fields}
-
+    safe_updates = _validate_bulk_updates(body.updates)
     if not safe_updates:
         raise HTTPException(status_code=422, detail="更新可能なフィールドがありません")
+    if not body.member_ids:
+        raise HTTPException(status_code=422, detail="対象の部材が指定されていません")
 
-    # SET句を動的に構築
-    set_clauses = ", ".join([f"{k} = :{k}" for k in safe_updates])
-    params = {**safe_updates, "floor_id": floor_id, "ids": [str(mid) for mid in body.member_ids]}
+    # 人が決めた値を再取込から守る印。明示指定があるならそちらを優先する
+    # （「確定を外す」という操作を潰さないため）
+    if _HUMAN_DECISION_FIELDS & set(safe_updates) and "is_confirmed" not in safe_updates:
+        safe_updates["is_confirmed"] = True
 
-    await db.execute(
-        text(f"""
-            UPDATE members
-            SET {set_clauses}
-            WHERE floor_id = :floor_id
-              AND id = ANY(:ids::uuid[])
-              AND COALESCE(is_locked, false) = false
-        """),
-        params,
+    # ORM の update を使う（Enum 列に文字列を渡しても型が解決される。
+    # 生SQLの text() だと enum 列への代入で型キャストを自前で書く必要がある）
+    result = await db.execute(
+        sa_update(Member)
+        .where(
+            Member.floor_id == floor_id,
+            Member.id.in_(body.member_ids),
+            # ロック済みは人間確定値。一括操作で巻き込まない
+            or_(Member.is_locked.is_(False), Member.is_locked.is_(None)),
+        )
+        .values(**safe_updates)
+        .execution_options(synchronize_session=False)
     )
     await db.commit()
 
-    return {"message": f"{len(body.member_ids)} 件の部材を更新しました", "updated_fields": list(safe_updates.keys())}
+    # 実際に書き換わった件数を返す（指定件数を返すと、ロック済みで
+    # 除外された分まで「更新しました」と嘘をつくことになる）
+    updated = result.rowcount or 0
+    skipped = len(body.member_ids) - updated
+    message = f"{updated} 件の部材を更新しました"
+    if skipped > 0:
+        message += f"（{skipped} 件はロック中または対象外のため変更していません）"
+
+    return {
+        "message": message,
+        "updated_count": updated,
+        "skipped_count": skipped,
+        "updated_fields": list(safe_updates.keys()),
+    }

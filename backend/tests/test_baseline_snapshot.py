@@ -64,9 +64,7 @@ from src.config import settings
 # 実図面（UACJ構造図・2階伏図）から構築した 157 部材のプロジェクト。
 # DB上の名称も「_基準_UACJ実図面（ベースラインの土台・削除しないこと）」にしてある。
 # このプロジェクトを消すとベースラインの根拠が消えるため、削除・再取込をしない。
-# 2026-08-01 是正: 以前は 3F に手で挿入された検証用の合成部材2件
-# （probe-柱 / probe-スラブ・47.60 m2）が混入し「実案件159部材」という記述と
-# 食い違っていた。合成部材を削除して 157 部材で取り直した
+# 部材数や合計値が過去どう動いたかは BASELINE_HISTORY（下）に集約している。
 BASELINE_PROJECT_ID = UUID("45e3180f-0de0-46a4-9c49-8ee8b5026b5d")
 
 BASELINE_CSV = Path(__file__).parent / "golden" / "baseline_uacj_2f_snapshot.csv"
@@ -80,6 +78,35 @@ ENV_UPDATE = "FORMWORK_BASELINE_UPDATE"
 # 失敗メッセージに並べる部材の上限。159 部材全部が動いた時に画面が流れて
 # 「一番大きく動いたのはどれか」が読めなくなるのを防ぐ（並びは差分の大きい順）
 MAX_LISTED_MEMBERS = 40
+
+# ベースラインを更新した理由の履歴。**ここがこの履歴の原本**で、CSV へは
+# write_baseline が毎回ここから書き出す（新しいものを上に足す）。
+#
+# なぜコードに持たせるか（2026-08-01 に実害が出たため）:
+#   FORMWORK_BASELINE_UPDATE=1 は CSV を注意書きごと丸ごと作り直す。
+#   CSV に手で書き足した由来メモは次の更新で消える。実際、消えるのを避けようと
+#   手編集した結果、注意書きの「採用値合計: 3503.16」だけが 159 部材時代のまま残り、
+#   同じファイルの合計行（3455.56・157 部材）と食い違っていた。
+#   「なぜ変わったか」を残す場所が再生成で消える設計だと、いずれ理由の無い数字だけが残る。
+BASELINE_HISTORY: tuple[str, ...] = (
+    "2026-08-01 段階1: 3455.56 -> 3460.96 m2（+5.40）。動いたのは 2F の壁 2 件だけで、",
+    "  EW28-X1-Y1Y2 が 29.16 -> 31.86、W15-Y1-X1X2 が 41.58 -> 44.28（各 +2.70）。",
+    "  原因は削除済み部材による幽霊控除。段階0で 3F の検証用部材（probe-柱 / probe-スラブ）を",
+    "  削除したあと**再計算せずに保存値を読んだ**ため、probe が居た時に引かれた控除が",
+    "  2F の壁 2 件に残ったままベースラインへ固定されていた。",
+    "  裏取り: (1) 現行コードで全再計算すると 3460.96 が再現し、3455.56 は再現しない。",
+    "         (2) 動いた 2 件は X1-Y1 の角に集まり、更新後は対称位置の同型部材",
+    "             （EW28-X1-Y3Y4=31.86 / W15-Y4-X1X2=44.28）と一致する。",
+    "         (3) 段階1 で数量計算の式は触っていない（calculation_constants の追加は定数1つのみ、",
+    "             spatial_calculation_service_v2 / spatial_queries は未変更）。155 件は完全一致。",
+    "  この現象自体が監査 critical「階をまたぐ誤控除」の実例である。控除相手の探索は",
+    "  spatial_calculation_service_v2.py:368-403 で **案件スコープのみ**（階の一致条件が無い）。",
+    "  3F の部材が 2F の壁の控除に効いた。段階2 で根治する。",
+    "2026-08-01 段階0: 初版（157 部材 / 3455.56 m2）。3F に手で挿入された検証用の合成部材2件",
+    "  （probe-柱 / probe-スラブ・47.60 m2）が混入し「実案件159部材」という記述と",
+    "  食い違っていたため、合成部材を削除して取り直した。",
+    "  土台プロジェクト名も「（削除可）」から「_基準_...（削除しないこと）」へ改名済み。",
+)
 
 
 # ================================================================
@@ -117,6 +144,11 @@ def _disclaimer_lines(rows: list[MemberQuantity]) -> list[str]:
         "#   grep -v '^#' tests/golden/baseline_uacj_2f_snapshot.csv > /tmp/base.csv",
         "#   python scripts/quantity_snapshot.py <project_id> -o /tmp/now.csv",
         "#   python scripts/quantity_diff.py /tmp/base.csv /tmp/now.csv",
+        "# ===========================================================================",
+        "#",
+        "# 更新履歴（原本は tests/test_baseline_snapshot.py の BASELINE_HISTORY。",
+        "#          この CSV は更新のたびに丸ごと作り直されるため、ここへ直接書き足さない）",
+        *[f"# {line}" for line in BASELINE_HISTORY],
         "# ===========================================================================",
     ]
 
@@ -169,6 +201,34 @@ def load_baseline_total(path: Path) -> float:
         if row["member_id"] == TOTAL_ROW_ID:
             return float(row["adopted_area"])
     raise ValueError(f"{path}: 合計行（member_id={TOTAL_ROW_ID}）がありません")
+
+
+# 注意書きに書かれた「対象:」「採用値合計:」の行を読み戻すための目印。
+# 文言を変えるときは _disclaimer_lines と同時に直す（片方だけ変えると下の整合テストが落ちる）
+_STATED_MEMBER_COUNT = "# 対象: project_id="
+_STATED_TOTAL = "# 採用値合計: "
+
+
+def load_stated_header(path: Path) -> tuple[int, float]:
+    """注意書きが自称している (部材数, 採用値合計) を読む
+
+    人が読む先は注意書きで、機械が読む先は合計行。両者がずれると
+    「人だけが古い数字を信じ続ける」ので、読み戻して突き合わせられるようにする。
+    """
+    count: int | None = None
+    total: float | None = None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if line.startswith(_STATED_MEMBER_COUNT):
+            # "# 対象: project_id=<uuid> / 157 部材 / DB=formwork_dev"
+            count = int(line.split("/")[1].replace("部材", "").strip())
+        elif line.startswith(_STATED_TOTAL):
+            total = float(line[len(_STATED_TOTAL):].replace("m2", "").strip())
+    if count is None or total is None:
+        raise ValueError(
+            f"{path}: 注意書きの「対象:」「採用値合計:」行が見つかりません。"
+            "_disclaimer_lines の文言を変えたなら、この読み戻しも直すこと"
+        )
+    return count, total
 
 
 # ================================================================
@@ -341,6 +401,40 @@ class TestBaselineFileItself:
         stated = load_baseline_total(BASELINE_CSV)
         summed = round(sum(float(r["adopted_area"]) for r in rows), 2)
         assert stated == summed, f"合計行 {stated} と部材行の積み上げ {summed} が不一致"
+
+    def test_header_matches_total_row(self):
+        """注意書きの自称値（部材数・採用値合計）が合計行と一致すること
+
+        実害があったので足した検査。2026-08-01 時点のベースラインは
+        注意書きが「157 部材 / 採用値合計 3503.16 m2」、合計行が「157 部材 / 3455.56」で、
+        採用値合計だけ 159 部材時代（probe 混入時）の値が残っていた。
+        人が最初に読むのは注意書きなので、ここがずれると人だけが古い数字を信じ続ける。
+        既存の test_total_row_matches_sum_of_members は合計行しか見ないため素通りしていた。
+        """
+        stated_count, stated_total = load_stated_header(BASELINE_CSV)
+        rows = load_baseline_rows(BASELINE_CSV)
+        assert stated_count == len(rows), \
+            f"注意書きの部材数 {stated_count} と実際の部材行 {len(rows)} が不一致"
+        assert stated_total == load_baseline_total(BASELINE_CSV), \
+            (f"注意書きの採用値合計 {stated_total} と合計行 "
+             f"{load_baseline_total(BASELINE_CSV)} が不一致。"
+             "CSV を手編集した可能性がある（更新は FORMWORK_BASELINE_UPDATE=1 で行う）")
+
+    def test_update_history_is_written_into_csv(self):
+        """更新理由（BASELINE_HISTORY）が CSV 本体に載っていること
+
+        更新のたびに CSV は丸ごと作り直される。理由を CSV へ手で書き足す運用だと
+        次の更新で消え、いずれ「なぜこの値なのか誰も言えない数字」だけが残る。
+        原本をコード側に置き、書き出されていることをここで担保する。
+        """
+        assert BASELINE_HISTORY, "更新履歴が空（更新理由を残さない運用になっている）"
+        text = BASELINE_CSV.read_text(encoding="utf-8-sig")
+        missing = [line for line in BASELINE_HISTORY if f"# {line}" not in text]
+        assert not missing, (
+            "BASELINE_HISTORY が CSV に反映されていません（更新履歴を足したあと "
+            f"{ENV_UPDATE}=1 での再生成を忘れていませんか）:\n  "
+            + "\n  ".join(missing)
+        )
 
 
 class TestCurrentQuantitiesMatchBaseline:

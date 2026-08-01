@@ -1,7 +1,16 @@
 """計算根拠 PDF 出力サービス（MVQ-4）
 
 各部材の型枠面積計算ステップを日本語で記録した監査用 PDF を生成する。
-calculation_reasons テーブルのデータを一覧化し、公共工事の監査に対応する。
+公共工事の監査・元請への数量根拠提出に対応する。
+
+数量の単一系統（2026-08-01 段階1-1）:
+    表紙の合計は採用値（契約数量）、明細は積算式A（net_area）という
+    **別系統の数字が同一PDFに同居**していた（基準プロジェクト実測で 3595.24 と
+    3455.56・差 139.68 m²）。しかも採用値が幾何B由来の部材は、その計算根拠が
+    PDF に1行も載らず「提出した数字の根拠が文書上どこにも無い」状態だった。
+    本サービスは明細も採用値（adopted_area）へ統一し、出所（area_source）と
+    採用値そのものの根拠を刷り込む。不採用系統の値は「参考」と明示して残す
+    （検算の手がかりを失わせないため。ただし合計には一切入れない）。
 """
 import io
 import logging
@@ -17,6 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.estimation_service import EstimationService
+from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
 
@@ -24,9 +34,324 @@ logger = logging.getLogger(__name__)
 pdfmetrics.registerFont(UnicodeCIDFont('HeiseiMin-W3'))
 FONT_GOTHIC = 'HeiseiMin-W3'
 
+# 採用値の出所ラベル。PDF は元請が読む文書なので、内部の識別子ではなく
+# 「誰が・どの方法で決めた数量か」が一読で分かる日本語にする
+AREA_SOURCE_LABELS = {
+    "locked": "確定値（人が確定・ロック済）",
+    "geometry_b": "幾何B（3D幾何接触×積算基準補正）",
+    "estimation_a": "積算式A（公共建築数量積算基準の式）",
+}
+
+# 出所が判別できない場合に使う既定値。採用値を出したのに出所欄が空、という
+# 「根拠不明の数量」を文書に残さないためのフォールバック
+DEFAULT_AREA_SOURCE = "estimation_a"
+
+# 表紙合計と明細合計の一致判定の許容差。採用値の丸めが小数2桁のため、
+# それより小さい差は「表示上の一致」とみなす
+TOTAL_MATCH_TOLERANCE = 0.005
+
+
+def _wrap(line: str, width: int = 46) -> list[str]:
+    """日本語混在テキストを固定文字数で折り返す
+
+    reportlab の drawString は折り返しをしないため、長い根拠文が
+    ページ右端で切れて読めなくなる（旧実装は 80 文字で1回だけ折り返し、
+    それ以上長い根拠は 2 行目以降が消えていた）。
+    """
+    if not line:
+        return [""]
+    return [line[i:i + width] for i in range(0, len(line), width)]
+
+
+def _locked_derivation_lines(
+    adopted: float,
+    safety_factor: float | None,
+    b_reasons: list[str],
+    a_reasons: list[str],
+    net_area,
+) -> list[str]:
+    """確定値（ロック済み）が「どの算出値に何を掛けた値なのか」を1行で示す
+
+    承認処理は全部材をロックするため、承認済み案件＝提出する PDF では
+    全行の出所が locked になる。「人が確定した数量です」だけでは根拠にならず、
+    しかも安全率が掛かると参考欄の算出値と明細の数量が可視的に食い違う。
+    確定値を算出値と安全率に分解して両者を結ぶ。
+
+    安全率が未適用（None / 1.0）なら分解する余地が無いので、
+    どの系統の算出結果を確定したのかだけを示す。
+    """
+    lines: list[str] = []
+    try:
+        factor = float(safety_factor) if safety_factor is not None else 1.0
+    except (TypeError, ValueError):
+        factor = 1.0
+
+    if factor and abs(factor - 1.0) > 1e-9 and factor > 0:
+        base = jis_round(float(adopted) / factor, 2)
+        lines.append(
+            f"内訳: 算出値 {base} m² × 安全率 {factor} ＝ 確定値 {adopted} m²"
+            "（安全率は承認時に全部材へ一律で適用）"
+        )
+    if b_reasons:
+        lines.append(f"確定前の算出根拠（幾何B）: {b_reasons[0]}")
+    elif a_reasons:
+        lines.append(f"確定前の算出根拠（積算式A）: 有効 {net_area} m² / {a_reasons[0]}")
+    else:
+        lines.append(
+            "確定前の算出根拠: 計算根拠レコードが未生成のため文書に出せません"
+            "（幾何計算を再実行すると出力されます）"
+        )
+    return lines
+
 
 class AuditReportService:
     """計算根拠 PDF 出力"""
+
+    @staticmethod
+    async def build_report_data(
+        db: AsyncSession,
+        project_id: UUID,
+        project_name: str = "",
+    ) -> dict:
+        """PDF に刷る内容を構造化データとして組み立てる
+
+        PDF はバイナリで検証できないため、描画（export）と内容の決定（本メソッド）を
+        分ける。テストと突合はこの戻り値に対して行う。
+
+        Returns:
+            dict: cover_total / detail_total / members / approval / summary
+        """
+        # 計算実行して最新の結果を取得
+        calc_result = await EstimationService.calculate_project(db, project_id)
+        results = calc_result.get("results", []) or []
+        summary = calc_result.get("summary", {}) or {}
+
+        # B系統（幾何）の計算根拠。採用値が geometry_b の部材は、この行が
+        # 「提出した数量そのものの根拠」になる（A系統の根拠では説明にならない）
+        geometry_reasons: dict[str, list[str]] = {}
+        try:
+            rows = await db.execute(text("""
+                SELECT member_id::text AS member_id, reasoning, rule_applied
+                FROM calculation_reasons
+                WHERE project_id = CAST(:pid AS uuid)
+                  AND calculation_type = 'formwork_b'
+                  AND member_id IS NOT NULL
+                ORDER BY created_at
+            """), {"pid": str(project_id)})
+            for row in rows:
+                if row.reasoning:
+                    geometry_reasons.setdefault(row.member_id, []).append(row.reasoning)
+        except Exception as e:  # 根拠の読み出し失敗で PDF 自体を落とさない
+            logger.warning(f"B系統計算根拠の読み出しに失敗: {e}")
+
+        approval = await AuditReportService._fetch_approval(db, project_id)
+        # 承認時に全部材へ一律で掛かる係数。確定値と算出値を結ぶ算式に使う
+        safety_factor = approval.get("safety_factor")
+
+        members: list[dict] = []
+        detail_total = 0.0
+        source_counts: dict[str, dict] = {}
+
+        for r in results:
+            member_id = str(r.get("member_id", ""))
+            # 採用値が欠けている結果（旧形式・モック）でも数量列を空にしない。
+            # その場合の実体は積算式Aの値なので出所もAとして正直に出す
+            adopted = r.get("adopted_area")
+            source = r.get("area_source")
+            if adopted is None:
+                adopted = r.get("net_area", 0) or 0
+                source = source or DEFAULT_AREA_SOURCE
+            if source not in AREA_SOURCE_LABELS:
+                source = DEFAULT_AREA_SOURCE
+
+            adopted = jis_round(float(adopted), 2)
+            net_area = r.get("net_area", 0)
+            gross = r.get("gross_area", 0)
+            deduction = r.get("deduction", 0)
+            has_error = bool(r.get("has_error", False))
+            a_reasons = list(r.get("reasons", []) or [])
+            b_reasons = list(geometry_reasons.get(member_id, []))
+
+            # 採用値の根拠（basis）と、採用しなかった系統の参考情報（reference）を分ける。
+            # 混ぜると「明細に出ている数字はどの行の結果なのか」が再び曖昧になる
+            basis: list[str] = []
+            reference: list[str] = []
+
+            if source == "geometry_b":
+                if b_reasons:
+                    basis.extend(b_reasons)
+                else:
+                    # 根拠レコードが無い＝幾何計算が未再実行。数量は出せるが根拠は
+                    # 出せないという事実をそのまま書く（もっともらしい説明を作らない）
+                    basis.append(
+                        f"幾何B採用値 {adopted} m²（3D幾何接触×積算基準補正層）。"
+                        "計算根拠レコードが未生成のため、詳細は幾何計算の再実行で出力されます"
+                    )
+                if a_reasons:
+                    reference.append(f"参考（積算式A・不採用）: 有効 {net_area} m²")
+                    reference.extend(a_reasons)
+            elif source == "locked":
+                # 承認処理は「全部材を is_locked=true」にするため、承認済み案件では
+                # 全行がこの分岐に入る＝提出する PDF の根拠が
+                # 「人が確定した数量だから」というトートロジーだけになっていた。
+                # しかも安全率を掛けると参考行の数値（12.0）と明細（13.2）が
+                # 食い違い、両者を結ぶ算式が文書のどこにも無かった。
+                # 確定値がどの算出値から来たかを basis 側に明記して数字を繋ぐ
+                basis.append(
+                    f"確定値 {adopted} m²: 人が確定しロックした数量（再計算で上書きされない）"
+                )
+                basis.extend(_locked_derivation_lines(
+                    adopted, safety_factor, b_reasons, a_reasons, net_area))
+                for line in b_reasons:
+                    reference.append(f"参考（幾何B）: {line}")
+                if a_reasons:
+                    reference.append(f"参考（積算式A）: 有効 {net_area} m²")
+                    reference.extend(a_reasons)
+            else:  # estimation_a
+                if deduction:
+                    basis.append(f"控除前: {gross} m² / 控除: {deduction} m² / 有効: {net_area} m²")
+                basis.extend(a_reasons)
+                if not basis:
+                    basis.append(f"積算式A採用値 {adopted} m²（計算根拠の記録なし）")
+                for line in b_reasons:
+                    reference.append(f"参考（幾何B・不採用）: {line}")
+
+            members.append({
+                "member_id": member_id,
+                "member_name": r.get("member_name", ""),
+                "member_type": r.get("member_type", ""),
+                "adopted_area": adopted,
+                "area_source": source,
+                "area_source_label": AREA_SOURCE_LABELS[source],
+                "has_error": has_error,
+                "gross_area": gross,
+                "deduction": deduction,
+                "net_area": net_area,
+                "basis_lines": basis,
+                "reference_lines": reference,
+            })
+
+            detail_total += adopted
+            agg = source_counts.setdefault(source, {"count": 0, "area": 0.0})
+            agg["count"] += 1
+            agg["area"] += adopted
+
+        detail_total = jis_round(detail_total, 2)
+        cover_total = summary.get("total_formwork", 0) or 0
+
+        # 型枠区分別集計は特殊型枠7種（溝型枠・基礎梁側型枠 等）を除いた集計で、表紙合計は
+        # 特殊型枠も含む。区分別だけを刷ると「表紙と合わない集計ブロック」が
+        # 同じPDFに残り、その差分がどの表にも現れない。特殊型枠を並べて刷り、
+        # 両者の和が表紙合計に一致することを文書上で示せるようにする
+        by_classification = summary.get("by_classification", []) or []
+        special_formwork = summary.get("special_formwork", []) or []
+        classification_total = jis_round(
+            sum(float(i.get("formwork_area", 0) or 0) for i in by_classification), 2)
+        special_total = jis_round(
+            sum(float(i.get("formwork_area", 0) or 0) for i in special_formwork), 2)
+        classification_sum = jis_round(classification_total + special_total, 2)
+        # 区分別・特殊型枠は行ごとに小数2桁へ丸めてから合算するため、行数分だけ
+        # 丸め誤差が積み上がる。許容差を固定値にすると行数が増えた案件で
+        # 「実際は合っているのに要確認」と刷ってしまうので、行数から機械的に出す
+        classification_tolerance = TOTAL_MATCH_TOLERANCE * (
+            len(by_classification) + len(special_formwork) + 1)
+
+        return {
+            "project_id": str(project_id),
+            "project_name": project_name,
+            "generated_at": datetime.now(),
+            "standard": calc_result.get("standard", "公共建築数量積算基準"),
+            "summary": summary,
+            "members": members,
+            "cover_total": cover_total,
+            "detail_total": detail_total,
+            "totals_match": abs(detail_total - float(cover_total)) < TOTAL_MATCH_TOLERANCE,
+            "by_source": [
+                {
+                    "area_source": src,
+                    "label": AREA_SOURCE_LABELS[src],
+                    "count": v["count"],
+                    "area": jis_round(v["area"], 2),
+                }
+                for src, v in sorted(source_counts.items())
+            ],
+            "by_classification": by_classification,
+            "special_formwork": special_formwork,
+            "classification_total": classification_total,
+            "special_total": special_total,
+            "classification_sum": classification_sum,
+            "classification_matches_cover":
+                abs(classification_sum - float(cover_total)) <= classification_tolerance,
+            "approval": approval,
+        }
+
+    @staticmethod
+    async def _fetch_approval(db: AsyncSession, project_id: UUID) -> dict:
+        """承認情報（承認者・承認日時・参照スナップショット）を読む
+
+        承認済み案件のPDFは「誰がいつ確定した数量か」「その時点の状態がどこに
+        凍結されているか」まで含めて初めて証跡になる。未承認なら status=draft を返し、
+        承認者欄を空欄で刷る（未承認を承認済みに見せない）。
+        """
+        approval = {
+            "status": "draft",
+            "approved_by_id": None,
+            "approved_by_email": None,
+            "approved_at": None,
+            "safety_factor": None,
+            "snapshot_id": None,
+            "snapshot_name": None,
+        }
+        try:
+            row = (await db.execute(text("""
+                SELECT p.settings AS settings,
+                       (SELECT u.email FROM users u
+                        WHERE u.id::text = p.settings->>'approved_by') AS approver_email
+                FROM projects p
+                WHERE p.id = CAST(:pid AS uuid)
+            """), {"pid": str(project_id)})).first()
+        except Exception as e:
+            logger.warning(f"承認情報の読み出しに失敗: {e}")
+            return approval
+
+        # settings が NULL でも「status を読んで draft と決めた」経路を必ず通す。
+        # 以前は NULL のとき早期 return しており、承認状態を決める行が
+        # 実運用の案件（settings は非 NULL が普通）でしか実行されなかった。
+        # テストが通るのは NULL 側だけ＝「未承認を承認済みに見せない」保証が
+        # 本番経路を一度も踏んでいない状態だったので、分岐を1本にまとめる
+        settings = (row.settings if row else None) or {}
+        if not isinstance(settings, dict):
+            logger.warning(
+                f"projects.settings が dict ではない"
+                f"（{type(settings).__name__}）: {project_id}")
+            settings = {}
+        approval["status"] = settings.get("status") or "draft"
+        approval["approved_by_id"] = settings.get("approved_by")
+        approval["approved_by_email"] = row.approver_email
+        approval["approved_at"] = settings.get("approved_at")
+        approval["safety_factor"] = settings.get("safety_factor")
+
+        if approval["status"] != "approved":
+            return approval
+
+        # 承認時に作られる提出版スナップショット（projects.py の承認処理が作る名前）。
+        # 名前で絞り、自動保存スナップショットを提出証跡と取り違えない
+        try:
+            snap = (await db.execute(text("""
+                SELECT id::text AS id, name
+                FROM snapshots
+                WHERE project_id = CAST(:pid AS uuid)
+                  AND name LIKE '提出版%'
+                ORDER BY created_at DESC
+                LIMIT 1
+            """), {"pid": str(project_id)})).first()
+            if snap:
+                approval["snapshot_id"] = snap.id
+                approval["snapshot_name"] = snap.name
+        except Exception as e:
+            logger.warning(f"提出版スナップショットの読み出しに失敗: {e}")
+
+        return approval
 
     @staticmethod
     async def export(
@@ -44,10 +369,8 @@ class AuditReportService:
         Returns:
             bytes: PDFバイナリ
         """
-        # 計算実行して最新の結果を取得
-        calc_result = await EstimationService.calculate_project(db, project_id)
-        results = calc_result.get("results", [])
-        summary = calc_result.get("summary", {})
+        data = await AuditReportService.build_report_data(db, project_id, project_name)
+        summary = data["summary"]
 
         buffer = io.BytesIO()
         c = canvas.Canvas(buffer, pagesize=A4)
@@ -67,12 +390,36 @@ class AuditReportService:
         y -= 15 * mm
 
         c.setFont(FONT_GOTHIC, 12)
-        c.drawString(margin_left, y, f"プロジェクト: {project_name or '(未指定)'}")
+        c.drawString(margin_left, y, f"プロジェクト: {data['project_name'] or '(未指定)'}")
         y -= 8 * mm
-        c.drawString(margin_left, y, f"出力日: {datetime.now().strftime('%Y年%m月%d日')}")
+        c.drawString(margin_left, y, f"出力日: {data['generated_at'].strftime('%Y年%m月%d日')}")
         y -= 8 * mm
-        c.drawString(margin_left, y, f"準拠基準: {calc_result.get('standard', '公共建築数量積算基準')}")
+        c.drawString(margin_left, y, f"準拠基準: {data['standard']}")
         y -= 12 * mm
+
+        # === 承認情報 ===
+        approval = data["approval"]
+        c.setFont(FONT_GOTHIC, 11)
+        if approval["status"] == "approved":
+            c.drawString(margin_left, y, "承認情報")
+            y -= 6 * mm
+            c.setFont(FONT_GOTHIC, 9)
+            approver = approval["approved_by_email"] or approval["approved_by_id"] or "(不明)"
+            c.drawString(margin_left + 5 * mm, y, f"承認者: {approver}")
+            y -= line_height
+            c.drawString(margin_left + 5 * mm, y, f"承認日時: {approval['approved_at'] or '(不明)'}")
+            y -= line_height
+            if approval["safety_factor"] is not None:
+                c.drawString(margin_left + 5 * mm, y, f"安全率係数: {approval['safety_factor']}")
+                y -= line_height
+            snap = approval["snapshot_id"] or "(提出版スナップショットなし)"
+            c.drawString(margin_left + 5 * mm, y, f"参照スナップショットID: {snap}")
+            y -= line_height
+        else:
+            c.setFont(FONT_GOTHIC, 9)
+            c.drawString(margin_left, y, "承認状態: 未承認（draft）— 本書の数量は確定値ではありません")
+            y -= line_height
+        y -= 6 * mm
 
         # === サマリー ===
         c.setFont(FONT_GOTHIC, 14)
@@ -80,18 +427,44 @@ class AuditReportService:
         y -= 8 * mm
 
         c.setFont(FONT_GOTHIC, 10)
-        c.drawString(margin_left + 5 * mm, y, f"型枠面積合計: {summary.get('total_formwork', 0)} m²")
+        c.drawString(margin_left + 5 * mm, y, f"型枠面積合計（採用値）: {data['cover_total']} m²")
         y -= line_height
         c.drawString(margin_left + 5 * mm, y, f"コンクリート体積合計: {summary.get('total_concrete', 0)} m³")
         y -= line_height
-        c.drawString(margin_left + 5 * mm, y, f"部材数: {len(results)} 件")
-        y -= 10 * mm
+        c.drawString(margin_left + 5 * mm, y, f"部材数: {len(data['members'])} 件")
+        y -= line_height
+        c.setFont(FONT_GOTHIC, 9)
+        c.drawString(
+            margin_left + 5 * mm, y,
+            f"明細（部材別採用値）の合計: {data['detail_total']} m²"
+            + ("（表紙合計と一致）" if data["totals_match"] else "【要確認】表紙合計と不一致"),
+        )
+        y -= 8 * mm
 
-        # 型枠区分別
-        by_classification = summary.get("by_classification", [])
+        # 採用値の出所別内訳（どの数量が人手確定でどれが自動算出かを明示）
+        if data["by_source"]:
+            c.setFont(FONT_GOTHIC, 11)
+            c.drawString(margin_left, y, "採用値の出所別内訳:")
+            y -= 6 * mm
+            c.setFont(FONT_GOTHIC, 9)
+            for item in data["by_source"]:
+                c.drawString(
+                    margin_left + 10 * mm, y,
+                    f"{item['label']}: {item['area']} m² ({item['count']}件)",
+                )
+                y -= line_height
+                if y < 30 * mm:
+                    y = new_page()
+                    c.setFont(FONT_GOTHIC, 9)  # 改ページでフォント指定が戻るため再設定
+            y -= 4 * mm
+
+        # 型枠区分別。特殊型枠7種は by_classification から除外されているため、
+        # ここだけを刷ると表紙合計と合わない集計ブロックが同じPDFに残る。
+        # 特殊型枠を続けて刷り、最後に両者の和と表紙合計の一致を明記する
+        by_classification = data["by_classification"]
         if by_classification:
             c.setFont(FONT_GOTHIC, 11)
-            c.drawString(margin_left, y, "型枠区分別集計:")
+            c.drawString(margin_left, y, "型枠区分別集計（特殊型枠を除く）:")
             y -= 6 * mm
             c.setFont(FONT_GOTHIC, 9)
             for item in by_classification:
@@ -102,61 +475,103 @@ class AuditReportService:
                 y -= line_height
                 if y < 30 * mm:
                     y = new_page()
+                    c.setFont(FONT_GOTHIC, 9)  # 改ページでフォント指定が戻るため再設定
+            c.drawString(margin_left + 10 * mm, y, f"小計: {data['classification_total']} m²")
+            y -= line_height
+            if y < 30 * mm:
+                y = new_page()
+
+        # 特殊型枠（区分別集計に含まれない分）。0件でも「0 件」と刷る＝
+        # 「この案件に特殊型枠は無い」ことを文書上で確定させる
+        c.setFont(FONT_GOTHIC, 11)
+        c.drawString(margin_left, y, "特殊型枠（区分別集計に含まれない分）:")
+        y -= 6 * mm
+        c.setFont(FONT_GOTHIC, 9)
+        if data["special_formwork"]:
+            for item in data["special_formwork"]:
+                label = item.get("label", "") or item.get("type", "")
+                area = item.get("formwork_area", 0)
+                count = item.get("count", 0)
+                c.drawString(margin_left + 10 * mm, y, f"{label}: {area} m² ({count}件)")
+                y -= line_height
+                if y < 30 * mm:
+                    y = new_page()
+                    c.setFont(FONT_GOTHIC, 9)
+            c.drawString(margin_left + 10 * mm, y, f"小計: {data['special_total']} m²")
+        else:
+            c.drawString(margin_left + 10 * mm, y, "該当なし（0 件・0 m²）")
+        y -= line_height
+        if y < 30 * mm:
+            y = new_page()
+            c.setFont(FONT_GOTHIC, 9)
+
+        # 突合行。ここで合わなければ集計ブロックのどこかが表紙と別系統を見ている。
+        # 不一致の文言は長くなるので折り返す（切れて読めないと突合の意味が無い）
+        c.setFont(FONT_GOTHIC, 9)
+        reconcile = (
+            f"区分別 {data['classification_total']} ＋ 特殊型枠 {data['special_total']}"
+            f" ＝ {data['classification_sum']} m²"
+            + ("（表紙合計と一致）" if data["classification_matches_cover"]
+               else f"【要確認】表紙合計 {data['cover_total']} m² と不一致")
+        )
+        for chunk in _wrap(reconcile):
+            if y < 20 * mm:
+                y = new_page()
+                c.setFont(FONT_GOTHIC, 9)
+            c.drawString(margin_left + 5 * mm, y, chunk)
+            y -= line_height
 
         y -= 8 * mm
 
         # === 部材別計算根拠 ===
-        c.setFont(FONT_GOTHIC, 14)
+        # 改ページでフォント指定が戻るため、改ページ判定を先に済ませてから設定する
         if y < 50 * mm:
             y = new_page()
-        c.drawString(margin_left, y, "部材別 計算根拠")
+        c.setFont(FONT_GOTHIC, 14)
+        c.drawString(margin_left, y, "部材別 計算根拠（数量＝採用値）")
         y -= 10 * mm
 
-        for r in results:
+        for m in data["members"]:
             # 各部材のヘッダー
             if y < 40 * mm:
                 y = new_page()
 
             c.setFont(FONT_GOTHIC, 11)
-            name = r.get("member_name", "")
-            mtype = r.get("member_type", "")
-            net_area = r.get("net_area", 0)
-            has_error = r.get("has_error", False)
-
-            if has_error:
-                c.drawString(margin_left, y, f"[エラー] {name} ({mtype})")
-            else:
-                c.drawString(margin_left, y, f"{name} ({mtype}) — {net_area} m²")
+            head = f"{m['member_name']} ({m['member_type']}) — {m['adopted_area']} m²"
+            if m["has_error"]:
+                head = f"[エラー] {head}"
+            c.drawString(margin_left, y, head)
             y -= 6 * mm
 
-            # 控除情報
             c.setFont(FONT_GOTHIC, 9)
-            gross = r.get("gross_area", 0)
-            deduction = r.get("deduction", 0)
-            if deduction > 0:
-                c.drawString(margin_left + 5 * mm, y, f"控除前: {gross} m² / 控除: {deduction} m² / 有効: {net_area} m²")
-                y -= line_height
+            c.drawString(margin_left + 5 * mm, y, f"出所: {m['area_source_label']}")
+            y -= line_height
 
-            # 計算根拠の各ステップ
-            reasons = r.get("reasons", [])
-            for reason in reasons:
-                if y < 20 * mm:
-                    y = new_page()
-                # 長い理由は折り返し
-                text_line = f"  {reason}"
-                if len(text_line) > 80:
-                    c.drawString(margin_left + 5 * mm, y, text_line[:80])
+            for line in m["basis_lines"]:
+                for chunk in _wrap(f"  {line}"):
+                    if y < 20 * mm:
+                        y = new_page()
+                        c.setFont(FONT_GOTHIC, 9)
+                    c.drawString(margin_left + 5 * mm, y, chunk)
                     y -= line_height
-                    c.drawString(margin_left + 10 * mm, y, text_line[80:])
-                else:
-                    c.drawString(margin_left + 5 * mm, y, text_line)
-                y -= line_height
+
+            for line in m["reference_lines"]:
+                for chunk in _wrap(f"  {line}"):
+                    if y < 20 * mm:
+                        y = new_page()
+                        c.setFont(FONT_GOTHIC, 9)
+                    c.drawString(margin_left + 10 * mm, y, chunk)
+                    y -= line_height
 
             y -= 3 * mm  # 部材間のスペース
 
         # === フッター ===
         c.setFont(FONT_GOTHIC, 8)
-        c.drawString(margin_left, 10 * mm, f"本報告書は公共建築数量積算基準に基づく計算根拠の記録です。 — formwork-cad v1.0")
+        c.drawString(
+            margin_left, 10 * mm,
+            "本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。"
+            " — formwork-cad v1.0",
+        )
 
         c.save()
         buffer.seek(0)

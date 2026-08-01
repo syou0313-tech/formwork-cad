@@ -71,6 +71,18 @@ export const CalculationSummaryPanel = () => {
                         >
                             📑 内訳書
                         </a>
+                        {/* 計算根拠報告書（元請へ出す根拠書）。明細も合計も採用値（契約数量）で
+                            揃えた文書はこの経路にしかない。下の「PDF」は積算結果レポート
+                            （ExportService.export_pdf）で、出所・根拠・承認情報を含まない別文書 */}
+                        <a
+                            href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/audit-report`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-red-900/60 hover:bg-red-900 text-red-100 px-2 py-1 rounded text-xs no-underline flex items-center gap-1 font-bold"
+                            title="計算根拠報告書PDFを出力（部材別の採用値とその根拠・出所別内訳・承認情報。元請提出用）"
+                        >
+                            🧾 根拠書PDF
+                        </a>
                         <a
                             href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/csv`}
                             target="_blank"

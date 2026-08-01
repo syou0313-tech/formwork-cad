@@ -25,6 +25,9 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     const { currentProject, currentFloorId, selectedMemberIds, setSelection } = useProjectStore();
     const [sections, setSections] = useState<BreakdownSection[]>([]);
     const [total, setTotal] = useState<number | null>(null);
+    // 金額が出ない行の数（Excel 冒頭サマリと同じ数＝単価未登録＋単価0円）。
+    // 0 円で合計に入る取りこぼしを画面でも見せる
+    const [missingPriceCount, setMissingPriceCount] = useState(0);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -36,6 +39,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             const data = await breakdownApi.rows(currentProject.id);
             setSections(data.sections);
             setTotal(data.total_formwork);
+            setMissingPriceCount(data.unit_price_missing_count ?? 0);
         } catch {
             // トーストは api インターセプタが出すため、ここは画面内の状態表示に徹する
             setError('内訳書の取得に失敗しました。積算を実行してから再読み込みしてください。');
@@ -82,6 +86,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     出力する内訳書と同じ行です。行をクリックすると、その数量を作った部材が図面上で光ります。
                 </div>
                 <div className="flex items-center gap-3">
+                    {missingPriceCount > 0 && (
+                        <div
+                            className="text-xs px-2 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200"
+                            title="単価が未登録、または 0 円で登録されている行です。金額は 0 円として小計・合計に入ります"
+                        >
+                            ⚠ 単価未設定・0円 <span className="font-bold">{missingPriceCount}</span> 件（金額未計上）
+                        </div>
+                    )}
                     {total != null && (
                         <div className="text-xs text-zinc-300">
                             型枠合計 <span className="text-base font-bold text-accent">{total.toFixed(2)}</span> m²
@@ -128,6 +140,11 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                             <tr className="bg-zinc-900">
                                 <td colSpan={6} className="px-3 py-1 font-bold text-amber-200/90">
                                     {sec.title}
+                                    {sec.unit_price_missing_count > 0 && (
+                                        <span className="ml-2 font-normal text-red-300">
+                                            （単価未設定・0円 {sec.unit_price_missing_count} 件）
+                                        </span>
+                                    )}
                                 </td>
                             </tr>
 
@@ -154,7 +171,18 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                         </td>
                                         <td className="px-3 py-1.5 text-zinc-400">{r.unit}</td>
                                         <td className="px-3 py-1.5 text-right font-mono text-zinc-400">
-                                            {r.unit_price != null ? r.unit_price.toLocaleString() : '—'}
+                                            {r.unit_price_missing ? (
+                                                <span
+                                                    className="px-1.5 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200 font-sans"
+                                                    title={r.unit_price_note === '単価0円'
+                                                        ? '単価マスタに 0 円が登録されています。この行の金額は 0 円で合計に入ります'
+                                                        : '単価マスタ未登録。この行の金額は 0 円で合計に入ります'}
+                                                >
+                                                    {r.unit_price_note ?? '未設定'}
+                                                </span>
+                                            ) : (
+                                                r.unit_price?.toLocaleString() ?? '—'
+                                            )}
                                         </td>
                                         <td className="px-3 py-1.5">
                                             {r.traceable ? (

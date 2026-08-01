@@ -414,3 +414,248 @@ class TestExportEmbeddedHardware:
 
         header_rows = _find_rows_with_value(ws, 2, "打込み金物手間")
         assert len(header_rows) == 0, "quantity=0 のみの場合「打込み金物手間」セクションが表示されてはいけない"
+
+
+# ============================================================
+# 単価未設定の可視化（2026-08-01 段階1-5）
+# ============================================================
+
+
+class _FakeDB:
+    """org_id の解決だけを担うダミー DB
+
+    単価マスタ本体は UnitPriceService.get_price_map を差し替えて与えるため、
+    ここは「organization_id が引ける」ことだけを満たせばよい。
+    """
+
+    def __init__(self, org_id):
+        self._org_id = org_id
+
+    async def execute(self, *args, **kwargs):
+        org_id = self._org_id
+
+        class _Result:
+            def first(self):
+                return (org_id,)
+
+        return _Result()
+
+
+@pytest.fixture
+def mock_price_map(monkeypatch):
+    """単価マスタ（item_key → 単価）を差し替え、それを引く db を返す fixture"""
+    from src.services import unit_price_service as ups_module
+
+    def _set(price_map: dict):
+        async def fake_get_price_map(db, organization_id):
+            return dict(price_map)
+
+        monkeypatch.setattr(
+            ups_module.UnitPriceService,
+            "get_price_map",
+            AsyncMock(side_effect=fake_get_price_map),
+        )
+        return _FakeDB(uuid4())
+
+    return _set
+
+
+CORE_TWO_ROWS = [
+    {"formwork_type": "NORMAL", "location_type": "FOUNDATION", "label": "普通型枠 基礎部",
+     "count": 1, "formwork_area": 100.0, "concrete_volume": 10.0},
+    {"formwork_type": "NORMAL", "location_type": "ABOVE_GROUND", "label": "普通型枠 地上部",
+     "count": 1, "formwork_area": 200.0, "concrete_volume": 20.0},
+]
+
+
+class TestExcelMissingUnitPrice:
+    """単価マスタ未登録の行が「0 円で黙って合計に入る」状態を可視化する仕様を固定する
+
+    金額の計算式（=IFERROR(D*F,0)）は変えない。未設定の行が
+    冒頭サマリ・単価セルの塗り・備考・小計・合計のどこからでも見える、が仕様。
+    """
+
+    @pytest.mark.asyncio
+    async def test_missing_cell_is_marked(self, mock_estimation):
+        """単価未設定のセルは赤地で塗られ、備考（H列）に「単価未設定」が入る"""
+        mock_estimation(CORE_TWO_ROWS)
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        for r in (6, 7):
+            price_cell = ws.cell(row=r, column=6)
+            assert price_cell.value is None, "未設定なのに単価が入っている"
+            assert price_cell.fill.start_color.rgb == "00FFC7CE", (
+                f"row {r} の単価セルが未設定色で塗られていない: {price_cell.fill.start_color.rgb}")
+            assert ws.cell(row=r, column=8).value == "単価未設定"
+            # 金額式は従来どおり（未設定でも式は変えない＝手入力すればすぐ効く）
+            assert ws.cell(row=r, column=7).value == f"=IFERROR(D{r}*F{r},0)"
+
+    @pytest.mark.asyncio
+    async def test_header_summary_shows_missing_count(self, mock_estimation):
+        """冒頭（3行目）に「単価未設定 N 件」のサマリが出る"""
+        mock_estimation(CORE_TWO_ROWS)
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        summary = str(ws.cell(row=3, column=1).value or "")
+        assert "単価未設定・0円 2 件" in summary, f"冒頭サマリが出ていない: {summary}"
+
+    @pytest.mark.asyncio
+    async def test_totals_carry_missing_count(self, mock_estimation):
+        """全行未設定のとき、小計行と合計行の備考に「単価未設定 N 件」が併記される"""
+        mock_estimation(CORE_TWO_ROWS)
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        subtotal_row = _find_first_row_with_value(ws, 2, "型枠工事 小計")
+        assert "単価未設定・0円 2 件" in str(ws.cell(row=subtotal_row, column=8).value or "")
+
+        total_row = _find_first_row_with_value(ws, 2, "合計")
+        assert "単価未設定・0円 2 件" in str(ws.cell(row=total_row, column=8).value or ""), (
+            "合計行に未設定件数が併記されていない（0 円のまま黙って合算されて見える）")
+
+    @pytest.mark.asyncio
+    async def test_all_sections_counted(self, mock_estimation):
+        """特殊型枠・補助項目・金物手間の未設定行も合計件数に入る"""
+        mock_estimation(
+            CORE_TWO_ROWS,
+            special_formwork=[{"type": "MIZ", "label": "溝型枠", "formwork_area": 2.0}],
+            auxiliary_items=[{"name": "運搬費", "basis": "面積比", "quantity": 10.0, "unit": "m²"}],
+            embedded_hardware=[{"type": "タラップ", "quantity": 3}],
+        )
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        # コア2 + 特殊1 + 補助1 + 金物1 = 5 件
+        assert "単価未設定・0円 5 件" in str(ws.cell(row=3, column=1).value or "")
+
+    @pytest.mark.asyncio
+    async def test_registered_price_removes_warning(self, mock_estimation, mock_price_map):
+        """単価を登録した行は塗り・備考・件数から消える（全行登録なら警告そのものが消える）"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map({
+            "CORE:NORMAL:FOUNDATION": 6800.0,
+            "CORE:NORMAL:ABOVE_GROUND": 5900.0,
+        })
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert ws.cell(row=6, column=6).value == 6800.0
+        assert ws.cell(row=7, column=6).value == 5900.0
+        # 備考は空（openpyxl は空文字を None として保存する）
+        assert not ws.cell(row=6, column=8).value
+        assert ws.cell(row=3, column=1).value is None, "全行登録済みなのに冒頭サマリが出ている"
+        total_row = _find_first_row_with_value(ws, 2, "合計")
+        assert ws.cell(row=total_row, column=8).value is None
+
+    @pytest.mark.asyncio
+    async def test_partial_registration_reduces_count(self, mock_estimation, mock_price_map):
+        """1 区分だけ登録すると未設定件数が 1 減る"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map({"CORE:NORMAL:FOUNDATION": 6800.0})
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert ws.cell(row=6, column=6).value == 6800.0
+        assert not ws.cell(row=6, column=8).value
+        assert ws.cell(row=7, column=6).value is None
+        assert ws.cell(row=7, column=8).value == "単価未設定"
+        assert "単価未設定・0円 1 件" in str(ws.cell(row=3, column=1).value or "")
+
+
+class TestZeroUnitPriceIsWarned:
+    """単価 0 円が「登録済み」として警告から消えないこと
+
+    なぜ要るか:
+        判定が `price is None` だけだと、マスタに 0 が保存されている行は
+        「登録済み」と扱われ、塗り・備考・冒頭サマリ・件数の全てから消える。
+        金額 0 円の行が黙って小計・総合計に入る＝本機能が防ごうとしている
+        「見えない取りこぼし」そのものが再発する。
+        0 は実際に保存できる（admin.py の検証は `0 <= price <= 10_000_000`、
+        管理画面の検証は `price < 0` を弾くだけ）ので、机上の話ではない。
+    """
+
+    @pytest.mark.asyncio
+    async def test_zero_price_is_marked_and_counted(self, mock_estimation, mock_price_map):
+        """0 円で登録された行も赤地＋備考＋件数に出る（未登録とはラベルを分ける）"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map({"CORE:NORMAL:FOUNDATION": 0.0,
+                             "CORE:NORMAL:ABOVE_GROUND": 6800.0})
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert ws.cell(row=6, column=6).value == 0.0
+        assert ws.cell(row=6, column=8).value == "単価0円", "0円の行が無警告で通っている"
+        assert ws.cell(row=6, column=6).fill.start_color.rgb.endswith("FFC7CE")
+        # 単価が入っている行は警告しない（0円だけを識別できていることの確認）
+        assert not ws.cell(row=7, column=8).value
+        assert "単価未設定・0円 1 件" in str(ws.cell(row=3, column=1).value or "")
+
+    @pytest.mark.asyncio
+    async def test_rows_flag_zero_price(self, mock_estimation, mock_price_map):
+        """画面側（rows）でも 0 円は未設定と同じ強さで印が立つ"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map({"CORE:NORMAL:FOUNDATION": 0.0,
+                             "CORE:NORMAL:ABOVE_GROUND": 6800.0})
+        data = await InternalBreakdownExportService.rows(db=db, project_id=uuid4())
+
+        core = next(s for s in data["sections"] if s["key"] == "core")
+        assert core["rows"][0]["unit_price"] == 0.0
+        assert core["rows"][0]["unit_price_missing"] is True
+        assert core["rows"][0]["unit_price_note"] == "単価0円"
+        assert core["rows"][1]["unit_price_missing"] is False
+        assert core["rows"][1]["unit_price_note"] is None
+        assert data["unit_price_missing_count"] == 1
+
+    def test_price_issue_note_boundaries(self):
+        """判定関数の境界（None / 0 / 負 / 正）を1か所で固定する"""
+        from src.services.internal_breakdown_export_service import price_issue_note
+
+        assert price_issue_note(None) == "単価未設定"
+        assert price_issue_note(0) == "単価0円"
+        assert price_issue_note(0.0) == "単価0円"
+        assert price_issue_note(-1) == "単価0円"
+        assert price_issue_note(0.01) is None
+        assert price_issue_note(6800.0) is None
+
+
+class TestRowsMissingUnitPrice:
+    """rows API（内訳書プレビュー）が未設定行を明示すること"""
+
+    @pytest.mark.asyncio
+    async def test_rows_flag_missing_without_master(self, mock_estimation):
+        """単価マスタが無いとき、全行に unit_price_missing=True が立つ"""
+        mock_estimation(
+            CORE_TWO_ROWS,
+            special_formwork=[{"type": "MIZ", "label": "溝型枠", "formwork_area": 2.0}],
+            auxiliary_items=[{"name": "運搬費", "basis": "面積比", "quantity": 10.0, "unit": "m²"}],
+            embedded_hardware=[{"type": "タラップ", "quantity": 3}],
+        )
+        data = await InternalBreakdownExportService.rows(db=None, project_id=uuid4())
+
+        all_rows = [r for s in data["sections"] for r in s["rows"]]
+        assert all(r["unit_price_missing"] for r in all_rows)
+        assert data["unit_price_missing_count"] == len(all_rows) == 5
+        core = next(s for s in data["sections"] if s["key"] == "core")
+        assert core["unit_price_missing_count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_rows_flag_clears_for_registered_row(self, mock_estimation, mock_price_map):
+        """単価を登録した行だけ unit_price_missing=False になり、件数も 1 減る"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map({"CORE:NORMAL:FOUNDATION": 6800.0})
+        data = await InternalBreakdownExportService.rows(db=db, project_id=uuid4())
+
+        core = next(s for s in data["sections"] if s["key"] == "core")
+        assert core["rows"][0]["unit_price"] == 6800.0
+        assert core["rows"][0]["unit_price_missing"] is False
+        assert core["rows"][1]["unit_price_missing"] is True
+        assert data["unit_price_missing_count"] == 1

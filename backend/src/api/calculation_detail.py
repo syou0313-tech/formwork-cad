@@ -9,7 +9,7 @@
 """
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -214,6 +214,7 @@ async def get_calculation_reasons(
     project_id: UUID,
     member_id: UUID = None,
     calculation_type: str = None,
+    limit: int = Query(500, ge=1, le=5000, description="1回に返す最大件数"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -227,23 +228,51 @@ async def get_calculation_reasons(
     Args:
         member_id: 特定部材のみ取得
         calculation_type: 計算種別でフィルタ（formwork, opening_deduction, rebar）
+
+    2026-08-01 段階1-4 是正:
+        member_id / calculation_type は引数にあるのに SQL へ渡っておらず、
+        絞り込みが一切効いていなかった（常に全件の先頭 100 行）。
+        さらに件数は 100 固定で、超えた分は黙って落ちていた。
+        1部材あたり複数行出るため、「開口を数量に反映していない」等の
+        注意書きは 100 行の外に押し出されて誰にも読まれない状態だった。
+        絞り込みを実際に適用し、全件数と打ち切りの有無を返して
+        「見えている範囲が全部ではない」ことを画面が言えるようにする。
     """
     await verify_project_access(db, project_id, org_id)
 
-    sql = text("""
+    conditions = ["project_id = :project_id"]
+    params: dict = {"project_id": project_id}
+    if member_id is not None:
+        conditions.append("member_id = :member_id")
+        params["member_id"] = member_id
+    if calculation_type:
+        conditions.append("calculation_type = :calculation_type")
+        params["calculation_type"] = calculation_type
+    where_clause = " AND ".join(conditions)
+
+    total = (await db.execute(
+        text(f"SELECT count(*) FROM calculation_reasons WHERE {where_clause}"),
+        params,
+    )).scalar_one()
+
+    sql = text(f"""
         SELECT
             id, member_id, calculation_type, rule_applied,
             input_values, output_value, reasoning, created_at
         FROM calculation_reasons
-        WHERE project_id = :project_id
-        ORDER BY created_at DESC
-        LIMIT 100
+        WHERE {where_clause}
+        ORDER BY created_at DESC, id
+        LIMIT :limit
     """)
-    result = await db.execute(sql, {"project_id": project_id})
+    result = await db.execute(sql, {**params, "limit": limit})
     rows = result.fetchall()
 
     return {
         "count": len(rows),
+        "total": total,
+        "limit": limit,
+        # 表示件数が全体より少ない＝読めていない根拠がある、を画面が言えるようにする
+        "truncated": total > len(rows),
         "reasons": [
             {
                 "id": str(row.id),

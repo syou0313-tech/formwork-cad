@@ -182,6 +182,11 @@ interface ProjectState {
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<void>;
+    // 段階1-3: 型枠区分（仕上げ・部位）の一括変更。1リクエストで確定させる
+    bulkUpdateClassification: (
+        memberIds: string[],
+        updates: { formwork_type?: FormworkType; location_type?: LocationType },
+    ) => Promise<number>;
 
     // WS-C（2026-07-30）: 実行中のAI取込タスク。パネルを閉じても・リロードしても
     // importTaskWatcher が追跡を続けるため、UI state でなく store に置く（undo対象外）
@@ -742,6 +747,56 @@ export const useProjectStore = create<ProjectState>()(
                     }
                 });
                 await Promise.all(promises);
+            },
+
+            bulkUpdateClassification: async (memberIds, updates) => {
+                const state = get();
+                if (!state.currentProject || !state.currentFloorId) return 0;
+                if (memberIds.length === 0) return 0;
+                if (!updates.formwork_type && !updates.location_type) return 0;
+
+                const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
+                if (!currentFloor) return 0;
+
+                // ロック中（人間確定値）はサーバ側でも除外される。
+                // 画面だけ変わって保存されない状態を作らないよう、ここでも同じ条件で外す
+                const targets = currentFloor.members.filter(m =>
+                    memberIds.includes(m.id) && !m.is_locked && !m.is_deleted
+                );
+                if (targets.length === 0) return 0;
+
+                const floorId = state.currentFloorId;
+                const targetIds = new Set(targets.map(m => m.id));
+
+                // Optimistic Update（区分は面積を変えないので isDirty にしない）
+                set((s) => {
+                    if (!s.currentProject) return s;
+                    return {
+                        currentProject: {
+                            ...s.currentProject,
+                            floors: s.currentProject.floors.map(f =>
+                                f.id === floorId
+                                    ? {
+                                        ...f,
+                                        members: f.members.map(m =>
+                                            targetIds.has(m.id) ? { ...m, ...updates } : m),
+                                    }
+                                    : f
+                            ),
+                        },
+                    };
+                });
+
+                try {
+                    const res = await membersApi.bulkUpdate(floorId, Array.from(targetIds), updates);
+                    return res?.updated_count ?? targets.length;
+                } catch {
+                    // 失敗を握りつぶすと画面だけ変わった嘘の状態が残るため、
+                    // サーバの正を取り直して表示を戻す
+                    toast.error("型枠区分の一括変更に失敗しました");
+                    await get().fetchProject(state.currentProject.id);
+                    return 0;
+                }
             },
         }),
         {

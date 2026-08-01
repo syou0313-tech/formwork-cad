@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Drawing, MemberSchedule, Project, User
+from src.services.calculation_constants import OPENING_AWARE_TYPES
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -98,6 +99,33 @@ async def get_readiness(
             f"通り芯ラベルの重複 {len(dup_rows)} 件", len(dup_rows),
             f"{names}。同じラベルが複数あると梁や壁の長さが取り違えられます。"
             f"図面と見比べて余分な方を削除してください")
+
+    # --- 数量に反映されない開口（2026-08-01 段階1-4 是正） ---
+    # 開口の控除が効くのは壁(WAL)・スラブ(SLB)だけ（OPENING_AWARE_TYPES）。
+    # それ以外の部材に付いた開口は積算の根拠文に「反映していない」と残るものの、
+    # 根拠文は部材を1つずつ開かないと読めず、実質誰の目にも触れない。
+    # 案件単位でここに出し、「取込やAIが柱・梁に開口を付けた」を人が入口で気づけるようにする。
+    # 自動で型を直したり控除したりはしない（図面を見ないと正解が決まらない＝人が決める）。
+    unreflected = (await db.execute(text("""
+        SELECT m.type, m.name, count(o.id) AS n
+        FROM openings o
+        JOIN members m ON o.member_id = m.id
+        JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid
+          AND COALESCE(m.is_deleted, false) = false
+          AND NOT (m.type = ANY(:aware))
+        GROUP BY m.id, m.type, m.name
+        ORDER BY n DESC, m.name
+    """), {"pid": str(project_id), "aware": list(OPENING_AWARE_TYPES)})).all()
+    if unreflected:
+        n_openings = sum(r[2] for r in unreflected)
+        names = "・".join(f"{r[1] or '(無名)'}（{r[0]}）" for r in unreflected[:5])
+        more = f" 他{len(unreflected) - 5}部材" if len(unreflected) > 5 else ""
+        add("unreflected_openings", "warning",
+            f"数量に反映されない開口 {n_openings} 件", n_openings,
+            f"{names}{more} に開口が登録されていますが、開口の控除は壁(WAL)・スラブ(SLB)"
+            f"にしか効きません。数量はこの開口の分だけ多いままです。"
+            f"部材の種別が図面どおりか確認してください（種別を直せば控除されます）")
 
     # --- 符号表（2段階読み取りの1段目） ---
     schedule_count = (await db.execute(

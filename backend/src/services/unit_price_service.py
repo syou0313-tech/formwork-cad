@@ -22,11 +22,28 @@ _CORE_LT = [("FOUNDATION", "基礎部"), ("ABOVE_GROUND", "地上部"),
 _AUX_ITEMS = [("運搬費", "m²"), ("躯体補修費", "m²"),
               ("打継目地棒", "m"), ("誘発目地棒", "m"), ("止水板", "m")]
 
+# 打込み金物手間（2026-08-01 段階1 で追加）。
+# 欠けていたことによる実害: 内訳書は HW:{型} で単価を引き（
+# internal_breakdown_export_service.py:558）、引けないと「単価未設定」の赤が立つ。
+# ところがカタログに HW 行が無いため管理画面（GET /api/admin/unit-prices →
+# list_with_catalog）にも行が出ず、**単価を登録する手段が存在しなかった**。
+# 結果、金物手間の行は金額 0 円のまま合計に入り続け、その警告は永久に消せなかった。
+#
+# 「カタログ外だから警告しない」で消す道は取らない。金額 0 円で合計に入る事実は
+# 変わらず、警告を消せば取りこぼしが見えなくなるだけ（＝この製品が潰してきた沈黙そのもの）。
+# 直し方は「登録できるようにする」の一択。
+#
+# 型の一覧は入力欄 frontend/src/components/properties/EmbeddedHardwareSection.tsx の
+# HARDWARE_TYPES と対で、単位は「箇所」。⚠ 入力欄に型を足したらここにも足すこと
+# （足し忘れると、その型だけ再び登録手段の無い赤になる）。
+_HW_ITEMS = ["タラップ", "マンホール", "床下点検口", "人通口上部手掛け"]
+
 CATALOG: list[tuple[str, str, str]] = (
     [(f"CORE:{ft}:{lt}", f"{ft_label} {lt_label}", "m²")
      for ft, ft_label in _CORE_FT for lt, lt_label in _CORE_LT]
     + [(f"SPECIAL:{t}", SPECIAL_LABELS[t], "m²") for t in SPECIAL_TYPES]
     + [(f"AUX:{name}", name, unit) for name, unit in _AUX_ITEMS]
+    + [(f"HW:{name}", name, "箇所") for name in _HW_ITEMS]
 )
 
 

@@ -7,7 +7,16 @@ import { toast } from 'sonner';
 
 interface OpeningEditorProps {
     memberId: string;
+    /** 部材種別。控除の効き方が型で違うため、それを画面に書くために受け取る */
+    memberType?: string;
 }
+
+// 控除の効き方（公共建築数量積算基準）。0.5m²以下は控除しない点も含めて明示する。
+// 「入力したのにいくら減るのか分からない」を無くすための説明で、計算はバックエンド側が正典
+const DEDUCTION_HINTS: Record<string, string> = {
+    WAL: '0.5m²を超える開口を両面（×2）控除します',
+    SLB: '0.5m²を超える開口を底面（×1）控除します',
+};
 
 const OPENING_TYPES = [
     { value: 'WINDOW', label: '窓' },
@@ -15,9 +24,14 @@ const OPENING_TYPES = [
     { value: 'OTHER', label: 'その他' },
 ];
 
-export function OpeningEditor({ memberId }: OpeningEditorProps) {
+export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
     const { currentProject, fetchProject } = useProjectStore();
     const [openings, setOpenings] = useState<Opening[]>([]);
+    // バックエンドが返す「この部材型では数量に反映されない」注意書き。
+    // 画面に出さないと、登録できたこと＝数量に効いたこと、と誤解される。
+    // reflected=false のとき type_notice は開口0件でも返る（登録前に気づける）
+    const [typeNotice, setTypeNotice] = useState<string | null>(null);
+    const [reflected, setReflected] = useState(true);
     const [isLoading, setIsLoading] = useState(false);
     const [isAdding, setIsAdding] = useState(false);
     const [newType, setNewType] = useState('WINDOW');
@@ -36,10 +50,14 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                 const data = await openingsApi.list(memberId);
                 if (!cancelled) {
                     setOpenings(data.openings || []);
+                    setTypeNotice(data.type_notice ?? data.warning ?? null);
+                    setReflected(data.is_quantity_reflected !== false);
                 }
             } catch {
                 if (!cancelled) {
                     setOpenings([]);
+                    setTypeNotice(null);
+                    setReflected(true);
                 }
             } finally {
                 if (!cancelled) {
@@ -55,7 +73,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
         if (!currentProject) return;
 
         try {
-            await openingsApi.create(memberId, {
+            const created = await openingsApi.create(memberId, {
                 type: newType,
                 name: newName.trim() || undefined,
                 width: parseFloat(newWidth) || 1.0,
@@ -66,11 +84,19 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
             // Refresh openings list
             const data = await openingsApi.list(memberId);
             setOpenings(data.openings || []);
+            setTypeNotice(data.type_notice ?? data.warning ?? created?.warning ?? null);
+            setReflected(data.is_quantity_reflected !== false);
             // Refresh project to update calculations
             await fetchProject(currentProject.id);
             setIsAdding(false);
             resetForm();
-            toast.success('開口部を追加しました');
+            // 数量に反映されない部材型なら成功トーストで終わらせない
+            // （「追加しました」だけだと数量に効いたと読める）
+            if (created?.warning) {
+                toast.warning(created.warning);
+            } else {
+                toast.success('開口部を追加しました');
+            }
         } catch {
             toast.error('開口部の追加に失敗しました');
         }
@@ -101,7 +127,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
     if (isLoading) {
         return (
             <div className="px-4 py-2">
-                <p className="text-xs text-gray-500">Loading openings...</p>
+                <p className="text-xs text-gray-500">開口を読み込み中…</p>
             </div>
         );
     }
@@ -109,22 +135,52 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
     return (
         <div className="border-t border-border">
             <div className="px-4 py-2 flex items-center justify-between">
-                <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                    Openings ({openings.length})
+                <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+                    開口部 ({openings.length})
+                    {/* 反映されない型は見出しの時点で分かるようにする。
+                        一覧を下まで読まないと気づけない、を作らない */}
+                    {!reflected && (
+                        <span className="normal-case tracking-normal text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-900/50 text-yellow-300 border border-yellow-700/50">
+                            数量に反映なし
+                        </span>
+                    )}
                 </h4>
                 <button
                     className="text-xs text-blue-400 hover:text-blue-300"
                     onClick={() => setIsAdding(!isAdding)}
                 >
-                    {isAdding ? 'Cancel' : '+ Add'}
+                    {isAdding ? 'キャンセル' : '+ 追加'}
                 </button>
             </div>
+
+            {/* 控除の効き方を明示する。壁は両面・スラブは底面1面と扱いが違う */}
+            {reflected && memberType && DEDUCTION_HINTS[memberType] && (
+                <p className="px-4 pb-1 text-[10px] text-gray-500">
+                    {DEDUCTION_HINTS[memberType]}
+                </p>
+            )}
+
+            {/* 反映されない部材型の説明。
+                開口が既にある＝数量が実際にその分多いままなので強く（黄色バナー）、
+                0件なら「登録しても効かない」の事前注意なので弱く（灰色）出す。
+                どちらの場合も必ず画面に出す＝この文言に到達できない経路を作らない */}
+            {!reflected && typeNotice && (
+                openings.length > 0 ? (
+                    <p className="mx-4 mb-2 px-2 py-1 rounded text-[11px] bg-yellow-900/40 text-yellow-300 border border-yellow-700/50">
+                        ⚠️ {typeNotice}（この部材の型枠面積は開口{openings.length}件分だけ多いままです）
+                    </p>
+                ) : (
+                    <p className="px-4 pb-2 text-[10px] text-gray-500 leading-relaxed">
+                        {typeNotice}
+                    </p>
+                )
+            )}
 
             {isAdding && (
                 <div className="mx-4 mb-2 p-2 bg-secondary/50 rounded border border-border">
                     <div className="grid grid-cols-2 gap-1 mb-1">
                         <div>
-                            <label className="text-[10px] text-gray-500">Type</label>
+                            <label className="text-[10px] text-gray-500">種別</label>
                             <select
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 value={newType}
@@ -136,7 +192,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             </select>
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">Name</label>
+                            <label className="text-[10px] text-gray-500">符号</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 placeholder="W1, D1..."
@@ -145,7 +201,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             />
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">Width (m)</label>
+                            <label className="text-[10px] text-gray-500">幅 (m)</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 type="number"
@@ -155,7 +211,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             />
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">Height (m)</label>
+                            <label className="text-[10px] text-gray-500">高さ (m)</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 type="number"
@@ -165,7 +221,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             />
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">Offset X (m)</label>
+                            <label className="text-[10px] text-gray-500">位置X (m)</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 type="number"
@@ -175,7 +231,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             />
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">Offset Z (m)</label>
+                            <label className="text-[10px] text-gray-500">位置Z (m)</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 type="number"
@@ -189,7 +245,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                         className="w-full text-xs bg-blue-600 hover:bg-blue-500 text-white rounded py-1 mt-1"
                         onClick={handleAdd}
                     >
-                        Add Opening
+                        {reflected ? '開口を追加' : '開口を追加（数量には反映されません）'}
                     </button>
                 </div>
             )}
@@ -197,7 +253,10 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
             <div className="px-4 pb-2 space-y-1">
                 {openings.map(opening => {
                     const area = opening.area ?? (opening.width * opening.height);
-                    const isDeducted = opening.is_deducted ?? area > 0.5;
+                    // 控除されたかは「0.5m² 超」だけでは決まらない。
+                    // 反映対象外の部材型では面積がいくら大きくても1m²も引かれていない。
+                    // ここで (deduct) と出すと行単位で嘘をつくことになる
+                    const isDeducted = reflected && (opening.is_deducted ?? area > 0.5);
                     const typeLabel = OPENING_TYPES.find(t => t.value === opening.type)?.label || opening.type;
 
                     return (
@@ -206,21 +265,22 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                             className="flex items-center justify-between py-1 px-2 rounded text-xs bg-secondary/30 group"
                         >
                             <div className="flex items-center gap-2">
-                                <span className={`inline-block w-2 h-2 rounded-full ${isDeducted ? 'bg-red-400' : 'bg-green-400'}`} />
+                                <span className={`inline-block w-2 h-2 rounded-full ${!reflected ? 'bg-yellow-400' : isDeducted ? 'bg-red-400' : 'bg-green-400'}`} />
                                 <span className="text-gray-300 font-mono">
                                     {opening.name || typeLabel}
                                 </span>
                                 <span className="text-gray-500">
-                                    {opening.width}x{opening.height}m
+                                    {opening.width}×{opening.height}m
                                 </span>
-                                <span className={`text-[10px] ${isDeducted ? 'text-red-400' : 'text-green-400'}`}>
-                                    {area.toFixed(2)}m2 {isDeducted ? '(deduct)' : ''}
+                                <span className={`text-[10px] ${!reflected ? 'text-yellow-400' : isDeducted ? 'text-red-400' : 'text-green-400'}`}>
+                                    {area.toFixed(2)}m²{' '}
+                                    {!reflected ? '（反映なし）' : isDeducted ? '（控除）' : '（0.5m²以下・控除なし）'}
                                 </span>
                             </div>
                             <button
                                 className="text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
                                 onClick={() => handleDelete(opening.id)}
-                                title="Delete"
+                                title="削除"
                             >
                                 x
                             </button>
@@ -229,7 +289,7 @@ export function OpeningEditor({ memberId }: OpeningEditorProps) {
                 })}
 
                 {openings.length === 0 && !isAdding && (
-                    <p className="text-xs text-gray-500">No openings</p>
+                    <p className="text-xs text-gray-500">開口はありません</p>
                 )}
             </div>
         </div>

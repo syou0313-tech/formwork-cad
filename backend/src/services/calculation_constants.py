@@ -95,6 +95,17 @@ PRIORITY_MAP = {
 HYBRID_B_TYPES = ('COL', 'GIR', 'BEM', 'WAL', 'SLB', 'SLA', 'FND', 'FGB', 'PAR', 'HRW', 'DOM')
 
 
+# 開口（openings テーブル）を型枠数量へ反映する部材型（2026-08-01 段階1-4）。
+# 積算A: estimation_service._calc_wall（両面控除）/ _calc_slab（底面1面控除）
+# 幾何B: spatial_queries.SELECT_WALL_OPENINGS（小開口の加算戻し）
+#        / SELECT_SLAB_OPENINGS（閾値超の底面控除）
+# A・B の両系統がこの2型だけを見ている。増やすときは A/B を同時に直すこと
+# （片方だけ増やすと採用値が系統によって食い違い、どちらが正なのか誰にも分からなくなる）。
+# ここに無い型に開口が登録された場合は「黙って無視」ではなく、
+# API が警告を返し、積算の根拠文にも反映していない事実を明記する。
+OPENING_AWARE_TYPES = ('WAL', 'SLB')
+
+
 @dataclass
 class VerificationResult:
     """検証結果を格納するデータクラス"""

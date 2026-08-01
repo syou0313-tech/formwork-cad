@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import (
     CONNECTION_THRESHOLD,
     HYBRID_B_TYPES,
+    OPENING_AWARE_TYPES,
     SMALL_OPENING_THRESHOLD,
 )
 from src.services.formwork_result import FormworkResult
@@ -63,6 +64,53 @@ def _classification_label(formwork_type: str, location_type: str) -> str:
     return f"{ft} {lt}"
 
 
+# ============================================================
+# 階段の段情報（2026-08-01 段階1-2）
+# ============================================================
+#
+# 出典の整理（ここを誤読すると根拠のない式が復活する）:
+#   確定している = **どの面を拾うか**。檀社長ヒアリング F-1 の回答
+#   「階段は全て拾う＝底面（斜面）・蹴上げ板・側板（ささら）・踊り場」。
+#   未確定 = **各面をどう計算するか**。ヒアリング票 F-2「拾いに使う寸法」は
+#   未回答のまま（docs/customer-materials/hearing-sheet.html F-2）。
+#   したがって各面の算式は、図面から一意に決まる寸法だけで組み、
+#   決まらない寸法は入力として人に出させる。入力が無い面は計上しない。
+#   （踏面・蹴上から側板のせいを導く等、寸法どうしの流用はしない）
+
+# member.properties に入れるキー名。画面（StairSection.tsx）と AI 抽出プロンプト
+# （ai_vision_service STEP11）が書き込む名前と一致させること。
+# 片方だけ変えると人が入れた段数が数量に届かず、階段だけ静かに過小になる。
+STAIR_STEP_COUNT_KEY = "step_count"        # 段数（個数）
+STAIR_RISER_KEY = "riser"                  # 蹴上（mm）
+STAIR_TREAD_KEY = "tread"                  # 踏面（mm）
+STAIR_SIDE_DEPTH_KEY = "side_depth"        # 側板（ささら）のせい＝見付け高さ（mm）
+STAIR_LANDING_WIDTH_KEY = "landing_width"  # 踊り場の幅（m）
+STAIR_LANDING_DEPTH_KEY = "landing_depth"  # 踊り場の奥行（m）
+
+# 段数×蹴上（踏面）と部材寸法の食い違いを根拠文に書き始める幅。
+# 図面の丸めや段鼻の有無ではここまで開かない＝超えたら入力の取り違えを疑う
+STAIR_DIMENSION_TOLERANCE = 0.05
+
+# mm で受ける欄（蹴上・踏面・側板のせい）に m の値が入ったことを疑う下限（mm）。
+# 建築の蹴上・踏面・ささらせいが 10mm を下回ることはない。0.15 のような値が来たら
+# 単位の取り違えで、面積がほぼ 0 になったまま黙って過小になる＝根拠文で知らせる。
+STAIR_MM_MIN_PLAUSIBLE = 10.0
+
+
+def _positive(value) -> float | None:
+    """正の数として読めれば float、読めなければ None（＝未入力扱い）
+
+    properties は人と AI の両方が書く JSONB で、None・空文字・0・文字列が普通に来る。
+    「入っていない」と「0 が入っている」を同じ未入力として扱い、
+    根拠のない 0 を数量へ流さない（0 段の階段は存在しない）。
+    """
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
 class EstimationService:
     """公共建築数量積算基準に準拠した型枠面積計算"""
 
@@ -86,7 +134,12 @@ class EstimationService:
                    m.floor_id,
                    m.formwork_type, m.location_type,
                    m.is_locked, m.formwork_area, m.formwork_area_sfcgal,
-                   m.concrete_volume
+                   m.concrete_volume,
+                   -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
+                   -- ここに載せないと人が入れた値が計算関数まで届かず、
+                   -- 階段が黙って過小のままになる。
+                   -- 落ちたら tests/test_stair_properties_read_path.py が赤になる
+                   m.properties
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -197,6 +250,20 @@ class EstimationService:
                 r = SpecialFormworkService._calc_suc(m, w, h, d)
             else:
                 r = EstimationService._calc_generic(m, w, h, d)
+
+            # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
+            # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
+            # 「開口を入れたのに数量が変わらない」理由が一切見えない。
+            # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
+            if openings and m.type not in OPENING_AWARE_TYPES:
+                ignored_area = sum(
+                    float(o.width or 0) * float(o.height or 0) for o in openings
+                )
+                r.reasons.append(
+                    f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
+                    f"{m.type}型枠では数量に反映していない"
+                    f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
+                )
 
             # 型枠区分を結果に反映（S1-B 追加）
             # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
@@ -776,14 +843,163 @@ class EstimationService:
             )
 
     @staticmethod
+    def _stair_properties(m) -> dict:
+        """階段の段情報を member.properties から取り出し、単位を m に揃える
+
+        戻り値: step_count(int|None) / riser(m|None) / tread(m|None) /
+                side_depth(m|None) / landing_width(m|None) / landing_depth(m|None)
+                ＋ mm 欄に m の値が入った疑いのキー一覧 _mm_unit_suspects
+        蹴上・踏面・側板のせいは画面も AI も mm で入れる契約（StairSection の
+        placeholder と STEP11 の指示が mm）。ここで一度だけ m へ直し、
+        計算側は m だけを見る。
+        """
+        props = getattr(m, "properties", None) or {}
+        if not isinstance(props, dict):
+            # 想定外の型（文字列等）は「読めない＝未入力」。推測で解釈しない
+            return {}
+
+        step_count = _positive(props.get(STAIR_STEP_COUNT_KEY))
+        mm_values = {
+            "riser": (STAIR_RISER_KEY, "蹴上"),
+            "tread": (STAIR_TREAD_KEY, "踏面"),
+            "side_depth": (STAIR_SIDE_DEPTH_KEY, "側板のせい"),
+        }
+        out: dict = {"step_count": int(step_count) if step_count else None}
+        suspects: list[str] = []
+        for out_key, (prop_key, label) in mm_values.items():
+            mm = _positive(props.get(prop_key))
+            out[out_key] = mm / 1000.0 if mm else None
+            # 単位取り違え（m で入力）は面積がほぼ 0 になるだけで例外にならない。
+            # 値は入力どおりに使い、疑いだけを根拠文へ回す（勝手に 1000 倍しない）
+            if mm is not None and mm < STAIR_MM_MIN_PLAUSIBLE:
+                suspects.append(f"{label}{mm:g}")
+        out["landing_width"] = _positive(props.get(STAIR_LANDING_WIDTH_KEY))
+        out["landing_depth"] = _positive(props.get(STAIR_LANDING_DEPTH_KEY))
+        out["_mm_unit_suspects"] = suspects
+        return out
+
+    @staticmethod
+    def _stair_input_warnings(step_count: int, riser: float, tread: float | None,
+                              h: float, d: float) -> list[str]:
+        """段情報と部材寸法の食い違いを根拠文として返す（数量は入力どおりのまま）
+
+        段数×蹴上は階段の全高、段数×踏面は水平長と一致するのが図面上の常。
+        ずれている＝どちらかの入力が誤っている可能性があるので人に見せる。
+        こちらで勝手に補正すると、誤入力が正しい数量に化けて検算できなくなる。
+        """
+        warnings: list[str] = []
+        total_rise = step_count * riser
+        if h > 0 and abs(total_rise - h) > h * STAIR_DIMENSION_TOLERANCE:
+            warnings.append(
+                f"要確認: 段数×蹴上 = {total_rise:.3f} m が高さ {h:.3f} m と一致しない"
+                "（入力値のまま計算）"
+            )
+        if tread:
+            total_run = step_count * tread
+            if d > 0 and abs(total_run - d) > d * STAIR_DIMENSION_TOLERANCE:
+                warnings.append(
+                    f"要確認: 段数×踏面 = {total_run:.3f} m が水平長 {d:.3f} m と一致しない"
+                    "（入力値のまま計算）"
+                )
+        else:
+            warnings.append("踏面が未入力（数量には効かないが段数・蹴上の検算ができない）")
+        return warnings
+
+    @staticmethod
     def _calc_stairs(m, w, h, d) -> FormworkResult:
-        """階段: 底面（傾斜面）+ 段型枠"""
+        """階段: 底板斜面 ＋ 蹴上（段型枠）＋ 側板（ささら）＋ 踊り場
+
+        **どの面を拾うか**は檀社長ヒアリング F-1 の回答
+        「階段は全て拾う＝底面（斜面）・蹴上げ板・側板（ささら）・踊り場」に従う。
+        **各面の算式**はヒアリング F-2（拾いに使う寸法）が未回答＝未確定のため、
+        図面から一意に決まる寸法だけで組み、決まらない寸法は人の入力から取る。
+        入力が無い面は計上せず、計上していない事実を根拠文に必ず書く
+        ＝黙って 0 にも、黙って推測値にもしない。
+
+        面ごとの根拠:
+          底板斜面 = 幅 × 斜長。部材寸法（width/height/depth）だけで決まる
+          蹴上     = 蹴上 × 幅 × 段数。段数・蹴上の入力が要る
+          側板     = 斜長 × 側板のせい × 2面。側板のせい（side_depth）の入力が要る。
+                     ★蹴上をせいに流用しない。ささらのせいは蹴上とは別の寸法で、
+                       踏面・蹴上から導く根拠はない（2026-08-01 是正。旧実装は
+                       監査レポートの総額 8.2 m² に合わせるための逆算だった）
+          踊り場   = 幅 × 奥行（底面のみ）。踊り場寸法の入力が要る
+
+        段数・蹴上・側板のせい・踊り場寸法は寸法3列に入らないため
+        member.properties から取る（人が画面 StairSection で入力／AI が STEP11 で読む）。
+        """
         try:
             import math
             slope_length = math.sqrt(d ** 2 + h ** 2)
-            gross = w * slope_length
+            soffit = w * slope_length
+            gross = soffit
+            reasons = [
+                f"底板斜面 = 幅{w:.3f} × 斜長{slope_length:.3f}"
+                f"（水平{d:.3f}・高さ{h:.3f}） = {jis_round(soffit, 2)} m²"
+            ]
+
+            p = EstimationService._stair_properties(m)
+            step_count, riser, tread = p.get("step_count"), p.get("riser"), p.get("tread")
+
+            if step_count and riser:
+                risers_area = riser * w * step_count
+                gross += risers_area
+                reasons.append(
+                    f"蹴上（段型枠） = 蹴上{riser:.3f} × 幅{w:.3f} × {step_count}段 "
+                    f"= {jis_round(risers_area, 2)} m²"
+                )
+                reasons.extend(
+                    EstimationService._stair_input_warnings(step_count, riser, tread, h, d)
+                )
+            else:
+                reasons.append(
+                    "段数未入力のため蹴上（段型枠）を計上していない"
+                    "（部材の階段詳細で段数・蹴上・踏面を入力してください）"
+                )
+
+            # 側板（ささら）: せい（見付け高さ）は明示入力だけを使う。
+            # 蹴上や踏面から推測すると、根拠のない値が黙って金額になる
+            side_depth = p.get("side_depth")
+            if side_depth:
+                side_area = slope_length * side_depth * 2
+                gross += side_area
+                reasons.append(
+                    f"側板（ささら） = 斜長{slope_length:.3f} × せい{side_depth:.3f} × 2面 "
+                    f"= {jis_round(side_area, 2)} m²"
+                )
+            else:
+                reasons.append(
+                    "側板のせいが未入力のため側板（ささら）を計上していない"
+                    "（部材の階段詳細で側板のせいを入力してください）"
+                )
+
+            landing_w, landing_d = p.get("landing_width"), p.get("landing_depth")
+            if landing_w and landing_d:
+                # 踊り場は水平スラブ。ここで計上するのは底面だけ。
+                # 側面（立上り）は接する部材が図面ごとに違い、入力欄も無いため拾わない
+                landing_area = landing_w * landing_d
+                gross += landing_area
+                reasons.append(
+                    f"踊り場（底面のみ・側面は未計上） = {landing_w:.3f} × {landing_d:.3f} "
+                    f"= {jis_round(landing_area, 2)} m²"
+                )
+            else:
+                reasons.append(
+                    "踊り場の寸法（幅・奥行）が未入力のため踊り場を計上していない"
+                    "（部材の階段詳細で踊り場の幅・奥行を入力してください）"
+                )
+
+            for suspect in p.get("_mm_unit_suspects") or []:
+                reasons.append(
+                    f"要確認: {suspect} は mm で入力する欄です"
+                    "（m の値に見えるため面積がほぼ 0 になっています。入力値のまま計算）"
+                )
+
+            reasons.append(f"階段型枠 合計 = {jis_round(gross, 2)} m²")
+
+            # コンクリート体積は現行式（三角柱）のまま。踊り場の厚さを入れる欄が無く、
+            # 型枠面積の是正のついでに体積を推測で動かすと検算できない数字が増える
             concrete_vol = w * d * h / 2
-            reasons = [f"階段型枠 = 幅{w:.3f} × 斜長{slope_length:.3f} = {jis_round(gross, 2)} m²"]
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='STR',
                 gross_area=gross, deduction=0, net_area=gross,

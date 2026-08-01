@@ -67,6 +67,10 @@ class MemberResponse(BaseModel):
     source_page: int | None = None
     source_bbox: list[float] | None = None
     ai_extracted: dict | None = None
+    # 部材固有の属性（2026-08-01 段階1-2）。階段の段数・蹴上・踏面等。
+    # 画面はプロジェクト読込で部材を組み立てるため、ここに載せないと
+    # 保存済みの段数が再読込で消えたように見え、人が入れ直す羽目になる
+    properties: dict | None = None
 
 
 class GridResponse(BaseModel):
@@ -301,6 +305,7 @@ async def get_project(
                         source_page=m.source_page,
                         source_bbox=m.source_bbox,
                         ai_extracted=m.ai_extracted,
+                        properties=m.properties,
                     ) for m in f.members
                 ],
                 grids=[
@@ -401,6 +406,7 @@ async def update_project(
                         source_page=m.source_page,
                         source_bbox=m.source_bbox,
                         ai_extracted=m.ai_extracted,
+                        properties=m.properties,
                     ) for m in f.members
                 ],
                 grids=[

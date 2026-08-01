@@ -20,6 +20,12 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
     const stepCount = props.step_count as number | undefined;
     const riser = props.riser as number | undefined;
     const tread = props.tread as number | undefined;
+    // 側板（ささら）のせい＝見付け高さ（mm）。蹴上とは別の寸法なので別入力にする。
+    // 未入力なら積算側は側板を計上しない（蹴上から推測すると根拠のない金額になる）
+    const sideDepth = props.side_depth as number | undefined;
+    // 踊り場（m）。計算式は前からあったが入力欄が無く、誰も入れられなかった
+    const landingWidth = props.landing_width as number | undefined;
+    const landingDepth = props.landing_depth as number | undefined;
 
     const handlePropChange = (key: string, value: number) => {
         const newProps = { ...props, [key]: value };
@@ -73,13 +79,60 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 </div>
             </div>
 
+            <div className="grid grid-cols-3 gap-2 mt-2">
+                <div>
+                    <label className="text-[10px] text-gray-500 block mb-1">側板のせい</label>
+                    <input
+                        type="number"
+                        placeholder="mm"
+                        value={sideDepth ?? ''}
+                        onChange={(e) => handlePropChange('side_depth', parseFloat(e.target.value) || 0)}
+                        readOnly={isDisabled}
+                        disabled={isDisabled}
+                        className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
+                    />
+                </div>
+                <div>
+                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 幅</label>
+                    <input
+                        type="number"
+                        placeholder="m"
+                        value={landingWidth ?? ''}
+                        onChange={(e) => handlePropChange('landing_width', parseFloat(e.target.value) || 0)}
+                        readOnly={isDisabled}
+                        disabled={isDisabled}
+                        className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
+                    />
+                </div>
+                <div>
+                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 奥行</label>
+                    <input
+                        type="number"
+                        placeholder="m"
+                        value={landingDepth ?? ''}
+                        onChange={(e) => handlePropChange('landing_depth', parseFloat(e.target.value) || 0)}
+                        readOnly={isDisabled}
+                        disabled={isDisabled}
+                        className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
+                    />
+                </div>
+            </div>
+
             {/* Validation / Helper Info */}
-            <div className="mt-2 text-[10px] text-gray-400">
-                {stepCount && riser ? (
-                    <span>全高: {(stepCount * riser / 1000).toFixed(3)} m (計算値)</span>
-                ) : (
-                    <span>※ 全高 = 段数 × 蹴上</span>
-                )}
+            <div className="mt-2 text-[10px] text-gray-400 space-y-0.5">
+                <div>
+                    {stepCount && riser ? (
+                        <span>全高: {(stepCount * riser / 1000).toFixed(3)} m (計算値)</span>
+                    ) : (
+                        <span>※ 全高 = 段数 × 蹴上</span>
+                    )}
+                </div>
+                {/* 未入力の面は積算で計上されない。画面でも同じことを言っておかないと
+                    「入力欄があるから拾えている」と誤認したまま提出される */}
+                <div className="text-yellow-600">
+                    {!sideDepth && <span>※ 側板のせい未入力＝側板（ささら）は計上されません　</span>}
+                    {!(landingWidth && landingDepth) && <span>※ 踊り場の幅・奥行未入力＝踊り場は計上されません</span>}
+                </div>
             </div>
         </div>
     );

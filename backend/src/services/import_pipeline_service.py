@@ -12,6 +12,7 @@ from src.config import settings
 from src.services.ai_vision_service import AIVisionService
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 from src.db.models import Member, Anchor, Floor
 
@@ -339,6 +340,21 @@ class ImportPipelineService:
         return [clamp(x0), clamp(y0), clamp(x1), clamp(y1)]
 
     @staticmethod
+    def _normalize_properties(value) -> dict | None:
+        """AI の properties（部材固有の属性）を保存できる形に整える。
+
+        Gemini の応答スキーマは全キー nullable のため、値なしのキーが null で
+        並んだ dict が普通に返る。null だけの dict をそのまま保存すると
+        「入力済み」に見えてしまうので、値のあるキーだけを残し、
+        何も残らなければ NULL（＝未入力）にする。
+        dict 以外（文字列・配列）は解釈しない＝捨てる（推測で数量に効く値を作らない）。
+        """
+        if not isinstance(value, dict):
+            return None
+        cleaned = {k: v for k, v in value.items() if v is not None}
+        return cleaned or None
+
+    @staticmethod
     async def run_import_pipeline(
         db: AsyncSession,
         project_id: UUID,
@@ -545,6 +561,14 @@ class ImportPipelineService:
                     m = ImportPipelineService._resolve_beam_geometry(
                         m, x_coords, y_coords, x_map=x_map, y_map=y_map)
 
+                # 型枠区分（段階1-3）: 部材型から機械的に決まる部位だけを入れる。
+                # ここは「新規登録する部材の初期値」であり、既存部材の区分は触らない。
+                # replace は確定済み・ロック済みを削除しないので、人が直した区分は
+                # 再取込でも戻らない（DELETE 条件と同じ思想）。
+                # 打放（EXPOSED）は判定根拠が未確定のため一切設定しない＝既定 NORMAL。
+                _location_type = FormworkClassificationService.location_type_for(
+                    m.get("type"))
+
                 _w = _num(m.get("width"), 0.0)
                 _d = _num(m.get("depth"), 0.0)
                 _conf = _num(m.get("confidence"), 0.5)
@@ -572,12 +596,20 @@ class ImportPipelineService:
                     pos_x=_num(m.get("_center_x"), 0.0),
                     pos_y=_num(m.get("_center_y"), 0.0),
                     pos_z=_num(m.get("pos_z"), 0.0),
+                    # 部位区分（基礎部/地上部/設備基礎）。formwork_type は設定しない
+                    # （DB 既定 NORMAL のまま＝打放は人間が決める）
+                    location_type=_location_type,
                     # 図面出所（3-3 視覚トレーサビリティ）。
                     # 人間が寸法を直しても ai_extracted は取込時の値のまま残すため、
                     # 「AIは何と読み、人はどう直したか」が後から並べて見られる
                     source_drawing_id=drawing_id,
                     source_page=page,
                     source_bbox=ImportPipelineService._normalize_bbox(m.get("bbox_2d")),
+                    # 部材固有の属性（段階1-2）。AI が STEP11 で読む階段の
+                    # step_count / riser / tread はここに入って初めて数量に効く
+                    # （保存先が無いと段型枠を計上できず階段が約41%過小になる）
+                    properties=ImportPipelineService._normalize_properties(
+                        m.get("properties")),
                     ai_extracted={
                         # AIが読んだ寸法そのもの（幾何処理で上書きされる前の値）。
                         # 人間が「AIは何と読んだか」を検算するための証拠なので、
@@ -591,6 +623,10 @@ class ImportPipelineService:
                         # 高さの出所（申告値 / 階高から導出 / 根拠なしの既定3m）。
                         # 「この高さは何を根拠に入ったのか」を後から人間が追えるようにする
                         "height_source": m.get("_height_source", "declared"),
+                        # 部位区分の出所（部材型から機械判定 / 既定のまま）。
+                        # 「この基礎部は何を根拠に入ったのか」を人間が後から追える
+                        "location_type_source":
+                            FormworkClassificationService.location_type_source(m.get("type")),
                         "confidence": _conf,
                         "name": m.get("name"),
                         "type": m.get("type"),

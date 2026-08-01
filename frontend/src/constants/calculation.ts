@@ -10,6 +10,14 @@ export const HYBRID_B_TYPES = new Set([
     'COL', 'GIR', 'BEM', 'WAL', 'SLB', 'SLA', 'FND', 'FGB', 'PAR', 'HRW', 'DOM',
 ]);
 
+/**
+ * 開口（窓・ドア・床の抜き）を型枠数量へ反映する部材型。
+ * バックエンドの calculation_constants.py の OPENING_AWARE_TYPES と必ず一致させること。
+ * ここに無い型で開口編集を出すと「入力できたのに数量が動かない」画面になる
+ * （2026-08-01 段階1-4。それまで SLB は数量側が対応済みなのに入力導線が無かった）。
+ */
+export const OPENING_AWARE_TYPES = new Set(['WAL', 'SLB']);
+
 /** 特殊型枠7種（檀社長社内フォーマットの特殊型枠セクション） */
 export const SPECIAL_FORMWORK_TYPES = new Set([
     'MIZ', 'KMB', 'JTK', 'YDS', 'LAS', 'UCH', 'SUC',

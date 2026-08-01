@@ -105,6 +105,14 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
         window.location.href = url;
     };
 
+    // 計算根拠報告書（元請へ出す根拠書）。上の 'pdf' は積算結果レポートという
+    // 別文書で、部材別の採用値・その根拠・出所別内訳・承認情報を含まない。
+    // 画面からこの経路が無いと、単一系統に揃えた根拠書を誰も出力できない
+    const handleExportAuditReport = () => {
+        if (!result) return;
+        window.location.href = calculationApi.getAuditReportUrl(result.project_id);
+    };
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-md p-4 transition-all duration-300">
             <div
@@ -514,9 +522,17 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                 </button>
                                 <button
                                     onClick={() => handleExport('pdf')}
+                                    title="積算結果レポートPDF（部材ごとの計算結果一覧）"
                                     className="px-4 py-2 bg-red-600/20 text-red-400 hover:bg-red-600/30 border border-red-500/30 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
                                 >
                                     PDF
+                                </button>
+                                <button
+                                    onClick={handleExportAuditReport}
+                                    title="計算根拠報告書PDF（採用値とその根拠・出所別内訳・承認情報。元請提出用）"
+                                    className="px-4 py-2 bg-red-600/30 text-red-200 hover:bg-red-600/40 border border-red-500/40 rounded-lg text-sm font-bold transition-colors flex items-center gap-2"
+                                >
+                                    根拠書PDF
                                 </button>
                             </>
                         )}

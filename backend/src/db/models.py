@@ -359,6 +359,12 @@ class Member(Base):
     # 人間が寸法を直した後も取込時の値が残るため、修正の履歴が消えない
     ai_extracted = Column(JSONB, nullable=True)
 
+    # 部材固有の属性（2026-08-01 段階1-2）
+    # 寸法3列（width/height/depth）に収まらない部材型固有の値を入れる袋。
+    # 数量に効くキーは estimation_service が読む（現在は階段の step_count / riser / tread）。
+    # 画面 StairSection.tsx と AI 抽出（STEP11）が書き込むキー名と一致させること。
+    properties = Column(JSONB, nullable=True)
+
     floor = relationship("Floor", back_populates="members", foreign_keys=[floor_id])
     grid_x = relationship("Grid", foreign_keys=[grid_id_x])
     grid_y = relationship("Grid", foreign_keys=[grid_id_y])

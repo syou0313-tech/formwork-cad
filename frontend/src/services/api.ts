@@ -3,6 +3,7 @@
  * バックエンドとの通信を一元管理
  */
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import type { Opening } from '@/store/useProjectStore';
 
 // API_URLをエクスポートしてコンポーネントで使えるようにする
 // デフォルトを空文字にすることで、Next.jsのRewriteプロキシ（/api -> localhost:8000）を経由させる
@@ -200,6 +201,10 @@ export interface BreakdownRow {
     quantity: number;
     unit: string;
     unit_price: number | null;
+    /** この行の金額が 0 円で合計に入る（単価マスタ未登録 or 単価0円・2026-08-01 段階1-5） */
+    unit_price_missing: boolean;
+    /** 上の理由（"単価未設定" / "単価0円"）。金額が出る行は null */
+    unit_price_note: string | null;
     count: number | null;
     member_ids: string[];
     traceable: boolean;
@@ -211,12 +216,17 @@ export interface BreakdownSection {
     rows: BreakdownRow[];
     subtotal: number | null;
     subtotal_unit: string | null;
+    unit_price_missing_count: number;
 }
 
 export const breakdownApi = {
     rows: async (projectId: string) => {
         const res = await api.get(`/api/projects/${projectId}/export/internal-breakdown/rows`);
-        return res.data as { sections: BreakdownSection[]; total_formwork: number };
+        return res.data as {
+            sections: BreakdownSection[];
+            total_formwork: number;
+            unit_price_missing_count: number;
+        };
     },
 };
 
@@ -283,7 +293,22 @@ export const membersApi = {
     bulkCreateMembers: async (floorId: string, members: unknown[]) => {
         const res = await api.post(`/api/floors/${floorId}/members/bulk`, members);
         return res.data;
-    }
+    },
+    // 型枠区分などを選択部材へまとめて適用する（1リクエスト）。
+    // 1件ずつ PUT すると部材数だけ再計算が走るため、区分のような
+    // 「面積を変えない値」はこちらを使う
+    bulkUpdate: async (floorId: string, memberIds: string[], updates: Record<string, unknown>) => {
+        const res = await api.patch(`/api/floors/${floorId}/members/bulk-update`, {
+            member_ids: memberIds,
+            updates,
+        });
+        return res.data as {
+            message: string;
+            updated_count: number;
+            skipped_count: number;
+            updated_fields: string[];
+        };
+    },
 };
 
 // Master Data API
@@ -305,6 +330,11 @@ export const calculationApi = {
     // Export URL Helper
     getExportUrl: (projectId: string, format: 'csv' | 'excel' | 'pdf') => {
         return `${API_URL}/api/projects/${projectId}/export/${format}`;
+    },
+    // 計算根拠報告書（元請提出用）。上の 'pdf' が返す積算結果レポートとは別文書で、
+    // 部材別の採用値・その根拠・出所別内訳・承認情報を含むのはこちらだけ
+    getAuditReportUrl: (projectId: string) => {
+        return `${API_URL}/api/projects/${projectId}/export/audit-report`;
     },
     // SSE Stream - リアルタイム進捗配信
     streamCalculation: (
@@ -438,13 +468,31 @@ export const calculationDetailApi = {
 };
 
 // Openings API
+/** 開口一覧のレスポンス。数量に効くかどうか（is_quantity_reflected）を必ず添えて返す。
+ *  「登録できた＝数量に効いた」と読ませないための情報で、画面はこれを必ず表示する */
+export interface OpeningListResponse {
+    /** 型は store 側の Opening を正典として共有する（型定義の二重管理を作らない）。
+     *  import type なので実行時の循環参照は発生しない */
+    openings: Opening[];
+    total: number;
+    /** 登録済みの開口が実際に無視されているときだけ非 null（＝警告として強く出す） */
+    warning: string | null;
+    member_type: string;
+    /** この部材型で開口が型枠数量に反映されるか（WAL / SLB のみ true） */
+    is_quantity_reflected: boolean;
+    /** 反映されない型なら、開口0件でも理由文が入る（登録前に気づかせる） */
+    type_notice: string | null;
+    ignored_count: number;
+}
+
 export const openingsApi = {
-    list: async (memberId: string) => {
-        const res = await api.get(`/api/members/${memberId}/openings`);
+    list: async (memberId: string): Promise<OpeningListResponse> => {
+        const res = await api.get<OpeningListResponse>(`/api/members/${memberId}/openings`);
         return res.data;
     },
     create: async (memberId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {
-        const res = await api.post(`/api/members/${memberId}/openings`, data);
+        const res = await api.post<{ id: string; warning?: string | null }>(
+            `/api/members/${memberId}/openings`, data);
         return res.data;
     },
     update: async (openingId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {

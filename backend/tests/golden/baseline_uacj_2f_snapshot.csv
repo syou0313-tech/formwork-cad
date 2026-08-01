@@ -15,7 +15,7 @@
 #   赤いからという理由だけで更新しない。
 #
 # 対象: project_id=45e3180f-0de0-46a4-9c49-8ee8b5026b5d / 157 部材 / DB=formwork_dev
-# 採用値合計: 3503.16 m2
+# 採用値合計: 3460.96 m2
 # 列・丸め桁: scripts/quantity_snapshot.py と同一
 #
 # 差分ツールに直接かける場合は先頭の # 行を落とす:
@@ -24,10 +24,26 @@
 #   python scripts/quantity_diff.py /tmp/base.csv /tmp/now.csv
 # ===========================================================================
 #
-# 由来（2026-08-01 に是正）: プロジェクト 45e3180f-... の 2F 157部材。
-#   以前は 3F に手で挿入された検証用の合成部材2件（probe-柱 / probe-スラブ・47.60 m2）が
-#   混入しており「実案件159部材」という記述と食い違っていた。合成部材は削除し取り直した。
+# 更新履歴（原本は tests/test_baseline_snapshot.py の BASELINE_HISTORY。
+#          この CSV は更新のたびに丸ごと作り直されるため、ここへ直接書き足さない）
+# 2026-08-01 段階1: 3455.56 -> 3460.96 m2（+5.40）。動いたのは 2F の壁 2 件だけで、
+#   EW28-X1-Y1Y2 が 29.16 -> 31.86、W15-Y1-X1X2 が 41.58 -> 44.28（各 +2.70）。
+#   原因は削除済み部材による幽霊控除。段階0で 3F の検証用部材（probe-柱 / probe-スラブ）を
+#   削除したあと**再計算せずに保存値を読んだ**ため、probe が居た時に引かれた控除が
+#   2F の壁 2 件に残ったままベースラインへ固定されていた。
+#   裏取り: (1) 現行コードで全再計算すると 3460.96 が再現し、3455.56 は再現しない。
+#          (2) 動いた 2 件は X1-Y1 の角に集まり、更新後は対称位置の同型部材
+#              （EW28-X1-Y3Y4=31.86 / W15-Y4-X1X2=44.28）と一致する。
+#          (3) 段階1 で数量計算の式は触っていない（calculation_constants の追加は定数1つのみ、
+#              spatial_calculation_service_v2 / spatial_queries は未変更）。155 件は完全一致。
+#   この現象自体が監査 critical「階をまたぐ誤控除」の実例である。控除相手の探索は
+#   spatial_calculation_service_v2.py:368-403 で **案件スコープのみ**（階の一致条件が無い）。
+#   3F の部材が 2F の壁の控除に効いた。段階2 で根治する。
+# 2026-08-01 段階0: 初版（157 部材 / 3455.56 m2）。3F に手で挿入された検証用の合成部材2件
+#   （probe-柱 / probe-スラブ・47.60 m2）が混入し「実案件159部材」という記述と
+#   食い違っていたため、合成部材を削除して取り直した。
 #   土台プロジェクト名も「（削除可）」から「_基準_...（削除しないこと）」へ改名済み。
+# ===========================================================================
 member_id,name,type,floor_name,formwork_area,formwork_area_sfcgal,adopted_area,area_source,formwork_type,location_type
 5f2be332-1b64-4d90-9439-e46f1a8110d6,C1-X10Y1,COL,2F,13.3000,13.3000,13.30,geometry_b,NORMAL,ABOVE_GROUND
 577cfc0f-9a91-4d22-83c6-cb7aba7406ec,C1-X10Y2,COL,2F,13.3000,13.3000,13.30,geometry_b,NORMAL,ABOVE_GROUND
@@ -165,10 +181,10 @@ b21970d7-45a6-43a8-adaf-770d16ec5078,S1-X9Y1,SLB,2F,42.0900,36.8900,36.89,geomet
 595a563f-9abd-4ff9-ae71-2bfb8ea177d0,EW28-X10-Y1Y2,WAL,2F,37.2600,31.8600,31.86,geometry_b,NORMAL,ABOVE_GROUND
 9ac635cf-8b44-435b-bf5f-69d37832c00f,EW28-X10-Y2Y3,WAL,2F,10.8000,5.4000,5.40,geometry_b,NORMAL,ABOVE_GROUND
 fcbfc079-c419-467c-b639-229de755fd34,EW28-X10-Y3Y4,WAL,2F,37.2600,31.8600,31.86,geometry_b,NORMAL,ABOVE_GROUND
-cb39e9c4-2e61-41b1-a23e-278026acd4f9,EW28-X1-Y1Y2,WAL,2F,37.2600,29.1600,29.16,geometry_b,NORMAL,ABOVE_GROUND
+cb39e9c4-2e61-41b1-a23e-278026acd4f9,EW28-X1-Y1Y2,WAL,2F,37.2600,31.8600,31.86,geometry_b,NORMAL,ABOVE_GROUND
 09da021c-49e9-4de9-81b0-90666f928c18,EW28-X1-Y2Y3,WAL,2F,10.8000,5.4000,5.40,geometry_b,NORMAL,ABOVE_GROUND
 8d880654-cba2-4520-93a2-de165286c60e,EW28-X1-Y3Y4,WAL,2F,37.2600,31.8600,31.86,geometry_b,NORMAL,ABOVE_GROUND
-e12e3110-de79-48c4-b40a-79797912993a,W15-Y1-X1X2,WAL,2F,49.1400,41.5800,41.58,geometry_b,NORMAL,ABOVE_GROUND
+e12e3110-de79-48c4-b40a-79797912993a,W15-Y1-X1X2,WAL,2F,49.1400,44.2800,44.28,geometry_b,NORMAL,ABOVE_GROUND
 7ae0bd32-f76b-47d5-8902-b54002bb3e34,W15-Y1-X2X3,WAL,2F,48.6000,43.7400,43.74,geometry_b,NORMAL,ABOVE_GROUND
 9e9a6464-0b5f-4965-a91a-2e170f9fc0ea,W15-Y1-X3X4,WAL,2F,48.6000,43.7400,43.74,geometry_b,NORMAL,ABOVE_GROUND
 83e03018-8285-4cc0-9822-bdd59522e65f,W15-Y1-X4X5,WAL,2F,48.6000,43.7400,43.74,geometry_b,NORMAL,ABOVE_GROUND
@@ -186,4 +202,4 @@ a32a09d2-405f-41d6-8dcf-de4903f3df80,W15-Y4-X3X4,WAL,2F,48.6000,43.7400,43.74,ge
 cfad4763-df11-4e3f-99cf-4d387b39bd6d,W15-Y4-X7X8,WAL,2F,48.6000,43.7400,43.74,geometry_b,NORMAL,ABOVE_GROUND
 a8d8aa10-e7cc-4365-888c-fb75141f3a6d,W15-Y4-X8X9,WAL,2F,48.6000,43.7400,43.74,geometry_b,NORMAL,ABOVE_GROUND
 b640eed4-04a3-4b01-9236-e4c82c4cd945,W15-Y4-X9X10,WAL,2F,32.9400,28.0800,28.08,geometry_b,NORMAL,ABOVE_GROUND
-TOTAL,合計 (157 部材),,,3595.2400,3455.5600,3455.56,,,
+TOTAL,合計 (157 部材),,,3595.2400,3460.9600,3460.96,,,

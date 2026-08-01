@@ -257,3 +257,109 @@ class TestMemberGetAndDelete:
             cookies=auth_cookies,
         )
         assert resp2.status_code == 404
+
+
+class TestMemberProperties:
+    """部材固有の属性（properties）の往復（2026-08-01 段階1-2）
+
+    何を固定する仕様か:
+        階段の段数・蹴上・踏面は金額に直結する（未保存だと段型枠を計上できず
+        階段が約41%過小になる）。画面が入れた値が保存され、読み直しても
+        同じ値が返ることを固定する。
+    """
+
+    STAIR_PAYLOAD = {
+        "type": "STR",
+        "name": "階段1",
+        "width": 1.2,
+        "height": 1.8,
+        "depth": 3.6,
+        "pos_x": 0.0,
+        "pos_y": 0.0,
+        "pos_z": 0.0,
+    }
+
+    async def test_properties_round_trip_through_put(
+        self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
+    ):
+        """POST で作った階段に PUT で段情報を入れると、GET で同じ値が返る"""
+        create_resp = await client.post(
+            f"/api/floors/{test_floor.id}/members",
+            cookies=auth_cookies,
+            json=self.STAIR_PAYLOAD,
+        )
+        assert create_resp.status_code == 200
+        assert create_resp.json()["properties"] is None  # 未入力は None のまま
+        member_id = create_resp.json()["id"]
+
+        stair_props = {"step_count": 12, "riser": 150, "tread": 300}
+        put_resp = await client.put(
+            f"/api/members/{member_id}",
+            cookies=auth_cookies,
+            json={**self.STAIR_PAYLOAD, "properties": stair_props},
+        )
+        assert put_resp.status_code == 200
+        assert put_resp.json()["properties"] == stair_props
+
+        get_resp = await client.get(f"/api/members/{member_id}", cookies=auth_cookies)
+        assert get_resp.status_code == 200
+        assert get_resp.json()["properties"] == stair_props
+
+    async def test_properties_are_kept_when_request_omits_them(
+        self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
+    ):
+        """properties を含まない PUT は保存済みの段情報を消さない
+
+        画面や外部連携が部材の一部だけを送ってきた時に段数が黙って消えると、
+        次の積算で階段だけ数量が減る（人は気づけない）。
+        """
+        create_resp = await client.post(
+            f"/api/floors/{test_floor.id}/members",
+            cookies=auth_cookies,
+            json={**self.STAIR_PAYLOAD,
+                  "properties": {"step_count": 12, "riser": 150, "tread": 300}},
+        )
+        member_id = create_resp.json()["id"]
+
+        put_resp = await client.put(
+            f"/api/members/{member_id}",
+            cookies=auth_cookies,
+            json={**self.STAIR_PAYLOAD, "name": "階段1改"},  # properties を送らない
+        )
+        assert put_resp.status_code == 200
+        assert put_resp.json()["name"] == "階段1改"
+        assert put_resp.json()["properties"] == {
+            "step_count": 12, "riser": 150, "tread": 300}
+
+    async def test_properties_can_be_cleared_explicitly(
+        self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
+    ):
+        """明示的に {} を送れば消せる（消す意思の表明だけを受け付ける）"""
+        create_resp = await client.post(
+            f"/api/floors/{test_floor.id}/members",
+            cookies=auth_cookies,
+            json={**self.STAIR_PAYLOAD, "properties": {"step_count": 12}},
+        )
+        member_id = create_resp.json()["id"]
+
+        put_resp = await client.put(
+            f"/api/members/{member_id}",
+            cookies=auth_cookies,
+            json={**self.STAIR_PAYLOAD, "properties": {}},
+        )
+        assert put_resp.status_code == 200
+        assert put_resp.json()["properties"] == {}
+
+    async def test_bulk_create_keeps_properties(
+        self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
+    ):
+        """一括作成（AI取込の受け口）でも段情報が保存される"""
+        resp = await client.post(
+            f"/api/floors/{test_floor.id}/members/bulk",
+            cookies=auth_cookies,
+            json=[{**self.STAIR_PAYLOAD,
+                   "properties": {"step_count": 14, "riser": 175, "tread": 280}}],
+        )
+        assert resp.status_code == 200
+        assert resp.json()[0]["properties"] == {
+            "step_count": 14, "riser": 175, "tread": 280}

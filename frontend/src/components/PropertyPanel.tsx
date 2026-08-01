@@ -139,10 +139,14 @@ export function PropertyPanel() {
                 「この寸法はどこから来たか」は寸法を見た直後に確認したい情報 */}
             <DrawingTraceSection member={selectedMember} />
 
-            {/* 開口部エディタ (WAL型部材のみ) */}
-            {selectedMember.type === 'WAL' && (
-                <OpeningEditor memberId={selectedMember.id} />
-            )}
+            {/* 開口部エディタ。全部材型で表示する。
+                スラブ開口（階段穴・設備の抜き）は計算側が対応済みなのに入力導線が無く、
+                床の抜きを型枠面積から落とせなかった（2026-08-01 段階1-4 で追加）。
+                当初は壁・スラブだけに出していたが、それだと
+                「開口が数量に反映されない部材型です」という警告の表示先が
+                その警告が出ない型にしか存在せず、誰も警告を読めなかった（同日 是正）。
+                非対応型では OpeningEditor 側が「反映されない」と明示する。 */}
+            <OpeningEditor memberId={selectedMember.id} memberType={selectedMember.type} />
 
             {/* 打込み金物手間 (S1-E: プロジェクト設定) */}
             <EmbeddedHardwareSection />
