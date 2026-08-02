@@ -4,8 +4,11 @@
 - 階の登録高さ（Floor.elevation）は階高ぶん階段状（0, h, 2h, …）に入る
 - 各階の部材数・通り芯数は複製元の階と同数
 - **部材の pos_z は階内相対のまま複製される**（elevation を足さない）
-  ＝「Z基準が未定義」という現状の欠陥をフィクスチャが忠実に再現していることの確認。
-  段階2でZ基準を定義したら、このテストが赤くなって仕様変更を知らせる役目を持つ
+  ＝2026-08-02 の段階2で確定したZ基準そのもの（pos_z は階内相対・世界座標は
+  pos_z + floors.elevation で作る）。段階0時点では「Z基準が未定義」という欠陥の
+  再現だったが、段階2で規約が相対に確定したため、この期待値は規約の固定に役割が変わった。
+  規約の正典: backend/src/db/queries/spatial_queries.py 冒頭。
+  階が世界座標で積み上がることは tests/test_spatial_calculation_v2.py が固定する
 - 複製元は部材が最も多い階（実測プロジェクトは 1F が部材0件のため）
 - 3Dソリッドのソリッド性（PostGIS の SOLID フラグ）が複製後も保たれる
   ＝複製部材の体積が原本と一致する（落とすと積算値が別物になる）
@@ -126,10 +129,12 @@ class TestMemberReplication:
     async def test_pos_z_stays_floor_relative_on_every_floor(
         self, async_db_session: AsyncSession, source_project: Project,
     ):
-        """部材の pos_z が階内相対のまま複製される（＝段階2の修正対象を再現している）
+        """部材の pos_z が階内相対のまま複製される（＝段階2で確定したZ基準）
 
-        全階で pos_z の範囲が同一になる。5F の部材も 1F と同じ高さに置かれる、
-        つまり Z基準が未定義であることをフィクスチャがそのまま表している。
+        全階で pos_z の格納値は同一になる。「5F の部材が 1F と同じ高さに居る」という
+        意味ではなく、pos_z は階の床からの高さだけを表し、世界での高さは
+        pos_z + floors.elevation で決まる、という規約の確認である。
+        （階が世界座標で積み上がることの確認は tests/test_spatial_calculation_v2.py）
         """
         result = await build_multifloor_fixture(
             db=async_db_session, source_project_id=source_project.id,

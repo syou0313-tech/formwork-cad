@@ -158,7 +158,9 @@ class TestBatchOrdering:
         monkeypatch.setattr(DrawingPreprocessService, "prepare_image",
                             staticmethod(lambda content, page=1: (b"png", "image/png", {})))
 
-        async def fake_save(db, project_id, schedules, source_page=None):
+        # floor_scope は段階2-3（階別断面）で追加。符号表頁に階が指定されていれば
+        # その階の断面として保存される（この計画では未指定＝共通）
+        async def fake_save(db, project_id, schedules, source_page=None, floor_scope=None):
             return {"saved": len(schedules), "skipped_manual": 0}
         monkeypatch.setattr(MemberScheduleService, "save_extracted",
                             staticmethod(fake_save))

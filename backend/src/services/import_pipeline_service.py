@@ -466,12 +466,31 @@ class ImportPipelineService:
         from src.core.error_codes import user_message
         from src.services.member_schedule_service import MemberScheduleService
         await progress.report("SCHEDULE_MATCH", 50, "符号表と照合しています")
+        # 階別断面（段階2-3）: この伏図がどの階かを鍵にして引き当てる。
+        # 同一符号C1でも 9F=900×900 / 2F=900×1000 と断面が違うのが実図面の標準。
+        schedule_floor_scope = await MemberScheduleService.floor_scope_for_floor(db, floor_id)
         members_data, schedule_matched, schedule_rows = await MemberScheduleService.apply_to_members(
-            db, project_id, members_data)
+            db, project_id, members_data, floor_scope=schedule_floor_scope)
         if schedule_rows == 0 and not use_mock:
             warnings.append({
                 "code": "W_SCHEDULE_EMPTY", "severity": "warning",
                 "message": user_message("W_SCHEDULE_EMPTY"), "detail": None,
+            })
+        # 「表に符号はあるが、この階の断面も共通の断面も無い」部材。
+        # 他階の断面で埋めると数量が黙って狂うため引当てず、人へ届ける（沈黙させない）
+        floor_miss = [m for m in members_data
+                      if m.get("_schedule_status") == "unresolved_floor"]
+        if floor_miss:
+            miss_names = sorted({str(m.get("name") or "?") for m in floor_miss})
+            warnings.append({
+                "code": "W_SCHEDULE_FLOOR_MISS", "severity": "review",
+                "message": user_message(
+                    "W_SCHEDULE_FLOOR_MISS",
+                    floor=schedule_floor_scope or "不明",
+                    count=len(floor_miss),
+                    names="・".join(miss_names[:10]),
+                ),
+                "detail": {"floor_scope": schedule_floor_scope, "symbols": miss_names},
             })
 
         try:
@@ -577,6 +596,19 @@ class ImportPipelineService:
                 if _h_review:
                     _conf = min(_conf, 0.5)
 
+                # 階別断面が引き当たらなかった部材（他階にはあるがこの階に無い）。
+                # 既定値で埋めず「断面の根拠が無い」ことを部材に残す
+                _sched_status = m.get("_schedule_status")
+                _sched_miss = _sched_status == "unresolved_floor"
+                _review_reason = None
+                if _sched_miss:
+                    _conf = min(_conf, 0.5)
+                    _review_reason = (
+                        f"符号表に {schedule_floor_scope or '当該階'} の断面が無い符号です"
+                        f"（他階: {'・'.join(m.get('_schedule_other_scopes') or [])}）。"
+                        "他階の断面は流用していません。断面を確認してください"
+                    )[:255]
+
                 new_member = Member(
                     floor_id=floor_id,
                     type=m.get("type", "OTH"),
@@ -599,6 +631,13 @@ class ImportPipelineService:
                     # 部位区分（基礎部/地上部/設備基礎）。formwork_type は設定しない
                     # （DB 既定 NORMAL のまま＝打放は人間が決める）
                     location_type=_location_type,
+                    # 断面の根拠が無い部材は要確認で登録する（段階2-3）。
+                    # このフラグは積算を流しても消えない（spatial_queries の
+                    # SCHEDULE_GAP_PREDICATE が「積算が立てたフラグだけを消す」よう
+                    # 判定する）。人が is_confirmed にした時だけ再掲されなくなる。
+                    # 判定材料として ai_extracted 側にも schedule_status を残す
+                    needs_review=_sched_miss,
+                    review_reason=_review_reason,
                     # 図面出所（3-3 視覚トレーサビリティ）。
                     # 人間が寸法を直しても ai_extracted は取込時の値のまま残すため、
                     # 「AIは何と読み、人はどう直したか」が後から並べて見られる
@@ -633,6 +672,16 @@ class ImportPipelineService:
                         # 符号表（断面リスト）で寸法を確定した場合はその符号を残す。
                         # 「この寸法は伏図でなく断面リスト由来」が照合時に分かる
                         "schedule_symbol": m.get("_schedule_symbol"),
+                        # 階別断面のどれを使ったか（段階2-3）。
+                        #   schedule_scope        … 実際に使った階（"2F" / "共通"）
+                        #   schedule_scope_source … floor=その階 / common=共通で代用
+                        #   schedule_status       … matched / unresolved_floor / missing
+                        # 「共通で代用した」を消えない記録にするため ai_extracted に置く
+                        # （needs_review の再判定材料にもなる＝SCHEDULE_GAP_PREDICATE）
+                        "schedule_scope": m.get("_schedule_scope"),
+                        "schedule_scope_source": m.get("_schedule_scope_source"),
+                        "schedule_status": _sched_status,
+                        "schedule_floor_requested": schedule_floor_scope,
                     },
                 )
                 db.add(new_member)

@@ -1,6 +1,42 @@
 """
 Spatial Calculation Queries
 Separated from SpatialCalculationServiceV2 for better maintainability and readability.
+
+=============================================================================
+高さ方向（Z）の基準 — 全アプリ共通の唯一の規約（2026-08-02 段階2で確定）
+=============================================================================
+**members.pos_z は「その階の床（FL）を 0 とした、部材中心の階内相対Z」で格納する。**
+**世界座標（絶対Z）が要る所でだけ Floor.elevation を足す。pos_z へ書き戻さない。**
+
+    絶対Z（部材中心） = members.pos_z + floors.elevation
+    ソリッドのZ範囲    = 絶対Z ± height/2
+
+なぜ「階内相対で格納」を選んだか（絶対Zで格納する案を却下した理由）:
+  1. 実データが既に階内相対で入っている。取込は伏図の「FL+1000」をそのまま
+     階内相対で入れ（ai_vision_service のプロンプト）、実測でも基準案件 45e3180f の
+     2F（elevation=3.5）の部材は pos_z=1.35〜3.41 で elevation が足されていない。
+     絶対Z格納へ倒すと既存行の一括変換が要るが、階複製API（api/floors.py）だけは
+     pos_z を高さ差分でずらしており「どの行が既に絶対か」を判別できない。
+     判別できないまま +elevation すれば二重加算になる＝推測で金額を動かすことになる。
+  2. 二重加算が構造的に起きない。elevation は「格納値」ではなく「投影のときの関数」
+     なので、取込・座標解決・積算を何回流しても pos_z は変化しない。絶対Z格納だと
+     「もう足したか」を状態で覚える必要があり、冪等性が運用手順に依存する。
+  3. フロント（ThreeCanvas.tsx）が既に階内相対前提で表示時に elevation を足している。
+     この規約なら表示と幾何が同じ式になり、フロントを触らずに一致する。
+  4. 図面の FL 表記と DB の値が1対1で読める（人が図面と突き合わせて検算できる）。
+
+この規約の弱点（隠さずに書く）:
+  絶対Zを作る箇所が「ソリッド生成」「部材単体の再生成」「開口の3D生成」の3つに散る。
+  1つでも elevation を足し忘れると、その経路だけ階が重なって静かに誤控除が起きる。
+  → 3経路すべてを tests/test_spatial_calculation_v2.py で固定している。
+
+廃止したもの:
+  旧 HEAL_VERTICAL_ALIGNMENT（`f.elevation > 1.0 AND m.pos_z < (f.elevation - 1.0)`
+  という条件付きで pos_z に elevation を足し込む「自動治癒」）は 2026-08-02 に廃止した。
+  Z基準が決まっていないため「1.0m」という根拠のない閾値で絶対/相対を推測しており、
+  実行のたびに一部の部材だけ絶対Zへ化ける（＝二重加算源）状態だった。
+  基準を1つに決めた以上、推測で座標を書き換える処理は不要かつ有害。
+=============================================================================
 """
 
 from sqlalchemy import text
@@ -195,14 +231,11 @@ def build_priority_chain() -> list:
             chain.append((target, subs))
     return chain
 
-# === Auto Healing ===
-HEAL_VERTICAL_ALIGNMENT = text("""
-    UPDATE members m SET pos_z = m.pos_z + f.elevation,
-        integrity_message = 'Auto-Healed: Vertical Alignment'
-    FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id
-      AND f.elevation > 1.0 AND m.pos_z < (f.elevation - 1.0)
-""")
-
+# === Auto Healing（X/Y の通り芯スナップのみ。Zは触らない） ===
+# 旧 HEAL_VERTICAL_ALIGNMENT はここにあったが 2026-08-02 に削除した。
+# 「f.elevation > 1.0 かつ pos_z < elevation - 1.0 なら pos_z に elevation を足す」という
+# 推測的な条件付き加算で、Z基準が未定義だったことの証拠そのもの。
+# pos_z は階内相対（モジュール冒頭の規約）と決めたので、座標を推測で書き換える必要はない。
 SNAP_TO_GRID_X = text("""
     UPDATE members SET pos_x = g.coordinate, grid_id_x = g.id, is_snapped = true
     FROM floors f JOIN grids g ON f.id = g.floor_id
@@ -230,8 +263,12 @@ FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id
 """)
 
 GENERATE_SOLIDS = text("""
--- pos_z は部材「中心」の絶対Z（ThreeCanvas の BoxGeometry 配置・seed と同一規約）。
--- 押し出しは底面起点のため、translate は pos_z - height/2（底面Z）で行う。
+-- pos_z は部材「中心」の**階内相対**Z（モジュール冒頭の規約）。
+-- ここが「階内相対 → 世界座標（絶対Z）」へ写す唯一の入口なので、必ず f.elevation を足す。
+--   絶対Zの中心 = m.pos_z + f.elevation
+-- 足さないと全ての階が 0〜階高 の同じ帯に重なり、3階の柱が2階の壁と接触判定されて
+-- 控除に効く（2026-07-31 監査 critical #2・多階案件で数量が下振れする）。
+-- 押し出しは底面起点のため、translate は 絶対Z中心 - height/2（底面の絶対Z）で行う。
 -- 旧実装は pos_z を底面扱いし全部材が h/2 浮いていた（接触判定・ブーリアンの系統誤差の根因）
 -- ST_Force3D: geometry 列は 2D/3D(Z=0) が混在し得るため入口で必ず 3D 化する。
 -- ST_IsEmpty 除外: 特殊型枠（ラス=面積のみ・床段差=延長のみ等）は片寸法が正当に 0 で、
@@ -241,12 +278,17 @@ GENERATE_SOLIDS = text("""
 UPDATE members m SET solid_geometry = ST_Translate(ST_Extrude(
         ST_Force3D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001))), 0, 0,
         GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
-    ), 0, 0, ROUND((COALESCE(m.pos_z, 0) - COALESCE(m.height, 3.0) / 2.0)::numeric, 3)::float)
+    ), 0, 0, ROUND((COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)
+                    - COALESCE(m.height, 3.0) / 2.0)::numeric, 3)::float)
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
   AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001)));
 """)
 
 # === Formwork Calculation (v4.0) ===
+# ⚠ 現在この定数はどこからも呼ばれていない（採用値Bを作るのは下の CALC_FACE_CONTACTS）。
+#   加えて face_props が fd.width / fd.depth を参照しているが face_dump がその2列を
+#   選んでいないため、そのまま実行すると SQL エラーになる（2026-08-02 に確認）。
+#   復活させるなら列の欠落を直すこと。階の一致条件だけは下の v5.0 と同じ規約に揃えてある。
 CALC_FORMWORK_AREAS_MAIN = text("""
 WITH RECURSIVE 
 face_dump AS (
@@ -280,6 +322,7 @@ face_props AS (
     -- 2. Calculate Normal and Area (Fix P-001: Use COALESCE for fallback)
     SELECT
         fd.id,
+        fd.floor_id,
         fd.type,
         fd.face_geom,
         fd.width,
@@ -290,10 +333,11 @@ face_props AS (
 ),
 side_faces AS (
     -- 3. Filter for Formwork Faces (Sides + Bottoms)
-    SELECT 
-        fp.id, 
+    SELECT
+        fp.id,
+        fp.floor_id,
         fp.type,
-        fp.face_geom, 
+        fp.face_geom,
         fp.outward_normal,
         fp.face_area,
         ST_Centroid(fp.face_geom) as face_center
@@ -318,9 +362,8 @@ contact_deduction AS (
         sf.id,
         sf.face_area,
         (
-            SELECT COUNT(*) 
-            FROM members m2 
-            JOIN floors f2 ON m2.floor_id = f2.id
+            SELECT COUNT(*)
+            FROM members m2
             CROSS JOIN LATERAL (
                 SELECT ST_Translate(
                     sf.face_center, 
@@ -329,7 +372,8 @@ contact_deduction AS (
                     ST_Z(sf.outward_normal) * 0.001
                 ) as nudged_pt
             ) pt
-            WHERE f2.project_id = :project_id
+            -- 接触相手は同一階に限る（CALC_FACE_CONTACTS と同じ規約・2026-08-02）
+            WHERE m2.floor_id = sf.floor_id
               AND m2.id != sf.id
               -- Explicit Z-Range Check (Robust against 2D fallback)
               AND ST_ZMax(m2.solid_geometry) >= ST_Z(pt.nudged_pt)
@@ -351,12 +395,33 @@ FROM contact_deduction cd
 GROUP BY cd.id
 """)
 
+# 「断面の根拠が無い部材」の判定式（2026-08-02 段階2-3 是正）。
+#
+# 取込時に「符号表にこの階の断面が無い」で needs_review を立てても、直後の積算が
+# needs_review=FALSE で無条件に上書きしてしまい、取込→計算という標準フローを通ると
+# 警告が必ず消えていた（＝人に届かない沈黙）。積算が消してよいのは「積算が立てた
+# フラグ」だけで、取込が立てた別の理由のフラグを消してはいけない。
+#
+# 消える条件（人が明示的に閉じられる出口を必ず用意する）:
+#   is_confirmed = true … 人がその部材を確認済みにしたら再掲しない
+# ai_extracted.schedule_status は取込時の記録なので、再取込するまで消えない。
+SCHEDULE_GAP_PREDICATE = (
+    "COALESCE(ai_extracted->>'schedule_status', '') = 'unresolved_floor'"
+    " AND COALESCE(is_confirmed, false) = false"
+)
+
+# 取込時の詳細な理由（どの階に断面が無いか）が失われていた場合の代替文。
+SCHEDULE_GAP_REASON = "符号表にこの階の断面が無い符号です。断面の根拠を確認してください"
+
 # === Update Formwork Results ===
-UPDATE_FORMWORK_RESULT = text("""
+UPDATE_FORMWORK_RESULT = text(f"""
     UPDATE members
     SET formwork_area_sfcgal = :a,
-        needs_review = FALSE,
-        review_reason = NULL
+        -- 積算が成功しても「断面の根拠が無い」事実は消さない（SCHEDULE_GAP_PREDICATE）
+        needs_review = CASE WHEN {SCHEDULE_GAP_PREDICATE} THEN TRUE ELSE FALSE END,
+        review_reason = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+                             THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
+                             ELSE NULL END
     WHERE id = :m
       AND COALESCE(is_locked, false) = false
 """)
@@ -451,8 +516,10 @@ DIFF_CLUSTER_MEMBER = text("""
     )) WHERE id = :tid
 """)
 
+# 人が1部材を直した直後の再生成。GENERATE_SOLIDS と同じ Z 規約でなければならない
+# （ここだけ elevation を足し忘れると、編集した部材だけが 1F の高さへ落ちる）。
 UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
-    UPDATE members m SET 
+    UPDATE members m SET
         geometry = ST_SnapToGrid(ST_MakeEnvelope(
             m.pos_x - m.width/2, m.pos_y - m.depth/2,
             m.pos_x + m.width/2, m.pos_y + m.depth/2, 0
@@ -462,8 +529,10 @@ UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
                 m.pos_x - m.width/2, m.pos_y - m.depth/2,
                 m.pos_x + m.width/2, m.pos_y + m.depth/2, 0
             ), 0.001)), 0, 0, GREATEST(COALESCE(m.height, 3.0), 0.001)
-        ), 0, 0, COALESCE(m.pos_z, 0) - COALESCE(m.height, 3.0) / 2.0)
-    WHERE id = :mid
+        ), 0, 0, COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)
+                 - COALESCE(m.height, 3.0) / 2.0)
+    FROM floors f
+    WHERE m.floor_id = f.id AND m.id = :mid
 """)
 
 
@@ -471,7 +540,16 @@ UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
 # Phase 1: キャッシュ戦略 - 変更検出クエリ
 # =============================================================================
 
-# ジオメトリハッシュ計算SQL
+# ジオメトリハッシュの材料（2026-08-02 段階2で floors.elevation を追加）:
+#   width, height, depth, pos_x, pos_y, pos_z, floors.elevation, type
+# pos_z は階内相対なので世界座標は pos_z + elevation で決まる。elevation を材料に
+# 入れないと「階の高さを直す → 再計算 → キャッシュヒットで丸ごとスキップ」となり、
+# 古い高さのまま『計算済み』表示になる（新しい沈黙を作らないための必須条件）。
+# 材料を1つ増やしたので、この変更後の初回だけ全部材が「変更あり」と判定され再計算される。
+#
+# ⚠ 下の COMPUTE_GEOMETRY_HASH は floors を参照できない断片で、かつ現在どこからも
+#   使われていない（実際に使われるのは FIND_CHANGED_MEMBERS / CHECK_CACHE_HIT /
+#   UPDATE_GEOMETRY_HASHES の3つ）。使う時は floors 結合を前提に作り直すこと。
 COMPUTE_GEOMETRY_HASH = text("""
     encode(
         sha256(
@@ -502,6 +580,7 @@ FIND_CHANGED_MEMBERS = text("""
                    ROUND(COALESCE(m.pos_x, 0)::numeric, 3)::text || ':' ||
                    ROUND(COALESCE(m.pos_y, 0)::numeric, 3)::text || ':' ||
                    ROUND(COALESCE(m.pos_z, 0)::numeric, 3)::text || ':' ||
+                   ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
                    COALESCE(m.type, 'OTH'))::bytea
               ), 'hex'
           )
@@ -536,6 +615,7 @@ UPDATE_GEOMETRY_HASHES = text("""
              ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
              ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
              ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
+             ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
              COALESCE(type, 'OTH'))::bytea
         ), 'hex'
     )
@@ -665,9 +745,10 @@ CHECK_CACHE_HIT = text("""
                      ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
                      ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
                      ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
+                     ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
                      COALESCE(type, 'OTH'))::bytea
                 ), 'hex'
-            ) THEN 1 ELSE 0 
+            ) THEN 1 ELSE 0
         END) as cache_hit
     FROM members m
     JOIN floors f ON m.floor_id = f.id
@@ -711,7 +792,7 @@ $$ LANGUAGE plpgsql;
 # 面単位の生データ＋接触内訳を返す（集計・閾値判定は Python 層で行う）。
 # 列: member_id, member_type, face_idx, face_kind(side/bottom), face_area,
 #     other_id, other_type, contact_area（接触なしの面は other_* が NULL の1行）
-CALC_FACE_CONTACTS = text("""
+_CALC_FACE_CONTACTS_TEMPLATE = """
 WITH face_dump AS (
     SELECT
         m.id,
@@ -735,6 +816,7 @@ WITH face_dump AS (
         END
     ) WITH ORDINALITY AS d(path, geom, face_ord)
     WHERE f.project_id = :project_id
+      {floor_filter}
       AND COALESCE(m.is_deleted, false) = false
 ),
 valid_faces AS (
@@ -745,6 +827,8 @@ valid_faces AS (
 face_props AS (
     SELECT
         fd.id,
+        -- 接触相手を同一階に限定するため階IDを最後まで持ち回る（下の LATERAL で使う）
+        fd.floor_id,
         fd.type,
         fd.face_idx,
         fd.face_geom,
@@ -758,6 +842,7 @@ face_props AS (
 side_faces AS (
     SELECT
         fp.id,
+        fp.floor_id,
         fp.type,
         fp.face_idx,
         fp.face_geom,
@@ -810,12 +895,37 @@ FROM side_faces sf
 LEFT JOIN LATERAL (
     SELECT m2.id, m2.type, m2.solid_geometry
     FROM members m2
-    JOIN floors f2 ON m2.floor_id = f2.id
-    WHERE f2.project_id = :project_id
+    WHERE
+      -- 接触相手は**同一階**に限る（2026-08-02 段階2）。
+      -- 旧実装は「案件が同じ」だけを条件にしていて階の一致条件が無く、
+      -- 全階が同じZ帯に重なっていた状態と相まって「3階の柱が2階の壁と接触」と
+      -- 判定され、控除に効いて多階案件の数量が下振れしていた（監査 critical #2）。
+      -- 階をまたぐ接触を扱う例外は入れない（必要という根拠が現時点で無い）。
+      -- floor_id 一致はプロジェクト一致より強い条件なので、テナント境界も同時に満たす
+      -- （floors.project_id 経由で必ず同一案件の階になる）。
+          m2.floor_id = sf.floor_id
       AND m2.id != sf.id
       AND COALESCE(m2.is_deleted, false) = false
       AND m2.solid_geometry IS NOT NULL
       AND m2.solid_geometry &&& sf.face_geom
       AND pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
 ) m2 ON true
+"""
+
+# 案件まるごと1回で引く版（従来どおり。単発の検証・ベンチで使う）
+CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(floor_filter=""))
+
+# 階を1つだけ引く版（2026-08-02 段階2-4）。
+# 接触相手は上の LATERAL が `m2.floor_id = sf.floor_id` で同一階に閉じているため、
+# 全階ぶんを順に引いて連結した結果は CALC_FACE_CONTACTS の結果と行集合として等しい。
+# 分ける目的は数量ではなく **進捗を階単位で出せるようにすること**（5階の実測で
+# この段階だけ286〜344秒かかり、その間ずっと無更新だった）。
+CALC_FACE_CONTACTS_ONE_FLOOR = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
+    floor_filter="AND m.floor_id = CAST(:floor_id AS uuid)"))
+
+# 階の一覧（下から順・名前つき）。階単位に分けて回す側が使う
+LIST_FLOORS_ORDERED = text("""
+    SELECT id, name FROM floors
+    WHERE project_id = CAST(:project_id AS uuid)
+    ORDER BY COALESCE(elevation, 0), name
 """)

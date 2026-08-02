@@ -5,14 +5,19 @@
 - 保存: mm→m 換算・同一符号は上書き・人間上書き行（is_manual）は再読取から保護
 - 引当: 完全一致優先→階プレフィクス付き（2C1→C1）の一意フォールバック・
   曖昧（2C1/3C1 併存）なら引当てない・引当部材は確信度0.9へ
+
+2026-08-02 段階2-3（階別断面）で追加:
+- 同一符号C1を階ごとに保存できる（一意キーは (project_id, floor_scope, symbol)）
+- 引当は「その階 → 共通」の順。どちらを使ったかを記録に残す
+- 階も共通も無い符号は既定値で埋めず needs_review を立てる（他階の断面を流用しない）
 """
 from uuid import uuid4
 
 from sqlalchemy import select
 
-from src.db.models import MemberSchedule, Project
+from src.db.models import FLOOR_SCOPE_COMMON, Floor, MemberSchedule, Project
 from src.services.member_schedule_service import (
-    MemberScheduleService, _infer_type, normalize_symbol,
+    MemberScheduleService, _infer_type, normalize_floor_scope, normalize_symbol,
 )
 
 
@@ -222,6 +227,399 @@ class TestApplyToMembers:
         assert matched == 0, "階違いで曖昧な符号は誤寸法を入れず未確定のまま"
         assert table_rows == 2
         assert out[0]["confidence"] == 0.4
+
+
+class TestNormalizeFloorScope:
+    def test_empty_is_common(self):
+        assert normalize_floor_scope(None) == FLOOR_SCOPE_COMMON
+        assert normalize_floor_scope("") == FLOOR_SCOPE_COMMON
+        assert normalize_floor_scope("  ") == FLOOR_SCOPE_COMMON
+
+    def test_variants_converge(self):
+        assert normalize_floor_scope("2f") == "2F"
+        assert normalize_floor_scope("２Ｆ") == "2F"
+        assert normalize_floor_scope(" 2F ") == "2F"
+
+    def test_hyphen_kept(self):
+        # 符号と違いハイフンは残す（"B-1F" と "B1F" を寄せる根拠が無い）
+        assert normalize_floor_scope("B-1F") == "B-1F"
+
+
+class TestFloorScopedSchedules:
+    """段階2-3: 実図面の柱リストは同一符号が階ごとに違う断面を持つ
+
+    UACJ p36 柱リスト: C1 が 9F=900×900 / 2F=900×1000 / 1F=1000×1050
+    """
+
+    async def _save_three_floors(self, db, project_id):
+        for scope, (w, d) in (("9F", (900, 900)), ("2F", (900, 1000)), ("1F", (1000, 1050))):
+            await MemberScheduleService.save_extracted(
+                db, project_id,
+                [{"symbol": "C1", "member_type": "COL", "width_mm": w, "depth_mm": d}],
+                source_page=36, floor_scope=scope)
+
+    async def test_same_symbol_saved_for_three_floors(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_three_floors(async_db_session, pid)
+
+        async_db_session.expire_all()
+        rows = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid,
+                                         MemberSchedule.symbol == "C1")
+        )).scalars().all()
+        sections = {r.floor_scope: (r.width, r.depth) for r in rows}
+        assert sections == {"9F": (0.9, 0.9), "2F": (0.9, 1.0), "1F": (1.0, 1.05)}, \
+            "同一符号C1が階ごとに保持される（旧一意キーでは3行目で落ちていた）"
+
+    async def test_floor_section_wins(self, async_db_session, test_organization, test_user):
+        """2F伏図の取込は C1 の 2F 断面（900×1000）を引き当てる"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_three_floors(async_db_session, pid)
+
+        members = [{"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0, "confidence": 0.4}]
+        out, matched, rows = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members, floor_scope="2F")
+        assert matched == 1 and rows == 3
+        assert (out[0]["width"], out[0]["depth"]) == (0.9, 1.0)
+        assert out[0]["_schedule_scope"] == "2F"
+        assert out[0]["_schedule_scope_source"] == "floor"
+
+        # 9F では 900×900 が引き当たる（同じ符号で違う断面）
+        members9 = [{"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0}]
+        out9, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members9, floor_scope="9F")
+        assert (out9[0]["width"], out9[0]["depth"]) == (0.9, 0.9)
+
+    async def test_falls_back_to_common_and_records_it(
+            self, async_db_session, test_organization, test_user):
+        """該当階が無ければ「共通」を使い、共通を使ったことが記録に残る"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "G1", "member_type": "GIR", "width_mm": 400, "depth_mm": 700}])
+        # 共通で保存されている（階指定なしの既定）
+        async_db_session.expire_all()
+        row = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid)
+        )).scalar_one()
+        assert row.floor_scope == FLOOR_SCOPE_COMMON
+
+        members = [{"name": "G1", "type": "GIR", "width": 0.3, "depth": 0.6, "height": 0.6}]
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members, floor_scope="3F")
+        assert matched == 1
+        assert (out[0]["width"], out[0]["depth"]) == (0.4, 0.7)
+        assert out[0]["_schedule_scope"] == FLOOR_SCOPE_COMMON
+        assert out[0]["_schedule_scope_source"] == "common", "共通で代用した事実が残る"
+
+    async def test_other_floor_section_is_not_borrowed(
+            self, async_db_session, test_organization, test_user):
+        """階も共通も無ければ既定値で埋めない（他階の断面を流用しない）"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_three_floors(async_db_session, pid)
+
+        members = [{"name": "C1", "type": "COL", "width": 0.55, "depth": 0.55,
+                    "confidence": 0.4}]
+        out, matched, rows = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members, floor_scope="5F")
+        assert matched == 0 and rows == 3
+        assert (out[0]["width"], out[0]["depth"]) == (0.55, 0.55), "他階の断面で上書きしない"
+        assert out[0]["confidence"] == 0.4, "根拠が無いのに確信度を上げない"
+        assert out[0]["_schedule_status"] == "unresolved_floor"
+        assert out[0]["_schedule_other_scopes"] == ["1F", "2F", "9F"]
+
+    async def test_symbol_absent_everywhere_is_not_floor_miss(
+            self, async_db_session, test_organization, test_user):
+        """表にその符号自体が無い場合は従来どおり（要確認の対象にしない）"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_three_floors(async_db_session, pid)
+
+        members = [{"name": "B9", "type": "BEM", "confidence": 0.4}]
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members, floor_scope="2F")
+        assert matched == 0
+        assert out[0]["_schedule_status"] == "missing"
+
+
+class TestFloorScopedImport:
+    """伏図取込（パイプライン）が階別断面を引き当てるところまでの一気通貫"""
+
+    async def _make_floor(self, db, org, user, floor_name: str):
+        project = Project(id=uuid4(), organization_id=org.id,
+                          name="階別断面テスト", created_by=user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name=floor_name, elevation=3.5)
+        db.add_all([project, floor])
+        await db.commit()
+        return project, floor
+
+    async def test_import_uses_this_floor_section(
+            self, async_db_session, test_organization, test_user):
+        from src.services.import_pipeline_service import ImportPipelineService
+        project, floor = await self._make_floor(
+            async_db_session, test_organization, test_user, "2F")
+        pid, fid = project.id, floor.id
+        for scope, (w, d) in (("9F", (900, 900)), ("2F", (900, 1000))):
+            await MemberScheduleService.save_extracted(
+                async_db_session, pid,
+                [{"symbol": "C1", "member_type": "COL", "width_mm": w, "depth_mm": d}],
+                source_page=36, floor_scope=scope)
+
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, image_data=b"", floor_id=fid,
+            use_mock=True, mode="replace", run_calculation=False)
+        assert result["status"] == "SUCCESS"
+
+        from src.db.models import Member
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert (c1.width, c1.depth) == (0.9, 1.0), "2F の断面が入る（9F の 900×900 ではない）"
+        assert c1.ai_extracted["schedule_scope"] == "2F"
+        assert c1.ai_extracted["schedule_scope_source"] == "floor"
+        assert not c1.needs_review
+
+    async def test_import_flags_needs_review_when_no_section_for_floor(
+            self, async_db_session, test_organization, test_user):
+        """階も共通も無ければ既定値で埋めず needs_review を立てる（沈黙させない）"""
+        from src.services.import_pipeline_service import ImportPipelineService
+        project, floor = await self._make_floor(
+            async_db_session, test_organization, test_user, "2F")
+        pid, fid = project.id, floor.id
+        # C1 は 9F の断面しか無い（2F も共通も無い）
+        await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 900, "depth_mm": 900}],
+            source_page=36, floor_scope="9F")
+
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, image_data=b"", floor_id=fid,
+            use_mock=True, mode="replace", run_calculation=False)
+        assert result["status"] == "SUCCESS"
+        codes = [w["code"] for w in (result.get("warnings") or [])]
+        assert "W_SCHEDULE_FLOOR_MISS" in codes, "人に届く警告として出す"
+
+        from src.db.models import Member
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert (c1.width, c1.depth) == (0.6, 0.6), "9F の 900×900 を流用しない（伏図の読取値のまま）"
+        assert c1.needs_review is True
+        assert c1.review_reason and "2F" in c1.review_reason
+        assert c1.ai_extracted["schedule_status"] == "unresolved_floor"
+
+
+class TestFloorBeatsCommon:
+    """中核仕様: 同じ符号が「共通」と「その階」の両方にあるとき、その階が勝つ
+
+    2026-08-02 敵対検証の指摘: この優先順位を検証するテストが1件も無く、
+    member_schedule_service の探索順を [共通, その階] へ入れ替えても全件緑だった。
+    入れ替わると、階別断面を持つ実案件で全部材が共通断面（＝誤った断面）に確定する。
+    """
+
+    async def _save_common_and_floor(self, db, pid):
+        # 共通 C1=600×600（階別に分かれていない表からの値）
+        await MemberScheduleService.save_extracted(
+            db, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600}])
+        # 2F C1=900×1000（その階の柱リスト）
+        await MemberScheduleService.save_extracted(
+            db, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 900, "depth_mm": 1000}],
+            floor_scope="2F")
+
+    async def test_this_floor_wins_over_common(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_common_and_floor(async_db_session, pid)
+
+        members = [{"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0}]
+        out, matched, rows = await MemberScheduleService.apply_to_members(
+            async_db_session, pid, members, floor_scope="2F")
+        assert matched == 1 and rows == 2, "共通とその階の2行が併存している前提"
+        assert (out[0]["width"], out[0]["depth"]) == (0.9, 1.0), \
+            "共通(600×600)が優先されている＝探索順が逆（階別断面が効かない）"
+        assert out[0]["_schedule_scope"] == "2F"
+        assert out[0]["_schedule_scope_source"] == "floor"
+
+    async def test_common_is_used_only_where_the_floor_has_none(
+            self, async_db_session, test_organization, test_user):
+        """同じ表で、断面がある階はその階・無い階は共通、と使い分かれる"""
+        project = await _make_project(async_db_session, test_organization, test_user)
+        pid = project.id
+        await self._save_common_and_floor(async_db_session, pid)
+
+        out2, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, pid,
+            [{"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0}], floor_scope="2F")
+        out3, _, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, pid,
+            [{"name": "C1", "type": "COL", "width": 0.0, "depth": 0.0}], floor_scope="3F")
+
+        assert (out2[0]["width"], out2[0]["depth"]) == (0.9, 1.0)
+        assert out2[0]["_schedule_scope_source"] == "floor"
+        assert (out3[0]["width"], out3[0]["depth"]) == (0.6, 0.6), \
+            "3F は自階の断面が無いので共通へ落ちる"
+        assert out3[0]["_schedule_scope_source"] == "common"
+
+
+class TestBatchImportPassesFloorScope:
+    """一括取込（ImportWizard の本番経路）が符号表頁の階を渡していること
+
+    2026-08-02 敵対検証の指摘: batch_import_service の `sched_floor_id` を None へ
+    潰しても既存テスト37件が全て緑だった（save_extracted をモックして floor_scope を
+    一切見ていなかった）。ここが切れると、階を選んで読ませても全部「共通」に入り、
+    階別断面がまるごと無効化される。save_extracted をモックせず、**実際に保存された
+    行の floor_scope** で固定する。
+    """
+
+    async def test_schedule_page_is_saved_under_its_floor(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.drawing_preprocess_service import DrawingPreprocessService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+        from src.services.task_progress import NullProgressReporter
+
+        project = Project(id=uuid4(), organization_id=test_organization.id,
+                          name="一括取込_階別断面", created_by=test_user.id)
+        f2 = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
+        f9 = Floor(id=uuid4(), project_id=project.id, name="9F", elevation=28.0)
+        async_db_session.add_all([project, f2, f9])
+        await async_db_session.commit()
+        pid = project.id
+
+        class FakeAI:
+            async def extract_member_schedule(self, image_bytes, mime_type="image/png"):
+                # 同じ符号・違う断面を、階ちがいの2頁で読ませる
+                return {"success": True, "schedules": [
+                    {"symbol": "C1", "member_type": "COL",
+                     "width_mm": 900, "depth_mm": 1000}]}
+
+        async def _noop_pipeline(**kwargs):
+            return {"status": "SUCCESS", "extracted_count": 0,
+                    "schedule_matched": 0, "warnings": []}
+
+        monkeypatch.setattr(DrawingPreprocessService, "prepare_image",
+                            staticmethod(lambda content, page=1: (b"png", "image/png", {})))
+        monkeypatch.setattr(ImportPipelineService, "run_import_pipeline",
+                            staticmethod(_noop_pipeline))
+        monkeypatch.setattr(SpatialCalculationServiceV2, "run_full_pipeline",
+                            staticmethod(lambda db, project_id: _noop_pipeline()))
+
+        await BatchImportService.run(
+            db=async_db_session, ai=FakeAI(), content=b"pdf", project_id=pid,
+            default_floor_id=f2.id, drawing_id=uuid4(), mode="replace",
+            pages_plan=[
+                {"page": 36, "role": "SCHEDULE", "floor_id": str(f2.id)},
+                {"page": 37, "role": "SCHEDULE", "floor_id": str(f9.id)},
+                {"page": 38, "role": "SCHEDULE", "floor_id": None},
+            ],
+            reporter=NullProgressReporter())
+
+        async_db_session.expire_all()
+        rows = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid)
+        )).scalars().all()
+        assert rows, "符号表頁から1行も保存されていない（経路が繋がっていない）"
+        scopes = sorted({r.floor_scope for r in rows})
+        assert scopes == sorted({FLOOR_SCOPE_COMMON, "2F", "9F"}), (
+            f"符号表頁の階が渡っていない（保存された階: {scopes}）。"
+            "階指定つきの頁はその階へ、指定なしの頁は共通へ入るのが仕様")
+
+
+class TestScheduleGapSurvivesCalculation:
+    """「断面の根拠が無い」警告が積算実行で消えないこと
+
+    2026-08-02 敵対検証の指摘: 取込が立てた needs_review を
+    EstimationService.calculate_project が needs_review=FALSE で無条件に上書きし、
+    取込→計算という標準フローの直後に必ず消えていた。唯一の人向け通知が消えると
+    「断面の根拠が無い部材」が画面上で普通の部材と区別できなくなる。
+    """
+
+    async def test_needs_review_is_kept_after_estimation(
+            self, async_db_session, test_organization, test_user):
+        from src.db.models import Member
+        from src.services.estimation_service import EstimationService
+        from src.services.import_pipeline_service import ImportPipelineService
+
+        project = Project(id=uuid4(), organization_id=test_organization.id,
+                          name="断面欠落_積算後", created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
+        async_db_session.add_all([project, floor])
+        await async_db_session.commit()
+        pid, fid = project.id, floor.id
+
+        # C1 は 9F の断面しか無い（2F も共通も無い）
+        await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 900, "depth_mm": 900}],
+            source_page=36, floor_scope="9F")
+        await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, image_data=b"", floor_id=fid,
+            use_mock=True, mode="replace", run_calculation=False)
+
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert c1.needs_review is True, "前提が崩れている（取込時点で要確認が立っていない）"
+
+        await EstimationService.calculate_project(async_db_session, pid)
+
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert c1.needs_review is True, \
+            "積算が『断面の根拠が無い』警告を消している（人に届かない沈黙）"
+        assert c1.review_reason, "理由まで消えている"
+
+    async def test_confirmed_member_stops_being_flagged(
+            self, async_db_session, test_organization, test_user):
+        """人が確認済みにしたら再掲しない（フラグに出口があること）"""
+        from src.db.models import Member
+        from src.services.estimation_service import EstimationService
+        from src.services.import_pipeline_service import ImportPipelineService
+
+        project = Project(id=uuid4(), organization_id=test_organization.id,
+                          name="断面欠落_確認済み", created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
+        async_db_session.add_all([project, floor])
+        await async_db_session.commit()
+        pid, fid = project.id, floor.id
+
+        await MemberScheduleService.save_extracted(
+            async_db_session, pid,
+            [{"symbol": "C1", "member_type": "COL", "width_mm": 900, "depth_mm": 900}],
+            source_page=36, floor_scope="9F")
+        await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, image_data=b"", floor_id=fid,
+            use_mock=True, mode="replace", run_calculation=False)
+
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        c1.is_confirmed = True
+        await async_db_session.commit()
+
+        await EstimationService.calculate_project(async_db_session, pid)
+
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert c1.needs_review is False, \
+            "人が確認済みにしても警告が消えない（閉じられないフラグになっている）"
 
 
 class TestUnitPrices:

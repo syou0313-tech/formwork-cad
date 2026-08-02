@@ -246,11 +246,14 @@ export const accuracyApi = {
 
 // 部材符号表 API（2026-07-28 フェーズ1-2: AI 2段階読み取りの第1段）
 export const schedulesApi = {
-    importSchedule: async (projectId: string, file: File, page: number = 1) => {
+    // floorScope: この断面リストが適用される階（'2F' 等）。未指定は '共通'＝全階のフォールバック。
+    // 実図面の柱リストは同一符号C1が階ごとに違う断面を持つ（段階2-3）
+    importSchedule: async (projectId: string, file: File, page: number = 1,
+                           floorScope?: string | null) => {
         const formData = new FormData();
         formData.append('file', file);
         const res = await api.post(`/api/projects/${projectId}/import/schedule`, formData, {
-            params: { page },
+            params: floorScope ? { page, floor_scope: floorScope } : { page },
             headers: { 'Content-Type': 'multipart/form-data' },
             timeout: 120000,  // Gemini 読み取りは数十秒かかる
         });
@@ -258,6 +261,21 @@ export const schedulesApi = {
     },
     list: async (projectId: string) => {
         const res = await api.get(`/api/projects/${projectId}/schedules`);
+        return res.data;
+    },
+    update: async (projectId: string, scheduleId: string, data: {
+        member_type?: string; width_mm?: number; depth_mm?: number;
+        remarks?: string; floor_scope?: string;
+    }) => {
+        const res = await api.put(`/api/projects/${projectId}/schedules/${scheduleId}`, data);
+        return res.data;
+    },
+    // 階を間違えて読ませた行を人が消すための経路（段階2-3 是正）。
+    // 階別断面は (階, 符号) が鍵なので、誤った階の行は読み直しても上書きされずに残り、
+    // 「その階 → 共通」の優先順位で誤った断面が最優先で採用されてしまう。
+    // 消す手段が製品UIに無いと、数量が黙って狂ったまま直せない。
+    remove: async (projectId: string, scheduleId: string) => {
+        const res = await api.delete(`/api/projects/${projectId}/schedules/${scheduleId}`);
         return res.data;
     },
 };

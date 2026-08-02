@@ -27,6 +27,11 @@ interface PageRow {
     floorLabel: string | null;
     confidence: number | null;
     floorId: string | null;      // FLOOR_PLAN のみ
+    // SCHEDULE のみ（段階2-3）: この断面リストが何階の断面か。
+    // null = 共通（階を特定しない断面表）。既定を「現在の階」にしない ──
+    // 階を特定した断面は他階から引き当てられないため、推測で階を付けると
+    // 他階の部材が「断面なし」になって数量の根拠が消える
+    scheduleFloorId: string | null;
     // AI が判定できたか。false は「その他と判定した」ではなく「判定できなかった」。
     // レート制限等で落ちた伏図がスキップ既定に紛れると階まるごと数量から消える
     aiOk: boolean;
@@ -178,6 +183,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 aiOk: ai ? ai.ok !== false : true,
                 aiError: ai?.error ?? null,
                 floorId: prev?.floorId ?? currentFloorId ?? null,
+                scheduleFloorId: prev?.scheduleFloorId ?? null,
             };
         });
         dispatch({ type: 'SET_PAGES', pages: rows });
@@ -201,7 +207,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             const entries = [...plan.schedules, ...plan.plans].map(p => ({
                 page: p.page,
                 role: p.role as 'FLOOR_PLAN' | 'SCHEDULE',
-                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : null,
+                // 符号表頁も階を送る（段階2-3）。実図面の柱リストは同一符号C1が
+                // 階ごとに違う断面を持つため、その階の断面として保存する。
+                // 未選択（null）は「共通」＝階の断面が無いときのフォールバック
+                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.scheduleFloorId,
             }));
             const res = await batchImportApi.start(
                 currentProject.id, currentFloorId, state.drawingId, state.mode, entries);
@@ -380,6 +389,23 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                                     ))}
                                                 </select>
                                             )}
+                                            {p.role === 'SCHEDULE' && (
+                                                // 断面リストが何階の断面か（柱リストは階ごとに断面が違う）。
+                                                // 既定は共通＝全階のフォールバック
+                                                <select
+                                                    value={p.scheduleFloorId ?? ''}
+                                                    title="この断面リストが適用される階（共通＝階の断面が無いときのフォールバック）"
+                                                    onChange={e => dispatch({
+                                                        type: 'PATCH_PAGE', page: p.page,
+                                                        patch: { scheduleFloorId: e.target.value || null },
+                                                    })}
+                                                    className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
+                                                    <option value="">断面の階: 共通</option>
+                                                    {floors.map(f => (
+                                                        <option key={f.id} value={f.id}>断面の階: {f.name}</option>
+                                                    ))}
+                                                </select>
+                                            )}
                                         </div>
                                     ))}
                                 </div>
@@ -422,7 +448,13 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         <div className="font-bold text-amber-300 mb-1">① 符号表を先に読取</div>
                                         {plan.schedules.length === 0
                                             ? <div className="text-xs text-gray-500">なし{(scheduleTotal ?? 0) === 0 && '（⚠ 符号表未登録のまま伏図を拾います）'}</div>
-                                            : plan.schedules.map(p => <div key={p.page} className="text-xs">p{p.page} {p.title ?? ''}</div>)}
+                                            : plan.schedules.map(p => (
+                                                <div key={p.page} className="text-xs">
+                                                    p{p.page} → 断面の階:{' '}
+                                                    {floors.find(f => f.id === p.scheduleFloorId)?.name ?? '共通'}
+                                                    {p.title ? ` ${p.title}` : ''}
+                                                </div>
+                                            ))}
                                     </div>
                                     <div className="rounded border border-indigo-600/50 bg-indigo-900/10 p-3">
                                         <div className="font-bold text-indigo-300 mb-1">② 伏図を順に取込</div>

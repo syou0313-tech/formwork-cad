@@ -3,6 +3,13 @@
 役割:
 - 断面リスト頁のAI読み取り結果を member_schedules へ保存（人間上書き行は保護）
 - 伏図取込時に部材符号（name）で寸法を引当てる
+
+2026-08-02 段階2-3（階別断面）:
+    実図面の柱リストは同一符号が階ごとに違う断面を持つ（UACJ p36: C1 が
+    9F=900×900 / 2F=900×1000 / 1F=1000×1050）。保存も引当も階（floor_scope）
+    を鍵に含める。階を特定しない行は「共通」に入り、その階の断面が無いときの
+    フォールバックになる。**階も共通も無い符号は既定値で埋めない**
+    （他階の断面を勝手に流用しない＝推測で金額を動かさない）。
 """
 import logging
 import re
@@ -12,7 +19,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models import MemberSchedule
+from src.db.models import FLOOR_SCOPE_COMMON, MemberSchedule
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +42,23 @@ def normalize_symbol(symbol: str) -> str:
     return re.sub(r"[\s\-‐－_・]", "", s)
 
 
+def normalize_floor_scope(scope: str | None) -> str:
+    """階スコープの正規化: 全角→半角・大文字化・空白除去。空なら「共通」。
+
+    値は Floor.name と同じ表記（"2F" "PH" 等）を使う。図面側の「２Ｆ」「2f」を
+    同じ鍵に寄せ、保存側（断面リスト頁）と引当側（伏図の階）で一致させる。
+    符号（normalize_symbol）と違いハイフンは残す（"B-1F" と "B1F" は別の階表記で、
+    寄せる根拠が無い）。列長 16 に収まらない表記は先頭 16 文字で切る。
+    """
+    if scope is None:
+        return FLOOR_SCOPE_COMMON
+    s = unicodedata.normalize("NFKC", str(scope)).upper()
+    s = re.sub(r"\s", "", s)
+    if not s:
+        return FLOOR_SCOPE_COMMON
+    return s[:16]
+
+
 def _infer_type(symbol: str, ai_type: str | None) -> str:
     if ai_type in _ALLOWED_TYPES:
         return ai_type
@@ -49,12 +73,34 @@ def _infer_type(symbol: str, ai_type: str | None) -> str:
 class MemberScheduleService:
 
     @staticmethod
+    async def floor_scope_for_floor(db: AsyncSession, floor_id: UUID) -> str | None:
+        """階ID → 階スコープ（"2F" 等）。引けなければ None。
+
+        None は「階が分からない」であって「共通」ではない。呼び出し側は
+        共通の断面だけで引当てる（推測の階名を作らない）。
+        """
+        from src.db.models import Floor
+        name = (await db.execute(
+            select(Floor.name).where(Floor.id == floor_id)
+        )).scalar_one_or_none()
+        return normalize_floor_scope(name) if name else None
+
+    @staticmethod
     async def save_extracted(
-        db: AsyncSession, project_id: UUID, schedules: list[dict], source_page: int | None = None,
+        db: AsyncSession, project_id: UUID, schedules: list[dict],
+        source_page: int | None = None, floor_scope: str | None = None,
     ) -> dict:
-        """AI抽出結果を保存する。人間が上書きした行（is_manual）は再読取でも消さない。"""
+        """AI抽出結果を保存する。人間が上書きした行（is_manual）は再読取でも消さない。
+
+        floor_scope: この断面リスト頁が属する階（"2F" 等）。指定が無ければ「共通」。
+            AI 側の契約（extract_member_schedule の応答）は変えていない。階は
+            「どの頁を読ませたか」を知っている呼び出し側（頁計画・管理UI）が与える。
+            行ごとに階が違う表（1枚に 9F/2F/1F が並ぶ柱リスト）に備えて
+            行の "floor_scope" キーがあればそちらを優先する。
+        """
+        page_scope = normalize_floor_scope(floor_scope)
         existing = {
-            row.symbol: row
+            (row.floor_scope, row.symbol): row
             for row in (await db.execute(
                 select(MemberSchedule).where(MemberSchedule.project_id == project_id)
             )).scalars().all()
@@ -66,6 +112,8 @@ class MemberScheduleService:
             symbol = normalize_symbol(s.get("symbol") or "")
             if not symbol:
                 continue
+            row_scope = (normalize_floor_scope(s.get("floor_scope"))
+                         if s.get("floor_scope") else page_scope)
             width_mm = s.get("width_mm")
             depth_mm = s.get("depth_mm")
             row_values = dict(
@@ -77,7 +125,7 @@ class MemberScheduleService:
                 confidence=float(s.get("confidence") or 0.8),
                 is_manual=False,
             )
-            row = existing.get(symbol)
+            row = existing.get((row_scope, symbol))
             if row is not None:
                 if row.is_manual:
                     skipped_manual += 1
@@ -85,8 +133,12 @@ class MemberScheduleService:
                 for k, v in row_values.items():
                     setattr(row, k, v)
             else:
-                db.add(MemberSchedule(id=uuid4(), project_id=project_id,
-                                      symbol=symbol, **row_values))
+                new_row = MemberSchedule(id=uuid4(), project_id=project_id,
+                                         floor_scope=row_scope, symbol=symbol, **row_values)
+                db.add(new_row)
+                # 同一頁に同じ (階, 符号) が2度出た場合に2行目で一意制約違反にならないよう、
+                # 追加した行も既知として持つ（後勝ちで上書き）
+                existing[(row_scope, symbol)] = new_row
             saved += 1
 
         await db.commit()
@@ -140,17 +192,43 @@ class MemberScheduleService:
                 m["height"] = row.depth
 
     @staticmethod
+    def _lookup_in_scope(rows: list, scope: str, symbol: str):
+        """指定スコープ内で符号を引く。完全一致 → 階プレフィクス付きの一意候補。
+
+        階プレフィクス（2C1）フォールバックは、符号表側が階を符号名に埋め込んで
+        いる図面（floor_scope が「共通」のまま 2C1/3C1 と並ぶ）への互換で残す。
+        候補が複数あれば引当てない（誤寸法より未確定を選ぶ）。
+        """
+        in_scope = [r for r in rows if r.floor_scope == scope]
+        for r in in_scope:
+            if r.symbol == symbol:
+                return r
+        suffix_hits = [r for r in in_scope
+                       if r.symbol != symbol
+                       and re.fullmatch(r"\d+" + re.escape(symbol), r.symbol)]
+        return suffix_hits[0] if len(suffix_hits) == 1 else None
+
+    @staticmethod
     async def apply_to_members(
         db: AsyncSession, project_id: UUID, members_data: list[dict],
+        floor_scope: str | None = None,
     ) -> tuple[list[dict], int, int]:
         """伏図の部材リストに符号表の寸法を引当てる。
 
-        - 完全一致を最優先
-        - 一致しない場合のみ「符号表側の階プレフィクス付き符号（2C1）が
-          部材符号（C1）で終わる」一意候補にフォールバック
-          （候補が複数階分あって曖昧なら引当てない＝誤寸法より未確定を選ぶ）
-        - 引当てた部材は確信度を 0.9 以上へ（寸法の根拠が符号表にあるため）
+        引当の順序（2026-08-02 段階2-3 で階を最優先に）:
+          1. その階（floor_scope）の断面 … 実図面の柱リストは階ごとに断面が違う
+          2. 「共通」の断面        … 階別に分かれていない表からのフォールバック
+          3. 上記いずれも無ければ**引当てない**。他階の断面は流用しない
+             （9F の 900×900 を 2F の柱に入れると数量が黙って狂う）
+        各段階の中では 完全一致 → 階プレフィクス付き符号（2C1）の一意候補 の順。
 
+        引当てた部材には出所を残す（呼び出し側が ai_extracted と根拠に書く）:
+          _schedule_symbol / _schedule_scope（使った階）/
+          _schedule_scope_source: "floor"（その階）| "common"（共通で代用）
+        引当てられなかった部材:
+          _schedule_status = "unresolved_floor" … 表に符号はあるが該当階も共通も無い
+                             ＝要確認（needs_review）にする対象
+          _schedule_status = "missing"          … 表にその符号自体が無い（従来どおり無処理）
         戻り値: (members_data, 引当件数, 符号表の行数)。
         行数 0（表が未読込）と「表はあるが引当 0 件」を呼び出し側が区別し、
         前者は W_SCHEDULE_EMPTY 警告として人間に届ける（2026-07-30 WS-B）
@@ -161,25 +239,50 @@ class MemberScheduleService:
         if not rows:
             return members_data, 0, 0
 
-        by_symbol = {r.symbol: r for r in rows}
+        floor = normalize_floor_scope(floor_scope) if floor_scope else None
+        # 探索順。階が分からない取込（階名が取れない・手動API）は「共通」だけを見る
+        scopes: list[tuple[str, str]] = []
+        if floor and floor != FLOOR_SCOPE_COMMON:
+            scopes.append((floor, "floor"))
+        scopes.append((FLOOR_SCOPE_COMMON, "common"))
+        all_scopes = {r.floor_scope for r in rows}
+
         matched = 0
+        unresolved = 0
         for m in members_data:
             symbol = normalize_symbol(m.get("name") or "")
             if not symbol:
                 continue
-            row = by_symbol.get(symbol)
+            row = None
+            source = None
+            for scope, kind in scopes:
+                row = MemberScheduleService._lookup_in_scope(rows, scope, symbol)
+                if row is not None:
+                    source = kind
+                    break
             if row is None:
-                suffix_hits = [r for r in rows
-                               if r.symbol.endswith(symbol) and r.symbol != symbol
-                               and re.fullmatch(r"\d+" + re.escape(symbol), r.symbol)]
-                if len(suffix_hits) == 1:
-                    row = suffix_hits[0]
-            if row is None:
+                # 他の階には断面がある符号か？ ＝「階が違うだけで値はある」状態。
+                # ここで他階の値を使うと誤寸法が黙って入るので使わず、要確認に落とす
+                other = [s for s in all_scopes
+                         if s not in {sc for sc, _ in scopes}
+                         and MemberScheduleService._lookup_in_scope(rows, s, symbol) is not None]
+                if other:
+                    m["_schedule_status"] = "unresolved_floor"
+                    m["_schedule_other_scopes"] = sorted(other)
+                    unresolved += 1
+                else:
+                    m["_schedule_status"] = "missing"
                 continue
             MemberScheduleService._apply_section(m, row)
             m["confidence"] = max(float(m.get("confidence") or 0.5), 0.9)
             m["_schedule_symbol"] = row.symbol
+            m["_schedule_scope"] = row.floor_scope
+            m["_schedule_scope_source"] = source
+            m["_schedule_status"] = "matched"
             matched += 1
 
-        logger.info(f"符号表引当: {matched}/{len(members_data)} 件（表 {len(rows)} 行）")
+        logger.info(
+            f"符号表引当: {matched}/{len(members_data)} 件"
+            f"（表 {len(rows)} 行・階 {floor or '指定なし'}・"
+            f"該当階なしで要確認 {unresolved} 件）")
         return members_data, matched, len(rows)

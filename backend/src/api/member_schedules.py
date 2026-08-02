@@ -11,13 +11,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.core.permissions import Role, has_permission
 from src.db.models import MemberSchedule, Project, User
 from src.services.drawing_preprocess_service import DrawingPreprocessService
-from src.services.member_schedule_service import MemberScheduleService, normalize_symbol
+from src.services.member_schedule_service import (
+    MemberScheduleService, normalize_floor_scope, normalize_symbol,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,8 @@ class ScheduleUpdate(BaseModel):
     width_mm: float | None = Field(default=None, ge=0, le=10000)
     depth_mm: float | None = Field(default=None, ge=0, le=10000)
     remarks: str | None = Field(default=None, max_length=255)
+    # 階別断面（段階2-3）。"2F" 等の階名。階を特定しない行は "共通"
+    floor_scope: str | None = Field(default=None, max_length=16)
 
 
 async def _verify_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Project:
@@ -50,7 +55,8 @@ def _require_member(current_user: User) -> None:
 
 def _row(r: MemberSchedule) -> dict:
     return {
-        "id": r.id, "symbol": r.symbol, "member_type": r.member_type,
+        "id": r.id, "symbol": r.symbol, "floor_scope": r.floor_scope,
+        "member_type": r.member_type,
         "width": r.width, "depth": r.depth, "remarks": r.remarks,
         "source_page": r.source_page, "confidence": r.confidence,
         "is_manual": r.is_manual,
@@ -63,6 +69,9 @@ async def import_schedule(
     file: UploadFile | None = File(None),
     drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照）"),
     page: int = Query(1, ge=1, description="PDF の場合に読み取るページ番号（1始まり）"),
+    floor_scope: str | None = Query(
+        None, max_length=16,
+        description="この断面リストが適用される階（'2F' 等）。未指定は '共通'（全階のフォールバック）"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -109,14 +118,17 @@ async def import_schedule(
                             detail=f"断面リストの読み取りに失敗しました: {result.get('error')}")
 
     schedules = result.get("schedules", [])
-    stats = await MemberScheduleService.save_extracted(db, project_id, schedules, source_page=page)
+    stats = await MemberScheduleService.save_extracted(
+        db, project_id, schedules, source_page=page, floor_scope=floor_scope)
 
     rows = (await db.execute(
         select(MemberSchedule).where(MemberSchedule.project_id == project_id)
-        .order_by(MemberSchedule.symbol)
+        .order_by(MemberSchedule.floor_scope, MemberSchedule.symbol)
     )).scalars().all()
     return {
-        "message": f"符号表を読み取りました（{stats['saved']} 件保存）",
+        "message": (f"符号表を読み取りました（{stats['saved']} 件保存・"
+                    f"階 {normalize_floor_scope(floor_scope)}）"),
+        "floor_scope": normalize_floor_scope(floor_scope),
         **stats,
         "total": len(rows),
         "schedules": [_row(r) for r in rows],
@@ -133,7 +145,7 @@ async def list_schedules(
     await _verify_project(db, project_id, org_id)
     rows = (await db.execute(
         select(MemberSchedule).where(MemberSchedule.project_id == project_id)
-        .order_by(MemberSchedule.symbol)
+        .order_by(MemberSchedule.floor_scope, MemberSchedule.symbol)
     )).scalars().all()
     return {"total": len(rows), "schedules": [_row(r) for r in rows]}
 
@@ -165,9 +177,19 @@ async def update_schedule(
         row.depth = body.depth_mm / 1000.0
     if body.remarks is not None:
         row.remarks = body.remarks
+    if body.floor_scope is not None:
+        row.floor_scope = normalize_floor_scope(body.floor_scope)
     row.is_manual = True
     row.confidence = 1.0
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # (階, 符号) が既存行と衝突。どちらを残すかは人が決めることなので、
+        # 黙って上書きせず「同じ階に同じ符号が既にある」と返す
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"階『{normalize_floor_scope(body.floor_scope)}』に符号が既に登録されています")
     return _row(row)
 
 

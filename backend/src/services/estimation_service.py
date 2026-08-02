@@ -22,11 +22,27 @@ from src.services.calculation_constants import (
     OPENING_AWARE_TYPES,
     SMALL_OPENING_THRESHOLD,
 )
+from src.db.queries.spatial_queries import SCHEDULE_GAP_PREDICATE, SCHEDULE_GAP_REASON
 from src.services.formwork_result import FormworkResult
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
 from src.services.auxiliary_items_service import AuxiliaryItemsService
 from src.utils.jis_round import jis_round
+
+
+def _exceeds_connection_threshold(area: float) -> bool:
+    """接続部が「1.0㎡を超える」か（公共建築数量積算基準の控除判定）。
+
+    契約精度（小数2位）へ丸めてから比べる。生の float で比べると、図面上は
+    ちょうど 1.0 ㎡ の接続部（例: 貫入0.500 × 断面周長2.000）が
+    1.0000000000000036 になり、3.6e-15 の計算誤差だけで「1.0㎡を超える」側へ
+    落ちて控除が発生する。根拠の文面（jis_round 済み）は「1.0 m²/面 ≤ 1.0m² →
+    控除なし」と表示しながら実際は控除する、という説明不能な状態になるため、
+    判定と表示を同じ丸めに揃える。
+    実測（2026-08-02 dev DB 全件）: 柱側・スラブ側でこの丸めにより判定が
+    変わる接続部は 0 件（境界±1e-6 に載る行が 0 件）。
+    """
+    return jis_round(area, 2) > CONNECTION_THRESHOLD
 
 logger = logging.getLogger(__name__)
 
@@ -308,13 +324,19 @@ class EstimationService:
                 })
             else:
                 # S2-8: effective_area = net_area（開口控除後の値）
-                await db.execute(text("""
+                # needs_review は「積算が立てたフラグ」だけを消す。取込が立てた
+                # 「符号表にこの階の断面が無い」は消さない（spatial_queries の
+                # SCHEDULE_GAP_PREDICATE と同じ規約・2026-08-02 段階2-3 是正）
+                await db.execute(text(f"""
                     UPDATE members SET
                         formwork_area = :fw,
                         concrete_volume = :cv,
                         effective_area = :ea,
-                        needs_review = FALSE,
-                        review_reason = NULL
+                        needs_review = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+                                            THEN TRUE ELSE FALSE END,
+                        review_reason = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+                                             THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
+                                             ELSE NULL END
                     WHERE id = :mid
                       AND COALESCE(is_locked, false) = false
                 """), {
@@ -564,7 +586,7 @@ class EstimationService:
                 faces = 2 if (run0 < col_run0 - TOL and run1 > col_run1 + TOL) else 1
                 contact_area = contact_w * bh  # 1面（1接続部）あたり
 
-                if contact_area > CONNECTION_THRESHOLD:
+                if _exceeds_connection_threshold(contact_area):
                     deduction += contact_area * faces
                     reasons.append(
                         f"梁({adj.name})接続 {faces}面 × {jis_round(contact_area, 2)} m²/面"
@@ -599,8 +621,33 @@ class EstimationService:
         - 側面 = 梁せい × スパン × 2
         - スラブ接続部: スラブが実際に取り付く側面のみ、スラブ厚 × 接触長さを控除
           （1接続部あたり 1.0m² 以下は控除しない）
+        - 柱接続部: 柱に**埋まっている長さ**（貫入長）× 断面周長(梁幅 + 梁せい×2)を控除
+          （1接続部あたり 1.0m² 以下は控除しない）
         - 旧実装は階内の最初のスラブを接触判定なしで両側面控除して break しており、
           端部梁（片側スラブ）の過大控除・離れたスラブの誤控除があったため是正
+        - 旧実装は隣接ループが SLB 以外を弾いており、柱側（_calc_column）が梁との
+          接続部を控除しているのに梁側は柱を見ない非対称があった
+
+        柱側とは控除する面が違う（2026-08-02 是正）:
+            柱側 _calc_column が引くのは「梁の端面（小口）が塞ぐ柱の側面」で、
+            これは柱の gross（周長×高さ）に実在する面である。
+            梁側の gross は 底面 + 側面×2 の3面だけで**端面を含まない**ため、
+            同じ式（接触長×梁せい）を梁から引くと gross に一度も入っていない面を
+            引くことになる。梁が実際に失うのは柱の中に入った区間の型枠面
+            ＝ 貫入長 × (梁幅 + 梁せい×2)。数値の対称性ではなく面の実態に合わせる。
+
+        拾い基準は変えていない: 梁のスパンを通り芯フルスパンで取るか柱内法で取るかは
+        会社の拾い基準の問題（檀社長ヒアリング未確定）。この控除は伏図の梁AABBが
+        柱AABBへ実際に食い込んでいる分だけを引くので、梁が柱面で切られている図面
+        （内法で入力された図面）では貫入長 0 ＝控除 0 になり、拾い基準を推測しない。
+
+        この是正が届く範囲（数量への経路）:
+            GIR/BEM は calculation_constants.HYBRID_B_TYPES に含まれるため、
+            API と内訳書が採用するのは幾何B（formwork_area_sfcgal）であって、
+            ここで作る A 値ではない。よってこの修正が動かすのは
+            社内Excel内訳書・監査PDFの積算A欄であり、契約数量（採用値）ではない。
+            幾何B側の柱-梁接触は compute_formwork_breakdown が面単位の実接触で
+            扱っており、本メソッドとは別系統（同じ非対称は持たない）。
         """
         try:
             # 梁の長手方向を判定（width > depth なら X方向）
@@ -660,7 +707,7 @@ class EstimationService:
                     if not covered:
                         continue
                     contact_area = slab_t * contact_len
-                    if contact_area > CONNECTION_THRESHOLD:
+                    if _exceeds_connection_threshold(contact_area):
                         deduction += contact_area
                         reasons.append(
                             f"スラブ({adj.name})接続({side_label}側) {slab_t:.3f}×{contact_len:.3f}"
@@ -672,7 +719,69 @@ class EstimationService:
                             f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
                         )
 
+            # 柱接続部: 梁の型枠面のうち「柱の中に入っている分」を控除する。
+            # gross = スパン × (梁幅 + 梁せい×2) なので、柱と長手方向に重なっている
+            # 長さ（貫入長）に同じ断面周長を掛ければ、控除後は柱面から柱面までの
+            # 型枠面になる。柱面で止まっている（貫入長 0）梁からは何も引かない。
+            for adj in adjacent:
+                if adj.type != 'COL':
+                    continue
+                cw, cd = adj.width or 0, adj.depth or 0
+                col_x0, col_x1 = adj.pos_x - cw / 2, adj.pos_x + cw / 2
+                col_y0, col_y1 = adj.pos_y - cd / 2, adj.pos_y + cd / 2
+                if w > d:
+                    col_run0, col_run1 = col_x0, col_x1
+                    col_cross0, col_cross1 = col_y0, col_y1
+                else:
+                    col_run0, col_run1 = col_y0, col_y1
+                    col_cross0, col_cross1 = col_x0, col_x1
+
+                # 直交方向に重なっていなければ、そもそも柱へ到達していない
+                if min(cross1, col_cross1) - max(cross0, col_cross0) < -TOL:
+                    continue
+
+                # 長手方向の重なり ＝ 梁が柱に埋まっている長さ。
+                # 通し梁（柱を貫通）なら柱の見付け幅がそのまま入り、端部梁なら
+                # 通り芯から柱面までの半幅が入る。伏図の梁が柱面までで切られていれば 0。
+                penetration = min(run1, col_run1) - max(run0, col_run0)
+                if penetration < -TOL:
+                    # 長手方向に離れている＝そもそも隣接していない。
+                    # 同じ通りに並ぶ柱を全部「接続部を検討した」と記録すると
+                    # 根拠ログが膨れて本当の判定が読めなくなるため、行を残さない
+                    continue
+                if penetration <= TOL:
+                    # 柱面でちょうど止まっている（貫入0）。「見たが引かなかった」は残す
+                    reasons.append(
+                        f"柱({adj.name})接続 貫入なし（柱面で止まる）→ 控除なし"
+                    )
+                    continue
+
+                # 埋まっている区間の型枠面 = 貫入長 × (梁幅 + 梁せい×2)
+                # ＝ gross と同じ断面周長。柱側 _calc_column が引くのは
+                # 「梁の端面が塞ぐ柱の側面」で、これとは別の面（二重控除ではない）。
+                contact_area = penetration * (beam_width + h * 2)
+
+                if _exceeds_connection_threshold(contact_area):
+                    deduction += contact_area
+                    reasons.append(
+                        f"柱({adj.name})接続 貫入{penetration:.3f}×断面周長"
+                        f"({beam_width:.3f}+{h:.3f}×2) = {jis_round(contact_area, 2)} m²"
+                        f" > {CONNECTION_THRESHOLD}m² → 控除"
+                    )
+                else:
+                    reasons.append(
+                        f"柱({adj.name})接続 貫入{penetration:.3f}×断面周長"
+                        f"({beam_width:.3f}+{h:.3f}×2) = {jis_round(contact_area, 2)} m²"
+                        f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
+                    )
+
             net = max(gross - deduction, 0.0)
+            # 控除前と控除後を必ず並べて残す（どちらか一方だけだと、
+            # 控除が効いたのか式が変わったのかを後から追えない）
+            reasons.append(
+                f"控除前 {jis_round(gross, 2)} m² − 接続部控除 {jis_round(deduction, 2)} m²"
+                f" = 控除後 {jis_round(net, 2)} m²"
+            )
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type=m.type,
                 gross_area=gross, deduction=deduction, net_area=net,

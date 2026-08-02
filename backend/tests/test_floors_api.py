@@ -2,11 +2,17 @@
 
 固定する仕様:
 - 階の追加・複製・更新・削除ができる（RC9階の実案件入力の前提）
-- 複製: 部材・開口・通り芯を新IDでコピー・pos_z は高さ差分でシフト・
+- 複製: 部材・開口・通り芯を新IDでコピー・**pos_z はそのままコピー**・
   ロック/確認済みは未確定に戻す・親子リンクは複製セット内で張り直す
-- elevation 変更は所属部材の pos_z を追従させる
+- elevation 変更でも **pos_z は書き換えない**
 - 削除: 最後の1階は不可・ロック部材が居る階は409・FK依存順で削除
 - IDOR: 他組織の階には触れない
+
+2026-08-02 段階2でZ基準を確定したため、pos_z に関する2件の期待値を反転させた。
+pos_z は「その階の床を0とした階内相対Z」で、世界座標は pos_z + floors.elevation。
+階を複製しても階の高さを変えても、部材の**階内での高さ**は変わらないので pos_z は動かない。
+旧実装は pos_z を絶対Zとみなして差分を足しており、階内相対で入る取込データと
+食い違っていた（規約の正典: backend/src/db/queries/spatial_queries.py 冒頭）。
 """
 from uuid import uuid4
 
@@ -59,7 +65,7 @@ class TestFloorCreate:
 
 
 class TestFloorDuplicate:
-    async def test_duplicate_shifts_z_resets_lock_and_remaps_parent(
+    async def test_duplicate_keeps_relative_z_resets_lock_and_remaps_parent(
         self, client: AsyncClient, async_db_session, test_user: User, floor_project,
     ):
         project, floor = floor_project
@@ -81,7 +87,8 @@ class TestFloorDuplicate:
             FROM members WHERE floor_id = :f ORDER BY name
         """), {"f": new_floor_id})).all()
         by_name = {r_.name: r_ for r_ in rows}
-        assert by_name["C1"].pos_z == 4.5          # 1.5 + (3.0 - 0.0)
+        # 階内相対Zなのでそのまま複製される（絶対Zは 1.5 + 新elevation 3.0 = 4.5 になる）
+        assert by_name["C1"].pos_z == 1.5
         assert by_name["C1"].is_locked is False    # 複製先は未確定
         # 親子は複製セット内の新IDへ張り直し（旧IDを指さない）
         assert by_name["W1"].parent_member_id is not None
@@ -96,18 +103,24 @@ class TestFloorDuplicate:
 
 
 class TestFloorUpdate:
-    async def test_elevation_change_moves_members(
+    async def test_elevation_change_keeps_pos_z(
         self, client: AsyncClient, async_db_session, test_user: User, floor_project,
     ):
+        """階の高さを変えても pos_z は動かない（階内相対Zだから階ごと一緒に動く）
+
+        世界での高さは pos_z + floors.elevation = 1.5 + 4.0 = 5.5 になるが、
+        それは3D形状を作るときに計算される値で、格納する pos_z は 1.5 のまま。
+        """
         project, floor = floor_project
         client.cookies.update(_cookies(test_user))
         r = await client.patch(f"/api/floors/{floor.id}",
                                json={"elevation": 4.0})
         assert r.status_code == 200, r.text
+        assert r.json()["elevation"] == 4.0
         z = (await async_db_session.execute(text(
             "SELECT min(pos_z) FROM members WHERE floor_id = :f"),
             {"f": str(floor.id)})).scalar_one()
-        assert z == 5.5  # 1.5 + 4.0
+        assert z == 1.5
 
 
 class TestFloorDelete:

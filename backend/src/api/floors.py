@@ -118,8 +118,12 @@ async def update_floor(
 ):
     """階の名称・高さを変更する。
 
-    elevation 変更時は所属部材の pos_z（中心規約・絶対座標）も同じ差分で追従させる。
-    追従しないと部材が旧の高さに取り残され3D表示・幾何計算が崩れる。
+    **pos_z は書き換えない**（2026-08-02 段階2でZ基準を確定）。
+    pos_z は「その階の床を0とした階内相対Z」で、世界座標は pos_z + floors.elevation。
+    階の高さを変えれば所属部材は自動的に一緒に動くため、pos_z を差分で足す必要はない。
+    旧実装は pos_z を絶対Zとみなして差分を足し込んでおり、階内相対で入る取込データと
+    食い違って「高さを直すたびに部材が階内でずれる」状態だった。
+    規約の正典: backend/src/db/queries/spatial_queries.py 冒頭
     """
     _require_member(current_user)
     floor = await _verify_floor(db, floor_id, org_id)
@@ -135,12 +139,9 @@ async def update_floor(
         floor.name = body.name
 
     if body.elevation is not None and body.elevation != floor.elevation:
-        delta = body.elevation - floor.elevation
-        await db.execute(
-            update(Member)
-            .where(Member.floor_id == floor_id)
-            .values(pos_z=Member.pos_z + delta)
-        )
+        # 部材の pos_z は触らない（階内相対のため階ごと動く）。
+        # 3D形状（solid_geometry）は次の積算実行で pos_z + 新 elevation から作り直される
+        # （geometry_hash の材料に elevation を含めてあるのでキャッシュで素通りしない）
         floor.elevation = body.elevation
 
     await db.commit()
@@ -157,7 +158,9 @@ async def duplicate_floor(
 ):
     """基準階を複製して新しい階を作る（RC造の同一平面階の展開用）。
 
-    - 部材・開口・通り芯を新IDで複製し、pos_z を高さの差分だけシフト
+    - 部材・開口・通り芯を新IDで複製する。**pos_z はそのまま複製する**
+      （階内相対Zなので、複製先の階でも床からの高さは同じ。世界座標は
+       複製先の floors.elevation を足して決まる・2026-08-02 段階2でZ基準を確定）
     - ロック（人間確定）と確認済みフラグは新しい階では未確定に戻す
       （別の階の物理的実体であり、人間の確定はその階で改めて行うため）
     - 計算値（formwork_area 等）はコピーし、次回積算実行で再計算される
@@ -171,8 +174,6 @@ async def duplicate_floor(
     )
     if dup.scalar_one() > 0:
         raise HTTPException(status_code=400, detail=f"階「{body.name}」は既に存在します")
-
-    delta_z = body.elevation - src_floor.elevation
 
     new_floor = Floor(id=uuid4(), project_id=src_floor.project_id,
                       name=body.name, elevation=body.elevation)
@@ -206,7 +207,8 @@ async def duplicate_floor(
             type=m.type, name=m.name,
             width=m.width, height=m.height, depth=m.depth,
             pos_x=m.pos_x, pos_y=m.pos_y,
-            pos_z=(m.pos_z + delta_z) if m.pos_z is not None else None,
+            # 階内相対Zなのでそのまま複製する（高さ差分は足さない）
+            pos_z=m.pos_z,
             offset_x=m.offset_x, offset_y=m.offset_y, offset_z=m.offset_z,
             relative_x=m.relative_x, relative_y=m.relative_y,
             is_anchor=m.is_anchor, pickup_order=m.pickup_order,

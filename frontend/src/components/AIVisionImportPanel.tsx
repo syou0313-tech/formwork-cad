@@ -36,7 +36,13 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [schedulePage, setSchedulePage] = useState(1);
     const [scheduleBusy, setScheduleBusy] = useState(false);
     const [scheduleTotal, setScheduleTotal] = useState(0);
-    const [schedulePreview, setSchedulePreview] = useState<Array<{ symbol: string; width: number | null; depth: number | null }>>([]);
+    // 階別断面（段階2-3）: 同一符号C1でも階ごとに断面が違う（9F=900×900 / 2F=900×1000）。
+    // どの階の断面リストを読ませているかを人が指定する。空＝共通（全階のフォールバック）
+    const [scheduleFloorScope, setScheduleFloorScope] = useState<string>('');
+    const [schedulePreview, setSchedulePreview] = useState<Array<{
+        id: string; symbol: string; floor_scope?: string;
+        width: number | null; depth: number | null;
+    }>>([]);
 
     const refreshSchedules = async () => {
         if (!currentProject) return;
@@ -44,8 +50,26 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             const { schedulesApi } = await import('@/services/api');
             const data = await schedulesApi.list(currentProject.id);
             setScheduleTotal(data.total ?? 0);
-            setSchedulePreview((data.schedules ?? []).slice(0, 6));
+            // 全件を出す（表示だけ枠内スクロール）。階を間違えて読ませた行は
+            // 読み直しても上書きされずに残り、その階の断面として最優先で採用される。
+            // 一覧に出ない行は人が消せない＝数量が黙って狂ったまま直せない（段階2-3 是正）
+            setSchedulePreview(data.schedules ?? []);
         } catch { /* 一覧取得失敗は致命的でない */ }
+    };
+
+    // 誤った階へ保存された符号表行の削除（人が消せる出口）
+    const handleDeleteSchedule = async (row: { id: string; symbol: string; floor_scope?: string }) => {
+        if (!currentProject) return;
+        const scope = row.floor_scope ?? '共通';
+        if (!window.confirm(`符号表から「階 ${scope} / ${row.symbol}」を削除します。よろしいですか？`)) return;
+        try {
+            const { schedulesApi } = await import('@/services/api');
+            await schedulesApi.remove(currentProject.id, row.id);
+            toast.success(`削除しました: 階 ${scope} / ${row.symbol}`);
+            await refreshSchedules();
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '符号の削除に失敗しました');
+        }
     };
     useEffect(() => { refreshSchedules(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -91,11 +115,14 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         const toastId = toast.loading('寸法表を読み取り中…（数十秒かかります）');
         try {
             const { schedulesApi } = await import('@/services/api');
-            const res = await schedulesApi.importSchedule(currentProject.id, scheduleFile, schedulePage);
+            const res = await schedulesApi.importSchedule(
+                currentProject.id, scheduleFile, schedulePage, scheduleFloorScope || null);
             setScheduleTotal(res.total ?? 0);
-            setSchedulePreview((res.schedules ?? []).slice(0, 6));
+            setSchedulePreview(res.schedules ?? []);
             const skipped = res.skipped_manual > 0 ? `（手修正済み ${res.skipped_manual} 件は保護）` : '';
-            toast.success(`寸法表を読み取りました: ${res.saved} 件${skipped}`, { id: toastId });
+            toast.success(
+                `寸法表を読み取りました: ${res.saved} 件 / 階 ${res.floor_scope ?? '共通'}${skipped}`,
+                { id: toastId });
         } catch (e: any) {
             toast.error(e.response?.data?.detail || '寸法表の読み取りに失敗しました', { id: toastId });
         } finally {
@@ -227,6 +254,18 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             onChange={(e) => setScheduleFile(e.target.files?.[0] ?? null)}
                             className="text-xs text-gray-300 flex-1 min-w-0"
                         />
+                        {/* この断面リストが「どの階の断面か」。柱リストは階ごとに断面が違う */}
+                        <select
+                            value={scheduleFloorScope}
+                            onChange={(e) => setScheduleFloorScope(e.target.value)}
+                            title="この断面リストが適用される階（共通＝階の断面が無いときのフォールバック）"
+                            className="px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded max-w-[9rem]"
+                        >
+                            <option value="">階: 共通</option>
+                            {(currentProject?.floors ?? []).map(f => (
+                                <option key={f.id} value={f.name}>階: {f.name}</option>
+                            ))}
+                        </select>
                         <input
                             type="number" min={1}
                             value={schedulePage}
@@ -243,11 +282,39 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         </button>
                     </div>
                     {schedulePreview.length > 0 && (
-                        <div className="text-xs text-gray-400 leading-relaxed">
-                            {schedulePreview.map(s =>
-                                `${s.symbol} ${s.width ? Math.round(s.width * 1000) : '?'}×${s.depth ? Math.round(s.depth * 1000) : '−'}`
-                            ).join(' ／ ')}
-                            {scheduleTotal > schedulePreview.length && ` …ほか${scheduleTotal - schedulePreview.length}件`}
+                        // 階の列を出す（同じ符号が複数階ぶん並ぶため、階が見えないと読めない）
+                        <div className="max-h-32 overflow-y-auto">
+                            <table className="w-full text-xs text-gray-300">
+                                <thead className="text-gray-500">
+                                    <tr className="text-left">
+                                        <th className="font-normal pr-2">階</th>
+                                        <th className="font-normal pr-2">符号</th>
+                                        <th className="font-normal pr-2">断面 b×D（mm）</th>
+                                        <th className="font-normal w-6"></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {schedulePreview.map((s, i) => (
+                                        <tr key={s.id ?? `${s.floor_scope ?? ''}-${s.symbol}-${i}`}>
+                                            <td className="pr-2 text-amber-300 whitespace-nowrap">{s.floor_scope ?? '共通'}</td>
+                                            <td className="pr-2 whitespace-nowrap">{s.symbol}</td>
+                                            <td className="pr-2 whitespace-nowrap">
+                                                {s.width ? Math.round(s.width * 1000) : '?'}×{s.depth ? Math.round(s.depth * 1000) : '−'}
+                                            </td>
+                                            <td className="text-right">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteSchedule(s)}
+                                                    title="この行を符号表から削除（階を間違えて読ませた行を消す）"
+                                                    className="px-1 text-gray-500 hover:text-red-400"
+                                                >
+                                                    ×
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
                         </div>
                     )}
                 </div>

@@ -63,17 +63,23 @@ class SpatialCalculationServiceV2:
         pos_x: float,
         pos_y: float,
         pos_z: float,
-        member_type: str
+        member_type: str,
+        floor_elevation: float = 0.0,
     ) -> str:
         """
         部材のジオメトリパラメータからSHA256ハッシュを計算
 
         Audit Caching用: このハッシュが変わらなければ再計算をスキップ可能
+
+        pos_z は階内相対（spatial_queries.py 冒頭の規約）なので、世界座標を決めるのは
+        pos_z + floor_elevation。階の登録高さもハッシュの材料に含める
+        （SQL 側 FIND_CHANGED_MEMBERS / CHECK_CACHE_HIT / UPDATE_GEOMETRY_HASHES と同じ材料・同じ順序）。
         """
         # 精度を3桁に丸めて浮動小数点誤差を吸収
         canonical = f"{round(width or 0, 3)}:{round(height or 0, 3)}:" \
                     f"{round(depth or 0, 3)}:{round(pos_x or 0, 3)}:" \
                     f"{round(pos_y or 0, 3)}:{round(pos_z or 0, 3)}:" \
+                    f"{round(floor_elevation or 0, 3)}:" \
                     f"{member_type or 'OTH'}"
         return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -127,13 +133,18 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     async def apply_auto_healing(db: AsyncSession, project_id: UUID) -> dict:
-        """Phase 2 Task 1: Auto-Healing (通り芯アンカー・ヒーリング)"""
-        logger.info(f"Applying Auto-Healing for project {project_id}")
+        """Phase 2 Task 1: Auto-Healing (通り芯アンカー・ヒーリング)
 
-        # 1. Z-Axis Healing
-        await db.execute(sq.HEAL_VERTICAL_ALIGNMENT, {"project_id": project_id})
+        X/Y の通り芯スナップだけを行う。**Z は一切触らない**（2026-08-02 段階2）。
+        旧実装は「f.elevation > 1.0 かつ pos_z < elevation - 1.0 なら pos_z に elevation を
+        足す」という推測的なZ自動治癒を含んでいた。Z基準が未定義だった時代の名残で、
+        実行のたびに一部の部材だけ絶対Zへ化ける＝二重加算の発生源だった。
+        pos_z は階内相対で格納する（spatial_queries.py 冒頭の規約）と決めたため、
+        座標を推測で書き換える処理は不要かつ有害なので削除した。
+        """
+        logger.info(f"Applying Auto-Healing (grid snap X/Y only) for project {project_id}")
 
-        # 2. Grid Snapping (X, Y)
+        # Grid Snapping (X, Y)
         await db.execute(sq.SNAP_TO_GRID_X, {"project_id": project_id})
 
         await db.execute(sq.SNAP_TO_GRID_Y, {"project_id": project_id})
@@ -365,13 +376,17 @@ class SpatialCalculationServiceV2:
             # WS-G 安全サブセット（2026-07-31）: EXISTS を同一プロジェクト・生存部材に限定。
             # 旧版は floors JOIN が無く、座標が重なる他案件・他テナントの部材や
             # ソフト削除済み部材まで減算候補に評価していた（テナント境界 兼 正確性）
+            # 2026-08-02 段階2: 減算相手を **同一階** に限定（s.floor_id = m.floor_id）。
+            # 階の一致条件が無いと、階をまたいだ部材が減算に効いて数量が下振れする
+            # （バッチ版 BATCH_DIFF_BY_TYPE_SAFE は元から階一致・こちらだけ抜けていた）。
+            # floor_id 一致はプロジェクト一致より強いので、テナント境界も同時に満たす。
             find_sql = text(f"""
                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
                 WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
                   AND COALESCE(m.is_deleted, false) = false
                   AND EXISTS (
-                      SELECT 1 FROM members s JOIN floors fs ON s.floor_id = fs.id
-                      WHERE fs.project_id = :project_id
+                      SELECT 1 FROM members s
+                      WHERE s.floor_id = m.floor_id
                       AND s.type IN ('{subtrahend_list}')
                       AND s.solid_geometry IS NOT NULL
                       AND COALESCE(s.is_deleted, false) = false
@@ -389,10 +404,12 @@ class SpatialCalculationServiceV2:
                         # SFCGAL は減算失敗のたび全ジオメトリを有理数表記で NOTICE ダンプする
                         # （数KB×数百回＝2026-07-30 実測の DB CPU 97% の一因）。数値に影響しない
                         await db.execute(text("SET LOCAL client_min_messages = WARNING"))
+                        # 減算相手は同一階のみ（上の find_sql と同じ規約）
                         calc_sql = text(f"""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
-                                SELECT array_agg(s.solid_geometry) FROM members s JOIN floors fs ON s.floor_id = fs.id
-                                WHERE fs.project_id = :project_id AND s.type IN ('{subtrahend_list}')
+                                SELECT array_agg(s.solid_geometry) FROM members s
+                                WHERE s.floor_id = members.floor_id
+                                AND s.type IN ('{subtrahend_list}')
                                 AND s.solid_geometry IS NOT NULL
                                 AND COALESCE(s.is_deleted, false) = false
                                 AND ST_ZMax(s.solid_geometry) >= ST_ZMin(members.net_geometry)
@@ -400,7 +417,7 @@ class SpatialCalculationServiceV2:
                                 AND s.solid_geometry &&& members.net_geometry
                             )) WHERE id = :t_id;
                         """)
-                        await db.execute(calc_sql, {"t_id": str(t_id), "project_id": str(project_id)})
+                        await db.execute(calc_sql, {"t_id": str(t_id)})
                     total_updated += 1
                 except Exception as e:
                     logger.error(f"Error calc net for {t_id}: {e}")
@@ -465,6 +482,7 @@ class SpatialCalculationServiceV2:
         project_id: UUID,
         mode: CalculationMode = CalculationMode.STANDARD,
         edge_face_policy: str | None = None,
+        on_floor_progress=None,
     ) -> tuple:
         """[Core Logic] v5.0 面単位接触面積 × 積算基準補正層（第2段）
 
@@ -478,6 +496,12 @@ class SpatialCalculationServiceV2:
            - 部材単位 JIS 丸め（小数2位）
         ③ 判定の内訳（面数・接触相手・控除採否）を breakdown として返し、
            calculation_reasons へ記録できるようにする（人間が検証可能な根拠）
+
+        Args:
+            on_floor_progress: `async (done, total, floor_name)` を受ける任意のコールバック。
+                面接触の取得を **階ごとに分けて** 呼ぶための進捗通知（2026-08-02 段階2-4）。
+                5階規模の実測でこの段階だけ286〜344秒かかり、その間ずっと進捗が
+                無更新だった（利用者からは固まったように見え、停滞検知にも触れる）。
 
         Returns:
             (area_map, breakdown)
@@ -496,10 +520,27 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_CONTACT_AREA_FUNC)
         await db.commit()
 
-        rows = (await db.execute(sq.CALC_FACE_CONTACTS, {
-            "project_id": str(project_id)
-        })).all()
-        logger.debug(f"compute_formwork_breakdown: {len(rows)} face-contact rows")
+        # 面接触は **階ごとに** 引く。接触相手の探索が同一階に閉じている
+        # （CALC_FACE_CONTACTS の LATERAL が m2.floor_id = sf.floor_id）ため、
+        # 階ごとの結果を連結したものは案件まるごと1回で引いた結果と行集合として等しい。
+        # 分ける目的は数量ではなく、長時間かかるこの段階の進捗を人へ出すこと。
+        floor_rows = (await db.execute(
+            sq.LIST_FLOORS_ORDERED, {"project_id": str(project_id)})).all()
+        rows: list = []
+        total_floors = len(floor_rows)
+        for idx, fr in enumerate(floor_rows, start=1):
+            rows.extend((await db.execute(sq.CALC_FACE_CONTACTS_ONE_FLOOR, {
+                "project_id": str(project_id),
+                "floor_id": str(fr[0]),
+            })).all())
+            if on_floor_progress is not None:
+                try:
+                    await on_floor_progress(idx, total_floors, fr[1])
+                except Exception as progress_err:
+                    # 進捗通知の失敗で数量計算を落とさない（通知は付帯機能）
+                    logger.warning(f"floor progress report failed: {progress_err}")
+        logger.debug(
+            f"compute_formwork_breakdown: {len(rows)} face-contact rows / {total_floors} floors")
 
         # 面ごとに接触を集約（同一面に複数の上位部材が接触し得る）
         # 小口（端部の見付け面）を計上するかは案件ごとの人間の判断。
@@ -649,16 +690,20 @@ class SpatialCalculationServiceV2:
     async def calculate_formwork_areas(
         db: AsyncSession,
         project_id: UUID,
-        mode: CalculationMode = CalculationMode.STANDARD
+        mode: CalculationMode = CalculationMode.STANDARD,
+        on_floor_progress=None,
     ) -> dict:
         """
         型枠面積を計算し、DBに保存する。
         計算できなかった部材には needs_review フラグを立てる。
-        
+
+        on_floor_progress: 面接触の取得を階ごとに進めるたびに呼ばれる任意のコールバック
+        （進捗の階単位報告・compute_formwork_breakdown を参照）
+
         Returns: dict with 'calculated', 'needs_review', 'total' counts
         """
         area_map, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
-            db, project_id, mode
+            db, project_id, mode, on_floor_progress=on_floor_progress
         )
 
         if mode == CalculationMode.STANDARD:
@@ -897,22 +942,11 @@ class SpatialCalculationServiceV2:
         )
 
         # Audit Caching: 計算完了後にハッシュを更新
-        # 次回計算時にハッシュ比較でスキップ可能にする
-        hash_update_sql = text("""
-            UPDATE members m SET geometry_hash = encode(
-                sha256(
-                    (ROUND(COALESCE(width, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(height, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(depth, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
-                     COALESCE(type, 'OTH'))::bytea
-                ), 'hex'
-            )
-            FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id
-        """)
-        await db.execute(hash_update_sql, {"project_id": project_id})
+        # 次回計算時にハッシュ比較でスキップ可能にする。
+        # ハッシュの材料は spatial_queries.UPDATE_GEOMETRY_HASHES に一本化する
+        # （同じ式をここに複製すると、材料を足した時に片方だけ古くなって
+        #   「更新した材料で判定 / 別の材料で保存」というズレが静かに起きる）
+        await db.execute(sq.UPDATE_GEOMETRY_HASHES, {"project_id": str(project_id)})
         await db.commit()
 
         if on_progress:
@@ -1218,9 +1252,10 @@ class SpatialCalculationServiceV2:
 
         バッチSQLが失敗した場合に使用。遅いが確実。
         """
-        # 減算者(subtrahend)も必ず同一プロジェクト内に限定する。
-        # 絞り込みなしだと座標が重なる他プロジェクト・他テナントの部材で
-        # net_geometry が汚染され、数量が非決定的になる。
+        # 減算者(subtrahend)は同一階に限定する（2026-08-02 段階2）。
+        # 旧版はプロジェクト内なら階をまたいでも減算対象にしており、
+        # 全階が同じZ帯に重なっていた状態と相まって他階の部材で削られていた。
+        # floor_id 一致はプロジェクト一致より強い条件なのでテナント境界も満たす。
         subtrahend_list = "', '".join(subtrahend_types)
         find_sql = text(f"""
             SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
@@ -1229,8 +1264,7 @@ class SpatialCalculationServiceV2:
               AND COALESCE(m.is_deleted, false) = false
               AND EXISTS (
                   SELECT 1 FROM members s
-                  JOIN floors fs ON s.floor_id = fs.id
-                  WHERE fs.project_id = :project_id
+                  WHERE s.floor_id = m.floor_id
                     AND s.type IN ('{subtrahend_list}')
                     AND s.id != m.id
                     AND COALESCE(s.is_deleted, false) = false
@@ -1242,34 +1276,56 @@ class SpatialCalculationServiceV2:
             find_sql, {"project_id": str(project_id), "target_type": target_type}
         )).all()]
 
+        # 減算相手は1件ずつ順に引く（2026-08-02 是正）。
+        # 旧実装は ST_Union(s.solid_geometry) で相手をまとめてから ST_3DDifference に
+        # 渡していたが、**ST_Union は PolyhedralSurface を扱えない**
+        # （実測: `Unknown geometry type: 13 - PolyhedralSurface`）。
+        # 例外は logger.debug で握り潰されるため、この退避路は「遅いが確実」どころか
+        # **常に1件も減算せず、しかも誰にも知らせない** 状態だった。
+        # バッチSQLが落ちた案件だけが、控除の入らない過大な数量を静かに受け取る。
+        # 相手を1件ずつ回せば ST_Union を通らずに済む（退避路の役割どおり遅いが確実）。
+        pick_subs = text(f"""
+            SELECT s.id FROM members s
+            WHERE s.floor_id = (SELECT floor_id FROM members WHERE id = :t_id)
+              AND s.type IN ('{subtrahend_list}')
+              AND s.id != :t_id
+              AND COALESCE(s.is_deleted, false) = false
+              AND s.solid_geometry IS NOT NULL
+              AND s.solid_geometry &&& (SELECT net_geometry FROM members WHERE id = :t_id)
+        """)
+        calc_sql = text("""
+            UPDATE members SET net_geometry = COALESCE(
+                ST_Force3D(ST_3DDifference(
+                    net_geometry,
+                    (SELECT s.solid_geometry FROM members s WHERE s.id = :s_id)
+                )),
+                net_geometry
+            ) WHERE id = :t_id
+        """)
+
         count = 0
+        failures = 0
         for t_id in ids:
-            try:
-                async with db.begin_nested():
-                    calc_sql = text(f"""
-                        UPDATE members SET net_geometry = (
-                            SELECT COALESCE(
-                                ST_Force3D(ST_3DDifference(
-                                    net_geometry,
-                                    (SELECT ST_Union(s.solid_geometry)
-                                     FROM members s
-                                     JOIN floors fs ON s.floor_id = fs.id
-                                     WHERE fs.project_id = :project_id
-                                       AND s.type IN ('{subtrahend_list}')
-                                       AND s.id != members.id
-                                       AND COALESCE(s.is_deleted, false) = false
-                                       AND s.solid_geometry &&& members.net_geometry)
-                                )),
-                                net_geometry
-                            )
-                        ) WHERE id = :t_id
-                    """)
-                    await db.execute(calc_sql, {"t_id": str(t_id), "project_id": str(project_id)})
+            sub_ids = [r[0] for r in (await db.execute(pick_subs, {"t_id": str(t_id)})).all()]
+            carved = False
+            for s_id in sub_ids:
+                try:
+                    async with db.begin_nested():
+                        await db.execute(calc_sql, {"t_id": str(t_id), "s_id": str(s_id)})
+                    carved = True
+                except Exception as e:
+                    failures += 1
+                    # 減算の失敗は数量が過大になる方向へ効く。黙って捨てない
+                    logger.warning(
+                        f"Fallback diff failed: target={t_id} subtrahend={s_id}: {e}")
+            if carved:
                 count += 1
-            except Exception as e:
-                logger.debug(f"Fallback diff failed for {t_id}: {e}")
 
         await db.commit()
+        if failures:
+            logger.warning(
+                f"Fallback diff for {target_type}: {failures} 件の減算に失敗しました"
+                "（その分だけ数量が過大になります）")
         return count
 
     @staticmethod
@@ -1325,6 +1381,16 @@ class SpatialCalculationServiceV2:
                     "mode": "skipped"
                 }
 
+        # === Step 0.5: 3Dソリッドを格納パラメータから再生成 ===
+        # pos_z（階内相対）と floors.elevation から絶対Zのソリッドを作り直す。
+        # 再計算のたびに必ず通す理由（2026-08-02 段階2）:
+        #   このパイプラインは solid_geometry を「既にあるもの」として使うため、
+        #   ここを通さないと Z 規約を直しても既存案件のソリッドは古い高さのまま残り、
+        #   再計算しても数量が変わらない＝直したつもりで直っていない沈黙になる。
+        #   ソリッドは常にパラメータからの導出値（書き手は本SQLと部材単体編集のみ）なので
+        #   作り直しは冪等。2Dフットプリント(geometry)は取込・部材編集の担当なので触らない。
+        await SpatialCalculationServiceV2.generate_solids(db, project_id)
+
         # === Step 1: バッチ差分計算 ===
         net_result = await SpatialCalculationServiceV2.calculate_net_geometries_batch(
             db, project_id, task_id
@@ -1351,11 +1417,24 @@ class SpatialCalculationServiceV2:
         # === Step 3: 型枠面積計算 ===
         if task_id:
             await ProgressService.update_progress(
-                task_id, percent=90, message="型枠面積を計算中...", phase="FORMWORK"
+                task_id, percent=85, message="型枠面積を計算中...", phase="FORMWORK"
+            )
+
+        # 進捗の階単位報告（2026-08-02 段階2-4）。
+        # この段階は5階の実測で286〜344秒かかる。1回の更新だけだとその間ずっと
+        # 無更新になり、利用者からは固まって見える（停滞検知にも触れる）。
+        async def _report_floor(done: int, total: int, floor_name: str):
+            if not task_id or total <= 0:
+                return
+            await ProgressService.update_progress(
+                task_id,
+                percent=85 + int(10 * done / total),   # 85 → 95
+                message=f"型枠面積を計算中... {floor_name}（{done}/{total}階）",
+                phase="FORMWORK",
             )
 
         f_count = await SpatialCalculationServiceV2.calculate_formwork_areas(
-            db, project_id
+            db, project_id, on_floor_progress=_report_floor
         )
 
         # === Step 4: ハッシュ更新（次回キャッシュ用） ===

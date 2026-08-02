@@ -18,6 +18,12 @@ class Base(DeclarativeBase):
     pass
 
 
+# 符号表（member_schedules）で「階を特定しない行」を表す階スコープ値（2026-08-02 段階2-3）。
+# 断面リストが階別に分かれていない図面・階が読み取れなかった頁の行はここに入り、
+# 伏図取込では「その階の断面が無いときのフォールバック」として使われる。
+FLOOR_SCOPE_COMMON = "共通"
+
+
 class TaskStatus(str, enum.Enum):
     PENDING = "PENDING"
     RUNNING = "RUNNING"
@@ -539,17 +545,30 @@ class MemberSchedule(Base):
     別ページの断面リストに載るのが標準。断面リスト頁のAI読み取り結果を
     符号→寸法の対応表として保持し、伏図取込時に符号で引当てる。
     人間が管理UIから上書き可能（AI読取値は既定であって固定でない）。
+
+    2026-08-02 段階2-3: 実図面の柱リストは**同一符号が階ごとに違う断面**を持つ
+    （UACJ p36: C1 が 9F=900×900 / 2F=900×1000 / 1F=1000×1050）。
+    一意キーが (project_id, symbol) のままだと階別断面を保持できず、
+    複数階ぶんの一括保存が一意制約違反で落ちる。
+    一意キーを (project_id, floor_scope, symbol) にして階別に保持する。
     """
     __tablename__ = "member_schedules"
     __table_args__ = (
         Index("ix_member_schedules_project_id", "project_id"),
-        Index("uq_member_schedules_project_symbol", "project_id", "symbol", unique=True),
+        Index("uq_member_schedules_project_floor_symbol",
+              "project_id", "floor_scope", "symbol", unique=True),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_id = Column(UUID(as_uuid=True),
                         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
 
+    # 断面が適用される階（Floor.name と同じ表記・"2F" 等）。
+    # 階を特定しない行（全階共通の断面表・階が読み取れなかった頁）は "共通"。
+    # NULL を使わない: 一意制約は NULL 同士を重複と見なさないため、
+    # 「階不明の同一符号」が何行でも入ってしまい、引当が曖昧になる
+    floor_scope = Column(String(16), nullable=False,
+                         server_default=FLOOR_SCOPE_COMMON, default=FLOOR_SCOPE_COMMON)
     symbol = Column(String(32), nullable=False)      # 正規化済み符号（C1, G1, B2 …）
     member_type = Column(String(10), nullable=False)  # COL/GIR/BEM/WAL/SLB/OTH
     width = Column(Float, nullable=True)              # m（断面 b）

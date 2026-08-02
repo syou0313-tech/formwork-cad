@@ -31,6 +31,7 @@ class BatchImportService:
 
         戻り値: {"task_status": "COMPLETED"|"FAILED", "result": {...}}
         """
+        from src.db.models import FLOOR_SCOPE_COMMON
         from src.services.drawing_preprocess_service import DrawingPreprocessService
         from src.services.import_pipeline_service import ImportPipelineService
         from src.services.member_schedule_service import MemberScheduleService
@@ -53,6 +54,15 @@ class BatchImportService:
                        "pages": page_results})
             entry: dict = {"page": page_no, "role": "SCHEDULE", "status": "running"}
             try:
+                # 階別断面（段階2-3）: 頁計画で階を指定された符号表頁はその階の断面として
+                # 保存する（実図面の柱リストは同一符号C1が階ごとに違う断面を持つ）。
+                # 階の指定が無い頁は「共通」＝全階のフォールバックとして保存する
+                sched_floor_id = p.get("floor_id")
+                floor_scope = (
+                    await MemberScheduleService.floor_scope_for_floor(
+                        db, UUID(str(sched_floor_id)))
+                    if sched_floor_id else None
+                )
                 image_bytes, image_mime, _ = DrawingPreprocessService.prepare_image(
                     content, page=page_no)
                 res = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
@@ -62,8 +72,10 @@ class BatchImportService:
                         "message": res.get("error")}])
                 else:
                     stats = await MemberScheduleService.save_extracted(
-                        db, project_id, res.get("schedules", []), source_page=page_no)
-                    entry.update(status="done", saved=stats["saved"])
+                        db, project_id, res.get("schedules", []), source_page=page_no,
+                        floor_scope=floor_scope)
+                    entry.update(status="done", saved=stats["saved"],
+                                 floor_scope=floor_scope or FLOOR_SCOPE_COMMON)
             except Exception as e:
                 logger.exception(f"符号表頁 {page_no} の処理に失敗")
                 entry.update(status="failed",

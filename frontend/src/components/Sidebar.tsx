@@ -181,10 +181,19 @@ export default function Sidebar() {
 
             setCalculationMessage('積算を実行中...');
             const startedAt = Date.now();
-            const TIMEOUT_MS = 10 * 60 * 1000;
+            // 画面側の待ち時間は **サーバ側の上限より後ろ** に置く（2026-08-02 段階2-4 是正）。
+            // 旧値 10分は backend の calculate_project_geometries（soft 1800秒 / hard 2100秒）
+            // より手前で切れており、実測 0.55秒/部材 を当てると7階（約1,100部材）で
+            // 画面だけが先に「タイムアウト」を出す。サーバはその後も走り続けて
+            // 正しい結果を書くので、利用者には理由不明の失敗に見えていた。
+            // 35分＝サーバの hard time_limit(2100秒)。ここに到達したらタスク自体が
+            // 既に殺されているので、待ち続ける意味がない。
+            const TIMEOUT_MS = 35 * 60 * 1000;
             for (;;) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
                 if (Date.now() - startedAt > TIMEOUT_MS) {
+                    // 打ち切る側がワーカー枠も解放する（放置すると枠を占有し続ける）
+                    try { await spatialCalcApi.cancelTask(taskId); } catch { /* 中止失敗は握る */ }
                     throw new Error('積算がタイムアウトしました。時間をおいて再実行してください');
                 }
                 let statusData;
@@ -197,6 +206,10 @@ export default function Sidebar() {
                 if (statusData.status === 'FAILED') {
                     throw new Error(statusData.error || '積算に失敗しました');
                 }
+                // 多階案件は数分〜十数分かかる。経過を出さないと「固まった」と誤解される
+                const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
+                setCalculationMessage(
+                    elapsedMin >= 1 ? `積算を実行中...（経過 ${elapsedMin} 分）` : '積算を実行中...');
                 setCalculationProgress(prev => Math.min(90, (prev || 0) + 5));
             }
 

@@ -427,15 +427,32 @@ class OpeningProcessingService:
 
     @staticmethod
     async def ensure_wkt_for_project(db: AsyncSession, project_id: UUID):
-        """プロジェクト内のWKT不足を開口部を一括更新"""
-        # geometryがNULLのものを対象にする
-        sql = text("""
+        """プロジェクト内の開口部3D形状（WKT）を必要な分だけ作り直す
+
+        対象は「まだ無い開口」＋「壁の高さが変わって位置がずれた開口」。
+        開口の3D形状は壁の絶対Zに貼り付いた実体なので、壁が動いたのに作り直さないと
+        壁のソリッドと交差しなくなり、開口控除が黙って消える（数量が過大になる）。
+        判定は保存済み形状の下端Zと、今の壁から導く下端Zの突合で行う（1mm 許容）。
+        """
+        # 壁の下端Z（絶対）= pos_z（階内相対の中心） + floors.elevation − height/2
+        # 開口の下端Z（絶対）= 壁の下端Z + offset_z
+        expected_bottom_z = (
+            "(COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)"
+            " - COALESCE(m.height, 3.0) / 2.0 + COALESCE(o.offset_z, 0))"
+        )
+        sql = text(f"""
             SELECT o.id, o.width, o.height, o.offset_x, o.offset_z,
-                   ST_AsText(m.geometry) as m_geom_wkt, m.pos_z as m_z, m.height as m_h, m.depth as m_depth
+                   ST_AsText(m.geometry) as m_geom_wkt,
+                   (COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)) as m_z,
+                   m.height as m_h, m.depth as m_depth
             FROM openings o
             JOIN members m ON o.member_id = m.id
             JOIN floors f ON m.floor_id = f.id
-            WHERE f.project_id = :pid AND o.geometry IS NULL
+            WHERE f.project_id = :pid
+              AND (
+                  o.geometry IS NULL
+                  OR ABS(ST_ZMin(o.geometry) - {expected_bottom_z}) > 0.001
+              )
         """)
         rows = (await db.execute(sql, {"pid": project_id})).fetchall()
 
@@ -444,7 +461,9 @@ class OpeningProcessingService:
             # Wall "thickness" (depth in Member)
             thickness = row.m_depth if row.m_depth else 0.2
 
-            # pos_z は部材「中心」の絶対Z（全アプリ共通規約）。
+            # m_z は SQL 側で絶対Zの中心（pos_z + floors.elevation）に直してある。
+            # pos_z 自体は階内相対（spatial_queries.py 冒頭の規約）なので、
+            # ここで elevation を足さないと開口だけ1階の高さに置かれて壁を貫かない。
             # update_opening_wkt が要求するのは壁の「下端」Zのため h/2 を引いて渡す
             wall_height = row.m_h if row.m_h else 3.0
             wall_base_z = (row.m_z or 0.0) - wall_height / 2.0
