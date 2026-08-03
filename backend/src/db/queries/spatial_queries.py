@@ -884,6 +884,9 @@ SELECT
     sf.face_area,
     m2.id AS other_id,
     m2.type AS other_type,
+    -- 相手の符号（C1・G12 等）。人が控除を検算するとき「何と接触して引かれたか」は
+    -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
+    m2.name AS other_name,
     CASE WHEN m2.id IS NULL THEN NULL
          ELSE pg_temp.safe_contact_area(
              sf.face_geom,
@@ -893,7 +896,7 @@ SELECT
     END AS contact_area
 FROM side_faces sf
 LEFT JOIN LATERAL (
-    SELECT m2.id, m2.type, m2.solid_geometry
+    SELECT m2.id, m2.type, m2.name, m2.solid_geometry
     FROM members m2
     WHERE
       -- 接触相手は**同一階**に限る（2026-08-02 段階2）。

@@ -16,6 +16,17 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.breakdown_axes import (
+    FORMWORK_TYPE_LABELS,   # noqa: F401  既存の import 元を壊さないための再エクスポート
+    LOCATION_TYPE_LABELS,   # noqa: F401  （実体は breakdown_axes・2026-08-03 移設）
+    axes_for_member,
+    build_breakdown_context,
+    classification_label as _classification_label,
+    core_item_key,
+    core_item_key_candidates,
+    row_group_key,
+    row_sort_key,
+)
 from src.services.calculation_constants import (
     CONNECTION_THRESHOLD,
     HYBRID_B_TYPES,
@@ -50,17 +61,11 @@ logger = logging.getLogger(__name__)
 # ============================================================
 # 型枠区分の日本語ラベル（S1-B 追加・社内フォーマット出力用）
 # ============================================================
-
-FORMWORK_TYPE_LABELS = {
-    "NORMAL": "普通型枠",
-    "EXPOSED": "打放型枠",
-}
-
-LOCATION_TYPE_LABELS = {
-    "FOUNDATION": "基礎部",
-    "ABOVE_GROUND": "地上部",
-    "EQUIPMENT_FOUNDATION": "設備基礎",
-}
+#
+# FORMWORK_TYPE_LABELS / LOCATION_TYPE_LABELS / _classification_label の実体は
+# breakdown_axes.py へ移設（2026-08-03 段階3-1）。
+# 単価カタログ（unit_price_service）も同じ定数を読むようにして二重定義を無くした。
+# 上の import は、既存の import 元（tests / 他サービス）を壊さないための再エクスポート。
 
 
 def _horizontal_length(m) -> float:
@@ -71,13 +76,6 @@ def _horizontal_length(m) -> float:
     延長と誤認して補助項目（目地棒・止水板）が桁違いに過小になる（2026-07-28 敵対レビュー検出）。
     """
     return max(float(m.width or 0), float(m.depth or 0))
-
-
-def _classification_label(formwork_type: str, location_type: str) -> str:
-    """型枠区分の組み合わせから日本語ラベルを生成"""
-    ft = FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type)
-    lt = LOCATION_TYPE_LABELS.get(location_type, location_type)
-    return f"{ft} {lt}"
 
 
 # ============================================================
@@ -127,6 +125,126 @@ def _positive(value) -> float | None:
     return num if num > 0 else None
 
 
+# ============================================================
+# 内訳書の行を組む（2026-08-03 段階3-1）
+# ============================================================
+
+
+def build_breakdown_rows(
+    results,
+    member_by_id: dict,
+    adopted_by_member: dict,
+    excluded_types=(),
+    context: dict | None = None,
+) -> list[dict]:
+    """採用値を「部位グループ × 階 × 型枠区分」の行へ積み上げる唯一の関数
+
+    ここが内訳書（Excel・画面プレビュー・単価の引き当て）の共通の出所になる。
+    出力側でもう一度集計し直すと、画面と Excel で数字が食い違う。
+
+    ## 総量は動かない
+    1部材は必ず1行にだけ入る（`row_group_key` は全部材に対して一意に決まる）。
+    軸を増やしても行が細かく割れるだけで、採用値の合計は変わらない。
+    `tests/test_internal_breakdown_export.py::test_row_quantities_sum_to_total` が固定。
+
+    ## 軸を足す側へ
+    この関数は直さない。`breakdown_axes.py` の
+    `BREAKDOWN_ROW_AXES` / `CORE_PRICE_AXES` / `axes_for_member` を直す。
+
+    Args:
+        results: FormworkResult のリスト（member_type / formwork_type / location_type を持つ）
+        member_by_id: member_id(str) → members×floors の行（floor_id/floor_name/elevation）
+        adopted_by_member: member_id(str) → (採用面積, 採用体積, 出所)。採用値のSSoT
+        excluded_types: コア型枠から外す部材種別（特殊型枠7種）。
+            内訳書では別セクションで掲げるため、ここで二重計上しない
+        context: プロジェクト単位の前計算（build_breakdown_context の戻り値）
+
+    Returns:
+        行の list（内訳書に並べる順）。各行は軸・ラベル・数量・member_ids・単価キーを持つ
+    """
+    grouped: dict[tuple, dict] = {}
+    for r in results:
+        if r.member_type in excluded_types:
+            continue
+        adopted = adopted_by_member.get(r.member_id)
+        if adopted is None:
+            # 採用値が無い＝集計の対象外。数量を勝手に 0 で作らない
+            continue
+        fw_sum, cv_sum = adopted[0], adopted[1]
+
+        axes = axes_for_member(
+            member_by_id.get(r.member_id),
+            formwork_type=r.formwork_type,
+            location_type=r.location_type,
+            member_type=r.member_type,
+            context=context,
+        )
+        key = row_group_key(axes)
+        row = grouped.get(key)
+        if row is None:
+            row = {
+                **axes,
+                "count": 0,
+                "formwork_area": 0.0,
+                "concrete_volume": 0.0,
+                "member_ids": [],
+                # 単価キー（現行の全軸）と、旧キーへ落ちる候補列。
+                # 候補の順に引いて最初に当たった単価を使う（unit_price 側で解決）
+                "item_key": core_item_key(axes),
+                "item_key_candidates": core_item_key_candidates(axes),
+            }
+            grouped[key] = row
+        row["count"] += 1
+        row["formwork_area"] += fw_sum
+        row["concrete_volume"] += cv_sum
+        row["member_ids"].append(str(r.member_id))
+
+    rows = sorted(grouped.values(), key=row_sort_key)
+    for row in rows:
+        # 丸めは「部材単位で jis_round(2) 済みの値の単純和」を最後に一度だけ整える。
+        # 部材値がすでに小数2位なので、この丸めで値は変わらない（浮動小数の桁ゴミ落とし）
+        row["formwork_area"] = jis_round(row["formwork_area"], 2)
+        row["concrete_volume"] = jis_round(row["concrete_volume"], 3)
+    return rows
+
+
+def rollup_classification(rows: list[dict]) -> list[dict]:
+    """内訳書の行を旧来の6区分（型枠種別 × 部位区分）へ畳む
+
+    by_classification は accuracy.py / audit_report_service.py / 旧テストが読む。
+    別集計で作り直すと畳んだ値と行の値がずれるため、**必ず行から畳む**。
+    畳む前後で合計が変わらないことは
+    tests/test_internal_breakdown_export.py::test_classification_is_rollup_of_rows が固定。
+    """
+    merged: dict[tuple[str, str], dict] = {}
+    for row in rows:
+        ck = (row["formwork_type"], row["location_type"])
+        item = merged.get(ck)
+        if item is None:
+            item = {
+                "formwork_type": row["formwork_type"],
+                "location_type": row["location_type"],
+                "label": _classification_label(*ck),
+                "count": 0,
+                "formwork_area": 0.0,
+                "concrete_volume": 0.0,
+                "member_ids": [],
+            }
+            merged[ck] = item
+        item["count"] += row["count"]
+        item["formwork_area"] += row["formwork_area"]
+        item["concrete_volume"] += row["concrete_volume"]
+        item["member_ids"].extend(row["member_ids"])
+
+    out = []
+    for ck in sorted(merged):
+        item = merged[ck]
+        item["formwork_area"] = jis_round(item["formwork_area"], 2)
+        item["concrete_volume"] = jis_round(item["concrete_volume"], 3)
+        out.append(item)
+    return out
+
+
 class EstimationService:
     """公共建築数量積算基準に準拠した型枠面積計算"""
 
@@ -138,7 +256,7 @@ class EstimationService:
         Returns:
             dict: {
                 "results": [FormworkResult, ...],
-                "summary": { by_type, by_floor, total },
+                "summary": { by_type, by_breakdown, by_classification, total },
                 "mode": "estimation_standard"
             }
         """
@@ -147,6 +265,11 @@ class EstimationService:
             SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
                    m.pos_x, m.pos_y, m.pos_z,
                    f.name as floor_name, f.elevation,
+                   -- 階高（支保工の階高区分の材料・2026-08-03 段階3-2）。
+                   -- 人が階の設定で入れる値で、NULL は「未入力」。
+                   -- ここを落とすと breakdown_axes.axes_for_member が
+                   -- 常に「階高未設定」になり、階高区分の単価が永久に引かれない
+                   f.story_height,
                    m.floor_id,
                    m.formwork_type, m.location_type,
                    m.is_locked, m.formwork_area, m.formwork_area_sfcgal,
@@ -395,12 +518,6 @@ class EstimationService:
 
         # サマリー
         by_type = {}
-        by_floor = {}
-        # 型枠区分別集計（S1-B 追加）: key=(formwork_type, location_type)
-        by_classification: dict[tuple[str, str], dict] = {}
-        # 3-3 視覚トレーサビリティ: 内訳書の各行がどの部材の積み上げかを保持する。
-        # 数量は既存ロジックのまま（追加のみ）で、行→部材の逆引きを可能にする
-        member_ids_by_classification: dict[tuple[str, str], list] = {}
         member_ids_by_type: dict[str, list] = {}
         total_fw = 0
         total_cv = 0
@@ -417,35 +534,21 @@ class EstimationService:
             by_type[t]["concrete"] += cv_sum
             member_ids_by_type.setdefault(t, []).append(str(r.member_id))
 
-            # By classification (S1-B)
-            # 特殊型枠7種は内訳書の「特殊型枠」セクションで別掲するため、
-            # コア区分(by_classification)から除外する（旧実装は両方に計上され
-            # 内訳書の総合計が特殊型枠分だけ過大になる二重計上だった）
-            if r.member_type not in SPECIAL_TYPES:
-                ck = (r.formwork_type, r.location_type)
-                if ck not in by_classification:
-                    by_classification[ck] = {"count": 0, "formwork_area": 0.0, "concrete_volume": 0.0}
-                by_classification[ck]["count"] += 1
-                by_classification[ck]["formwork_area"] += fw_sum
-                by_classification[ck]["concrete_volume"] += cv_sum
-                member_ids_by_classification.setdefault(ck, []).append(str(r.member_id))
-
             total_fw += fw_sum
             total_cv += cv_sum
 
-        # by_classification を list 形式に変換（順序保証・フロント描画しやすい）
-        by_classification_list = [
-            {
-                "formwork_type": ft,
-                "location_type": lt,
-                "label": _classification_label(ft, lt),
-                "count": v["count"],
-                "formwork_area": jis_round(v["formwork_area"], 2),
-                "concrete_volume": jis_round(v["concrete_volume"], 3),
-                "member_ids": member_ids_by_classification.get((ft, lt), []),
-            }
-            for (ft, lt), v in sorted(by_classification.items())
-        ]
+        # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
+        # 特殊型枠7種は「特殊型枠」セクションで別掲するためコア型枠から除外する
+        # （旧実装は両方に計上され、内訳書の総合計が特殊型枠分だけ過大だった）
+        by_breakdown = build_breakdown_rows(
+            results,
+            member_by_id=member_by_id,
+            adopted_by_member=adopted_by_member,
+            excluded_types=SPECIAL_TYPES,
+            context=build_breakdown_context(members),
+        )
+        # 旧来の6区分は **行から畳んで作る**（別集計を書くと行と合計がずれる）
+        by_classification_list = rollup_classification(by_breakdown)
 
         # S1-C: 特殊型枠の集計
         special_formwork = [
@@ -477,14 +580,31 @@ class EstimationService:
             "wall_length": jis_round(wall_length, 2),
             "foundation_length": jis_round(foundation_length, 2),
         }
+        # 人による上書き（2026-08-03 段階3-3）。
+        # quantity は **実効値**（上書きがあれば上書き値・無ければ自動算出値）で、
+        # 自動算出値は auto_quantity に必ず残す。
+        # 上書きは別テーブルに持つので、再計算しても消えない
+        # （自動算出値だけが最新の部材構成に追従する）
+        aux_overrides = await AuxiliaryItemsService.get_overrides(db, project_id)
         auxiliary_items = [
             {
                 "name": item.name,
                 "quantity": jis_round(item.quantity, 2),
                 "unit": item.unit,
                 "basis": item.basis,
+                # --- 自動算出値（上書きされても消さない。上書きの妥当性を検算する材料）---
+                "auto_quantity": jis_round(item.auto_quantity, 2),
+                "auto_basis": item.auto_basis,
+                # 係数が暫定 1.0 のままであることの明示（確定値と誤読させない）
+                "provisional": item.provisional,
+                "provisional_note": item.provisional_note,
+                # --- 上書きの出所 ---
+                "is_overridden": item.is_overridden,
+                "override_reason": item.override_reason,
+                "overridden_by_name": item.overridden_by_name,
+                "overridden_at": item.overridden_at,
             }
-            for item in AuxiliaryItemsService.calculate(summary_for_aux)
+            for item in AuxiliaryItemsService.calculate(summary_for_aux, aux_overrides)
         ]
 
         # S1-E: 打込み金物手間（Project.settings から読み取り）
@@ -519,6 +639,9 @@ class EstimationService:
             ],
             "summary": {
                 "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
+                # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
+                # by_classification はこれを畳んだもの＝両者の合計は常に一致する
+                "by_breakdown": by_breakdown,
                 "by_classification": by_classification_list,  # S1-B 追加
                 "special_formwork": special_formwork,          # S1-C 追加
                 "auxiliary_items": auxiliary_items,             # S1-D 追加

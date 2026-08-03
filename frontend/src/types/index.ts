@@ -86,7 +86,11 @@ export interface Floor {
     project_id: string;
     name: string;           // '1F', '2F', 'RF'
     elevation: number;      // GL+高さ
-    floor_height?: number;  // 階高（バックエンドモデルには存在しない）
+    // 階高（m）＝支保工が受け持つ高さ。2026-08-03 段階3-2 で floors.story_height として実装。
+    // 未入力は null（内訳書で「階高未設定」として警告される）。
+    // 旧 floor_height はバックエンドに存在しない幽霊フィールドだったため名前ごと差し替えた
+    // （参照 0 件を grep 実測して確認済み）
+    story_height?: number | null;
     display_order?: number; // 表示順（バックエンドモデルには存在しない）
 }
 

@@ -10,15 +10,90 @@
  *
  * 数量の出所が部材でない行（補助項目・金物手間）は traceable=false として
  * クリック不可・理由付きで明示する。辿れないものを辿れるように見せない。
+ *
+ * 2026-08-03 段階3-1: コア型枠の行が「部位グループ × 階 × 型枠区分」に割れたため、
+ * 階 → 部位 の2段で折りたためるようにした。折りたたみは見た目だけの操作で、
+ * 小計・合計は常に全行の積み上げ（畳んでも数量は減らない）。
+ *
+ * 2026-08-03 段階3-2: 支保工の階高区分を品質・寸法欄に併記する。
+ * 階高が未入力の階は **区分を推測しない** ので「階高未設定」のバッジと件数の帯を出す。
+ * 単価未設定の帯とは別建て（直し方が違う: 階の設定に階高を入れる / 単価マスタに入れる）。
+ *
+ * 2026-08-03 段階3-3: 補助項目（editable=true の行）の数量をここから直接上書きできる。
+ * 補助項目の自動算出値は係数が暫定1.0で、打継目地棒と誘発目地棒は必ず同値になる。
+ * 正しい係数はヒアリング待ちなので **値は推測で動かさず**、
+ *   - 自動算出のままの行には「仮」の印を出す
+ *   - 人が理由付きで直せるようにする（理由なしでは保存できない）
+ * の2つで対応する。上書きした行は自動算出値を併記して、元の値を消さない。
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { breakdownApi, BreakdownSection } from '@/services/api';
+import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
 interface Props {
     /** 行の部材を部材一覧タブで絞り込んで見せる（呼び出し側でタブを切り替える） */
     onInspectMembers: (memberIds: string[]) => void;
+}
+
+/** 階 → 部位 の2段グループ（表示のためだけの入れ子。数量は行の値をそのまま足す） */
+interface PartGroup {
+    key: string;
+    label: string;
+    rows: BreakdownRow[];
+    subtotal: number;
+    memberIds: string[];
+}
+interface FloorGroup {
+    key: string;
+    label: string;
+    parts: PartGroup[];
+    subtotal: number;
+    memberIds: string[];
+}
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+/**
+ * 行を 階 → 部位 にまとめる。並べ替えはしない
+ * （並び順はバックエンドが決めた順＝Excel と同じ順。ここで並べ替えると出力と食い違う）
+ */
+function groupRows(rows: BreakdownRow[]): FloorGroup[] {
+    const floors: FloorGroup[] = [];
+    for (const r of rows) {
+        const floorKey = r.floor_id ?? '__nofloor__';
+        let floor = floors.length > 0 && floors[floors.length - 1].key === floorKey
+            ? floors[floors.length - 1] : undefined;
+        if (!floor) {
+            floor = {
+                key: floorKey,
+                label: r.floor_name ?? '',
+                parts: [], subtotal: 0, memberIds: [],
+            };
+            floors.push(floor);
+        }
+        const partKey = r.part_group ?? '__nopart__';
+        let part = floor.parts.length > 0 && floor.parts[floor.parts.length - 1].key === partKey
+            ? floor.parts[floor.parts.length - 1] : undefined;
+        if (!part) {
+            part = {
+                key: partKey,
+                label: r.part_group_label ?? r.name,
+                rows: [], subtotal: 0, memberIds: [],
+            };
+            floor.parts.push(part);
+        }
+        part.rows.push(r);
+    }
+    for (const floor of floors) {
+        for (const part of floor.parts) {
+            part.subtotal = sum(part.rows.map(r => r.quantity));
+            part.memberIds = part.rows.flatMap(r => r.member_ids);
+        }
+        floor.subtotal = sum(floor.parts.map(p => p.subtotal));
+        floor.memberIds = floor.parts.flatMap(p => p.memberIds);
+    }
+    return floors;
 }
 
 export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
@@ -28,8 +103,29 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     // 金額が出ない行の数（Excel 冒頭サマリと同じ数＝単価未登録＋単価0円）。
     // 0 円で合計に入る取りこぼしを画面でも見せる
     const [missingPriceCount, setMissingPriceCount] = useState(0);
+    // 階高が入っていない行の数（2026-08-03 段階3-2）。単価未設定と**分けて**持つ
+    // ＝直し方が違う（階の設定に階高を入れる / 単価マスタに単価を入れる）
+    const [heightMissingCount, setHeightMissingCount] = useState(0);
+    // いまの階高区分の刻み（暫定値）。文言はサーバが持つ＝設定を変えれば表示も追随する
+    const [bandsNote, setBandsNote] = useState('');
+    // 労務比率が入っていない行の数（2026-08-03 段階3-5）。単価未設定・階高未設定と
+    // **分けて**持つ（直す場所が違う＝単価マスタの労務比率列）。
+    // 1行でも欠けると法定福利費が計上できない＝Excel と同じ判定をサーバから受け取る
+    const [laborMissingCount, setLaborMissingCount] = useState(0);
+    const [welfareBlocked, setWelfareBlocked] = useState(false);
+    const [welfareNote, setWelfareNote] = useState('');
+    // 「どの行に労務比率を入れれば直るか」。比率はフォールバックしないので、
+    // 件数だけ出しても人は直せない（文言はサーバが持つ＝Excel と同じ直し方を出す）
+    const [laborHint, setLaborHint] = useState('');
+    const [laborTotal, setLaborTotal] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // 折りたたんでいるキー（既定は全展開＝まず全部見せる。隠すのは人が選んだときだけ）
+    const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+    // 数量を編集中の行（補助項目のみ）。1度に1行だけ開く
+    const [editing, setEditing] = useState<
+        { key: string; quantity: string; reason: string } | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
 
     const load = useCallback(async () => {
         if (!currentProject) return;
@@ -40,6 +136,13 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setSections(data.sections);
             setTotal(data.total_formwork);
             setMissingPriceCount(data.unit_price_missing_count ?? 0);
+            setHeightMissingCount(data.support_height_missing_count ?? 0);
+            setBandsNote(data.support_height_bands_note ?? '');
+            setLaborMissingCount(data.labor_ratio_missing_count ?? 0);
+            setWelfareBlocked(data.legal_welfare_blocked ?? false);
+            setWelfareNote(data.legal_welfare_note ?? '');
+            setLaborHint(data.labor_ratio_hint ?? '');
+            setLaborTotal(data.labor_total ?? null);
         } catch {
             // トーストは api インターセプタが出すため、ここは画面内の状態表示に徹する
             setError('内訳書の取得に失敗しました。積算を実行してから再読み込みしてください。');
@@ -77,21 +180,383 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
         );
     };
 
+    const toggle = (key: string) => {
+        setCollapsed(prev => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            return next;
+        });
+    };
+
+    // --- 補助項目の上書き（段階3-3）---
+
+    const startEdit = (r: BreakdownRow) => {
+        if (!r.edit_key) return;
+        setEditing({
+            key: r.edit_key,
+            // 既に上書き済みならその値を、まだなら自動算出値を初期値に置く
+            quantity: String(r.quantity ?? ''),
+            // 理由は前回の文言を引き継がない（毎回「なぜ今回そうしたか」を書かせる）
+            reason: '',
+        });
+    };
+
+    const saveOverride = async () => {
+        if (!currentProject || !editing) return;
+        const quantity = Number(editing.quantity);
+        if (editing.quantity.trim() === '' || Number.isNaN(quantity)) {
+            toast.error('数量は数値で入力してください');
+            return;
+        }
+        if (quantity < 0) {
+            toast.error('数量に負の値は入力できません');
+            return;
+        }
+        // 理由なしの上書きは作らせない（金額を動かす操作の根拠を必ず残す）
+        if (!editing.reason.trim()) {
+            toast.error('上書きの理由を入力してください');
+            return;
+        }
+        setIsSaving(true);
+        try {
+            await auxiliaryItemsApi.setOverride(
+                currentProject.id, editing.key, quantity, editing.reason.trim());
+            setEditing(null);
+            await load();   // 実効値はサーバが決める（画面で計算し直さない）
+            toast.success(`「${editing.key}」を ${quantity} に上書きしました`);
+        } catch {
+            // 失敗の詳細トーストは api インターセプタが出す
+            toast.error('上書きを保存できませんでした');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    const clearOverride = async (r: BreakdownRow) => {
+        if (!currentProject || !r.edit_key) return;
+        setIsSaving(true);
+        try {
+            await auxiliaryItemsApi.clearOverride(currentProject.id, r.edit_key);
+            setEditing(null);
+            await load();
+            toast.success(`「${r.edit_key}」の上書きを解除しました（自動算出に戻ります）`);
+        } catch {
+            toast.error('上書きを解除できませんでした');
+        } finally {
+            setIsSaving(false);
+        }
+    };
+
+    // コア型枠だけ 階 → 部位 の入れ子で描く。他セクションは従来どおり平らな表
+    const coreSection = sections.find(s => s.key === 'core');
+    const coreFloors = useMemo(
+        () => (coreSection ? groupRows(coreSection.rows) : []), [coreSection]);
+    const hasFloors = coreFloors.some(f => f.label !== '');
+    const allGroupKeys = useMemo(
+        () => coreFloors.flatMap(f => [`f:${f.key}`, ...f.parts.map(p => `p:${f.key}:${p.key}`)]),
+        [coreFloors]);
+
     const selectedSet = new Set(selectedMemberIds);
+
+    /** 単価セル（未設定は赤バッジ・旧キーに落ちた行はその旨を出す） */
+    const priceCell = (r: BreakdownRow) => {
+        if (r.unit_price_missing) {
+            return (
+                <span
+                    className="px-1.5 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200 font-sans"
+                    title={r.unit_price_note === '単価0円'
+                        ? '単価マスタに 0 円が登録されています。この行の金額は 0 円で合計に入ります'
+                        : '単価マスタ未登録。この行の金額は 0 円で合計に入ります'}
+                >
+                    {r.unit_price_note ?? '未設定'}
+                </span>
+            );
+        }
+        return (
+            <span
+                className={r.unit_price_is_fallback ? 'text-amber-300' : undefined}
+                title={r.unit_price_is_fallback
+                    ? `部位別の単価（${r.unit_price_key_expected}）は未登録のため、`
+                    + `部位を問わない単価（${r.unit_price_key}）を適用しています`
+                    : (r.unit_price_key ?? undefined)}
+            >
+                {r.unit_price?.toLocaleString() ?? '—'}
+                {r.unit_price_is_fallback && <span className="ml-1 text-[10px]">部位共通</span>}
+            </span>
+        );
+    };
+
+    /** 労務費セル（2026-08-03 段階3-5）。比率が未設定なら金額でなく理由を出す
+     *
+     * 0 円と書かないのが肝。0 は「労務費が 0 円の項目」と読めてしまい、
+     * 比率の入力漏れが数字の上から消える（＝法定福利費が黙って過小になる）。
+     */
+    const laborCell = (r: BreakdownRow) => {
+        if (r.labor_ratio_missing) {
+            // 比率はフォールバックしない＝「部位共通に入れれば全部に効く」は成り立たない。
+            // どの行に入れれば直るか（単価が当たったキー）をここで名指しする
+            return (
+                <span
+                    className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200 font-sans text-[11px]"
+                    title={'単価マスタにこの単価の労務比率が入っていません。'
+                        + '労務費が出せないため、法定福利費（労務費合計×率）を計上できません。'
+                        + (r.labor_ratio_key
+                            ? `\n入力する行: ${r.labor_ratio_key}`
+                            : '\n先に単価を登録してください（単価が当たっていないため入力先の行が決まりません）')}
+                >
+                    労務比率未設定
+                </span>
+            );
+        }
+        if (r.labor_cost == null) return <span className="text-zinc-600">—</span>;
+        return (
+            <span title={`労務比率 ${r.labor_ratio}（金額 × 労務比率）`}>
+                {Math.round(r.labor_cost).toLocaleString()}
+            </span>
+        );
+    };
+
+    /** 数量がどう決まったかの説明（自動算出のままなら「仮」・上書き済みなら誰がなぜ） */
+    const originCell = (r: BreakdownRow) => {
+        if (r.is_overridden) {
+            return (
+                <span className="flex items-center gap-2 flex-wrap">
+                    <span
+                        className="px-1.5 py-0.5 rounded bg-blue-950/60 border border-blue-700 text-blue-200"
+                        title={r.remark || undefined}
+                    >
+                        人が上書き
+                    </span>
+                    <span className="text-zinc-400">{r.override_reason}</span>
+                    <span className="text-zinc-600">
+                        （自動算出は {r.auto_quantity} {r.unit}
+                        {r.overridden_by_name ? ` / ${r.overridden_by_name}` : ''}）
+                    </span>
+                </span>
+            );
+        }
+        return (
+            <span className="flex items-center gap-2 flex-wrap">
+                {r.provisional && (
+                    <span
+                        className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200"
+                        title={r.provisional_note ?? undefined}
+                    >
+                        仮
+                    </span>
+                )}
+                <span className="text-zinc-500">
+                    {r.provisional_note ?? '自動算出（部材に紐づきません）'}
+                </span>
+            </span>
+        );
+    };
+
+    /** 数量の上書き入力（補助項目のみ）。理由が空のままでは保存させない */
+    const editRow = (r: BreakdownRow, key: string) => (
+        <tr key={`${key}-edit`} className="bg-zinc-900/80 border-b border-zinc-800">
+            <td colSpan={7} className="px-3 py-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-zinc-300">{r.name} の数量を上書き</span>
+                    <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        aria-label="上書きする数量"
+                        value={editing?.quantity ?? ''}
+                        onChange={(e) => setEditing(prev =>
+                            prev ? { ...prev, quantity: e.target.value } : prev)}
+                        className="w-28 px-2 py-1 bg-zinc-950 border border-zinc-700 rounded text-right font-mono text-zinc-100"
+                    />
+                    <span className="text-zinc-500">{r.unit}</span>
+                    <input
+                        type="text"
+                        aria-label="上書きの理由"
+                        placeholder="理由（必須）例: 打継の実配置から拾い直し"
+                        value={editing?.reason ?? ''}
+                        onChange={(e) => setEditing(prev =>
+                            prev ? { ...prev, reason: e.target.value } : prev)}
+                        className="flex-1 min-w-[16rem] px-2 py-1 bg-zinc-950 border border-zinc-700 rounded text-zinc-100"
+                    />
+                    <button
+                        onClick={saveOverride}
+                        disabled={isSaving}
+                        className="px-2 py-1 bg-blue-700 hover:bg-blue-600 rounded text-zinc-100 disabled:opacity-50"
+                    >
+                        保存
+                    </button>
+                    <button
+                        onClick={() => setEditing(null)}
+                        disabled={isSaving}
+                        className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300 disabled:opacity-50"
+                    >
+                        キャンセル
+                    </button>
+                    {r.is_overridden && (
+                        <button
+                            onClick={() => clearOverride(r)}
+                            disabled={isSaving}
+                            className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-amber-200 disabled:opacity-50"
+                            title={`自動算出値（${r.auto_quantity} ${r.unit}）に戻します`}
+                        >
+                            上書きを解除
+                        </button>
+                    )}
+                </div>
+                <div className="mt-1 text-[11px] text-zinc-500">
+                    自動算出値 {r.auto_quantity} {r.unit}（{r.auto_basis}）は消えません。
+                    理由は内訳書の根拠欄と操作履歴に残ります。
+                </div>
+            </td>
+        </tr>
+    );
+
+    /** 明細行（型枠区分の粒度）。クリックで部材をハイライト */
+    const dataRow = (r: BreakdownRow, key: string, indent: boolean) => {
+        const visible = r.traceable ? idsOnCurrentFloor(r.member_ids) : [];
+        const isActive = visible.length > 0 && visible.every(id => selectedSet.has(id));
+        const isEditing = !!(r.editable && editing && editing.key === r.edit_key);
+        const row = (
+            <tr
+                key={key}
+                onClick={() => r.traceable && handleRowClick(r.member_ids, `${r.name} ${r.spec}`.trim())}
+                className={`border-b border-zinc-800/60 ${r.traceable
+                    ? 'cursor-pointer hover:bg-blue-950/40'
+                    : 'text-zinc-500'} ${isActive ? 'bg-blue-900/40' : ''}`}
+                title={r.traceable
+                    ? 'クリックでこの行の部材を図面上にハイライト'
+                    : 'この行は個別部材でなく合計から自動算出される項目です'}
+            >
+                <td className={`px-3 py-1.5 ${indent ? 'pl-10' : ''}`}>{r.name}</td>
+                <td className="px-3 py-1.5 text-zinc-400">
+                    {r.spec}
+                    {/* 階高が入っていない行（2026-08-03 段階3-2）。
+                        区分を推測で埋めないので、この行は階高を問わない単価で計上されている */}
+                    {r.support_height_missing && (
+                        <span
+                            className="ml-2 px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200 font-sans text-[11px]"
+                            title={'この階の階高が未入力のため、支保工の階高区分が単価に効いていません。'
+                                + '階の設定で階高を入力してください（標高の差から推測はしません）'}
+                        >
+                            階高未設定
+                        </span>
+                    )}
+                </td>
+                <td className="px-3 py-1.5 text-right font-mono">
+                    <span className={r.is_overridden ? 'text-blue-200 font-bold' : undefined}>
+                        {typeof r.quantity === 'number' ? r.quantity.toFixed(2) : r.quantity}
+                    </span>
+                    {r.editable && (
+                        <button
+                            onClick={(e) => { e.stopPropagation(); startEdit(r); }}
+                            className="ml-2 px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
+                            title={`${r.name} の数量を人が上書きする（理由が必要です）`}
+                            aria-label={`${r.name} の数量を上書き`}
+                        >
+                            ✎ 上書き
+                        </button>
+                    )}
+                </td>
+                <td className="px-3 py-1.5 text-zinc-400">{r.unit}</td>
+                <td className="px-3 py-1.5 text-right font-mono text-zinc-400">{priceCell(r)}</td>
+                <td className="px-3 py-1.5 text-right font-mono text-zinc-400">{laborCell(r)}</td>
+                <td className="px-3 py-1.5">
+                    {r.traceable ? (
+                        <span className="flex items-center gap-2">
+                            <span className="text-blue-300">部材 {r.member_ids.length} 件の合計</span>
+                            <button
+                                onClick={(e) => { e.stopPropagation(); onInspectMembers(r.member_ids); }}
+                                className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
+                                title="この行の部材を表で確認する"
+                            >
+                                📋 表で確認
+                            </button>
+                        </span>
+                    ) : (
+                        originCell(r)
+                    )}
+                </td>
+            </tr>
+        );
+        if (!isEditing) return row;
+        return (
+            <React.Fragment key={`${key}-wrap`}>
+                {row}
+                {editRow(r, key)}
+            </React.Fragment>
+        );
+    };
 
     return (
         <div className="flex-1 overflow-auto bg-zinc-950">
             <div className="flex items-center justify-between px-3 py-2 border-b border-zinc-800 sticky top-0 bg-zinc-950 z-10">
                 <div className="text-xs text-zinc-400">
                     出力する内訳書と同じ行です。行をクリックすると、その数量を作った部材が図面上で光ります。
+                    「仮」の付いた補助項目は ✎ から理由付きで上書きできます。
                 </div>
                 <div className="flex items-center gap-3">
+                    {allGroupKeys.length > 0 && (
+                        <div className="flex items-center gap-1">
+                            <button
+                                onClick={() => setCollapsed(new Set(allGroupKeys))}
+                                className="px-2 py-0.5 text-xs bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
+                                title="階・部位をすべて折りたたむ（数量は変わりません）"
+                            >
+                                ▸ 全て折りたたむ
+                            </button>
+                            <button
+                                onClick={() => setCollapsed(new Set())}
+                                className="px-2 py-0.5 text-xs bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
+                                title="すべて展開する"
+                            >
+                                ▾ 全て展開
+                            </button>
+                        </div>
+                    )}
                     {missingPriceCount > 0 && (
                         <div
                             className="text-xs px-2 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200"
                             title="単価が未登録、または 0 円で登録されている行です。金額は 0 円として小計・合計に入ります"
                         >
                             ⚠ 単価未設定・0円 <span className="font-bold">{missingPriceCount}</span> 件（金額未計上）
+                        </div>
+                    )}
+                    {/* 階高未設定（2026-08-03 段階3-2）。単価未設定と別の帯にする＝直し方が違う */}
+                    {heightMissingCount > 0 && (
+                        <div
+                            className="text-xs px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200"
+                            title={'階高が未入力の階があります。支保工の階高区分の単価が使われず、'
+                                + '階高を問わない単価で計上されています。左の階一覧から階高を入力してください'
+                                + '（標高の差からの推測はしません）'}
+                        >
+                            ⚠ 階高未設定 <span className="font-bold">{heightMissingCount}</span> 件（階高区分の単価が未適用）
+                        </div>
+                    )}
+                    {/* 労務比率未設定（2026-08-03 段階3-5）。単価未設定・階高未設定と別の帯にする
+                        ＝直す場所が違う（単価マスタの労務比率列）。
+                        法定福利費は労務費合計×率で出すため、欠けている間は計上しない */}
+                    {welfareBlocked && (
+                        <div
+                            className="text-xs px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200"
+                            title={laborHint ? `${welfareNote}\n${laborHint}` : welfareNote}
+                        >
+                            ⚠ 労務比率未設定
+                            {laborMissingCount > 0 && (
+                                <> <span className="font-bold">{laborMissingCount}</span> 件</>
+                            )}
+                            （法定福利費が未計上）
+                            {/* どの行に入れれば直るか。比率はフォールバックしないので、
+                                件数だけでは約400行のカタログから当たりキーを探せない */}
+                            {laborHint && (
+                                <span className="ml-1 font-mono text-[10px] text-amber-300/90">
+                                    {laborHint}
+                                </span>
+                            )}
+                        </div>
+                    )}
+                    {laborTotal != null && (
+                        <div className="text-xs text-zinc-300" title="法定福利費の課税標準（労務費合計）">
+                            労務費 <span className="font-bold text-zinc-100">{laborTotal.toLocaleString()}</span> 円
                         </div>
                     )}
                     {total != null && (
@@ -126,11 +591,13 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             <table className="w-full text-xs">
                 <thead>
                     <tr className="text-zinc-500 border-b border-zinc-800">
-                        <th className="text-left font-normal px-3 py-1.5 w-[22%]">名称</th>
-                        <th className="text-left font-normal px-3 py-1.5 w-[26%]">品質・寸法</th>
-                        <th className="text-right font-normal px-3 py-1.5 w-[12%]">数量</th>
-                        <th className="text-left font-normal px-3 py-1.5 w-[6%]">単位</th>
+                        <th className="text-left font-normal px-3 py-1.5 w-[20%]">名称</th>
+                        <th className="text-left font-normal px-3 py-1.5 w-[22%]">品質・寸法</th>
+                        <th className="text-right font-normal px-3 py-1.5 w-[11%]">数量</th>
+                        <th className="text-left font-normal px-3 py-1.5 w-[5%]">単位</th>
                         <th className="text-right font-normal px-3 py-1.5 w-[10%]">単価</th>
+                        {/* うち労務費（2026-08-03 段階3-5）。金額の内数＝合計に足す列ではない */}
+                        <th className="text-right font-normal px-3 py-1.5 w-[10%]">うち労務費</th>
                         <th className="text-left font-normal px-3 py-1.5">根拠</th>
                     </tr>
                 </thead>
@@ -138,81 +605,121 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     {sections.map(sec => (
                         <React.Fragment key={sec.key}>
                             <tr className="bg-zinc-900">
-                                <td colSpan={6} className="px-3 py-1 font-bold text-amber-200/90">
+                                <td colSpan={7} className="px-3 py-1 font-bold text-amber-200/90">
                                     {sec.title}
                                     {sec.unit_price_missing_count > 0 && (
                                         <span className="ml-2 font-normal text-red-300">
                                             （単価未設定・0円 {sec.unit_price_missing_count} 件）
                                         </span>
                                     )}
+                                    {sec.key === 'core' && (sec.support_height_missing_count ?? 0) > 0 && (
+                                        <span className="ml-2 font-normal text-amber-300">
+                                            （階高未設定 {sec.support_height_missing_count} 件）
+                                        </span>
+                                    )}
+                                    {sec.key === 'core' && (
+                                        <span
+                                            className="ml-2 font-normal text-zinc-500"
+                                            title={'部位グループは部材種別から機械的に決めています'
+                                                + '（大梁・小梁のみ「梁」にまとめ、パラペット・手摺壁・擁壁は壁と分けています）。'
+                                                + 'まとめ方は檀社長の単価表ヒアリング待ちの暫定です'}
+                                        >
+                                            部位の分け方は仮（要確認）
+                                        </span>
+                                    )}
+                                    {sec.key === 'core' && bandsNote && (
+                                        <span
+                                            className="ml-2 font-normal text-zinc-500"
+                                            title={'支保工の手間は階高で変わるため、階高区分ごとに単価を登録できます。'
+                                                + '刻みは檀社長の単価表ヒアリング待ちの暫定で、設定で変更できます。'
+                                                + '階高が未入力の階は区分を推測せず「階高未設定」として別掲します'}
+                                        >
+                                            {bandsNote}
+                                        </span>
+                                    )}
+                                    {sec.key === 'auxiliary' && (
+                                        <span
+                                            className="ml-2 font-normal text-zinc-500"
+                                            title={'補助項目の数量は係数 暫定1.0（面積・延長をそのまま計上）です。'
+                                                + '打継目地棒と誘発目地棒はどちらも壁の水平延長のため必ず同値になります。'
+                                                + '正しい係数は檀社長の単価表ヒアリング待ちのため、'
+                                                + '実際の数量は ✎ から理由付きで上書きしてください'}
+                                        >
+                                            数量は仮（✎ で上書きできます）
+                                        </span>
+                                    )}
                                 </td>
                             </tr>
 
-                            {sec.rows.map((r, i) => {
-                                const visible = r.traceable ? idsOnCurrentFloor(r.member_ids) : [];
-                                const isActive = visible.length > 0
-                                    && visible.every(id => selectedSet.has(id));
-                                return (
-                                    <tr
-                                        key={`${sec.key}-${i}`}
-                                        onClick={() => r.traceable
-                                            && handleRowClick(r.member_ids, `${r.name} ${r.spec}`.trim())}
-                                        className={`border-b border-zinc-800/60 ${r.traceable
-                                            ? 'cursor-pointer hover:bg-blue-950/40'
-                                            : 'text-zinc-500'} ${isActive ? 'bg-blue-900/40' : ''}`}
-                                        title={r.traceable
-                                            ? 'クリックでこの行の部材を図面上にハイライト'
-                                            : 'この行は個別部材でなく合計から自動算出される項目です'}
-                                    >
-                                        <td className="px-3 py-1.5">{r.name}</td>
-                                        <td className="px-3 py-1.5 text-zinc-400">{r.spec}</td>
-                                        <td className="px-3 py-1.5 text-right font-mono">
-                                            {typeof r.quantity === 'number' ? r.quantity.toFixed(2) : r.quantity}
-                                        </td>
-                                        <td className="px-3 py-1.5 text-zinc-400">{r.unit}</td>
-                                        <td className="px-3 py-1.5 text-right font-mono text-zinc-400">
-                                            {r.unit_price_missing ? (
-                                                <span
-                                                    className="px-1.5 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200 font-sans"
-                                                    title={r.unit_price_note === '単価0円'
-                                                        ? '単価マスタに 0 円が登録されています。この行の金額は 0 円で合計に入ります'
-                                                        : '単価マスタ未登録。この行の金額は 0 円で合計に入ります'}
+                            {sec.key === 'core' ? (
+                                coreFloors.map(floor => {
+                                    const floorKey = `f:${floor.key}`;
+                                    const floorOpen = !collapsed.has(floorKey);
+                                    return (
+                                        <React.Fragment key={floorKey}>
+                                            {hasFloors && (
+                                                <tr
+                                                    className="bg-zinc-900/70 cursor-pointer hover:bg-zinc-800/70"
+                                                    onClick={() => toggle(floorKey)}
                                                 >
-                                                    {r.unit_price_note ?? '未設定'}
-                                                </span>
-                                            ) : (
-                                                r.unit_price?.toLocaleString() ?? '—'
+                                                    <td className="px-3 py-1 font-bold text-zinc-200" colSpan={2}>
+                                                        {floorOpen ? '▾' : '▸'} {floor.label || '(階未設定)'}
+                                                    </td>
+                                                    <td className="px-3 py-1 text-right font-mono font-bold text-zinc-200">
+                                                        {floor.subtotal.toFixed(2)}
+                                                    </td>
+                                                    <td className="px-3 py-1 text-zinc-400">m²</td>
+                                                    <td colSpan={2} />
+                                                    <td className="px-3 py-1 text-zinc-500">
+                                                        部材 {floor.memberIds.length} 件
+                                                    </td>
+                                                </tr>
                                             )}
-                                        </td>
-                                        <td className="px-3 py-1.5">
-                                            {r.traceable ? (
-                                                <span className="flex items-center gap-2">
-                                                    <span className="text-blue-300">部材 {r.member_ids.length} 件の合計</span>
-                                                    <button
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            onInspectMembers(r.member_ids);
-                                                        }}
-                                                        className="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-300"
-                                                        title="この行の部材を表で確認する"
-                                                    >
-                                                        📋 表で確認
-                                                    </button>
-                                                </span>
-                                            ) : (
-                                                <span className="text-zinc-600">自動算出（部材に紐づきません）</span>
-                                            )}
-                                        </td>
-                                    </tr>
-                                );
-                            })}
+
+                                            {(!hasFloors || floorOpen) && floor.parts.map(part => {
+                                                const partKey = `p:${floor.key}:${part.key}`;
+                                                const partOpen = !collapsed.has(partKey);
+                                                // 部位が付いていない行（旧形式の集計）は入れ子にせずそのまま出す
+                                                if (part.key === '__nopart__') {
+                                                    return part.rows.map((r, i) =>
+                                                        dataRow(r, `${partKey}-${i}`, false));
+                                                }
+                                                return (
+                                                    <React.Fragment key={partKey}>
+                                                        <tr
+                                                            className="bg-zinc-900/30 cursor-pointer hover:bg-zinc-800/50"
+                                                            onClick={() => toggle(partKey)}
+                                                        >
+                                                            <td className="px-3 py-1 pl-6 text-zinc-300" colSpan={2}>
+                                                                {partOpen ? '▾' : '▸'} {part.label}
+                                                            </td>
+                                                            <td className="px-3 py-1 text-right font-mono text-zinc-300">
+                                                                {part.subtotal.toFixed(2)}
+                                                            </td>
+                                                            <td className="px-3 py-1 text-zinc-400">m²</td>
+                                                            <td colSpan={2} />
+                                                            <td className="px-3 py-1 text-zinc-500">
+                                                                部材 {part.memberIds.length} 件
+                                                            </td>
+                                                        </tr>
+                                                        {partOpen && part.rows.map((r, i) =>
+                                                            dataRow(r, `${partKey}-${i}`, true))}
+                                                    </React.Fragment>
+                                                );
+                                            })}
+                                        </React.Fragment>
+                                    );
+                                })
+                            ) : (
+                                sec.rows.map((r, i) => dataRow(r, `${sec.key}-${i}`, false))
+                            )}
 
                             {sec.subtotal != null && (
                                 <tr className="bg-zinc-900/60 font-bold">
                                     <td className="px-3 py-1.5" colSpan={2}>{sec.title} 小計</td>
                                     <td className="px-3 py-1.5 text-right font-mono">{sec.subtotal.toFixed(2)}</td>
                                     <td className="px-3 py-1.5 text-zinc-400">{sec.subtotal_unit}</td>
-                                    <td colSpan={2} />
+                                    <td colSpan={3} />
                                 </tr>
                             )}
                         </React.Fragment>

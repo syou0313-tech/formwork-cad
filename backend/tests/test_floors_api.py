@@ -123,6 +123,105 @@ class TestFloorUpdate:
         assert z == 1.5
 
 
+class TestStoryHeightInput:
+    """階高（story_height）の入力経路（2026-08-03 段階3-2 / 段階3 で検証を追加）
+
+    なぜここを固定するか:
+        story_height は **人が階の設定で入れる値ただ1つ**が出所で
+        （breakdown_axes.axes_for_member）、この値が支保工の階高区分＝
+        単価キー `CORE:…:{階高区分}` を選ぶ。つまり階の API が壊れると
+        「間違った区分の単価が黙って当たり続ける」か
+        「入れた階高が黙って消える」のどちらかが起きる。
+        2026-08-03 の段階3検証時点で、この経路を確かめるテストは1件も無かった。
+    """
+
+    async def test_create_accepts_and_rejects_by_range(
+        self, client: AsyncClient, test_user: User, floor_project,
+    ):
+        """未入力可・正の値のみ・上限あり（0 や桁の打ち間違いを弾く）"""
+        project, _ = floor_project
+        client.cookies.update(_cookies(test_user))
+
+        ok = await client.post(f"/api/projects/{project.id}/floors",
+                               json={"name": "2F", "elevation": 3.0,
+                                     "story_height": 3.5})
+        assert ok.status_code == 200, ok.text
+        assert ok.json()["story_height"] == 3.5
+
+        # 未入力（キーごと省略）は None のまま保持される。0 や既定値へ丸めない
+        unset = await client.post(f"/api/projects/{project.id}/floors",
+                                  json={"name": "3F", "elevation": 6.0})
+        assert unset.status_code == 200, unset.text
+        assert unset.json()["story_height"] is None
+
+        for bad in (0, -1.0, 60.0):
+            r = await client.post(f"/api/projects/{project.id}/floors",
+                                  json={"name": f"NG{bad}", "elevation": 9.0,
+                                        "story_height": bad})
+            assert r.status_code == 422, f"階高 {bad} が通ってしまう: {r.text}"
+
+    async def test_update_omitted_keeps_and_null_clears(
+        self, client: AsyncClient, test_user: User, floor_project,
+    ):
+        """PATCH は **キー省略＝保持 / null＝未設定へ戻す**
+
+        ここを取り違えると (a) 間違えて入れた階高を人が消せない
+        （誤った区分の単価が当たり続ける）か、
+        (b) 階名を直すたびに階高が消える、のどちらかが黙って起きる。
+        """
+        _, floor = floor_project
+        client.cookies.update(_cookies(test_user))
+
+        assert (await client.patch(f"/api/floors/{floor.id}",
+                                   json={"story_height": 4.2})
+                ).json()["story_height"] == 4.2
+
+        # 階名だけ変更（story_height のキーを送らない）→ 階高は保持
+        kept = await client.patch(f"/api/floors/{floor.id}", json={"name": "1FA"})
+        assert kept.status_code == 200, kept.text
+        assert kept.json()["story_height"] == 4.2
+
+        # 明示的な null → 未設定へ戻る（人が消せる）
+        cleared = await client.patch(f"/api/floors/{floor.id}",
+                                     json={"story_height": None})
+        assert cleared.status_code == 200, cleared.text
+        assert cleared.json()["story_height"] is None
+
+    async def test_duplicate_inherits_but_lets_the_human_clear_it(
+        self, client: AsyncClient, test_user: User, floor_project,
+    ):
+        """複製は既定で引き継ぐが、**人が空にした指定は握り潰さない**
+
+        複製ダイアログは複製元の階高を初期表示する。人がそれを消して複製したら
+        「この階の階高はまだ分からない」という明示的な意思表示なので、
+        複製元の値を黙って入れてはいけない（その値が単価を選ぶ）。
+        """
+        _, floor = floor_project
+        client.cookies.update(_cookies(test_user))
+        await client.patch(f"/api/floors/{floor.id}", json={"story_height": 3.5})
+
+        # キー省略 → 複製元を引き継ぐ
+        inherited = await client.post(f"/api/floors/{floor.id}/duplicate",
+                                      json={"name": "2F", "elevation": 3.0})
+        assert inherited.status_code == 200, inherited.text
+        assert inherited.json()["story_height"] == 3.5
+
+        # 明示的な値 → その値
+        explicit = await client.post(f"/api/floors/{floor.id}/duplicate",
+                                     json={"name": "3F", "elevation": 6.0,
+                                           "story_height": 4.8})
+        assert explicit.json()["story_height"] == 4.8
+
+        # 明示的な null（欄を空にして複製）→ 未設定のまま
+        emptied = await client.post(f"/api/floors/{floor.id}/duplicate",
+                                    json={"name": "4F", "elevation": 9.0,
+                                          "story_height": None})
+        assert emptied.status_code == 200, emptied.text
+        assert emptied.json()["story_height"] is None, (
+            "人が空にした階高に複製元の値が黙って入っている"
+            "（一度も入力していない階高が支保工の単価を選ぶ）")
+
+
 class TestFloorDelete:
     async def test_last_floor_protected(
         self, client: AsyncClient, test_user: User, floor_project,

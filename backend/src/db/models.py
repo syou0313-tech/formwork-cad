@@ -189,6 +189,17 @@ class Floor(Base):
     name = Column(String, nullable=False)
     elevation = Column(Float, nullable=False)
 
+    # 階高（m）＝支保工が受け持つ高さ。下の床から当該階の床（スラブ上端）まで。
+    # 2026-08-03 段階3-2 で追加。支保工の手間は階高で変わるため、内訳書の単価キーに
+    # 階高区分（〜3.5m / 3.5〜4.5m / 4.5m〜・刻みは仮）を足すのに使う。
+    #
+    # **nullable=True のままにする**。elevation の差から自動で埋めない：
+    # 取り込む階が飛び飛び（2F と RF だけ等）の案件では差が階高にならず、
+    # 黙って別の区分の単価が当たる。未入力は未入力として内訳書に
+    # 「階高未設定」で別掲し、単価区分が効いていないことを警告する
+    # （正典: src/services/breakdown_axes.py の支保工の階高区分の節）。
+    story_height = Column(Float, nullable=True)
+
     project = relationship("Project", back_populates="floors")
     members = relationship("Member", back_populates="floor",
                            cascade="all, delete-orphan")
@@ -613,8 +624,20 @@ class UnitPrice(Base):
     """単価マスタ（2026-07-28 フェーズ1-5）
 
     内訳書の単価列を自動で埋めるための組織別マスタ。
-    item_key の体系: CORE:{仕上げ}:{部位} / SPECIAL:{型} / AUX:{名称} / HW:{名称}。
+    item_key の体系:
+        CORE:{型枠種別}:{部位区分}                             ← 部位を問わない既定（旧キー・廃止しない）
+        CORE:{型枠種別}:{部位区分}:{部位グループ}              ← 部位別（2026-08-03 段階3-1）
+        CORE:{型枠種別}:{部位区分}:{部位グループ}:{階高区分}   ← 支保工の階高別（段階3-2）
+        SPECIAL:{型} / AUX:{名称} / HW:{名称}
+    キーの組み立てとフォールバックの規則は services/breakdown_axes.py が持つ。
     出力後のExcel手修正も引き続き可能（マスタは既定値であって固定でない）。
+
+    item_key の長さは 64 → 128 へ拡張（2026-08-03・段階3-2 以降が軸を足せるように）。
+    正典は breakdown_axes.ITEM_KEY_MAX_LEN。超えた値は upsert_bulk が保存しない。
+
+    labor_ratio（2026-08-03 段階3-5）で、材工共の単価を労務・材料へ分解できるようにした。
+    法定福利費は「労務費 × 率」で出すのが標準見積書の作法で、労務費を分離する項目が
+    無いままでは率だけ直しても正しくならない（製品監査 major「法定福利費が総額×率」）。
     """
     __tablename__ = "unit_prices"
     __table_args__ = (
@@ -624,11 +647,61 @@ class UnitPrice(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     organization_id = Column(UUID(as_uuid=True),
                              ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False)
-    item_key = Column(String(64), nullable=False)
+    item_key = Column(String(128), nullable=False)
     label = Column(String(64), nullable=False)
     unit = Column(String(16), nullable=False, default="m²")
     price = Column(Float, nullable=True)   # 円。未設定は None（内訳書では手入力欄のまま）
+    # 労務比率（2026-08-03 段階3-5）: price（材工共）のうち **労務費が占める割合** 0〜1。
+    # 労務費 = 金額 × labor_ratio / 材料費 = 金額 × (1 - labor_ratio)。
+    # **未設定は None**。0.0 と None は別物で、None は「まだ誰も入れていない」＝
+    # 労務費を算出せず、法定福利費も計上しない（0 円で黙って通さない）。
+    # 労務単価を絶対額でもう1列持つ道は採らなかった: 材工共 < 労務 の値が入ると
+    # 材料費が負になり、その矛盾が誰にも見えないまま金額へ流れるため。
+    # 比率なら 0〜1 の範囲検査（api/admin.py）だけで矛盾が起きない。
+    labor_ratio = Column(Float, nullable=True)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class AuxiliaryItemOverride(Base):
+    """補助項目の数量を人が上書きした記録（2026-08-03 段階3-3）
+
+    補助項目（運搬費・躯体補修費・打継目地棒・誘発目地棒・止水板）の数量は
+    コア型枠面積・壁延長からの**自動算出**で、係数は暫定 1.0
+    （auxiliary_items_service の冒頭に「暫定で1.0（後で調整）」と明記されている）。
+    打継目地棒と誘発目地棒に至っては、どちらも壁の水平延長そのままで同値になる。
+
+    正解の係数は檀社長へのヒアリング待ちだが、**人が直せる構造だけは先に作る**
+    （自動値は既定であって固定ではない）。
+
+    ## 自動算出値はここに保存しない
+    保存するのは「人が入れた値」だけ。自動算出値は毎回その場で計算する。
+    両方を保存すると、部材が増えて自動値が変わったときに
+    「保存済みの古い自動値」と「今の自動値」のどちらが正なのか決められなくなる。
+    実効値 = この行があれば quantity_override、無ければ自動算出値（1か所で判定する）。
+
+    ## 行が消える = 上書き解除
+    上書きの解除は行の削除で表す。解除の記録は operation_logs（監査ログ）に残る。
+
+    reason は NOT NULL（理由なしの上書きを構造として作れないようにする）。
+    金額を動かす操作に根拠が残らないのは、この製品が潰してきた「沈黙」そのもの。
+    """
+    __tablename__ = "auxiliary_item_overrides"
+    __table_args__ = (
+        Index("uq_aux_overrides_project_item", "project_id", "item_name", unique=True),
+    )
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    # 補助項目名（"打継目地棒" 等）。正典は auxiliary_items_service.AUXILIARY_ITEM_NAMES
+    item_name = Column(String(64), nullable=False)
+    quantity_override = Column(Float, nullable=False)
+    reason = Column(Text, nullable=False)
+    # 誰が上書きしたか。ユーザー削除で履歴が消えないよう SET NULL
+    overridden_by = Column(UUID(as_uuid=True),
+                           ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    overridden_at = Column(DateTime, server_default=func.now(), nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 
 class OrganizationSetting(Base):

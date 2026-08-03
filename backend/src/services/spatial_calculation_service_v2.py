@@ -579,6 +579,10 @@ class SpatialCalculationServiceV2:
             if r.other_id is not None:
                 f["contacts"].append({
                     "other_type": r.other_type,
+                    # 相手の符号を根拠に残す。種別(COL/GIR)だけでは
+                    # 「どの柱に食われたのか」を人が図面で確かめられない（2026-08-03 段階3-4）
+                    "other_id": str(r.other_id),
+                    "other_name": getattr(r, "other_name", None),
                     "contact_area": float(r.contact_area) if r.contact_area is not None else -1.0,
                 })
 
@@ -600,20 +604,48 @@ class SpatialCalculationServiceV2:
             for c in f["contacts"]:
                 ca = c["contact_area"]
                 if ca < 0:
-                    # SFCGAL判定不能 → 控除しない（数量は多め＝施工者安全側）
+                    # SFCGAL判定不能 → 控除しない（数量は多め＝施工者安全側）。
+                    # **相手の符号ごと捨てない**（2026-08-03 段階3 是正）。
+                    # 控除されていない＝数量が上振れしている側なので、控除された接触より
+                    # 人が図面で確かめる必要が大きい。件数だけ出していた頃は、
+                    # どの部材を見に行けばよいか画面から辿れなかった
                     acc["unknown"] += 1
+                    acc["contacts"].append({
+                        "other_type": c["other_type"],
+                        "other_id": c.get("other_id"),
+                        "other_name": c.get("other_name"),
+                        "face_idx": _idx,
+                        # None＝面積そのものが求まらなかった。0.0 を入れると
+                        # 「接触面積 0」と読め、判定できなかった事実が消える
+                        "contact_area": None,
+                        "deducted": False,
+                        "undetermined": True,
+                    })
                     continue
                 if ca <= 1e-9:
                     continue
                 deducted = ca > contact_threshold
                 acc["contacts"].append({
                     "other_type": c["other_type"],
+                    "other_id": c.get("other_id"),
+                    "other_name": c.get("other_name"),
+                    # どの面での接触か（2026-08-03 段階3 是正）。1本の梁が同じ柱と
+                    # 3面で接すると同じ符号が3行並ぶため、面の別が無いと
+                    # 人には「理由なく重複している」ようにしか見えない
+                    "face_idx": _idx,
                     "contact_area": jis_round(ca, 3),
                     "deducted": deducted,
+                    "undetermined": False,
                 })
                 if deducted:
                     face_ded += ca
-            # 同一面で複数控除が重なっても面の面積を超えて控除しない
+            # 同一面で複数控除が重なっても面の面積を超えて控除しない。
+            # クランプが効くと「画面の控除行を足した値 > 接続部控除」になるため、
+            # 起きた事実を根拠に残す（audit_service が内訳の整合チェックに使う）
+            if face_ded > f["face_area"] + 1e-9:
+                acc["clamped_faces"] = acc.get("clamped_faces", 0) + 1
+                acc["clamped_amount"] = (acc.get("clamped_amount", 0.0)
+                                         + face_ded - f["face_area"])
             acc["deduction"] += min(face_ded, f["face_area"])
 
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
@@ -666,6 +698,11 @@ class SpatialCalculationServiceV2:
                     "slab_opening_deduction": jis_round(slab_opn, 2),
                     "contacts": acc["contacts"],
                     "undetermined_contacts": acc["unknown"],
+                    # 面積上限クランプが効いた面の数と、切り捨てた量（2026-08-03 段階3 是正）。
+                    # 効くと「控除行の合計 > 接続部控除」になり、人が足すと合わない表になる。
+                    # 起きた事実を残さないと audit_service が黙って食い違いを表示する
+                    "clamped_faces": acc.get("clamped_faces", 0),
+                    "clamped_amount": jis_round(acc.get("clamped_amount", 0.0), 3),
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                 }

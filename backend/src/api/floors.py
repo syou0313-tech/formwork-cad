@@ -21,19 +21,41 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+# 階高（story_height）の受け付け範囲（2026-08-03 段階3-2）。
+# 支保工の階高区分に使う値で、人が入れる。**未入力（None）を潰さない**
+# ＝入れない自由を残す（推測で埋めると根拠のない区分の単価が当たる）。
+# 0 は「階高 0m」として意味を成さないため gt=0 で弾く。上限は超高層1層ぶんを
+# 大きく超えない範囲（桁の打ち間違い 30 → 300 を止める）
+STORY_HEIGHT_MIN = 0.0
+STORY_HEIGHT_MAX = 50.0
+_STORY_HEIGHT_DESC = "階高（m）＝支保工が受け持つ高さ。未入力可（内訳書で「階高未設定」と警告）"
+
+
 class FloorCreate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     elevation: float = Field(ge=-100.0, le=500.0, description="階の基準高さ（m）")
+    story_height: float | None = Field(
+        default=None, gt=STORY_HEIGHT_MIN, le=STORY_HEIGHT_MAX,
+        description=_STORY_HEIGHT_DESC)
 
 
 class FloorUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=32)
     elevation: float | None = Field(default=None, ge=-100.0, le=500.0)
+    # 明示的に None を送れば「未入力に戻す」。省略（キーごと無し）は「変えない」で、
+    # この2つを取り違えると階高を消せなくなる（下の update_floor で
+    # model_fields_set を見て区別している）
+    story_height: float | None = Field(
+        default=None, gt=STORY_HEIGHT_MIN, le=STORY_HEIGHT_MAX,
+        description=_STORY_HEIGHT_DESC)
 
 
 class FloorDuplicate(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     elevation: float = Field(ge=-100.0, le=500.0)
+    story_height: float | None = Field(
+        default=None, gt=STORY_HEIGHT_MIN, le=STORY_HEIGHT_MAX,
+        description=_STORY_HEIGHT_DESC)
 
 
 async def _verify_project(db: AsyncSession, project_id: UUID, org_id: UUID) -> Project:
@@ -77,6 +99,8 @@ def _floor_response(floor: Floor, member_count: int = 0) -> dict:
         "project_id": floor.project_id,
         "name": floor.name,
         "elevation": floor.elevation,
+        # 階高（未入力は None のまま返す。0 や既定値へ丸めない）
+        "story_height": floor.story_height,
         "member_count": member_count,
     }
 
@@ -102,7 +126,8 @@ async def create_floor(
         raise HTTPException(status_code=400, detail=f"階「{body.name}」は既に存在します")
 
     floor = Floor(id=uuid4(), project_id=project_id,
-                  name=body.name, elevation=body.elevation)
+                  name=body.name, elevation=body.elevation,
+                  story_height=body.story_height)
     db.add(floor)
     await db.commit()
     return _floor_response(floor)
@@ -144,6 +169,12 @@ async def update_floor(
         # （geometry_hash の材料に elevation を含めてあるのでキャッシュで素通りしない）
         floor.elevation = body.elevation
 
+    # 階高（2026-08-03 段階3-2）。**送られてきた時だけ**触る。
+    # None を「変更なし」と扱うと一度入れた階高を消せず、間違った階高のまま
+    # 階高区分の単価が当たり続ける（人が直せない値を作らない）
+    if "story_height" in body.model_fields_set:
+        floor.story_height = body.story_height
+
     await db.commit()
     return _floor_response(floor)
 
@@ -175,8 +206,21 @@ async def duplicate_floor(
     if dup.scalar_one() > 0:
         raise HTTPException(status_code=400, detail=f"階「{body.name}」は既に存在します")
 
+    # 階高は **キーを送らなければ複製元を引き継ぎ、送ればその値**（null 含む）。
+    # 基準階の展開（同一平面の 3F〜9F）では階高も同じであることが普通で、
+    # 引き継がないと複製のたびに「階高未設定」が増えて人が入れ直すことになる。
+    # 複製元が未入力なら未入力のまま（推測で埋めない）。
+    #
+    # ⚠ 判定に model_fields_set を使う（update_floor と同じ作法）。
+    #   `body.story_height is not None` で見ていた頃は、人が複製ダイアログの
+    #   階高欄を **わざと空にして** 送っても（＝この階の階高はまだ分からない）
+    #   複製元の値が黙って入り、その値が支保工の階高区分の単価を選んでいた。
+    #   自動値は既定であって固定ではない＝人の明示的な上書きを握り潰さない
+    story_height = (body.story_height if "story_height" in body.model_fields_set
+                    else src_floor.story_height)
     new_floor = Floor(id=uuid4(), project_id=src_floor.project_id,
-                      name=body.name, elevation=body.elevation)
+                      name=body.name, elevation=body.elevation,
+                      story_height=story_height)
     db.add(new_floor)
 
     # 通り芯の複製

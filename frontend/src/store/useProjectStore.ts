@@ -86,6 +86,10 @@ export interface Floor {
     id: string;
     name: string;
     elevation: number;
+    // 階高（m）＝支保工が受け持つ高さ。未入力は null（2026-08-03 段階3-2）。
+    // 内訳書の階高区分の単価を引くのに使う。null のままだと「階高未設定」として
+    // 警告され、階高区分の単価は当たらない（推測で埋めない）
+    story_height?: number | null;
     members: Member[];
     grids: Grid[];
 }

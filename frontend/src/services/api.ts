@@ -208,6 +208,70 @@ export interface BreakdownRow {
     count: number | null;
     member_ids: string[];
     traceable: boolean;
+    /** 階（2026-08-03 段階3-1）。コア型枠以外の行は null */
+    floor_id: string | null;
+    floor_name: string | null;
+    elevation: number | null;
+    /** 部位グループ（COLUMN / BEAM / WALL …）。コア型枠以外の行は null */
+    part_group: string | null;
+    part_group_label: string | null;
+    /** 単価が実際に当たった item_key。部位別が未登録なら旧キーになる */
+    unit_price_key: string | null;
+    /** 本来引きたかった item_key（部位別のキー） */
+    unit_price_key_expected: string | null;
+    /** 旧キー（部位を問わない単価）に落ちて金額が出ている＝部位別は未登録 */
+    unit_price_is_fallback: boolean;
+
+    // --- 支保工の階高区分（2026-08-03 段階3-2）---
+    /** 階高区分のコード（"H3500" / "H4500" / "H4500OVER"）。未設定・非コア行は null */
+    support_height_band: string | null;
+    /** 表示ラベル（"階高3.5〜4.5m"）。未設定・非コア行は空文字 */
+    support_height_band_label: string;
+    /** その階の階高（m）。未設定は null */
+    support_height_m: number | null;
+    /**
+     * 階に階高が入っていない＝**支保工の階高区分が単価に効いていない**。
+     * 単価未設定とは別の警告（直し方が違う: 階の設定に階高を入れる）。
+     * 区分を推測で埋めることはしないので、この旗が立った行は
+     * 階高を問わない単価で計上されている
+     */
+    support_height_missing: boolean;
+
+    // --- 人による上書き（2026-08-03 段階3-3）---
+    /** この行の数量を人が直接編集できるか（いまは補助項目のみ true） */
+    editable: boolean;
+    /** 編集対象の種別。"auxiliary" = 補助項目 */
+    edit_kind: string | null;
+    /** 編集APIのキー（補助項目名）。PUT /projects/{id}/auxiliary-items/{edit_key} */
+    edit_key: string | null;
+    /** 自動算出値。上書きされていても消えない（元がいくらだったかを残す） */
+    auto_quantity: number | null;
+    auto_basis: string | null;
+    /** quantity が人の上書き値か（false なら自動算出値） */
+    is_overridden: boolean;
+    override_reason: string | null;
+    overridden_by_name: string | null;
+    overridden_at: string | null;
+    /** 自動算出値が仮（係数が暫定1.0・ヒアリング未回答）であることの明示 */
+    provisional: boolean;
+    provisional_note: string | null;
+    /** 出力Excelの備考欄と同じ文言（画面と紙で説明を食い違わせない） */
+    remark: string;
+
+    // --- 労務費（2026-08-03 段階3-5）---
+    /** 材工共単価のうち労務費が占める割合。**未設定は null**（0 ではない） */
+    labor_ratio: number | null;
+    /** この行の労務費（金額 × 労務比率）。比率が未設定なら null＝0 円と書かない */
+    labor_cost: number | null;
+    /** 金額は出るのに労務比率が入っていない＝法定福利費の課税標準が欠ける */
+    labor_ratio_missing: boolean;
+    /**
+     * 労務比率を入れる先の item_key（＝単価が実際に当たった行）。
+     * 比率は単価と違い **フォールバックしない** ので、「（部位共通）に入れれば全部に効く」
+     * は成り立たない。どの行に入れれば直るかをここで名指しする（未設定行の直し方）。
+     * 単価そのものが未登録なら null（先に単価を入れる必要がある）。
+     */
+    labor_ratio_key: string | null;
 }
 
 export interface BreakdownSection {
@@ -217,6 +281,12 @@ export interface BreakdownSection {
     subtotal: number | null;
     subtotal_unit: string | null;
     unit_price_missing_count: number;
+    /** 階高未設定の行数（コア型枠のみ。他セクションは 0・2026-08-03 段階3-2） */
+    support_height_missing_count?: number;
+    /** 労務比率が未設定の行数（2026-08-03 段階3-5） */
+    labor_ratio_missing_count?: number;
+    /** 労務費の小計。1行も算出できていなければ null（0 と書かない） */
+    labor_subtotal?: number | null;
 }
 
 export const breakdownApi = {
@@ -226,7 +296,43 @@ export const breakdownApi = {
             sections: BreakdownSection[];
             total_formwork: number;
             unit_price_missing_count: number;
+            /** 階高未設定の行数（単価未設定とは別勘定＝直し方が違う） */
+            support_height_missing_count: number;
+            /** いまの階高区分の刻み（暫定値）。文言はサーバが持つ＝設定を変えると追随する */
+            support_height_bands_note: string;
+            /** 労務比率が未設定の行数（2026-08-03 段階3-5）。単価未設定とは別勘定 */
+            labor_ratio_missing_count: number;
+            /** 比率を入れるべき item_key の一覧（重複なし）。比率はフォールバックしない */
+            labor_ratio_missing_keys: string[];
+            /** 上を1文にしたもの（Excel の注記と同じ文言。画面と紙で直し方を食い違わせない） */
+            labor_ratio_hint: string;
+            /** 労務費合計（法定福利費の課税標準）。算出できなければ null */
+            labor_total: number | null;
+            /** 労務費が出せず法定福利費を計上できない状態か */
+            legal_welfare_blocked: boolean;
+            /** その理由・直し方（文言はサーバが持つ＝Excel と食い違わせない） */
+            legal_welfare_note: string;
         };
+    },
+};
+
+// 補助項目の上書き API（2026-08-03 段階3-3）
+// 自動算出値（係数は暫定1.0）を人が理由付きで直せるようにする。
+// 上書きは別テーブルに保存され、再計算しても消えない。
+export const auxiliaryItemsApi = {
+    /** 数量を上書きする。reason は必須（空文字はサーバが 400 で弾く） */
+    setOverride: async (projectId: string, itemName: string,
+                        quantity: number, reason: string) => {
+        const res = await api.put(
+            `/api/projects/${projectId}/auxiliary-items/${encodeURIComponent(itemName)}`,
+            { quantity, reason });
+        return res.data;
+    },
+    /** 上書きを解除して自動算出値へ戻す */
+    clearOverride: async (projectId: string, itemName: string) => {
+        const res = await api.delete(
+            `/api/projects/${projectId}/auxiliary-items/${encodeURIComponent(itemName)}`);
+        return res.data;
     },
 };
 
@@ -281,16 +387,20 @@ export const schedulesApi = {
 };
 
 // Floors API（2026-07-28 フェーズ1-1: RC多層階の入力を可能にする）
+// 階高（story_height・2026-08-03 段階3-2）。支保工の階高区分の単価を引くのに使う。
+// **null は「未入力に戻す」**、キーごと省略は「変えない」。この2つを潰すと
+// 一度入れた階高を消せなくなり、間違った階高のまま単価が当たり続ける
+// （backend/src/api/floors.py の update_floor が model_fields_set で区別している）
 export const floorsApi = {
-    create: async (projectId: string, data: { name: string; elevation: number }) => {
+    create: async (projectId: string, data: { name: string; elevation: number; story_height?: number | null }) => {
         const res = await api.post(`/api/projects/${projectId}/floors`, data);
         return res.data;
     },
-    duplicate: async (floorId: string, data: { name: string; elevation: number }) => {
+    duplicate: async (floorId: string, data: { name: string; elevation: number; story_height?: number | null }) => {
         const res = await api.post(`/api/floors/${floorId}/duplicate`, data);
         return res.data;
     },
-    update: async (floorId: string, data: { name?: string; elevation?: number }) => {
+    update: async (floorId: string, data: { name?: string; elevation?: number; story_height?: number | null }) => {
         const res = await api.patch(`/api/floors/${floorId}`, data);
         return res.data;
     },

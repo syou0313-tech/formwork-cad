@@ -179,6 +179,10 @@ app.include_router(drawings.router, prefix="/api", tags=["Drawings"])
 from src.api import accuracy
 app.include_router(accuracy.router, prefix="/api", tags=["Accuracy"])
 
+# 補助項目の上書き（2026-08-03 段階3-3: 自動算出値を人が直せるようにする）
+from src.api import auxiliary_items
+app.include_router(auxiliary_items.router, prefix="/api", tags=["Auxiliary Items"])
+
 
 @app.get("/")
 def read_root():

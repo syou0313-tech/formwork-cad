@@ -52,6 +52,12 @@ class SnapshotService:
                 "id": str(f.id),
                 "name": f.name,
                 "elevation": f.elevation,
+                # 階高（2026-08-03 段階3-2）。載せないと復元で必ず NULL に戻り、
+                # 人が入れた階高が黙って消える＝支保工の階高区分の単価が
+                # 気づかないうちに外れる（金額が静かに変わる）。
+                # 段階3-2 以前に取ったスナップショットにはこのキーが無いので、
+                # 復元側は .get(..., None)＝未入力として扱う（推測で埋めない）
+                "story_height": f.story_height,
                 "grids": [
                     {
                         "id": str(g.id),
@@ -154,6 +160,9 @@ class SnapshotService:
                 project_id=project_id,
                 name=f_data["name"],
                 elevation=f_data.get("elevation", 0.0),
+                # 旧スナップショット（段階3-2 以前）はキーを持たない → None＝未入力。
+                # elevation の差から埋めたりしない（推測で階高区分の単価を当てない）
+                story_height=f_data.get("story_height"),
             ))
             floors_restored += 1
 

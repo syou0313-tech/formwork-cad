@@ -787,3 +787,79 @@ class TestSingleMemberRebuildKeepsAbsoluteZ:
         assert float(row[1]) == pytest.approx(3.425, abs=0.001), \
             f"部材単体の再生成で elevation を足していない（Zmin={row[1]}・期待3.425）"
         assert float(row[2]) == pytest.approx(6.425, abs=0.001)
+
+
+class TestContactProvenanceIsRecorded:
+    """接触の根拠に **相手の符号と面** が記録されること（2026-08-03 段階3 是正）
+
+    なぜここを固定するか:
+        控除内訳の画面（AuditService / CalculationModal）は保存済みの根拠を読むだけで、
+        相手の符号を作っているのは **こちら側**（compute_formwork_breakdown）。
+        検証時点では記録側にテストが1本も無く、other_id / other_name の4行を
+        丸ごと削除しても全テストが緑のままだった。
+        黙って戻ると新規計算の根拠から符号が消え、画面は全行
+        「符号が未記録（再計算で記録）」になるが CI は気づけない。
+    """
+
+    async def test_contacts_carry_the_counterpart_id_name_and_face(
+        self, async_db_session: AsyncSession, test_organization, test_user,
+    ):
+        project = await _make_project(async_db_session, test_organization, test_user,
+                                      "接触の符号を記録する")
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        async_db_session.add(floor)
+        await async_db_session.flush()
+        col = _z_member(floor.id, "C1-X1Y1", "COL", 2.0, 2.0, 2.0, 0.0, 0.0, 1.0,
+                        "POLYGON((-1 -1, 1 -1, 1 1, -1 1, -1 -1))")
+        wall = _z_member(floor.id, "W-X1", "WAL", 2.0, 2.0, 0.2, 0.0, 1.1, 1.0,
+                         "POLYGON((-1 1.0, 1 1.0, 1 1.2, -1 1.2, -1 1.0))")
+        async_db_session.add_all([col, wall])
+        await async_db_session.commit()
+
+        await SpatialCalculationServiceV2.generate_solids(async_db_session, project.id)
+        await _init_net_from_solid(async_db_session, project.id)
+
+        _, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
+            async_db_session, project.id)
+
+        contacts = breakdown[str(wall.id)]["contacts"]
+        assert contacts, "接触が1件も記録されていない"
+        hit = [c for c in contacts if c.get("other_id") == str(col.id)]
+        assert hit, (
+            "相手部材の ID が根拠に残っていない"
+            "（画面が符号を出せず『どの柱に食われたか』を人が確かめられない）")
+        assert hit[0]["other_name"] == "C1-X1Y1", (
+            f"相手部材の符号が残っていない: {hit[0]}")
+        assert hit[0]["other_type"] == "COL"
+        # どの面での接触か。同じ相手と複数面で接すると同じ符号が複数行並ぶため、
+        # 面が無いと人には「理由なく重複した行」に見える
+        assert hit[0].get("face_idx") is not None, "どの面での接触かが残っていない"
+        assert hit[0].get("undetermined") is False
+
+    async def test_clamp_bookkeeping_fields_are_always_present(
+        self, async_db_session: AsyncSession, test_organization, test_user,
+    ):
+        """面積上限クランプの記録欄が常にある（クランプ無しなら 0）
+
+        欄が無いと audit_service が「合わない理由」を説明できず、
+        控除行の合計と接続部控除の食い違いを無言で表示することになる。
+        """
+        project = await _make_project(async_db_session, test_organization, test_user,
+                                      "クランプ記録欄")
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        async_db_session.add(floor)
+        await async_db_session.flush()
+        col = _z_member(floor.id, "C1", "COL", 2.0, 2.0, 2.0, 0.0, 0.0, 1.0,
+                        "POLYGON((-1 -1, 1 -1, 1 1, -1 1, -1 -1))")
+        async_db_session.add(col)
+        await async_db_session.commit()
+
+        await SpatialCalculationServiceV2.generate_solids(async_db_session, project.id)
+        await _init_net_from_solid(async_db_session, project.id)
+
+        _, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
+            async_db_session, project.id)
+
+        bd = breakdown[str(col.id)]
+        assert bd["clamped_faces"] == 0
+        assert bd["clamped_amount"] == 0.0

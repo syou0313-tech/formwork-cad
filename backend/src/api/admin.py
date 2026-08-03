@@ -407,6 +407,11 @@ class UnitPriceItem(BaseModel):
     label: str | None = None
     unit: str | None = None
     price: float | None = None
+    # 労務比率（2026-08-03 段階3-5）: 材工共単価のうち労務費が占める割合 0〜1。
+    # **送られてこなかった場合は既存値を触らない**（model_dump(exclude_unset=True) で
+    # キーごと落とし、upsert_bulk 側が「キーが無い＝触らない」と解釈する）。
+    # None を明示的に送ると未設定へ戻る
+    labor_ratio: float | None = None
 
 
 class UnitPriceBulk(BaseModel):
@@ -430,12 +435,31 @@ async def update_unit_prices(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """単価の一括保存（price=null は未設定へ戻す）"""
+    """単価の一括保存（price=null は未設定へ戻す）
+
+    労務比率（段階3-5）は 0〜1 の範囲外を **黙って丸めずに 400 で弾く**。
+    「90%」のつもりで 90 と打った値を 1.0 に丸めると、入力ミスが
+    「労務比率100%」という確定値になって法定福利費の金額に効いてしまう。
+    """
+    from src.services.unit_price_service import (
+        LABOR_RATIO_MAX,
+        LABOR_RATIO_MIN,
+        UnitPriceService,
+    )
     for item in body.items:
         if item.price is not None and not (0 <= item.price <= 10_000_000):
             raise HTTPException(status_code=400,
                                 detail=f"単価が範囲外です: {item.item_key}")
-    from src.services.unit_price_service import UnitPriceService
+        if item.labor_ratio is not None and not (
+                LABOR_RATIO_MIN <= item.labor_ratio <= LABOR_RATIO_MAX):
+            raise HTTPException(
+                status_code=400,
+                detail=(f"労務比率は {LABOR_RATIO_MIN}〜{LABOR_RATIO_MAX} で入力してください"
+                        f"（材工共単価に占める労務費の割合）: {item.item_key}"))
+    # exclude_unset: 送られてこなかった labor_ratio を「触らない」として通す
+    # （キーごと落とす）。落とさないと、比率を知らない呼び出しが単価を保存するたび
+    # 入力済みの比率を全部消す
     saved = await UnitPriceService.upsert_bulk(
-        db, admin.organization_id, [i.model_dump() for i in body.items])
+        db, admin.organization_id,
+        [i.model_dump(exclude_unset=True) for i in body.items])
     return {"message": f"単価を保存しました（{saved} 件）", "saved": saved}

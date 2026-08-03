@@ -22,22 +22,315 @@ interface CalculationProgress {
     remainingSeconds?: number | null;
 }
 
-interface AuditData {
-    original_volume_param: number;
-    total_deducted_volume: number;
-    standard_priority_deductions: Array<{
-        source_type: string;
-        source_name: string;
-        description: string;
-        deducted_volume: number;
-    }>;
-    opening_deductions: Array<{
-        width: number;
-        height: number;
-        area: number;
-        deducted_volume: number;
-    }>;
+// 控除内訳（/api/audit/members/{id} の応答）。
+// reason_status を必ず見ること: 「控除が本当に無い(computed かつ接触0件)」と
+// 「まだ計算していない(not_calculated)」を同じ表示にすると、人は
+// 「確認したつもり」になる。旧実装はここを混ぜていた（2026-08-03 段階3-4）
+type ReasonStatus = 'computed' | 'not_calculated' | 'not_applicable';
+
+interface AuditContact {
+    other_id: string | null;
+    other_name: string | null;                       // 相手部材の符号（C1-X1Y3 等）
+    other_name_status: 'recorded' | 'unrecorded';    // 無名ではなく「未記録」を区別する
+    other_type: string;
+    /** どの面での接触か。同じ相手と複数面で接すると同じ符号が複数行並ぶため必要 */
+    face_idx: number | null;
+    face_label: string | null;
+    /** 判定不能（SFCGAL が面積を出せなかった）のときは null。0 と区別する */
+    contact_area: number | null;
+    deducted: boolean;
+    /** 面積が求まらず控除していない＝数量が上振れしている側。確認の必要が大きい */
+    undetermined: boolean;
+    judgement: string;
 }
+
+interface AuditOpening {
+    id: string;
+    name: string | null;
+    type: string;
+    width: number | null;
+    height: number | null;
+    area: number | null;
+    area_status: string;
+    over_threshold: boolean;
+    threshold: number;
+    /** 実際に数量へ効く控除量。壁は両面ぶん(×2)、スラブは底面1面ぶん、他は 0 */
+    effective_deduction: number;
+    deduction_factor: number;
+    affects_quantity: boolean;
+    judgement: string;
+}
+
+interface AuditData {
+    member_id: string;
+    member_name: string;
+    member_type: string;
+    floor_name: string;
+    unit: string;
+    adopted_area: number;
+    area_source: 'geometry_b' | 'estimation_a' | 'locked';
+    reason_status: ReasonStatus;
+    status_label: string;
+    status_detail: string | null;
+    // 未計算のときは数値ではなく null が来る（0 を「控除ゼロ」と読ませないため）
+    gross_faces_area: number | null;
+    contact_deduction: number | null;
+    small_opening_addback: number | null;
+    slab_opening_deduction: number | null;
+    reason_output_area: number | null;
+    face_count: number | null;
+    contact_threshold: number | null;
+    mode: string | null;
+    undetermined_contacts: number | null;
+    reason_matches_adopted: boolean | null;
+    contacts: AuditContact[];
+    // 件数はいずれも「面接触の数」。相手部材の本数は contact_member_count
+    deducted_count: number;
+    not_deducted_count: number;
+    undetermined_count: number;
+    contact_member_count: number;
+    /** 控除行の合計。接続部控除と食い違うとき（面積上限クランプ）を黙って出さない */
+    contacts_sum: number | null;
+    contacts_sum_matches_deduction: boolean | null;
+    contacts_sum_note: string | null;
+    openings: AuditOpening[];
+    rule_applied: string | null;
+    reasoning: string | null;
+    calculated_at: string | null;
+    warnings: string[];
+}
+
+const MEMBER_TYPE_LABELS: Record<string, string> = {
+    COL: '柱', GIR: '大梁', BEM: '小梁', WAL: '壁', SLB: 'スラブ', SLA: 'スラブ',
+    FND: '基礎', FGB: '地中梁', PAR: 'パラペット', HRW: '腰壁', DOM: '土間',
+    STR: '階段', PIT: 'ピット', RWL: '擁壁', EVE: '庇',
+};
+
+const typeLabel = (t: string) => (MEMBER_TYPE_LABELS[t] ? `${MEMBER_TYPE_LABELS[t]}(${t})` : t);
+
+const AREA_SOURCE_LABELS: Record<string, string> = {
+    geometry_b: '幾何B（面接触×積算基準）',
+    estimation_a: 'A式（形状特異型）',
+    locked: '人が確定（ロック）',
+};
+
+const fmt = (v: number | null | undefined, digits = 2) =>
+    v === null || v === undefined ? '—' : v.toFixed(digits);
+
+/**
+ * 部材1件の控除内訳。人が図面と突き合わせて検算するための画面。
+ *
+ * ここで絶対に混ぜてはいけない2つ:
+ *   ・控除が本当に無い（根拠あり・接触0件）  → 「控除要因なし」と言い切ってよい
+ *   ・まだ計算していない（根拠が無い）        → 「未計算」。控除の有無は**分かっていない**
+ * 旧実装は常に空データを返し、両方を「控除要因なし」と表示していたため、
+ * 実際に 6.40 m² 引かれているスラブを開いても「控除ゼロ」に見えた。
+ */
+const AuditPanel: React.FC<{ data: AuditData }> = ({ data }) => {
+    const isComputed = data.reason_status === 'computed';
+    const noDeductionFactor = isComputed && data.contacts.length === 0 && data.openings.length === 0;
+
+    return (
+        <div className="bg-black/40 rounded border border-gray-700 p-4 text-sm">
+            <h5 className="font-bold text-gray-300 mb-3 border-b border-gray-700 pb-2 flex flex-wrap justify-between items-center gap-2">
+                <span className="flex items-center gap-2">
+                    <span>控除内訳（検算用）</span>
+                    <span className="text-xs font-normal text-gray-400">
+                        {data.member_name} / {typeLabel(data.member_type)} / {data.floor_name}
+                    </span>
+                    <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded border ${isComputed
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                            : data.reason_status === 'not_calculated'
+                                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                : 'bg-gray-600/20 text-gray-300 border-gray-500/40'}`}
+                    >
+                        {data.status_label}
+                    </span>
+                </span>
+                <span className="text-xs font-normal text-gray-500">
+                    採用値の出どころ: {AREA_SOURCE_LABELS[data.area_source] ?? data.area_source}
+                    {data.calculated_at && ` / 計算日時 ${data.calculated_at.replace('T', ' ').slice(0, 16)}`}
+                </span>
+            </h5>
+
+            {/* 未計算・対象外は数字を出さない（0 を出すと「控除ゼロ」という主張になる） */}
+            {!isComputed && (
+                <div
+                    className={`mb-3 rounded px-3 py-2 text-xs border ${data.reason_status === 'not_calculated'
+                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-200'
+                        : 'bg-gray-700/20 border-gray-600/50 text-gray-300'}`}
+                >
+                    <span className="font-bold">
+                        {data.reason_status === 'not_calculated' ? '⚠ 未計算' : 'ℹ 対象外'}
+                    </span>
+                    <span className="ml-2">{data.status_detail}</span>
+                </div>
+            )}
+
+            {data.warnings.map((w, i) => (
+                <div key={`warn-${i}`} className="mb-2 rounded px-3 py-2 text-xs bg-amber-500/10 border border-amber-500/40 text-amber-200">
+                    ⚠ {w}
+                </div>
+            ))}
+
+            {/* 計算式を1行に並べる（横1画面で読み切れる形） */}
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-4">
+                {[
+                    { label: '面合計', value: data.gross_faces_area, tone: 'text-white' },
+                    { label: '接続部控除', value: data.contact_deduction, tone: 'text-red-400', sign: '−' },
+                    { label: '小開口戻し', value: data.small_opening_addback, tone: 'text-emerald-400', sign: '＋' },
+                    { label: 'スラブ開口控除', value: data.slab_opening_deduction, tone: 'text-red-400', sign: '−' },
+                    { label: '根拠の値', value: data.reason_output_area, tone: 'text-blue-300' },
+                    { label: '採用値', value: data.adopted_area, tone: 'text-blue-200 font-bold' },
+                ].map((c) => (
+                    <div key={c.label} className="bg-gray-800/40 rounded border border-gray-700/50 px-2 py-1.5">
+                        <p className="text-gray-500 text-[10px]">{c.label}</p>
+                        <p className={`font-mono ${c.tone}`}>
+                            {c.value === null ? '未計算' : `${c.sign ?? ''}${fmt(c.value)}`}
+                            {c.value !== null && <span className="text-gray-500 text-[10px] ml-1">m²</span>}
+                        </p>
+                    </div>
+                ))}
+            </div>
+
+            {isComputed && (
+                <p className="text-[11px] text-gray-500 mb-3">
+                    面数 {data.face_count} / 接続部の控除閾値 {fmt(data.contact_threshold)} m²
+                    （これ以下の接触は控除しない）/ 積算モード {data.mode}
+                    {data.undetermined_contacts ? (
+                        <span className="text-amber-400 ml-2">
+                            判定不能 {data.undetermined_contacts} 件（控除せず計上＝多めの側）
+                        </span>
+                    ) : null}
+                </p>
+            )}
+
+            {/* 控除要因（接触） */}
+            <div className="space-y-2">
+                <p className="text-xs font-semibold text-gray-400">
+                    控除要因（接触した相手部材）:
+                    {isComputed && (
+                        <span className="text-gray-500 font-normal ml-2">
+                            {/* 「件」は面ごとの接触数。1本の梁が同じ柱と3面で接すれば3件。
+                                相手部材の本数と読み違えられないよう両方出す */}
+                            控除 {data.deducted_count} 面 / 控除しない {data.not_deducted_count} 面
+                            {data.undetermined_count > 0 && (
+                                <span className="text-amber-400"> / 判定不能 {data.undetermined_count} 面</span>
+                            )}
+                            <span className="ml-1">（相手部材 {data.contact_member_count} 本）</span>
+                        </span>
+                    )}
+                </p>
+                {/* 控除行を人が足した値と上段の「接続部控除」が合うか。
+                    合わないまま表を出すのは検算道具として最悪の壊れ方 */}
+                {isComputed && data.contacts_sum !== null && (
+                    <p className={`text-[11px] ${data.contacts_sum_matches_deduction === false
+                        ? 'text-amber-300' : 'text-gray-500'}`}>
+                        控除行の合計 {fmt(data.contacts_sum)} m²
+                        {data.contacts_sum_matches_deduction === true
+                            && ' ＝ 接続部控除（一致）'}
+                        {data.contacts_sum_note && ` — ${data.contacts_sum_note}`}
+                    </p>
+                )}
+
+                {!isComputed ? (
+                    <p className="text-amber-300/80 text-xs italic">
+                        まだ計算していないため、控除の有無は分かっていません（「控除なし」ではありません）
+                    </p>
+                ) : noDeductionFactor ? (
+                    <p className="text-gray-400 text-xs italic">
+                        控除要因なし（接触・開口とも 0 件。根拠を確認済み）
+                    </p>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                            <thead className="text-gray-500">
+                                <tr className="border-b border-gray-700/60">
+                                    <th className="text-left font-medium py-1 px-2">相手部材</th>
+                                    <th className="text-left font-medium py-1 px-2">種別</th>
+                                    {/* 同じ相手が複数の面で接すると同じ符号が複数行並ぶ。
+                                        面が読めないと「理由なく重複した行」に見える */}
+                                    <th className="text-left font-medium py-1 px-2">面</th>
+                                    <th className="text-right font-medium py-1 px-2">接触面積 (m²)</th>
+                                    <th className="text-left font-medium py-1 px-2">判定</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {data.contacts.map((c, i) => (
+                                    <tr
+                                        key={`c-${i}`}
+                                        className={`border-b border-gray-800/60 ${c.deducted ? 'bg-red-500/5' : ''}`}
+                                    >
+                                        <td className="py-1 px-2 font-medium">
+                                            {c.other_name_status === 'recorded' ? (
+                                                <span className="text-gray-100">{c.other_name}</span>
+                                            ) : (
+                                                <span className="text-amber-300/80 italic">符号が未記録（再計算で記録）</span>
+                                            )}
+                                        </td>
+                                        <td className="py-1 px-2 text-gray-400">{typeLabel(c.other_type)}</td>
+                                        <td className="py-1 px-2 text-gray-500 font-mono">
+                                            {c.face_label ?? '—'}
+                                        </td>
+                                        <td className={`py-1 px-2 text-right font-mono ${c.undetermined
+                                            ? 'text-amber-300' : c.deducted ? 'text-red-400' : 'text-gray-400'}`}>
+                                            {c.undetermined
+                                                ? '判定不能'
+                                                : c.deducted ? `−${fmt(c.contact_area, 3)}` : fmt(c.contact_area, 3)}
+                                        </td>
+                                        <td className="py-1 px-2">
+                                            <span className={c.undetermined
+                                                ? 'text-amber-300' : c.deducted ? 'text-red-300' : 'text-gray-500'}>
+                                                {c.judgement}
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                                {data.openings.map((o, i) => (
+                                    <tr key={`o-${i}`} className="border-b border-gray-800/60 bg-yellow-500/5">
+                                        <td className="py-1 px-2 text-yellow-200">
+                                            開口 {o.name ?? o.type}
+                                            {o.width !== null && o.height !== null && (
+                                                <span className="text-gray-500 ml-1">
+                                                    {o.width}×{o.height} m
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="py-1 px-2 text-gray-400">開口</td>
+                                        <td className="py-1 px-2 text-gray-500">—</td>
+                                        {/* 実効の控除量を出す。壁の開口は両面ぶん効くので、
+                                            開口面積をそのまま出すと上段の集計セルと2倍ずれる */}
+                                        <td className="py-1 px-2 text-right font-mono text-yellow-300">
+                                            {o.area === null ? '—' : fmt(o.area, 3)}
+                                            {o.affects_quantity && o.effective_deduction > 0 && (
+                                                <span className="text-red-400 ml-1">
+                                                    （実効 −{fmt(o.effective_deduction, 3)}）
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className={`py-1 px-2 ${o.affects_quantity ? 'text-gray-400' : 'text-gray-500'}`}>
+                                            {o.judgement}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
+            {data.reasoning && (
+                <p className="mt-3 text-[11px] text-gray-500 leading-relaxed">
+                    <span className="text-gray-400">根拠文: </span>{data.reasoning}
+                </p>
+            )}
+            {data.rule_applied && (
+                <p className="mt-1 text-[11px] text-gray-600">適用ルール: {data.rule_applied}</p>
+            )}
+        </div>
+    );
+};
 
 interface CalculationModalProps {
     isOpen: boolean;
@@ -433,53 +726,13 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                                                     </td>
                                                                 </tr>
                                                             )}
-                                                            {expandedAuditId === item.id && auditData && (
+                                                            {/* member_id も突き合わせる。連打で前の部材の応答が
+                                                                後から届いても、別部材の内訳を出さない */}
+                                                            {expandedAuditId === item.id && auditData
+                                                                && auditData.member_id === item.id && (
                                                                 <tr className="bg-gray-900/50">
                                                                     <td colSpan={6} className="p-4">
-                                                                        <div className="bg-black/40 rounded border border-gray-700 p-4 text-sm">
-                                                                            <h5 className="font-bold text-gray-300 mb-2 border-b border-gray-700 pb-1 flex justify-between">
-                                                                                <span>積算根拠監査レポート</span>
-                                                                                <span className="text-xs font-normal text-gray-500">ID: {item.id}</span>
-                                                                            </h5>
-                                                                            <div className="grid grid-cols-2 gap-4 mb-4">
-                                                                                <div>
-                                                                                    <p className="text-gray-500 text-xs">基本体積 (Parametric)</p>
-                                                                                    <p className="font-mono text-white">{auditData.original_volume_param} m³</p>
-                                                                                </div>
-                                                                                <div>
-                                                                                    <p className="text-gray-500 text-xs text-red-400">総控除体積</p>
-                                                                                    <p className="font-mono text-red-400">-{auditData.total_deducted_volume} m³</p>
-                                                                                </div>
-                                                                            </div>
-
-                                                                            {/* Deductions List */}
-                                                                            <div className="space-y-2">
-                                                                                <p className="text-xs font-semibold text-gray-400">控除内訳:</p>
-                                                                                {auditData.standard_priority_deductions.length === 0 && auditData.opening_deductions.length === 0 ? (
-                                                                                    <p className="text-gray-600 italic">控除要因なし</p>
-                                                                                ) : (
-                                                                                    <ul className="space-y-1">
-                                                                                        {auditData.standard_priority_deductions.map((d, i) => (
-                                                                                            <li key={`mem-${i}`} className="text-xs flex justify-between bg-red-500/10 px-2 py-1 rounded border border-red-500/20">
-                                                                                                <span className="text-red-300">[{d.source_type}] {d.source_name}: {d.description}</span>
-                                                                                                <span className="font-mono text-red-400">-{d.deducted_volume} m³</span>
-                                                                                            </li>
-                                                                                        ))}
-                                                                                        {auditData.opening_deductions.map((o, i) => (
-                                                                                            <li key={`op-${i}`} className="text-xs flex justify-between bg-yellow-500/10 px-2 py-1 rounded border border-yellow-500/20">
-                                                                                                <span className="text-yellow-300">
-                                                                                                    [OPENING] {o.width}x{o.height}m ({o.area}m²)
-                                                                                                    {o.deducted_volume === 0 ? " (無視)" : ": 控除"}
-                                                                                                </span>
-                                                                                                <span className={`font-mono ${o.deducted_volume > 0 ? "text-red-400" : "text-gray-500"}`}>
-                                                                                                    {o.deducted_volume > 0 ? `-${o.deducted_volume}` : "0.0"} m³
-                                                                                                </span>
-                                                                                            </li>
-                                                                                        ))}
-                                                                                    </ul>
-                                                                                )}
-                                                                            </div>
-                                                                        </div>
+                                                                        <AuditPanel data={auditData} />
                                                                     </td>
                                                                 </tr>
                                                             )}

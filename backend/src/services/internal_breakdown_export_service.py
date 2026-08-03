@@ -1,15 +1,54 @@
 """社内 Excel 内訳書フォーマット出力サービス（S1-F）
 
-檀社長社内フォーマット対応のため、calculate_project の by_classification を
-内訳書 Excel として出力する。
+檀社長社内フォーマット対応のため、calculate_project の集計を内訳書 Excel として出力する。
 
-初期スコープ（S1-F）:
-  - 1 シート「内訳書」
-  - by_classification の 6 区分（普通型枠 × 3 + 打放型枠 × 3）
-  - 日本語ラベル + 罫線 + ヘッダー fill
-  - 数量・単価・金額の数式（=D×F / SUM）
+## 行の粒度（2026-08-03 段階3-1 で変更）
 
-将来拡張:
+旧: 型枠区分の 6 区分だけ（普通型枠 × 3 + 打放型枠 × 3）。
+    実データ157部材 3,460.96 m² が「普通型枠 地上部」の **1行**になり、
+    元請へ出せる形ではなかった（製品監査 critical 3）。
+新: **部位グループ × 階 × 型枠区分**（estimation_service.build_breakdown_rows）。
+    1行が複数行に割れるだけで、**総量は変わらない**。
+
+行の出所は `summary["by_breakdown"]` ただ1つ。ここで集計し直さない
+（画面プレビュー rows() と Excel が別集計を持つと必ず食い違う）。
+
+## 支保工の階高区分（2026-08-03 段階3-2）
+
+階高が決まっている行は品質・寸法欄に「階高3.5〜4.5m」を併記し、単価も
+その区分のキーで引く（階高 5m の建物と 2.8m の建物が同一単価にならないように）。
+**階高が未入力の階は区分を推測しない**。品質・寸法欄には何も足さず（元請へ出す
+仕様欄を自社の入力漏れで汚さない）、備考・工事小計・合計・冒頭サマリに
+「階高未設定 N 件」を出す。単価未設定とは件数を分ける（直し方が違うため、
+混ぜると片方を直しても数字が減らず「直したのに消えない」に見える）。
+
+## 単価の引き当て
+`item_key_candidates`（新キー → … → 旧キー `CORE:{型枠種別}:{部位区分}`）を順に引き、
+最初に当たった単価を使う。部位別の単価が未登録でも、旧キーで登録済みの単価が
+そのまま効く（登録済みの単価が無効化されない）。
+どのキーで当たったかは画面に出す（黙って一般単価に落ちない）。
+
+## 労務費と法定福利費（2026-08-03 段階3-5）
+
+旧: 末尾の法定福利費が `合計金額 × 手入力率`。**材料費・経費を含む総額**に率を掛けており、
+    標準見積書の作法（労務費ベース）と違う。労務費を分離する項目がコード中に無いため
+    率だけ直しても正しくならなかった（製品監査 major）。
+新: 単価マスタの各行が持つ **労務比率**（材工共のうち労務が占める割合 0〜1・
+    unit_price_service）で行ごとの労務費を出し、
+        法定福利費 = 労務費合計（J 列の合計）× 率
+    にする。列は I（労務比率）・J（うち労務費）を **末尾に足す**
+    （既存の A〜H の位置は動かさない＝行の契約・既存の出力を壊さない）。
+
+**比率が未設定なら金額を出さない**。実値は檀社長の単価表ヒアリング（G-4）待ちで未確定で、
+0.5 のような既定値を仕込めば誰も決めていない比率で金額が動く。未設定のときは
+法定福利費の金額欄を空欄にし、備考・合計・冒頭サマリに「労務比率未設定」を出す
+（0 円で黙って合計に入れない）。率（F 列）も同じで、未入力なら金額は空欄のまま。
+
+比率は単価が **当たった行の値**を使う（旧キーへ落ちた行は旧キー行の比率）。
+部位別の比率を部位共通の単価へ掛けるのは、別の単価の内訳を推測で当てはめること。
+
+セクション構成:
+  - 型枠工事（階見出し → 部位別の行 → 階小計 → 工事小計）
   - S1-C: 特殊型枠（溝・釜場・人通孔・床段差・ラス型枠 等）
   - S1-D: 補助項目（運搬費・躯体補修費・打継目地棒 等）
   - S1-E: 打込み金物手間（タラップ・マンホール・点検口）
@@ -26,8 +65,17 @@ from uuid import UUID
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.breakdown_axes import (
+    SUPPORT_HEIGHT_UNSET_LABEL,
+    SUPPORT_HEIGHT_UNSET_NOTE,
+    core_item_key,
+    core_item_key_candidates,
+    resolve_price,
+    support_height_bands_note,
+)
 from src.services.estimation_service import EstimationService
 from src.utils.jis_round import jis_round
 
@@ -40,6 +88,10 @@ HEADER_FONT = Font(name="游ゴシック", bold=True, size=11)
 HEADER_FILL = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
 SECTION_FONT = Font(name="游ゴシック", bold=True, size=11)
 SECTION_FILL = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
+# 階の見出し・階小計（2026-08-03 段階3-1）。大区分（FFF2CC）より薄くして
+# 「工事 > 階 > 部位」の入れ子が一目で分かるようにする
+FLOOR_FILL = PatternFill(start_color="FDF2E9", end_color="FDF2E9", fill_type="solid")
+FLOOR_FONT = Font(name="游ゴシック", bold=True, size=11)
 TOTAL_FILL = PatternFill(start_color="E2EFDA", end_color="E2EFDA", fill_type="solid")
 BORDER = Border(
     left=Side(style="thin"),
@@ -69,6 +121,100 @@ PRICE_ISSUE_NOTE = "単価未設定・0円"
 # 冒頭サマリを置く行（既存のレイアウトを崩さないよう、タイトル直下の空行を使う）
 SUMMARY_ROW = 3
 
+# ============================================================
+# 労務費・法定福利費（2026-08-03 段階3-5）
+# ============================================================
+#
+# 列は **末尾に足す**。備考（H）を右へ動かせば読みやすくはなるが、既存の出力・
+# テスト・受け取り側の目が全部 H＝備考 で出来ているため、位置は動かさない。
+LABOR_RATIO_COL = 9      # I: 労務比率（人が単価マスタに入れた値。検算できるよう紙にも出す）
+LABOR_AMOUNT_COL = 10    # J: うち労務費（＝金額 × 労務比率）
+LAST_COL = LABOR_AMOUNT_COL
+# 数式に埋める列記号。番号から作る＝列を1つ足したときに式だけ古い記号のまま残らない
+LABOR_RATIO_LETTER = get_column_letter(LABOR_RATIO_COL)
+LABOR_AMOUNT_LETTER = get_column_letter(LABOR_AMOUNT_COL)
+
+# 単価は入っているのに労務比率が入っていない行の備考。
+# 「単価未設定」とは件数も文言も分ける（直す場所が違う＝単価マスタの別の列）
+LABOR_RATIO_UNSET_NOTE = "労務比率未設定"
+# 法定福利費の行に出す説明。率は会社ごとに違い、実値は未確定（檀社長ヒアリング G-4）。
+# 既定値を書かない（例として 0.165 等を書くと、それが正解に見えてそのまま使われる）
+LEGAL_WELFARE_LABEL = "法定福利費"
+LEGAL_WELFARE_BASIS = "労務費合計 × 率（率をF列へ入力）"
+LEGAL_WELFARE_RATE_NOTE = "率（法定福利費率）が未入力の間は金額を出しません（0 円で合計に入れない）"
+LEGAL_WELFARE_BLOCKED_BASIS = "労務費が算出できないため計上していません"
+LEGAL_WELFARE_BLOCKED_NOTE = (
+    f"{LABOR_RATIO_UNSET_NOTE}のため法定福利費を計上していません"
+    "（管理画面の単価マスタで各単価の労務比率を入力してください）")
+# 合計行の名前。労務比率が無くて法定福利費を計上できないときに
+# 「（法定福利費込み）」と名乗らせない（紙の上の嘘を作らない）
+TOTAL_WITH_WELFARE_LABEL = "合計（法定福利費込み）"
+TOTAL_WITHOUT_WELFARE_LABEL = "合計（法定福利費を含みません）"
+
+
+def is_labor_blocked(labor_ratio_missing_count: int, labor_ratio_rows: int) -> bool:
+    """法定福利費を計上できない状態か（Excel と画面プレビューが共有する唯一の判定）
+
+    出せないのは2通りで、どちらも「労務費合計が欠けている」:
+      - 金額が出るのに労務比率が入っていない行がある（1行でも欠ければ合計が欠ける）
+      - 労務比率が入っている行が1つも無い（労務費合計そのものが存在しない）
+
+    **一部だけ入っている状態で率を掛けない**。欠けたぶんだけ小さい法定福利費が
+    「計算済みの金額」として出るのが、この製品が潰している沈黙そのもの。
+
+    ⚠ 比率は **フォールバックしない**（unit_price_service 冒頭の設計上の決めごと）。
+      単価が当たったキーの行の比率だけを使う。したがって
+      「部位共通の6行に入れれば全行へ効く」は成り立たない:
+        - 補助項目(AUX) / 特殊型枠(SPECIAL) / 打込み金物(HW) は CORE の外
+        - 部位別・階高別の単価を1件でも登録すると、その行の当たりキーはそちらへ移る
+      どの行へ入れれば直るかは各行の `labor_ratio_key` が持ち、Excel の備考・
+      冒頭サマリ・画面のツールチップに出す（2026-08-03 段階3 是正。
+      それまでは「入れても直らないのに、どこへ入れればよいか製品が言わない」状態だった）。
+    """
+    return labor_ratio_missing_count > 0 or labor_ratio_rows == 0
+
+
+def _sum_range(col: str, first: int, last: int) -> str:
+    """連続する行の合計式（=SUM(G5:G9)）"""
+    return f"=SUM({col}{first}:{col}{last})"
+
+
+def _sum_refs(col: str, rows: list[int]) -> str:
+    """飛び飛びの行の合計式（=G10+G20）。小計行だけを足すときに使う"""
+    return "=" + "+".join(f"{col}{r}" for r in rows)
+
+
+# --- 労務費の式（Excel の型変換に依存するので、ここに集約する）---
+#
+# ⚠ Excel は **空白セルを掛け算で 0 として扱う**（エラーにならない）。
+#    したがって `=IFERROR(金額*比率,"")` では、比率が空欄の行に 0 円が出る
+#    ＝「労務費 0 円の行」と「比率を入れていない行」が紙の上で区別できない。
+#    比率セルが空かどうかを IF で先に見て、空なら **空欄を返す**。
+# 空欄（""）は文字列なので SUM / COUNT は無視する。合計は「入っている行だけの和」になり、
+# 欠けていることは件数の警告（労務比率未設定 N 件）で別に申告する。
+
+
+def _labor_cost_formula(target_row: int) -> str:
+    """1行の労務費（＝金額 × 労務比率）。比率が空欄なら空欄"""
+    ratio = f"{LABOR_RATIO_LETTER}{target_row}"
+    return f'=IF({ratio}="","",G{target_row}*{ratio})'
+
+
+def _labor_sum(refs: str) -> str:
+    """労務費の合計。数値が1つも無ければ 0 でなく **空欄**
+
+    0 を出すと「労務費 0 円の工事」に見え、比率の入力漏れが数字の上で消える。
+    """
+    return f'=IF(COUNT({refs})=0,"",SUM({refs}))'
+
+
+def _labor_sum_range(first: int, last: int) -> str:
+    return _labor_sum(f"{LABOR_AMOUNT_LETTER}{first}:{LABOR_AMOUNT_LETTER}{last}")
+
+
+def _labor_sum_refs(rows: list[int]) -> str:
+    return _labor_sum(",".join(f"{LABOR_AMOUNT_LETTER}{r}" for r in rows))
+
 
 def price_issue_note(price: float | None) -> str | None:
     """単価が「金額を生まない」状態か。生むなら None、生まないならその理由ラベル
@@ -87,17 +233,240 @@ def price_issue_note(price: float | None) -> str | None:
     return None
 
 
+def labor_fields(price, quantity, matched_key, labor_ratio_map: dict) -> dict:
+    """1行ぶんの労務費（2026-08-03 段階3-5）。Excel と画面プレビューが共有する唯一の出所
+
+    比率は **単価が当たったキーの行** のものを使う。旧キーへ落ちた行に部位別の比率を
+    当てはめるのは、別の単価の内訳を推測で持ってくることになる。
+
+    返す labor_cost は「金額（数量×単価）× 労務比率」。
+    比率が入っていなければ **None**（0 を返さない）。0 を返すと
+    「労務費 0 円の項目」と「まだ誰も比率を入れていない項目」が区別できなくなり、
+    法定福利費が黙って過小に出る。
+
+    labor_ratio_missing は「金額は出るのに労務比率が無い」行だけ True。
+    単価が無い行（金額 0 円）は既に単価未設定として警告済みで、同じ入力漏れを
+    2件に数えると直しても件数が合わなくなる。
+
+    labor_ratio_key は **比率をどの行に入れれば直るか**（＝単価が当たったキー）。
+    比率はフォールバックしないので、「（部位共通）に入れれば全部に効く」は成り立たない
+    （部位別の単価を1件でも入れると当たりキーがそちらへ移り、補助項目・特殊型枠・
+    金物手間は最初から CORE の外にある）。どこへ入れるかを製品が言えないと、
+    約400行のカタログから利用者が当たりキーを突き止める手段が無い（2026-08-03 段階3 是正）。
+    """
+    ratio = labor_ratio_map.get(matched_key) if matched_key is not None else None
+    if price_issue_note(price) is not None:
+        return {"labor_ratio": None, "labor_cost": None,
+                "labor_ratio_missing": False, "labor_ratio_key": matched_key}
+    if ratio is None:
+        return {"labor_ratio": None, "labor_cost": None,
+                "labor_ratio_missing": True, "labor_ratio_key": matched_key}
+    return {
+        "labor_ratio": ratio,
+        "labor_ratio_key": matched_key,
+        # quantity=None は「金額は呼び出し側（Excel の式）が持つ」という意味。
+        # ここで 0 を返すと、その 0 を金額として書いてしまう経路が将来生まれる
+        "labor_cost": (None if quantity is None
+                       else jis_round(float(quantity) * float(price) * float(ratio), 2)),
+        "labor_ratio_missing": False,
+    }
+
+
+def auxiliary_remark(item: dict) -> str:
+    """補助項目1行の備考欄。数量がどう決まったかを1行で言い切る
+
+    Excel の H 列と画面プレビューの根拠列がこの1関数を共有する。
+    別々に組み立てると「Excel には上書きと出るが画面には出ない」が起きる。
+
+    - 人が上書きした行 … 誰がいつ入れたか＋自動算出はいくらだったか
+    - 自動算出のままの行 … 係数が暫定 1.0 であること（＝この数量は仮）
+    """
+    unit = item.get("unit", "")
+    if item.get("is_overridden"):
+        who = item.get("overridden_by_name") or "不明"
+        when = (item.get("overridden_at") or "")[:10]   # YYYY-MM-DD だけ出す
+        auto = item.get("auto_quantity")
+        parts = [f"人が上書き（{who}"]
+        parts.append(f"・{when}）" if when else "）")
+        if auto is not None:
+            parts.append(f" 自動算出は {auto} {unit}")
+        return "".join(parts)
+    if item.get("provisional"):
+        note = item.get("provisional_note") or "係数は暫定"
+        return f"仮）{note}"
+    return ""
+
+
 # 列幅（A〜H・春日井製菓 / UACJ 内訳書を参考に標準化）
 COL_WIDTHS = {
-    "A": 8,    # 記号
-    "B": 25,   # 名称
-    "C": 15,   # 品質・寸法
+    "A": 8,    # 記号（コア型枠は階名。行だけ抜き出しても階が分かるようにする）
+    "B": 25,   # 名称（コア型枠は部位グループ）
+    "C": 15,   # 品質・寸法（コア型枠は型枠区分）
     "D": 10,   # 数量
     "E": 6,    # 単位
     "F": 10,   # 単価
     "G": 12,   # 金額
     "H": 20,   # 備考
+    "I": 10,   # 労務比率（2026-08-03 段階3-5）
+    "J": 12,   # うち労務費（＝金額 × 労務比率）
 }
+
+
+def normalize_breakdown_rows(summary: dict) -> list[dict]:
+    """コア型枠の行を取り出す。出所は summary["by_breakdown"] ただ1つ
+
+    ここで集計をやり直さない。**行を組むのは estimation_service.build_breakdown_rows**
+    で、Excel も画面プレビューもその結果をそのまま並べるだけにする。
+
+    by_breakdown を持たない summary（段階3-1 以前に保存された結果・
+    by_classification だけを渡す単体テスト）は、階も部位も無い旧6区分の行として
+    そのまま出す。階が無い場合は階見出し・階小計を出さないので、
+    出力は段階3-1 以前とまったく同じ形になる（互換のための経路であり、
+    ここに新しい集計ロジックを足さないこと）。
+    """
+    rows = summary.get("by_breakdown")
+    if rows:
+        return list(rows)
+
+    legacy: list[dict] = []
+    for item in summary.get("by_classification", []) or []:
+        label = item.get("label", "") or ""
+        parts = label.split(" ", 1)
+        axes = {
+            "formwork_type": item.get("formwork_type"),
+            "location_type": item.get("location_type"),
+            # 部位グループが無い＝旧形式。単価キーも旧キー（2軸）のままになる
+            "part_group": None,
+            "support_height_band": None,
+        }
+        legacy.append({
+            "floor_id": None,
+            "floor_name": None,
+            "elevation": None,
+            "part_group": None,
+            "part_group_label": None,
+            # 旧形式は階そのものを持たないので、階高も「未設定」として警告しない
+            # （直しようのない警告を出すと、消せる警告まで一緒に無視されるようになる）
+            "support_height_band": None,
+            "support_height_m": None,
+            "support_height_band_label": "",
+            "support_height_missing": False,
+            "formwork_type": item.get("formwork_type"),
+            "location_type": item.get("location_type"),
+            "class_label": label,
+            # 旧形式は「名称=普通型枠 / 品質・寸法=地上部」の分解で出していた
+            "legacy_name": parts[0] if parts else "",
+            "legacy_spec": parts[1] if len(parts) > 1 else "",
+            "count": item.get("count", 0),
+            "formwork_area": item.get("formwork_area", 0),
+            "concrete_volume": item.get("concrete_volume", 0),
+            "member_ids": item.get("member_ids", []) or [],
+            "item_key": core_item_key(axes),
+            "item_key_candidates": core_item_key_candidates(axes),
+        })
+    return legacy
+
+
+def group_rows_by_floor(
+    rows: list[dict], has_floor: bool,
+) -> list[tuple[str | None, list[dict]]]:
+    """行を階ごとに区切る（並び順は build_breakdown_rows が決めた順のまま）
+
+    行はすでに階順に並んでいる前提で、隣り合う同じ階をまとめるだけ。
+    ここで並べ替えると Excel と画面で順序が食い違うため、並べ替えはしない。
+
+    has_floor=False（階の情報が無い旧形式）のときは、階ラベル None の
+    1グループだけを返す＝呼び出し側は階見出しも階小計も出さない。
+    """
+    if not has_floor:
+        return [(None, list(rows))] if rows else []
+
+    groups: list[tuple[str | None, list[dict]]] = []
+    current_id = object()  # 最初の行で必ず切り替わる番兵
+    for item in rows:
+        if item.get("floor_id") != current_id:
+            current_id = item.get("floor_id")
+            groups.append((item.get("floor_name") or "(階未設定)", []))
+        groups[-1][1].append(item)
+    return groups
+
+
+def row_name_and_spec(row: dict) -> tuple[str, str]:
+    """内訳書の「名称」「品質・寸法」列に出す文字列
+
+    部位グループがある行: 名称=部位（柱 / 梁 / 壁 …）・品質・寸法=型枠区分
+    無い行（旧形式）    : 名称=普通型枠・品質・寸法=地上部（従来どおり）
+
+    支保工の階高区分（2026-08-03 段階3-2）が決まっている行は、品質・寸法に
+    「普通型枠 地上部 階高3.5〜4.5m」のように併記する（どの区分の単価が
+    掛かっているかが提出物の上で分かる）。
+    **未設定の行にはここで何も足さない**。品質・寸法は元請へ出す仕様の欄で、
+    「階高未設定」は自社の入力漏れ＝備考と冒頭サマリで警告する側の情報。
+    """
+    if row.get("part_group"):
+        spec = row.get("class_label") or ""
+        band_label = row.get("support_height_band_label") or ""
+        if band_label:
+            spec = f"{spec} {band_label}".strip()
+        return (row.get("part_group_label") or "", spec)
+    return (row.get("legacy_name", "") or "", row.get("legacy_spec", "") or "")
+
+
+# 労務比率が未設定のとき、Excel／画面に出す当たりキーの最大件数。
+# 全部出すとカタログ約400行ぶんの文字列が備考欄に流れ込んで読めなくなる。
+# 「あと何件あるか」は必ず添えるので、隠したことにはならない
+LABOR_RATIO_KEY_HINT_LIMIT = 5
+
+
+def labor_ratio_hint(keys: list[str]) -> str:
+    """「比率をどの行に入れれば直るか」の一文（Excel・画面プレビューで共有）
+
+    比率はフォールバックしないので、当たりキーを名指しできないと
+    利用者は約400行のカタログから自力で探すしかない（実質直せない）。
+    """
+    uniq: list[str] = []
+    for k in keys:
+        if k and k not in uniq:
+            uniq.append(k)
+    if not uniq:
+        return ""
+    shown = uniq[:LABOR_RATIO_KEY_HINT_LIMIT]
+    rest = len(uniq) - len(shown)
+    tail = f" ほか {rest} 件" if rest > 0 else ""
+    return f"単価マスタの次の行に労務比率を入力してください: {' / '.join(shown)}{tail}"
+
+
+def _total_notes(missing_price_count: int, height_missing_count: int,
+                 labor_ratio_missing_count: int = 0) -> str:
+    """合計行の備考。「合計だけ見て総額と読む」を防ぐための併記を1か所で組む
+
+    合計行は2つ（合計 / 合計（法定福利費込み））あり、片方だけ直すと
+    「上の合計には警告が出ているのに下には出ていない」状態になる。
+
+    3種類の未設定は **件数も文言も分ける**。直す場所が違うため:
+      単価未設定 → 単価マスタの単価列 / 階高未設定 → 階の設定 /
+      労務比率未設定 → 単価マスタの労務比率列
+    """
+    notes: list[str] = []
+    if missing_price_count:
+        notes.append(f"{PRICE_ISSUE_NOTE} {missing_price_count} 件（金額未計上）")
+    if height_missing_count:
+        notes.append(f"{SUPPORT_HEIGHT_UNSET_LABEL} {height_missing_count} 件"
+                     "（階高区分の単価が未適用）")
+    if labor_ratio_missing_count:
+        notes.append(f"{LABOR_RATIO_UNSET_NOTE} {labor_ratio_missing_count} 件"
+                     "（労務費・法定福利費が未計上）")
+    return " / ".join(notes)
+
+
+def support_height_missing_count(rows: list[dict]) -> int:
+    """階高が未設定の行数（＝支保工の階高区分が単価に効いていない行）
+
+    単価未設定（price_issue_note）とは**別に数える**。直し方が違うため:
+    単価未設定は「単価マスタに入れる」、階高未設定は「階の設定に階高を入れる」。
+    件数を混ぜると、片方を直しても数字が減らず「直したのに消えない」に見える。
+    """
+    return sum(1 for r in rows if r.get("support_height_missing"))
 
 
 class InternalBreakdownExportService:
@@ -122,12 +491,15 @@ class InternalBreakdownExportService:
         # 計算実行（estimation_service.calculate_project の結果を使用）
         calc_result = await EstimationService.calculate_project(db, project_id)
         summary = calc_result.get("summary", {}) or {}
-        by_classification = summary.get("by_classification", []) or []
+        # コア型枠の行（部位グループ × 階 × 型枠区分）。集計はここでやり直さない
+        breakdown_rows = normalize_breakdown_rows(summary)
 
         # 単価マスタ（フェーズ1-5）: 登録済み単価を単価列（F）に自動記入する。
         # 未登録の行は従来どおり空欄＝手入力。出力後のExcel手修正も引き続き可能。
         # db=None は単体テスト（計算モック）の契約＝マスタなしの従来動作にフォールバック
         price_map: dict = {}
+        # 労務比率（2026-08-03 段階3-5）。未登録の行は **入っていない**（0 で埋めない）
+        labor_ratio_map: dict = {}
         if db is not None:
             from sqlalchemy import text as _sql_text
             from src.services.unit_price_service import UnitPriceService
@@ -137,6 +509,8 @@ class InternalBreakdownExportService:
             )).first()
             if _org_row:
                 price_map = await UnitPriceService.get_price_map(db, _org_row[0])
+                labor_ratio_map = await UnitPriceService.get_labor_ratio_map(
+                    db, _org_row[0])
 
         # Workbook 作成
         wb = Workbook()
@@ -149,24 +523,106 @@ class InternalBreakdownExportService:
 
         # 金額が出ない行（単価未登録＋単価0円）の数。最後にまとめて出す
         missing_price_count = 0
+        # 階高が未設定の行の数（2026-08-03 段階3-2）。単価未設定とは別に数える
+        # ＝直し方が違うので、混ぜると「直したのに件数が減らない」に見える
+        height_missing_count = 0
+        # 金額は出るのに労務比率が入っていない行の数（2026-08-03 段階3-5）。
+        # 1 件でもあれば労務費合計が欠けるので、法定福利費は計上しない
+        labor_ratio_missing_count = 0
+        # 労務比率が入っている行の数。0 なら労務費合計そのものが存在しない
+        labor_ratio_rows = 0
+        # 比率が欠けている行の **単価が当たったキー**（＝そこへ入れれば直る行）。
+        # 比率はフォールバックしないため、件数だけ出しても人は直せない
+        labor_ratio_missing_keys: list[str] = []
 
-        def put_price(target_row: int, item_key: str) -> bool:
+        def put_price(target_row: int, item_key, note_suffix: str = "",
+                      extra_notes: tuple[str, ...] = ()) -> bool:
             """F 列に単価を入れる。金額が出ない単価なら赤地＋備考で明示し、True を返す
 
             未設定・0円の行は金額が 0 円で小計に入るため、セルを見ただけで
             「手入力待ち／入力ミス」と分かる状態にする（空欄のままだと見落とす）
+
+            item_key は文字列（単一キー）と候補キーの list の両方を受ける。
+            list の場合は先頭（最も具体的なキー）から順に引き、最初に当たった単価を使う
+            ＝新しい軸を足しても旧キーで登録済みの単価がそのまま効く。
+            note_suffix は「どのキーで当たったか」を備考へ添えるための文字列で、
+            部位別の単価を入れたつもりが一般単価に落ちている状態を黙って通さない。
+            extra_notes は単価以外の警告（階高未設定など）で、単価の状態に関わらず
+            必ず備考に残す＝単価が入っている行でも入力漏れが隠れない。
+
+            労務費（2026-08-03 段階3-5）も同時に書く。比率は **単価が当たったキーの行**
+            のものを使う（別の単価の内訳を推測で当てはめない）。
+            比率が未設定なら I 列は空欄のままにし、J 列の式は自動的に空欄を返す。
             """
-            nonlocal missing_price_count
-            price = price_map.get(item_key)
+            nonlocal missing_price_count, labor_ratio_missing_count, labor_ratio_rows
+            nonlocal labor_ratio_missing_keys
+            candidates = [item_key] if isinstance(item_key, str) else list(item_key)
+            price, _matched = resolve_price(price_map, candidates)
             cell = ws.cell(row=target_row, column=6, value=price)
             cell.alignment = RIGHT_ALIGN
             note = price_issue_note(price)
+            notes: list[str] = []
             if note is not None:
                 missing_price_count += 1
                 cell.fill = MISSING_PRICE_FILL
                 cell.font = MISSING_PRICE_FONT
-                ws.cell(row=target_row, column=8, value=note).alignment = LEFT_ALIGN
+                notes.append(note)
+            elif note_suffix:
+                notes.append(note_suffix)
+
+            # --- 労務費（段階3-5）---
+            # 単価が引けなかった行（金額 0 円）は労務費も出ない。その行は既に
+            # 「単価未設定」で警告済みなので、労務比率の警告を重ねない
+            # （同じ1つの入力漏れが2件に数えられ、直しても件数が合わなくなる）
+            # 判定は labor_fields に一本化する（画面プレビューと同じ関数）。
+            # ここで別の条件を書くと「Excel は警告するが画面は出さない」が起きる。
+            # 金額そのものは Excel の式（J列）が持つので quantity は渡さない
+            labor = labor_fields(price, None, _matched, labor_ratio_map)
+            ratio_cell = ws.cell(row=target_row, column=LABOR_RATIO_COL,
+                                 value=labor["labor_ratio"])
+            ratio_cell.alignment = RIGHT_ALIGN
+            if labor["labor_ratio_missing"]:
+                labor_ratio_missing_count += 1
+                # どの行へ入れれば直るか（＝単価が当たったキー）を集めておく。
+                # 比率はフォールバックしないので、これを言えないと利用者は
+                # 約400行のカタログから当たりキーを自力で探すことになる
+                if labor.get("labor_ratio_key"):
+                    labor_ratio_missing_keys.append(labor["labor_ratio_key"])
+                # 備考（H列）には書かない。全行に同じ文が並ぶと本当に見るべき
+                # 警告（単価未設定・階高未設定）が埋もれる。
+                # 単価未設定と同じ「悪い」書式で空欄を塗り、件数と当たりキーは
+                # 冒頭サマリ・法定福利費の行にまとめて出す
+                ratio_cell.fill = MISSING_PRICE_FILL
+                ratio_cell.font = MISSING_PRICE_FONT
+            elif labor["labor_ratio"] is not None:
+                labor_ratio_rows += 1
+            # 比率セルが空欄なら空欄を返す（_labor_cost_formula の IF(比率="") ）。
+            # ⚠ Excel は空白セル×数値を #VALUE! にせず **0 にする**ので、
+            #   IFERROR 方式では 0 円の労務費が出てしまう。IF で先に空欄を見ること
+            #   （理由の詳細はこのファイル冒頭の「労務費の式」ブロック）
+            ws.cell(row=target_row, column=LABOR_AMOUNT_COL,
+                    value=_labor_cost_formula(target_row)).alignment = RIGHT_ALIGN
+
+            notes.extend(n for n in extra_notes if n)
+            if notes:
+                ws.cell(row=target_row, column=8,
+                        value=" / ".join(notes)).alignment = LEFT_ALIGN
             return note is not None
+
+        def fallback_note(row_data: dict) -> str:
+            """部位別の単価が無く、旧キー（部位を問わない単価）に落ちた行の注記
+
+            落ちたこと自体は正常な動作（登録済みの単価が無効にならないための仕組み）。
+            ただし黙って一般単価を使うと「柱の単価を入れたのに効いていない」に気づけないため、
+            どのキーで当たったかを備考に出す。
+            """
+            candidates = row_data.get("item_key_candidates") or []
+            if len(candidates) <= 1:
+                return ""
+            _price, matched = resolve_price(price_map, candidates)
+            if matched is None or matched == candidates[0]:
+                return ""
+            return f"単価は「{matched}」を適用（より細かい区分の単価は未登録）"
 
         row = 1
 
@@ -174,21 +630,24 @@ class InternalBreakdownExportService:
         title_cell = ws.cell(row=row, column=1, value="型枠工事 内訳書")
         title_cell.font = TITLE_FONT
         title_cell.alignment = CENTER_ALIGN
-        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=8)
+        ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=LAST_COL)
         row += 1
 
         # === プロジェクト名 + 出力日 ===
         ws.cell(row=row, column=1, value=f"プロジェクト: {project_name or '(未指定)'}").alignment = LEFT_ALIGN
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
         ws.cell(row=row, column=6, value=f"出力日: {datetime.now().strftime('%Y-%m-%d')}").alignment = RIGHT_ALIGN
-        ws.merge_cells(start_row=row, start_column=6, end_row=row, end_column=8)
+        ws.merge_cells(start_row=row, start_column=6, end_row=row, end_column=LAST_COL)
         row += 1
 
         # 空行
         row += 1
 
         # === ヘッダー行 ===
-        headers = ["記号", "名称", "品質・寸法", "数量", "単位", "単価", "金額", "備考"]
+        # 労務比率・うち労務費は **末尾へ足す**（既存の A〜H の位置を動かさない）。
+        # 「うち」＝金額の内数であることを見出しで言い切る（金額に足す列ではない）
+        headers = ["記号", "名称", "品質・寸法", "数量", "単位", "単価", "金額", "備考",
+                   "労務比率", "うち労務費"]
         for col_idx, h in enumerate(headers, start=1):
             cell = ws.cell(row=row, column=col_idx, value=h)
             cell.font = HEADER_FONT
@@ -201,56 +660,132 @@ class InternalBreakdownExportService:
         section_cell = ws.cell(row=row, column=2, value="型枠工事")
         section_cell.font = SECTION_FONT
         section_cell.alignment = LEFT_ALIGN
-        for col_idx in range(1, 9):
+        for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = SECTION_FILL
         row += 1
 
-        # === by_classification の各区分行 ===
-        subtotal_rows = []  # 各セクション小計行を追跡（総合計で参照）
-        start_data_row = row
+        # === コア型枠: 階見出し → 部位別の行 → 階小計 ===
+        #
+        # 階の情報がある行は「階ごとにまとめて、階小計を挟む」形で出す。
+        # 階が無い行（旧形式の summary）は見出しも階小計も出さない
+        # ＝出力は段階3-1 以前とまったく同じ形になる。
+        subtotal_rows = []  # 各セクション小計行を追跡（総合計の金額で参照）
+        # 面積（m²）で数えるセクションの小計行だけを別に持つ。
+        # 総合計の数量列（D）はこちらだけを足す。
+        # 旧実装は subtotal_rows[:2] を「コア型枠＋特殊型枠」と決め打ちしていたが、
+        # 特殊型枠が無い案件では 2 番目が補助項目（単位 m や箇所）になっていた。
+        # 現状は補助項目の小計に D 値を書いていないため合計は偶然合っていたが、
+        # 単位の違う小計を面積合計へ足す形が残っていること自体が事故待ちなので直す
+        area_subtotal_rows: list[int] = []
+
         core_missing = 0
-        for item in by_classification:
-            label = item.get("label", "")
-            formwork_area = item.get("formwork_area", 0)
+        # 数量が入っている行（重複計上を避けるため、見出し・小計の行は含めない）
+        data_rows: list[int] = []
+        floor_subtotal_rows: list[int] = []  # 階小計行
+        # 階の情報を持つ行が1つでもあるか。無いなら見出しも階小計も出さない
+        has_floor = any(r.get("floor_id") for r in breakdown_rows)
 
-            # ラベルを「名称」「品質・寸法」に分解（"普通型枠 基礎部" → "普通型枠", "基礎部"）
-            parts = label.split(" ", 1) if label else ["", ""]
-            name = parts[0] if parts else ""
-            spec = parts[1] if len(parts) > 1 else ""
+        for floor_label, floor_rows in group_rows_by_floor(breakdown_rows, has_floor):
+            if floor_label is not None:
+                # 階の見出し行
+                ws.cell(row=row, column=2, value=floor_label).font = FLOOR_FONT
+                ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+                for col in range(1, LAST_COL + 1):
+                    ws.cell(row=row, column=col).border = BORDER
+                    ws.cell(row=row, column=col).fill = FLOOR_FILL
+                row += 1
 
-            ws.cell(row=row, column=1, value="").alignment = CENTER_ALIGN
-            ws.cell(row=row, column=2, value=name).alignment = LEFT_ALIGN
-            ws.cell(row=row, column=3, value=spec).alignment = LEFT_ALIGN
-            ws.cell(row=row, column=4, value=formwork_area).alignment = RIGHT_ALIGN
-            ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-            ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
-            ws.cell(row=row, column=8, value="").alignment = LEFT_ALIGN
-            # マスタ→未登録は赤地＋「単価未設定」（H 列）で明示
-            if put_price(row, f"CORE:{item.get('formwork_type')}:{item.get('location_type')}"):
-                core_missing += 1
+            floor_data_rows: list[int] = []
+            for item in floor_rows:
+                name, spec = row_name_and_spec(item)
+                ws.cell(row=row, column=1,
+                        value=item.get("floor_name") or "").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=2, value=name).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=3, value=spec).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4,
+                        value=item.get("formwork_area", 0)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=7,
+                        value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=8, value="").alignment = LEFT_ALIGN
+                # 階高未設定は単価の状態と関係なく必ず備考へ出す（2026-08-03 段階3-2）。
+                # 単価が入っている行でも、その単価は階高区分の単価ではない
+                height_notes: tuple[str, ...] = ()
+                if item.get("support_height_missing"):
+                    height_missing_count += 1
+                    height_notes = (SUPPORT_HEIGHT_UNSET_NOTE,)
+                # マスタ→未登録は赤地＋「単価未設定」（H 列）で明示。
+                # 登録済みでも旧キー（部位を問わない単価）に落ちた場合は備考でその旨を出す
+                if put_price(row, item.get("item_key_candidates") or [item.get("item_key")],
+                             note_suffix=fallback_note(item), extra_notes=height_notes):
+                    core_missing += 1
 
-            for col_idx in range(1, 9):
-                ws.cell(row=row, column=col_idx).border = BORDER
+                for col_idx in range(1, LAST_COL + 1):
+                    ws.cell(row=row, column=col_idx).border = BORDER
 
-            row += 1
+                floor_data_rows.append(row)
+                row += 1
 
-        end_data_row = row - 1
+            data_rows.extend(floor_data_rows)
+
+            # 階小計行（階の情報がある場合のみ）
+            if floor_label is not None and floor_data_rows:
+                ws.cell(row=row, column=2, value=f"{floor_label} 小計").font = FLOOR_FONT
+                ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+                d_first, d_last = floor_data_rows[0], floor_data_rows[-1]
+                ws.cell(row=row, column=4,
+                        value=_sum_range("D", d_first, d_last)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=7,
+                        value=_sum_range("G", d_first, d_last)).alignment = RIGHT_ALIGN
+                # 労務費（段階3-5）。SUM は空文字（比率未設定の行）を無視するので、
+                # 未設定の行があっても壊れず「その行のぶんだけ欠けた合計」になる。
+                # 欠けていること自体は件数で別に警告する（黙って過小にしない）
+                ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                        value=_labor_sum_range(d_first, d_last)).alignment = RIGHT_ALIGN
+                for col in range(1, LAST_COL + 1):
+                    ws.cell(row=row, column=col).border = BORDER
+                    ws.cell(row=row, column=col).fill = FLOOR_FILL
+                floor_subtotal_rows.append(row)
+                row += 1
 
         # コア型枠小計行
-        if start_data_row <= end_data_row:
+        if data_rows:
+            # 階小計がある場合は **階小計だけ** を足す（データ行と階小計を同じ範囲で
+            # SUM すると全部材を2回数えて総量が倍になる）
+            if floor_subtotal_rows:
+                area_formula = _sum_refs("D", floor_subtotal_rows)
+                amount_formula = _sum_refs("G", floor_subtotal_rows)
+                labor_formula = _labor_sum_refs(floor_subtotal_rows)
+            else:
+                area_formula = _sum_range("D", data_rows[0], data_rows[-1])
+                amount_formula = _sum_range("G", data_rows[0], data_rows[-1])
+                labor_formula = _labor_sum_range(data_rows[0], data_rows[-1])
             ws.cell(row=row, column=2, value="型枠工事 小計").font = SECTION_FONT
             ws.cell(row=row, column=2).alignment = LEFT_ALIGN
-            ws.cell(row=row, column=4, value=f"=SUM(D{start_data_row}:D{end_data_row})").alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=4, value=area_formula).alignment = RIGHT_ALIGN
             ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-            ws.cell(row=row, column=7, value=f"=SUM(G{start_data_row}:G{end_data_row})").alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=7, value=amount_formula).alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                    value=labor_formula).alignment = RIGHT_ALIGN
+            core_notes = []
             if core_missing:
+                core_notes.append(f"{PRICE_ISSUE_NOTE} {core_missing} 件")
+            if height_missing_count:
+                core_notes.append(
+                    f"{SUPPORT_HEIGHT_UNSET_LABEL} {height_missing_count} 件")
+            if labor_ratio_missing_count:
+                core_notes.append(
+                    f"{LABOR_RATIO_UNSET_NOTE} {labor_ratio_missing_count} 件")
+            if core_notes:
                 ws.cell(row=row, column=8,
-                        value=f"{PRICE_ISSUE_NOTE} {core_missing} 件").alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+                        value=" / ".join(core_notes)).alignment = LEFT_ALIGN
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
             subtotal_rows.append(row)
+            area_subtotal_rows.append(row)   # 面積（m²）のセクション
             row += 1
 
         # === S1-C: 大区分: 特殊型枠 ===
@@ -260,7 +795,7 @@ class InternalBreakdownExportService:
             section_cell = ws.cell(row=row, column=2, value="特殊型枠")
             section_cell.font = SECTION_FONT
             section_cell.alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = SECTION_FILL
             row += 1
@@ -274,7 +809,7 @@ class InternalBreakdownExportService:
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
                 if put_price(row, f"SPECIAL:{item.get('type')}"):
                     sp_missing += 1
-                for col_idx in range(1, 9):
+                for col_idx in range(1, LAST_COL + 1):
                     ws.cell(row=row, column=col_idx).border = BORDER
                 row += 1
             sp_end = row - 1
@@ -283,16 +818,21 @@ class InternalBreakdownExportService:
             ws.cell(row=row, column=2, value="特殊型枠 小計").font = SECTION_FONT
             ws.cell(row=row, column=2).alignment = LEFT_ALIGN
             if sp_start <= sp_end:
-                ws.cell(row=row, column=4, value=f"=SUM(D{sp_start}:D{sp_end})").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=4,
+                        value=_sum_range("D", sp_start, sp_end)).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
-                ws.cell(row=row, column=7, value=f"=SUM(G{sp_start}:G{sp_end})").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7,
+                        value=_sum_range("G", sp_start, sp_end)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                        value=_labor_sum_range(sp_start, sp_end)).alignment = RIGHT_ALIGN
             if sp_missing:
                 ws.cell(row=row, column=8,
                         value=f"{PRICE_ISSUE_NOTE} {sp_missing} 件").alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
             subtotal_rows.append(row)
+            area_subtotal_rows.append(row)   # 面積（m²）のセクション
             row += 1
 
         # === S1-D: 大区分: 補助項目 ===
@@ -302,7 +842,7 @@ class InternalBreakdownExportService:
             section_cell = ws.cell(row=row, column=2, value="補助項目")
             section_cell.font = SECTION_FONT
             section_cell.alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = SECTION_FILL
             row += 1
@@ -311,13 +851,21 @@ class InternalBreakdownExportService:
             aux_missing = 0
             for item in auxiliary_items:
                 ws.cell(row=row, column=2, value=item.get("name", "")).alignment = LEFT_ALIGN
+                # 根拠欄。人が上書きした行は「人が上書き（理由）／自動算出は N」になる
+                # （文字列は auxiliary_items_service.override_basis が組み立てる唯一の出所）
                 ws.cell(row=row, column=3, value=item.get("basis", "")).alignment = LEFT_ALIGN
+                # 数量は **実効値**（上書きがあれば上書き値）。自動算出値は備考へ回す
                 ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value=item.get("unit", "m²")).alignment = CENTER_ALIGN
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
-                if put_price(row, f"AUX:{item.get('name')}"):
+                # 備考（H列）: 誰がいつ上書きしたか / 自動算出値が仮であること。
+                # 元請へ出す紙の上で「この数量はどう決まったか」が黙らないようにする。
+                # H列に直接書かず extra_notes に渡すのは、put_price が同じ列へ
+                # 単価未設定の警告を書くため（直接書くと後から上書きされて消える）
+                if put_price(row, f"AUX:{item.get('name')}",
+                             extra_notes=(auxiliary_remark(item),)):
                     aux_missing += 1
-                for col_idx in range(1, 9):
+                for col_idx in range(1, LAST_COL + 1):
                     ws.cell(row=row, column=col_idx).border = BORDER
                 row += 1
             aux_end = row - 1
@@ -325,11 +873,14 @@ class InternalBreakdownExportService:
             ws.cell(row=row, column=2, value="補助項目 小計").font = SECTION_FONT
             ws.cell(row=row, column=2).alignment = LEFT_ALIGN
             if aux_start <= aux_end:
-                ws.cell(row=row, column=7, value=f"=SUM(G{aux_start}:G{aux_end})").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7,
+                        value=_sum_range("G", aux_start, aux_end)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                        value=_labor_sum_range(aux_start, aux_end)).alignment = RIGHT_ALIGN
             if aux_missing:
                 ws.cell(row=row, column=8,
                         value=f"{PRICE_ISSUE_NOTE} {aux_missing} 件").alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
             subtotal_rows.append(row)
@@ -343,7 +894,7 @@ class InternalBreakdownExportService:
             section_cell = ws.cell(row=row, column=2, value="打込み金物手間")
             section_cell.font = SECTION_FONT
             section_cell.alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = SECTION_FILL
             row += 1
@@ -357,7 +908,7 @@ class InternalBreakdownExportService:
                 ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
                 if put_price(row, f"HW:{item.get('type')}"):
                     hw_missing += 1
-                for col_idx in range(1, 9):
+                for col_idx in range(1, LAST_COL + 1):
                     ws.cell(row=row, column=col_idx).border = BORDER
                 row += 1
             hw_end = row - 1
@@ -365,11 +916,14 @@ class InternalBreakdownExportService:
             ws.cell(row=row, column=2, value="金物手間 小計").font = SECTION_FONT
             ws.cell(row=row, column=2).alignment = LEFT_ALIGN
             if hw_start <= hw_end:
-                ws.cell(row=row, column=7, value=f"=SUM(G{hw_start}:G{hw_end})").alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=7,
+                        value=_sum_range("G", hw_start, hw_end)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                        value=_labor_sum_range(hw_start, hw_end)).alignment = RIGHT_ALIGN
             if hw_missing:
                 ws.cell(row=row, column=8,
                         value=f"{PRICE_ISSUE_NOTE} {hw_missing} 件").alignment = LEFT_ALIGN
-            for col_idx in range(1, 9):
+            for col_idx in range(1, LAST_COL + 1):
                 ws.cell(row=row, column=col_idx).border = BORDER
                 ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
             subtotal_rows.append(row)
@@ -382,61 +936,131 @@ class InternalBreakdownExportService:
         total_cell.alignment = LEFT_ALIGN
         if subtotal_rows:
             # 数量（D列）: 型枠系小計のみ合算（補助項目・金物手間は単位が異なるため除外）
-            area_refs = [f"D{r}" for r in subtotal_rows[:2]]  # コア型枠 + 特殊型枠
+            # 単位が m² のセクション（コア型枠・特殊型枠）の小計だけを足す。
+            # 補助項目（m）・打込み金物手間（箇所）は単位が違うので面積合計に入れない
+            area_refs = [f"D{r}" for r in area_subtotal_rows]
             if area_refs:
                 ws.cell(row=row, column=4, value=f"={'+'.join(area_refs)}").alignment = RIGHT_ALIGN
                 ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
             # 金額（G列）: 全セクション小計を合算
-            amount_refs = [f"G{r}" for r in subtotal_rows]
-            ws.cell(row=row, column=7, value=f"={'+'.join(amount_refs)}").alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=7,
+                    value=_sum_refs("G", subtotal_rows)).alignment = RIGHT_ALIGN
+            # うち労務費（J列・段階3-5）: 全セクション小計を合算＝法定福利費の課税標準。
+            # **金額の内数**なので、合計金額（G）には足さない
+            ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                    value=_labor_sum_refs(subtotal_rows)).alignment = RIGHT_ALIGN
         # 合計の横に必ず未設定件数を併記する。合計だけ見て「これが総額」と読まれるのを防ぐ
-        if missing_price_count:
-            ws.cell(row=row, column=8,
-                    value=f"{PRICE_ISSUE_NOTE} {missing_price_count} 件（金額未計上）").alignment = LEFT_ALIGN
-        for col_idx in range(1, 9):
+        total_notes = _total_notes(missing_price_count, height_missing_count,
+                                   labor_ratio_missing_count)
+        if total_notes:
+            ws.cell(row=row, column=8, value=total_notes).alignment = LEFT_ALIGN
+        for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
         grand_total_row = row
         row += 1
 
-        # === 法定福利費（2026-07-29 フェーズ4-3）===
-        # 建設業の見積書は法定福利費の明示が国交省指導の標準。率は会社ごとに異なるため
-        # F列（率）に手入力すると金額が自動計算される（未入力なら0円のまま）
-        ws.cell(row=row, column=2, value="法定福利費").alignment = LEFT_ALIGN
-        ws.cell(row=row, column=3, value="率をF列へ手入力（例: 0.16）").alignment = LEFT_ALIGN
-        ws.cell(row=row, column=4, value=1).alignment = RIGHT_ALIGN
-        ws.cell(row=row, column=5, value="式").alignment = CENTER_ALIGN
-        ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
-        ws.cell(row=row, column=7,
-                value=f"=IFERROR(G{grand_total_row}*F{row},0)").alignment = RIGHT_ALIGN
-        for col_idx in range(1, 9):
+        # === 法定福利費（2026-07-29 フェーズ4-3 / 2026-08-03 段階3-5 で労務費ベースへ）===
+        #
+        # 旧: =IFERROR(合計金額 × F, 0)。材料費・経費を含む **総額** に率を掛けていた。
+        #     標準見積書の作法は「労務費 × 法定保険料率」で、総額ベースでは過大に出る。
+        #     さらに率が未入力なら 0 円が「合計（法定福利費込み）」へ黙って入っていた。
+        # 新: 数量欄に労務費合計（J列の合計）を置き、単価欄に率を入れて掛ける
+        #     ＝紙の上で「何に率を掛けたか」が読み取れる（数量 × 単価 = 金額 のまま）。
+        #
+        # 出せない場合は **空欄＋注記**（0 円で合計に入れない）。出せないのは2通り:
+        #   labor_blocked … 労務比率が未設定の行がある / 1行も入っていない
+        #                   ＝労務費合計そのものが欠けている。人が単価マスタで直す
+        #   率が未入力    … Excel を開いた人がその場で入れる値なので、
+        #                   数式側で IF(F="" , "" , …) にして 0 を出さない
+        labor_blocked = is_labor_blocked(labor_ratio_missing_count, labor_ratio_rows)
+        ws.cell(row=row, column=2, value=LEGAL_WELFARE_LABEL).alignment = LEFT_ALIGN
+        welfare_notes: list[str] = []
+        if labor_blocked:
+            ws.cell(row=row, column=3,
+                    value=LEGAL_WELFARE_BLOCKED_BASIS).alignment = LEFT_ALIGN
+            # 金額欄・数量欄・単価欄はいずれも空欄のまま（数式を入れない）。
+            # 率だけ入れれば数字が出る状態にすると、欠けた労務費に率を掛けた
+            # 過小な金額が「法定福利費」として通る
+            welfare_notes.append(
+                f"{LABOR_RATIO_UNSET_NOTE}"
+                + (f" {labor_ratio_missing_count} 件" if labor_ratio_missing_count else "")
+                + "（単価マスタの労務比率を入力すると計上されます）")
+            # どの行へ入れれば直るかを紙の上に出す。件数だけでは、比率が
+            # フォールバックしない以上、利用者が当たりキーを突き止められない
+            hint = labor_ratio_hint(labor_ratio_missing_keys)
+            if hint:
+                welfare_notes.append(hint)
+        else:
+            ws.cell(row=row, column=3, value=LEGAL_WELFARE_BASIS).alignment = LEFT_ALIGN
+            # 数量 = 労務費合計（円）。率を掛ける相手を紙の上に出す
+            ws.cell(row=row, column=4,
+                    value=f"={LABOR_AMOUNT_LETTER}{grand_total_row}").alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=5, value="円").alignment = CENTER_ALIGN
+            ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+            ws.cell(row=row, column=7,
+                    value=f'=IF(F{row}="","",D{row}*F{row})').alignment = RIGHT_ALIGN
+            welfare_notes.append(LEGAL_WELFARE_RATE_NOTE)
+        ws.cell(row=row, column=8,
+                value=" / ".join(welfare_notes)).alignment = LEFT_ALIGN
+        for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
         welfare_row = row
         row += 1
 
-        ws.cell(row=row, column=2, value="合計（法定福利費込み）").font = Font(name="游ゴシック", bold=True, size=12)
+        # 合計（法定福利費込み）。計上できていないときに「込み」と名乗らせない
+        ws.cell(row=row, column=2,
+                value=TOTAL_WITHOUT_WELFARE_LABEL if labor_blocked
+                else TOTAL_WITH_WELFARE_LABEL).font = Font(
+                    name="游ゴシック", bold=True, size=12)
         ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+        # SUM は空欄・文字列を無視する。率が未入力（G が空文字）でも #VALUE! にならず、
+        # 「法定福利費ぶんだけ入っていない合計」が出る
         ws.cell(row=row, column=7,
-                value=f"=G{grand_total_row}+G{welfare_row}").alignment = RIGHT_ALIGN
-        if missing_price_count:
-            ws.cell(row=row, column=8,
-                    value=f"{PRICE_ISSUE_NOTE} {missing_price_count} 件（金額未計上）").alignment = LEFT_ALIGN
-        for col_idx in range(1, 9):
+                value=f"=SUM(G{grand_total_row},G{welfare_row})").alignment = RIGHT_ALIGN
+        ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                value=f"={LABOR_AMOUNT_LETTER}{grand_total_row}").alignment = RIGHT_ALIGN
+        if total_notes:
+            ws.cell(row=row, column=8, value=total_notes).alignment = LEFT_ALIGN
+        for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
 
         # === 冒頭サマリ（件数が確定してから書く。行位置は固定なのでレイアウトは動かない）===
-        # 未設定が 0 件なら何も書かない＝「警告が出ていない＝全行に単価が入っている」と読める
+        # 未設定が 0 件なら何も書かない＝「警告が出ていない＝全行に単価が入っている」と読める。
+        # 階高未設定も同じ1セルに足す（行を増やすと以降のレイアウトが全部ずれる）
+        summary_parts: list[str] = []
         if missing_price_count:
+            summary_parts.append(
+                f"⚠ {PRICE_ISSUE_NOTE} {missing_price_count} 件 "
+                f"— 該当行の金額は 0 円で小計・合計に入っています（単価マスタを登録してください）")
+        if height_missing_count:
+            summary_parts.append(
+                f"⚠ {SUPPORT_HEIGHT_UNSET_LABEL} {height_missing_count} 件 "
+                f"— 支保工の階高区分が単価に効いていません（階の設定に階高を入力してください）。"
+                f"{support_height_bands_note()}")
+        # 労務比率（段階3-5）。件数が 0 でも「1行も入っていない」なら出す
+        # ＝法定福利費が空欄である理由が冒頭で分かる（黙って欠けた合計にしない）
+        if labor_blocked:
+            # 比率はフォールバックしない＝「部位共通に入れれば全部に効く」は成り立たない。
+            # 当たりキーを名指しできないと、利用者は約400行のカタログから自力で
+            # 探すことになる（2026-08-03 段階3 是正）
+            hint = labor_ratio_hint(labor_ratio_missing_keys)
+            summary_parts.append(
+                f"⚠ {LABOR_RATIO_UNSET_NOTE}"
+                + (f" {labor_ratio_missing_count} 件 " if labor_ratio_missing_count
+                   else " ")
+                + "— 労務費が出せないため法定福利費を計上していません"
+                "（管理画面の単価マスタで各単価の労務比率を入力してください）"
+                + (f" {hint}" if hint else ""))
+        if summary_parts:
             summary = ws.cell(
-                row=SUMMARY_ROW, column=1,
-                value=(f"⚠ {PRICE_ISSUE_NOTE} {missing_price_count} 件 "
-                       f"— 該当行の金額は 0 円で小計・合計に入っています（単価マスタを登録してください）"))
+                row=SUMMARY_ROW, column=1, value="  ".join(summary_parts))
             summary.font = MISSING_PRICE_FONT
             summary.fill = MISSING_PRICE_FILL
             summary.alignment = LEFT_ALIGN
             ws.merge_cells(start_row=SUMMARY_ROW, start_column=1,
-                           end_row=SUMMARY_ROW, end_column=8)
+                           end_row=SUMMARY_ROW, end_column=LAST_COL)
 
         # BytesIO へ保存
         output = io.BytesIO()
@@ -467,6 +1091,7 @@ class InternalBreakdownExportService:
         summary = calc_result.get("summary", {}) or {}
 
         price_map: dict = {}
+        labor_ratio_map: dict = {}
         if db is not None:
             from sqlalchemy import text as _sql_text
             from src.services.unit_price_service import UnitPriceService
@@ -476,22 +1101,37 @@ class InternalBreakdownExportService:
             )).first()
             if _org_row:
                 price_map = await UnitPriceService.get_price_map(db, _org_row[0])
+                labor_ratio_map = await UnitPriceService.get_labor_ratio_map(
+                    db, _org_row[0])
 
         sections: list[dict] = []
 
         def missing_count(rows: list[dict]) -> int:
             return sum(1 for r in rows if r["unit_price_missing"])
 
-        # === コア型枠（by_classification）===
+        def labor_missing_count(rows: list[dict]) -> int:
+            """金額は出るのに労務比率が入っていない行の数（2026-08-03 段階3-5）"""
+            return sum(1 for r in rows if r.get("labor_ratio_missing"))
+
+        def labor_subtotal(rows: list[dict]) -> float | None:
+            """労務費の小計。**1行も算出できていなければ None**（0 を返さない）
+
+            0 を返すと「労務費が 0 円の工事」に見え、比率の入力漏れが数字の上で
+            消える。None なら画面が「—」を出して、金額が無いことが分かる。
+            """
+            values = [r["labor_cost"] for r in rows if r.get("labor_cost") is not None]
+            return jis_round(sum(values), 2) if values else None
+
+        # === コア型枠（部位グループ × 階 × 型枠区分）===
+        # Excel と同じ normalize_breakdown_rows を通す＝画面と出力で行が一致する
         core_rows = []
-        for item in summary.get("by_classification", []) or []:
-            label = item.get("label", "")
-            parts = label.split(" ", 1) if label else ["", ""]
-            _price = price_map.get(
-                f"CORE:{item.get('formwork_type')}:{item.get('location_type')}")
+        for item in normalize_breakdown_rows(summary):
+            name, spec = row_name_and_spec(item)
+            candidates = item.get("item_key_candidates") or [item.get("item_key")]
+            _price, _matched = resolve_price(price_map, candidates)
             core_rows.append({
-                "name": parts[0] if parts else "",
-                "spec": parts[1] if len(parts) > 1 else "",
+                "name": name,
+                "spec": spec,
                 "quantity": item.get("formwork_area", 0),
                 "unit": "m²",
                 "unit_price": _price,
@@ -500,12 +1140,41 @@ class InternalBreakdownExportService:
                 "count": item.get("count", 0),
                 "member_ids": item.get("member_ids", []) or [],
                 "traceable": True,
+                # --- 折りたたみ・並べ替えの軸（2026-08-03 段階3-1）---
+                "floor_id": item.get("floor_id"),
+                "floor_name": item.get("floor_name"),
+                "elevation": item.get("elevation"),
+                "part_group": item.get("part_group"),
+                "part_group_label": item.get("part_group_label"),
+                # --- 支保工の階高区分（2026-08-03 段階3-2）---
+                # band が None かつ support_height_missing=True＝階高が入っていない。
+                # 画面はここを見て「階高未設定」のバッジを出す（数量には影響しない）
+                "support_height_band": item.get("support_height_band"),
+                "support_height_band_label": item.get("support_height_band_label") or "",
+                "support_height_m": item.get("support_height_m"),
+                "support_height_missing": bool(item.get("support_height_missing")),
+                # --- 単価がどのキーで当たったか ---
+                # 部位別の単価を登録したつもりで旧キー（部位を問わない単価）に
+                # 落ちている状態を画面で見せる。黙って一般単価を使わない
+                "unit_price_key": _matched,
+                "unit_price_key_expected": candidates[0] if candidates else None,
+                "unit_price_is_fallback": bool(
+                    _matched is not None and candidates and _matched != candidates[0]),
+                # --- 労務費（2026-08-03 段階3-5）---
+                # 比率が未設定なら labor_cost は None（0 を出さない）。
+                # 判定は Excel と同じ labor_fields ただ1つ
+                **labor_fields(_price, item.get("formwork_area", 0),
+                               _matched, labor_ratio_map),
             })
         if core_rows:
             sections.append({"key": "core", "title": "型枠工事", "rows": core_rows,
                              "subtotal": jis_round(sum(r["quantity"] for r in core_rows), 2),
                              "subtotal_unit": "m²",
-                             "unit_price_missing_count": missing_count(core_rows)})
+                             "unit_price_missing_count": missing_count(core_rows),
+                             "support_height_missing_count":
+                                 support_height_missing_count(core_rows),
+                             "labor_ratio_missing_count": labor_missing_count(core_rows),
+                             "labor_subtotal": labor_subtotal(core_rows)})
 
         # === 特殊型枠 ===
         special_rows = []
@@ -522,14 +1191,21 @@ class InternalBreakdownExportService:
                 "count": item.get("count", 0),
                 "member_ids": item.get("member_ids", []) or [],
                 "traceable": True,
+                **labor_fields(_price, item.get("formwork_area", 0),
+                               f"SPECIAL:{item.get('type')}", labor_ratio_map),
             })
         if special_rows:
             sections.append({"key": "special", "title": "特殊型枠", "rows": special_rows,
                              "subtotal": jis_round(sum(r["quantity"] for r in special_rows), 2),
                              "subtotal_unit": "m²",
-                             "unit_price_missing_count": missing_count(special_rows)})
+                             "unit_price_missing_count": missing_count(special_rows),
+                             "labor_ratio_missing_count":
+                                 labor_missing_count(special_rows),
+                             "labor_subtotal": labor_subtotal(special_rows)})
 
         # === 補助項目（コア型枠面積・延長からの自動算出＝個別部材に紐づかない）===
+        # 数量は実効値（上書きがあれば上書き値）。自動算出値は auto_quantity に残し、
+        # 画面から編集できるよう editable / edit_key を付ける（2026-08-03 段階3-3）
         aux_rows = []
         for item in summary.get("auxiliary_items", []) or []:
             _price = price_map.get(f"AUX:{item.get('name')}")
@@ -544,11 +1220,31 @@ class InternalBreakdownExportService:
                 "count": None,
                 "member_ids": [],
                 "traceable": False,
+                # --- 人による上書き（段階3-3）---
+                # editable=True の行だけ画面が数量入力欄を出す。edit_key は
+                # PUT /projects/{id}/auxiliary-items/{edit_key} の {edit_key}
+                "editable": True,
+                "edit_kind": "auxiliary",
+                "edit_key": item.get("name", ""),
+                "auto_quantity": item.get("auto_quantity"),
+                "auto_basis": item.get("auto_basis"),
+                "is_overridden": bool(item.get("is_overridden")),
+                "override_reason": item.get("override_reason"),
+                "overridden_by_name": item.get("overridden_by_name"),
+                "overridden_at": item.get("overridden_at"),
+                # 自動算出値が仮（係数 暫定1.0）であることの明示
+                "provisional": bool(item.get("provisional")),
+                "provisional_note": item.get("provisional_note"),
+                "remark": auxiliary_remark(item),
+                **labor_fields(_price, item.get("quantity", 0),
+                               f"AUX:{item.get('name')}", labor_ratio_map),
             })
         if aux_rows:
             sections.append({"key": "auxiliary", "title": "補助項目", "rows": aux_rows,
                              "subtotal": None, "subtotal_unit": None,
-                             "unit_price_missing_count": missing_count(aux_rows)})
+                             "unit_price_missing_count": missing_count(aux_rows),
+                             "labor_ratio_missing_count": labor_missing_count(aux_rows),
+                             "labor_subtotal": labor_subtotal(aux_rows)})
 
         # === 打込み金物手間（人間が settings に入力した値）===
         hw_rows = []
@@ -567,11 +1263,69 @@ class InternalBreakdownExportService:
                 "count": None,
                 "member_ids": [],
                 "traceable": False,
+                **labor_fields(_price, item.get("quantity", 0),
+                               f"HW:{item.get('type')}", labor_ratio_map),
             })
         if hw_rows:
             sections.append({"key": "hardware", "title": "打込み金物手間", "rows": hw_rows,
                              "subtotal": None, "subtotal_unit": None,
-                             "unit_price_missing_count": missing_count(hw_rows)})
+                             "unit_price_missing_count": missing_count(hw_rows),
+                             "labor_ratio_missing_count": labor_missing_count(hw_rows),
+                             "labor_subtotal": labor_subtotal(hw_rows)})
+
+        # コア型枠以外の行にも同じ欄を（値 None で）持たせる。
+        # 欄そのものが無いと、画面側が「階が無い行」と「欄が無い行」を区別できず
+        # 折りたたみの実装が行の種類ごとに分岐して壊れやすくなる
+        for section in sections:
+            for r in section["rows"]:
+                if section["key"] != "core":
+                    r.setdefault("floor_id", None)
+                    r.setdefault("floor_name", None)
+                    r.setdefault("elevation", None)
+                    r.setdefault("part_group", None)
+                    r.setdefault("part_group_label", None)
+                    r.setdefault("unit_price_key", None)
+                    r.setdefault("unit_price_key_expected", None)
+                    r.setdefault("unit_price_is_fallback", False)
+                    # 階高区分はコア型枠だけの概念だが、欄は全行に持たせる
+                    # （特殊型枠・補助項目・金物手間は支保工の階高で単価が変わらない）
+                    r.setdefault("support_height_band", None)
+                    r.setdefault("support_height_band_label", "")
+                    r.setdefault("support_height_m", None)
+                    r.setdefault("support_height_missing", False)
+                # 編集の欄も全行に持たせる（コア型枠含む）。欄が無い行があると
+                # 画面が「編集できない行」と「欄が無い行」を区別できず、
+                # 行の種類ごとに分岐した実装になって壊れやすくなる
+                r.setdefault("editable", False)
+                r.setdefault("edit_kind", None)
+                r.setdefault("edit_key", None)
+                r.setdefault("auto_quantity", None)
+                r.setdefault("auto_basis", None)
+                r.setdefault("is_overridden", False)
+                r.setdefault("override_reason", None)
+                r.setdefault("overridden_by_name", None)
+                r.setdefault("overridden_at", None)
+                r.setdefault("provisional", False)
+                r.setdefault("provisional_note", None)
+                r.setdefault("remark", "")
+                # 労務費の欄も全行に持たせる（2026-08-03 段階3-5）。
+                # 欄が無い行があると、画面が「比率が未設定の行」と「欄が無い行」を
+                # 区別できず、労務費の列だけ行の種類ごとの分岐になる
+                r.setdefault("labor_ratio", None)
+                r.setdefault("labor_cost", None)
+                r.setdefault("labor_ratio_missing", False)
+                r.setdefault("labor_ratio_key", None)
+
+        # 法定福利費を出せるか。判定は Excel と同じ is_labor_blocked ただ1つ
+        welfare_blocked = is_labor_blocked(
+            sum(s.get("labor_ratio_missing_count", 0) for s in sections),
+            sum(1 for s in sections for r in s["rows"]
+                if r.get("labor_ratio") is not None),
+        )
+        # 比率が欠けている行の当たりキー（＝そこへ入れれば直る行）。
+        # Excel と同じ labor_ratio_hint を画面にも配る＝どちらを見ても同じ直し方が読める
+        labor_missing_keys = [r["labor_ratio_key"] for s in sections for r in s["rows"]
+                              if r.get("labor_ratio_missing") and r.get("labor_ratio_key")]
 
         return {
             "sections": sections,
@@ -582,4 +1336,34 @@ class InternalBreakdownExportService:
             # 「金額が出ている＝全部入っている」と読み違えられないようにする
             "unit_price_missing_count": sum(
                 s["unit_price_missing_count"] for s in sections),
+            # 階高が未設定の行数（2026-08-03 段階3-2）。単価未設定と**分けて**返す。
+            # 直し方が違う（階の設定に階高を入れる / 単価マスタに単価を入れる）ので、
+            # 1つの数字にまとめると片方を直しても減らず「直したのに消えない」に見える
+            "support_height_missing_count": sum(
+                s.get("support_height_missing_count", 0) for s in sections),
+            # いまの階高区分の刻み（暫定値）。画面が自前で文言を持つと
+            # 設定で刻みを変えたとき表示だけ古いまま残るため、サーバから配る
+            "support_height_bands_note": support_height_bands_note(),
+            # --- 労務費・法定福利費（2026-08-03 段階3-5）---
+            # 単価未設定・階高未設定と**分けて**返す（直す場所が違う＝
+            # 単価マスタの労務比率列）。まとめると片方を直しても数が減らない
+            "labor_ratio_missing_count": sum(
+                s.get("labor_ratio_missing_count", 0) for s in sections),
+            # 「どの行へ入れれば直るか」。比率はフォールバックしないので、
+            # 件数だけ出しても人は直せない（＝機能が有効化できないまま出荷される）
+            "labor_ratio_missing_keys": sorted(set(labor_missing_keys)),
+            "labor_ratio_hint": labor_ratio_hint(labor_missing_keys),
+            # 労務費合計（法定福利費の課税標準）。1行も算出できていなければ None。
+            # 0 を返すと「労務費が 0 円の工事」に見えて入力漏れが数字から消える
+            "labor_total": (
+                jis_round(sum(s["labor_subtotal"] for s in sections
+                              if s.get("labor_subtotal") is not None), 2)
+                if any(s.get("labor_subtotal") is not None for s in sections)
+                else None),
+            # 法定福利費を計上できるか。できないなら理由を文言で返す
+            # （画面が自前で条件を書くと Excel と食い違う）
+            "legal_welfare_blocked": welfare_blocked,
+            "legal_welfare_note": (
+                LEGAL_WELFARE_BLOCKED_NOTE if welfare_blocked
+                else LEGAL_WELFARE_RATE_NOTE),
         }

@@ -63,18 +63,28 @@ export default function Sidebar() {
     const progressBarRef = useRef<HTMLDivElement>(null);
 
     // 階の追加・複製フォーム（2026-07-28 フェーズ1-1: RC多層階の入力）
-    const [floorForm, setFloorForm] = useState<{ mode: 'add' | 'dup'; name: string; elevation: string } | null>(null);
+    // storyHeight は階高（m）＝支保工が受け持つ高さ（2026-08-03 段階3-2）。
+    // **空欄のまま作れる**。空欄は「未入力」で保存され、内訳書が「階高未設定」と警告する。
+    // ここで既定値を入れてしまうと、根拠の無い階高区分の単価が黙って当たる
+    const [floorForm, setFloorForm] = useState<
+        { mode: 'add' | 'dup'; name: string; elevation: string; storyHeight: string } | null>(null);
     const [floorBusy, setFloorBusy] = useState(false);
 
     const _nextFloorDefaults = () => {
         const floors = currentProject?.floors ?? [];
         const maxElev = floors.length ? Math.max(...floors.map(f => f.elevation)) : 0;
-        return { name: `${floors.length + 1}F`, elevation: String(maxElev + 3) };
+        // 階高は既定値を入れない（elevation の差から推測しない・空欄＝未入力）
+        return { name: `${floors.length + 1}F`, elevation: String(maxElev + 3), storyHeight: '' };
     };
     const openAddFloor = () => setFloorForm({ mode: 'add', ..._nextFloorDefaults() });
     const openDupFloor = () => {
         if (!currentFloorId) return;
-        setFloorForm({ mode: 'dup', ..._nextFloorDefaults() });
+        // 複製元の階高だけは引き継ぐ（基準階の展開では階高も同じことが多い）。
+        // 未入力なら未入力のまま
+        setFloorForm({
+            mode: 'dup', ..._nextFloorDefaults(),
+            storyHeight: currentFloor?.story_height != null ? String(currentFloor.story_height) : '',
+        });
     };
 
     const submitFloorForm = async () => {
@@ -85,12 +95,19 @@ export default function Sidebar() {
             toast.error('階名と高さ（m）を入力してください');
             return;
         }
+        // 空欄は null（未入力）。数値として読めない文字列は 0 に丸めず弾く
+        const rawHeight = floorForm.storyHeight.trim();
+        const story_height = rawHeight === '' ? null : parseFloat(rawHeight);
+        if (story_height !== null && !(story_height > 0)) {
+            toast.error('階高（m）は正の数で入力してください（未入力にする場合は空欄）');
+            return;
+        }
         setFloorBusy(true);
         try {
             const { floorsApi } = await import('@/services/api');
             const created = floorForm.mode === 'add'
-                ? await floorsApi.create(currentProject.id, { name, elevation })
-                : await floorsApi.duplicate(currentFloorId!, { name, elevation });
+                ? await floorsApi.create(currentProject.id, { name, elevation, story_height })
+                : await floorsApi.duplicate(currentFloorId!, { name, elevation, story_height });
             await useProjectStore.getState().fetchProject(currentProject.id);
             setCurrentFloor(created.id);
             setFloorForm(null);
@@ -115,6 +132,36 @@ export default function Sidebar() {
             toast.success(`階名を「${name.trim()}」に変更しました`);
         } catch (e: any) {
             toast.error(e.response?.data?.detail || '階名の変更に失敗しました');
+        }
+    };
+
+    // 階高の変更（2026-08-03 段階3-2）。
+    // 入力せずに OK（空欄）を押せば **未入力に戻す**。これができないと
+    // 間違って入れた階高のまま階高区分の単価が当たり続ける
+    const editStoryHeight = async () => {
+        if (!currentProject || !currentFloorId || !currentFloor) return;
+        const current = currentFloor.story_height != null ? String(currentFloor.story_height) : '';
+        const input = window.prompt(
+            `「${currentFloor.name}」の階高（m）を入力してください。\n`
+            + '支保工の階高区分の単価に使います（空欄で保存すると「未設定」に戻ります）。\n'
+            + '※ 区分の刻みは暫定です。いま効いている刻みは内訳書プレビューの見出しに出ます',
+            current);
+        if (input === null) return;   // キャンセル
+        const raw = input.trim();
+        const story_height = raw === '' ? null : parseFloat(raw);
+        if (story_height !== null && !(story_height > 0)) {
+            toast.error('階高（m）は正の数で入力してください（未設定に戻すなら空欄）');
+            return;
+        }
+        try {
+            const { floorsApi } = await import('@/services/api');
+            await floorsApi.update(currentFloorId, { story_height });
+            await useProjectStore.getState().fetchProject(currentProject.id);
+            toast.success(story_height === null
+                ? `「${currentFloor.name}」の階高を未設定に戻しました`
+                : `「${currentFloor.name}」の階高を ${story_height} m にしました`);
+        } catch (e: any) {
+            toast.error(e.response?.data?.detail || '階高の変更に失敗しました');
         }
     };
 
@@ -326,11 +373,34 @@ export default function Sidebar() {
                         className="px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">
                         ✎
                     </button>
+                    <button onClick={editStoryHeight} title="階高（支保工の単価区分に使う）を変更"
+                        className="px-2 py-1 text-xs rounded bg-secondary hover:bg-border text-gray-300">
+                        階高
+                    </button>
                     <button onClick={deleteFloor} title="表示中の階を削除"
                         className="px-2 py-1 text-xs rounded bg-secondary hover:bg-red-900 text-gray-300">
                         🗑
                     </button>
                 </div>
+                {/* 表示中の階の階高（2026-08-03 段階3-2）。
+                    未設定なら黄色で出す＝内訳書を開くまで気づかない状態を作らない */}
+                {currentFloor && (
+                    <div className="mt-1 text-xs">
+                        {currentFloor.story_height != null ? (
+                            <span className="text-gray-400">
+                                階高 {currentFloor.story_height} m
+                            </span>
+                        ) : (
+                            <button
+                                onClick={editStoryHeight}
+                                title="階高を入力すると支保工の階高区分の単価が使えます"
+                                className="text-amber-400 hover:text-amber-300 underline decoration-dotted"
+                            >
+                                階高未設定（支保工の区分が単価に効きません）
+                            </button>
+                        )}
+                    </div>
+                )}
                 {floorForm && (
                     <div className="mt-2 p-2 rounded bg-secondary/60 border border-border space-y-1.5">
                         <div className="text-xs text-gray-300">
@@ -348,10 +418,29 @@ export default function Sidebar() {
                                 onChange={(e) => setFloorForm({ ...floorForm, elevation: e.target.value })}
                                 placeholder="高さm"
                                 inputMode="decimal"
+                                aria-label="階の基準高さ（m）"
                                 className="w-16 px-2 py-1 text-xs bg-gray-800 border border-gray-600 rounded"
                             />
                             <span className="text-xs text-gray-500 self-center">m</span>
                         </div>
+                        {/* 階高（支保工の階高区分・2026-08-03 段階3-2）。空欄可＝未入力のまま保存する */}
+                        <div className="flex gap-1 items-center">
+                            <span className="text-xs text-gray-400 w-10">階高</span>
+                            <input
+                                value={floorForm.storyHeight}
+                                onChange={(e) => setFloorForm({ ...floorForm, storyHeight: e.target.value })}
+                                placeholder="未入力可"
+                                inputMode="decimal"
+                                aria-label="階高（m）"
+                                className="w-16 px-2 py-1 text-xs bg-gray-800 border border-gray-600 rounded"
+                            />
+                            <span className="text-xs text-gray-500 self-center">m</span>
+                        </div>
+                        <p className="text-[10px] leading-tight text-gray-400">
+                            階高は支保工の単価区分（刻みは仮）に使います。
+                            未入力のままでも作成できますが、内訳書に「階高未設定」と出ます
+                            （標高の差から推測はしません）。
+                        </p>
                         <div className="flex gap-1">
                             <button onClick={submitFloorForm} disabled={floorBusy}
                                 className="flex-1 px-2 py-1 text-xs rounded bg-primary text-white disabled:opacity-50">

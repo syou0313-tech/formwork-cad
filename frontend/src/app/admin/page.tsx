@@ -45,19 +45,33 @@ export default function AdminPage() {
     const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai' | 'prices'>('ai');
 
     // 単価マスタ（2026-07-28 フェーズ1-5）
-    type PriceRow = { item_key: string; label: string; unit: string; price: number | null };
+    type PriceRow = { item_key: string; label: string; unit: string; price: number | null; labor_ratio: number | null };
     const [priceRows, setPriceRows] = useState<PriceRow[]>([]);
     const [priceDraft, setPriceDraft] = useState<Record<string, string>>({});
+    // 労務比率（2026-08-03 段階3-5）。材工共単価のうち労務費が占める割合 0〜1。
+    // **既定値を持たない**（入っていなければ内訳書は法定福利費を計上せず
+    // 「労務比率未設定」と出す。ここで 0.5 等を初期表示すると、誰も決めていない
+    // 比率が入力済みに見えて金額が動く）
+    const [ratioDraft, setRatioDraft] = useState<Record<string, string>>({});
     const [savingPrices, setSavingPrices] = useState(false);
     const [priceMessage, setPriceMessage] = useState<string | null>(null);
+    // 表示の絞り込み（2026-08-03 段階3-1 で部位別の行が増えたため）。
+    // **保存は絞り込みに影響されない**（savePrices は priceRows 全件を送る）。
+    // 絞り込んだ行だけ保存すると、画面に出ていない行の単価が消える
+    const [priceFilter, setPriceFilter] = useState('');
 
     const loadPrices = async () => {
         try {
             const data = await adminApi.getUnitPrices<{ items?: PriceRow[] }>();
             setPriceRows(data.items ?? []);
             const draft: Record<string, string> = {};
-            for (const it of data.items ?? []) draft[it.item_key] = it.price != null ? String(it.price) : '';
+            const ratios: Record<string, string> = {};
+            for (const it of data.items ?? []) {
+                draft[it.item_key] = it.price != null ? String(it.price) : '';
+                ratios[it.item_key] = it.labor_ratio != null ? String(it.labor_ratio) : '';
+            }
             setPriceDraft(draft);
+            setRatioDraft(ratios);
         } catch { /* 取得失敗は表示のみ */ }
     };
     useEffect(() => { if (activeTab === 'prices') loadPrices(); }, [activeTab]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -72,9 +86,19 @@ export default function AdminPage() {
                 unit: r.unit,
                 price: priceDraft[r.item_key] === '' || priceDraft[r.item_key] == null
                     ? null : parseFloat(priceDraft[r.item_key]),
+                labor_ratio: ratioDraft[r.item_key] === '' || ratioDraft[r.item_key] == null
+                    ? null : parseFloat(ratioDraft[r.item_key]),
             }));
             const bad = items.find(i => i.price != null && (Number.isNaN(i.price) || i.price < 0));
             if (bad) { setPriceMessage(`数値を確認してください: ${bad.item_key}`); return; }
+            // 労務比率は 0〜1。丸めて通さない（0.9 のつもりの 90 を 1 に丸めると
+            // 入力ミスが確定値として法定福利費に効く）。サーバも同じ範囲で 400 を返す
+            const badRatio = items.find(i => i.labor_ratio != null
+                && (Number.isNaN(i.labor_ratio) || i.labor_ratio < 0 || i.labor_ratio > 1));
+            if (badRatio) {
+                setPriceMessage(`労務比率は 0〜1 で入力してください: ${badRatio.item_key}`);
+                return;
+            }
             const data = await adminApi.saveUnitPrices<{ message?: string }>(items);
             setPriceMessage(data.message ?? '単価を保存しました');
             await loadPrices();
@@ -432,19 +456,65 @@ export default function AdminPage() {
                             ここで登録した単価が内訳書Excelの「単価」列に自動で入ります（金額は数量×単価で自動計算）。
                             空欄のままの項目は従来どおりExcel上で手入力できます。出力後の手修正も可能です。
                         </p>
+                        <p className="text-sm text-gray-400">
+                            まず「（部位共通）」の6項目を入れれば内訳書の全行に金額が出ます。
+                            部位ごとに単価が違う場合だけ、その部位の行を入れてください（入れた部位が優先されます）。
+                        </p>
+                        {/* 支保工の階高区分（2026-08-03 段階3-2）。刻みが未確定であることを明記する。
+                            具体的な刻みは各行の名前（「階高〜3.5m（仮）」）に出るので、
+                            ここに数値を書き写さない（設定を変えたとき文言だけ古くなる） */}
+                        <p className="text-sm text-amber-300/90">
+                            ⚠ 「階高〜◯m（仮）」の行は支保工の階高区分です。
+                            <span className="font-bold">刻みは暫定</span>で、檀社長の単価表ヒアリング（G-4）の回答後に確定します。
+                            刻みの変更は設定 <code className="px-1 bg-gray-700 rounded">SUPPORT_HEIGHT_BANDS_M</code> で行います（下の行の名前が現在の刻みです）。
+                            入れなければ部位別 → 部位共通の単価が使われ、内訳書の備考にどの単価を適用したかが出ます。
+                            階高が未入力の階は区分を推測せず「階高未設定」として警告します。
+                        </p>
+                        {/* 労務比率（2026-08-03 段階3-5）。法定福利費の課税標準を作る値なので、
+                            未入力＝金額が出ない、を先に言い切る（0 円で黙って通さない） */}
+                        <p className="text-sm text-amber-300/90">
+                            ⚠ 「労務比率」は材工共の単価のうち<span className="font-bold">労務費が占める割合</span>（0〜1）です。
+                            法定福利費は <span className="font-bold">労務費合計 × 率</span> で計上するため、
+                            この列が1つでも空だと内訳書は法定福利費を計上せず「労務比率未設定」と表示します
+                            （0 円で黙って合計に入れないため）。
+                            <span className="font-bold">労務比率は単価と違ってフォールバックしません</span>
+                            ——「単価が実際に当たった行」の比率だけを使うため、
+                            補助項目・特殊型枠・打込み金物、および部位別／階高別の単価を入れた行には
+                            「（部位共通）」に入れた比率は効きません。
+                            <span className="font-bold">どの行に入れれば直るかは内訳書の画面と Excel が名指しで表示します</span>
+                            （「単価マスタの次の行に労務比率を入力してください: …」）。その行をこの表で絞り込んで入力してください。
+                            実値は檀社長の単価表ヒアリング（G-4）の回答後に確定する<span className="font-bold">未確定項目</span>です。
+                        </p>
                         {priceMessage && (
                             <div className="text-sm px-3 py-2 rounded bg-gray-700/70 border border-gray-600">{priceMessage}</div>
                         )}
+                        <div className="flex items-center gap-2">
+                            <input
+                                value={priceFilter}
+                                onChange={(e) => setPriceFilter(e.target.value)}
+                                placeholder="項目名で絞り込み（例: 柱 / 打放 / 部位共通 / 階高）"
+                                className="flex-1 px-3 py-1.5 bg-gray-700 border border-gray-600 rounded text-sm"
+                            />
+                            <span className="text-xs text-gray-400 whitespace-nowrap">
+                                {priceRows.filter(r => !priceFilter
+                                    || r.label.includes(priceFilter)
+                                    || r.item_key.toUpperCase().includes(priceFilter.toUpperCase())).length}
+                                {' / '}{priceRows.length} 件表示（保存は絞り込みに関係なく全件）
+                            </span>
+                        </div>
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-left text-gray-400 border-b border-gray-600">
                                     <th className="py-2">項目</th>
                                     <th className="py-2 w-20">単位</th>
-                                    <th className="py-2 w-40">単価（円）</th>
+                                    <th className="py-2 w-40">単価（円・材工共）</th>
+                                    <th className="py-2 w-40">労務比率（0〜1）</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {priceRows.map(r => (
+                                {priceRows.filter(r => !priceFilter
+                                    || r.label.includes(priceFilter)
+                                    || r.item_key.toUpperCase().includes(priceFilter.toUpperCase())).map(r => (
                                     <tr key={r.item_key} className="border-b border-gray-700/60">
                                         <td className="py-1.5">{r.label}</td>
                                         <td className="py-1.5 text-gray-400">{r.unit}</td>
@@ -453,6 +523,15 @@ export default function AdminPage() {
                                                 inputMode="decimal"
                                                 value={priceDraft[r.item_key] ?? ''}
                                                 onChange={(e) => setPriceDraft({ ...priceDraft, [r.item_key]: e.target.value })}
+                                                placeholder="未設定"
+                                                className="w-32 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-right"
+                                            />
+                                        </td>
+                                        <td className="py-1.5">
+                                            <input
+                                                inputMode="decimal"
+                                                value={ratioDraft[r.item_key] ?? ''}
+                                                onChange={(e) => setRatioDraft({ ...ratioDraft, [r.item_key]: e.target.value })}
                                                 placeholder="未設定"
                                                 className="w-32 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-right"
                                             />

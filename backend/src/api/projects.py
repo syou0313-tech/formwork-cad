@@ -85,6 +85,9 @@ class FloorResponse(BaseModel):
     id: UUID
     name: str
     elevation: float
+    # 階高（m）＝支保工が受け持つ高さ。未入力は None（2026-08-03 段階3-2）。
+    # 画面（Sidebar の階設定）がこれを見て入力欄の初期値と「未設定」表示を出す
+    story_height: float | None = None
     members: list[MemberResponse] = []
     grids: list[GridResponse] = []
 

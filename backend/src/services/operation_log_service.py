@@ -6,7 +6,8 @@ ai_agent.py / operation_log API の両方から参照する。
 """
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -40,6 +41,12 @@ async def log_operation(
     """)
     await db.execute(create_table)
 
+    # old_value / new_value は JSONB。型を明示しないと asyncpg に dict がそのまま渡り
+    #   asyncpg.exceptions.DataError: 'dict' object has no attribute 'encode'
+    # で **記録そのものが失敗する**（2026-08-03 実測。text() は列の型を知らないため、
+    # SQLAlchemy が dict → JSON 文字列へ変換する経路が働いていなかった）。
+    # 変更前後の値を渡す呼び出し（ai_agent の UPDATE・補助項目の上書き）は
+    # これに当たって監査ログを1件も残せていなかった。bindparam で型を与えて是正する
     insert_sql = text("""
         INSERT INTO operation_logs
         (user_id, project_id, action_type, target_table, target_id,
@@ -47,7 +54,10 @@ async def log_operation(
         VALUES
         (:user_id, :project_id, :action_type, :target_table, :target_id,
          :target_name, :old_value, :new_value, :ai_instruction)
-    """)
+    """).bindparams(
+        bindparam("old_value", type_=JSONB),
+        bindparam("new_value", type_=JSONB),
+    )
     await db.execute(insert_sql, {
         "user_id": user_id,
         "project_id": project_id,

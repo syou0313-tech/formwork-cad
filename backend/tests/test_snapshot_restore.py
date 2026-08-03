@@ -83,3 +83,66 @@ class TestSnapshotRestoreRoundtrip:
         stats = await SnapshotService.restore_project_data(
             async_db_session, project.id, data)
         assert stats == {"floors": 1, "members": 2}
+
+
+class TestStoryHeightSurvivesRestore:
+    """階高（支保工の階高区分の入力元）がスナップショット往復で消えないこと
+
+    なぜ要るか（2026-08-03 段階3-2 の実装中に実測して見つけた欠落）:
+        snapshot_service は floors の name / elevation しか保存していなかった。
+        story_height を載せないまま列を足すと、復元のたびに人が入れた階高が
+        **黙って NULL に戻る**。数量は変わらないので誰も気づかないが、
+        内訳書の単価キーから階高区分が外れて金額だけが静かに変わる。
+        この製品がいちばんやってはいけない壊れ方なので、往復をテストで固定する。
+    """
+
+    async def test_story_height_roundtrips(
+        self, async_db_session, test_organization, test_user,
+    ):
+        project = Project(id=uuid4(), organization_id=test_organization.id,
+                          name="階高往復テスト", created_by=test_user.id)
+        # 入力済みの階と未入力の階を混ぜる（実案件で普通に起きる形）
+        set_floor = Floor(id=uuid4(), project_id=project.id, name="1F",
+                          elevation=0.0, story_height=4.2)
+        unset_floor = Floor(id=uuid4(), project_id=project.id, name="2F",
+                            elevation=4.2, story_height=None)
+        db = async_db_session
+        db.add_all([project, set_floor, unset_floor])
+        await db.commit()
+
+        data = await SnapshotService.build_project_data(db, project.id)
+        saved = {f["name"]: f.get("story_height") for f in data["floors"]}
+        assert saved == {"1F": 4.2, "2F": None}, (
+            f"スナップショットに階高が入っていない（復元で消える）: {saved}")
+
+        await SnapshotService.restore_project_data(db, project.id, data)
+
+        rows = (await db.execute(text(
+            "SELECT name, story_height FROM floors WHERE project_id = :p"),
+            {"p": str(project.id)})).fetchall()
+        assert {r.name: r.story_height for r in rows} == {"1F": 4.2, "2F": None}
+
+    async def test_legacy_snapshot_without_story_height_restores_as_unset(
+        self, async_db_session, test_organization, test_user,
+    ):
+        """段階3-2 以前に取った古いスナップショットも復元できる（未入力として入る）
+
+        欠けているキーを elevation の差などで埋めないことも同時に固定する。
+        """
+        project = Project(id=uuid4(), organization_id=test_organization.id,
+                          name="旧スナップショット復元", created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F",
+                      elevation=0.0, story_height=3.0)
+        db = async_db_session
+        db.add_all([project, floor])
+        await db.commit()
+
+        legacy = {"floors": [{"id": str(floor.id), "name": "1F", "elevation": 0.0,
+                              "grids": [], "members": []}],
+                  "schema_version": 2}
+        await SnapshotService.restore_project_data(db, project.id, legacy)
+
+        row = (await db.execute(text(
+            "SELECT story_height FROM floors WHERE project_id = :p"),
+            {"p": str(project.id)})).first()
+        assert row[0] is None, "旧スナップショットから階高を推測で埋めている"

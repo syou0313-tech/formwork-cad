@@ -31,12 +31,14 @@ from src.services.internal_breakdown_export_service import (
     InternalBreakdownExportService,
     MISSING_PRICE_NOTE,
 )
+from src.services.breakdown_axes import ITEM_KEY_MAX_LEN
 from src.services.unit_price_service import CATALOG, _HW_ITEMS, UnitPriceService
 
-# item_key の DB 上の長さ（models.UnitPrice.item_key = String(64)）。
-# upsert_bulk はこれを超える key を **黙って捨てる**（continue）ため、
+# ITEM_KEY_MAX_LEN は breakdown_axes（＝models.UnitPrice.item_key の長さの正典）から読む。
+# ここに数値を書き写すと、列を広げたときにテストだけ古い値を見張り続ける
+# （実際 2026-08-03 に 64 → 128 へ広げた）。
+# upsert_bulk はこれを超える key を保存しないため、
 # カタログ側が先に超えていないことをここで止める
-ITEM_KEY_MAX_LEN = 64
 
 
 class TestCatalogShape:
@@ -58,6 +60,108 @@ class TestCatalogShape:
         assert not too_long, (
             f"item_key が {ITEM_KEY_MAX_LEN} 文字を超えています（保存が黙って捨てられる）: {too_long}"
         )
+
+    def test_every_member_type_is_classified(self):
+        """API で作れる全部材種別が「部位グループ / 特殊型枠 / OTHER 送り」のどれかに入る
+
+        どれにも入らない型ができると、その型の部材は内訳書で
+        `CORE:…:OTHER:{型}` を引くのにカタログへ行が出ず、
+        **単価を登録する手段の無い赤**になる
+        （2026-08-03 段階3 検証で OTH / OPN が実際にそうだった）。
+        正典は src/api/members.py の MemberType（ここに無い型は API から作れない）。
+        """
+        from typing import get_args
+
+        from src.api.members import MemberType
+        from src.services.breakdown_axes import (
+            MEMBER_TYPE_TO_PART_GROUP,
+            OTHER_MEMBER_TYPES,
+        )
+        from src.services.special_formwork_service import SPECIAL_TYPES
+
+        classified = (set(MEMBER_TYPE_TO_PART_GROUP) | set(SPECIAL_TYPES)
+                      | set(OTHER_MEMBER_TYPES))
+        unclassified = sorted(set(get_args(MemberType)) - classified)
+        assert not unclassified, (
+            "部位グループにも特殊型枠にも OTHER_MEMBER_TYPES にも入っていない部材種別が"
+            f"あります（単価を登録する手段が無い赤になります）: {unclassified}")
+
+    def test_every_core_key_the_breakdown_looks_up_is_registerable(self):
+        """内訳書が引く CORE キーが、候補も含めて全部カタログに出ること（2026-08-03 段階3-1）
+
+        内訳書は「部位別 → 部位を問わない既定」の順に引く。両方ともカタログに無いと、
+        その行は金額 0 円のまま合計へ入り、警告を消す手段が存在しなくなる
+        （打込み金物手間で実際に起きた片肺と同じ構造）。
+
+        2026-08-03 段階3 是正: 部位グループを PART_GROUP_ORDER から取っていたため、
+        **未知型が実際に作る `OTHER:{型}` を1つも見ていなかった**（OTH / OPN が素通り）。
+        ここは API で作れる部材種別（members.MemberType）を part_group_for に通した
+        実物の部位グループを回す。
+        """
+        from typing import get_args
+
+        from src.api.members import MemberType
+        from src.services.breakdown_axes import (
+            FORMWORK_TYPE_LABELS,
+            LOCATION_TYPE_LABELS,
+            core_item_key_candidates,
+            part_group_for,
+            support_height_bands,
+        )
+        from src.services.special_formwork_service import SPECIAL_TYPES
+
+        # 特殊型枠7種は内訳書の「特殊型枠」セクション（SPECIAL:{型}）で別掲するため
+        # コア型枠のキーは作らない
+        part_groups = sorted({part_group_for(t) for t in get_args(MemberType)
+                              if t not in SPECIAL_TYPES})
+        assert "OTHER:OTH" in part_groups and "OTHER:OPN" in part_groups, (
+            "この検査が OTHER:{型} を1つも見ていない（回す部位グループの作り方が壊れている）")
+
+        catalog_keys = {key for key, _, _ in CATALOG}
+        # 階高区分（2026-08-03 段階3-2）を含めて回す。None＝階高未設定の階も
+        # 内訳書に出るので、その候補（区分なしのキー）も登録できる必要がある
+        bands = [None] + [code for code, _ in support_height_bands()]
+        missing = []
+        for ft in FORMWORK_TYPE_LABELS:
+            for lt in LOCATION_TYPE_LABELS:
+                for pg in part_groups:
+                    for band in bands:
+                        axes = {"formwork_type": ft, "location_type": lt,
+                                "part_group": pg, "support_height_band": band}
+                        for key in core_item_key_candidates(axes):
+                            if key not in catalog_keys:
+                                missing.append(key)
+        assert not missing, (
+            "内訳書が引くのに管理画面から登録できない CORE キーがあります"
+            f"（{len(missing)} 件）: {sorted(set(missing))[:5]}")
+
+    def test_support_height_band_rows_are_marked_provisional(self):
+        """階高区分の行は「仮」と分かる名前で出る（2026-08-03 段階3-2）
+
+        刻み（〜3.5m / 3.5〜4.5m / 4.5m〜）は檀社長ヒアリング G-4 が未回答で未確定。
+        確定値のような顔で単価を入れさせると、後で刻みが変わったときに
+        「入れた単価がどの前提のものだったか」が誰にも分からなくなる。
+        """
+        from src.services.breakdown_axes import support_height_bands
+
+        band_codes = [code for code, _ in support_height_bands()]
+        band_rows = [(key, label) for key, label, _ in CATALOG
+                     if key.startswith("CORE:") and key.rsplit(":", 1)[-1] in band_codes]
+        assert band_rows, "階高区分の行が1つもカタログに出ていない（単価を登録できない）"
+        not_marked = [key for key, label in band_rows if "仮" not in label]
+        assert not not_marked, (
+            f"「仮」表示の無い階高区分の行があります: {not_marked[:5]}")
+
+    def test_legacy_two_axis_keys_are_kept(self):
+        """旧キー（CORE:{型枠種別}:{部位区分}）をカタログから消さない
+
+        部位別を足したからといって旧キーを外すと、既に単価を登録している組織の
+        値が引けなくなり、内訳書の金額が全部 0 円になる。
+        """
+        catalog_keys = {key for key, _, _ in CATALOG}
+        for ft in ("NORMAL", "EXPOSED"):
+            for lt in ("FOUNDATION", "ABOVE_GROUND", "EQUIPMENT_FOUNDATION"):
+                assert f"CORE:{ft}:{lt}" in catalog_keys
 
     def test_every_hardware_type_has_a_catalog_row(self):
         """打込み金物手間の全型に、単位「箇所」の行があること
@@ -167,3 +271,115 @@ class TestEmbeddedHardwareIsRegisterable:
             f"{hardware_type} は単価を登録しても「単価未設定」が消えません"
         )
         assert after["unit_price_note"] is None
+
+
+class TestLaborRatioIsRegisterable:
+    """労務比率（2026-08-03 段階3-5）を管理画面の経路で入れられること
+
+    HW の片肺（引くキーの行が管理画面に無く、警告を消す手段が存在しなかった）と
+    同じ構造をここでも防ぐ。比率を入れる場所が無ければ、法定福利費は永久に
+    「労務比率未設定」のまま出せない。
+    """
+
+    async def test_admin_list_has_a_labor_ratio_field(
+        self, async_db_session, test_organization,
+    ):
+        """管理画面の一覧に labor_ratio の欄が出る（未登録は None＝既定値を持たない）"""
+        items = await UnitPriceService.list_with_catalog(
+            async_db_session, test_organization.id)
+        assert items, "カタログが空"
+        assert all("labor_ratio" in i for i in items), (
+            "労務比率の欄が無く、管理画面から入力できない")
+        assert all(i["labor_ratio"] is None for i in items), (
+            "未登録なのに労務比率の既定値が入っている（誰も決めていない比率で金額が動く）")
+
+    async def test_saved_ratio_is_readable_by_the_breakdown(
+        self, async_db_session, test_organization,
+    ):
+        """画面に出た行を保存すると、内訳書が引く labor_ratio_map に載る"""
+        admin_rows = await UnitPriceService.list_with_catalog(
+            async_db_session, test_organization.id)
+        row = next(r for r in admin_rows
+                   if r["item_key"] == "CORE:NORMAL:ABOVE_GROUND")
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{**row, "price": 6800, "labor_ratio": 0.55}])
+
+        ratios = await UnitPriceService.get_labor_ratio_map(
+            async_db_session, test_organization.id)
+        assert ratios.get("CORE:NORMAL:ABOVE_GROUND") == 0.55
+
+    async def test_saving_without_the_field_keeps_the_ratio(
+        self, async_db_session, test_organization,
+    ):
+        """labor_ratio を含まない保存は比率を消さない
+
+        比率を知らない呼び出し（保守スクリプト・古いクライアント）が単価を
+        保存するたびに入力済みの比率が消えると、法定福利費が黙って出なくなる。
+        """
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:NORMAL:FOUNDATION", "price": 6000,
+              "labor_ratio": 0.4}])
+        # labor_ratio のキー自体を持たない保存
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:NORMAL:FOUNDATION", "price": 6100}])
+
+        ratios = await UnitPriceService.get_labor_ratio_map(
+            async_db_session, test_organization.id)
+        assert ratios.get("CORE:NORMAL:FOUNDATION") == 0.4
+        prices = await UnitPriceService.get_price_map(
+            async_db_session, test_organization.id)
+        assert prices.get("CORE:NORMAL:FOUNDATION") == 6100.0
+
+    async def test_explicit_null_clears_the_ratio(
+        self, async_db_session, test_organization,
+    ):
+        """None を明示して送れば未設定へ戻せる（入れ直せない値にしない）"""
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:EXPOSED:FOUNDATION", "price": 7000,
+              "labor_ratio": 0.6}])
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:EXPOSED:FOUNDATION", "price": 7000,
+              "labor_ratio": None}])
+
+        ratios = await UnitPriceService.get_labor_ratio_map(
+            async_db_session, test_organization.id)
+        assert "CORE:EXPOSED:FOUNDATION" not in ratios
+
+
+class TestLaborRatioApiValidation:
+    """労務比率の入力を API 境界で検査する（2026-08-03 段階3-5）
+
+    範囲外を **黙って丸めない**。「90%」のつもりの 90 を 1.0 に丸めると、
+    入力ミスがそのまま「労務比率100%」という確定値になり、法定福利費に効く。
+    """
+
+    async def test_out_of_range_is_rejected(self, client, auth_cookies):
+        for bad in (1.5, -0.1, 90):
+            res = await client.put(
+                "/api/admin/unit-prices",
+                json={"items": [{"item_key": "CORE:NORMAL:ABOVE_GROUND",
+                                 "price": 6800, "labor_ratio": bad}]},
+                cookies=auth_cookies,
+            )
+            assert res.status_code == 400, f"労務比率 {bad} が通ってしまう"
+            # エラー本文は統一フォーマット（core/error_handlers.http_exception_handler）。
+            # detail 直読みではなく error.message を見る
+            assert "労務比率" in res.json()["error"]["message"]
+
+    async def test_in_range_is_saved(self, client, auth_cookies, test_user):
+        res = await client.put(
+            "/api/admin/unit-prices",
+            json={"items": [{"item_key": "CORE:NORMAL:ABOVE_GROUND",
+                             "price": 6800, "labor_ratio": 0.55}]},
+            cookies=auth_cookies,
+        )
+        assert res.status_code == 200, res.text
+        listed = await client.get("/api/admin/unit-prices", cookies=auth_cookies)
+        row = next(i for i in listed.json()["items"]
+                   if i["item_key"] == "CORE:NORMAL:ABOVE_GROUND")
+        assert row["labor_ratio"] == 0.55

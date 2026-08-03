@@ -57,6 +57,22 @@ class Settings(BaseSettings):
     IMPORT_DIM_MISMATCH_RATIO: float = 0.20   # AI申告寸法と配置実測の乖離率がこれ超で要確認
     IMPORT_GRID_UNRESOLVED_RATIO: float = 0.30  # 通り芯参照の未解決率がこれ超で取込却下
 
+    # 支保工の階高区分（2026-08-03 段階3-2）
+    #
+    # ⚠ **暫定値（仮）**。刻みは檀社長の単価表ヒアリング（G-4）が未回答のため確定していない。
+    # 確定するまで勝手に「これが正しい刻み」として振る舞わせないよう、
+    # 値を設定として外に出し、画面には「仮」と明記する
+    # （frontend/src/app/admin/page.tsx の単価マスタタブ / BreakdownPanel の注記）。
+    #
+    # 区切りの高さ（m）を小さい順にカンマ区切りで並べる。
+    # 既定 "3.5,4.5" は 〜3.5m / 3.5〜4.5m / 4.5m〜 の3区分（境界は下の区分に含む）。
+    # 例: "3.0,4.0,5.0" と書けば4区分になる（単価キーもカタログも自動で追随する）。
+    # 解釈の正典は src/services/breakdown_axes.py（parse_band_thresholds / support_height_bands）。
+    # 値を変えると単価キー（CORE:…:H3500 等）が変わるため、旧区分で登録した単価は
+    # 引かれなくなり、部位別キーへフォールバックして内訳書の備考にその旨が出る
+    # （黙って別の区分の単価が当たることはない）。
+    SUPPORT_HEIGHT_BANDS_M: str = "3.5,4.5"
+
     # JWT Authentication
     JWT_SECRET_KEY: str = "dev-secret-key-change-in-production"
     JWT_ALGORITHM: str = "HS256"
