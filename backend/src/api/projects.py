@@ -1,23 +1,44 @@
 """
 プロジェクト API (認証・IDOR対策済み)
 """
+import functools
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import bindparam, select
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from geoalchemy2.shape import to_shape
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, Project, User
+from src.db.models import Floor, Member, Project, User
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.calculation_staleness import (
+    QUANTITY_SETTING_KEYS,
+    mark_stale,
+    stale_reason_for_settings,
+)
+from src.services.operation_log_service import build_entry, log_operations
 
 router = APIRouter()
+
+# 案件全体に効く操作の action_type（2026-08-03 段階4 是正）。
+# 提出する数字を最も大きく動かす操作（承認・取消・安全率や小口の扱いの変更）が
+# 監査ログに1行も残っていなかった。settings は JSON の上書きなので、
+# 承認→取消→再承認を繰り返すと過去の承認者・時刻がどこにも残らない。
+ACTION_APPROVE = "APPROVE"
+ACTION_REVOKE_APPROVAL = "REVOKE_APPROVAL"
+ACTION_SETTINGS_UPDATE = "SETTINGS_UPDATE"
 
 
 class ProjectCreate(BaseModel):
@@ -100,6 +121,11 @@ class ProjectResponse(BaseModel):
     created_at: datetime
     floors: list[FloorResponse] = []
     settings: dict | None = None  # S1-E: 打込み金物手間等
+    # 要再計算（2026-08-03 段階4-6）。null なら保存値と入力が一致している。
+    # 画面ヘッダーの「⚠ 要再計算」バッジはこの2つだけを見る
+    # （合計値の一致を画面側で判定させない＝判定の正典をサーバに1本化する）
+    calculation_stale_at: datetime | None = None
+    calculation_stale_reason: str | None = None
 
 
 class ProjectUpdate(BaseModel):
@@ -123,6 +149,14 @@ async def list_projects(
             .options(selectinload(Project.floors).selectinload(Floor.members))
             .where(Project.organization_id == org_id)
             .order_by(Project.created_at.desc())
+            # 一覧は **必ず DB の現在値**を答える（2026-08-03 段階4-6）。
+            # 既定では、同じセッションが既に読み込んだ Project は識別マップから
+            # そのまま返り、その後に別経路（要再計算の印は UPDATE 文で立てる）で
+            # 変わった列が反映されない。1リクエスト1セッションの本番では起きないが、
+            # セッションを共有する経路（テスト用クライアント）では
+            # 「印は立っているのに一覧は『計算済み』」という**古い表示**が出る。
+            # 表示の正しさが仕事の画面なので、ここは常に DB を正とする。
+            .execution_options(populate_existing=True)
         )
         projects = result.scalars().all()
     except Exception as e:
@@ -142,7 +176,11 @@ async def list_projects(
         total_formwork = 0.0
         total_concrete = 0.0
         has_calculation = False
-        has_dirty = False
+        # 「保存値が現在の入力より古い」は案件単位の事実（projects.calculation_stale_at）。
+        # 旧実装は部材の `getattr(m, 'is_dirty', False)` を見ていたが、is_dirty という列は
+        # モデルにも migration にも存在せず **常に False** ＝ どれだけ入力を変えても
+        # 「✓ 計算済み」と表示され続けていた（2026-08-03 段階4-6 で実測・是正）
+        is_stale = p.calculation_stale_at is not None
 
         for f in p.floors:
             for m in f.members:
@@ -164,13 +202,11 @@ async def list_projects(
                     has_calculation = True
                 if cv_volume is not None:
                     total_concrete += cv_volume
-                if getattr(m, 'is_dirty', False):
-                    has_dirty = True
 
         # 計算状況
         if not has_calculation:
             calc_status = 'not_calculated'
-        elif has_dirty:
+        elif is_stale:
             calc_status = 'outdated'
         else:
             calc_status = 'calculated'
@@ -186,6 +222,9 @@ async def list_projects(
             "total_formwork_area": round(total_formwork, 2) if has_calculation else None,
             "total_concrete_volume": round(total_concrete, 3) if has_calculation else None,
             "calculation_status": calc_status,
+            # 一覧のバッジに「なぜ古いのか」を出す（理由の無い警告は押し流される）
+            "calculation_stale_at": p.calculation_stale_at,
+            "calculation_stale_reason": p.calculation_stale_reason,
         })
 
     return {
@@ -273,6 +312,8 @@ async def get_project(
         description=project.description,
         created_at=project.created_at,
         settings=project.settings,
+        calculation_stale_at=project.calculation_stale_at,
+        calculation_stale_reason=project.calculation_stale_reason,
         floors=[
             FloorResponse(
                 id=f.id,
@@ -332,6 +373,7 @@ async def update_project(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """プロジェクトを更新（S1-E: settings 含む）"""
     result = await db.execute(
@@ -352,10 +394,58 @@ async def update_project(
         project.name = project_in.name
     if project_in.description is not None:
         project.description = project_in.description
-    if project_in.settings is not None:
-        project.settings = {**(project.settings or {}), **project_in.settings}
 
-    await db.commit()
+    # 案件設定のうち **数量計算の入力**（小口の扱い・安全率・打込み金物）が変わったら
+    # 「要再計算」を立てる（2026-08-03 段階4-6）。
+    # 小口の扱いは B系統の面集計を直接変えるのに、保存済みの数量は変わらない。
+    # ここで印を立てないと、画面は「✓ 計算済み」のまま古い数量を出し続ける。
+    # 名前・説明だけの変更や、同じ値での保存し直しでは立てない
+    # （意味の無いバッジを出すと、本物の警告まで無視されるようになる）。
+    stale_reason = None
+    quantity_setting_change: dict | None = None
+    if project_in.settings is not None:
+        before = dict(project.settings or {})
+        project.settings = {**before, **project_in.settings}
+        stale_reason = stale_reason_for_settings(before, project.settings)
+
+        # 数量計算の入力になる設定（小口の扱い・安全率・打込み金物）の変更は
+        # 監査対象（2026-08-03 段階4 是正）。部材1本の幅の変更は記録されるのに、
+        # 全体に効く設定が「誰が・いつ・いくつからいくつへ」を残さないのは
+        # 監査として筋が通らない。値が変わったキーだけを前後で記録する。
+        changed = {
+            key: (before.get(key), project.settings.get(key))
+            for key in QUANTITY_SETTING_KEYS
+            if before.get(key) != project.settings.get(key)
+        }
+        if changed:
+            quantity_setting_change = {
+                "old": {k: v[0] for k, v in changed.items()},
+                "new": {k: v[1] for k, v in changed.items()},
+            }
+
+    if stale_reason:
+        await db.flush()
+        marked_at = await mark_stale(db, project_id, stale_reason)
+        # セッションは expire_on_commit=False。ORM 側を揃えないと、
+        # 直後の再クエリが同一オブジェクトを返して**応答だけ古い値**になる
+        project.calculation_stale_at = marked_at
+        project.calculation_stale_reason = stale_reason
+
+    if quantity_setting_change:
+        # log_operations が commit を担う（記録に失敗したら設定変更ごと巻き戻る）
+        await db.flush()
+        await log_operations(db, [build_entry(
+            user_id=current_user.id,
+            project_id=project_id,
+            action_type=ACTION_SETTINGS_UPDATE,
+            target_table="projects",
+            target_id=project_id,
+            target_name=project.name,
+            old_value=quantity_setting_change["old"],
+            new_value=quantity_setting_change["new"],
+        )])
+    else:
+        await db.commit()
 
     # 再クエリ（commit後は selectinload が無効になるため）
     result2 = await db.execute(
@@ -374,6 +464,8 @@ async def update_project(
         description=project.description,
         created_at=project.created_at,
         settings=project.settings,
+        calculation_stale_at=project.calculation_stale_at,
+        calculation_stale_reason=project.calculation_stale_reason,
         floors=[
             FloorResponse(
                 id=f.id,
@@ -432,6 +524,7 @@ async def delete_project(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """プロジェクトを削除"""
     # IDOR対策: organization_id でフィルタリング
@@ -472,7 +565,63 @@ class ApproveRequest(BaseModel):
     comment: str = ""           # 承認コメント
 
 
+class RevokeRequest(BaseModel):
+    """承認取消リクエスト（本文は任意。旧承認の救済にだけ使う）"""
+
+    # 旧方式（2026-08-03 段階4-3 以前）の承認は元値を退避していないため、
+    # 安全率を割り戻せない。それでも「承認を解除する経路が1本も無い」状態は
+    # 案件が永久に編集不能になることを意味する（実測: PUT も DELETE も
+    # スナップショット復元も承認済みガードで 409＝DB 直叩き以外に出口が無い）。
+    # 数量を推測で動かさない代わりに、**数量はそのまま**で確定だけ解除する
+    # 出口を、人が明示的に選んだ場合に限り開ける。
+    keep_quantities_as_is: bool = False
+
+
+# 同時実行が DB 側で弾かれたときの SQLSTATE。
+#   40001 serialization_failure … REPEATABLE READ 以上で「他が先に更新した」
+#   40P01 deadlock_detected
+# 既定の接続は REPEATABLE READ（src/db/session.py）なので、承認 API を同時に2本叩くと
+# 先着が commit した時点で後発の SELECT ... FOR UPDATE がこの状態で落ちる。
+# **安全側には倒れている**（後発は丸ごと巻き戻るので係数は二度掛からない）が、
+# そのままだと利用者には 500 に見える＝何が起きたか分からない。
+# 「同時に承認された」という事実に翻訳して返す。
+_CONCURRENT_UPDATE_SQLSTATES = {"40001", "40P01"}
+
+
+def _is_concurrent_update_error(exc: Exception) -> bool:
+    orig = getattr(exc, "orig", None)
+    code = getattr(orig, "sqlstate", None) or getattr(orig, "pgcode", None)
+    return code in _CONCURRENT_UPDATE_SQLSTATES
+
+
+_CONCURRENT_DETAIL = (
+    "他の操作が同時に同じプロジェクトの承認状態を変更したため、処理を中止しました"
+    "（数量は変更していません）。画面を再読み込みして現在の状態を確認してください"
+)
+
+
+def _translate_concurrent_update(fn):
+    """同時更新の DB エラーを 409 に翻訳する（500 のまま返さない）
+
+    500 は「何が起きたか分からない」という報告で、この製品では
+    「数量が壊れたのかどうか分からない」に直結する。実際には巻き戻っていて
+    数量は無事なので、その事実をそのまま返す。
+    """
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await fn(*args, **kwargs)
+        except DBAPIError as exc:
+            if _is_concurrent_update_error(exc):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT, detail=_CONCURRENT_DETAIL,
+                ) from exc
+            raise
+    return wrapper
+
+
 @router.post("/{project_id}/approve")
+@_translate_concurrent_update
 async def approve_project(
     project_id: UUID,
     request: ApproveRequest,
@@ -483,18 +632,32 @@ async def approve_project(
     """
     プロジェクトを承認して確定（ロック）する
 
-    - 安全率係数を計算結果に適用
-    - プロジェクトのステータスを「approved」に変更
-    - 全部材にis_locked=trueを設定
+    - 承認直前の全状態を提出版スナップショットとして凍結する
+    - 安全率係数を適用する（承認直前の元値を部材ごとに退避してから乗算）
+    - ステータスを「approved」にし、全部材に is_locked_by_approval=true を立てる
+      （人手ロック is_locked は触らない・2026-08-03 段階4-4）
+
+    ## 二重承認の防止（2026-08-03 段階4-3）
+    旧実装は行ロックを取らずに settings を読むだけで判定していたため、承認 API を
+    同時に2本叩くと両方が「未承認」を見て通り、安全率が2回掛かった（×1.21）。
+    ここでは `SELECT ... FOR UPDATE` でプロジェクト行を排他ロックし、
+    さらに apply_approval_lock 側の冪等トークン（is_locked_by_approval）でも
+    二重適用を止める（二重の防波堤・どちらか一方が破れても係数は1回しか乗らない）。
+
+    ## トランザクション境界
+    スナップショット作成 → 元値退避＋安全率適用 → settings 更新 を
+    **1つのトランザクション**で行い、最後に一度だけ commit する。
+    途中で例外が出れば全部巻き戻る（「数量だけ1.1倍で未承認」を作らない）。
     """
-    from sqlalchemy import text
     from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
-    # IDOR対策: organization_id でフィルタリング
+    # IDOR対策: organization_id でフィルタリング。
+    # with_for_update(): 同一プロジェクトへの承認要求を直列化する（二重承認の防止）
     result = await db.execute(
         select(Project)
         .where(Project.id == project_id)
         .where(Project.organization_id == org_id)
+        .with_for_update()
     )
     project = result.scalar_one_or_none()
 
@@ -511,11 +674,25 @@ async def approve_project(
             detail="プロジェクトを承認する権限がありません"
         )
 
-    # 既に承認済みかチェック
+    # 既に承認済みかチェック。
+    # 上の with_for_update() で行を掴んでから読んでいるので、同時実行の2本目は
+    # 1本目の commit を待ってからこの行を評価する＝必ず「承認済み」を見る
     if project.settings and project.settings.get("status") == "approved":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="このプロジェクトは既に承認済みです"
+        )
+
+    # 監査ログの「変更前」。settings を上書きする前に控える
+    _prev_status = (project.settings or {}).get("status")
+    _prev_factor = (project.settings or {}).get("safety_factor", 1.0)
+
+    # 安全率は数量を直接動かす値なので入口で範囲を検める。
+    # 0 や負値を通すと数量が消える・符号が反転する（提出物が壊れる）
+    if not (0.5 <= request.safety_factor <= 2.0):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"安全率係数は 0.5〜2.0 の範囲で指定してください（受信値: {request.safety_factor}）",
         )
 
     # 0. 提出版スナップショット（2026-07-29 フェーズ3-4）:
@@ -532,27 +709,19 @@ async def approve_project(
     ))
     await db.flush()
 
-    # 1. 採用値を formwork_area へ確定コピー（承認＝ロック後は formwork_area が採用値になるため、
-    #    コア型で幾何補正値(B)を採用していた部材はここで同期しないと承認の瞬間に数量が変わる）
-    await db.execute(
-        text("""
-            UPDATE members SET formwork_area = formwork_area_sfcgal
-            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
-            AND COALESCE(is_locked, false) = false
-            AND type IN :b_types
-            AND formwork_area_sfcgal IS NOT NULL
-            AND COALESCE(is_deleted, false) = false
-        """).bindparams(bindparam("b_types", expanding=True)),
-        {"pid": str(project_id), "b_types": list(HYBRID_B_TYPES)},
+    # 1. 元値の退避 ＋ 安全率の適用 ＋ 承認ロック（1文・冪等トークン付き）。
+    #
+    #    旧実装にあった「採用値を formwork_area へ確定コピー」は削除した（2026-08-03 段階4-3）。
+    #    あのコピーは承認が is_locked を立てることで採用系統が locked に切り替わる前提の
+    #    辻褄合わせで、A式の値（formwork_area）を破壊するうえ承認取消でも戻らなかった。
+    #    承認ロックを is_locked_by_approval へ分離した結果、採用系統は承認の前後で
+    #    変わらなくなり（採用規則が見るのは is_locked だけ）、コピー自体が不要になった。
+    #    ＝承認の瞬間に数量が動かない、という保証をコピーではなく構造で得ている。
+    lock_result = await SpatialCalculationServiceV2.apply_approval_lock(
+        db, project_id, request.safety_factor
     )
 
-    # 2. 安全率係数を適用
-    if request.safety_factor != 1.0:
-        await SpatialCalculationServiceV2.apply_safety_factor(
-            db, project_id, request.safety_factor
-        )
-
-    # 3. settings を更新
+    # 2. settings を更新
     project.settings = {
         **(project.settings or {}),
         "status": "approved",
@@ -562,17 +731,32 @@ async def approve_project(
         "comment": request.comment
     }
 
-    # 4. 全部材をロック
-    await db.execute(text("""
-        UPDATE members SET is_locked = true
-        WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
-    """), {"pid": str(project_id)})
-
-    await db.commit()
+    # 3. 承認そのものを監査ログへ1件追記する（2026-08-03 段階4 是正）。
+    #    settings は上書きなので、承認→取消→再承認を繰り返すと
+    #    過去の承認者・時刻・安全率がどこにも残らなかった。
+    #    log_operations が同じトランザクションで commit する
+    #    ＝「記録に失敗したのに承認だけ残る」を作らない。
+    #
+    # 4. ここまでを1回の commit で確定する。
+    #    途中で例外が出た場合は何も残らない（数量だけ動いて未承認、を作らない）
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_APPROVE,
+        target_table="projects",
+        target_id=project_id,
+        target_name=project.name,
+        old_value={"status": _prev_status, "safety_factor": _prev_factor},
+        new_value={"status": "approved", "safety_factor": request.safety_factor,
+                   "locked_member_count": lock_result["locked_count"],
+                   "comment": request.comment},
+    )])
 
     return {
         "status": "approved",
         "safety_factor": request.safety_factor,
+        "locked_member_count": lock_result["locked_count"],
         "approved_at": project.settings["approved_at"],
         "approved_by": current_user.email,
         "message": "プロジェクトを承認しました"
@@ -580,22 +764,32 @@ async def approve_project(
 
 
 @router.post("/{project_id}/revoke-approval")
+@_translate_concurrent_update
 async def revoke_approval(
     project_id: UUID,
+    body: RevokeRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
 ):
     """
     プロジェクトの承認を取り消す（管理者のみ）
-    """
-    from sqlalchemy import text
 
-    # IDOR対策
+    承認時に退避した元値を**代入で書き戻す**（除算で戻さない・2026-08-03 段階4-3）。
+    承認由来のロックだけを解除し、**人が個別に掛けたロック（is_locked）は残す**（段階4-4）。
+    旧実装は条件なしで全部材の is_locked を false にしていたため、人が確定させた値の
+    ロックまで外れ、次の再計算でその値が黙って上書きされていた。
+    """
+    from sqlalchemy import func
+
+    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+    # IDOR対策 ＋ 承認との直列化（承認と取消が同時に走っても順番に評価される）
     result = await db.execute(
         select(Project)
         .where(Project.id == project_id)
         .where(Project.organization_id == org_id)
+        .with_for_update()
     )
     project = result.scalar_one_or_none()
 
@@ -609,32 +803,97 @@ async def revoke_approval(
             detail="承認取り消しには管理者権限が必要です"
         )
 
-    # 安全率係数を元に戻す（承認時に乗算した分を除算で復元）。
-    # これを行わないと revoke → 再承認 で係数が複利で掛かる（非冪等事故）
-    applied_factor = (project.settings or {}).get("safety_factor", 1.0)
-    if applied_factor and applied_factor != 1.0:
-        await db.execute(text("""
-            UPDATE members SET formwork_area = formwork_area / :factor
-            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
-              AND formwork_area IS NOT NULL
-              AND COALESCE(is_deleted, false) = false
-        """), {"pid": str(project_id), "factor": applied_factor})
+    settings_now = project.settings or {}
+    applied_factor = settings_now.get("safety_factor", 1.0) or 1.0
+    body = body or RevokeRequest()
 
-    # settings を更新
-    project.settings = {
-        **(project.settings or {}),
+    # 旧方式（2026-08-03 段階4-3 以前）の承認は元値を退避していない。
+    # 割り戻しは float の往復で元値に戻らないうえ、掛かっていない部材まで縮める。
+    # **推測で金額を動かさない**ため、代入で戻せない承認は自動では戻さない。
+    frozen_count = (await db.execute(
+        select(func.count()).select_from(Member).join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project_id)
+        .where(Member.is_locked_by_approval.is_(True))
+    )).scalar_one()
+
+    # 2026-08-03 段階4 是正: 部材が1件も無い案件を安全率≠1.0 で承認すると
+    # frozen_count は必然的に 0 になる（凍結する行が無い）。旧判定はこれを
+    # 「不変性対応より前の承認」と誤認し、**新しい承認なのに**事実と違う理由で
+    # 409 を返していた。承認済みのため PUT も DELETE もスナップショット復元も
+    # 409 になり、API から draft に戻す経路が1本も無い袋小路になっていた（実測）。
+    # 部材が0件なら安全率が乗った数量はそもそも存在しない＝そのまま解除してよい。
+    member_count = (await db.execute(
+        select(func.count()).select_from(Member).join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project_id)
+    )).scalar_one()
+
+    is_legacy_approval = (
+        settings_now.get("status") == "approved"
+        and frozen_count == 0
+        and member_count > 0
+        and applied_factor != 1.0
+    )
+    if is_legacy_approval and not body.keep_quantities_as_is:
+        # 2026-08-03 段階4 是正: 旧実装はここで「提出版スナップショットから
+        # 復元してください」と案内していたが、その復元
+        # （POST /api/snapshots/{id}/restore）は require_snapshot_project_editable が
+        # 承認済みを 409 で弾くため**実行できない**。案内された手順が構造的に
+        # 不可能なままだと、利用者は出口の無い 409 を読み続けることになる。
+        # 実行できる出口を名指しする。
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"この承認は不変性対応（2026-08-03）より前に行われたため、"
+                f"承認直前の元値が部材ごとに記録されていません。"
+                f"安全率 {applied_factor} を推測で割り戻すと数量が壊れるため、"
+                f"自動では元に戻せません。"
+                f"数量を現在の値（安全率 {applied_factor} が乗ったまま）で据え置いて"
+                f"確定だけ解除する場合は、この API を "
+                f'{{"keep_quantities_as_is": true}} を付けて再実行してください。'
+                f"解除後に積算を再実行すれば、保存値は係数のかかっていない値へ戻ります"
+            ),
+        )
+
+    release_result = await SpatialCalculationServiceV2.release_approval_lock(db, project_id)
+
+    # settings を更新（safety_factor は 1.0 に戻す＝保存値からも係数が消えているため）
+    new_settings = {
+        **settings_now,
         "status": "draft",
         "safety_factor": 1.0,
         "revoked_by": str(current_user.id),
         "revoked_at": datetime.utcnow().isoformat()
     }
+    if is_legacy_approval:
+        # 「割り戻していない」事実を settings にも残す（黙って 1.0 にしない）。
+        # この案件の保存値には旧安全率が乗ったままである、という申し送り。
+        new_settings["legacy_safety_factor_left_in_quantities"] = applied_factor
+    project.settings = new_settings
 
-    # 全部材のロックを解除
-    await db.execute(text("""
-        UPDATE members SET is_locked = false
-        WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
-    """), {"pid": str(project_id)})
+    # 承認取消も監査対象（2026-08-03 段階4 是正）。
+    # 部材1本の幅の変更は記録されるのに、全体に効く安全率の解除が記録されないのは
+    # 監査として筋が通らない。log_operations が同じトランザクションで commit する。
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_REVOKE_APPROVAL,
+        target_table="projects",
+        target_id=project_id,
+        target_name=project.name,
+        old_value={"status": settings_now.get("status"), "safety_factor": applied_factor},
+        new_value={"status": "draft", "safety_factor": 1.0,
+                   "released_member_count": release_result["released_count"],
+                   "quantities_left_as_is": bool(is_legacy_approval)},
+    )])
 
-    await db.commit()
-
-    return {"status": "draft", "message": "承認を取り消しました"}
+    return {
+        "status": "draft",
+        "released_member_count": release_result["released_count"],
+        "quantities_left_as_is": bool(is_legacy_approval),
+        "message": (
+            "承認を取り消しました（旧承認のため数量は据え置きです。"
+            "積算を再実行すると係数のかかっていない値へ戻ります）"
+            if is_legacy_approval else "承認を取り消しました"
+        ),
+    }

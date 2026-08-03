@@ -3,6 +3,7 @@
 import React from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { ImportButton } from './ImportButton';
+import { RecalcBadge } from '@/features/calculation/RecalcBadge';
 
 export const CalculationSummaryPanel = () => {
     const {
@@ -10,8 +11,17 @@ export const CalculationSummaryPanel = () => {
         setCalculationMode,
         calculationResult,
         fetchCalculation,
-        isLoading
+        isLoading,
+        currentProject,
     } = useProjectStore();
+
+    // 承認（確定）済みか。2026-08-03 段階4 是正:
+    // バックエンドは承認済み案件の書込を約25経路まとめて 409 にしたが、
+    // 画面側は承認状態をほぼ知らず（grep 実測で 'approved' を見ているのは
+    // Sidebar の承認ボタンだけ）、スプレッドシートは承認済みでも
+    // 編集できるように見えていた。**編集して拒否される前に**状態を出す。
+    const isApproved = (currentProject?.settings as Record<string, unknown> | undefined)
+        ?.status === 'approved';
 
     const handleModeChange = (mode: 'standard' | 'net' | 'diff') => {
         setCalculationMode(mode);
@@ -42,6 +52,12 @@ export const CalculationSummaryPanel = () => {
                             <div className="text-zinc-300">
                                 型枠総面積: <span className="text-xl font-bold text-accent">{calculationResult.total_formwork_area?.toFixed(2) ?? '-'} m²</span>
                             </div>
+                            {/* 4-6: 「この数字は古い」を **数字のすぐ隣**に出す（2026-08-03）。
+                                ヘッダーではなくここに置く理由は2つ:
+                                  1. 古いのはこの合計値そのもの。離すと結び付かない
+                                  2. すぐ右に内訳書・PDF 等の出力ボタンが並んでいる。
+                                     古い数字を出す直前の位置に警告があるのが自然 */}
+                            <RecalcBadge />
                             {calculationMode === 'diff' && calculationResult.difference && (
                                 <div className="text-zinc-400 text-xs">
                                     差分: <span className="text-red-400">{calculationResult.difference.formwork_area > 0 ? '+' : ''}{calculationResult.difference.formwork_area} m²</span> ({calculationResult.difference.description})
@@ -49,8 +65,29 @@ export const CalculationSummaryPanel = () => {
                             )}
                         </>
                     ) : (
-                        <div className="text-zinc-500 text-xs">
-                            未計算 (積算を実行してください)
+                        <div className="flex items-center gap-2">
+                            <div className="text-zinc-500 text-xs">
+                                未計算 (積算を実行してください)
+                            </div>
+                            {/* 未計算でもバッジを出す（2026-08-03 段階4 是正）。
+                                取込直後は calculationResult が null になり得るのに、
+                                旧実装は真側にしか RecalcBadge を置いていなかったため、
+                                「図面の取込（部材N件）」という**理由**が画面から消えていた。
+                                理由の無い警告は読み飛ばされる、という設計意図の片側が
+                                失われていた */}
+                            <RecalcBadge />
+                        </div>
+                    )}
+
+                    {/* 承認（確定）済みの表示。編集を試す前に状態が分かる位置に置く */}
+                    {isApproved && (
+                        <div
+                            title="確定済みです。編集するには承認を取り消してください"
+                            className="flex items-center gap-1 rounded border border-green-500/50
+                                bg-green-500/10 px-2 py-0.5 text-xs text-green-300"
+                        >
+                            <span>🔒</span>
+                            <span>承認（確定）済み・編集不可</span>
                         </div>
                     )}
 

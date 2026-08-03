@@ -14,7 +14,12 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.core.exceptions import CalculationError, NotFoundError
 from src.core.logger import get_logger
 from src.db.models import Project, User
@@ -60,6 +65,7 @@ async def process_project_openings(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     プロジェクト全体の開口部を処理
@@ -99,6 +105,7 @@ async def calculate_estimation(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     公共建築数量積算基準に準拠した型枠面積計算
@@ -140,6 +147,7 @@ async def calculate_member_rebar(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     部材の鉄筋を計算

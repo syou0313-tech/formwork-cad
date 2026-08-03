@@ -12,7 +12,12 @@ from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFil
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Drawing, Project, User
 from src.services.drawing_service import DrawingService
@@ -54,6 +59,7 @@ async def upload_drawing(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """図面をアップロードして保管する（以後の取込・寸法表読取は再送なしで参照）"""
     _require_member(current_user)
@@ -140,6 +146,7 @@ async def delete_drawing(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     _require_member(current_user)
     await _verify_project(db, project_id, org_id)

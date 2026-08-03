@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { formatApiError } from '@/constants/errorMessages';
 
 interface Props {
     /** 行の部材を部材一覧タブで絞り込んで見せる（呼び出し側でタブを切り替える） */
@@ -120,6 +121,12 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     const [laborTotal, setLaborTotal] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // 「保存されている数量は現在の入力より古い」の警告（2026-08-03 段階4 是正）。
+    // 段階4-6 は印を立てる仕組みを作ったが帳票側に警告が1つも無く、
+    // 古い案件でも内訳書が無警告で出せた。**人が見る唯一の内訳書表示**なので
+    // ここに出す（応答ヘッダだけでは人の目に入らない）
+    const [staleWarning, setStaleWarning] =
+        useState<{ reason_ja?: string; message_ja?: string } | null>(null);
     // 折りたたんでいるキー（既定は全展開＝まず全部見せる。隠すのは人が選んだときだけ）
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     // 数量を編集中の行（補助項目のみ）。1度に1行だけ開く
@@ -143,9 +150,16 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setWelfareNote(data.legal_welfare_note ?? '');
             setLaborHint(data.labor_ratio_hint ?? '');
             setLaborTotal(data.labor_total ?? null);
-        } catch {
-            // トーストは api インターセプタが出すため、ここは画面内の状態表示に徹する
-            setError('内訳書の取得に失敗しました。積算を実行してから再読み込みしてください。');
+            setStaleWarning(data.stale_warning ?? null);
+        } catch (e) {
+            // 2026-08-03 段階4 是正: 旧実装は catch でサーバの本文を捨て、
+            // 汎用文言（「積算を実行してから再読み込みしてください」）に潰していた。
+            // その案内はロック中・承認凍結中の部材には**効かない**
+            //（積算しても数量が入らないので永久に 409 のまま）。
+            // サーバは 409 の本文で「ロックを解除」「承認を取り消し」まで
+            // 名指しするようになったので、そのまま画面に出す
+            setError(formatApiError(e));
+            setStaleWarning(null);
         } finally {
             setIsLoading(false);
         }
@@ -577,7 +591,19 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             </div>
 
             {error && (
-                <div className="p-4 text-sm text-red-300">{error}</div>
+                <div className="p-4 text-sm text-red-300 whitespace-pre-wrap">{error}</div>
+            )}
+            {!error && staleWarning && (
+                <div className="mx-4 mt-3 rounded border border-amber-500/50 bg-amber-500/10
+                    px-3 py-2 text-xs text-amber-200">
+                    <span className="font-bold">⚠ 要再計算</span>
+                    <span className="ml-2">{staleWarning.message_ja}</span>
+                    {staleWarning.reason_ja && (
+                        <span className="ml-2 text-amber-300">
+                            （変更内容: {staleWarning.reason_ja}）
+                        </span>
+                    )}
+                </div>
             )}
             {!error && isLoading && sections.length === 0 && (
                 <div className="p-4 text-sm text-zinc-500">読み込み中...</div>

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Drawing, MemberSchedule, Project, User
 from src.services.calculation_constants import OPENING_AWARE_TYPES
+from src.services.calculation_staleness import staleness_of
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -40,6 +41,21 @@ async def get_readiness(
     def add(key: str, level: str, label: str, count=None, hint: str | None = None):
         items.append({"key": key, "level": level, "label_ja": label,
                       "count": count, "hint_ja": hint})
+
+    # --- 要再計算（2026-08-03 段階4-6） ---
+    # 保存されている数量が、現在の入力（部材・開口・通り芯・案件設定）より古い状態。
+    # 段階4-2 で帳票が出力時に再計算しなくなったため、ここで言わないと
+    # **古い数量がそのまま元請へ出る**。積算前ゲート（confirmReadinessGate）と
+    # 出力前の確認は同じこの一覧を見るので、両方でこの警告が出る。
+    #
+    # level は warning（error にしない）。数量そのものは存在していて出力自体は
+    # 成立するし、error にすると積算の実行までブロックしてしまう
+    # ＝古い状態から抜け出す唯一の手段を塞ぐ。
+    stale = staleness_of(project)
+    if stale:
+        add("calculation_stale", "warning", "要再計算（保存値が古い可能性）", None,
+            f"{stale['reason_ja'] or '入力の変更'}の後、まだ再計算していません。"
+            f"このまま出力すると変更前の数量が出ます。積算を実行してください")
 
     # --- 部材（積算の物理的前提） ---
     row = (await db.execute(text("""

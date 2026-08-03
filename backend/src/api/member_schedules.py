@@ -14,7 +14,12 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import MemberSchedule, Project, User
 from src.services.drawing_preprocess_service import DrawingPreprocessService
@@ -75,6 +80,7 @@ async def import_schedule(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """断面リスト（柱・梁リスト）頁をAI読み取りし、符号→寸法の対応表を保存する"""
     _require_member(current_user)
@@ -158,6 +164,7 @@ async def update_schedule(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """人間による上書き。is_manual=True になり、以後のAI再読取から保護される"""
     _require_member(current_user)
@@ -200,6 +207,7 @@ async def delete_schedule(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     _require_member(current_user)
     await _verify_project(db, project_id, org_id)
@@ -219,6 +227,7 @@ async def clear_schedules(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """符号表を全消去（読み直しのやり直し用）"""
     _require_member(current_user)

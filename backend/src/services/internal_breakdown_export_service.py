@@ -76,7 +76,7 @@ from src.services.breakdown_axes import (
     resolve_price,
     support_height_bands_note,
 )
-from src.services.estimation_service import EstimationService
+from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -488,8 +488,11 @@ class InternalBreakdownExportService:
         Returns:
             bytes: Excel ファイルバイナリ（.xlsx）
         """
-        # 計算実行（estimation_service.calculate_project の結果を使用）
-        calc_result = await EstimationService.calculate_project(db, project_id)
+        # 保存されている確定値を**読むだけ**（2026-08-03 段階4-2）。
+        # 旧実装は calculate_project を呼んでおり、内訳書を出すたびに
+        # members と calculation_reasons が書き換わっていた。
+        # 未計算なら 409（ProjectNotCalculatedError）＝黙って計算しない。
+        calc_result = await QuantityReadService.read_project_quantities(db, project_id)
         summary = calc_result.get("summary", {}) or {}
         # コア型枠の行（部位グループ × 階 × 型枠区分）。集計はここでやり直さない
         breakdown_rows = normalize_breakdown_rows(summary)
@@ -1072,7 +1075,7 @@ class InternalBreakdownExportService:
     async def rows(db: AsyncSession, project_id: UUID) -> dict:
         """内訳書と同じ行構成を JSON で返す（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
 
-        Excel と同じ EstimationService.calculate_project を唯一の出所にすることで、
+        Excel と同じ QuantityReadService.read_project_quantities を唯一の出所にすることで、
         画面プレビューと出力Excelが恒久的に一致する（別集計を書くと必ず乖離する）。
         各行の member_ids により「内訳書の行 → 図面上のどの部材の積み上げか」を
         逆引きでき、職人が数量を目で検算できる状態を作る。
@@ -1087,7 +1090,8 @@ class InternalBreakdownExportService:
         どちらなのかは unit_price_note（"単価未設定" / "単価0円"）で区別する。
         Excel 側の赤地表示と同じ関数を共有し、画面と出力で見え方が食い違わないようにする。
         """
-        calc_result = await EstimationService.calculate_project(db, project_id)
+        # Excel と同じく保存値の読み取りのみ（画面を開いただけで数量が動かない）
+        calc_result = await QuantityReadService.read_project_quantities(db, project_id)
         summary = calc_result.get("summary", {}) or {}
 
         price_map: dict = {}

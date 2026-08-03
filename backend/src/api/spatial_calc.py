@@ -3,7 +3,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.db.models import BackgroundTask, Floor, Project, TaskStatus, User
 from src.worker import BackgroundWorker
 
@@ -40,6 +45,7 @@ async def apply_nudge(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     [SYNC] Applies Nudge (Snap to Grid) logic for the project.
@@ -56,10 +62,15 @@ async def validate_integrity(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     [SYNC] Validates structural integrity (Sho Protocol Phase 5).
     Checks beam supports and floating members.
+
+    走査テストの EXEMPT に「整合性の検査のみ（読み取り）」と書かれていたが事実と違う。
+    このルートは members.integrity_status / integrity_message を UPDATE して commit する
+    （2026-08-03 段階4 実測）。書込ルートとして扱い、承認済み案件では 409 で止める。
     """
     await _verify_project_org(db, project_id, org_id)
     result = await SpatialCalculationServiceV2.validate_structural_integrity(db, project_id)
@@ -73,6 +84,7 @@ async def calculate_quantities(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     [ASYNC] Calculates formwork quantities for the project.

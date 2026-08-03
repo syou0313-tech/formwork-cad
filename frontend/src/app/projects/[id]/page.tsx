@@ -119,6 +119,13 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     </div>
                     {/* WS-F: 積算準備チェック（足りない物を常時可視化） */}
                     <ReadinessChips />
+                    {/* 4-6「要再計算」バッジはここ（ヘッダー）に置かない。
+                        1440px でも既にチップと右側の操作ボタン群で埋まっており、
+                        足すと重なって読めなくなることを視覚検証で実測した。
+                        バッジは **数量が表示されている場所の隣**（型枠総面積の右・
+                        components/spreadsheet/CalculationSummaryPanel）に置く。
+                        古いのはその数字であり、出力ボタンもそこに並んでいる。
+                        ヘッダー側は積算準備チェックの警告1件として出る */}
                 </div>
 
                 <div className="flex items-center gap-3">

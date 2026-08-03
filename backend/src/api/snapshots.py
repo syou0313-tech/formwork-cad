@@ -8,12 +8,19 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from geoalchemy2 import WKTElement
 from pydantic import BaseModel
 from shapely.geometry import box
-from sqlalchemy import select, delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_db, get_current_user, get_current_org_id
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_snapshot_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Project, Snapshot, Floor, Member, User
+from src.services.calculation_staleness import mark_stale
+from src.services.operation_log_service import build_entry, log_operations
 
 router = APIRouter()
 
@@ -146,6 +153,7 @@ async def restore_snapshot(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_snapshot_project_editable),
 ):
     """スナップショットから復元 (現在のデータを上書き)"""
     # 権限チェック
@@ -162,6 +170,35 @@ async def restore_snapshot(
     data = snapshot.data
 
     from src.services.snapshot_service import SnapshotService
+
+    # 人が個別に確定させた部材（is_locked）がある案件は復元しない（2026-08-03 段階4 是正）。
+    # restore_project_data は案件配下の members を**全削除して入れ替える**ので、
+    # 人が確定させた値がロックごと消える。ロックは「この値で確定した」という
+    # 人の判断で、機械の一括操作が黙って踏み越えてよいものではない。
+    # 承認済み案件は入口（require_snapshot_project_editable）で 409 になるが、
+    # ロックの意味を1箇所でしか守らない状態を作らない
+    # （AI エージェントの部材復元・階の削除と同じ規約）。
+    locked_count = (await db.execute(
+        select(func.count()).select_from(Member)
+        .join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project_id)
+        .where((func.coalesce(Member.is_locked, False) == True)  # noqa: E712
+               | (func.coalesce(Member.is_locked_by_approval, False) == True))  # noqa: E712
+    )).scalar_one()
+    if locked_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(f"確定済み（ロック中）の部材が{locked_count}件あります。"
+                    f"復元すると部材を丸ごと入れ替えるため、"
+                    f"先にロックを解除してください"),
+        )
+
+    # 入れ替え前の部材数（監査ログの「いくつから」）
+    members_before = (await db.execute(
+        select(func.count()).select_from(Member)
+        .join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project_id)
+    )).scalar_one()
 
     try:
         # 復元前の現在状態を安全スナップショットとして保存（復元の取り消しを可能にする）
@@ -183,6 +220,35 @@ async def restore_snapshot(
         # 完全復元（通り芯・開口・型枠区分・確信度・needs_review を含む。
         # 旧実装の「Y境界に pos_z を使う軸バグ」も SnapshotService 側で解消済み）
         stats = await SnapshotService.restore_project_data(db, project_id, data)
+
+        # 復元は部材集合を丸ごと入れ替える（2026-08-03 段階4-6）。
+        # スナップショットは寸法と計算値を対で持つので「一致した組」ではあるが、
+        # **その値がどの案件設定（小口の扱い・安全率）の下で出たかは残っていない**。
+        # 自動保存の多くは「再計算前」の状態なので、値が1世代古いことも普通にある。
+        # 復元したものが現在の入力で出た数字だと断言できない以上、印を立てる。
+        await mark_stale(db, project_id, "スナップショットからの復元")
+
+        # 復元も監査対象（2026-08-03 段階4 是正）。
+        # 旧実装は部材集合を丸ごと入れ替えながら operation_logs に1行も残さなかった。
+        # 『157本が2本になった、誰がやったか記録が無い』が成立していた（実測）。
+        # target_table は snapshots にする（members にすると
+        # mark_stale_for_log_entries が理由を「部材の復元」で上書きし、
+        # 「スナップショットからの復元」という具体的な理由が画面から消える）。
+        # 入れ替え前の中身は同じ経路が作る「自動保存 (復元前)」に残る。
+        await db.flush()
+        await log_operations(db, [build_entry(
+            user_id=current_user.id,
+            project_id=project_id,
+            action_type="RESTORE",
+            target_table="snapshots",
+            target_id=snapshot.id,
+            target_name=snapshot.name,
+            old_value={"member_count": members_before},
+            new_value={"member_count": stats.get("members_restored"),
+                       "floor_count": stats.get("floors_restored"),
+                       "snapshot_id": str(snapshot.id)},
+        )])
+
         return {
             "message": "復元しました",
             "snapshot_id": str(snapshot.id),
@@ -200,6 +266,7 @@ async def delete_snapshot(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_snapshot_project_editable),
 ):
     """スナップショットを削除"""
     # 権限チェック

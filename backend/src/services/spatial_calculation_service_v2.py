@@ -46,6 +46,7 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
 )
+from src.services.calculation_staleness import is_stale
 
 logger = logging.getLogger(__name__)
 
@@ -805,11 +806,11 @@ class SpatialCalculationServiceV2:
             # 1b. 完全消滅部材（減算で体積ゼロ＝空ジオメトリ）の型枠を 0 に確定する。
             # 面が出ないため area_map に載らず、旧値が無言残置されて採用され続ける
             # （2026-07-31 敵対レビュー確定）。0 は「上位部材に完全に食われた」正当な値
-            await db.execute(text("""
+            await db.execute(text(f"""
                 UPDATE members m SET formwork_area_sfcgal = 0
                 FROM floors f
                 WHERE m.floor_id = f.id AND f.project_id = CAST(:pid AS uuid)
-                  AND COALESCE(m.is_locked, false) = false
+                  AND {sq.MEMBER_WRITABLE_PREDICATE_M}
                   AND COALESCE(m.is_deleted, false) = false
                   AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
             """), {"pid": str(project_id)})
@@ -908,9 +909,9 @@ class SpatialCalculationServiceV2:
         area_map = await SpatialCalculationServiceV2.compute_formwork_areas(db, project_id)
         for mid, area in area_map.items():
             if mid in all_affected_ids:
-                await db.execute(text("""
+                await db.execute(text(f"""
                     UPDATE members SET formwork_area_sfcgal = :a
-                    WHERE id = :m AND COALESCE(is_locked, false) = false
+                    WHERE id = :m AND {sq.MEMBER_WRITABLE_PREDICATE}
                 """), {"a": area, "m": str(mid)})
 
         await db.commit()
@@ -997,66 +998,141 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     async def validate_structural_integrity(db: AsyncSession, project_id: UUID) -> dict:
-        """Phase 5: 構造整合性検証"""
-        await db.execute(text("UPDATE members SET integrity_status = 'VALID' WHERE type IN ('GIR', 'BEM')"))
-        sql = text("""
+        """Phase 5: 構造整合性検証（対象は指定プロジェクトの部材だけ）
+
+        ## 2026-08-03 段階4 是正: スコープ欠落とロック無視
+        旧実装の1文目は
+            UPDATE members SET integrity_status = 'VALID' WHERE type IN ('GIR','BEM')
+        で **project_id も organization_id も条件に無かった**。実測で
+        (a) 承認（確定）済み案件の members 行が書き換わり、
+        (b) 引数と無関係な他プロジェクト・他組織の部材まで同時に書き換わった。
+        判定用の列（integrity_status / integrity_message）で提出数量そのものは
+        動かないが、「検査を1回押すと全社の行が書き換わる」は検査ではない。
+
+        ロックガード（MEMBER_WRITABLE_PREDICATE）も付ける。確定した部材の
+        判定結果を後から機械が書き換えない（人が確定させた状態を保つ）。
+        入口（api/spatial_calc.py）でも承認済みは 409 で止める（二重の防波堤）。
+        """
+        reset_sql = text(f"""
+            UPDATE members m
+            SET integrity_status = 'VALID'
+            FROM floors f
+            WHERE m.floor_id = f.id
+              AND f.project_id = CAST(:pid AS uuid)
+              AND m.type IN ('GIR', 'BEM')
+              AND {sq.MEMBER_WRITABLE_PREDICATE_M}
+        """)
+        await db.execute(reset_sql, {"pid": str(project_id)})
+
+        sql = text(f"""
             WITH support_counts AS (
                 SELECT m.id, COUNT(DISTINCT s.id) as cnt
-                FROM members m JOIN members s ON s.floor_id = m.floor_id
-                WHERE m.type IN ('GIR', 'BEM') AND s.type IN ('COL', 'WAL', 'GIR') AND m.id != s.id
+                FROM members m
+                JOIN floors f ON m.floor_id = f.id
+                JOIN members s ON s.floor_id = m.floor_id
+                WHERE f.project_id = CAST(:pid AS uuid)
+                  AND m.type IN ('GIR', 'BEM') AND s.type IN ('COL', 'WAL', 'GIR') AND m.id != s.id
                   AND m.solid_geometry && s.solid_geometry AND ST_3DIntersects(m.solid_geometry, s.solid_geometry)
                 GROUP BY m.id
             )
             UPDATE members m SET integrity_status = 'INVALID', integrity_message = 'Insufficient supports'
-            FROM support_counts sc WHERE m.id = sc.id AND sc.cnt < 2
+            FROM support_counts sc
+            WHERE m.id = sc.id AND sc.cnt < 2
+              AND {sq.MEMBER_WRITABLE_PREDICATE_M}
         """)
-        result = await db.execute(sql)
+        result = await db.execute(sql, {"pid": str(project_id)})
         await db.commit()
         return {"validated": result.rowcount}
 
     @staticmethod
-    async def apply_safety_factor(
+    async def apply_approval_lock(
         db: AsyncSession,
         project_id: UUID,
         safety_factor: float = 1.0
     ) -> dict:
-        """
-        Phase 9: 安全率係数の適用
+        """承認による凍結を1文で行う（元値の退避・安全率の乗算・承認ロック）
 
-        プロジェクト設定のsafety_factorを計算結果に乗算して反映する。
+        2026-08-03 段階4-3 / 4-4 で全面的に書き直した。旧 apply_safety_factor は
+        (1) 乗算だけを行い元値を残さず、(2) 自前で commit していたため、
+        後続の処理（settings 更新・ロック）が失敗すると
+        **「数量だけ 1.1 倍で未承認」** という中途半端な状態がDBに残った。
+
+        ## 3つを1文でやる理由（冪等トークン）
+        `WHERE COALESCE(is_locked_by_approval, false) = false` で対象を絞り、
+        同じ文の中で is_locked_by_approval = true を立てる。したがって
+        2 回目の実行は 0 行にしか当たらず、**係数が二度掛かることが構造的に起きない**
+        （同時に2本の承認 API が走っても、後発は行ロック解放後に 0 行を見る）。
+
+        ## 両方の面積列に掛ける
+        採用値は部材型により formwork_area（積算式A）と formwork_area_sfcgal（幾何B）に
+        分かれる。片方だけに掛けると「B採用の部材だけ安全率が乗らない」沈黙が生まれる。
+
+        ## is_locked は触らない
+        人が個別に掛けたロックは承認と無関係の意味を持つ（段階4-4）。
 
         Args:
-            db: データベースセッション
-            project_id: プロジェクトID
-            safety_factor: 安全率係数（デフォルト1.0=補正なし）
+            db: DBセッション。**commit しない**（呼び出し側のトランザクションに載る）
+            project_id: 対象プロジェクト
+            safety_factor: 安全率係数（1.0 なら乗算は恒等。退避とロックは行う）
 
         Returns:
-            dict with 'updated_count' and 'safety_factor'
+            dict: locked_count（凍結した部材数）/ safety_factor
         """
-        if safety_factor == 1.0:
-            logger.info(f"安全率係数1.0のためスキップ: project_id={project_id}")
-            return {"updated_count": 0, "safety_factor": 1.0}
-
-        # 型枠面積に安全率係数を乗算
-        # 冪等性の担保: 承認フロー側の「承認済みなら400」ガード ＋ 承認取り消し時の除算復元。
-        # ロック部材も対象に含める（承認中は全部材ロック＝再計算が走らないため、
-        # 乗算と除算が全部材で対称になり、手動ロック部材の値も正確に復元される）
         sql = text("""
-            UPDATE members
-            SET formwork_area = formwork_area * :factor
-            WHERE floor_id IN (
-                SELECT id FROM floors WHERE project_id = :pid
-            )
-            AND formwork_area IS NOT NULL
-            AND COALESCE(is_deleted, false) = false
+            UPDATE members m
+            SET is_locked_by_approval = true,
+                pre_approval_formwork_area = m.formwork_area,
+                pre_approval_formwork_area_sfcgal = m.formwork_area_sfcgal,
+                formwork_area = m.formwork_area * :factor,
+                formwork_area_sfcgal = m.formwork_area_sfcgal * :factor
+            FROM floors f
+            WHERE m.floor_id = f.id
+              AND f.project_id = CAST(:pid AS uuid)
+              AND COALESCE(m.is_locked_by_approval, false) = false
         """)
         result = await db.execute(sql, {"factor": safety_factor, "pid": str(project_id)})
-        await db.commit()
 
-        logger.info(f"安全率係数適用完了: factor={safety_factor}, "
-                    f"updated={result.rowcount}")
+        logger.info(f"承認ロック適用: project_id={project_id}, factor={safety_factor}, "
+                    f"locked={result.rowcount}")
 
-        return {"updated_count": result.rowcount, "safety_factor": safety_factor}
+        return {"locked_count": result.rowcount, "safety_factor": safety_factor}
+
+    @staticmethod
+    async def release_approval_lock(db: AsyncSession, project_id: UUID) -> dict:
+        """承認ロックを解除し、承認直前の元値を**代入で**書き戻す
+
+        除算で戻さない理由（旧実装の事故）:
+          1. float の乗除は往復で元値に戻る保証が無い（提出済み数量が微妙にずれる）
+          2. 旧実装は条件なしの一律除算で、**掛かっていない部材まで 1/1.1** され
+             約9%過小になった（承認後に追加された部材が該当）
+        対象は is_locked_by_approval が立っている行だけ。この列は
+        apply_approval_lock が立てた行にしか付かないので、掛かっていない部材は触らない。
+
+        is_locked（人手ロック）は触らない ＝ 人が確定させた部材は取消後もロックのまま残る。
+
+        Args:
+            db: DBセッション。**commit しない**（呼び出し側のトランザクションに載る）
+
+        Returns:
+            dict: released_count（解除した部材数）
+        """
+        sql = text("""
+            UPDATE members m
+            SET is_locked_by_approval = false,
+                formwork_area = m.pre_approval_formwork_area,
+                formwork_area_sfcgal = m.pre_approval_formwork_area_sfcgal,
+                pre_approval_formwork_area = NULL,
+                pre_approval_formwork_area_sfcgal = NULL
+            FROM floors f
+            WHERE m.floor_id = f.id
+              AND f.project_id = CAST(:pid AS uuid)
+              AND COALESCE(m.is_locked_by_approval, false) = true
+        """)
+        result = await db.execute(sql, {"pid": str(project_id)})
+
+        logger.info(f"承認ロック解除: project_id={project_id}, released={result.rowcount}")
+
+        return {"released_count": result.rowcount}
 
     # =========================================================================
     # Phase 1: パフォーマンス改善 - キャッシュ戦略とバッチ計算
@@ -1396,6 +1472,17 @@ class SpatialCalculationServiceV2:
         logger.info(f"Starting optimized pipeline for {project_id}")
 
         # === Step 0: キャッシュチェック ===
+        # ⚠ キャッシュの判定材料は **部材の幾何ハッシュだけ**（spatial_queries.CHECK_CACHE_HIT）。
+        #    案件設定（小口を拾うか・安全率）は材料に入っていないので、
+        #    「小口の扱いを変えて再計算」を押しても全件キャッシュヒットで素通りし、
+        #    数量が1 m² も動かないまま「計算完了」と返っていた（2026-08-03 段階4-6 実測）。
+        #    要再計算の印が立っている案件はキャッシュを使わない。
+        #    ＝人が入力を変えたと分かっている時だけ全計算に落ちるので、常時 force とは違う。
+        if not force_recalc and await is_stale(db, project_id):
+            logger.info(
+                f"{project_id}: 要再計算の印が立っているためキャッシュを使わず全計算する")
+            force_recalc = True
+
         if not force_recalc:
             if task_id:
                 await ProgressService.update_progress(

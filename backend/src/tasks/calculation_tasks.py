@@ -97,9 +97,19 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
             return BackgroundTask.id == rec_id
         return BackgroundTask.name.like(f"%{pid}%")
 
+    from datetime import datetime
+
+    from src.services.calculation_staleness import clear_stale, is_stale
+
     # タスクIDを生成（進捗追跡用）
     task_id = f"celery-{self.request.id}" if self.request.id else f"calc-{project_id}"
     logger.info(f"Starting optimized calculation for project: {project_id} (task_id: {task_id})")
+
+    # この計算が入力を読み始めた時刻（2026-08-03 段階4-6）。
+    # 「要再計算」の印を下ろすとき、**この時刻より古い印だけ**を消すのに使う。
+    # 計算中に人が部材を1本消したら、その印は残さないといけない
+    # （消すと、古い数量が「計算済み」の顔をして提出される）。
+    calculation_started_at = datetime.utcnow()
 
     try:
         # 進捗更新（Celery内部）
@@ -139,6 +149,31 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                         # A失敗でもB結果は有効なので失敗扱いにはしない（結果に明記して人間に伝える）
                         logger.error(f"EstimationService (書込A) failed: {est_err}")
                         result["estimation_a"] = {"error": str(est_err)}
+
+                    # 「要再計算」の印を下ろす（2026-08-03 段階4-6）。
+                    # 下ろす条件を3つとも満たしたときだけにしている:
+                    #   1. B（幾何）が実際に走った ＝ キャッシュヒットで素通りしていない
+                    #   2. A（積算式）が成功した ＝ 採用値の片系統が古いまま残っていない
+                    #   3. その印が計算開始より前に立ったもの ＝ 計算中の変更を消していない
+                    # 1つでも欠けたら印は残す。「計算した」と言えない状態で
+                    # バッジだけ消すのは、この製品が最も避けたい沈黙にあたる。
+                    if result.get("skipped"):
+                        result["stale_cleared"] = False
+                        logger.info("キャッシュヒットのため要再計算の印は下ろさない")
+                    elif "error" in (result.get("estimation_a") or {}):
+                        result["stale_cleared"] = False
+                        logger.warning("積算式(書込A)が失敗したため要再計算の印は下ろさない")
+                    else:
+                        cleared = await clear_stale(
+                            db, project_id, calculation_started_at)
+                        await db.commit()
+                        result["stale_cleared"] = cleared
+                        # cleared=False は「元々印が無かった」と「計算中に入力が変わった」の
+                        # どちらでも起きる。後者だけを記録する（前者は正常）
+                        if not cleared and await is_stale(db, project_id):
+                            logger.info(
+                                "計算中に入力が変わったため要再計算の印を残した "
+                                f"(project={project_id})")
 
                     # キャッシュヒットの場合
                     if result.get("skipped"):
@@ -205,10 +240,18 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
 
                         # フォールバック経路でも書込A(積算式)を併走（統合パイプライン）
                         from src.services.estimation_service import EstimationService
+                        estimation_ok = True
                         try:
                             await EstimationService.calculate_project(db, UUID(project_id))
                         except Exception as est_err:
+                            estimation_ok = False
                             logger.error(f"EstimationService (書込A/fallback) failed: {est_err}")
+
+                        # フォールバックでも A・B の両方が走ったときだけ印を下ろす
+                        # （本線と同じ規則。ここを忘れると「フォールバックで計算したのに
+                        #   ずっと要再計算のまま」になり、バッジが信用されなくなる）
+                        if estimation_ok:
+                            await clear_stale(db, project_id, calculation_started_at)
 
                         # ハッシュ更新
                         from src.db.queries import spatial_queries as sq

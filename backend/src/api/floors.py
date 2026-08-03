@@ -12,9 +12,21 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_floor_editable,
+    require_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Grid, Member, Opening, Project, User
+from src.services.calculation_staleness import mark_stale
+from src.services.operation_log_service import (
+    build_entry,
+    log_operations,
+    member_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +124,7 @@ async def create_floor(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """階を追加する"""
     _require_member(current_user)
@@ -129,6 +142,10 @@ async def create_floor(
                   name=body.name, elevation=body.elevation,
                   story_height=body.story_height)
     db.add(floor)
+    # ⚠ ここでは「要再計算」を立てない。**部材が1本も無い空の階**が増えただけで、
+    #    保存されている数量は現在の入力と一致したままだから。
+    #    意味の無いバッジを出すと、本物の警告まで読み飛ばされるようになる。
+    #    この階に部材が入った瞬間（members API）に印は立つ。
     await db.commit()
     return _floor_response(floor)
 
@@ -140,6 +157,7 @@ async def update_floor(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """階の名称・高さを変更する。
 
@@ -163,17 +181,29 @@ async def update_floor(
             raise HTTPException(status_code=400, detail=f"階「{body.name}」は既に存在します")
         floor.name = body.name
 
+    # 数量計算の入力が変わったか（2026-08-03 段階4-6）。
+    # 名前の変更では立てない。高さ・階高は次の再計算まで保存値に反映されない:
+    #   elevation  … 3Dソリッドの絶対Zが変わる＝上下階との接触・減算が変わる
+    #   story_height … 支保工の階高区分（内訳書の単価キー）が変わる
+    stale_reason = None
+
     if body.elevation is not None and body.elevation != floor.elevation:
         # 部材の pos_z は触らない（階内相対のため階ごと動く）。
         # 3D形状（solid_geometry）は次の積算実行で pos_z + 新 elevation から作り直される
         # （geometry_hash の材料に elevation を含めてあるのでキャッシュで素通りしない）
         floor.elevation = body.elevation
+        stale_reason = "階の高さの変更"
 
     # 階高（2026-08-03 段階3-2）。**送られてきた時だけ**触る。
     # None を「変更なし」と扱うと一度入れた階高を消せず、間違った階高のまま
     # 階高区分の単価が当たり続ける（人が直せない値を作らない）
     if "story_height" in body.model_fields_set:
+        if body.story_height != floor.story_height:
+            stale_reason = "階高の変更" if stale_reason is None else "階の高さ・階高の変更"
         floor.story_height = body.story_height
+
+    if stale_reason:
+        await mark_stale(db, floor.project_id, stale_reason)
 
     await db.commit()
     return _floor_response(floor)
@@ -186,6 +216,7 @@ async def duplicate_floor(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """基準階を複製して新しい階を作る（RC造の同一平面階の展開用）。
 
@@ -291,6 +322,12 @@ async def duplicate_floor(
         if m.parent_member_id and m.parent_member_id in id_map:
             new_members[id_map[m.id]].parent_member_id = id_map[m.parent_member_id]
 
+    # 部材が増えた＝保存されている合計は現在の入力より小さい（2026-08-03 段階4-6）。
+    # 複製した部材は計算値をコピーして持つので「数字は入っている」が、
+    # 上下階の接触・減算は複製先の階でやり直さないと確定しない
+    if member_count > 0:
+        await mark_stale(db, src_floor.project_id, f"階の複製（部材{member_count}件の追加）")
+
     await db.commit()
     logger.info(f"階複製: {src_floor.name} → {body.name}（部材{member_count}件）")
     return _floor_response(new_floor, member_count)
@@ -302,6 +339,7 @@ async def delete_floor(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """階を削除する（所属部材・通り芯ごと）。最後の1階は削除不可。
 
@@ -318,11 +356,16 @@ async def delete_floor(
     if count.scalar_one() <= 1:
         raise HTTPException(status_code=400, detail="最後の階は削除できません")
 
-    # ロック部材（人間確定値）がある階の削除は保護（先にロック解除が必要）
+    # ロック部材がある階の削除は保護（先にロック解除が必要）。
+    # 人手ロック（is_locked）と承認由来ロック（is_locked_by_approval）の
+    # **どちらでも**保護する（2026-08-03 段階4-4）。承認済み案件は入口の
+    # require_floor_editable で 409 になるが、ロックの意味を1箇所でしか
+    # 守らない状態を作らない
     locked = await db.execute(
         select(func.count()).select_from(Member)
         .where(Member.floor_id == floor_id,
-               func.coalesce(Member.is_locked, False) == True)  # noqa: E712
+               (func.coalesce(Member.is_locked, False) == True)  # noqa: E712
+               | (func.coalesce(Member.is_locked_by_approval, False) == True))  # noqa: E712
     )
     locked_count = locked.scalar_one()
     if locked_count > 0:
@@ -331,11 +374,54 @@ async def delete_floor(
             detail=f"確定済み（ロック中）の部材が{locked_count}件あります。ロックを解除してから削除してください",
         )
 
+    # 消える部材を**中身ごと**先に取る（削除後は取れない）。
+    #
+    # 2026-08-03 段階4 是正: 旧実装は件数だけ数えて mark_stale を立てていた。
+    # あれは「再計算が要る」印であって「誰が・何を消したか」ではない。
+    # 部材を1本ずつ消す DELETE /api/members/{id} は記録されるのに、
+    # 階ごと全消しする経路が記録ゼロだと、『157本が2本になった、誰がやったか
+    # 記録が無い』がゼネコン提出前提の積算で成立してしまう（実測 PROBE_C: logs=0）。
+    # 消える部材1本につき1件の DELETE を、階の削除1件と合わせて追記する。
+    doomed_members = (await db.execute(
+        select(Member).where(Member.floor_id == floor_id)
+    )).scalars().all()
+    doomed = len(doomed_members)
+
+    entries = [
+        build_entry(
+            user_id=current_user.id,
+            project_id=floor.project_id,
+            action_type="DELETE",
+            target_table="members",
+            target_id=m.id,
+            target_name=m.name,
+            old_value=member_snapshot(m),
+            new_value=None,
+            ai_instruction=f"階「{floor.name}」の削除に伴う部材削除",
+        )
+        for m in doomed_members
+    ]
+    entries.append(build_entry(
+        user_id=current_user.id,
+        project_id=floor.project_id,
+        action_type="DELETE",
+        target_table="floors",
+        target_id=floor_id,
+        target_name=floor.name,
+        old_value={"name": floor.name, "elevation": floor.elevation,
+                   "story_height": floor.story_height, "member_count": doomed},
+        new_value=None,
+    ))
+
     await db.execute(
         update(Member).where(Member.floor_id == floor_id).values(parent_member_id=None)
     )
     await db.execute(delete(Member).where(Member.floor_id == floor_id))
     await db.execute(delete(Grid).where(Grid.floor_id == floor_id))
     await db.execute(delete(Floor).where(Floor.id == floor_id))
-    await db.commit()
+    # 「要再計算」の印は log_operations が entries から立てる
+    # （members / floors はどちらも QUANTITY_INPUT_TABLES）。
+    # log_operations が commit を担う＝記録に失敗したら削除ごと巻き戻る
+    await db.flush()
+    await log_operations(db, entries)
     return {"message": f"階「{floor.name}」を削除しました"}

@@ -1,5 +1,5 @@
 """
-エクスポート API テスト（IDOR防止 + レスポンス検証）
+エクスポート API テスト（IDOR防止 + レスポンス検証 + 出力の読み取り専用性）
 """
 from datetime import datetime
 from uuid import uuid4
@@ -11,7 +11,60 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Floor, Member, Organization, Project, Snapshot, User
 from src.services.audit_report_service import AuditReportService
+from src.services.estimation_service import EstimationService
 from src.utils.jis_round import jis_round
+
+
+async def run_estimation(db: AsyncSession, project_id) -> dict:
+    """積算を1回だけ走らせて数量を保存する（帳票の前提を作る）
+
+    2026-08-03 段階4-2 以降、帳票は**保存値を読むだけ**になったので、
+    「まだ一度も積算していないプロジェクト」は出力できない（409）。
+    帳票の中身を検証するテストは、まずここで数量を保存してから出力する。
+    """
+    return await EstimationService.calculate_project(db, project_id)
+
+
+async def member_state(db: AsyncSession, project_id) -> list[tuple]:
+    """数量に関わる列 ＋ **行のバージョン(xmin)** を丸ごと読む
+
+    なぜ xmin か:
+        members に updated_at は無い（実測: \\d members に列なし）。
+        xmin は PostgreSQL がその行を最後に書いたトランザクションの ID で、
+        **同じ値で UPDATE し直しただけでも変わる**。
+        「値は同じだが書き込みは起きていた」を見逃さないための物差し。
+    """
+    rows = await db.execute(text("""
+        SELECT m.id::text AS id, m.xmin::text AS row_version,
+               m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
+               m.effective_area, m.needs_review, m.review_reason,
+               m.is_locked, m.is_locked_by_approval
+        FROM members m
+        JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid
+        ORDER BY m.id
+    """), {"pid": str(project_id)})
+    return [tuple(r) for r in rows.fetchall()]
+
+
+async def reason_counts(db: AsyncSession, project_id) -> dict:
+    """calculation_reasons の行数 ＋ **行の id**
+
+    行数だけでは足りない。旧実装は DELETE してから同じ本数を INSERT し直すので、
+    件数は一致したまま「監査証跡が別物に入れ替わっている」を見逃す。
+    id まで見て初めて「証跡がそのまま残っている」と言える。
+    """
+    rows = await db.execute(text("""
+        SELECT id::text AS id, calculation_type
+        FROM calculation_reasons
+        WHERE project_id = CAST(:pid AS uuid)
+        ORDER BY id
+    """), {"pid": str(project_id)})
+    ids = [(r.id, r.calculation_type) for r in rows.fetchall()]
+    counts: dict = {}
+    for _, ctype in ids:
+        counts[ctype] = counts.get(ctype, 0) + 1
+    return {"counts": counts, "ids": ids}
 
 
 @pytest.fixture
@@ -20,7 +73,7 @@ async def project_with_member(
     test_organization: Organization,
     test_user: User,
 ) -> Project:
-    """部材付きプロジェクト（エクスポートに最低限必要なデータ）"""
+    """部材付き **かつ積算済み** のプロジェクト（エクスポートに最低限必要なデータ）"""
     project = Project(
         id=uuid4(),
         name="エクスポートテスト",
@@ -50,8 +103,63 @@ async def project_with_member(
     )
     async_db_session.add(member)
     await async_db_session.commit()
+    await run_estimation(async_db_session, project.id)
     await async_db_session.refresh(project)
     return project
+
+
+@pytest.fixture
+async def uncalculated_project(
+    async_db_session: AsyncSession,
+    test_organization: Organization,
+    test_user: User,
+) -> Project:
+    """部材はあるが**一度も積算していない**プロジェクト"""
+    project = Project(id=uuid4(), name="未計算プロジェクト",
+                      organization_id=test_organization.id, created_by=test_user.id)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    member = Member(id=uuid4(), floor_id=floor.id, type="COL", name="C1",
+                    width=0.8, height=3.0, depth=0.8,
+                    pos_x=5.0, pos_y=5.0, pos_z=0.0)
+    async_db_session.add_all([project, floor, member])
+    await async_db_session.commit()
+    return project
+
+
+@pytest.fixture
+async def viewer_auth_cookies(async_db_session: AsyncSession,
+                              test_organization: Organization) -> dict:
+    """**同じ組織**の閲覧専用（viewer）ユーザーの認証Cookie
+
+    他組織のユーザーだと 404 で止まり、役割チェックまで到達しない。
+    「閲覧専用でも出力できる」を確かめるには同一組織の viewer が要る。
+    """
+    from src.core.security import create_access_token, get_password_hash
+
+    user = User(id=uuid4(), organization_id=test_organization.id,
+                email=f"viewer-{uuid4()}@example.com",
+                hashed_password=get_password_hash("password123"),
+                full_name="閲覧専用ユーザー", role="viewer")
+    async_db_session.add(user)
+    await async_db_session.commit()
+    return {"access_token": create_access_token(
+        user_id=user.id, organization_id=user.organization_id, role=user.role)}
+
+
+@pytest.fixture
+async def unknown_role_auth_cookies(async_db_session: AsyncSession,
+                                    test_organization: Organization) -> dict:
+    """役割が判定できないユーザー（role が未知の文字列）の認証Cookie"""
+    from src.core.security import create_access_token, get_password_hash
+
+    user = User(id=uuid4(), organization_id=test_organization.id,
+                email=f"broken-{uuid4()}@example.com",
+                hashed_password=get_password_hash("password123"),
+                full_name="役割不明ユーザー", role="pending_invitation")
+    async_db_session.add(user)
+    await async_db_session.commit()
+    return {"access_token": create_access_token(
+        user_id=user.id, organization_id=user.organization_id, role=user.role)}
 
 
 @pytest.fixture
@@ -273,6 +381,12 @@ async def _seed_mixed_source_project(
            "reason": "型枠面積 12.0 m² ＝ 面合計 13.3 − 接続部控除 1.3（4面）"})
     await db.commit()
 
+    # 帳票は保存値を読むだけになった（段階4-2）ので、先に一度だけ積算して
+    # 数量と積算式Aの計算根拠を保存しておく。
+    # ロック済みの W1 は書込ガードで守られ 30.0 のまま、
+    # C1 は formwork_area（A値）が入るが採用は幾何B（12.0）のまま変わらない。
+    await run_estimation(db, project.id)
+
     return project, {"col": col, "wall": wall, "stair": stair}
 
 
@@ -366,6 +480,7 @@ class TestAuditReportSingleSource:
                      pos_x=0.0, pos_y=0.0, pos_z=1.75, formwork_area_sfcgal=7.5)
         async_db_session.add_all([project, floor, col])
         await async_db_session.commit()
+        await run_estimation(async_db_session, project.id)
 
         data = await AuditReportService.build_report_data(
             async_db_session, project.id, project.name)
@@ -507,6 +622,7 @@ class TestAuditReportSingleSource:
                       pos_x=5.0, pos_y=0.0, pos_z=0.15)
         async_db_session.add_all([project, floor, col, mizo])
         await async_db_session.commit()
+        await run_estimation(async_db_session, project.id)
 
         data = await AuditReportService.build_report_data(
             async_db_session, project.id, project.name)
@@ -538,3 +654,388 @@ class TestAuditReportSingleSource:
             async_db_session, project.id, project.name)
         assert pdf.startswith(b"%PDF")
         assert len(pdf) > 1000
+
+
+class TestSafetyFactorIsVisibleForEverySource:
+    """承認済み案件の明細は、採用系統に関係なく安全率の算式が出る（2026-08-03 段階4-3）
+
+    なぜ要るか:
+        旧実装の承認は全部材を is_locked にしていたため、承認済み案件の全行が
+        locked 分岐に入り、そこでだけ「算出値 × 安全率 ＝ 確定値」が書かれていた。
+        承認ロックを is_locked_by_approval に分離した結果、承認済みでも採用系統は
+        geometry_b / estimation_a のまま残る。この網が無いと、明細の数量と
+        根拠に書かれた算出値が食い違ったまま提出される状態に静かに戻る。
+    """
+
+    async def test_geometry_b_member_shows_safety_factor_derivation(
+        self, async_db_session: AsyncSession, mixed_source_project, test_user: User,
+    ):
+        project, _ = mixed_source_project
+        project.settings = {
+            **(project.settings or {}),
+            "status": "approved",
+            "safety_factor": 1.1,
+            "approved_by": str(test_user.id),
+            "approved_at": datetime.utcnow().isoformat(),
+        }
+        await async_db_session.commit()
+
+        data = await AuditReportService.build_report_data(
+            async_db_session, project.id, project.name)
+        col = next(m for m in data["members"] if m["member_name"] == "C1")
+        assert col["area_source"] == "geometry_b"
+        joined = " / ".join(col["basis_lines"])
+        assert "安全率 1.1" in joined, f"安全率の算式が根拠に無い: {col['basis_lines']}"
+        assert f"確定値 {col['adopted_area']}" in joined
+
+    async def test_no_safety_factor_means_no_derivation_line(
+        self, async_db_session: AsyncSession, mixed_source_project,
+    ):
+        """安全率 1.0（未適用）のときは分解行を出さない（無い算式を書かない）"""
+        project, _ = mixed_source_project
+        data = await AuditReportService.build_report_data(
+            async_db_session, project.id, project.name)
+        for m in data["members"]:
+            assert not any("安全率" in line for line in m["basis_lines"]), m
+
+
+# ============================================================
+# 帳票出力の読み取り専用化（2026-08-03 段階4-2）
+# ============================================================
+
+
+class TestExportDoesNotWriteToDatabase:
+    """帳票を出しても DB が変わらないことを固定する
+
+    何を固定する仕様か:
+        旧実装の PDF / 内訳書は `EstimationService.calculate_project` を呼んでいた。
+        あの関数は calculation_reasons を DELETE し、members を UPDATE し、commit する。
+        つまり **元請へ提出した数字が、誰かが PDF を開き直しただけで動き得た**。
+        承認済みでも数量列は書込ガードに守られるが、監査証跡（calculation_reasons）は
+        毎回消えて作り直されていた＝「いつの根拠か」が出力のたびに失われていた。
+
+        物差しは xmin（行のバージョン）。同じ値で UPDATE し直しただけでも変わるため、
+        「値は同じだが書き込みは起きていた」を見逃さない。
+    """
+
+    async def test_pdf_export_changes_nothing(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        before_members = await member_state(async_db_session, project_with_member.id)
+        before_reasons = await reason_counts(async_db_session, project_with_member.id)
+        assert before_members, "前提: 部材が居ること"
+
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/audit-report",
+            cookies=auth_cookies,
+        )
+        assert resp.status_code == 200
+
+        assert await member_state(async_db_session, project_with_member.id) == before_members
+        assert await reason_counts(async_db_session, project_with_member.id) == before_reasons
+
+    async def test_internal_breakdown_export_changes_nothing(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        before_members = await member_state(async_db_session, project_with_member.id)
+        before_reasons = await reason_counts(async_db_session, project_with_member.id)
+
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/internal-breakdown",
+            cookies=auth_cookies,
+        )
+        assert resp.status_code == 200
+
+        assert await member_state(async_db_session, project_with_member.id) == before_members
+        assert await reason_counts(async_db_session, project_with_member.id) == before_reasons
+
+    async def test_breakdown_preview_rows_change_nothing(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        """画面プレビュー（JSON）も同じ経路＝画面を開いただけで数量が動かない"""
+        before_members = await member_state(async_db_session, project_with_member.id)
+        before_reasons = await reason_counts(async_db_session, project_with_member.id)
+
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/internal-breakdown/rows",
+            cookies=auth_cookies,
+        )
+        assert resp.status_code == 200
+
+        assert await member_state(async_db_session, project_with_member.id) == before_members
+        assert await reason_counts(async_db_session, project_with_member.id) == before_reasons
+
+    async def test_three_consecutive_exports_are_identical(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        """PDF・Excel を3回ずつ出しても DB も数量も1ミリも動かない
+
+        1回だけの比較では「初回だけ書き換えて2回目以降は冪等」を見逃す。
+        提出のたびに数字が動かないことを、実際の繰り返し出力で確かめる。
+        """
+        before_members = await member_state(async_db_session, project_with_member.id)
+        before_reasons = await reason_counts(async_db_session, project_with_member.id)
+
+        totals = []
+        for _ in range(3):
+            pdf = await client.get(
+                f"/api/projects/{project_with_member.id}/export/audit-report",
+                cookies=auth_cookies)
+            assert pdf.status_code == 200
+            xlsx = await client.get(
+                f"/api/projects/{project_with_member.id}/export/internal-breakdown",
+                cookies=auth_cookies)
+            assert xlsx.status_code == 200
+            rows = await client.get(
+                f"/api/projects/{project_with_member.id}"
+                f"/export/internal-breakdown/rows", cookies=auth_cookies)
+            assert rows.status_code == 200
+            core = next(s for s in rows.json()["sections"] if s["key"] == "core")
+            totals.append(core["subtotal"])
+
+        assert len(set(totals)) == 1, f"出力するたびに数量が動いている: {totals}"
+        assert await member_state(async_db_session, project_with_member.id) == before_members
+        assert await reason_counts(async_db_session, project_with_member.id) == before_reasons
+
+    async def test_generic_export_does_not_add_calculation_history(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        """汎用出力（csv）が calculation_histories を増やさない
+
+        `CalculationService.calculate_project_formwork` の既定は save_history=True で、
+        履歴を1行 INSERT して commit する。出力しただけで履歴が増えると、
+        「いつ誰が計算したか」の記録がダウンロード回数で埋まって使い物にならない。
+        """
+        async def history_count() -> int:
+            return (await async_db_session.execute(text("""
+                SELECT count(*) FROM calculation_histories
+                WHERE project_id = CAST(:pid AS uuid)
+            """), {"pid": str(project_with_member.id)})).scalar_one()
+
+        before = await history_count()
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/csv", cookies=auth_cookies)
+        assert resp.status_code == 200
+        assert await history_count() == before
+
+
+class TestUncalculatedProjectIsRefused:
+    """未計算のプロジェクトは「未計算」と言って断る（黙って計算しない）
+
+    旧実装は出力のついでに積算していた。利用者から見ると
+    「いつ確定した数量なのか分からない数字」を元請へ出すことになる。
+    """
+
+    async def test_audit_report_refuses(
+        self, client: AsyncClient, auth_cookies: dict, uncalculated_project: Project,
+    ):
+        resp = await client.get(
+            f"/api/projects/{uncalculated_project.id}/export/audit-report",
+            cookies=auth_cookies,
+        )
+        assert resp.status_code == 409
+        body = resp.json()["error"]
+        assert body["code"] == "PROJECT_NOT_CALCULATED"
+        assert "未計算" in body["message"]
+
+    async def test_internal_breakdown_refuses(
+        self, client: AsyncClient, auth_cookies: dict, uncalculated_project: Project,
+    ):
+        resp = await client.get(
+            f"/api/projects/{uncalculated_project.id}/export/internal-breakdown",
+            cookies=auth_cookies,
+        )
+        assert resp.status_code == 409
+        assert resp.json()["error"]["code"] == "PROJECT_NOT_CALCULATED"
+
+    async def test_refusal_does_not_calculate_silently(
+        self, client: AsyncClient, auth_cookies: dict, uncalculated_project: Project,
+        async_db_session: AsyncSession,
+    ):
+        """断ったあとも DB は未計算のまま（＝裏で計算だけしていた、が無い）"""
+        await client.get(
+            f"/api/projects/{uncalculated_project.id}/export/audit-report",
+            cookies=auth_cookies)
+
+        row = (await async_db_session.execute(text("""
+            SELECT count(*) FILTER (WHERE m.formwork_area IS NOT NULL) AS calculated,
+                   (SELECT count(*) FROM calculation_reasons
+                    WHERE project_id = CAST(:pid AS uuid)) AS reasons
+            FROM members m JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = CAST(:pid AS uuid)
+        """), {"pid": str(uncalculated_project.id)})).first()
+        assert row.calculated == 0, "出力を断ったのに数量が書き込まれている"
+        assert row.reasons == 0, "出力を断ったのに計算根拠が作られている"
+
+    async def test_member_added_after_calculation_is_named(
+        self, client: AsyncClient, auth_cookies: dict, project_with_member: Project,
+        async_db_session: AsyncSession,
+    ):
+        """積算後に足した部材は 0 で埋めず、名指しで「未計算」と言う
+
+        読込ハイブリッドの SQL は COALESCE(..., 0.0) で欠損を 0 に潰す。
+        帳票がそれをそのまま刷ると、追加した部材が「数量ゼロの部材」に化けて
+        合計だけが静かに小さくなる。
+        """
+        floor_id = (await async_db_session.execute(text("""
+            SELECT id::text FROM floors WHERE project_id = CAST(:pid AS uuid) LIMIT 1
+        """), {"pid": str(project_with_member.id)})).scalar_one()
+        async_db_session.add(Member(
+            id=uuid4(), floor_id=floor_id, type="COL", name="C99_あとから追加",
+            width=0.5, height=3.0, depth=0.5, pos_x=1.0, pos_y=1.0, pos_z=0.0))
+        await async_db_session.commit()
+
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/audit-report",
+            cookies=auth_cookies)
+        assert resp.status_code == 409
+        error = resp.json()["error"]
+        assert "C99_あとから追加" in error["message"]
+        assert error["details"]["missing_count"] == 1
+
+
+class TestExportRolePermission:
+    """出力の役割チェック（監査指摘: エクスポート経路に権限チェックが0件だった）"""
+
+    async def test_viewer_can_export_and_quantities_do_not_change(
+        self, client: AsyncClient, viewer_auth_cookies: dict,
+        project_with_member: Project, async_db_session: AsyncSession,
+    ):
+        """閲覧専用ロールでも出力できる。そして数量は動かない
+
+        旧実装では viewer が PDF を開くと calculate_project が走った＝
+        **閲覧専用ユーザーが数量を書き換えられた**。
+        """
+        before_members = await member_state(async_db_session, project_with_member.id)
+        before_reasons = await reason_counts(async_db_session, project_with_member.id)
+
+        pdf = await client.get(
+            f"/api/projects/{project_with_member.id}/export/audit-report",
+            cookies=viewer_auth_cookies)
+        assert pdf.status_code == 200, pdf.text
+        xlsx = await client.get(
+            f"/api/projects/{project_with_member.id}/export/internal-breakdown",
+            cookies=viewer_auth_cookies)
+        assert xlsx.status_code == 200
+
+        assert await member_state(async_db_session, project_with_member.id) == before_members
+        assert await reason_counts(async_db_session, project_with_member.id) == before_reasons
+
+    async def test_unknown_role_is_refused(
+        self, client: AsyncClient, unknown_role_auth_cookies: dict,
+        project_with_member: Project,
+    ):
+        """役割が判定できないユーザーは出力できない（fail closed）"""
+        resp = await client.get(
+            f"/api/projects/{project_with_member.id}/export/audit-report",
+            cookies=unknown_role_auth_cookies)
+        assert resp.status_code == 403
+
+
+class TestReadOnlyPathMatchesAdoptionRule:
+    """読み取り専用経路の採用値が、計測の物差し（quantity_snapshot）と1円もずれない
+
+    採用値の確定規則は calculation_service.py / scripts/quantity_snapshot.py /
+    本経路の3箇所に同じ CASE が写経されている。片方だけ直すと
+    「API の合計と提出帳票の合計が違う」が即座に起きるので、ここで縛る。
+    """
+
+    async def test_adopted_values_equal_snapshot_tool(
+        self, async_db_session: AsyncSession, mixed_source_project,
+    ):
+        from scripts.quantity_snapshot import fetch_quantities, total_adopted_area
+        from src.services.quantity_read_service import QuantityReadService
+
+        project, _ = mixed_source_project
+        snapshot = {r.member_id: r for r in
+                    await fetch_quantities(async_db_session, project.id)}
+        report = await QuantityReadService.read_project_quantities(
+            async_db_session, project.id)
+
+        assert len(report["results"]) == len(snapshot)
+        for r in report["results"]:
+            ref = snapshot[r["member_id"]]
+            assert r["adopted_area"] == ref.adopted_area, ref.name
+            assert r["area_source"] == ref.area_source, ref.name
+
+        assert report["summary"]["total_formwork"] == total_adopted_area(
+            list(snapshot.values()))
+
+    async def test_summary_equals_calculate_project(
+        self, async_db_session: AsyncSession, mixed_source_project,
+    ):
+        """読み取り専用経路の summary が、計算実行の summary と丸ごと一致する
+
+        帳票が使うのは summary の全ブロック（区分別・部位別×階・特殊型枠・補助項目・
+        金物手間・合計）で、金額はここから出る。1ブロックでも別値になれば
+        「画面は合っているのに提出Excelだけ違う」が起きる。
+        """
+        from src.services.quantity_read_service import QuantityReadService
+
+        project, _ = mixed_source_project
+        computed = await run_estimation(async_db_session, project.id)
+        stored = await QuantityReadService.read_project_quantities(
+            async_db_session, project.id)
+
+        assert stored["summary"] == computed["summary"]
+        assert [
+            (r["member_id"], r["adopted_area"], r["area_source"],
+             r["net_area"], r["gross_area"], r["deduction"], r["has_error"])
+            for r in stored["results"]
+        ] == [
+            (r["member_id"], r["adopted_area"], r["area_source"],
+             r["net_area"], r["gross_area"], r["deduction"], r["has_error"])
+            for r in computed["results"]
+        ]
+
+
+class TestApprovedProjectReportsFrozenQuantity:
+    """承認済み案件は、採用系統に関係なく**凍結された数量**が帳票に出る
+
+    何を固定する仕様か:
+        安全率は保存値方式（承認時に formwork_area と formwork_area_sfcgal の
+        両方へ乗算済み・段階4-3）。旧経路は estimation_a 系統だけ
+        **その場で計算し直した安全率適用前の値**を明細に出していたため、
+        階段・特殊型枠などが提出帳票でだけ安全率の分（例 1.1 倍）過小になっていた。
+    """
+
+    async def test_estimation_a_member_includes_safety_factor(
+        self, async_db_session: AsyncSession, mixed_source_project, test_user: User,
+    ):
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+        project, _ = mixed_source_project
+        before = await AuditReportService.build_report_data(
+            async_db_session, project.id, project.name)
+        stair_before = next(m for m in before["members"] if m["member_name"] == "ST1")
+        assert stair_before["area_source"] == "estimation_a"
+        assert stair_before["adopted_area"] > 0, "前提: 積算式A採用の部材に数量があること"
+
+        # 承認と同じ処理（元値の退避 → 安全率の乗算 → 承認ロック）
+        await SpatialCalculationServiceV2.apply_approval_lock(
+            async_db_session, project.id, 1.1)
+        project.settings = {
+            **(project.settings or {}),
+            "status": "approved", "safety_factor": 1.1,
+            "approved_by": str(test_user.id),
+            "approved_at": datetime.utcnow().isoformat(),
+        }
+        await async_db_session.commit()
+
+        after = await AuditReportService.build_report_data(
+            async_db_session, project.id, project.name)
+        stair_after = next(m for m in after["members"] if m["member_name"] == "ST1")
+
+        assert stair_after["adopted_area"] == jis_round(
+            stair_before["adopted_area"] * 1.1, 2), (
+            "承認で凍結された数量（安全率適用後）が帳票に出ていない"
+        )
+        # 表紙と明細も承認後の値で閉じたまま
+        assert after["detail_total"] == after["cover_total"]
+        joined = " / ".join(stair_after["basis_lines"])
+        assert "安全率 1.1" in joined

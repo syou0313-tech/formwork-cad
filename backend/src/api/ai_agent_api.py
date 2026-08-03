@@ -19,7 +19,14 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    assert_project_editable,
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    mark_project_editable_guard,
+    require_member_snapshot_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import User
 from src.services.ai_agent import AIAgentService, ActionPlan, ActionType
@@ -88,6 +95,33 @@ class ExecuteResponse(BaseModel):
     snapshot_id: Optional[str] = None
 
 
+@mark_project_editable_guard
+async def require_pending_action_project_editable(
+    request: ExecuteRequest,
+    db: AsyncSession = Depends(get_db),
+    org_id: UUID = Depends(get_current_org_id),
+) -> Optional[UUID]:
+    """確認トークンの中の project_id で編集可否を判定する（2026-08-03 段階4 是正）
+
+    ## なぜ依存にしたか
+    旧実装はこのルートだけ走査テストの EXEMPT に「project_id がボディの中にあり
+    パス／クエリから解決できないため共通依存を付けられない」と書いて除外していた。
+    実測では **承認（確定）済みの案件でも部材の寸法が書き換えられ**、
+    人手ロック（is_locked）まで無視された。「共通依存を付けられない」は
+    Depends の形の話であって、ガードを外してよい理由にならない。
+    ボディを受け取る依存であれば同じ判定関数（deps.assert_project_editable）を通せる。
+
+    トークンが無効・期限切れの場合はここでは判定せず None を返す
+    （その診断はルート本体が 400 で返す。依存側で 404 にすると理由がすり替わる）。
+    """
+    pending = _pending_actions.get(request.confirmation_token)
+    if not pending:
+        return None
+    project_id = UUID(pending["project_id"])
+    await assert_project_editable(db, project_id, org_id)
+    return project_id
+
+
 @router.post("/ai-agent/preview", response_model=PreviewResponse)
 async def preview_action(
     project_id: UUID,
@@ -147,13 +181,15 @@ async def execute_action(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_pending_action_project_editable),
 ):
     """
     確認トークン付きで実行（プログラム強制）
     1. トークン検証
-    2. スナップショット作成
-    3. 実行
-    4. 履歴記録
+    2. 承認済みなら 409（require_pending_action_project_editable）
+    3. スナップショット作成
+    4. 実行（ロック済み部材は書き換えない）
+    5. 履歴記録
     """
     _require_member_role(current_user)
 
@@ -208,6 +244,7 @@ async def restore_from_snapshot(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_member_snapshot_project_editable),
 ):
     """スナップショットから復元
 

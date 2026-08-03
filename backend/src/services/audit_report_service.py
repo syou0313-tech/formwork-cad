@@ -25,7 +25,8 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.estimation_service import EstimationService
+from src.services.calculation_staleness import stale_export_warning
+from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,25 @@ def _wrap(line: str, width: int = 46) -> list[str]:
     return [line[i:i + width] for i in range(0, len(line), width)]
 
 
+def _safety_factor_line(adopted: float, safety_factor) -> str | None:
+    """「算出値 × 安全率 ＝ 提出値」の1行。安全率が無ければ None
+
+    提出する数量と、その根拠に書いてある算出値を結ぶ唯一の算式。
+    採用系統（locked / geometry_b / estimation_a）に依らず同じ文言で出す。
+    """
+    try:
+        factor = float(safety_factor) if safety_factor is not None else 1.0
+    except (TypeError, ValueError):
+        return None
+    if not factor or factor <= 0 or abs(factor - 1.0) <= 1e-9:
+        return None
+    base = jis_round(float(adopted) / factor, 2)
+    return (
+        f"内訳: 算出値 {base} m² × 安全率 {factor} ＝ 確定値 {jis_round(float(adopted), 2)} m²"
+        "（安全率は承認時に全部材へ一律で適用）"
+    )
+
+
 def _locked_derivation_lines(
     adopted: float,
     safety_factor: float | None,
@@ -81,17 +101,9 @@ def _locked_derivation_lines(
     どの系統の算出結果を確定したのかだけを示す。
     """
     lines: list[str] = []
-    try:
-        factor = float(safety_factor) if safety_factor is not None else 1.0
-    except (TypeError, ValueError):
-        factor = 1.0
-
-    if factor and abs(factor - 1.0) > 1e-9 and factor > 0:
-        base = jis_round(float(adopted) / factor, 2)
-        lines.append(
-            f"内訳: 算出値 {base} m² × 安全率 {factor} ＝ 確定値 {adopted} m²"
-            "（安全率は承認時に全部材へ一律で適用）"
-        )
+    factor_line = _safety_factor_line(adopted, safety_factor)
+    if factor_line:
+        lines.append(factor_line)
     if b_reasons:
         lines.append(f"確定前の算出根拠（幾何B）: {b_reasons[0]}")
     elif a_reasons:
@@ -121,8 +133,12 @@ class AuditReportService:
         Returns:
             dict: cover_total / detail_total / members / approval / summary
         """
-        # 計算実行して最新の結果を取得
-        calc_result = await EstimationService.calculate_project(db, project_id)
+        # 保存されている確定値を**読むだけ**（2026-08-03 段階4-2）。
+        # 旧実装は EstimationService.calculate_project を呼んでおり、
+        # PDF を出すたびに calculation_reasons が消えて作り直され、members も
+        # 書き換わっていた（＝提出した数量の証跡が出力のたびに変わる）。
+        # 未計算なら QuantityReadService が 409 を上げる（黙って計算しない）。
+        calc_result = await QuantityReadService.read_project_quantities(db, project_id)
         results = calc_result.get("results", []) or []
         summary = calc_result.get("summary", {}) or {}
 
@@ -147,6 +163,18 @@ class AuditReportService:
         approval = await AuditReportService._fetch_approval(db, project_id)
         # 承認時に全部材へ一律で掛かる係数。確定値と算出値を結ぶ算式に使う
         safety_factor = approval.get("safety_factor")
+
+        # 「要再計算」の印（2026-08-03 段階4 是正）。
+        # 段階4-6 は印を立てる仕組みを作ったが、**帳票側に警告が1つも無かった**
+        # （grep 実測で export.py / audit_report_service.py /
+        #  internal_breakdown_export_service.py に stale の参照 0 件）。
+        # 画面のバッジは経路によって出たり出なかったりするので、
+        # 提出物そのものに書く。文書と一緒に相手へ渡るのが一番確実な警告になる。
+        stale_row = (await db.execute(text("""
+            SELECT calculation_stale_at, calculation_stale_reason
+            FROM projects WHERE id = CAST(:pid AS uuid)
+        """), {"pid": str(project_id)})).first()
+        stale_warning = stale_export_warning(stale_row) if stale_row else None
 
         members: list[dict] = []
         detail_total = 0.0
@@ -216,6 +244,20 @@ class AuditReportService:
                 for line in b_reasons:
                     reference.append(f"参考（幾何B・不採用）: {line}")
 
+            # 安全率が掛かっている案件は、**採用系統に関係なく**
+            # 「算出値 × 安全率 ＝ 提出値」の1行を必ず出す（2026-08-03 段階4-3）。
+            #
+            # なぜここに要るか: 旧実装の承認は全部材を is_locked にしていたため、承認済み案件は
+            # 必ず locked 分岐に入り、その中でだけ安全率の分解が書かれていた。承認ロックを
+            # is_locked_by_approval へ分離した結果、承認済みでも採用系統は geometry_b /
+            # estimation_a のままになる。この行が無いと、明細の数量（13.57）と
+            # 根拠に書かれた算出値（12.34）が食い違ったまま、両者を結ぶ算式が
+            # 文書のどこにも無い状態が復活する（本タスクが潰した欠陥の再発）。
+            if source != "locked":
+                _factor_line = _safety_factor_line(adopted, safety_factor)
+                if _factor_line:
+                    basis.insert(0, _factor_line)
+
             members.append({
                 "member_id": member_id,
                 "member_name": r.get("member_name", ""),
@@ -283,6 +325,9 @@ class AuditReportService:
             "classification_matches_cover":
                 abs(classification_sum - float(cover_total)) <= classification_tolerance,
             "approval": approval,
+            # 保存値が現在の入力より古い可能性（None＝古くない）。
+            # 表紙に刷る＋呼び出し側（api/export.py）が応答ヘッダに載せる
+            "stale_warning": stale_warning,
         }
 
     @staticmethod
@@ -420,6 +465,24 @@ class AuditReportService:
             c.drawString(margin_left, y, "承認状態: 未承認（draft）— 本書の数量は確定値ではありません")
             y -= line_height
         y -= 6 * mm
+
+        # === 要再計算の警告（2026-08-03 段階4 是正） ===
+        # 印が立っているのに帳票が無警告だと、古い数量がそのまま元請へ渡る。
+        # 提出物の表紙に書く＝文書と一緒に相手側へも伝わる
+        stale = data.get("stale_warning")
+        if stale:
+            c.setFont(FONT_GOTHIC, 11)
+            c.drawString(margin_left, y, "⚠ 要再計算")
+            y -= 6 * mm
+            c.setFont(FONT_GOTHIC, 9)
+            for line in _wrap(stale.get("message_ja", ""), 52):
+                c.drawString(margin_left + 5 * mm, y, line)
+                y -= line_height
+            reason = stale.get("reason_ja")
+            if reason:
+                c.drawString(margin_left + 5 * mm, y, f"変更内容: {reason}")
+                y -= line_height
+            y -= 6 * mm
 
         # === サマリー ===
         c.setFont(FONT_GOTHIC, 14)

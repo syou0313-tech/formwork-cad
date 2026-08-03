@@ -27,6 +27,11 @@ interface Project {
     total_formwork_area?: number;
     total_concrete_volume?: number;
     calculation_status?: 'not_calculated' | 'calculated' | 'outdated';
+    // 要再計算の根拠（2026-08-03 段階4-6）。
+    // 'outdated' は projects.calculation_stale_at が入っていることと同義。
+    // 旧実装は存在しない列（members.is_dirty）を見ていたため**常に「計算済み」**だった
+    calculation_stale_at?: string | null;
+    calculation_stale_reason?: string | null;
 }
 
 export default function ProjectsPage() {
@@ -109,12 +114,16 @@ export default function ProjectsPage() {
     };
 
     // 計算状況のラベル
-    const getStatusBadge = (status?: string) => {
+    // 「要再計算」は理由付きで出す。理由の無い警告は読み飛ばされ、
+    // 結局そのまま出力される（＝バッジがあっても沈黙と同じになる）
+    const getStatusBadge = (status?: string, reason?: string | null, since?: string | null) => {
         switch (status) {
             case 'calculated':
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>;
             case 'outdated':
-                return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
+                return <span
+                    title={`${reason ?? '入力の変更'}${since ? `（${new Date(since).toLocaleString('ja-JP')}）` : ''}の後、まだ再計算していません`}
+                    className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
             default:
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;
         }
@@ -223,7 +232,9 @@ export default function ProjectsPage() {
                                         <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
                                             {project.name}
                                         </h3>
-                                        {getStatusBadge(project.calculation_status)}
+                                        {getStatusBadge(project.calculation_status,
+                                            project.calculation_stale_reason,
+                                            project.calculation_stale_at)}
                                     </div>
 
                                     {/* メトリクス */}

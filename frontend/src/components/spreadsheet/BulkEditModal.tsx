@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
+import { toast } from 'sonner';
 import { FormworkType, LocationType } from '@/store/useProjectStore';
+import { LENGTH_UNIT, MAX_HEIGHT_M, MAX_PLAN_DIMENSION_M } from '@/constants/dimensions';
 
 interface BulkEditModalProps {
     selectedCount: number;
@@ -27,20 +29,54 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
     const [formworkType, setFormworkType] = useState<string>('');
     const [locationType, setLocationType] = useState<string>('');
 
+    /**
+     * 入力欄の値を保存値へ（単位は m。2026-08-03 段階4-7 で mm 表記を廃止）
+     *
+     * 旧実装は不正値を黙って捨てていた（「適用」を押しても何も起きず、
+     * 人は変更されたと思い込む）。理由を返して呼び出し側で必ず知らせる。
+     */
+    const parseDimension = (
+        raw: string, label: string, max: number,
+    ): { value?: number; error?: string } => {
+        const v = Number(raw.trim());
+        if (!Number.isFinite(v)) return { error: `${label}「${raw}」は数値として読めません` };
+        if (v < 0) return { error: `${label} に負の値は指定できません（${v}）` };
+        if (v > max) {
+            // 100 未満は mm 取り違えでなく単なる桁間違い（意味のない助言を出さない）
+            const hint = v >= 100 && v / 1000 <= max
+                ? ` mm で入力していませんか（${v} mm なら ${v / 1000} と入力）。`
+                : '';
+            return {
+                error: `${label} ${v} ${LENGTH_UNIT} は上限 ${max} ${LENGTH_UNIT} を超えています。`
+                    + `単位は ${LENGTH_UNIT} です。${hint}`,
+            };
+        }
+        return { value: v };
+    };
+
     const handleApply = () => {
         const updates: Record<string, unknown> = {};
-        if (width !== '') {
-            const v = parseFloat(width);
-            if (!isNaN(v) && v >= 0) updates.width = v / 1000;
+        const errors: string[] = [];
+
+        ([
+            ['width', width, '幅', MAX_PLAN_DIMENSION_M],
+            ['height', height, '高さ', MAX_HEIGHT_M],
+            ['depth', depth, '奥行', MAX_PLAN_DIMENSION_M],
+        ] as const).forEach(([field, raw, label, max]) => {
+            if (raw === '') return;  // 空欄は「変更しない」
+            const parsed = parseDimension(raw, label, max);
+            if (parsed.error) {
+                errors.push(parsed.error);
+                return;
+            }
+            updates[field] = parsed.value;
+        });
+
+        if (errors.length > 0) {
+            toast.error(errors.join('\n'));
+            return;  // 一部だけ適用して残りを黙って捨てない
         }
-        if (height !== '') {
-            const v = parseFloat(height);
-            if (!isNaN(v) && v >= 0) updates.height = v / 1000;
-        }
-        if (depth !== '') {
-            const v = parseFloat(depth);
-            if (!isNaN(v) && v >= 0) updates.depth = v / 1000;
-        }
+
         if (formworkType) updates.formwork_type = formworkType;
         if (locationType) updates.location_type = locationType;
 
@@ -66,10 +102,11 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
 
                 <div className="space-y-3">
                     <div>
-                        <label className="text-xs text-gray-400 block mb-1">幅 (mm)</label>
+                        <label className="text-xs text-gray-400 block mb-1">幅 (m)</label>
                         <input
                             type="number"
                             min="0"
+                            step="any"
                             value={width}
                             onChange={(e) => setWidth(e.target.value)}
                             placeholder="変更しない"
@@ -77,10 +114,11 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
                         />
                     </div>
                     <div>
-                        <label className="text-xs text-gray-400 block mb-1">高さ (mm)</label>
+                        <label className="text-xs text-gray-400 block mb-1">高さ (m)</label>
                         <input
                             type="number"
                             min="0"
+                            step="any"
                             value={height}
                             onChange={(e) => setHeight(e.target.value)}
                             placeholder="変更しない"
@@ -88,10 +126,11 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
                         />
                     </div>
                     <div>
-                        <label className="text-xs text-gray-400 block mb-1">奥行 (mm)</label>
+                        <label className="text-xs text-gray-400 block mb-1">奥行 (m)</label>
                         <input
                             type="number"
                             min="0"
+                            step="any"
                             value={depth}
                             onChange={(e) => setDepth(e.target.value)}
                             placeholder="変更しない"

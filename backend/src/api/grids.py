@@ -9,11 +9,29 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_floor_editable,
+    require_grid_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Grid, User
+from src.services.operation_log_service import (
+    build_entry,
+    grid_snapshot,
+    log_operations,
+)
 
 router = APIRouter()
+
+# 監査ログ（operation_logs）。通り芯は梁・壁の長さを決める正典なので、
+# 座標を 1 本動かすだけで数量と金額が動く。誰がどう動かしたかを残す（2026-08-03 段階4-5）
+AUDIT_TABLE = "grids"
+ACTION_INSERT = "INSERT"
+ACTION_UPDATE = "UPDATE"
+ACTION_DELETE = "DELETE"
 
 
 # ============================================================
@@ -154,6 +172,7 @@ async def create_grid(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """通り芯を追加"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -162,7 +181,7 @@ async def create_grid(
             detail="通り芯を追加する権限がありません",
         )
 
-    await verify_floor_access(db, floor_id, org_id)
+    floor = await verify_floor_access(db, floor_id, org_id)
 
     # axis_type バリデーション
     if grid_in.axis_type not in ("X", "Y"):
@@ -180,7 +199,18 @@ async def create_grid(
         coordinate=grid_in.coordinate,
     )
     db.add(grid)
-    await db.commit()
+    await db.flush()
+    # 追加と記録を同じトランザクションで確定させる（log_operations が commit する）
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=floor.project_id,
+        action_type=ACTION_INSERT,
+        target_table=AUDIT_TABLE,
+        target_id=grid.id,
+        target_name=grid.label,
+        old_value=None,
+        new_value=grid_snapshot(grid),
+    )])
     await db.refresh(grid)
 
     return GridResponse(
@@ -199,6 +229,7 @@ async def update_grid(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_grid_editable),
 ):
     """通り芯を更新"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -218,11 +249,23 @@ async def update_grid(
     await _reject_duplicate_label(db, grid.floor_id, grid_in.axis_type,
                                   grid_in.label, exclude_grid_id=grid.id)
 
+    before = grid_snapshot(grid)
+
     grid.axis_type = grid_in.axis_type
     grid.label = grid_in.label
     grid.coordinate = grid_in.coordinate
 
-    await db.commit()
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=grid.floor.project_id,
+        action_type=ACTION_UPDATE,
+        target_table=AUDIT_TABLE,
+        target_id=grid.id,
+        target_name=grid.label,
+        old_value=before,
+        new_value=grid_snapshot(grid),
+    )])
     await db.refresh(grid)
 
     return GridResponse(
@@ -240,6 +283,7 @@ async def delete_grid(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_grid_editable),
 ):
     """通り芯を削除"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -263,7 +307,22 @@ async def delete_grid(
             detail="この通り芯を参照している部材があるため削除できません",
         )
 
+    # 消えた通り芯の座標を残す（消えた後では「どこにあったか」を誰も確かめられない）
+    removed = grid_snapshot(grid)
+    project_id = grid.floor.project_id
+    label = grid.label
+
     await db.delete(grid)
-    await db.commit()
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_DELETE,
+        target_table=AUDIT_TABLE,
+        target_id=grid_id,
+        target_name=label,
+        old_value=removed,
+        new_value=None,
+    )])
 
     return {"message": "削除しました"}

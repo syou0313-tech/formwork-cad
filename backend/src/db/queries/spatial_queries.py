@@ -413,6 +413,29 @@ SCHEDULE_GAP_PREDICATE = (
 # 取込時の詳細な理由（どの階に断面が無いか）が失われていた場合の代替文。
 SCHEDULE_GAP_REASON = "符号表にこの階の断面が無い符号です。断面の根拠を確認してください"
 
+# =============================================================================
+# 数量を書き換えてよい部材か（ロックガードの正典・2026-08-03 段階4-4）
+# =============================================================================
+# ロックは意味の違う2種類がある。**どちらが立っていても数量は書き換えない**。
+#   is_locked              … 人が個別に確定させた値（承認とは無関係。取消でも外れない）
+#   is_locked_by_approval  … 案件が承認（確定）されたことによる凍結（取消で外れる）
+#
+# なぜ文字列の定数にしたか:
+#   同じ述語が積算(estimation_service)・幾何計算(spatial_calculation_service_v2)・
+#   本ファイルに散っている。片方だけ更新すると「積算では守られるが幾何計算では
+#   上書きされる」という部分的な沈黙が生まれる（この製品が最も避けるべき壊れ方）。
+#   参照する側は必ずこの定数を使い、`COALESCE(is_locked, false) = false` を手書きしない。
+#
+# 別名 m を付ける版は JOIN を含む UPDATE 用。
+MEMBER_WRITABLE_PREDICATE = (
+    "COALESCE(is_locked, false) = false"
+    " AND COALESCE(is_locked_by_approval, false) = false"
+)
+MEMBER_WRITABLE_PREDICATE_M = (
+    "COALESCE(m.is_locked, false) = false"
+    " AND COALESCE(m.is_locked_by_approval, false) = false"
+)
+
 # === Update Formwork Results ===
 UPDATE_FORMWORK_RESULT = text(f"""
     UPDATE members
@@ -423,11 +446,11 @@ UPDATE_FORMWORK_RESULT = text(f"""
                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                              ELSE NULL END
     WHERE id = :m
-      AND COALESCE(is_locked, false) = false
+      AND {MEMBER_WRITABLE_PREDICATE}
 """)
 
 # === Update Effective Areas (formwork - opening deductions) ===
-UPDATE_EFFECTIVE_AREAS = text("""
+UPDATE_EFFECTIVE_AREAS = text(f"""
     -- effective_area = 幾何計算済みの開口控除後面積（B値そのもの）。
     -- B値は net_geometry の段階で開口を幾何減算済みのため、ここで開口を再控除しない（二重控除防止）
     UPDATE members m
@@ -436,10 +459,10 @@ UPDATE_EFFECTIVE_AREAS = text("""
     WHERE m.floor_id = f.id
       AND f.project_id = :pid
       AND COALESCE(m.is_deleted, false) = false
-      AND COALESCE(m.is_locked, false) = false
+      AND {MEMBER_WRITABLE_PREDICATE_M}
 """)
 
-FLAG_UNQUANTIFIABLE_MEMBERS = text("""
+FLAG_UNQUANTIFIABLE_MEMBERS = text(f"""
     UPDATE members m
     SET needs_review = TRUE,
         review_reason = '型枠面積計算不可（ジオメトリエラーまたは接続エラー）'
@@ -450,7 +473,7 @@ FLAG_UNQUANTIFIABLE_MEMBERS = text("""
       AND m.formwork_area_sfcgal IS NULL
       AND (m.formwork_area IS NULL OR m.formwork_area = 0)
       AND COALESCE(m.is_deleted, false) = false
-      AND COALESCE(m.is_locked, false) = false
+      AND {MEMBER_WRITABLE_PREDICATE_M}
       -- 特殊型枠7種は幾何計算(書込B)の対象外。積算式(書込A)で計算されるため対象外とする
       AND m.type NOT IN ('MIZ', 'KMB', 'JTK', 'YDS', 'LAS', 'UCH', 'SUC')
 """)

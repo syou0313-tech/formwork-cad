@@ -8,9 +8,15 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.db.models import BackgroundTask, Floor, Member, MemberSchedule, Project, TaskStatus, User
 from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.calculation_staleness import mark_stale
 from src.services.import_service import ImportService
 from src.services.import_pipeline_service import ImportPipelineService
 
@@ -43,6 +49,7 @@ async def import_dxf_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     DXFファイルをインポートし、現在の階に部材を追加する。
@@ -80,6 +87,11 @@ async def import_dxf_file(
         new_members.append(member)
 
     db.add_all(new_members)
+    # DXF 取込は部材を足すだけで計算を一切走らせない（AI取込と違い run_full_pipeline も
+    # 通らない）。保存されている合計は取り込んだ分だけ足りない状態になるので、
+    # 事実として「要再計算」を立てる（2026-08-03 段階4-6）
+    if new_members:
+        await mark_stale(db, project_id, f"DXFの取込（部材{len(new_members)}件）")
     await db.commit()
 
     return {"message": "Import successful", "count": len(new_members)}
@@ -93,6 +105,7 @@ async def inspect_ai_import_file(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """取込前のファイル検査（実体 MIME・PDF のページ数）
 
@@ -136,6 +149,7 @@ async def import_ai_layout(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """
     PDF/画像をAI解析し、部材レイアウトをインポートする (Phase 6)
@@ -308,6 +322,7 @@ async def classify_drawing_pages(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """保管済み図面の頁役割をAI判定する（202 + task_id・一括取込ウィザードの第0段）。
 
@@ -358,6 +373,7 @@ async def import_ai_batch(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """複数ページ一括取込（202 + task_id）。
 

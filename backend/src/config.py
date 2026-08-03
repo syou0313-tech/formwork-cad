@@ -73,6 +73,24 @@ class Settings(BaseSettings):
     # （黙って別の区分の単価が当たることはない）。
     SUPPORT_HEIGHT_BANDS_M: str = "3.5,4.5"
 
+    # 部材寸法の受け入れ範囲（2026-08-03 段階4-7）
+    #
+    # ⚠ **暫定値（仮）**。積算基準ではない。ここで弾くのは
+    # 「建物の部材として物理的にあり得ない値」だけ ── 具体的には
+    # 単位の取り違え（mm のつもりで 900 と打つ ＝ 幅 900 m）と桁の打ち間違いを
+    # 入口で止めるためのものであって、「この部材にこの断面は妥当か」は判定しない。
+    # 単位は m（DB・API・画面すべて m。2026-08-03 に画面の mm 表記を廃止）。
+    #
+    # 書式: JSON。キーは部材型（"*" が既定）、値は列名→上限(m)。
+    #   例 '{"*": {"width": 200, "depth": 200, "height": 100}, "COL": {"height": 50}}'
+    # 空文字なら src/api/members.py の既定表（_DEFAULT_DIMENSION_MAX_M）を使う。
+    # 指定した型・列だけが既定表を上書きする（未指定は既定のまま）。
+    # 下限は常に 0（負の寸法は不可）。0 は「未入力」として通し、
+    # MasterDataService がマスター値で補完する既存挙動を壊さない。
+    # 解釈の正典は src/api/members.py の _load_dimension_max()。
+    # 書式が壊れていれば起動時に例外で落とす（黙って既定値へ戻さない）。
+    MEMBER_DIMENSION_MAX_M: str = ""
+
     # JWT Authentication
     JWT_SECRET_KEY: str = "dev-secret-key-change-in-production"
     JWT_ALGORITHM: str = "HS256"

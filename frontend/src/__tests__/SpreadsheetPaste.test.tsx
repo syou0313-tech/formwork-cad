@@ -1,0 +1,248 @@
+/**
+ * 部材表への複数行貼り付け（2026-08-03 段階4-7）
+ *
+ * 固定する仕様:
+ *   - **50行貼ったら50行とも反映される**。旧実装は起点セルから DOM を辿って
+ *     値を配っており、部材表は仮想化テーブル（画面に描かれている行しか DOM に無い）
+ *     なので十数行で行き止まりになり、残りが無言で捨てられていた。
+ *   - 表の行数を超えた分は **黙って捨てず、理由を出す**。
+ *   - 単位は m。mm のつもりの 900 は保存せず、理由つきで拒否する。
+ *
+ * 仮想化を働かせるため jsdom では要素の高さが 0 になる点に注意。
+ * このテストは「DOM に描かれている行数」ではなく「更新が呼ばれた回数」を見る
+ * ＝ 実装がデータ配列に対して当てていることを直接確かめる。
+ */
+import React from 'react';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+
+vi.mock('sonner', () => ({
+    toast: { info: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}));
+
+/**
+ * 仮想化を「先頭 RENDERED_ROW_COUNT 行だけ DOM に出す」形に固定する。
+ * jsdom は要素の高さが 0 なので本物の仮想化は1行も描かず、
+ * 逆に「描画中の行だけ更新される」旧バグを再現できない。
+ * ここで実運用と同じ条件（全60行のうち十数行しか DOM に無い）を作る。
+ */
+const RENDERED_ROW_COUNT = 12;
+vi.mock('@tanstack/react-virtual', () => ({
+    useVirtualizer: ({ count }: { count: number }) => ({
+        getTotalSize: () => count * 35,
+        getVirtualItems: () =>
+            Array.from({ length: Math.min(count, RENDERED_ROW_COUNT) }, (_, i) => ({
+                index: i, key: i, start: i * 35, size: 35,
+            })),
+        scrollToIndex: () => undefined,
+        measureElement: () => undefined,
+    }),
+}));
+
+vi.mock('@/services/api', () => ({
+    membersApi: { delete: vi.fn(), update: vi.fn(), get: vi.fn() },
+}));
+
+// 下部パネルの他タブ・集計は今回の対象外なので軽い置き換えにする
+vi.mock('@/components/spreadsheet/CalculationSummaryPanel', () => ({
+    CalculationSummaryPanel: () => <div data-testid="summary" />,
+}));
+vi.mock('@/components/spreadsheet/BreakdownPanel', () => ({
+    BreakdownPanel: () => <div data-testid="breakdown" />,
+}));
+
+const updateMember = vi.fn();
+const updateMembersBy = vi.fn();
+
+const MEMBER_COUNT = 60;
+
+const makeMember = (i: number) => ({
+    id: `m${i}`,
+    type: 'COL',
+    name: `C${i}`,
+    width: 0.8,
+    depth: 0.8,
+    height: 3.0,
+    pos_x: 0,
+    pos_y: 0,
+    pos_z: 0,
+    formwork_type: 'NORMAL',
+    location_type: 'ABOVE_GROUND',
+    formwork_area: 1,
+    is_locked: false,
+    is_deleted: false,
+    is_confirmed: false,
+});
+
+const storeState = {
+    currentProject: {
+        id: 'p1',
+        floors: [{
+            id: 'f1',
+            members: Array.from({ length: MEMBER_COUNT }, (_, i) => makeMember(i)),
+        }],
+    },
+    currentFloorId: 'f1',
+    selectedMemberIds: [] as string[],
+    selectMember: vi.fn(),
+    clearSelection: vi.fn(),
+    updateMember,
+    updateMembersBy,
+    fetchProject: vi.fn(),
+    isAiReviewMode: false,
+    confidenceThreshold: 0.8,
+    setAiReviewMode: vi.fn(),
+    setConfidenceThreshold: vi.fn(),
+    bulkConfirmMembers: vi.fn(),
+    bulkUpdateClassification: vi.fn(),
+    calculationMode: 'standard',
+};
+
+vi.mock('@/store/useProjectStore', () => {
+    const useProjectStore = () => storeState;
+    // 型枠面積の表示ロジックが getState() を使う
+    useProjectStore.getState = () => storeState;
+    return { useProjectStore };
+});
+
+import { toast } from 'sonner';
+import { SpreadsheetPanel } from '@/components/SpreadsheetPanel';
+import { parsePasteMatrix } from '@/components/EditableCell';
+
+/** 起点セル（1行目の「幅」列）へ貼り付ける
+ *
+ * 2026-08-03 段階4 是正で、貼り付けは
+ *   (1) 取り消し1回ぶんに束ねるため zundo の記録を止め
+ *   (2) 各行の保存を **await** し
+ *   (3) 終わってから結果のトーストを出す
+ * 形になった。同期の直後に assert すると1件目しか走っていないため、
+ * マイクロタスクを流し切ってから確かめる。
+ */
+const pasteInto = async (cell: Element, text: string) => {
+    await act(async () => {
+        fireEvent.paste(cell, {
+            clipboardData: {
+                getData: () => text,
+            },
+        });
+        // 逐次 await のチェーンを最後まで流す
+        for (let i = 0; i < 200; i++) await Promise.resolve();
+    });
+};
+
+/** 部材表の「幅」列のセル（先頭行）。名称列は左端の編集セル */
+const firstWidthCell = (): Element => {
+    // 行の中の編集セルは 名称 → 幅 → 奥 → 高 → X → Y → Z の順に並ぶ
+    const cells = document.querySelectorAll('[data-editable-cell]');
+    expect(cells.length).toBeGreaterThan(1);
+    return cells[1];
+};
+
+describe('部材表への複数行貼り付け', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        storeState.currentProject.floors[0].members =
+            Array.from({ length: MEMBER_COUNT }, (_, i) => makeMember(i));
+    });
+
+    it('50行の貼り付けが50行とも反映される（描画中の行だけで止まらない）', async () => {
+        render(<SpreadsheetPanel />);
+        // 仮想化により DOM に出ている行は全体より少ない＝旧実装ならここで取りこぼす
+        const renderedRows = document.querySelectorAll('[data-ss-row]').length;
+        expect(renderedRows).toBeLessThan(50);
+
+        const pasted = Array.from({ length: 50 }, (_, i) => `${1.0 + i / 100}`).join('\n');
+        await pasteInto(firstWidthCell(), pasted);
+
+        expect(updateMember).toHaveBeenCalledTimes(50);
+        // 1行目と50行目が、貼った値そのままで届いている（m 単位・mm 変換なし）
+        expect(updateMember.mock.calls[0][1]).toEqual({ width: 1.0 });
+        expect(updateMember.mock.calls[49][1]).toEqual({ width: 1.49 });
+    });
+
+    it('複数列（TSV）は右方向にも展開され、1行ぶんは1回にまとめて送られる', async () => {
+        render(<SpreadsheetPanel />);
+        await pasteInto(firstWidthCell(), '0.5\t0.6\t2.5\n0.7\t0.8\t2.6');
+
+        // セル単位で送ると 50行×7列で PUT が 350 本飛ぶため、行単位にまとめる
+        expect(updateMember).toHaveBeenCalledTimes(2);
+        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+            { width: 0.5, depth: 0.6, height: 2.5 },
+            { width: 0.7, depth: 0.8, height: 2.6 },
+        ]);
+    });
+
+    it('CSV をそのまま貼っても列に展開される', async () => {
+        render(<SpreadsheetPanel />);
+        await pasteInto(firstWidthCell(), '0.5,0.6,2.5');
+
+        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+            { width: 0.5, depth: 0.6, height: 2.5 },
+        ]);
+    });
+
+    it('表の行数を超えた分は黙って捨てず、理由を出す', async () => {
+        render(<SpreadsheetPanel />);
+        const pasted = Array.from({ length: MEMBER_COUNT + 5 }, () => '1.2').join('\n');
+        await pasteInto(firstWidthCell(), pasted);
+
+        expect(updateMember).toHaveBeenCalledTimes(MEMBER_COUNT);
+        const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
+        expect(reported).toContain('5 行');
+        expect(reported).toContain('表の行数を超えた');
+    });
+
+    it('mm のつもりの 900 は保存されず、理由が出る（単位は m）', async () => {
+        render(<SpreadsheetPanel />);
+        await pasteInto(firstWidthCell(), '900');
+
+        expect(updateMember).not.toHaveBeenCalled();
+        const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
+        expect(reported).toContain('900');
+        expect(reported).toContain('mm で入力していませんか');
+    });
+
+    it('数値として読めない値・負の値は取り込まず、他の行は取り込む', async () => {
+        render(<SpreadsheetPanel />);
+        await pasteInto(firstWidthCell(), '0.5\nあ\n-1\n0.9');
+
+        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+            { width: 0.5 }, { width: 0.9 },
+        ]);
+        const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
+        expect(reported).toContain('2 セル');
+    });
+
+    it('空欄のセルは「変更しない」（0 で上書きしない）', async () => {
+        render(<SpreadsheetPanel />);
+        await pasteInto(firstWidthCell(), '0.5\t\t2.5');
+
+        // 奥行は空欄なので updates に入らない（0 で上書きしない）
+        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+            { width: 0.5, height: 2.5 },
+        ]);
+    });
+
+    it('部材表の寸法・座標の見出しが m 表記になっている', async () => {
+        render(<SpreadsheetPanel />);
+        expect(screen.getByText('幅 (m)')).toBeInTheDocument();
+        expect(screen.getByText('高 (m)')).toBeInTheDocument();
+        expect(screen.getByText('Z (m)')).toBeInTheDocument();
+        expect(screen.queryByText('幅 (mm)')).toBeNull();
+    });
+});
+
+describe('parsePasteMatrix', () => {
+    it('末尾の改行だけ落とし、途中の空行は残す', async () => {
+        expect(parsePasteMatrix('a\n\nb\n')).toEqual([['a'], [''], ['b']]);
+    });
+
+    it('タブがあればタブ区切り。タブが無ければカンマ区切り', async () => {
+        expect(parsePasteMatrix('a\tb,c')).toEqual([['a', 'b,c']]);
+        expect(parsePasteMatrix('a,b')).toEqual([['a', 'b']]);
+    });
+
+    it('CRLF を行区切りとして扱う（Windows の Excel からの貼り付け）', async () => {
+        expect(parsePasteMatrix('a\r\nb')).toEqual([['a'], ['b']]);
+    });
+});

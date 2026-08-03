@@ -33,7 +33,11 @@ from src.services.calculation_constants import (
     OPENING_AWARE_TYPES,
     SMALL_OPENING_THRESHOLD,
 )
-from src.db.queries.spatial_queries import SCHEDULE_GAP_PREDICATE, SCHEDULE_GAP_REASON
+from src.db.queries.spatial_queries import (
+    MEMBER_WRITABLE_PREDICATE,
+    SCHEDULE_GAP_PREDICATE,
+    SCHEDULE_GAP_REASON,
+)
 from src.services.formwork_result import FormworkResult
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
@@ -109,6 +113,17 @@ STAIR_DIMENSION_TOLERANCE = 0.05
 # 建築の蹴上・踏面・ささらせいが 10mm を下回ることはない。0.15 のような値が来たら
 # 単位の取り違えで、面積がほぼ 0 になったまま黙って過小になる＝根拠文で知らせる。
 STAIR_MM_MIN_PLAUSIBLE = 10.0
+
+# 踊り場（m で受ける欄）の受け入れ上限と、mm 取り違えを疑う下限（m）。
+#
+# 2026-08-03 段階4 是正: 同じ「階段詳細」パネルに mm 欄（蹴上・踏面・側板のせい）と
+# m 欄（踊り場の幅・奥行）が隣り合っており、mm 感覚で 1200 と打つと
+# 1200 × 1200 ＝ 1,440,000 m² が gross にそのまま乗っていた（上限も警告も無し）。
+# mm 側3項目には STAIR_MM_MIN_PLAUSIBLE の疑い警告があるのに、m 側だけ無検査だった。
+#   上限 30 m … 建築の踊り場が1辺 30m を超えることはない（超えたら計上せず理由を出す）
+#   下限 0.5 m … 人が通れない大きさ＝単位取り違えを疑う（値は使うが警告する）
+STAIR_LANDING_MAX_M = 30.0
+STAIR_LANDING_MM_SUSPECT = 0.5
 
 
 def _positive(value) -> float | None:
@@ -245,6 +260,148 @@ def rollup_classification(rows: list[dict]) -> list[dict]:
     return out
 
 
+async def build_summary(
+    db: AsyncSession,
+    project_id: UUID,
+    members,
+    member_by_id: dict,
+    results,
+    adopted_by_member: dict,
+) -> dict:
+    """採用値から summary（集計ブロック）を組む唯一の関数
+
+    2026-08-03 段階4-2 で `calculate_project` の後半から切り出した。
+    切り出した理由: 帳票（PDF・内訳書）は **保存値を読むだけ** の経路
+    （`quantity_read_service`）へ移した。両者が別々に集計を書くと、
+    「画面の合計と提出帳票の合計が違う」が必ず起きる。集計は1本にする。
+
+    **この関数は DB を書き換えない**（読むのは補助項目の上書きと
+    projects.settings だけ）。書込は呼び出し側（calculate_project）の責任。
+
+    Args:
+        members: members×floors の行（階高・階名まで含む。軸の前計算に使う）
+        member_by_id: member_id(str) → 上記の行
+        results: FormworkResult 相当（member_type / formwork_type / location_type / reasons）
+        adopted_by_member: member_id(str) → (採用面積, 採用体積, 出所)。採用値のSSoT
+
+    Returns:
+        dict: by_type / by_breakdown / by_classification / special_formwork /
+              auxiliary_items / embedded_hardware / total_formwork / total_concrete
+    """
+    by_type: dict = {}
+    member_ids_by_type: dict[str, list] = {}
+    total_fw = 0
+    total_cv = 0
+
+    for r in results:
+        fw_sum, cv_sum, _ = adopted_by_member[r.member_id]
+
+        # By type
+        t = r.member_type
+        if t not in by_type:
+            by_type[t] = {"count": 0, "formwork": 0, "concrete": 0}
+        by_type[t]["count"] += 1
+        by_type[t]["formwork"] += fw_sum
+        by_type[t]["concrete"] += cv_sum
+        member_ids_by_type.setdefault(t, []).append(str(r.member_id))
+
+        total_fw += fw_sum
+        total_cv += cv_sum
+
+    # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
+    # 特殊型枠7種は「特殊型枠」セクションで別掲するためコア型枠から除外する
+    # （旧実装は両方に計上され、内訳書の総合計が特殊型枠分だけ過大だった）
+    by_breakdown = build_breakdown_rows(
+        results,
+        member_by_id=member_by_id,
+        adopted_by_member=adopted_by_member,
+        excluded_types=SPECIAL_TYPES,
+        context=build_breakdown_context(members),
+    )
+    # 旧来の6区分は **行から畳んで作る**（別集計を書くと行と合計がずれる）
+    by_classification_list = rollup_classification(by_breakdown)
+
+    # S1-C: 特殊型枠の集計
+    special_formwork = [
+        {
+            "type": t,
+            "label": SPECIAL_LABELS[t],
+            "count": by_type[t]["count"],
+            "formwork_area": jis_round(by_type[t]["formwork"], 2),
+            "member_ids": member_ids_by_type.get(t, []),
+        }
+        for t in SPECIAL_TYPES if t in by_type
+    ]
+
+    # S1-D: 補助項目の算出
+    # 目地棒・止水板の母数=壁/基礎壁の水平延長（m）。
+    # 長手の判定は _calc_wall / _calc_foundation_beam と同じ契約 max(width, depth)
+    # （Y方向部材はスパンが depth に入るため width 固定だと壁厚を延長と誤認し桁違いに過小）
+    wall_length = sum(
+        _horizontal_length(m) for m in member_by_id.values()
+        if m.type == "WAL" and not getattr(m, "is_deleted", False)
+    )
+    foundation_length = sum(
+        _horizontal_length(m) for m in member_by_id.values()
+        if m.type in ("FND", "FGB") and not getattr(m, "is_deleted", False)
+    )
+    summary_for_aux = {
+        "total_formwork": jis_round(total_fw, 2),
+        "by_type": by_type,
+        "wall_length": jis_round(wall_length, 2),
+        "foundation_length": jis_round(foundation_length, 2),
+    }
+    # 人による上書き（2026-08-03 段階3-3）。
+    # quantity は **実効値**（上書きがあれば上書き値・無ければ自動算出値）で、
+    # 自動算出値は auto_quantity に必ず残す。
+    # 上書きは別テーブルに持つので、再計算しても消えない
+    # （自動算出値だけが最新の部材構成に追従する）
+    aux_overrides = await AuxiliaryItemsService.get_overrides(db, project_id)
+    auxiliary_items = [
+        {
+            "name": item.name,
+            "quantity": jis_round(item.quantity, 2),
+            "unit": item.unit,
+            "basis": item.basis,
+            # --- 自動算出値（上書きされても消さない。上書きの妥当性を検算する材料）---
+            "auto_quantity": jis_round(item.auto_quantity, 2),
+            "auto_basis": item.auto_basis,
+            # 係数が暫定 1.0 のままであることの明示（確定値と誤読させない）
+            "provisional": item.provisional,
+            "provisional_note": item.provisional_note,
+            # --- 上書きの出所 ---
+            "is_overridden": item.is_overridden,
+            "override_reason": item.override_reason,
+            "overridden_by_name": item.overridden_by_name,
+            "overridden_at": item.overridden_at,
+        }
+        for item in AuxiliaryItemsService.calculate(summary_for_aux, aux_overrides)
+    ]
+
+    # S1-E: 打込み金物手間（Project.settings から読み取り）
+    project_result = await db.execute(
+        text("SELECT settings FROM projects WHERE id = :pid"),
+        {"pid": project_id},
+    )
+    project_row = project_result.fetchone()
+    embedded_hardware = []
+    if project_row and project_row.settings:
+        embedded_hardware = project_row.settings.get("embedded_hardware", [])
+
+    return {
+        "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
+        # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
+        # by_classification はこれを畳んだもの＝両者の合計は常に一致する
+        "by_breakdown": by_breakdown,
+        "by_classification": by_classification_list,  # S1-B 追加
+        "special_formwork": special_formwork,          # S1-C 追加
+        "auxiliary_items": auxiliary_items,             # S1-D 追加
+        "embedded_hardware": embedded_hardware,        # S1-E 追加
+        "total_formwork": jis_round(total_fw, 2),
+        "total_concrete": jis_round(total_cv, 3),
+    }
+
+
 class EstimationService:
     """公共建築数量積算基準に準拠した型枠面積計算"""
 
@@ -272,7 +429,13 @@ class EstimationService:
                    f.story_height,
                    m.floor_id,
                    m.formwork_type, m.location_type,
-                   m.is_locked, m.formwork_area, m.formwork_area_sfcgal,
+                   m.is_locked,
+                   -- 承認による凍結（2026-08-03 段階4）。採用系統の選択には**使わない**が、
+                   -- 凍結中は下の UPDATE が書込ガードで弾かれる＝保存値が正になるため、
+                   -- 採用値を「その場の再計算値」から「保存値」へ切り替える判定に要る。
+                   -- ここを落とすと承認済み案件で画面と提出帳票の合計が食い違う
+                   m.is_locked_by_approval,
+                   m.formwork_area, m.formwork_area_sfcgal,
                    m.concrete_volume,
                    -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
                    -- ここに載せないと人が入れた値が計算関数まで届かず、
@@ -432,7 +595,7 @@ class EstimationService:
             if r.has_error:
                 # S1-3: エラー部材 → needs_review=TRUE + review_reason
                 error_reason = "; ".join(r.reasons)
-                await db.execute(text("""
+                await db.execute(text(f"""
                     UPDATE members SET
                         formwork_area = 0,
                         concrete_volume = 0,
@@ -440,7 +603,7 @@ class EstimationService:
                         needs_review = TRUE,
                         review_reason = :reason
                     WHERE id = :mid
-                      AND COALESCE(is_locked, false) = false
+                      AND {MEMBER_WRITABLE_PREDICATE}
                 """), {
                     "reason": error_reason[:500],
                     "mid": r.member_id,
@@ -461,7 +624,7 @@ class EstimationService:
                                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                                              ELSE NULL END
                     WHERE id = :mid
-                      AND COALESCE(is_locked, false) = false
+                      AND {MEMBER_WRITABLE_PREDICATE}
                 """), {
                     "fw": jis_round(r.net_area, 2),
                     "cv": jis_round(r.concrete_volume, 3),
@@ -507,115 +670,43 @@ class EstimationService:
         for r in results:
             _m = member_by_id.get(r.member_id)
             _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            # 承認による凍結。上の UPDATE は MEMBER_WRITABLE_PREDICATE で弾かれるので、
+            # 凍結中の部材の保存値は「この関数が今計算した値」ではない
+            _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
             _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
             if _locked and _m is not None and _m.formwork_area is not None:
                 _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume or 0), "locked"
             elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
                 _fw, _cv, _src = float(_sfcgal), r.concrete_volume, "geometry_b"
+            elif _frozen and _m is not None and _m.formwork_area is not None:
+                # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
+                #
+                # 安全率は承認時に formwork_area / formwork_area_sfcgal の**保存値**へ
+                # 乗算する方式（段階4-3）。geometry_b は保存値（_sfcgal）を読むので
+                # 係数が乗った値になるが、estimation_a だけは r.net_area＝
+                # **この関数がその場で計算し直した係数適用前の値**を採っていた。
+                # members への UPDATE は書込ガードで弾かれるため保存値は ×1.1 のまま。
+                # 結果、承認後は画面（calculate_project）が帳票（QuantityReadService）より
+                # 安全率の分だけ小さい数字を出していた（実測: 16.99 vs 17.37）。
+                # 凍結中は保存値が正。ここを保存値にすると
+                # quantity_read_service.adopt() と完全に同じ規則になる。
+                _fw, _cv, _src = (float(_m.formwork_area),
+                                  float(_m.concrete_volume or 0), "estimation_a")
             else:
                 _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
             adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
 
-        # サマリー
-        by_type = {}
-        member_ids_by_type: dict[str, list] = {}
-        total_fw = 0
-        total_cv = 0
-
-        for r in results:
-            fw_sum, cv_sum, _ = adopted_by_member[r.member_id]
-
-            # By type
-            t = r.member_type
-            if t not in by_type:
-                by_type[t] = {"count": 0, "formwork": 0, "concrete": 0}
-            by_type[t]["count"] += 1
-            by_type[t]["formwork"] += fw_sum
-            by_type[t]["concrete"] += cv_sum
-            member_ids_by_type.setdefault(t, []).append(str(r.member_id))
-
-            total_fw += fw_sum
-            total_cv += cv_sum
-
-        # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
-        # 特殊型枠7種は「特殊型枠」セクションで別掲するためコア型枠から除外する
-        # （旧実装は両方に計上され、内訳書の総合計が特殊型枠分だけ過大だった）
-        by_breakdown = build_breakdown_rows(
-            results,
+        # サマリー（集計は build_summary ただ1本。帳票の読み取り専用経路
+        # （quantity_read_service）も同じ関数を通すため、画面と提出帳票で
+        # 合計が食い違うことが構造的に起きない・2026-08-03 段階4-2）
+        summary = await build_summary(
+            db=db,
+            project_id=project_id,
+            members=members,
             member_by_id=member_by_id,
+            results=results,
             adopted_by_member=adopted_by_member,
-            excluded_types=SPECIAL_TYPES,
-            context=build_breakdown_context(members),
         )
-        # 旧来の6区分は **行から畳んで作る**（別集計を書くと行と合計がずれる）
-        by_classification_list = rollup_classification(by_breakdown)
-
-        # S1-C: 特殊型枠の集計
-        special_formwork = [
-            {
-                "type": t,
-                "label": SPECIAL_LABELS[t],
-                "count": by_type[t]["count"],
-                "formwork_area": jis_round(by_type[t]["formwork"], 2),
-                "member_ids": member_ids_by_type.get(t, []),
-            }
-            for t in SPECIAL_TYPES if t in by_type
-        ]
-
-        # S1-D: 補助項目の算出
-        # 目地棒・止水板の母数=壁/基礎壁の水平延長（m）。
-        # 長手の判定は _calc_wall / _calc_foundation_beam と同じ契約 max(width, depth)
-        # （Y方向部材はスパンが depth に入るため width 固定だと壁厚を延長と誤認し桁違いに過小）
-        wall_length = sum(
-            _horizontal_length(m) for m in member_by_id.values()
-            if m.type == "WAL" and not getattr(m, "is_deleted", False)
-        )
-        foundation_length = sum(
-            _horizontal_length(m) for m in member_by_id.values()
-            if m.type in ("FND", "FGB") and not getattr(m, "is_deleted", False)
-        )
-        summary_for_aux = {
-            "total_formwork": jis_round(total_fw, 2),
-            "by_type": by_type,
-            "wall_length": jis_round(wall_length, 2),
-            "foundation_length": jis_round(foundation_length, 2),
-        }
-        # 人による上書き（2026-08-03 段階3-3）。
-        # quantity は **実効値**（上書きがあれば上書き値・無ければ自動算出値）で、
-        # 自動算出値は auto_quantity に必ず残す。
-        # 上書きは別テーブルに持つので、再計算しても消えない
-        # （自動算出値だけが最新の部材構成に追従する）
-        aux_overrides = await AuxiliaryItemsService.get_overrides(db, project_id)
-        auxiliary_items = [
-            {
-                "name": item.name,
-                "quantity": jis_round(item.quantity, 2),
-                "unit": item.unit,
-                "basis": item.basis,
-                # --- 自動算出値（上書きされても消さない。上書きの妥当性を検算する材料）---
-                "auto_quantity": jis_round(item.auto_quantity, 2),
-                "auto_basis": item.auto_basis,
-                # 係数が暫定 1.0 のままであることの明示（確定値と誤読させない）
-                "provisional": item.provisional,
-                "provisional_note": item.provisional_note,
-                # --- 上書きの出所 ---
-                "is_overridden": item.is_overridden,
-                "override_reason": item.override_reason,
-                "overridden_by_name": item.overridden_by_name,
-                "overridden_at": item.overridden_at,
-            }
-            for item in AuxiliaryItemsService.calculate(summary_for_aux, aux_overrides)
-        ]
-
-        # S1-E: 打込み金物手間（Project.settings から読み取り）
-        project_result = await db.execute(
-            text("SELECT settings FROM projects WHERE id = :pid"),
-            {"pid": project_id},
-        )
-        project_row = project_result.fetchone()
-        embedded_hardware = []
-        if project_row and project_row.settings:
-            embedded_hardware = project_row.settings.get("embedded_hardware", [])
 
         return {
             "results": [
@@ -637,18 +728,7 @@ class EstimationService:
                 }
                 for r in results
             ],
-            "summary": {
-                "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
-                # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
-                # by_classification はこれを畳んだもの＝両者の合計は常に一致する
-                "by_breakdown": by_breakdown,
-                "by_classification": by_classification_list,  # S1-B 追加
-                "special_formwork": special_formwork,          # S1-C 追加
-                "auxiliary_items": auxiliary_items,             # S1-D 追加
-                "embedded_hardware": embedded_hardware,        # S1-E 追加
-                "total_formwork": jis_round(total_fw, 2),
-                "total_concrete": jis_round(total_cv, 3),
-            },
+            "summary": summary,
             "mode": "estimation_standard",
             "standard": "公共建築数量積算基準（令和5年改定）",
         }
@@ -1209,12 +1289,35 @@ class EstimationService:
             if landing_w and landing_d:
                 # 踊り場は水平スラブ。ここで計上するのは底面だけ。
                 # 側面（立上り）は接する部材が図面ごとに違い、入力欄も無いため拾わない
-                landing_area = landing_w * landing_d
-                gross += landing_area
-                reasons.append(
-                    f"踊り場（底面のみ・側面は未計上） = {landing_w:.3f} × {landing_d:.3f} "
-                    f"= {jis_round(landing_area, 2)} m²"
-                )
+                #
+                # ## 単位取り違え（2026-08-03 段階4 是正）
+                # 同じ「階段詳細」パネルで、蹴上・踏面・側板のせいは mm、
+                # 踊り場の幅・奥行は m という**単位の違う入力欄が隣り合っている**。
+                # mm 感覚で 1200 と打つと 1200 × 1200 ＝ 1,440,000 m² が
+                # そのまま gross に乗っていた（上限も警告も無し）。
+                # mm 側3項目には mm 疑いの警告があるのに、m 側の踊り場には
+                # 対称の検査が無かった。**値は入力どおりに使い**（勝手に 1/1000 しない）、
+                # あり得ない大きさなら計上せずに理由を残す。
+                if (landing_w > STAIR_LANDING_MAX_M or landing_d > STAIR_LANDING_MAX_M):
+                    reasons.append(
+                        f"要確認: 踊り場 {landing_w:g} × {landing_d:g} は上限 "
+                        f"{STAIR_LANDING_MAX_M:g} m を超えるため計上していません。"
+                        f"単位は m です（mm で入力していませんか。"
+                        f"{landing_w:g} mm なら {landing_w / 1000:g} と入力）"
+                    )
+                else:
+                    landing_area = landing_w * landing_d
+                    gross += landing_area
+                    reasons.append(
+                        f"踊り場（底面のみ・側面は未計上） = {landing_w:.3f} × {landing_d:.3f} "
+                        f"= {jis_round(landing_area, 2)} m²"
+                    )
+                    if (landing_w < STAIR_LANDING_MM_SUSPECT
+                            or landing_d < STAIR_LANDING_MM_SUSPECT):
+                        reasons.append(
+                            f"要確認: 踊り場 {landing_w:g} × {landing_d:g} m は"
+                            f"人が通れない大きさです（単位は m。入力値のまま計算）"
+                        )
             else:
                 reasons.append(
                     "踊り場の寸法（幅・奥行）が未入力のため踊り場を計上していない"

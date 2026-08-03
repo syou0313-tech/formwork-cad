@@ -1,6 +1,7 @@
 """
 部材 API (認証・IDOR対策済み)
 """
+import json
 from typing import Literal, get_args
 from uuid import UUID
 
@@ -14,17 +15,46 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_floor_editable,
+    require_member_editable,
+)
+from src.config import settings
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, User
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
 )
 from src.services.master_data_service import MasterDataService
+from src.services.operation_log_service import (
+    build_entry,
+    log_operations,
+    member_snapshot,
+    plain_value,
+)
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 router = APIRouter()
+
+# 監査ログ（operation_logs）の target_table / action_type。
+# 人が数量を直した記録が残らない経路を作らないため、部材の書き込みは
+# すべて log_operations() で記録してから commit する（2026-08-03 段階4-5）
+AUDIT_TABLE = "members"
+ACTION_INSERT = "INSERT"
+ACTION_UPDATE = "UPDATE"
+ACTION_DELETE = "DELETE"
+# 部材を1本動かすと、接続している梁・大梁の幅と位置が自動で追随する
+# （update_member の Parametric Deformation）。人が触っていない部材の寸法が
+# 変わる以上、これも記録に残す。人の操作(UPDATE)と区別できるよう別の action_type にする
+ACTION_AUTO_ADJUST = "AUTO_ADJUST"
+
+# 自動追随で書き換わり得る列。前後の値を同じ列集合で取る
+_DEFORM_FIELDS = ("name", "width", "depth", "pos_x", "pos_y")
 
 
 # 全部材型（計算エンジン estimation_service の14部材型 + 特殊型枠7種と完全一致させる。
@@ -59,6 +89,146 @@ def _resolved_location_type(member_type: str, requested: str | None) -> str:
 def _resolved_formwork_type(requested: str | None) -> str:
     """新規部材の仕上げ区分。打放（EXPOSED）は判定根拠が未確定なので自動判定しない"""
     return requested if requested is not None else DEFAULT_FORMWORK_TYPE.value
+
+
+# ============================================================
+# 寸法の受け入れ範囲（2026-08-03 段階4-7）
+# ============================================================
+# ⚠ **暫定値（仮）**。これは積算基準ではない。
+#
+# 何を弾くためのものか:
+#   「建物の部材として物理的にあり得ない値」だけ。実際に起きるのは
+#   (a) 単位の取り違え ── 画面が mm 表記だった頃の癖で 900 と打つ（＝幅 900 m）
+#   (b) 桁の打ち間違い ── 0.8 のつもりで 80
+#   のどちらか。どちらも黙って通すと、面積が 1000 倍になった数字が
+#   そのまま内訳書と提出金額に乗る。
+#
+# 何を弾かないか:
+#   「この部材型にこの断面は妥当か」という積算・構造上の判断はしていない。
+#   上限を下回っていることは正しさの保証ではない。
+#
+# 単位は m（DB・API・画面すべて m。2026-08-03 に画面の mm 表記を廃止）。
+# 下限は常に 0 ＝ 負の寸法を拒否する。0 自体は「未入力」として通す
+#   （MasterDataService.resolve_dimensions がマスター値で補完する既存挙動。
+#    dev DB にも YDS の width=0 / JTK の height=0 が実在する）。
+#
+# 上限の根拠は dev DB の実測最大に十分な余裕を足した値:
+#   実測 COL 高 28.0m / GIR 幅 9.1m / SLB 厚 0.18m / WAL 高 3.0m（2026-08-03 実測）
+# 現場ごとに合わなければ環境変数 MEMBER_DIMENSION_MAX_M（JSON）で上書きする。
+_DIMENSION_FIELDS = ("width", "depth", "height")
+
+_DIMENSION_LABELS_JA = {"width": "幅", "depth": "奥行", "height": "高さ"}
+
+# 既定の上限（m）。"*" が全部材型の既定、部材型キーはその型だけの上書き。
+# width / depth は平面のバウンディングボックスの寸法（梁ならスパンが入る）ため
+# 断面寸法として狭く縛らない。height だけは部材型ごとに意味が決まるので絞れる。
+_DEFAULT_DIMENSION_MAX_M: dict[str, dict[str, float]] = {
+    # 建物の平面・高さとして取り得ない値だけを切る既定
+    "*": {"width": 200.0, "depth": 200.0, "height": 100.0},
+    # 柱: 断面 5m 超・階高 50m 超は建物ではない
+    "COL": {"width": 5.0, "depth": 5.0, "height": 50.0},
+    # 大梁・小梁: height は梁せい
+    "GIR": {"height": 5.0},
+    "BEM": {"height": 5.0},
+    # スラブ: height はスラブ厚
+    "SLB": {"height": 2.0},
+    # 壁・擁壁: height は1層ぶんの壁高さ
+    "WAL": {"height": 30.0},
+    "RWL": {"height": 30.0},
+    # 基礎・基礎梁
+    "FND": {"height": 10.0},
+    "FGB": {"height": 10.0},
+    # 階段・パラペット
+    "STR": {"height": 20.0},
+    "PAR": {"height": 5.0},
+}
+
+
+def _load_dimension_max() -> dict[str, dict[str, float]]:
+    """既定表に MEMBER_DIMENSION_MAX_M（JSON）を重ねた上限表を作る
+
+    書式が壊れていれば起動時に落とす。黙って既定値へ戻すと
+    「設定したつもりの上限が効いていない」状態が誰にも見えなくなる。
+    """
+    merged = {t: dict(limits) for t, limits in _DEFAULT_DIMENSION_MAX_M.items()}
+    raw = (settings.MEMBER_DIMENSION_MAX_M or "").strip()
+    if not raw:
+        return merged
+    try:
+        override = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"MEMBER_DIMENSION_MAX_M は JSON で指定してください: {e}") from e
+    if not isinstance(override, dict):
+        raise ValueError('MEMBER_DIMENSION_MAX_M は {"部材型": {"列名": 上限}} の形で指定してください')
+    for member_type, limits in override.items():
+        if not isinstance(limits, dict):
+            raise ValueError(f"MEMBER_DIMENSION_MAX_M['{member_type}'] は列名→上限の辞書にしてください")
+        for field, value in limits.items():
+            if field not in _DIMENSION_FIELDS:
+                raise ValueError(
+                    f"MEMBER_DIMENSION_MAX_M で指定できる列は "
+                    f"{', '.join(_DIMENSION_FIELDS)} のみです（受信: {field}）"
+                )
+            if not isinstance(value, int | float) or isinstance(value, bool) or value <= 0:
+                raise ValueError(
+                    f"MEMBER_DIMENSION_MAX_M['{member_type}']['{field}'] は正の数にしてください"
+                    f"（受信: {value}）"
+                )
+            merged.setdefault(member_type, {})[field] = float(value)
+    return merged
+
+
+DIMENSION_MAX_M = _load_dimension_max()
+
+
+def dimension_max_for(member_type: str, field: str) -> float:
+    """部材型 × 列の上限(m)。型別の指定が無ければ全体の既定を使う"""
+    return DIMENSION_MAX_M.get(member_type, {}).get(
+        field, DIMENSION_MAX_M["*"][field]
+    )
+
+
+def _validate_dimensions(
+    member_type: str,
+    width: float | None,
+    depth: float | None,
+    height: float | None,
+    *, index: int | None = None,
+) -> None:
+    """寸法が受け入れ範囲に収まっているか確かめる（範囲外は 400 で拒否）
+
+    None は「指定なし」として通す（更新でも既存値を消さない既存挙動）。
+    拒否するときは必ず「なぜ拒否したか・正しい単位は何か」を本文に書く。
+    黙って丸めたり切り捨てたりはしない（推測で数量を動かさないため）。
+    """
+    where = f"{index + 1} 件目の部材: " if index is not None else ""
+    for field, value in zip(_DIMENSION_FIELDS, (width, depth, height), strict=True):
+        if value is None:
+            continue
+        label = _DIMENSION_LABELS_JA[field]
+        if value < 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{where}{label} に負の値は指定できません（受信値: {value} m）",
+            )
+        limit = dimension_max_for(member_type, field)
+        if value > limit:
+            hint = ""
+            # mm のつもりで打った値なら、そうと分かるように正解を添える。
+            # 100 未満（例: スラブ厚 5）は mm 取り違えではなく単なる桁間違いなので、
+            # 「5 mm なら 0.005」のような意味のない助言を出さない
+            if value >= 100 and value / 1000.0 <= limit:
+                hint = f" mm で入力していませんか（{value} mm なら {value / 1000.0:g} と入力）。"
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"{where}{label} は 0〜{limit:g} m の範囲で指定してください"
+                    f"（受信値: {value} m / 部材型 {member_type}）。"
+                    f"寸法の単位は m です。{hint}"
+                    "この範囲は物理的にあり得ない値を弾くための暫定値であり、"
+                    "積算基準ではありません（MEMBER_DIMENSION_MAX_M で変更できます）"
+                ),
+            )
 
 
 class MemberCreate(BaseModel):
@@ -279,6 +449,7 @@ async def create_member(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """部材を追加"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -287,7 +458,13 @@ async def create_member(
             detail="部材を追加する権限がありません"
         )
 
-    await verify_floor_access(db, floor_id, org_id)
+    floor = await verify_floor_access(db, floor_id, org_id)
+
+    # 人が打った値をそのまま検証する（マスター補完前）。補完後に見ると
+    # 「打った 900 が補完値に置き換わって通る／メッセージが打った値と違う」が起きる
+    _validate_dimensions(
+        member_in.type, member_in.width, member_in.depth, member_in.height
+    )
 
     width, depth, height = MasterDataService.resolve_dimensions(
         member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
@@ -351,7 +528,18 @@ async def create_member(
     )
 
     db.add(member)
-    await db.commit()
+    # 部材が1本増えれば数量が増える。追加も記録に残す（追加と記録は同じトランザクション）
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=floor.project_id,
+        action_type=ACTION_INSERT,
+        target_table=AUDIT_TABLE,
+        target_id=member.id,
+        target_name=member.name,
+        old_value=None,
+        new_value=member_snapshot(member),
+    )])
     await db.refresh(member)
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member.id)
@@ -367,6 +555,7 @@ async def bulk_create_members(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """部材を一括追加 (AI解析結果用)"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -375,7 +564,7 @@ async def bulk_create_members(
             detail="部材を追加する権限がありません"
         )
 
-    await verify_floor_access(db, floor_id, org_id)
+    floor = await verify_floor_access(db, floor_id, org_id)
 
     from src.services.orientation_service import OrientationService
 
@@ -383,7 +572,12 @@ async def bulk_create_members(
     existing_members = result.scalars().all()
 
     new_members_db = []
-    for m_in in members_in:
+    for i, m_in in enumerate(members_in):
+        # 何件目が範囲外かを本文に出す（まとめて拒否する以上、直す場所が分からないと
+        # 呼び出し側は全件を捨てるしかなくなる）
+        _validate_dimensions(
+            m_in.type, m_in.width, m_in.depth, m_in.height, index=i
+        )
         width, depth, height = MasterDataService.resolve_dimensions(
             m_in.name, m_in.type, m_in.width, m_in.depth, m_in.height
         )
@@ -418,7 +612,22 @@ async def bulk_create_members(
         m.geometry = WKTElement(polygon.wkt, srid=0)
 
     db.add_all(new_members_db)
-    await db.commit()
+    await db.flush()
+    # 一括追加も1本ごとに記録する（まとめて1行にすると、後から
+    # 「どの部材がこの取込で入ったか」を追えなくなる）
+    await log_operations(db, [
+        build_entry(
+            user_id=current_user.id,
+            project_id=floor.project_id,
+            action_type=ACTION_INSERT,
+            target_table=AUDIT_TABLE,
+            target_id=m.id,
+            target_name=m.name,
+            old_value=None,
+            new_value=member_snapshot(m),
+        )
+        for m in new_members_db
+    ])
 
     stmt = select(Floor).where(Floor.id == floor_id)
     result_list = (await db.execute(stmt)).scalar_one_or_none()
@@ -452,6 +661,7 @@ async def update_member(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_member_editable),
 ):
     """部材を更新"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -462,13 +672,36 @@ async def update_member(
 
     member = await verify_member_access(db, member_id, org_id)
 
+    if member.is_locked_by_approval:
+        # 承認由来のロックは個別には外せない（案件単位の確定なので revoke-approval で外す）。
+        # 入口の require_member_editable が承認済み案件を 409 で止めるため通常は到達しないが、
+        # 「承認ロックが人手ロックと同じ手順で外れる」誤解を残さないために明示する
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この部材は承認（確定）済みの案件に属するため変更できません。"
+                   "変更するには先に承認を取り消してください",
+        )
+
     if member.is_locked:
         # ロック解除（is_locked: true→false）だけは許可する。
         # 旧実装は解除リクエストも 403 で拒否する「片道ロック」になっており、
         # 誤ロック時に管理者の全部材一括解除しか戻す手段が無かった。
         if member_in.is_locked is False:
+            before = member_snapshot(member)
             member.is_locked = False
-            await db.commit()
+            await db.flush()
+            # ロック解除も「人が確定を外した」記録として残す
+            # （解除した瞬間から他の経路が値を書き換えられるようになるため）
+            await log_operations(db, [build_entry(
+                user_id=current_user.id,
+                project_id=member.floor.project_id,
+                action_type=ACTION_UPDATE,
+                target_table=AUDIT_TABLE,
+                target_id=member.id,
+                target_name=member.name,
+                old_value=before,
+                new_value=member_snapshot(member),
+            )])
             await db.refresh(member)
             return _member_to_response(member)
         raise HTTPException(
@@ -476,9 +709,19 @@ async def update_member(
             detail="この部材はロックされています（解除するにはロックを外してください）"
         )
 
+    # 寸法の受け入れ範囲は、部材に触る前に確かめる。
+    # 途中まで書き換えてから弾くと、名称だけ変わって寸法が変わらない中途半端な
+    # 状態が残る（PUT は部材全体を送り返す経路なので特に起きやすい）
+    _validate_dimensions(
+        member_in.type, member_in.width, member_in.depth, member_in.height
+    )
+
+    # 変更前の値（監査ログ）。書き換える前に取らないと「いくつから」が残らない
+    before = member_snapshot(member)
+
     member.type = member_in.type
     member.name = member_in.name
-    
+
     member.grid_id_x = member_in.grid_id_x
     member.grid_id_y = member_in.grid_id_y
     member.offset_x = member_in.offset_x
@@ -551,76 +794,138 @@ async def update_member(
 
     has_deformation = abs(dx_left) > 1e-4 or abs(dx_right) > 1e-4 or abs(dy_top) > 1e-4 or abs(dy_bottom) > 1e-4
 
-    await db.commit()
+    # 変更と監査ログを同じトランザクションで確定させる（log_operations が commit する）。
+    # 記録できなければ 500 とともに寸法変更ごと巻き戻る＝記録の無い変更を残さない
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=member.floor.project_id,
+        action_type=ACTION_UPDATE,
+        target_table=AUDIT_TABLE,
+        target_id=member.id,
+        target_name=member.name,
+        old_value=before,
+        new_value=member_snapshot(member),
+    )])
     await db.refresh(member)
 
     if has_deformation and not member_in.geometry:
         eps = 0.05
+        # 自動追随で書き換わる前の値を先に控える（後から前後の値を突き合わせるため）。
+        # 追随対象は同じ階の梁・大梁だけなので、その範囲を1回の SELECT で取る
+        deform_before = {
+            str(r.id): {f: plain_value(getattr(r, f)) for f in _DEFORM_FIELDS}
+            for r in (await db.execute(text(f"""
+                SELECT id, {', '.join(_DEFORM_FIELDS)} FROM members
+                WHERE floor_id = :floor AND id != :me AND (type = 'GIR' OR type = 'BEM')
+                  AND {MEMBER_WRITABLE_PREDICATE}
+            """), {"floor": member.floor_id, "me": member.id})).fetchall()
+        }
+        deform_after: dict[str, dict] = {}
+
+        async def _deform(sql: str, params: dict) -> None:
+            """自動追随を1方向ぶん実行し、書き換わった行を控える
+
+            RETURNING で「実際に書き換わった行」だけを拾う。件数を数えるだけでは
+            どの部材が動いたか分からず、監査ログに前後の値を残せない。
+            """
+            rows = (await db.execute(text(sql), params)).fetchall()
+            for r in rows:
+                deform_after[str(r.id)] = {
+                    f: plain_value(getattr(r, f)) for f in _DEFORM_FIELDS
+                }
+
+        # 追随先の部材も **人手ロック / 承認ロック** を尊重する（2026-08-03 段階4-5）。
+        # ここだけガードが無く、確定済み・承認済みの梁の幅が
+        # 隣の柱を動かしただけで黙って書き換わっていた
+        # （書込ガードは常に「人手ロック OR 承認ロック」の OR・段階4-4 の契約）
+        _lock_guard = f"AND {MEMBER_WRITABLE_PREDICATE}"
+        _returning = f"RETURNING id, {', '.join(_DEFORM_FIELDS)}"
+
         # RIGHT
         if abs(dx_right) > 1e-4:
-            query = text("""
+            await _deform(f"""
                 UPDATE members
-                SET 
+                SET
                     width = (pos_x + width/2) - :new_bound,
                     pos_x = (:new_bound + (pos_x + width/2)) / 2,
                     geometry = ST_MakeEnvelope(:new_bound, pos_y - depth/2, pos_x + width/2, pos_y + depth/2, 0)
-                WHERE 
-                    id != :me 
+                WHERE
+                    id != :me
                     AND floor_id = :floor
                     AND (type = 'GIR' OR type = 'BEM')
                     AND abs((pos_x - width/2) - :old_bound) < :eps
-            """)
-            await db.execute(query, {"new_bound": new_max_x, "old_bound": old_max_x, "me": member.id, "floor": member.floor_id, "eps": eps})
+                    {_lock_guard}
+                {_returning}
+            """, {"new_bound": new_max_x, "old_bound": old_max_x, "me": member.id, "floor": member.floor_id, "eps": eps})
 
         # LEFT
         if abs(dx_left) > 1e-4:
-            query = text("""
+            await _deform(f"""
                 UPDATE members
-                SET 
+                SET
                     width = :new_bound - (pos_x - width/2),
                     pos_x = ((pos_x - width/2) + :new_bound) / 2,
                     geometry = ST_MakeEnvelope(pos_x - width/2, pos_y - depth/2, :new_bound, pos_y + depth/2, 0)
-                WHERE 
-                    id != :me 
+                WHERE
+                    id != :me
                     AND floor_id = :floor
                     AND (type = 'GIR' OR type = 'BEM')
                     AND abs((pos_x + width/2) - :old_bound) < :eps
-            """)
-            await db.execute(query, {"new_bound": new_min_x, "old_bound": old_min_x, "me": member.id, "floor": member.floor_id, "eps": eps})
+                    {_lock_guard}
+                {_returning}
+            """, {"new_bound": new_min_x, "old_bound": old_min_x, "me": member.id, "floor": member.floor_id, "eps": eps})
 
         # BOTTOM
         if abs(dy_bottom) > 1e-4:
-             query = text("""
+            await _deform(f"""
                 UPDATE members
-                SET 
+                SET
                     depth = (pos_y + depth/2) - :new_bound,
                     pos_y = (:new_bound + (pos_y + depth/2)) / 2,
                     geometry = ST_MakeEnvelope(pos_x - width/2, :new_bound, pos_x + width/2, pos_y + depth/2, 0)
-                WHERE 
-                    id != :me 
+                WHERE
+                    id != :me
                     AND floor_id = :floor
                     AND (type = 'GIR' OR type = 'BEM')
                     AND abs((pos_y - depth/2) - :old_bound) < :eps
-            """)
-             await db.execute(query, {"new_bound": new_max_y, "old_bound": old_max_y, "me": member.id, "floor": member.floor_id, "eps": eps})
+                    {_lock_guard}
+                {_returning}
+            """, {"new_bound": new_max_y, "old_bound": old_max_y, "me": member.id, "floor": member.floor_id, "eps": eps})
 
         # TOP
         if abs(dy_top) > 1e-4:
-             query = text("""
+            await _deform(f"""
                 UPDATE members
-                SET 
+                SET
                     depth = :new_bound - (pos_y - depth/2),
                     pos_y = ((pos_y - depth/2) + :new_bound) / 2,
                     geometry = ST_MakeEnvelope(pos_x - width/2, pos_y - depth/2, pos_x + width/2, :new_bound, 0)
-                WHERE 
-                    id != :me 
+                WHERE
+                    id != :me
                     AND floor_id = :floor
                     AND (type = 'GIR' OR type = 'BEM')
                     AND abs((pos_y + depth/2) - :old_bound) < :eps
-            """)
-             await db.execute(query, {"new_bound": new_min_y, "old_bound": old_min_y, "me": member.id, "floor": member.floor_id, "eps": eps})
+                    {_lock_guard}
+                {_returning}
+            """, {"new_bound": new_min_y, "old_bound": old_min_y, "me": member.id, "floor": member.floor_id, "eps": eps})
 
-        await db.commit()
+        # 自動追随で動いた部材ぶんの記録（人の操作とは別行・別 action_type）。
+        # 追随が0件なら entries は空で、commit だけが行われる
+        await log_operations(db, [
+            build_entry(
+                user_id=current_user.id,
+                project_id=member.floor.project_id,
+                action_type=ACTION_AUTO_ADJUST,
+                target_table=AUDIT_TABLE,
+                target_id=UUID(mid),
+                target_name=(after or {}).get("name"),
+                old_value=deform_before.get(mid),
+                new_value=after,
+                ai_instruction=f"部材 {member.name} の寸法変更に追随して自動調整",
+            )
+            for mid, after in deform_after.items()
+        ])
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member_id)
 
@@ -633,6 +938,7 @@ async def delete_member(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_member_editable),
 ):
     """部材を削除"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -643,14 +949,31 @@ async def delete_member(
 
     member = await verify_member_access(db, member_id, org_id)
 
-    if member.is_locked:
+    # 人手ロック・承認由来ロックのどちらでも削除させない（2026-08-03 段階4-4）
+    if member.is_locked or member.is_locked_by_approval:
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="この部材はロックされています"
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この部材はロックされています（確定済みの数量は削除できません）"
         )
 
+    # 削除も「消えた事実」と消えた値を残す。削除された部材は後から参照できないので、
+    # ここで前の値を残さないと「何本あったはずか」を誰も確かめられなくなる
+    removed = member_snapshot(member)
+    project_id = member.floor.project_id
+    member_name = member.name
+
     await db.delete(member)
-    await db.commit()
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_DELETE,
+        target_table=AUDIT_TABLE,
+        target_id=member_id,
+        target_name=member_name,
+        old_value=removed,
+        new_value=None,
+    )])
 
     return {"message": "削除しました"}
 
@@ -712,6 +1035,7 @@ async def bulk_update_members(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
 ):
     """部材を一括更新（レビュー承認・型枠区分の一括変更等）
 
@@ -731,7 +1055,7 @@ async def bulk_update_members(
             detail="部材を更新する権限がありません",
         )
 
-    await verify_floor_access(db, floor_id, org_id)
+    floor = await verify_floor_access(db, floor_id, org_id)
 
     safe_updates = _validate_bulk_updates(body.updates)
     if not safe_updates:
@@ -744,6 +1068,17 @@ async def bulk_update_members(
     if _HUMAN_DECISION_FIELDS & set(safe_updates) and "is_confirmed" not in safe_updates:
         safe_updates["is_confirmed"] = True
 
+    # 変更前の値（監査ログ）。ロック中で除外される部材も含めて引き、
+    # 実際に書き換わった ID だけを後で突き合わせる
+    # safe_updates のキーは _BULK_ALLOWED_FIELDS で検証済み＝実在する列だけ
+    audit_fields = ("name",) + tuple(safe_updates.keys())
+    before_rows = (await db.execute(
+        select(Member).where(
+            Member.floor_id == floor_id, Member.id.in_(body.member_ids)
+        )
+    )).scalars().all()
+    before_by_id = {m.id: member_snapshot(m, audit_fields) for m in before_rows}
+
     # ORM の update を使う（Enum 列に文字列を渡しても型が解決される。
     # 生SQLの text() だと enum 列への代入で型キャストを自前で書く必要がある）
     result = await db.execute(
@@ -753,15 +1088,40 @@ async def bulk_update_members(
             Member.id.in_(body.member_ids),
             # ロック済みは人間確定値。一括操作で巻き込まない
             or_(Member.is_locked.is_(False), Member.is_locked.is_(None)),
+            # 承認由来のロック（案件確定）も同じく巻き込まない。
+            # ルート入口の require_floor_editable が承認済み案件を 409 で止めるので
+            # 通常は到達しないが、ロックの意味を1箇所でしか守らない状態にしない
+            # （書込ガードは常に「人手ロック OR 承認ロック」の OR・2026-08-03 段階4-4）
+            or_(Member.is_locked_by_approval.is_(False),
+                Member.is_locked_by_approval.is_(None)),
         )
         .values(**safe_updates)
+        # 書き換わった部材を ID で受け取る（件数だけでは、どの部材を直したかの
+        # 記録が残せない＝一括更新だけ監査ログに穴があく）
+        .returning(Member.id)
         .execution_options(synchronize_session=False)
     )
-    await db.commit()
+    updated_ids = [row[0] for row in result.fetchall()]
+
+    # 書き換わった部材ぶんの記録を N 件追記し、更新と同じトランザクションで確定させる
+    changed = {k: plain_value(v) for k, v in safe_updates.items()}
+    await log_operations(db, [
+        build_entry(
+            user_id=current_user.id,
+            project_id=floor.project_id,
+            action_type=ACTION_UPDATE,
+            target_table=AUDIT_TABLE,
+            target_id=mid,
+            target_name=(before_by_id.get(mid) or {}).get("name"),
+            old_value=before_by_id.get(mid),
+            new_value={**(before_by_id.get(mid) or {}), **changed},
+        )
+        for mid in updated_ids
+    ])
 
     # 実際に書き換わった件数を返す（指定件数を返すと、ロック済みで
     # 除外された分まで「更新しました」と嘘をつくことになる）
-    updated = result.rowcount or 0
+    updated = len(updated_ids)
     skipped = len(body.member_ids) - updated
     message = f"{updated} 件の部材を更新しました"
     if skipped > 0:

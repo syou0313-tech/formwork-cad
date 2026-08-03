@@ -10,7 +10,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.db.models import Project, User, BackgroundTask, TaskStatus
 from src.db.session import async_session_maker
 from src.services.calculation_service import CalculationService
@@ -105,6 +110,7 @@ async def recalculate(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """再計算を実行 (非同期: BackgroundTasks + SSE notifications)"""
     

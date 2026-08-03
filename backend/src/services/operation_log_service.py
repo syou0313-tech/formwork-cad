@@ -1,14 +1,128 @@
-"""
-操作ログ記録サービス
+"""操作ログ（監査ログ）記録サービス
 
-API 層から切り出した純粋なサービス関数。
-ai_agent.py / operation_log API の両方から参照する。
+「誰が・いつ・何を・いくつからいくつへ直したか」を operation_logs へ **追記**する。
+ゼネコンへ出す数字を扱う製品なので、人が数量に触った事実が残らない経路を作らない。
+
+## 追記専用（append-only）
+- このモジュールは INSERT しか出さない。UPDATE / DELETE を書かない
+- 取り消し（undo）も元の行を消さず、取り消しを1件追記して表す
+  （履歴を消す取り消しは監査にならない）
+- テーブル定義の正典は alembic `20260803_operation_logs` と `db/models.OperationLog`。
+  旧実装はここで `CREATE TABLE IF NOT EXISTS` を毎回投げていたが、
+  「書き込みが起きるまでテーブルが存在しない」＝制約も索引も無い表が黙って生える
+  状態だったので削除した（2026-08-03 段階4-5）
+
+## 記録に失敗したら、変更ごと巻き戻す
+log_operations() が commit を担う。呼び出し側は
+「値の書き換え → flush → log_operations()」の順に並べることで、
+**変更と記録が同じトランザクション**で確定する。
+記録に失敗した場合はロールバックして 500 を返す（記録の無い変更を DB に残さない）。
 """
+import logging
 from uuid import UUID
 
+from fastapi import HTTPException
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.services.calculation_staleness import mark_stale_for_log_entries
+
+logger = logging.getLogger(__name__)
+
+# old_value / new_value は JSONB。型を明示しないと asyncpg に dict がそのまま渡り
+#   asyncpg.exceptions.DataError: 'dict' object has no attribute 'encode'
+# で **記録そのものが失敗する**（2026-08-03 実測。text() は列の型を知らないため、
+# SQLAlchemy が dict → JSON 文字列へ変換する経路が働いていなかった）。
+# 変更前後の値を渡す呼び出しはこれに当たって監査ログを1件も残せていなかった。
+_INSERT_SQL = text("""
+    INSERT INTO operation_logs
+    (user_id, project_id, action_type, target_table, target_id,
+     target_name, old_value, new_value, ai_instruction, undone_log_id)
+    VALUES
+    (:user_id, :project_id, :action_type, :target_table, :target_id,
+     :target_name, :old_value, :new_value, :ai_instruction, :undone_log_id)
+""").bindparams(
+    bindparam("old_value", type_=JSONB),
+    bindparam("new_value", type_=JSONB),
+)
+
+_AUDIT_WRITE_FAILED = (
+    "変更を記録できなかったため保存を取り消しました。時間をおいて再実行してください"
+)
+
+
+def build_entry(
+    *,
+    user_id: UUID | None,
+    project_id: UUID,
+    action_type: str,
+    target_table: str,
+    target_id: UUID | None,
+    target_name: str | None = None,
+    old_value: dict | None = None,
+    new_value: dict | None = None,
+    ai_instruction: str | None = None,
+    undone_log_id: UUID | None = None,
+) -> dict:
+    """1件ぶんの記録を組み立てる（列の取りこぼしを1箇所で防ぐ）"""
+    return {
+        "user_id": user_id,
+        "project_id": project_id,
+        "action_type": action_type,
+        "target_table": target_table,
+        "target_id": target_id,
+        "target_name": target_name,
+        "old_value": old_value,
+        "new_value": new_value,
+        "ai_instruction": ai_instruction,
+        "undone_log_id": undone_log_id,
+    }
+
+
+async def log_operations(db: AsyncSession, entries: list[dict]) -> None:
+    """複数件をまとめて追記し、呼び出し側の変更ごと commit する
+
+    一括更新は N 件ぶんの記録が要る。1件ずつ commit すると
+    「途中まで記録されて途中で落ちる」状態が作れてしまうので、
+    N 件の追記と元の変更を1トランザクションで確定させる。
+
+    entries が空でも commit する（呼び出し側の変更を確定させるため）。
+
+    ## 「要再計算」の印もここで立てる（2026-08-03 段階4-6）
+    記録の入口に相乗りすることで、ルートごとに書いて回らなくても
+    「入力が変わったのに再計算していない」を大半の経路で取りこぼさない。
+    印を立てる UPDATE も同じトランザクションなので、
+    そのルートに関しては「部材は消えたのに印は立っていない」が起きない。
+    どのテーブルを数量の入力とみなすかは calculation_staleness.QUANTITY_INPUT_TABLES。
+
+    ## ⚠ ここは choke point ではない（2026-08-03 段階4 是正）
+    旧版のこの docstring には「数量に触る API は全て…に揃っている＝
+    **記録されない数量変更は存在しない**」と書かれていたが、**これは偽だった**。
+    実測（PROBE_C）で階の削除は operation_logs 0 件、スナップショット復元と
+    AI 取込の置き換えも記録なしだった。誤った不変条件をコメントで固定するのは、
+    無いより有害（新しい書込ルートを足す人が「ここを通せば載る」と誤解する）。
+
+    現在は上記3経路にも log_operations を通したが、**構造的な保証ではない**。
+    ORM の cascade・生 SQL の DELETE・celery タスク内の直接書込は
+    この関数を通らずに数量を変えられる。新しい書込ルートを足すときは、
+    この関数を呼ぶ責任が呼び出し側にある。
+    機械確認は tests/test_operation_log.py の走査テスト（数量に効く代表ルートが
+    記録を残すこと）で行う。ここを「全部通る」と書き直さないこと。
+    """
+    try:
+        if entries:
+            # executemany（1文 + パラメータ配列）。JSONB のバインド型は _INSERT_SQL で指定済み
+            await db.execute(_INSERT_SQL, entries)
+            await mark_stale_for_log_entries(db, entries)
+        await db.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        await db.rollback()
+        logger.exception("監査ログを記録できなかったため変更を取り消しました (%d 件)",
+                         len(entries))
+        raise HTTPException(status_code=500, detail=_AUDIT_WRITE_FAILED)
 
 
 async def log_operation(
@@ -22,51 +136,64 @@ async def log_operation(
     old_value: dict = None,
     new_value: dict = None,
     ai_instruction: str = None,
+    undone_log_id: UUID = None,
 ):
-    """操作をログに記録"""
-    create_table = text("""
-        CREATE TABLE IF NOT EXISTS operation_logs (
-            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-            user_id UUID NOT NULL,
-            project_id UUID NOT NULL,
-            action_type VARCHAR(50),
-            target_table VARCHAR(50),
-            target_id UUID,
-            target_name VARCHAR(255),
-            old_value JSONB,
-            new_value JSONB,
-            ai_instruction TEXT,
-            created_at TIMESTAMP DEFAULT NOW()
-        );
-    """)
-    await db.execute(create_table)
+    """操作を1件ログに記録する（既存呼び出しと同じ入口）"""
+    await log_operations(db, [build_entry(
+        user_id=user_id,
+        project_id=project_id,
+        action_type=action_type,
+        target_table=target_table,
+        target_id=target_id,
+        target_name=target_name,
+        old_value=old_value,
+        new_value=new_value,
+        ai_instruction=ai_instruction,
+        undone_log_id=undone_log_id,
+    )])
 
-    # old_value / new_value は JSONB。型を明示しないと asyncpg に dict がそのまま渡り
-    #   asyncpg.exceptions.DataError: 'dict' object has no attribute 'encode'
-    # で **記録そのものが失敗する**（2026-08-03 実測。text() は列の型を知らないため、
-    # SQLAlchemy が dict → JSON 文字列へ変換する経路が働いていなかった）。
-    # 変更前後の値を渡す呼び出し（ai_agent の UPDATE・補助項目の上書き）は
-    # これに当たって監査ログを1件も残せていなかった。bindparam で型を与えて是正する
-    insert_sql = text("""
-        INSERT INTO operation_logs
-        (user_id, project_id, action_type, target_table, target_id,
-         target_name, old_value, new_value, ai_instruction)
-        VALUES
-        (:user_id, :project_id, :action_type, :target_table, :target_id,
-         :target_name, :old_value, :new_value, :ai_instruction)
-    """).bindparams(
-        bindparam("old_value", type_=JSONB),
-        bindparam("new_value", type_=JSONB),
-    )
-    await db.execute(insert_sql, {
-        "user_id": user_id,
-        "project_id": project_id,
-        "action_type": action_type,
-        "target_table": target_table,
-        "target_id": target_id,
-        "target_name": target_name,
-        "old_value": old_value,
-        "new_value": new_value,
-        "ai_instruction": ai_instruction,
-    })
-    await db.commit()
+
+# ============================================================
+# 変更前後の値をそろえて取るためのスナップショット
+# ============================================================
+
+# 部材のうち **数量・金額に効く列**。ここに無い列を記録しても監査の役に立たないし、
+# 逆にここが欠けると「面積が変わったのに前後の値が分からない」記録になる。
+# undo（api/operation_log.py）が書き戻せる列はこの部分集合。
+MEMBER_AUDIT_FIELDS = (
+    "name", "type", "width", "depth", "height",
+    "pos_x", "pos_y", "pos_z",
+    "formwork_type", "location_type",
+    "is_confirmed", "is_locked", "is_deleted", "needs_review", "review_reason",
+    "properties",
+)
+
+OPENING_AUDIT_FIELDS = ("name", "type", "width", "height", "offset_x", "offset_z")
+
+GRID_AUDIT_FIELDS = ("axis_type", "label", "coordinate")
+
+
+def plain_value(value):
+    """JSONB に入れられる素の値へ落とす（Enum・UUID・数値・dict）"""
+    if value is None or isinstance(value, (bool, int, float, str, dict, list)):
+        return value
+    if hasattr(value, "value"):  # Enum
+        return value.value
+    return str(value)
+
+
+def _snapshot(obj, fields: tuple[str, ...]) -> dict:
+    return {f: plain_value(getattr(obj, f, None)) for f in fields}
+
+
+def member_snapshot(member, fields: tuple[str, ...] = MEMBER_AUDIT_FIELDS) -> dict:
+    """部材の監査対象列を辞書にする（変更前・変更後で同じ関数を使う）"""
+    return _snapshot(member, fields)
+
+
+def opening_snapshot(opening) -> dict:
+    return _snapshot(opening, OPENING_AUDIT_FIELDS)
+
+
+def grid_snapshot(grid) -> dict:
+    return _snapshot(grid, GRID_AUDIT_FIELDS)

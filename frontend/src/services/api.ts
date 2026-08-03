@@ -129,8 +129,14 @@ export const projectsApi = {
         const res = await api.post(`/api/projects/${projectId}/approve`, data);
         return res.data;
     },
-    revokeApproval: async (projectId: string) => {
-        const res = await api.post(`/api/projects/${projectId}/revoke-approval`);
+    // body は任意。旧承認（承認直前の元値が記録されていない案件）は
+    // { keep_quantities_as_is: true } を付けたときだけ解除できる
+    // ＝数量を推測で割り戻さない代わりに、確定だけ解除する出口（2026-08-03 段階4）
+    revokeApproval: async (
+        projectId: string,
+        data?: { keep_quantities_as_is?: boolean },
+    ) => {
+        const res = await api.post(`/api/projects/${projectId}/revoke-approval`, data ?? null);
         return res.data;
     },
 };
@@ -312,6 +318,13 @@ export const breakdownApi = {
             legal_welfare_blocked: boolean;
             /** その理由・直し方（文言はサーバが持つ＝Excel と食い違わせない） */
             legal_welfare_note: string;
+            /** 保存されている数量が現在の入力より古い可能性（null＝古くない・2026-08-03 段階4）。
+             *  帳票側に警告が1件も無く、古い案件でも内訳書が無警告で出せた欠陥の是正 */
+            stale_warning: {
+                stale: boolean;
+                reason_ja?: string;
+                message_ja?: string;
+            } | null;
         };
     },
 };
@@ -698,8 +711,10 @@ export const invitationsApi = {
 
 // 操作ログ API（AI窓口エージェントの履歴・元に戻す）
 export const operationLogsApi = {
-    list: async <T = unknown>(projectId: string) =>
-        (await api.get<T>('/api/operation-logs', { params: { project_id: projectId } })).data,
+    list: async <T = unknown>(projectId: string, limit?: number) =>
+        (await api.get<T>('/api/operation-logs', {
+            params: { project_id: projectId, ...(limit ? { limit } : {}) },
+        })).data,
     undo: async <T = unknown>(projectId: string) =>
         (await api.post<T>('/api/operation-logs/undo', null, { params: { project_id: projectId } })).data,
 };

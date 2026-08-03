@@ -19,6 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Member
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 
 logger = logging.getLogger(__name__)
 
@@ -235,14 +236,34 @@ class AIAgentService:
             old_data = {plan.field: float(plan.old_value) if plan.old_value else None}
             new_data = {plan.field: float(plan.new_value)}
 
-            # 更新実行
+            # 更新実行。
+            #
+            # ロックガード（2026-08-03 段階4 是正）:
+            #   旧実装は `UPDATE members SET {field} = :value WHERE id = :id` で、
+            #   人手ロック（is_locked）も承認凍結（is_locked_by_approval）も見ずに
+            #   書き換えていた。実測で承認済み案件の部材寸法が AI 経由で変更でき、
+            #   その後の再計算・帳票の前提が黙って動いた。
+            #   他の書込経路（members API・幾何計算・積算）と同じ正典の述語を使う。
+            #   API 側（require_pending_action_project_editable）と二重の防波堤。
             update_sql = text(f"""
-                UPDATE members SET {plan.field} = :value WHERE id = :id
+                UPDATE members SET {plan.field} = :value
+                WHERE id = :id AND {MEMBER_WRITABLE_PREDICATE}
             """)
-            await db.execute(update_sql, {
+            updated = await db.execute(update_sql, {
                 "value": float(plan.new_value),
                 "id": plan.target_id
             })
+
+            # 0 行なら「変更しました」と言わない（黙って何もしないのが一番危ない）
+            if not updated.rowcount:
+                await db.rollback()
+                return {
+                    "success": False,
+                    "message": (
+                        f"{plan.target_name} は確定済み（ロック中）のため変更できません。"
+                        f"先にロックを解除してください"
+                    ),
+                }
 
             # 操作ログを記録
             await log_operation(

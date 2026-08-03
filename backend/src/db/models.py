@@ -8,7 +8,20 @@ from datetime import datetime, timedelta
 from uuid import uuid4
 
 from geoalchemy2 import Geometry
-from sqlalchemy import Boolean, Column, DateTime, Enum, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, relationship
 from sqlalchemy.sql import func
@@ -163,6 +176,32 @@ class Project(Base):
     # }
     settings = Column(JSONB, nullable=True)
 
+    # 再計算が必要な状態（2026-08-03 段階4-6）。
+    # NULL = 保存されている数量が現在の入力（部材・開口・通り芯・案件設定）と一致している。
+    # 値が入っている = **その時刻に入力が変わったのに、まだ計算し直していない**。
+    #
+    # なぜ列で持つか:
+    #     着手時の実測では `is_dirty` という名前が projects.py の
+    #     `getattr(m, 'is_dirty', False)` 1箇所にしか無く、モデルにも migration にも
+    #     存在しなかった＝**常に False**。そのため一覧の計算状況は
+    #     どんなに入力を変えても「✓ 計算済み」と出続けた。
+    #     実データで保存値と再計算値が 30.16 m² 食い違ったまま「計算済み」と
+    #     表示される状態を確認している。帳票が再計算しなくなった以上（段階4-2）、
+    #     この食い違いは黙って提出物へ乗るので、事実として記録する。
+    #
+    # なぜ部材単位（members.is_dirty）ではなく案件単位か:
+    #     立てる契機の半分は案件設定（小口の扱い・安全率）で、部材の列では表せない。
+    #     設定変更のたびに全部材へ UPDATE を打つのは、意味も性能も悪い。
+    #     「この案件の保存値は古い」は案件単位の事実である。
+    #
+    # 下ろすのは再計算の完了時だけ。しかも **計算開始時刻より古い印だけ**を消す
+    # （計算中に人が部材を触ったら、その印は残す。消すと最も危ない沈黙になる）。
+    # 正典: src/services/calculation_staleness.py
+    calculation_stale_at = Column(DateTime, nullable=True)
+    # 何をしたから再計算が要るのか（人が読む短い日本語。例「部材の削除」「小口の扱いの変更」）。
+    # 理由を出さないバッジは「とりあえず押しておく」になって形骸化する。
+    calculation_stale_reason = Column(String(200), nullable=True)
+
     # Relationships
     organization = relationship("Organization", back_populates="projects")
     creator = relationship("User", back_populates="created_projects")
@@ -303,7 +342,20 @@ class Member(Base):
 
     # Safety & Workflow flags
     is_confirmed = Column(Boolean, default=False)
+    # 人が個別に掛けたロック（＝この部材の値は人が決めた確定値）。
+    # 承認・承認取消はこの列を**一切触らない**（2026-08-03 段階4-4）。
+    # 旧実装は承認時に全部材へ true を立て、取消時に条件なしで全解除していたため、
+    # 人が確定させた値のロックまで一括で外れ、次の再計算で黙って上書きされていた。
     is_locked = Column(Boolean, default=False)
+    # 承認由来のロック（＝案件が確定済みなので全部材が凍結されている）。
+    # 人手ロック（is_locked）と意味が違うので別列にする。
+    #   - 書込ガードは 2 列の OR（どちらかが立っていれば再計算・取込は書かない）
+    #   - 採用値の系統選択（locked / geometry_b / estimation_a）は is_locked だけを見る
+    #     ＝承認しても採用する系統は変わらない（承認の瞬間に数量が動かない）
+    #   - 承認取消はこの列だけを下ろす（人手ロックは残る）
+    # 安全率を適用したかどうかの冪等トークンも兼ねる（下の pre_approval_* 参照）。
+    is_locked_by_approval = Column(Boolean, default=False, server_default="false",
+                                   nullable=False)
     is_deleted = Column(Boolean, default=False)
     is_snapped = Column(Boolean, default=False)
     confidence_score = Column(Float, default=1.0)
@@ -342,6 +394,16 @@ class Member(Base):
     formwork_area = Column(Float, nullable=True)
     formwork_area_sfcgal = Column(Float, nullable=True)
     effective_area = Column(Float, nullable=True)
+
+    # 承認直前の元値（2026-08-03 段階4-3）。承認時に安全率を掛ける前の値をそのまま退避し、
+    # 承認取消では**代入で書き戻す**（除算で戻さない）。
+    # なぜ除算ではだめか:
+    #   1. float の乗除は往復で元値に戻る保証が無い（x*1.1/1.1 ≠ x になる部材が出る）
+    #   2. 旧実装の取消は条件なしの一律除算で、掛かっていない部材まで 1/1.1 され約9%過小になった
+    # NULL = 承認による安全率適用を受けていない（＝戻すべき元値が無い）。
+    # is_locked_by_approval と対で書き込まれ、対で NULL に戻る。
+    pre_approval_formwork_area = Column(Float, nullable=True)
+    pre_approval_formwork_area_sfcgal = Column(Float, nullable=True)
 
     needs_review = Column(Boolean, default=False)
     review_reason = Column(String(255), nullable=True)
@@ -701,6 +763,66 @@ class AuxiliaryItemOverride(Base):
     overridden_by = Column(UUID(as_uuid=True),
                            ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     overridden_at = Column(DateTime, server_default=func.now(), nullable=False)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
+class OperationLog(Base):
+    """人が数量を直した記録（監査ログ・2026-08-03 段階4-5）
+
+    ゼネコンへ出す数字を扱う製品なので「誰が・いつ・何を・いくつからいくつへ」変えたかが
+    残っていなければならない。それまでこのテーブルは **alembic に存在せず**、
+    operation_log_service の `CREATE TABLE IF NOT EXISTS` が初回書き込み時に作る設計だった
+    （＝正式なスキーマでも制約でも無い状態）。ここで正式なテーブルとして定義する。
+
+    ## 追記専用（append-only）
+    このテーブルへ UPDATE / DELETE を出すコードを書かない。
+    取り消し（undo）も **元の行を消さずに** 取り消し1件を追記して表す
+    （履歴を消す取り消しは監査にならない）。
+    唯一の削除経路は project 削除時の ON DELETE CASCADE で、
+    これは案件そのものが消える場合に限られる。
+
+    ## seq がある理由
+    created_at の既定は now()＝**トランザクション開始時刻**なので、一括更新のように
+    1トランザクションで N 行入れると created_at が全て同値になり「直前の操作」を
+    時刻では決められない。挿入順を機械的に保つ連番を別に持つ。
+
+    ## user_id が NULL 許容な理由
+    利用者を削除しても履歴を消さない（ON DELETE SET NULL）。
+    誰か分からなくなるが、操作があった事実と前後の値は残る方が監査上正しい。
+    """
+    __tablename__ = "operation_logs"
+    __table_args__ = (
+        # 案件の履歴を新しい順に引く（GET /api/operation-logs）
+        Index("ix_operation_logs_project_seq", "project_id", "seq"),
+        # 「この部材に何があったか」を引く
+        Index("ix_operation_logs_target", "target_table", "target_id"),
+    )
+
+    # 記録は生SQLの INSERT で入る（列を1箇所に揃えるため）。Python 側の default は
+    # ORM 経由でしか効かないので、DB 側の既定値を必ず持たせる
+    # （alembic の定義と同じ形。ここがずれると本番だけ id が NULL で落ちる）
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4,
+                server_default=func.gen_random_uuid())
+    seq = Column(BigInteger, Identity(always=False), nullable=False, unique=True)
+    # 操作者。削除されても履歴は残す
+    user_id = Column(UUID(as_uuid=True),
+                     ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    project_id = Column(UUID(as_uuid=True),
+                        ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    # UPDATE / INSERT / DELETE / BULK_UPDATE / UNDO / AUX_OVERRIDE / AUX_OVERRIDE_CLEAR 等
+    action_type = Column(String(50), nullable=False)
+    # 対象テーブル名（members / openings / grids / auxiliary_item_overrides）。
+    # target_id は複数テーブルを指すため FK は張らない（削除済みの行の履歴も残す）
+    target_table = Column(String(50), nullable=False)
+    target_id = Column(UUID(as_uuid=True), nullable=True)
+    target_name = Column(String(255), nullable=True)
+    old_value = Column(JSONB, nullable=True)
+    new_value = Column(JSONB, nullable=True)
+    ai_instruction = Column(Text, nullable=True)
+    # 取り消し行がどのログを取り消したか。同じログを二重に取り消さないための印でもある
+    undone_log_id = Column(UUID(as_uuid=True),
+                           ForeignKey("operation_logs.id", ondelete="CASCADE"),
+                           nullable=True)
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 

@@ -14,9 +14,17 @@ from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+from src.services.calculation_staleness import mark_stale
+from src.services.operation_log_service import build_entry, log_operations
 from src.db.models import Member, Anchor, Floor
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 
 logger = logging.getLogger(__name__)
+
+
+def _f_or_none(value):
+    """監査ログ（JSONB）へ入れる数値。Decimal/None を素の float/None にする"""
+    return None if value is None else float(value)
 
 # 通り芯を参照して長さ・位置が決まる部材型（正典）。
 # 受け入れゲート（extraction_validation_service）も同じ定義を使い、
@@ -355,6 +363,35 @@ class ImportPipelineService:
         return cleaned or None
 
     @staticmethod
+    async def _assert_not_approved(db: AsyncSession, project_id: UUID) -> None:
+        """承認（確定）済みなら取込を中止する（書き込み直前の再判定）
+
+        入口の依存（require_project_editable）はリクエスト受付時にしか効かない。
+        非同期取込は数分〜1時間走るので、その間に承認されると
+        **承認後に部材が増える**（新規 INSERT は MEMBER_WRITABLE_PREDICATE の対象外）。
+
+        ConflictError（409）で上げる。承認済みプロジェクトへの書込拒否と同じ扱い。
+        """
+        from src.core.exceptions import ConflictError
+
+        row = (await db.execute(
+            text("SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": str(project_id)},
+        )).first()
+        if row is None:
+            return
+        if (row.settings or {}).get("status") == "approved":
+            raise ConflictError(
+                message=(
+                    "取込の実行中にこのプロジェクトが承認（確定）されたため、"
+                    "部材を登録せずに中止しました。"
+                    "承認を取り消してから取込をやり直してください"
+                    "（確定した数量が黙って増えることを防ぐための制限です）"
+                ),
+                details={"project_id": str(project_id)},
+            )
+
+    @staticmethod
     async def run_import_pipeline(
         db: AsyncSession,
         project_id: UUID,
@@ -523,6 +560,18 @@ class ImportPipelineService:
                 ))
 
             # 3. 部材をDBに登録
+            #
+            # ## 書き込み直前に承認状態を見る（2026-08-03 段階4 是正）
+            # require_project_editable は **リクエストを受け付けた瞬間**にしか
+            # 評価されない。この処理は celery タスク（soft_time_limit 600〜3600秒）で、
+            # AI 解析に数分かかる。その間に人が承認ボタンを押すと、
+            # 承認後に部材が INSERT されて確定総数量が黙って増えていた。
+            # 既存部材の UPDATE は MEMBER_WRITABLE_PREDICATE で守られるが、
+            # **新規 INSERT は述語の対象外**なので、ここで見るしかない。
+            # 「取込を投げてから承認ボタンを押す」は現場で普通に起きる順序で、
+            # 増えた分は承認スナップショットにも安全率にも乗らない。
+            await ImportPipelineService._assert_not_approved(db, project_id)
+
             # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
             #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
             # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
@@ -538,15 +587,51 @@ class ImportPipelineService:
                 ))
                 await db.flush()
 
+                # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
+                # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
+                # 「取込で置き換えたら部材が減っていた、誰がやったか記録が無い」が
+                # 成立していた（同じ「部材が消える」事実なのに、
+                # DELETE /api/members/{id} だけが記録されている状態）。
+                doomed = (await db.execute(
+                    text(f"""
+                        SELECT id, name, type, width, depth, height,
+                               pos_x, pos_y, pos_z
+                        FROM members
+                        WHERE floor_id = :fid
+                          AND {MEMBER_WRITABLE_PREDICATE}
+                          AND COALESCE(is_confirmed, false) = false
+                    """),
+                    {"fid": floor_id}
+                )).fetchall()
+
                 await db.execute(
-                    text("""
+                    text(f"""
                         DELETE FROM members
                         WHERE floor_id = :fid
-                          AND COALESCE(is_locked, false) = false
+                          AND {MEMBER_WRITABLE_PREDICATE}
                           AND COALESCE(is_confirmed, false) = false
                     """),
                     {"fid": floor_id}
                 )
+                if doomed:
+                    await db.flush()
+                    await log_operations(db, [build_entry(
+                        user_id=None,
+                        project_id=project_id,
+                        action_type="DELETE",
+                        target_table="members",
+                        target_id=r.id,
+                        target_name=r.name,
+                        old_value={"name": r.name, "type": r.type,
+                                   "width": _f_or_none(r.width),
+                                   "depth": _f_or_none(r.depth),
+                                   "height": _f_or_none(r.height),
+                                   "pos_x": _f_or_none(r.pos_x),
+                                   "pos_y": _f_or_none(r.pos_y),
+                                   "pos_z": _f_or_none(r.pos_z)},
+                        new_value=None,
+                        ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
+                    ) for r in doomed])
                 logger.info(f"Cleared unconfirmed members for floor {floor_id} (locked/confirmed preserved)")
             else:
                 logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
@@ -730,6 +815,41 @@ class ImportPipelineService:
             else:
                 logger.info("Skipping Spatial Calculation (batch mode: run once at the end)")
                 calc_result = {"skipped": True}
+
+            # 取込後は必ず「要再計算」を立てる（2026-08-03 段階4-6）。
+            # run_calculation=True で走るのは run_full_pipeline ＝ **B（幾何）だけ**で、
+            # 採用値のもう一方 A（EstimationService の積算式）はこの経路では走らない
+            # （実測: EstimationService.calculate_project の呼び出しは
+            #  tasks/calculation_tasks.py と api/calculation_detail.py にしか無い）。
+            # STR/PIT/RWL 等 A が唯一のソースの部材は、取込直後まだ面積を持っていない。
+            # 「取り込んだ＝出せる」と誤解させないために、事実として印を残す。
+            await mark_stale(
+                db, project_id, f"図面の取込（部材{len(new_members)}件）")
+
+            # 取込による部材の増加も監査対象（2026-08-03 段階4 是正）。
+            # 1本ずつ足す POST /api/floors/{id}/members は記録されるのに、
+            # 数百本を一度に足す取込が記録ゼロだと「いつ何本増えたか」が残らない。
+            # 本数が多いので1件に集約する（個々の中身は部材行と
+            # 「自動保存 (AI取込前)」スナップショットに残る）。
+            # target_table は snapshots と同じ理由で members にしない
+            # （mark_stale_for_log_entries が上の具体的な理由を上書きしてしまう）。
+            if new_members:
+                await db.flush()
+                await log_operations(db, [build_entry(
+                    user_id=None,
+                    project_id=project_id,
+                    action_type="IMPORT",
+                    target_table="drawings",
+                    target_id=drawing_id,
+                    target_name=f"page {page}",
+                    old_value=None,
+                    new_value={"floor_id": str(floor_id),
+                               "inserted_member_count": len(new_members),
+                               "mode": mode},
+                    ai_instruction=f"図面の取込（page {page}・{mode}）",
+                )])
+            else:
+                await db.commit()
 
             return {
                 "status": "SUCCESS",

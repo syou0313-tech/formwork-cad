@@ -237,7 +237,9 @@ class TestEmbeddedHardwareIsRegisterable:
                 },
             }
 
-        monkeypatch.setattr(ibe_module.EstimationService, "calculate_project", fake_calc)
+        # 2026-08-03 段階4-2: 内訳書の入力元が「計算実行」から「保存値の読み取り」へ変わった
+        monkeypatch.setattr(
+            ibe_module.QuantityReadService, "read_project_quantities", fake_calc)
 
         def hardware_row(data):
             section = next(s for s in data["sections"] if s["key"] == "hardware")

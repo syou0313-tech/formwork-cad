@@ -51,7 +51,8 @@ def _summary():
 def mock_estimation(monkeypatch):
     async def fake_calc(db, project_id):
         return _summary()
-    monkeypatch.setattr(ibe_module.EstimationService, "calculate_project",
+    # 2026-08-03 段階4-2: 内訳書の入力元が「計算実行」から「保存値の読み取り」へ変わった
+    monkeypatch.setattr(ibe_module.QuantityReadService, "read_project_quantities",
                         AsyncMock(side_effect=fake_calc))
 
 

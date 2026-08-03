@@ -40,6 +40,19 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 階段詳細 (Stair Details)
             </h4>
 
+            {/*
+              * 単位の明示（2026-08-03 段階4 是正）
+              * このパネルは mm 欄（蹴上・踏面・側板のせい）と m 欄（踊り場）が
+              * 隣り合っている。旧実装は単位を placeholder だけで示していたため、
+              * 値を入れた瞬間に単位表示が消え、label にも単位が無かった。
+              * 踊り場に mm 感覚で 1200 と打つと 1200×1200＝1,440,000 m² が
+              * 数量に乗る（バックエンド側でも上限検査を追加済み）。
+              */}
+            <div className="mb-2 text-[10px] rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-amber-200">
+                単位が混在します: <span className="font-bold">蹴上・踏面・側板のせいは mm</span> ／
+                <span className="font-bold"> 踊り場は m</span>
+            </div>
+
             <div className="grid grid-cols-3 gap-2">
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">段数 (Steps)</label>
@@ -54,7 +67,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                     />
                 </div>
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">蹴上 (Riser)</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">蹴上 <span className="text-amber-400 font-bold">[mm]</span></label>
                     <input
                         type="number"
                         placeholder="mm"
@@ -66,7 +79,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                     />
                 </div>
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">踏面 (Tread)</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">踏面 <span className="text-amber-400 font-bold">[mm]</span></label>
                     <input
                         type="number"
                         placeholder="mm"
@@ -81,7 +94,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
 
             <div className="grid grid-cols-3 gap-2 mt-2">
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">側板のせい</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">側板のせい <span className="text-amber-400 font-bold">[mm]</span></label>
                     <input
                         type="number"
                         placeholder="mm"
@@ -93,7 +106,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                     />
                 </div>
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 幅</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 幅 <span className="text-sky-400 font-bold">[m]</span></label>
                     <input
                         type="number"
                         placeholder="m"
@@ -105,7 +118,7 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                     />
                 </div>
                 <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 奥行</label>
+                    <label className="text-[10px] text-gray-500 block mb-1">踊り場 奥行 <span className="text-sky-400 font-bold">[m]</span></label>
                     <input
                         type="number"
                         placeholder="m"

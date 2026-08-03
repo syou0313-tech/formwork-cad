@@ -1,16 +1,23 @@
 'use client';
 
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useRef } from 'react';
 import {
     useReactTable,
     getCoreRowModel,
     getSortedRowModel,
     createColumnHelper,
     SortingState,
+    Table,
 } from '@tanstack/react-table';
 import { toast } from 'sonner';
 import { useProjectStore, Member, FormworkType, LocationType } from '@/store/useProjectStore';
 import { HYBRID_B_TYPES } from '@/constants/calculation';
+import {
+    LENGTH_UNIT,
+    MAX_HEIGHT_M,
+    MAX_PLAN_DIMENSION_M,
+    toMetersDisplay,
+} from '@/constants/dimensions';
 import { EditableCell } from './EditableCell';
 import { membersApi } from '@/services/api';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
@@ -32,6 +39,74 @@ const LOCATION_TYPE_OPTIONS: { value: LocationType; label: string }[] = [
     { value: 'ABOVE_GROUND', label: '地上' },
     { value: 'EQUIPMENT_FOUNDATION', label: '設備' },
 ];
+
+// 貼り付けが展開する列を、表の左から右の順に並べたもの（2026-08-03 段階4-7）。
+// 編集できない列（種別・型枠面積等）は Excel と同じく飛ばして次の編集列へ進む。
+// この並びは表の列定義（下の columns）と同じ順序でなければならない
+const PASTE_COLUMN_ORDER = [
+    'name', 'width', 'depth', 'height', 'pos_x', 'pos_y', 'pos_z',
+] as const;
+
+// 数値として保存する列と、そのうち寸法（負・桁違いを弾く対象）
+const NUMERIC_COLUMN_IDS = new Set<string>(PASTE_COLUMN_ORDER.filter(id => id !== 'name'));
+const DIMENSION_COLUMN_IDS = new Set<string>(['width', 'depth', 'height']);
+
+const COLUMN_LABELS_JA: Record<string, string> = {
+    name: '名称', width: '幅', depth: '奥行', height: '高さ',
+    pos_x: 'X', pos_y: 'Y', pos_z: 'Z',
+};
+
+/**
+ * セル値の変換結果
+ *
+ * 判別可能ユニオン（{ok:true}|{ok:false}）にしないのは、この tsconfig が
+ * strict:false ＝ strictNullChecks 無効で、ok による絞り込みが効かないため。
+ */
+interface CoerceResult {
+    ok: boolean;
+    /** ok=true のときの保存値 */
+    value?: unknown;
+    /** ok=false のときの拒否理由（そのまま人に見せる） */
+    reason?: string;
+}
+
+/**
+ * 表のセルに入った文字列を保存値へ変換する（単位は m）
+ *
+ * 変換できない値・範囲外の値は **理由つきで拒否**して、元の値を変えない。
+ * 勝手に丸めたり 0 として扱ったりしない（推測で数量を動かさないため）。
+ * 上限は「物理的にあり得ない値」を弾く暫定値で、部材型ごとの範囲は
+ * バックエンド（src/api/members.py）が正典。ここは打った瞬間に気づかせる前段。
+ */
+function coerceCellValue(columnId: string, raw: unknown): CoerceResult {
+    if (!NUMERIC_COLUMN_IDS.has(columnId)) return { ok: true, value: raw };
+
+    const label = COLUMN_LABELS_JA[columnId] ?? columnId;
+    const text = String(raw ?? '').trim();
+    const num = Number(text);
+    if (text === '' || !Number.isFinite(num)) {
+        return { ok: false, reason: `${label}「${text}」は数値として読めません` };
+    }
+    if (DIMENSION_COLUMN_IDS.has(columnId)) {
+        // 座標は負を許す（アンカー基準の相対位置）が、寸法は負を取り得ない
+        if (num < 0) {
+            return { ok: false, reason: `${label} に負の値は指定できません（${num}）` };
+        }
+        const limit = columnId === 'height' ? MAX_HEIGHT_M : MAX_PLAN_DIMENSION_M;
+        if (num > limit) {
+            // 100 未満は mm 取り違えでなく単なる桁間違い（意味のない助言を出さない）
+            const hint = num >= 100 && num / 1000 <= limit
+                ? ` mm で入力していませんか（${num} mm なら ${num / 1000} と入力）。`
+                : '';
+            return {
+                ok: false,
+                reason: `${label} ${num} ${LENGTH_UNIT} は上限 ${limit} ${LENGTH_UNIT} を超えています。`
+                    + `単位は ${LENGTH_UNIT} です。${hint}`,
+            };
+        }
+    }
+    return { ok: true, value: num };
+}
 
 export const SpreadsheetPanel = () => {
     const [isGroupMode, setIsGroupMode] = React.useState(false);
@@ -184,43 +259,184 @@ export const SpreadsheetPanel = () => {
         }
     }, [selectedMemberIds, clearSelection, currentProject, fetchProject]);
 
+    // 検証済みの値を1行へ反映する。グループ化中の代表行は同名・同種別の全部材へ
+    //
+    // await できるようにした（2026-08-03 段階4 是正）。旧実装は戻り値を捨てており、
+    // 貼り付けが API 応答を待たずに成功トーストを出していた
+    // ＝『N セルに貼り付けました』の N が「保存に成功した数」ではなかった。
+    const applyRowUpdates = useCallback(async (
+        rowData: RowMember, updates: Record<string, unknown>,
+    ) => {
+        if (isGroupMode && rowData._isGroup) {
+            await updateMembersBy({ type: rowData.type, name: rowData.name }, updates);
+            return;
+        }
+        await updateMember(rowData.id, updates);
+    }, [isGroupMode, updateMember, updateMembersBy]);
+
+    // 単一セルの確定（入力・セレクタ）。単位は m ＝ mm 変換はしない（2026-08-03 段階4-7）
     const handleUpdateData = useCallback((rowIndex: number, columnId: string, value: unknown) => {
         const rowData = data[rowIndex];
         if (!rowData) return;
 
-        let finalValue = value;
+        const coerced = coerceCellValue(columnId, value);
+        if (!coerced.ok) {
+            toast.error(coerced.reason);
+            return;
+        }
+        void applyRowUpdates(rowData, { [columnId]: coerced.value });
+    }, [data, applyRowUpdates]);
 
-        // 数値型カラムのバリデーション強化 + MM変換 (UI:mm -> DB:m)
-        if (['width', 'depth', 'height', 'pos_x', 'pos_y', 'pos_z'].includes(columnId)) {
-            const numValue = parseFloat(value as string);
-            if (isNaN(numValue)) {
-                toast.error(`${columnId} には有効な数値を入力してください`);
-                return;
-            }
-            // 寸法は0以上であることを保証 (座標は負の値も許容)
-            if (['width', 'depth', 'height'].includes(columnId) && numValue < 0) {
-                toast.error(`${columnId} には0以上の値を入力してください`);
-                return;
-            }
-            // MM -> Meter Conversion
-            finalValue = numValue / 1000.0;
+    // 表インスタンスは columns の後に作られるので、貼り付けハンドラからは ref 経由で読む
+    // （columns → handlePasteMatrix → table の循環を避けるため）
+    const tableRef = useRef<Table<RowMember> | null>(null);
+
+    /**
+     * 複数セル貼り付け（2026-08-03 段階4-7）
+     *
+     * 旧実装は起点セルから DOM を辿って値を配っていたため、仮想化テーブルで
+     * 画面に描かれていない行が無言で捨てられていた（50行貼って十数行）。
+     * ここでは表の **行データ**（並べ替え後の順序）に対して当てるので、
+     * スクロール位置や描画状態に左右されない。
+     *
+     * 入らなかったぶんは必ず理由つきで知らせる。表の行数を超えた分を黙って
+     * 捨てると「全部入った」と誤認したまま提出まで進む。
+     */
+    const handlePasteMatrix = useCallback(async (
+        anchor: { rowIndex: number; columnId: string },
+        matrix: string[][],
+    ) => {
+        const tableInstance = tableRef.current;
+        if (!tableInstance) return;
+
+        const visualRows = tableInstance.getRowModel().rows;
+        const startRow = visualRows.findIndex(r => r.index === anchor.rowIndex);
+        const startCol = PASTE_COLUMN_ORDER.indexOf(
+            anchor.columnId as typeof PASTE_COLUMN_ORDER[number]
+        );
+        if (startRow < 0 || startCol < 0) {
+            toast.error('この列には貼り付けできません');
+            return;
         }
 
-        if (isGroupMode) {
-            // Bulk Update (Optimized)
-            if (rowData._isGroup) {
-                // Update all members with same Type and Name
-                updateMembersBy(
-                    { type: rowData.type, name: rowData.name },
-                    { [columnId]: finalValue }
-                );
+        let applied = 0;
+        let rowsBeyondTable = 0;
+        let cellsBeyondTable = 0;
+        let lockedRows = 0;
+        const rejected: string[] = [];
+
+        const pending: Array<{ rowData: RowMember; updates: Record<string, unknown> }> = [];
+        matrix.forEach((cells, dr) => {
+            const target = visualRows[startRow + dr];
+            if (!target) {
+                rowsBeyondTable++;
                 return;
+            }
+            const rowData = target.original;
+            if (rowData.is_locked || rowData.is_deleted) {
+                lockedRows++;
+                return;
+            }
+            // 1行ぶんをまとめてから1回で反映する。セルごとに反映すると
+            // 50行×7列の貼り付けで PUT が 350 本飛ぶ（1行1本なら 50 本）
+            const rowUpdates: Record<string, unknown> = {};
+            cells.forEach((cellText, dc) => {
+                const columnId = PASTE_COLUMN_ORDER[startCol + dc];
+                if (!columnId) {
+                    cellsBeyondTable++;
+                    return;
+                }
+                if (cellText === '') return;  // 空欄は「変更しない」
+                const coerced = coerceCellValue(columnId, cellText);
+                if (!coerced.ok) {
+                    rejected.push(`${dr + 1}行目: ${coerced.reason}`);
+                    return;
+                }
+                rowUpdates[columnId] = coerced.value;
+                applied++;
+            });
+            if (Object.keys(rowUpdates).length > 0) {
+                pending.push({ rowData, updates: rowUpdates });
+            }
+        });
+
+        // 貼り付け全体を **取り消し1回ぶん** として記録する（2026-08-03 段階4 是正）。
+        //
+        // 旧実装は1行につき1回 set() が走るため、50行の貼り付けだけで
+        // zundo の履歴（limit: 50）を丸ごと使い切っていた。結果、
+        //   (1) 貼り付け前の作業が Ctrl+Z で戻せなくなる
+        //   (2) 貼り付け自体を戻すには Ctrl+Z を50回（そのたびに PUT が飛ぶ）
+        //   (3) 51行以上貼ると貼り付け開始前の状態には戻れない
+        // ＝「列を1つずらして50行貼った」事故から復帰する手段が実質無かった。
+        // 記録を止めて一括で当て、終わってから **貼り付け直前の状態を1件だけ**積む。
+        // temporal は zundo ミドルウェアが付ける拡張。テスト等でストアを差し替えると
+        // 存在しないことがあるので、無ければ履歴の束ね方だけを諦めて貼り付けは通す
+        // （履歴の都合で保存そのものを落とさない）
+        const temporalStore = (useProjectStore as unknown as {
+            temporal?: {
+                getState: () => {
+                    pause: () => void; resume: () => void;
+                    pastStates: Array<Record<string, unknown>>;
+                };
+                setState: (s: Record<string, unknown>) => void;
+            };
+        }).temporal;
+        const snapshotBefore = useProjectStore.getState().currentProject;
+        if (pending.length > 0) {
+            temporalStore?.getState().pause();
+            try {
+                for (const { rowData, updates } of pending) {
+                    await applyRowUpdates(rowData, updates);
+                }
+            } finally {
+                if (temporalStore) {
+                    temporalStore.getState().resume();
+                    if (snapshotBefore) {
+                        temporalStore.setState({
+                            pastStates: [
+                                ...temporalStore.getState().pastStates,
+                                { currentProject: snapshotBefore },
+                            ],
+                            futureStates: [],
+                        });
+                    }
+                }
             }
         }
 
-        // Single Update
-        updateMember(rowData.id, { [columnId]: finalValue });
-    }, [data, updateMember, updateMembersBy, isGroupMode]);
+        if (applied > 0) {
+            // 件数は「前段チェックを通したセル数」。保存に失敗した部材があれば
+            // ストア側（updateMember / updateMembersBy）がサーバの理由つきで
+            // 別途トーストを出し、画面をサーバの正へ戻す
+            toast.success(`${applied} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
+        }
+
+        const problems: string[] = [];
+        if (rowsBeyondTable > 0) {
+            problems.push(
+                `${rowsBeyondTable} 行は表の行数を超えたため取り込んでいません`
+                + `（貼り付けは既存の行を書き換えます。先に部材を追加してください）`
+            );
+        }
+        if (cellsBeyondTable > 0) {
+            problems.push(`${cellsBeyondTable} セルは表の列数を超えたため取り込んでいません`);
+        }
+        if (lockedRows > 0) {
+            problems.push(`${lockedRows} 行はロック中／削除済みのため変更していません`);
+        }
+        if (rejected.length > 0) {
+            const head = rejected.slice(0, 3).join(' / ');
+            problems.push(
+                `${rejected.length} セルは値が不正のため取り込んでいません: ${head}`
+                + (rejected.length > 3 ? ' ほか' : '')
+            );
+        }
+        if (problems.length > 0) {
+            toast.error(problems.join('\n'));
+        } else if (applied === 0) {
+            toast.info('貼り付ける値がありませんでした');
+        }
+    }, [applyRowUpdates]);
 
     const columns = useMemo(() => [
         columnHelper.accessor('pickup_order', {
@@ -256,6 +472,7 @@ export const SpreadsheetPanel = () => {
                         column={info.column}
                         table={info.table}
                         updateData={handleUpdateData}
+                        onPasteMatrix={handlePasteMatrix}
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                     {info.row.original._isGroup && (
@@ -272,16 +489,17 @@ export const SpreadsheetPanel = () => {
             cell: info => <div className="text-center">{info.getValue()}</div>,
         }),
         columnHelper.accessor('width', {
-            header: '幅 (mm)',
+            header: '幅 (m)',
             size: 80,
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={Math.round((info.getValue() || 0) * 1000)}
+                        value={toMetersDisplay(info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
                         updateData={handleUpdateData}
+                        onPasteMatrix={handlePasteMatrix}
                         type="number"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
@@ -289,16 +507,17 @@ export const SpreadsheetPanel = () => {
             ),
         }),
         columnHelper.accessor('depth', {
-            header: '奥 (mm)',
+            header: '奥 (m)',
             size: 80,
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={Math.round((info.getValue() || 0) * 1000)}
+                        value={toMetersDisplay(info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
                         updateData={handleUpdateData}
+                        onPasteMatrix={handlePasteMatrix}
                         type="number"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
@@ -306,16 +525,17 @@ export const SpreadsheetPanel = () => {
             ),
         }),
         columnHelper.accessor('height', {
-            header: '高 (mm)',
+            header: '高 (m)',
             size: 80,
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={Math.round((info.getValue() || 0) * 1000)}
+                        value={toMetersDisplay(info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
                         updateData={handleUpdateData}
+                        onPasteMatrix={handlePasteMatrix}
                         type="number"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
@@ -323,18 +543,19 @@ export const SpreadsheetPanel = () => {
             ),
         }),
         columnHelper.accessor('pos_x', {
-            header: 'X (mm)',
+            header: 'X (m)',
             size: 90,
             cell: info => {
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={Math.round((info.getValue() as number || 0) * 1000)}
+                            value={toMetersDisplay(info.getValue() as number)}
                             row={info.row}
                             column={info.column}
                             table={info.table}
                             updateData={handleUpdateData}
+                            onPasteMatrix={handlePasteMatrix}
                             type="number"
                         />
                     </div>
@@ -342,18 +563,19 @@ export const SpreadsheetPanel = () => {
             },
         }),
         columnHelper.accessor('pos_y', {
-            header: 'Y (mm)',
+            header: 'Y (m)',
             size: 90,
             cell: info => {
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={Math.round((info.getValue() as number || 0) * 1000)}
+                            value={toMetersDisplay(info.getValue() as number)}
                             row={info.row}
                             column={info.column}
                             table={info.table}
                             updateData={handleUpdateData}
+                            onPasteMatrix={handlePasteMatrix}
                             type="number"
                         />
                     </div>
@@ -361,18 +583,19 @@ export const SpreadsheetPanel = () => {
             },
         }),
         columnHelper.accessor('pos_z', {
-            header: 'Z (mm)',
+            header: 'Z (m)',
             size: 80,
             cell: info => {
                 if (info.row.original._isGroup) return <div className="text-center text-zinc-500">-</div>;
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={Math.round((info.getValue() as number || 0) * 1000)}
+                            value={toMetersDisplay(info.getValue() as number)}
                             row={info.row}
                             column={info.column}
                             table={info.table}
                             updateData={handleUpdateData}
+                            onPasteMatrix={handlePasteMatrix}
                             type="number"
                         />
                     </div>
@@ -478,7 +701,7 @@ export const SpreadsheetPanel = () => {
             size: 50,
             cell: info => <div className="text-center">{info.getValue() ? <span title="ロック中（人間確定値・再計算で上書きされません）">🔒</span> : ''}</div>,
         }),
-    ], [handleUpdateData, rawData]);
+    ], [handleUpdateData, handlePasteMatrix, rawData]);
 
     const [sorting, setSorting] = React.useState<SortingState>([
         { id: 'type', desc: false },
@@ -494,6 +717,8 @@ export const SpreadsheetPanel = () => {
         getSortedRowModel: getSortedRowModel(),
         getRowId: row => row.id,
     });
+    // 貼り付けハンドラが並べ替え後の行順を読むための参照（render 中に差し替える）
+    tableRef.current = table;
 
     return (
         <div className="spreadsheet-panel" role="region" aria-label="部材一覧スプレッドシート">

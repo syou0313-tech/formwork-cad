@@ -5,6 +5,7 @@
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
+import { formatApiError } from '@/constants/errorMessages';
 
 export type FormworkType = 'NORMAL' | 'EXPOSED';
 export type LocationType = 'FOUNDATION' | 'ABOVE_GROUND' | 'EQUIPMENT_FOUNDATION';
@@ -123,6 +124,10 @@ export interface Project {
     description?: string;
     floors: Floor[];
     settings?: Record<string, unknown>;
+    // 要再計算（2026-08-03 段階4-6）。null/未定義なら保存値と入力が一致している。
+    // 判定はサーバが持つ（画面で合計を比べて判断しない＝物差しを2本にしない）
+    calculation_stale_at?: string | null;
+    calculation_stale_reason?: string | null;
 }
 
 interface ProjectState {
@@ -166,8 +171,10 @@ interface ProjectState {
 
     // Safety Actions
     toggleLock: (memberId: string) => void;
-    updateMember: (memberId: string, updates: Partial<Member>) => void;
-    updateMembersBy: (filter: Partial<Member>, updates: Partial<Member>) => void;
+    updateMember: (memberId: string, updates: Partial<Member>) => Promise<void>;
+    /** 案件の「要再計算」状態だけを取り直す（部材は差し替えない） */
+    refreshProjectStatus: () => Promise<void>;
+    updateMembersBy: (filter: Partial<Member>, updates: Partial<Member>) => Promise<void>;
     softDeleteMember: (memberId: string) => void;
     restoreMember: (memberId: string) => void;
 
@@ -513,9 +520,59 @@ export const useProjectStore = create<ProjectState>()(
                             }
                         }, 2500);
                     }
+                } catch (e) {
+                    // 2026-08-03 段階4 是正: 旧実装は `toast.error("部材の更新に失敗しました")`
+                    // だけで、コード内コメントのとおり "Revert logic omitted for brevity"
+                    // ＝**楽観更新を巻き戻さなかった**。DB は拒否したのに画面には
+                    // 編集後の値が残る＝「黙って動いたように見える」という、この製品が
+                    // 潰そうとした沈黙の裏返しが起きていた（承認済み 409・人手ロック・
+                    // 部材型別の寸法上限 400 のいずれでも発生）。
+                    //
+                    // (1) サーバの本文をそのまま出す（何をすれば直るかが書いてある）
+                    toast.error(formatApiError(e));
+                    // (2) 画面をサーバの正へ戻す。個別に元値へ差し替えるのではなく
+                    //     案件ごと取り直すのは、拒否の理由（承認済み・ロック）が
+                    //     部材以外の状態にも及ぶため（承認バッジ・要再計算の印）
+                    await get().fetchProject(state.currentProject.id);
+                    return;
+                }
+
+                // 寸法を直したらサーバ側で「要再計算」が立つ。
+                // 旧実装は成功時に fetchProject を呼ばなかったため、
+                // 表計算のセル編集（最も多い変更経路）ではバッジが画面に出なかった
+                // ＝『寸法を直す → そのまま内訳書/PDF を出す』で古い数量が無警告で出た。
+                // 数量に効く変更のときだけ案件の状態を取り直す（毎回だと重い）。
+                if (isGeometryChange) {
+                    void get().refreshProjectStatus();
+                }
+            },
+
+            /** 案件の「要再計算」状態だけを取り直す（部材は触らない）
+             *
+             * fetchProject は案件全体を差し替えるため、編集直後に呼ぶと
+             * 入力中の状態やカーソルが飛ぶ。バッジ（calculation_stale_at）が
+             * 見ているのは案件の2列だけなので、そこだけ更新する。
+             */
+            refreshProjectStatus: async () => {
+                const project = get().currentProject;
+                if (!project) return;
+                try {
+                    const res = await projectsApi.get(project.id);
+                    const fresh = res?.data;
+                    if (!fresh) return;
+                    set((s) => {
+                        if (!s.currentProject || s.currentProject.id !== project.id) return s;
+                        return {
+                            currentProject: {
+                                ...s.currentProject,
+                                settings: fresh.settings ?? s.currentProject.settings,
+                                calculation_stale_at: fresh.calculation_stale_at ?? null,
+                                calculation_stale_reason: fresh.calculation_stale_reason ?? null,
+                            },
+                        };
+                    });
                 } catch {
-                    toast.error("部材の更新に失敗しました");
-                    // Revert logic omitted for brevity
+                    // 状態表示の更新失敗は編集そのものを止めない（次の操作で整合する）
                 }
             },
 
@@ -560,16 +617,37 @@ export const useProjectStore = create<ProjectState>()(
                 // API Calls (Parallel)
                 // Note: For large datasets, this should be a bulk API endpoint.
                 // Current approach is OK for < 100 items.
+                // 2026-08-03 段階4 是正: 旧実装は個別失敗を
+                // `catch { /* 個別失敗はサイレント（全体トーストで通知済み） */ }` と
+                // していたが、呼び出し側（貼り付け）が出すのは**成功トーストだけ**で、
+                // 失敗を伝えるトーストは存在しなかった。グループ表示の貼り付けは
+                // 代表行1行が同名・同種別の全部材へ波及するため、
+                // 無音のまま多数の部材が拒否されても『N セルに貼り付けました』
+                // だけが出て、値も画面に残っていた。
+                let failed = 0;
+                let firstError: unknown = null;
                 const promises = targetMembers.map(async (member) => {
                     if (member.is_locked) return;
                     try {
                         await membersApi.update(member.id, { ...member, ...updates });
-                    } catch {
-                        // 個別失敗はサイレント（全体トーストで通知済み）
+                    } catch (e) {
+                        failed += 1;
+                        if (firstError === null) firstError = e;
                     }
                 });
 
                 await Promise.all(promises);
+
+                if (failed > 0) {
+                    // 何件・なぜ失敗したかを出し、画面をサーバの正へ戻す
+                    // （拒否された値が画面に残るのが一番危ない）
+                    toast.error(
+                        `${failed}件の部材を保存できませんでした: ${formatApiError(firstError)}`
+                    );
+                    await get().fetchProject(state.currentProject.id);
+                    return;
+                }
+                void get().refreshProjectStatus();
             },
 
             softDeleteMember: async (memberId) => {

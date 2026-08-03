@@ -29,14 +29,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_project_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Project, User
 from src.services.auxiliary_items_service import (
     AUXILIARY_ITEM_NAMES,
     AuxiliaryItemsService,
 )
-from src.services.estimation_service import EstimationService
+from src.services.quantity_read_service import QuantityReadService
 from src.services.operation_log_service import log_operation
 
 logger = logging.getLogger(__name__)
@@ -84,14 +89,22 @@ async def list_auxiliary_items(
     """補助項目の一覧（自動算出値・上書き値・実効値）
 
     実効値は内訳書・Excel に出るものと同一。別集計を作らず
-    EstimationService.calculate_project の結果をそのまま返す
+    保存値読み取り（QuantityReadService）の結果をそのまま返す
     （ここで組み直すと画面・Excel・この API の3者が食い違う）。
 
-    ⚠ calculate_project は内部で commit する（製品監査 critical 4「閲覧で DB が
-      書き換わる」）。段階5（確定の不変性）の対象で、ここでは触らない。
+    ## 閲覧で DB を書き換えない（2026-08-03 段階4 是正）
+    旧実装は GET のまま `EstimationService.calculate_project` を呼んでいた。
+    あの関数は calculation_reasons の A系統を DELETE → 再INSERT して commit するため、
+    **承認（提出）済みの案件でもこの画面を開いただけで根拠書PDFが刷る根拠レコードが
+    別物に入れ替わっていた**（実測: 前後で件数は 6→6 だが id 集合が完全に別物）。
+    数量列は書込ガードで守られていたが、証跡の同一性は守られていなかった。
+    帳票と同じ読み取り専用経路へ差し替える（DELETE も UPDATE も commit もしない）。
+
+    未計算の案件は 409（PROJECT_NOT_CALCULATED）。「出力ついでに計算する」をやめた
+    帳票側と同じ規約で、画面にも「いつ確定した数量か分からない値」を出さない。
     """
     await _verify_project(db, project_id, org_id)
-    calc = await EstimationService.calculate_project(db, project_id)
+    calc = await QuantityReadService.read_project_quantities(db, project_id)
     items = (calc.get("summary", {}) or {}).get("auxiliary_items", []) or []
     return {"items": items, "editable_names": list(AUXILIARY_ITEM_NAMES)}
 
@@ -104,6 +117,7 @@ async def set_auxiliary_override(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """補助項目の数量を人が上書きする（理由必須）
 
@@ -155,6 +169,7 @@ async def clear_auxiliary_override(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
 ):
     """上書きを解除して自動算出値へ戻す
 

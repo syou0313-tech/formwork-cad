@@ -1,0 +1,367 @@
+"""保存値だけを読む数量集計（帳票出力の読み取り専用経路・2026-08-03 段階4-2）
+
+## なぜ要るか（直した欠陥）
+計算根拠PDF（audit_report_service）と社内内訳書（internal_breakdown_export_service）は
+`EstimationService.calculate_project` を呼んでいた。あの関数は
+
+  1. `calculation_reasons` の A系統を **DELETE** し
+  2. `members` の formwork_area / concrete_volume / effective_area /
+     needs_review / review_reason を **UPDATE** し
+  3. **commit** する
+
+したがって **帳票を出すたびに DB が書き換わっていた**。元請へ提出した数字が、
+その後に誰かが PDF を開き直しただけで動き得る、という状態だった。
+承認済み案件では書込ガード（`MEMBER_WRITABLE_PREDICATE`）が数量列を守るが、
+`calculation_reasons` の DELETE と再INSERT・`needs_review` の書き換えは
+ガードの外なので、**承認済みでも監査証跡は毎回作り直されていた**。
+
+本モジュールは「保存されている値を読むだけ」で帳票の材料を組み立てる。
+DELETE も UPDATE も commit も行わない。
+
+## 承認済み案件で数字が合うようになった副次効果
+安全率は保存値方式（承認時に formwork_area と formwork_area_sfcgal の両方へ乗算済み・
+段階4-3）。旧経路は採用値のうち `estimation_a` 系統だけ **その場で計算し直した A値**
+（＝安全率が乗る前の値）を使っていたため、承認済み案件の特殊型枠7種・階段・ピット等が
+**提出帳票でだけ安全率の分だけ過小**になっていた。保存値を読めばこの食い違いは起きない。
+
+## 採用値（契約数量）の確定規則
+`calculation_service.py` の読込ハイブリッド CASE と**完全に同一**にする。
+`scripts/quantity_snapshot.py`（ベースライン計測の物差し）とも同一。
+    ロック部材                  = formwork_area（人が確定した値）
+    HYBRID_B_TYPES             = formwork_area_sfcgal（NULL なら formwork_area へ）
+    それ以外                    = formwork_area（積算式A・特殊型枠7種・形状特異型）
+ここを片方だけ直すと「API の合計と提出帳票の合計が合わない」が即座に起きる。
+一致は `tests/test_export_api.py::TestReadOnlyPathMatchesAdoptionRule` が固定する
+（`scripts/quantity_snapshot.fetch_quantities` と部材1件ずつ突き合わせる）。
+
+## 根拠文は「保存されている文言」そのもの（既知の差）
+根拠文は `calculation_reasons.reasoning`（VARCHAR(500)）から読む。計算時に 500 字で
+切られた文はそのまま切られた形で出る（旧経路はその場で作り直した無切断の文を刷っていた）。
+提出文書としては「保存された証跡と一字一句同じ」方が正しいのでこれを採る。
+実測（2026-08-03 開発DB 全件）: 最長 65 字・500 字に達した行は 0 件。
+
+## 足りないときは「足りない」と言う（黙って計算しない）
+保存値が無い部材が1件でもあれば `ProjectNotCalculatedError`（409）を上げる。
+旧経路のように**出力ついでに計算する**と、利用者は「いつ計算されたのか分からない数字」を
+提出することになる。読込側で 0.0 に潰す（SQL の COALESCE(...,0.0)）のも採らない。
+未計算が「数量ゼロの部材」に化けて、合計だけが静かに小さくなるため。
+"""
+from __future__ import annotations
+
+import logging
+from uuid import UUID
+
+from sqlalchemy import bindparam, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.exceptions import ConflictError
+from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.estimation_service import build_summary
+from src.services.formwork_result import FormworkResult
+from src.utils.jis_round import jis_round
+
+logger = logging.getLogger(__name__)
+
+# 未計算の部材をエラー本文に列挙する上限。全部並べると本文が流れて
+# 「何をすれば直るか」が読めなくなる
+MAX_LISTED_MEMBERS = 10
+
+# 積算式A系統の計算根拠。B系統（'formwork_b'）は幾何側が自系統で管理する
+A_SIDE_REASON_TYPES = ("formwork", "error")
+
+
+class ProjectNotCalculatedError(ConflictError):
+    """保存された数量が無い（＝まだ積算していない）状態で帳票を求められた
+
+    409 CONFLICT。「リクエストは正しいが、資源の状態が今それを許さない」という意味で、
+    承認済みプロジェクトへの書込拒否（段階4-4）と同じ扱いに揃えている。
+    """
+
+    def __init__(self, message: str, details: dict | None = None):
+        super().__init__(message=message, details=details)
+        self.code = "PROJECT_NOT_CALCULATED"
+
+
+_MEMBERS_SQL = text("""
+    SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
+           m.pos_x, m.pos_y, m.pos_z,
+           f.name as floor_name, f.elevation, f.story_height,
+           m.floor_id,
+           m.formwork_type, m.location_type,
+           -- is_locked_by_approval は **採用系統の判定に使わない**（段階4-4 の契約）。
+           -- ここに足すと承認の瞬間に B採用の部材が A値へ切り替わって数量が跳ねる。
+           -- 読むのは「承認で凍結中か」を診断・テストで見るためだけ。
+           m.is_locked, m.is_locked_by_approval,
+           m.formwork_area, m.formwork_area_sfcgal,
+           m.concrete_volume,
+           m.properties
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :pid
+      AND COALESCE(m.is_deleted, false) = false
+    -- 並び順は calculate_project と同一（帳票の行順を変えない）
+    ORDER BY f.elevation, m.type, m.name
+""")
+
+_REASONS_SQL = text("""
+    SELECT member_id::text AS member_id, calculation_type, reasoning, input_values
+    FROM calculation_reasons
+    WHERE project_id = :pid
+      AND calculation_type IN :types
+      AND member_id IS NOT NULL
+    ORDER BY created_at, id
+""").bindparams(bindparam("types", expanding=True))
+
+
+def _enum_value(raw, default: str) -> str:
+    """SQLAlchemy Enum / 文字列 / None の3ケースを文字列へ寄せる
+
+    calculate_project の同じ処理と挙動を揃える（片方だけ None の扱いが違うと
+    型枠区分別集計の行が画面と帳票で割れる）。
+    """
+    if raw is None:
+        return default
+    return raw.value if hasattr(raw, "value") else str(raw)
+
+
+def _as_float(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def adopt(row) -> tuple[float | None, float, str]:
+    """1部材の採用値（契約数量）・体積・出所を保存値から決める
+
+    calculation_service.py の CASE と同一。違いは COALESCE(..., 0.0) を
+    **None（＝保存値なし）** にしている点だけで、これは「未計算を 0 に潰さない」ため。
+
+    Returns:
+        (採用面積 or None, 採用体積, 出所) — 面積が None なら保存値が無い
+    """
+    fw = row.formwork_area
+    sfcgal = row.formwork_area_sfcgal
+    concrete = jis_round(_as_float(row.concrete_volume), 3)
+
+    if bool(row.is_locked):
+        return (None if fw is None else jis_round(float(fw), 2)), concrete, "locked"
+    if row.type in HYBRID_B_TYPES:
+        if sfcgal is not None:
+            return jis_round(float(sfcgal), 2), concrete, "geometry_b"
+        # 幾何Bが未算出の部材は積算式Aの保存値へ落ちる（CASE の COALESCE と同じ順）
+        return (None if fw is None else jis_round(float(fw), 2)), concrete, "estimation_a"
+    return (None if fw is None else jis_round(float(fw), 2)), concrete, "estimation_a"
+
+
+class QuantityReadService:
+    """保存値だけを読んで帳票の材料を組み立てる（DB を一切書き換えない）"""
+
+    @staticmethod
+    async def read_project_quantities(db: AsyncSession, project_id: UUID) -> dict:
+        """`EstimationService.calculate_project` と同じ形の dict を、書込なしで返す
+
+        Raises:
+            ProjectNotCalculatedError: 保存された数量が無い部材が1件でもある場合
+
+        Returns:
+            dict: results / summary / mode / standard
+                  （calculate_project と同一キー。帳票側は差し替えだけで動く）
+        """
+        rows = (await db.execute(_MEMBERS_SQL, {"pid": project_id})).fetchall()
+
+        if not rows:
+            raise ProjectNotCalculatedError(
+                "部材が1件も登録されていない（＝未計算）ため帳票を出力できません。"
+                "図面を取り込むか部材を登録してから、積算を実行してください",
+                details={"project_id": str(project_id), "member_count": 0},
+            )
+
+        # --- 採用値（保存値）を先に確定し、欠けている部材を洗い出す ---
+        #
+        # 欠けている理由まで分けて数える（2026-08-03 段階4 是正）。
+        # 旧実装は理由を問わず「積算を実行してから出力してください」と案内していたが、
+        # ロック中（is_locked / is_locked_by_approval）の部材は書込ガードで
+        # 数量列が守られるため、**積算を何回実行しても保存値は入らない**。
+        # 案内どおりに操作しても永久に 409 のまま＝出口の無い袋小路だった（実測）。
+        adopted_by_member: dict[str, tuple[float, float, str]] = {}
+        missing: list[str] = []
+        missing_locked: list[str] = []
+        missing_frozen: list[str] = []
+        for row in rows:
+            area, concrete, source = adopt(row)
+            if area is None:
+                label = row.name or str(row.id)
+                missing.append(label)
+                if bool(getattr(row, "is_locked_by_approval", False)):
+                    missing_frozen.append(label)
+                elif bool(row.is_locked):
+                    missing_locked.append(label)
+                continue
+            adopted_by_member[str(row.id)] = (area, concrete, source)
+
+        if missing:
+            QuantityReadService._raise_not_calculated(
+                project_id, len(rows), missing,
+                locked=missing_locked, frozen=missing_frozen)
+
+        # --- 計算根拠（積算式A）。数量そのものではなく「根拠」の材料 ---
+        reasons_by_member, error_members, inputs_by_member = \
+            await QuantityReadService._fetch_reasons(db, project_id)
+
+        results: list[FormworkResult] = []
+        member_by_id: dict = {}
+        for row in rows:
+            mid = str(row.id)
+            member_by_id[mid] = row
+            inputs = inputs_by_member.get(mid, {})
+            adopted_volume = adopted_by_member[mid][1]
+            results.append(FormworkResult(
+                member_id=mid,
+                member_name=row.name,
+                member_type=row.type,
+                # 控除前・控除・有効面積は計算根拠に記録された算出時の値。
+                # 根拠が無い部材は 0 のままにし、根拠が無い事実は
+                # reasons が空であることで帳票側が判別する（作り話をしない）
+                gross_area=_as_float(inputs.get("gross_area")),
+                deduction=_as_float(inputs.get("deduction")),
+                net_area=_as_float(inputs.get("net_area")),
+                # 体積は保存値。面積と同じく「保存されているもの」で揃える
+                concrete_volume=adopted_volume,
+                reasons=list(reasons_by_member.get(mid, [])),
+                has_error=mid in error_members,
+                formwork_type=_enum_value(row.formwork_type, "NORMAL"),
+                location_type=_enum_value(row.location_type, "ABOVE_GROUND"),
+            ))
+
+        # 集計は calculate_project と共有（別集計を書かない）
+        summary = await build_summary(
+            db=db,
+            project_id=project_id,
+            members=rows,
+            member_by_id=member_by_id,
+            results=results,
+            adopted_by_member=adopted_by_member,
+        )
+
+        return {
+            "results": [
+                {
+                    "member_id": r.member_id,
+                    "member_name": r.member_name,
+                    "member_type": r.member_type,
+                    "formwork_type": r.formwork_type,
+                    "location_type": r.location_type,
+                    "gross_area": jis_round(r.gross_area, 2),
+                    "deduction": jis_round(r.deduction, 2),
+                    "net_area": jis_round(r.net_area, 2),
+                    "adopted_area": adopted_by_member[r.member_id][0],
+                    "area_source": adopted_by_member[r.member_id][2],
+                    "concrete_volume": jis_round(r.concrete_volume, 3),
+                    "reasons": r.reasons,
+                    "has_error": r.has_error,
+                }
+                for r in results
+            ],
+            "summary": summary,
+            # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
+            # 「保存されている確定値」であることが、帳票を受け取る側の前提になる
+            "mode": "stored_values",
+            "standard": "公共建築数量積算基準（令和5年改定）",
+        }
+
+    @staticmethod
+    def _raise_not_calculated(
+        project_id: UUID,
+        total: int,
+        missing: list[str],
+        locked: list[str] | None = None,
+        frozen: list[str] | None = None,
+    ) -> None:
+        """未計算をそのまま報告する（勝手に計算しない・0 で埋めない）
+
+        ## 直し方まで名指しする（2026-08-03 段階4 是正）
+        「拒否したが、どうすれば直るか伝わらない」は新しい沈黙。ロック中の部材は
+        積算を実行しても数量が入らない（書込ガードで弾かれる）ので、
+        「積算を実行してください」と案内するのは**実行不可能な手順の案内**になる。
+        欠けている理由ごとに、実際に状態を変えられる操作を書く。
+        """
+        locked = locked or []
+        frozen = frozen or []
+
+        def _listed(names: list[str]) -> str:
+            head = "、".join(names[:MAX_LISTED_MEMBERS])
+            if len(names) > MAX_LISTED_MEMBERS:
+                head += f" ほか{len(names) - MAX_LISTED_MEMBERS}件"
+            return head
+
+        if len(missing) == total:
+            head = f"このプロジェクトは未計算です（{total}部材すべて数量が未保存）。"
+        else:
+            head = f"未計算の部材が {len(missing)}/{total} 件あります（{_listed(missing)}）。"
+
+        actions: list[str] = []
+        if frozen:
+            actions.append(
+                f"承認（確定）で凍結中のため積算しても数量が入らない部材が"
+                f"{len(frozen)}件あります（{_listed(frozen)}）。"
+                f"承認を取り消してから積算を実行してください"
+            )
+        if locked:
+            actions.append(
+                f"ロック（人が確定）中のため積算しても数量が入らない部材が"
+                f"{len(locked)}件あります（{_listed(locked)}）。"
+                f"ロックを解除してから積算を実行してください"
+            )
+        if len(missing) > len(frozen) + len(locked):
+            actions.append(
+                "積算を実行してから出力してください"
+                "（出力時に自動で計算はしません。いつ確定した数量かが"
+                "分からなくなるためです）"
+            )
+
+        raise ProjectNotCalculatedError(
+            head + "。".join(actions),
+            details={
+                "project_id": str(project_id),
+                "member_count": total,
+                "missing_count": len(missing),
+                "missing_members": missing[:MAX_LISTED_MEMBERS],
+                # 画面が「どのボタンを出すか」を出し分けられるように理由も返す
+                "locked_count": len(locked),
+                "locked_members": locked[:MAX_LISTED_MEMBERS],
+                "approval_frozen_count": len(frozen),
+                "approval_frozen_members": frozen[:MAX_LISTED_MEMBERS],
+            },
+        )
+
+    @staticmethod
+    async def _fetch_reasons(
+        db: AsyncSession, project_id: UUID,
+    ) -> tuple[dict[str, list[str]], set[str], dict[str, dict]]:
+        """積算式A系統の計算根拠を読む（数量は読まない・根拠だけ）
+
+        Returns:
+            (member_id → 根拠文の list, エラー部材の member_id 集合,
+             member_id → 算出時の input_values)
+        """
+        reasons_by_member: dict[str, list[str]] = {}
+        error_members: set[str] = set()
+        inputs_by_member: dict[str, dict] = {}
+        try:
+            rows = await db.execute(
+                _REASONS_SQL, {"pid": project_id, "types": list(A_SIDE_REASON_TYPES)},
+            )
+        except Exception as e:  # 根拠が読めなくても数量は保存値で確定している
+            logger.warning(f"積算式A系統の計算根拠の読み出しに失敗: {e}")
+            return reasons_by_member, error_members, inputs_by_member
+
+        for row in rows:
+            mid = row.member_id
+            if row.reasoning:
+                reasons_by_member.setdefault(mid, []).append(row.reasoning)
+            if row.calculation_type == "error":
+                error_members.add(mid)
+            if isinstance(row.input_values, dict):
+                inputs_by_member[mid] = row.input_values
+        return reasons_by_member, error_members, inputs_by_member

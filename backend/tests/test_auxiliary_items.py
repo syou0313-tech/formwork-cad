@@ -251,6 +251,10 @@ async def project_with_wall(async_db_session, test_organization, test_user) -> P
         formwork_type="NORMAL", location_type="ABOVE_GROUND",
     ))
     await async_db_session.commit()
+    # 2026-08-03 段階4-2: 内訳書（Excel・画面プレビュー）は保存値を読むだけになった。
+    # 一度も積算していないプロジェクトは 409（未計算）で出力できないため、
+    # ここで数量を保存しておく
+    await EstimationService.calculate_project(async_db_session, project.id)
     await async_db_session.refresh(project)
     return project
 

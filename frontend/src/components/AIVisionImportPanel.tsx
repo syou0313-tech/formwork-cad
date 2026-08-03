@@ -289,7 +289,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                     <tr className="text-left">
                                         <th className="font-normal pr-2">階</th>
                                         <th className="font-normal pr-2">符号</th>
-                                        <th className="font-normal pr-2">断面 b×D（mm）</th>
+                                        <th className="font-normal pr-2">断面 b×D（m）</th>
                                         <th className="font-normal w-6"></th>
                                     </tr>
                                 </thead>
@@ -299,7 +299,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                             <td className="pr-2 text-amber-300 whitespace-nowrap">{s.floor_scope ?? '共通'}</td>
                                             <td className="pr-2 whitespace-nowrap">{s.symbol}</td>
                                             <td className="pr-2 whitespace-nowrap">
-                                                {s.width ? Math.round(s.width * 1000) : '?'}×{s.depth ? Math.round(s.depth * 1000) : '−'}
+                                                {s.width ? Number(s.width.toFixed(3)) : '?'}×{s.depth ? Number(s.depth.toFixed(3)) : '−'}
                                             </td>
                                             <td className="text-right">
                                                 <button

@@ -11,6 +11,7 @@ import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { accuracyApi } from '@/services/api';
+import { formatApiError } from '@/constants/errorMessages';
 
 interface Row {
     label: string;
@@ -42,8 +43,12 @@ export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose 
             const d: Record<string, string> = {};
             for (const r of data.rows) d[r.label] = r.actual != null ? String(r.actual) : '';
             setDraft(d);
-        } catch {
-            toast.error('照合データの取得に失敗しました');
+        } catch (e) {
+            // 2026-08-03 段階4 是正: この API は「閲覧するたびに再計算して DB を
+            // 書き換える」経路をやめ、保存値を読むだけになった。未計算の案件は
+            // 409（PROJECT_NOT_CALCULATED）で、本文に「何をすれば直るか」が入る。
+            // 汎用文言に潰すと、その案内が画面に届かない
+            toast.error(formatApiError(e));
         }
     };
     useEffect(() => { load(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps

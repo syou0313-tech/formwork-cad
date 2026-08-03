@@ -23,9 +23,15 @@ interface DrawingRow {
     page_count: number;
 }
 
-/** m 表記を図面慣行の mm へ。0/未設定は「—」（0mm と書くと実寸に見える） */
-const toMm = (v: number | null | undefined): string =>
-    v === null || v === undefined || v === 0 ? '—' : `${Math.round(v * 1000)}`;
+/**
+ * 寸法の表示（単位は m）。0/未設定は「—」（0 と書くと実寸に見える）
+ *
+ * 2026-08-03 段階4-7: ここは図面慣行に合わせて mm で出していたが、
+ * 部材表・プロパティパネルが m なので、同じ「幅」が画面によって
+ * m と mm の2系統で同時に見える状態になっていた。m に統一する。
+ */
+const toMeters = (v: number | null | undefined): string =>
+    v === null || v === undefined || v === 0 ? '—' : `${Number(v.toFixed(3))}`;
 
 export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
     const { currentProject } = useProjectStore();
@@ -94,9 +100,9 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
     const rows: { label: string; aiValue: string; calcValue: string; nowValue: string }[] = [
         { label: '符号', aiValue: aiText('name'), calcValue: aiText('name'), nowValue: member.name },
         { label: '部材種別', aiValue: aiText('type'), calcValue: aiText('type'), nowValue: member.type },
-        { label: '幅 (mm)', aiValue: toMm(aiNum('width')), calcValue: toMm(derived.width), nowValue: toMm(member.width) },
-        { label: '奥行 (mm)', aiValue: toMm(aiNum('depth')), calcValue: toMm(derived.depth), nowValue: toMm(member.depth) },
-        { label: '高さ (mm)', aiValue: toMm(aiNum('height')), calcValue: toMm(derived.height), nowValue: toMm(member.height) },
+        { label: '幅 (m)', aiValue: toMeters(aiNum('width')), calcValue: toMeters(derived.width), nowValue: toMeters(member.width) },
+        { label: '奥行 (m)', aiValue: toMeters(aiNum('depth')), calcValue: toMeters(derived.depth), nowValue: toMeters(member.depth) },
+        { label: '高さ (m)', aiValue: toMeters(aiNum('height')), calcValue: toMeters(derived.height), nowValue: toMeters(member.height) },
     ];
 
     return (

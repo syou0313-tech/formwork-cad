@@ -1,6 +1,6 @@
 """InternalBreakdownExportService の単体テスト（S1-F）
 
-EstimationService.calculate_project を monkeypatch して、
+QuantityReadService.read_project_quantities を monkeypatch して、
 DB アクセスなしで Excel 生成ロジック単体をテストする。
 """
 
@@ -17,7 +17,7 @@ from src.services.internal_breakdown_export_service import InternalBreakdownExpo
 
 def _make_calc_result(by_classification=None, special_formwork=None, auxiliary_items=None,
                       embedded_hardware=None, by_breakdown=None, total_formwork=0):
-    """estimation_service.calculate_project の戻り値を模擬
+    """quantity_read_service.read_project_quantities の戻り値を模擬
 
     by_breakdown を渡さない呼び出しは「段階3-1 以前の形の summary」を模す。
     その場合の出力は段階3-1 以前とまったく同じ（階見出しも階小計も出ない）
@@ -47,7 +47,11 @@ def _load_xlsx(binary: bytes):
 
 @pytest.fixture
 def mock_estimation(monkeypatch):
-    """EstimationService.calculate_project を差し替える fixture"""
+    """QuantityReadService.read_project_quantities を差し替える fixture
+
+    2026-08-03 段階4-2 で内訳書の入力元が「計算実行」から
+    「保存値の読み取り」へ変わったため、差し替え先も読み取り側へ移した。
+    """
 
     def _set(by_classification=None, special_formwork=None, auxiliary_items=None,
              embedded_hardware=None, by_breakdown=None, total_formwork=0):
@@ -62,8 +66,8 @@ def mock_estimation(monkeypatch):
             )
 
         monkeypatch.setattr(
-            ibe_module.EstimationService,
-            "calculate_project",
+            ibe_module.QuantityReadService,
+            "read_project_quantities",
             AsyncMock(side_effect=fake_calc),
         )
 

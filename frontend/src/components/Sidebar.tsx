@@ -15,6 +15,7 @@ import { MemberGroup } from './MemberGroup';
 import { AIAnalysisPanel } from '../features/editor/components/AIAnalysisPanel';
 import { MLITExportPanel } from './MLITExportPanel';
 import { AccuracyCheckModal } from './AccuracyCheckModal';
+import { ApprovalModal } from './ApprovalModal';
 import { CalculationDetailPanel } from './CalculationDetailPanel';
 import { MemberEditor } from './MemberEditor';
 import { WarningList } from './WarningList';
@@ -35,6 +36,7 @@ export default function Sidebar() {
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
     const [isMLITExportPanelOpen, setIsMLITExportPanelOpen] = useState(false);
     const [isAccuracyOpen, setIsAccuracyOpen] = useState(false);
+    const [isApprovalOpen, setIsApprovalOpen] = useState(false);
     const [isVisionImportPanelOpen, setIsVisionImportPanelOpen] = useState(false);
     const [isImportWizardOpen, setIsImportWizardOpen] = useState(false);
     const [isCalcDetailPanelOpen, setIsCalcDetailPanelOpen] = useState(false);
@@ -188,24 +190,15 @@ export default function Sidebar() {
     }, [calculationProgress]);
 
     // Phase 9: 承認状態
-    const [isApproving, setIsApproving] = useState(false);
+    //
+    // 2026-08-03 段階4 是正: 旧実装はここで
+    //   projectsApi.approve(id, { safety_factor: 1.0, comment: '最終確認完了' })
+    // を即実行していた。安全率がコードに固定されていて画面から指定できず、
+    // 失敗しても `toast.error('承認に失敗しました')` で理由を捨てていた。
+    // 承認取消にいたっては UI が存在せず（api.ts の revokeApproval は
+    // どこからも呼ばれていなかった）、**承認すると画面からは二度と
+    // 編集可能状態に戻せなかった**。承認・取消・状態表示をモーダルに集約する。
     const isApproved = currentProject?.settings?.status === 'approved';
-
-    const handleApprove = async () => {
-        if (!currentProject) return;
-        setIsApproving(true);
-
-        try {
-            const { projectsApi } = await import('@/services/api');
-            await projectsApi.approve(currentProject.id, { safety_factor: 1.0, comment: '最終確認完了' });
-            toast.success('プロジェクトを承認しました');
-            await useProjectStore.getState().fetchProject(currentProject.id);
-        } catch {
-            toast.error('承認に失敗しました');
-        } finally {
-            setIsApproving(false);
-        }
-    };
 
     const handleCalculate = async () => {
         if (!currentProject) return;
@@ -668,20 +661,20 @@ export default function Sidebar() {
                         <span>📐</span> 実績照合
                     </button>
                     <button
-                        onClick={handleApprove}
-                        disabled={isApproved || isApproving}
-                        aria-label={isApproved ? '承認済み' : 'プロジェクトを承認して確定する'}
+                        onClick={() => setIsApprovalOpen(true)}
+                        aria-label={isApproved
+                            ? '承認済み（取り消して編集できるようにする）'
+                            : 'プロジェクトを承認して確定する'}
+                        title={isApproved
+                            ? '確定済みです。編集するには承認を取り消してください'
+                            : '安全率を指定して確定します'}
                         className={`py-2 px-3 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg ${isApproved
-                            ? 'bg-gray-600 cursor-not-allowed'
+                            ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-900/20'
                             : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
                             }`}
                     >
-                        {isApproving ? (
-                            <span className="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full"></span>
-                        ) : (
-                            <span>{isApproved ? '✅' : '📋'}</span>
-                        )}
-                        {isApproved ? '承認済み' : '承認して確定'}
+                        <span>{isApproved ? '🔒' : '📋'}</span>
+                        {isApproved ? '承認済み（取消）' : '承認して確定'}
                     </button>
                 </div>
             </div>
@@ -697,6 +690,10 @@ export default function Sidebar() {
 
                     {isAccuracyOpen && (
                         <AccuracyCheckModal onClose={() => setIsAccuracyOpen(false)} />
+                    )}
+
+                    {isApprovalOpen && (
+                        <ApprovalModal onClose={() => setIsApprovalOpen(false)} />
                     )}
                     {isMLITExportPanelOpen && (
                         <MLITExportPanel

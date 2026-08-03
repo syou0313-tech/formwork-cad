@@ -10,13 +10,31 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_member_editable,
+    require_opening_editable,
+)
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, Opening, User
 from src.services.calculation_constants import OPENING_AWARE_TYPES
 from src.services.opening_service import OpeningProcessingService
+from src.services.operation_log_service import (
+    build_entry,
+    log_operations,
+    opening_snapshot,
+)
 
 router = APIRouter()
+
+# 監査ログ（operation_logs）。開口は型枠面積を **控除する側**なので、
+# 1つ足すだけで確定した数量が減る。誰が足した・消したかを必ず残す（2026-08-03 段階4-5）
+AUDIT_TABLE = "openings"
+ACTION_INSERT = "INSERT"
+ACTION_UPDATE = "UPDATE"
+ACTION_DELETE = "DELETE"
 
 
 # ============================================================
@@ -56,6 +74,28 @@ class OpeningResponse(BaseModel):
 # ============================================================
 # ヘルパー関数: IDOR対策用
 # ============================================================
+
+def _reject_if_member_locked(member: Member) -> None:
+    """ロック済み部材への開口操作を拒否する（追加・更新・削除で共通）
+
+    ロックは2種類あり、**どちらでも拒否する**（2026-08-03 段階4-4）:
+        is_locked              … 人が個別に確定させた値
+        is_locked_by_approval  … 案件が承認（確定）されたことによる凍結
+
+    409 を返す理由: 権限の問題（403）ではなく、対象の状態が変更を受け付けない。
+    """
+    if member.is_locked:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この部材はロックされています（人が確定させた数量のため変更できません）",
+        )
+    if member.is_locked_by_approval:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この部材は承認（確定）済みの案件に属するため変更できません。"
+                   "変更するには先に承認を取り消してください",
+        )
+
 
 async def verify_member_access(
     db: AsyncSession,
@@ -204,6 +244,7 @@ async def create_opening(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_member_editable),
 ):
     """開口部を追加"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -213,6 +254,12 @@ async def create_opening(
         )
 
     member = await verify_member_access(db, member_id, org_id)
+
+    # ロック検査（2026-08-03 段階4-1 で追加）。
+    # 更新・削除には元からあったが**追加だけ抜けていた**。開口は面積を控除する側なので、
+    # 人が確定させた部材に開口を1つ足すだけで確定済みの数量が減る＝
+    # 「ロックした値は動かない」という約束が追加経路だけ破れていた。
+    _reject_if_member_locked(member)
 
     opening = Opening(
         member_id=member_id,
@@ -224,11 +271,23 @@ async def create_opening(
         offset_z=opening_in.offset_z,
     )
     db.add(opening)
-    await db.commit()
+    await db.flush()
+    project_id = member.floor.project.id
+    # 追加と記録を同じトランザクションで確定させる（log_operations が commit する）
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_INSERT,
+        target_table=AUDIT_TABLE,
+        target_id=opening.id,
+        target_name=opening.name,
+        old_value=None,
+        new_value=opening_snapshot(opening),
+        ai_instruction=f"部材 {member.name} の開口",
+    )])
     await db.refresh(opening)
 
     # バックグラウンドで開口処理を再実行
-    project_id = member.floor.project.id
     background_tasks.add_task(
         _recalculate_openings, db, member, project_id
     )
@@ -244,6 +303,7 @@ async def update_opening(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_opening_editable),
 ):
     """開口部を更新"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -255,11 +315,9 @@ async def update_opening(
     opening = await verify_opening_access(db, opening_id, org_id)
     member = opening.member
 
-    if member.is_locked:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="この部材はロックされています",
-        )
+    _reject_if_member_locked(member)
+
+    before = opening_snapshot(opening)
 
     opening.type = opening_in.type
     opening.name = opening_in.name
@@ -268,10 +326,20 @@ async def update_opening(
     opening.offset_x = opening_in.offset_x
     opening.offset_z = opening_in.offset_z
 
-    await db.commit()
-    await db.refresh(opening)
-
+    await db.flush()
     project_id = member.floor.project.id
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_UPDATE,
+        target_table=AUDIT_TABLE,
+        target_id=opening.id,
+        target_name=opening.name,
+        old_value=before,
+        new_value=opening_snapshot(opening),
+        ai_instruction=f"部材 {member.name} の開口",
+    )])
+    await db.refresh(opening)
     background_tasks.add_task(
         _recalculate_openings, db, member, project_id
     )
@@ -286,6 +354,7 @@ async def delete_opening(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_opening_editable),
 ):
     """開口部を削除"""
     if not has_permission(current_user.role, Role.MEMBER):
@@ -297,15 +366,26 @@ async def delete_opening(
     opening = await verify_opening_access(db, opening_id, org_id)
     member = opening.member
 
-    if member.is_locked:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="この部材はロックされています",
-        )
+    _reject_if_member_locked(member)
 
     project_id = member.floor.project.id
+    # 開口が消えると控除が消える＝数量が増える。消えた値を記録に残す
+    removed = opening_snapshot(opening)
+    opening_name = opening.name
+
     await db.delete(opening)
-    await db.commit()
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=project_id,
+        action_type=ACTION_DELETE,
+        target_table=AUDIT_TABLE,
+        target_id=opening_id,
+        target_name=opening_name,
+        old_value=removed,
+        new_value=None,
+        ai_instruction=f"部材 {member.name} の開口",
+    )])
 
     background_tasks.add_task(
         _recalculate_openings, db, member, project_id
