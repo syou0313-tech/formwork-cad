@@ -9,6 +9,7 @@ from geoalchemy2 import WKTElement
 from pydantic import BaseModel
 from shapely.geometry import box
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
@@ -244,8 +245,12 @@ async def restore_snapshot(
             target_id=snapshot.id,
             target_name=snapshot.name,
             old_value={"member_count": members_before},
-            new_value={"member_count": stats.get("members_restored"),
-                       "floor_count": stats.get("floors_restored"),
+            # キー名は restore_project_data の戻り値に合わせる（"members" / "floors"）。
+            # 旧実装は "members_restored" / "floors_restored" を引いており、
+            # 監査ログの新値が常に null＝**何本になったかが記録されていなかった**
+            # （2026-08-03 段階5 実測で発見）
+            new_value={"member_count": stats.get("members"),
+                       "floor_count": stats.get("floors"),
                        "snapshot_id": str(snapshot.id)},
         )])
 
@@ -255,6 +260,30 @@ async def restore_snapshot(
             **stats,
         }
 
+    except HTTPException:
+        # 中で意図して投げた拒否（409 等）を 500 に化けさせない。
+        # rollback はしない（意図した拒否は自分で状態を整えてから投げている）
+        raise
+    except IntegrityError as e:
+        # 一意制約・外部キー違反。多くは data に他組織／他案件の id が
+        # 混ざっている場合で、**拒否であって事故ではない**。
+        # 500 のまま返すと (a) 「拒否ではなく境界の手前での事故」になり
+        # (b) 200/500 の差で任意 UUID が他組織に実在するかを判定できる
+        # 存在オラクルになる（2026-08-04 実測: 細工した data の grids に
+        # 他組織の通り芯IDを併記すると grids_pkey 違反で 500 になった。
+        # データ被害は rollback で防がれていたが、応答が事故を名乗っていた）。
+        await db.rollback()
+        import logging
+        logging.getLogger(__name__).warning(
+            "スナップショット復元の整合性違反 snapshot=%s project=%s: %s",
+            snapshot_id, project_id, e,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="このスナップショットの内容では復元できません"
+                   "（保存されている通り芯・階の識別子が、現在のデータと矛盾しています）。"
+                   "データは変更していません。別の世代から復元するか、管理者にご連絡ください。",
+        )
     except Exception as e:
         await db.rollback()
         raise HTTPException(status_code=500, detail=f"復元エラー: {str(e)}")

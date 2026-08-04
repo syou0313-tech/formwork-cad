@@ -492,13 +492,21 @@ from src.main import app  # noqa: E402
 # ここに載せる＝「組織検証が無いことを承知のうえで許容している」という宣言。
 # 追加するときは必ず理由と、なぜ許容できるのかを書くこと。
 _ORG_SCOPE_EXEMPT: dict[tuple[str, str], str] = {
-    # BackgroundTask に organization_id 列が無いため、タスクIDから所属組織を辿れない
-    # （backend/src/api/spatial_calc.py の該当箇所にも同じ理由が明記されている）。
-    # タスクIDはUUIDで推測が困難、かつ認証必須であることを根拠に既存として許容している。
-    # ただし「他組織の計算ジョブを中止できる」状態ではあるので、
-    # BackgroundTask に組織列を持たせる改修で解消すべき負債（2026-08-01 明示化）。
-    ("GET", "/api/spatial-calc/tasks/{task_id}"): "BackgroundTaskに組織列が無い（既存の受容済みリスク・要解消）",
-    ("POST", "/api/spatial-calc/tasks/{task_id}/cancel"): "同上。他組織のジョブを中止できる状態（要解消）",
+    # 2026-08-03 段階5 で空になった。
+    #
+    # ここには spatial-calc の task 系2本
+    #   GET  /api/spatial-calc/tasks/{task_id}
+    #   POST /api/spatial-calc/tasks/{task_id}/cancel
+    # が「BackgroundTask に organization_id 列が無いので辿れない／タスクIDは UUID で
+    # 推測困難だから許容」という理由で載っていた（2026-08-01 明示化の負債）。
+    #
+    # 段階5 の実測でその許容が成り立たないことが分かった:
+    # A社のトークンで B社の RUNNING タスクへ cancel を撃つと 200「中止しました」が返り、
+    # DB の行が RUNNING → FAILED / error='cancelled by user' に変わった
+    # ＝ **他社の取込・積算を黙って止められた**。タスクIDは 202 応答・画面のポーリングURL・
+    # ログに出るので、推測困難性は防御になっていない。
+    # migration 20260803_bg_task_org で organization_id を足し、両ルートを絞って解消した。
+    # 再発検知は tests/test_org_scope.py::TestBackgroundTaskIsolation。
 }
 
 

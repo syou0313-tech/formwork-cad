@@ -42,3 +42,11 @@ limiter = Limiter(key_func=client_ip_key, default_limits=["300/minute"])
 # 認証系の強い制限（ルートデコレータで使用）
 LOGIN_RATE_LIMIT = "10/minute"
 REFRESH_RATE_LIMIT = "30/minute"
+
+# 転籍受諾（POST /api/invitations/accept-transfer・2026-08-04 段階5-確定）。
+# 認証不要でパスワードを検証する経路なので、ログインと同格以上に絞る。
+# ここが無いと default_limits の 300回/分が適用され、
+# **ログイン保護の外側に30倍緩い総当たり口ができる**（実測: 誤パスワード15連投で 429 が0回）。
+# ログインより厳しくしているのは、転籍が「年に数回あるかどうか」の操作で、
+# 正当な利用者が5回/分を超えて叩くことが実務上ありえないため
+TRANSFER_RATE_LIMIT = "5/minute"

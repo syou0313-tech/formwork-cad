@@ -1,21 +1,38 @@
 """
 アプリケーション設定
 環境変数から設定を読み込む
+
+本番（DEBUG=false）で必須の環境変数は REQUIRED_PRODUCTION_SETTINGS が正典。
+未設定・既定値のままなら起動時に「どの変数を・なぜ・何に設定するか」を名指しして落ちる
+（黙って開発用の既定値で動き続けない）。手順は docs/production-deploy.md。
 """
-from pydantic import field_validator
+import sys
+from dataclasses import dataclass
+from typing import Callable
+
+from pydantic import ValidationError, model_validator
 from pydantic_settings import BaseSettings
+
+# 開発用の既定値。「未設定＝既定値のまま」を検出するために定数として持つ
+# （検証側にリテラルを二重に書くと、既定値を変えたとき検証だけ古くなる）
+DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/formwork_db"
+DEFAULT_REDIS_URL = "redis://localhost:6379/0"
+DEFAULT_JWT_SECRET_KEY = "dev-secret-key-change-in-production"
+
+# JWT 署名鍵の最低長。openssl rand -hex 32 は 64 文字なのでこれを満たす
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
     """アプリケーション設定"""
 
     # Database
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/formwork_db"
+    DATABASE_URL: str = DEFAULT_DATABASE_URL
 
     # Redis（進捗共有・Celery と同一インスタンス。コンテナ環境では compose の
     # REDIS_URL=redis://redis:6379/0 が注入される。このフィールドが無いと
     # ProgressService が localhost へフォールバックし、プロセス間で進捗が共有されない）
-    REDIS_URL: str = "redis://localhost:6379/0"
+    REDIS_URL: str = DEFAULT_REDIS_URL
 
     # Server
     BACKEND_HOST: str = "0.0.0.0"
@@ -92,20 +109,10 @@ class Settings(BaseSettings):
     MEMBER_DIMENSION_MAX_M: str = ""
 
     # JWT Authentication
-    JWT_SECRET_KEY: str = "dev-secret-key-change-in-production"
+    JWT_SECRET_KEY: str = DEFAULT_JWT_SECRET_KEY
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60  # 1時間に延長（長時間計算対応）
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
-
-    @field_validator("JWT_SECRET_KEY")
-    @classmethod
-    def validate_jwt_secret(cls, v: str, info) -> str:
-        debug = info.data.get("DEBUG", True)
-        if not debug and "dev-secret-key" in v:
-            raise ValueError(
-                "本番環境では JWT_SECRET_KEY を安全な値に変更してください（.env で設定）"
-            )
-        return v
 
     # Invitation
     INVITATION_EXPIRE_HOURS: int = 24
@@ -116,5 +123,150 @@ class Settings(BaseSettings):
         case_sensitive = True
         extra = "ignore"  # ngrok など他コンテナ専用の環境変数を許容
 
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        """本番（DEBUG=false）で必須の設定が揃っているか、起動時に全件まとめて検証する
 
-settings = Settings()
+        なぜ全件まとめてか: 1件ずつ落とすと「直す→また落ちる」を人が繰り返すことになる。
+        なぜ DEBUG=true では検証しないか: 開発・テストは既定値のまま動くのが正しいため。
+        """
+        if self.DEBUG:
+            return self
+        problems = production_setting_problems(self)
+        if problems:
+            raise ValueError(format_production_setting_error(problems))
+        return self
+
+
+# ============================================================
+# 本番設定の検証（DEBUG=false のときだけ発火）
+# ============================================================
+
+
+@dataclass(frozen=True)
+class RequiredProductionSetting:
+    """本番で必須の環境変数1件。name / purpose / how_to_set / check が揃って1件"""
+
+    name: str
+    purpose: str        # 何に使う値か（人が「なぜ要るか」を判断できるように）
+    how_to_set: str     # 何を設定すればよいか（例を名指しする）
+    check: Callable[["Settings"], str | None]  # 問題があれば理由、無ければ None
+
+
+def _check_database_url(s: "Settings") -> str | None:
+    if not s.DATABASE_URL.strip():
+        return "未設定（空）です"
+    if s.DATABASE_URL == DEFAULT_DATABASE_URL:
+        return "開発用の既定値（localhost）のままです。コンテナからは到達できません"
+    if not s.DATABASE_URL.startswith("postgres"):
+        return "PostgreSQL 以外が指定されています。この製品は PostGIS の空間演算に依存します"
+    return None
+
+
+def _check_redis_url(s: "Settings") -> str | None:
+    if not s.REDIS_URL.strip():
+        return "未設定（空）です"
+    if s.REDIS_URL == DEFAULT_REDIS_URL:
+        return (
+            "開発用の既定値（localhost）のままです。Celery のブローカーに到達できず、"
+            "積算・AI取込のタスクが永久に完了しません"
+        )
+    return None
+
+
+def _check_jwt_secret_key(s: "Settings") -> str | None:
+    if not s.JWT_SECRET_KEY.strip():
+        return "未設定（空）です"
+    if "dev-secret-key" in s.JWT_SECRET_KEY:
+        return "開発用の既定値のままです。誰でもログイントークンを偽造できます"
+    if len(s.JWT_SECRET_KEY) < MIN_JWT_SECRET_LENGTH:
+        return f"短すぎます（{len(s.JWT_SECRET_KEY)}文字・{MIN_JWT_SECRET_LENGTH}文字以上が必要）"
+    return None
+
+
+def _check_cors_origins(s: "Settings") -> str | None:
+    if not s.CORS_ORIGINS.strip():
+        return "未設定（空）です。ブラウザからのAPI呼び出しが全て遮断されます"
+    return None
+
+
+REQUIRED_PRODUCTION_SETTINGS: tuple[RequiredProductionSetting, ...] = (
+    RequiredProductionSetting(
+        name="DATABASE_URL",
+        purpose="部材・数量・単価の保存先（PostGIS）",
+        how_to_set="postgresql://postgres:<DBパスワード>@db:5432/formwork_prod",
+        check=_check_database_url,
+    ),
+    RequiredProductionSetting(
+        name="REDIS_URL",
+        purpose="Celery のブローカーと進捗共有（積算・AI取込は非同期タスク）",
+        how_to_set="redis://redis:6379/0",
+        check=_check_redis_url,
+    ),
+    RequiredProductionSetting(
+        name="JWT_SECRET_KEY",
+        purpose="ログイントークンの署名鍵。組織別 Gemini APIキーの暗号鍵もこれから導出する"
+                "（src/core/crypto.py）",
+        how_to_set="openssl rand -hex 32 の出力をそのまま設定する"
+                   "（変更すると保存済みAPIキーは復号できなくなり再入力が必要）",
+        check=_check_jwt_secret_key,
+    ),
+    RequiredProductionSetting(
+        name="CORS_ORIGINS",
+        purpose="ブラウザからのAPI呼び出しを許可する配信元。カンマ区切り",
+        how_to_set="https://<ngrokのURL>（ngrok は起動ごとにURLが変わるため毎回設定し直す）",
+        check=_check_cors_origins,
+    ),
+)
+
+# 一覧の抜け漏れをテストから照合するための名前だけの並び（docs / compose と突き合わせる）
+REQUIRED_PRODUCTION_SETTING_NAMES: tuple[str, ...] = tuple(
+    s.name for s in REQUIRED_PRODUCTION_SETTINGS
+)
+
+
+def production_setting_problems(values: "Settings") -> list[str]:
+    """本番設定の問題を全件返す（問題が無ければ空リスト）。1要素＝1変数の説明ブロック"""
+    problems: list[str] = []
+    for spec in REQUIRED_PRODUCTION_SETTINGS:
+        reason = spec.check(values)
+        if reason:
+            problems.append(
+                f"  - {spec.name}: {reason}\n"
+                f"      用途: {spec.purpose}\n"
+                f"      設定値: {spec.how_to_set}"
+            )
+    return problems
+
+
+def format_production_setting_error(problems: list[str]) -> str:
+    """人がそのまま直せる形の起動エラー文（何を設定すればよいかを名指しする）"""
+    return (
+        "本番設定（DEBUG=false）で必須の環境変数が正しくありません。"
+        f"{len(problems)}件を修正してから再起動してください。\n"
+        + "\n".join(problems)
+        + "\n  設定手順: docs/production-deploy.md"
+        + "\n  ※ 開発用の既定値のままでは起動しません（黙って開発設定で動かないための意図的な停止）"
+    )
+
+
+def _load_settings() -> Settings:
+    """設定を読み込む。本番設定の不備は stderr に読める形で出してから落とす
+
+    pydantic の ValidationError はスタックトレースに埋もれて人が読み飛ばすため、
+    起動ログの先頭に何を直せばよいかを出す。握りつぶしはしない（そのまま再送出）。
+    """
+    try:
+        return Settings()
+    except ValidationError as exc:
+        sys.stderr.write(
+            "\n" + "=" * 72 + "\n"
+            "[起動中止] 設定の検証に失敗しました\n"
+            + "=" * 72 + "\n"
+            + str(exc) + "\n"
+            + "=" * 72 + "\n"
+        )
+        raise
+
+
+settings = _load_settings()

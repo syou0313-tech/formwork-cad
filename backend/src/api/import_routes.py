@@ -230,6 +230,8 @@ async def import_ai_layout(
         # delay 後の後書きだとワーカーの進捗更新と競合する）
         celery_task_id = str(uuid.uuid4())
         task_record = BackgroundTask(
+            # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
+            organization_id=org_id,
             name=f"ai-import-{project_id}",
             status=TaskStatus.PENDING,
             result={"progress": 0, "message": "キュー投入済み",
@@ -343,6 +345,8 @@ async def classify_drawing_pages(
 
     celery_task_id = str(uuid.uuid4())
     task_record = BackgroundTask(
+        # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
+        organization_id=org_id,
         name=f"ai-classify-{project_id}",
         status=TaskStatus.PENDING,
         result={"progress": 0, "message": "キュー投入済み",
@@ -405,6 +409,8 @@ async def import_ai_batch(
 
     celery_task_id = str(uuid.uuid4())
     task_record = BackgroundTask(
+        # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
+        organization_id=org_id,
         name=f"ai-import-batch-{project_id}",
         status=TaskStatus.PENDING,
         result={"progress": 0, "message": "キュー投入済み",

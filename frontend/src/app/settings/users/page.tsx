@@ -24,6 +24,10 @@ interface Invitation {
     role: string;
     invitation_link: string;
     expires_at: string;
+    // 招待は作れたが管理者に知らせるべきことがある場合の一言（2026-08-04）。
+    // 例: 同じアドレスへ別の組織からも招待が出ている（先着だけが成立する）。
+    // 拒否せず作らせる代わりに、黙って通さないための欄
+    warning?: string | null;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -97,7 +101,13 @@ export default function UsersSettingsPage() {
                 role: inviteRole,
             });
             setInvitations([newInvitation, ...invitations]);
-            setSuccess(`${inviteEmail} への招待を作成しました`);
+            // サーバーが警告を返したら必ず画面に出す。
+            // 「作れた」だけを表示して警告を捨てると、成功に見える沈黙になる
+            if (newInvitation.warning) {
+                setSuccess(`${inviteEmail} への招待を作成しました。${newInvitation.warning}`);
+            } else {
+                setSuccess(`${inviteEmail} への招待を作成しました`);
+            }
             setInviteEmail('');
             setShowInviteForm(false);
         } catch (err) {

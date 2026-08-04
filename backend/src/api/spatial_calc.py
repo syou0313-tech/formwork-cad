@@ -94,6 +94,8 @@ async def calculate_quantities(
     try:
         # Create Task Record
         task = BackgroundTask(
+            # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
+            organization_id=org_id,
             name=f"Calculate Quantities for Project {project_id}",
             status=TaskStatus.PENDING
         )
@@ -111,24 +113,46 @@ async def calculate_quantities(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+async def _own_task_or_404(
+    db: AsyncSession, task_id: UUID, org_id: UUID
+) -> BackgroundTask:
+    """自組織のタスク行を取る（無い・他組織・組織不明はすべて 404）
+
+    2026-08-03 段階5 是正。旧実装は id だけで引いており、
+    照会（GET）も中止（cancel）も**全組織に開いていた**。
+    実測: A社のトークンで B社の RUNNING タスクを 200 で FAILED にできた。
+    旧コメントの「task_id は UUID 推測困難」は防御ではない
+    （タスクIDは 202 応答・画面のポーリングURL・ログに出る）。
+
+    organization_id が NULL の行（列を足す前から走っていた行で、
+    名前から案件を引けなかったもの）も 404 にする。
+    「誰のものか分からない行」を見せる方が危ない。
+    """
+    task = (await db.execute(
+        select(BackgroundTask)
+        .where(BackgroundTask.id == task_id)
+        .where(BackgroundTask.organization_id == org_id)
+    )).scalar_one_or_none()
+    if not task:
+        # 他組織のタスクは「無い」と答える（存在を漏らさない・既存 IDOR 規約と同じ）
+        raise HTTPException(status_code=404, detail="Task not found")
+    return task
+
+
 @router.get("/tasks/{task_id}")
 async def get_task_status(
     task_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """
     Check the status of a background task.
 
-    注: BackgroundTask に organization_id が無いためテナント単位の絞り込みは
-    現状不可（task_id は UUID 推測困難で読み取り専用）。認証必須化のみ実施。
-    モデルに organization_id を追加したら org 照合を入れること。
+    自組織のタスクだけを返す（2026-08-03 段階5）。
+    result には案件名・部材数・警告文が入るため、読み取りでも他社には見せない。
     """
-    result = await db.execute(select(BackgroundTask).where(BackgroundTask.id == task_id))
-    task = result.scalar_one_or_none()
-
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
+    task = await _own_task_or_404(db, task_id, org_id)
 
     return {
         "id": task.id,
@@ -145,6 +169,7 @@ async def cancel_task(
     task_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
 ):
     """実行中タスクの中止（WS-C・2026-07-30）
 
@@ -152,13 +177,11 @@ async def cancel_task(
     パイプラインは業務トランザクション内で走るため、途中終了しても rollback で
     顧客データは無傷（受け入れゲートと同じ保証構造）。
     ワーカーが直前に完了していた場合は完了が勝つ競合があり得る（許容）。
-    テナント絞りは get_task_status と同じ制約（BackgroundTask に organization_id なし・
-    UUID 推測困難＋認証必須）。organization_id 追加時に org 照合を入れること。
+
+    自組織のタスクだけを止める（2026-08-03 段階5 是正）。
+    旧実装は id だけで引いており、**他社の取込・積算を止められた**（実測）。
     """
-    result = await db.execute(select(BackgroundTask).where(BackgroundTask.id == task_id))
-    task = result.scalar_one_or_none()
-    if not task:
-        raise HTTPException(status_code=404, detail="Task not found")
+    task = await _own_task_or_404(db, task_id, org_id)
 
     if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
         return {"id": task.id, "status": task.status,

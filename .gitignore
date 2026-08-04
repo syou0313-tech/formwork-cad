@@ -22,6 +22,8 @@ venv/
 .env
 .env.local
 .env.*.local
+# 本番の実値（JWT_SECRET_KEY / DBパスワード）。雛形は .env.prod.example のみ追跡する
+.env.prod
 
 # IDE
 .idea/

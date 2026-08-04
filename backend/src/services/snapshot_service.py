@@ -153,6 +153,35 @@ class SnapshotService:
         member_objs: dict[str, Member] = {}
         parent_links: dict[str, str] = {}
 
+        # このスナップショットで作り直す通り芯の集合（2026-08-03 段階5）。
+        #
+        # なぜ要るか: POST /projects/{id}/snapshots は data を丸ごと受け取れるので、
+        # 手で書いた data の grid_id_x に**他組織の通り芯ID**を入れて復元させると、
+        # 「自社の部材が他社の通り芯を FK 参照する」行を作れる。
+        # そうなると被害者側は自社の通り芯・案件を削除できなくなる
+        # （members_grid_id_x_fkey で 409／500・原因は被害者の画面から見えない）。
+        # api/members.verify_grid_refs と同じ不変条件をこちらにも置く。
+        #
+        # 復元対象の通り芯以外を指す参照は落とす。落とした事実は戻り値と
+        # ログに出す（黙って捨てない）。
+        known_grid_ids = {
+            g_data["id"]
+            for f_data in data.get("floors", [])
+            for g_data in (f_data.get("grids") or [])
+            if g_data.get("id")
+        }
+        dropped_grid_refs = 0
+
+        def _grid_ref(raw):
+            """復元対象の通り芯だけを残す（それ以外は None にする）"""
+            nonlocal dropped_grid_refs
+            if not raw:
+                return None
+            if str(raw) not in known_grid_ids:
+                dropped_grid_refs += 1
+                return None
+            return UUID(str(raw))
+
         for f_data in data.get("floors", []):
             floor_id = UUID(f_data["id"])
             db.add(Floor(
@@ -207,8 +236,8 @@ class SnapshotService:
                     offset_x=m_data.get("offset_x", 0.0),
                     offset_y=m_data.get("offset_y", 0.0),
                     offset_z=m_data.get("offset_z", 0.0),
-                    grid_id_x=UUID(m_data["grid_id_x"]) if m_data.get("grid_id_x") else None,
-                    grid_id_y=UUID(m_data["grid_id_y"]) if m_data.get("grid_id_y") else None,
+                    grid_id_x=_grid_ref(m_data.get("grid_id_x")),
+                    grid_id_y=_grid_ref(m_data.get("grid_id_y")),
                     geometry=WKTElement(polygon.wkt, srid=0),
                     is_confirmed=m_data.get("is_confirmed", False),
                     is_locked=m_data.get("is_locked", False),
@@ -260,4 +289,11 @@ class SnapshotService:
                     member_objs[child_id].parent_member_id = UUID(parent_id)
 
         await db.commit()
-        return {"floors": floors_restored, "members": members_restored}
+        if dropped_grid_refs:
+            logger.warning(
+                "復元対象外の通り芯を指す参照を %d 件落としました "
+                "(project_id=%s)。部材は復元済みで、通り芯の紐付けだけが外れています",
+                dropped_grid_refs, project_id,
+            )
+        return {"floors": floors_restored, "members": members_restored,
+                "dropped_grid_refs": dropped_grid_refs}

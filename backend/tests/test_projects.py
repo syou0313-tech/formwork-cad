@@ -441,6 +441,9 @@ class TestWriteRouteGuardCoverage:
         "POST /api/invitations": "組織の招待。プロジェクトデータではない",
         "DELETE /api/invitations/{invitation_id}": "組織の招待。プロジェクトデータではない",
         "POST /api/invitations/accept": "組織の招待。プロジェクトデータではない",
+        "POST /api/invitations/accept-transfer":
+            "利用者の所属替え。書くのは users.organization_id / role だけで、"
+            "元の組織の案件・部材・数量は1件も動かさない（承認済みでも移動は成立してよい）",
         "PUT /api/organizations/current": "組織設定。プロジェクトデータではない",
         "DELETE /api/organizations/current/users/{user_id}": "組織の利用者。プロジェクトデータではない",
         "PUT /api/admin/settings": "テナント横断の管理設定。特定プロジェクトに紐づかない",

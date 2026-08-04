@@ -11,7 +11,36 @@ interface InvitationInfo {
     email: string | null;
     organization_name: string | null;
     role: string | null;
+    // 既存アカウントの所属を移す招待か（true なら現在のパスワードで承諾する）
+    allow_transfer?: boolean;
+    existing_account?: boolean;
+    // 無効な場合の理由。「無効です」だけで終わらせない
+    reason?: string | null;
 }
+
+const INVALID_INFO: InvitationInfo = {
+    valid: false, email: null, organization_name: null, role: null,
+    allow_transfer: false, existing_account: false, reason: null,
+};
+
+/**
+ * API のエラー本文を取り出す。
+ *
+ * このアプリのエラーは `src/core/error_handlers.py` が
+ * `{"error": {"code", "message", "details"}}` に統一して返しており、
+ * `detail` というキーは存在しない。旧実装は `data.detail` だけを見ていたため、
+ * サーバーが返した具体的な理由（「既にアカウントがあります」等）が
+ * **常に捨てられ**、利用者には「登録に失敗しました」しか出ていなかった。
+ * ここで両方の形に対応する。
+ */
+const readApiError = (data: unknown, fallback: string): string => {
+    if (data && typeof data === 'object') {
+        const body = data as { error?: { message?: string }; detail?: unknown };
+        if (body.error?.message) return body.error.message;
+        if (typeof body.detail === 'string') return body.detail;
+    }
+    return fallback;
+};
 
 export default function InviteAcceptPage() {
     const router = useRouter();
@@ -26,6 +55,10 @@ export default function InviteAcceptPage() {
     const [password, setPassword] = useState('');
     const [passwordConfirm, setPasswordConfirm] = useState('');
     const [fullName, setFullName] = useState('');
+    // 転籍（所属を移す）用: いま使っているパスワード
+    const [currentPassword, setCurrentPassword] = useState('');
+
+    const isTransfer = invitationInfo?.allow_transfer === true;
 
     // 招待情報を取得
     useEffect(() => {
@@ -35,7 +68,7 @@ export default function InviteAcceptPage() {
                 const data = await response.json();
                 setInvitationInfo(data);
             } catch {
-                setInvitationInfo({ valid: false, email: null, organization_name: null, role: null });
+                setInvitationInfo(INVALID_INFO);
             } finally {
                 setLoading(false);
             }
@@ -46,9 +79,49 @@ export default function InviteAcceptPage() {
         }
     }, [token]);
 
+    // 所属を移す（既存アカウント）
+    const handleTransfer = async () => {
+        if (!currentPassword) {
+            setError('現在お使いのパスワードを入力してください');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            const response = await fetch('/api/invitations/accept-transfer', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({
+                    token,
+                    current_password: currentPassword,
+                    // 氏名は入力があったときだけ送る（送らなければ現在の氏名を維持）
+                    full_name: fullName.trim() ? fullName.trim() : null,
+                }),
+            });
+
+            if (!response.ok) {
+                const data = await response.json();
+                setError(readApiError(data, '所属の移動に失敗しました'));
+                setSubmitting(false);
+                return;
+            }
+
+            router.push('/projects');
+        } catch {
+            setError('ネットワークエラーが発生しました');
+            setSubmitting(false);
+        }
+    };
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError(null);
+
+        if (isTransfer) {
+            await handleTransfer();
+            return;
+        }
 
         // バリデーション
         if (password.length < 8) {
@@ -80,7 +153,7 @@ export default function InviteAcceptPage() {
 
             if (!response.ok) {
                 const data = await response.json();
-                setError(data.detail || '登録に失敗しました');
+                setError(readApiError(data, '登録に失敗しました'));
                 setSubmitting(false);
                 return;
             }
@@ -112,9 +185,15 @@ export default function InviteAcceptPage() {
                     <h1 className="text-2xl font-bold text-white mb-4">
                         招待が無効です
                     </h1>
-                    <p className="text-gray-400 mb-6">
-                        この招待リンクは無効、または有効期限が切れています。
-                        管理者に新しい招待を依頼してください。
+                    {/* サーバーが返した理由をそのまま出す。
+                        「無効です」だけだと、期限切れなのか、既にアカウントが
+                        あるのか、何をすればいいのかが利用者に分からない */}
+                    <p className="text-gray-300 mb-2 whitespace-pre-wrap text-left">
+                        {invitationInfo?.reason
+                            ?? 'この招待リンクは無効、または有効期限が切れています。'}
+                    </p>
+                    <p className="text-gray-400 mb-6 text-left">
+                        ご不明な場合は、招待した組織の管理者にご連絡ください。
                     </p>
                     <a
                         href="/login"
@@ -134,11 +213,11 @@ export default function InviteAcceptPage() {
                 {/* ヘッダー */}
                 <div className="text-center mb-8">
                     <h1 className="text-3xl font-bold text-white mb-2">
-                        招待を受諾
+                        {isTransfer ? '所属を移す' : '招待を受諾'}
                     </h1>
                     <p className="text-gray-400">
                         <span className="text-blue-400">{invitationInfo.organization_name}</span>
-                        {' '}への招待
+                        {isTransfer ? ' へ所属を移す招待' : ' への招待'}
                     </p>
                 </div>
 
@@ -162,55 +241,92 @@ export default function InviteAcceptPage() {
                         </div>
                     )}
 
-                    {/* 氏名 */}
+                    {/* 転籍のときは何が起きるかを先に説明する（黙って所属を動かさない） */}
+                    {isTransfer && (
+                        <div className="mb-6 p-4 bg-amber-900/30 border border-amber-600 rounded-lg text-amber-100 text-sm leading-relaxed">
+                            <p className="font-medium mb-1">この操作で所属が移ります</p>
+                            <p>
+                                承諾すると、現在のアカウントの所属が
+                                <span className="font-medium">{invitationInfo.organization_name}</span>
+                                へ移ります。移動前の組織のデータ（案件・部材・数量）は
+                                その組織に残り、以後は閲覧できなくなります。
+                                ご本人の確認のため、いまお使いのパスワードを入力してください。
+                            </p>
+                        </div>
+                    )}
+
+                    {/* 氏名（転籍時は任意。空なら現在の氏名を維持する） */}
                     <div className="mb-6">
                         <label htmlFor="fullName" className="block text-sm font-medium text-gray-300 mb-2">
-                            氏名
+                            {isTransfer ? '氏名（変更する場合のみ）' : '氏名'}
                         </label>
                         <input
                             id="fullName"
                             type="text"
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
-                            required
+                            required={!isTransfer}
                             className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="山田 太郎"
+                            placeholder={isTransfer ? '空欄なら現在の氏名のまま' : '山田 太郎'}
                         />
                     </div>
 
-                    {/* パスワード */}
-                    <div className="mb-6">
-                        <label htmlFor="password" className="block text-sm font-medium text-gray-300 mb-2">
-                            パスワード (8文字以上)
-                        </label>
-                        <input
-                            id="password"
-                            type="password"
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required
-                            minLength={8}
-                            className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="••••••••"
-                        />
-                    </div>
+                    {isTransfer ? (
+                        /* 転籍: 現在のパスワードで本人確認 */
+                        <div className="mb-6">
+                            <label htmlFor="currentPassword" className="block text-sm font-medium text-gray-300 mb-2">
+                                現在お使いのパスワード
+                            </label>
+                            <input
+                                id="currentPassword"
+                                type="password"
+                                value={currentPassword}
+                                onChange={(e) => setCurrentPassword(e.target.value)}
+                                required
+                                className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                placeholder="••••••••"
+                            />
+                            <p className="mt-2 text-xs text-gray-400">
+                                パスワードは変わりません。移動後も同じパスワードでログインできます。
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            {/* パスワード */}
+                            <div className="mb-6">
+                                <label htmlFor="password" className="block text-sm font-medium text-gray-300 mb-2">
+                                    パスワード (8文字以上)
+                                </label>
+                                <input
+                                    id="password"
+                                    type="password"
+                                    value={password}
+                                    onChange={(e) => setPassword(e.target.value)}
+                                    required
+                                    minLength={8}
+                                    className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    placeholder="••••••••"
+                                />
+                            </div>
 
-                    {/* パスワード確認 */}
-                    <div className="mb-6">
-                        <label htmlFor="passwordConfirm" className="block text-sm font-medium text-gray-300 mb-2">
-                            パスワード (確認)
-                        </label>
-                        <input
-                            id="passwordConfirm"
-                            type="password"
-                            value={passwordConfirm}
-                            onChange={(e) => setPasswordConfirm(e.target.value)}
-                            required
-                            minLength={8}
-                            className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            placeholder="••••••••"
-                        />
-                    </div>
+                            {/* パスワード確認 */}
+                            <div className="mb-6">
+                                <label htmlFor="passwordConfirm" className="block text-sm font-medium text-gray-300 mb-2">
+                                    パスワード (確認)
+                                </label>
+                                <input
+                                    id="passwordConfirm"
+                                    type="password"
+                                    value={passwordConfirm}
+                                    onChange={(e) => setPasswordConfirm(e.target.value)}
+                                    required
+                                    minLength={8}
+                                    className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                    placeholder="••••••••"
+                                />
+                            </div>
+                        </>
+                    )}
 
                     {/* 登録ボタン */}
                     <button
@@ -221,10 +337,10 @@ export default function InviteAcceptPage() {
                         {submitting ? (
                             <>
                                 <span className="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-                                登録中...
+                                {isTransfer ? '移動中...' : '登録中...'}
                             </>
                         ) : (
-                            '登録して開始'
+                            isTransfer ? '所属を移して開始' : '登録して開始'
                         )}
                     </button>
                 </form>

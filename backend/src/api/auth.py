@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
@@ -81,10 +81,39 @@ async def login_access_token(
     （ブルートフォース対策: 10回/分/IP・2026-06-11 セキュリティ第2弾）
     """
     # ユーザー検索
+    #
+    # `scalar_one_or_none()` を使わない理由（2026-08-03 段階5-1）:
+    #     users.email に一意制約が無かった時期に作られたDBには、同じメールが
+    #     2組織に入っている可能性がある。その状態でここが scalar_one_or_none だと
+    #     MultipleResultsFound が素通りして 500 になり、**重複した双方が
+    #     ログインできなくなる**（実測で再現済み）。
+    #     いまは alembic (20260803_users_email_uq) が一意制約を張るので新規には
+    #     起きないが、制約が入る前のDBやレプリカで踏み得るため、
+    #     ここでも 500 ではなく「何が起きていて誰に言えばいいか」を返す。
+    #     どちらのアカウントか機械には決められないので、推測でログインさせない。
+    #
+    # 大小無視で引く理由（2026-08-04 段階5-確定）:
+    #     完全一致だと、DB に `Taro.Yamada@example.com` が入っている利用者は
+    #     招待に書かれた表記でも全部小文字でも 401 になり、
+    #     文言はパスワード誤りと同じなので**本人にも管理者にも原因が分からない**
+    #     （実測で再現。DB内部の表記そのものを入れたときだけ 200 だった）。
+    #     保存側は invitations.normalize_email で小文字に正規化するようにしたが、
+    #     それ以前に作られた行を救うにはこちら側も大小無視で引く必要がある。
+    #     重複しても 500 にしない下の分岐は残す（DBに大小違いが残っていても
+    #     「どちらか」を機械が勝手に選ばない）。
     result = await db.execute(
-        select(User).where(User.email == login_data.email)
+        select(User).where(func.lower(User.email) == login_data.email.strip().lower())
     )
-    user = result.scalar_one_or_none()
+    matched_users = list(result.scalars().all())
+    if len(matched_users) > 1:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="このメールアドレスのアカウントが複数登録されているため、"
+                   "ログインできません。どちらのアカウントか判断できないため"
+                   "処理を中止しました。システム管理者にご連絡ください"
+                   "（users テーブルのメールアドレス重複の解消が必要です）。",
+        )
+    user = matched_users[0] if matched_users else None
 
     # print(f"DEBUG: Login attempt for {login_data.email}")
     # print(f"DEBUG: User found: {user is not None}")

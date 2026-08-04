@@ -1,11 +1,22 @@
 # Celery 設定ファイル
 # 翔理論: 非同期ジョブ処理でUIフリーズを防止
 
-import os
 from celery import Celery
 
-# Redis URL (環境変数またはデフォルト)
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+from src.config import settings
+
+# Redis URL は **settings 経由でしか読まない**（2026-08-04 段階5-確定）。
+#
+# 旧実装は os.getenv("REDIS_URL", "redis://localhost:6379/0") を直接読んでいた。
+# config.py の REQUIRED_PRODUCTION_SETTINGS は REDIS_URL を必須として
+# 「開発既定値(localhost)のままなら積算が永久に完了しない」と名指しで弾くが、
+# その検証は settings.REDIS_URL にしか効かない。
+# そのため .env から REDIS_URL を与える構成では
+#   settings.REDIS_URL（検証を通った値）= redis://redis:6379/3
+#   celery broker（実際に使う値）        = redis://localhost:6379/0
+# という乖離が実測で再現した（＝「検証済み」という担保がブローカーに及んでいなかった）。
+# settings を通せば、値の出どころが1本になり本番検証がそのまま効く。
+REDIS_URL = settings.REDIS_URL
 
 # Celery アプリケーション作成
 celery_app = Celery(

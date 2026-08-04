@@ -121,6 +121,9 @@ async def recalculate(
     task_name = f"Calculate Quantities for Project {project_id}"
     task_record = BackgroundTask(
         id=uuid.uuid4(),
+        # 進捗行にも組織を刻む（2026-08-03 段階5）。無いと照会・中止が
+        # 全組織に開く（実測で他社タスクを中止できた）
+        organization_id=org_id,
         name=task_name,
         status=TaskStatus.PENDING,
         result={"progress": 0, "message": "Starting calculation..."},

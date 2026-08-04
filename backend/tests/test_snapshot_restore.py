@@ -52,7 +52,9 @@ class TestSnapshotRestoreRoundtrip:
         # 旧実装はここで grids_floor_id_fkey の FK 違反で必ず失敗した
         stats = await SnapshotService.restore_project_data(
             async_db_session, project.id, data)
-        assert stats == {"floors": 1, "members": 2}
+        # dropped_grid_refs=0 … 正規のスナップショットは自分の通り芯を含むので
+        # 1件も落ちない（落ちるのは他組織/対象外の通り芯を指す参照だけ・段階5）
+        assert stats == {"floors": 1, "members": 2, "dropped_grid_refs": 0}
 
         # 検証は DB 直読（SQL）で行う。同一セッションの identity map が旧世代の
         # ORM オブジェクトを返すテスト固有の staleness を避け、永続化された真値を固定する
@@ -82,7 +84,7 @@ class TestSnapshotRestoreRoundtrip:
         await SnapshotService.restore_project_data(async_db_session, project.id, data)
         stats = await SnapshotService.restore_project_data(
             async_db_session, project.id, data)
-        assert stats == {"floors": 1, "members": 2}
+        assert stats == {"floors": 1, "members": 2, "dropped_grid_refs": 0}
 
 
 class TestStoryHeightSurvivesRestore:

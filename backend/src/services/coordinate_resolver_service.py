@@ -109,7 +109,10 @@ class CoordinateResolverService:
             WHERE members.floor_id = f.id AND f.project_id = :pid
         """), {"pid": project_id})
 
-        # 新しいアンカーを設定
+        # 新しいアンカーを設定。
+        # 直前のリセットと同じ案件の縛りを WHERE に入れる（2026-08-03 段階5）。
+        # member_id は引数で外から来るので、縛りが無いと
+        # 「A社の案件をリセットして B社の部材をアンカーにする」が書ける形になる
         await db.execute(text("""
             UPDATE members
             SET is_anchor = TRUE,
@@ -119,7 +122,8 @@ class CoordinateResolverService:
                 pos_y = 0.0,
                 integrity_status = 'VALID'
             WHERE id = :mid
-        """), {"mid": member_id})
+              AND floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
+        """), {"mid": member_id, "pid": project_id})
 
         await db.commit()
 

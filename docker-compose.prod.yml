@@ -1,12 +1,28 @@
-version: '3.8'
+# 本番構成（起動手順は docs/production-deploy.md が正典）
+#
+# 開発構成（docker-compose.dev.yml）との機能等価がこのファイルの責務。
+# 積算・AI取込・頁分類はすべて Celery の非同期タスクなので、
+# redis と celery-worker が無いと「積算ボタンが永久に終わらない」状態になる
+# （2026-07-31 の製品監査で本構成に redis / celery-worker が無いことを実測）。
+#
+# 必須の環境変数（未設定なら起動前に compose が変数名を名指しして停止する）:
+#   POSTGRES_PASSWORD / JWT_SECRET_KEY / CORS_ORIGINS
+# 値の意味と作り方は .env.prod.example と docs/production-deploy.md を参照。
+#
+# TLS・逆プロキシをここに置いていない理由:
+#   2026-07-29 に「固定ドメインは使わない」と決定済みで、公開は ngrok トンネル経由。
+#   URL が起動ごとに変わる運用では証明書を固定できないため、逆プロキシ＋TLS は
+#   「公開方針を固定ドメインへ変えたとき」にだけ着手する（製品監査 段階5-3）。
+#   同じ理由で DB のポート公開もこの版では現状維持にしてある。
 
 services:
   db:
     image: postgis/postgis:17-3.5
     container_name: formwork-db-prod
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD が未設定です。.env.prod に DBパスワードを設定してください（例 openssl rand -hex 16）}
       POSTGRES_DB: formwork_prod
     ports:
       - "5432:5432"
@@ -18,40 +34,170 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    # Celery のブローカー兼、取込・積算の進捗共有（ProgressService）。
+    # dev と違いホストへポート公開しない（本番でブローカーを外に出す理由がない）。
+    image: redis:7-alpine
+    container_name: formwork-redis-prod
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: formwork-backend-prod
+    restart: unless-stopped
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_prod
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD が未設定です}@db:5432/formwork_prod
+      - REDIS_URL=redis://redis:6379/0
       - DEBUG=false
-      - CORS_ORIGINS=http://localhost:3000
+      - CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS が未設定です。ブラウザからアクセスする配信元（ngrok の URL など）を設定してください}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY が未設定です。openssl rand -hex 32 の出力を設定してください}
+      # 任意（未設定なら AI 取込は組織ごとに管理画面から登録した鍵を使う）
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Origin ヘッダの付かない呼び出し（curl・サーバー間）で使う招待リンクの基点。
+      # 未設定だと localhost:3000 の開けないリンクをエラー無しで返す
+      - INVITATION_BASE_URL=${INVITATION_BASE_URL:-http://localhost:3000/invite}
+    volumes:
+      # 図面の原本（PDF/PNG）の保管先。名前付きボリュームにしないと
+      # コンテナ作り直しで原本が消え、部材の source_drawing_id だけが残る。
+      # celery-worker と同じボリュームを共有する（取込タスクが同じ実体を読む）。
+      - uploads_prod:/app/uploads
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8000/health" ]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      # /health は存在しない（ルータは prefix=/api でマウントされている）。
+      # 旧構成の "http://localhost:8000/health" は常に404で、backend が永久に
+      # healthy にならず frontend が起動しなかった（2026-08-03 実測）。
+      test: [ "CMD", "curl", "-fsS", "http://localhost:8000/api/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  celery-worker:
+    # 積算（calculate_project_geometries）・AI取込・頁分類の実行体。
+    # このサービスが無いとタスクはキューに積まれたまま誰も拾わない。
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: formwork-celery-prod
+    restart: unless-stopped
+    command: celery -A src.celery_app:celery_app worker --loglevel=info --concurrency=2
+    environment:
+      # backend と同じ設定を渡す（DEBUG=false の検証も worker 側で同じく効く）。
+      # JWT_SECRET_KEY は組織別 Gemini APIキーの復号にも使うため worker にも必須。
+      - DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD が未設定です}@db:5432/formwork_prod
+      - REDIS_URL=redis://redis:6379/0
+      - DEBUG=false
+      - CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS が未設定です}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY が未設定です}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Origin ヘッダの付かない呼び出し（curl・サーバー間）で使う招待リンクの基点。
+      # 未設定だと localhost:3000 の開けないリンクをエラー無しで返す
+      - INVITATION_BASE_URL=${INVITATION_BASE_URL:-http://localhost:3000/invite}
+    volumes:
+      - uploads_prod:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # backend が migration を完了して healthy になってから起動する。
+      # 同時起動だと alembic upgrade head が並行実行され
+      # CREATE TABLE alembic_version が競合する（dev と同じ理由）。
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "celery -A src.celery_app:celery_app inspect ping -d celery@$$HOSTNAME -t 10 > /dev/null" ]
+      interval: 15s
+      timeout: 20s
+      retries: 5
+      start_period: 40s
 
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: formwork-frontend-prod
+    restart: unless-stopped
     ports:
       - "3000:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=http://localhost:8000
-      # Internal network URL for SSR if needed (though client-side calls use public URL)
-      # - INTERNAL_API_URL=http://backend:8000
+      # ブラウザ側は同一オリジン（/api/*）へ投げ、Next の rewrites が
+      # BACKEND_INTERNAL_URL へ転送する。ngrok で URL が毎回変わる運用では
+      # これでないと繋がらない。
+      # NEXT_PUBLIC_API_URL はここに書いても効かない（next build 時に
+      # クライアントバンドルへ焼き込まれる値のため）。旧構成には runtime 指定が
+      # 残っていたが実際には無効だったので置かない。
+      - BACKEND_URL=http://backend:8000
+      - BACKEND_INTERNAL_URL=http://backend:8000
+      # Next.js standalone の server.js は process.env.HOSTNAME にバインドする。
+      # Docker が既定で入れるコンテナIDのままだと、コンテナ内から
+      # localhost:3000 に繋がらず healthcheck が通らない（2026-08-03 実測）。
+      - HOSTNAME=0.0.0.0
     depends_on:
       backend:
+        condition: service_healthy
+    healthcheck:
+      # runner は node:18-alpine（curl 非同梱）のため busybox wget を使う
+      test: [ "CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  # 公開トンネル（任意サービス）。
+  # 既定の `up -d` では起動しない（profiles 付き）ので、§3 の「5サービスが healthy」
+  # という判定は変わらない。起動するときだけ --profile tunnel を付ける:
+  #     docker compose --env-file .env.prod -f docker-compose.prod.yml \
+  #       --profile tunnel up -d ngrok
+  #
+  # なぜ本番構成に置くのか（2026-08-04 追加）:
+  #   公開方針は「固定ドメインを使わず ngrok トンネル」（§0）と決まっているのに、
+  #   dev にだけ ngrok が居て prod には無く、手順書にも張り方が書かれていなかった。
+  #   手順どおり起動しても顧客が到達できない＝dev/prod の機能等価が欠けていた。
+  #   任意サービスにしているのは、社内LANだけで動かす検証で認証トークンを
+  #   必須にしないため（プロファイル未指定なら NGROK_AUTHTOKEN も要らない）。
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: formwork-ngrok-prod
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: >
+      start --all
+      --config /etc/ngrok/ngrok.yml
+      --log=stdout
+    environment:
+      # dev は backend/.env をそのまま食わせているが、本番は .env.prod に一本化する。
+      # ここを ${VAR:?...} にしてはいけない: compose の変数展開は profiles と無関係に
+      # ファイル全体へ効くため、トンネルを使わない通常の `up -d` まで止まる。
+      # 未設定のまま起動した場合は ngrok 自身が
+      # "authentication failed: Usage of ngrok requires a verified account and authtoken"
+      # を出して落ちる（黙って無言のトンネルにはならない）
+      - NGROK_AUTHTOKEN=${NGROK_AUTHTOKEN:-}
+    volumes:
+      - ./ngrok.yml:/etc/ngrok/ngrok.yml:ro
+    ports:
+      # 払い出された公開URLの確認用（ローカル管理画面）。
+      #   curl -s http://localhost:4040/api/tunnels
+      - "4040:4040"
+    depends_on:
+      frontend:
         condition: service_healthy
 
 volumes:
   postgres_data_prod:
+  uploads_prod:

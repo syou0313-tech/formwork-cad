@@ -56,14 +56,27 @@ class CoordinateResolver:
             return 0
 
         # Step 2: アンカー部材の座標を(0,0,0)に設定
-        await db.execute(
+        #
+        # anchor_member_id は引数で外から渡せる（自動選択は project_id で絞った
+        # SELECT から来るが、明示指定の経路は素通り）。案件の縛りを WHERE に入れて
+        # おかないと、別案件・別組織の部材の座標を原点に飛ばせる
+        # （2026-08-03 段階5 の掃討でこの UPDATE だけ縛りが無いのを確認して追加）。
+        anchored = await db.execute(
             text("""
                 UPDATE members
                 SET pos_x = 0, pos_y = 0, pos_z = 0
                 WHERE id = :anchor_id
+                  AND floor_id IN (SELECT id FROM floors WHERE project_id = :pid)
             """),
-            {"anchor_id": anchor_member_id}
+            {"anchor_id": anchor_member_id, "pid": project_id}
         )
+        if not anchored.rowcount:
+            # 0 行なら「原点に置いた」と言わない（この後の相対計算の前提が崩れている）
+            logger.warning(
+                "アンカー部材 %s は案件 %s に属していません。座標解決を中止します",
+                anchor_member_id, project_id,
+            )
+            return 0
         logger.info(f"Anchor member {anchor_member_id} set to (0,0,0)")
 
         # Step 3: 他の部材の座標をアンカーからの相対距離で計算

@@ -21,6 +21,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, relationship
@@ -45,9 +47,29 @@ class TaskStatus(str, enum.Enum):
 
 
 class BackgroundTask(Base):
+    """非同期処理（積算・AI取込・頁分類）の進捗行
+
+    ## organization_id を持つ理由（2026-08-03 段階5）
+    この行は積算・取込という**業務そのもの**の進行状態で、進捗メッセージには
+    案件名・部材数・警告文が載る。着手時の実測では列が無く、
+    `GET /api/spatial-calc/tasks/{task_id}` と `POST .../cancel` は
+    「BackgroundTask に organization_id が無いためテナント単位の絞り込みは現状不可」と
+    コメントしたまま **全組織のタスクを読み・中止できた**（実測: A社トークンで
+    B社の RUNNING タスクを 200 で FAILED にできた）。
+    UUID が推測困難なことは防御ではない（タスクIDは画面・ログ・URLに出る）。
+
+    nullable=True にしてあるのは、列を足す前から走っている行を消さないため。
+    NULL の行は照会も中止もできない（見せない側に倒す）。
+    """
     __tablename__ = "background_tasks"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    organization_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     name = Column(String, nullable=False)
     status = Column(Enum(TaskStatus), default=TaskStatus.PENDING, nullable=False)
     result = Column(JSONB, nullable=True)
@@ -76,15 +98,49 @@ class Organization(Base):
                          cascade="all, delete-orphan")
     projects = relationship("Project", back_populates="organization",
                             cascade="all, delete-orphan")
+    # 2026-08-04: Invitation から organizations への外部キーが2本になった
+    # （organization_id ＝招待した組織 / transferred_from_organization_id ＝移動元）ため、
+    # どちらで結ぶかを明示する。省略すると SQLAlchemy がマッパー構成に失敗し、
+    # **ORM を使う全APIが 500 になる**（この列を足した直後に実測）
     invitations = relationship("Invitation", back_populates="organization",
+                               foreign_keys="Invitation.organization_id",
                                cascade="all, delete-orphan")
 
 
 class User(Base):
-    """ユーザー"""
+    """ユーザー
+
+    ## 1メール = 1ユーザー = 1組織（2026-08-03 段階5-1）
+    このモデルは所属を `organization_id`（NOT NULL・単一列）で持ち、
+    中間テーブル（membership）は存在しない。ログイン
+    （`src/api/auth.py` の `select(User).where(User.email == ...)`）は
+    組織を指定せずメールだけで1行に決め打ちしており、JWT にも
+    組織が1つだけ載る（`create_access_token(organization_id=...)`）。
+    ＝現行アーキテクチャは「1メール1組織」であり、複数組織所属は表現できない。
+
+    それにもかかわらず `email` には **一意制約が無かった**（非一意の
+    `ix_users_email` だけ）。同じメールが2組織に入った瞬間、
+    `scalar_one_or_none()` が MultipleResultsFound を投げ、
+    **その2人とも 500 でログインできなくなる**（2026-08-03 実測で再現）。
+    ここで一意制約を張って DB 側で機械的に防ぐ。
+
+    転職・兼務のような「所属を移したい」正当な運用は、行を増やすのではなく
+    招待の転籍モード（`Invitation.allow_transfer` →
+    `POST /api/invitations/accept-transfer`）で organization_id を
+    付け替えて満たす。複数組織所属へのアーキテクチャ変更はここでは行わない。
+    """
     __tablename__ = "users"
     __table_args__ = (
-        Index("ix_users_email", "email"),
+        # 一意制約（非一意の ix_users_email から差し替え）。
+        # 制約名は API がエラー種別を判定するのに使うので変えない
+        UniqueConstraint("email", name="uq_users_email"),
+        # 大文字小文字を無視した一意（2026-08-04 段階5-確定）。
+        # uq_users_email は生の列に張られているため Dan@x.jp と dan@x.jp が
+        # 両方通り、実測で2組織へ同一人物を入れられた（lower(email) で2行返る＝
+        # 招待も転籍も 409 で詰む状態を API を通さずに作れた）。
+        # 「1メール＝1ユーザー＝1組織を DB が機械的に保証する」と宣言する以上、
+        # ここまで閉じないと宣言が事実にならない
+        Index("uq_users_email_lower", text("lower(email)"), unique=True),
         Index("ix_users_organization_id", "organization_id"),
     )
 
@@ -113,7 +169,17 @@ class User(Base):
 
 
 class Invitation(Base):
-    """招待"""
+    """招待
+
+    ## allow_transfer（転籍招待・2026-08-03 段階5-1）
+    `users.email` は一意なので、既に別組織に居る人を普通に招待しても
+    受諾時に必ず失敗する。「拒否されるだけ」だと転職・異動という正当な運用が詰む。
+    そこで招待元の管理者が **明示的に転籍だと宣言した**招待にだけ
+    `allow_transfer=true` を立て、受諾側は
+    `POST /api/invitations/accept-transfer` で
+    **本人が現在のパスワードを入力して同意を示した場合に限り** 所属を移す。
+    既定は false ＝ 誰かの所属を黙って引き剥がす経路は作らない。
+    """
     __tablename__ = "invitations"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -121,6 +187,9 @@ class Invitation(Base):
                              ForeignKey("organizations.id"), nullable=False)
     email = Column(String(255), nullable=False)
     role = Column(String(50), nullable=False, default="member")
+    # 既存ユーザーの所属を移す招待か。NULL は false 扱いにせず DB 側の既定値で潰す
+    allow_transfer = Column(Boolean, nullable=False, default=False,
+                            server_default="false")
     token = Column(String(64), unique=True, nullable=False)
     invited_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     expires_at = Column(DateTime, nullable=False,
@@ -128,8 +197,32 @@ class Invitation(Base):
     used_at = Column(DateTime, nullable=True)  # NULL = 未使用
     created_at = Column(DateTime, server_default=func.now())
 
+    # 転籍が成立したとき、その人がどの組織から来たか（2026-08-04 段階5-確定）。
+    # 以前は users.organization_id を上書きするだけで移動の事実がどこにも残らず、
+    # 移動元の管理者からは「利用者一覧から人が黙って消える」だけだった。
+    # 監査ログ（OperationLog）は project_id が NOT NULL なので受け皿にできない。
+    # 移動元の組織はこの列で「うちから抜けた人」を追える
+    transferred_from_organization_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
+    # 転籍受諾（POST /api/invitations/accept-transfer）でパスワードを間違えた回数。
+    # この経路は認証不要なので、IP単位のレート制限だけだと接続元を変えれば
+    # 総当たりできてしまう。招待1枚あたりの試行回数を有限にするための列
+    failed_attempts = Column(Integer, nullable=False, default=0, server_default="0")
+
     # Relationships
-    organization = relationship("Organization", back_populates="invitations")
+    # 外部キーが2本あるので、どちらで結ぶかを明示する（上の Organization 側と対）
+    organization = relationship("Organization", back_populates="invitations",
+                                foreign_keys=[organization_id])
+    # 移動元の組織。組織が消えても記録は残す（FK は ON DELETE SET NULL）ので
+    # cascade は付けない
+    transferred_from_organization = relationship(
+        "Organization", foreign_keys=[transferred_from_organization_id],
+        viewonly=True,
+    )
     invited_by_user = relationship("User", back_populates="invitations_sent")
 
 

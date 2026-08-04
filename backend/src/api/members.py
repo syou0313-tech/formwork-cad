@@ -24,7 +24,7 @@ from src.api.deps import (
 )
 from src.config import settings
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, Member, User
+from src.db.models import Floor, Grid, Member, User
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
@@ -367,6 +367,55 @@ async def verify_member_access(
     return member
 
 
+async def verify_grid_refs(
+    db: AsyncSession,
+    floor_id: UUID,
+    grid_id_x: UUID | None,
+    grid_id_y: UUID | None,
+) -> None:
+    """部材が指す通り芯が**その部材と同じ階のもの**であることを確かめる
+
+    ## なぜ要るか（2026-08-03 段階5 実測で発見）
+    grid_id_x / grid_id_y は MemberCreate の任意項目で、着手時の実測では
+    **どこでも検証していなかった**。他組織の通り芯IDをそのまま入れて
+    POST /api/floors/{自社の階}/members が 200 で通り、DB には
+    「B社の部材が A社の通り芯を FK で参照する」行が残った（実測 PLANT）。
+
+    実害は参照そのものではなく、被害者側で起きること:
+      - A社が自社の通り芯を消せない（DELETE /api/grids/{id} が 409
+        「この通り芯を参照している部材があるため削除できません」を返すが、
+        A社の画面にはその部材が存在しない＝原因が永久に見えない）
+      - A社が自社の**案件を削除できない**（members_grid_id_x_fkey の
+        ForeignKeyViolation で 500・案件が残る）
+    どちらも A 社側の操作を B 社が黙って止められるということで、
+    組織の境界が壊れている。
+
+    ## 判定を「同じ階」にした理由
+    組織一致だけを見ると、同一組織の**別案件**の通り芯を指す行が作れてしまい、
+    上と同じ「消せない案件」が社内で起きる。通り芯は階に属する（Grid.floor_id）ので、
+    ドメイン上の正しい不変条件は「同じ階」。組織一致はその帰結として満たされる。
+
+    見つからない場合は 404（他組織の通り芯の存在を漏らさない・既存 IDOR 規約と同じ）。
+    """
+    wanted = {g for g in (grid_id_x, grid_id_y) if g is not None}
+    if not wanted:
+        return
+
+    found = set((await db.execute(
+        select(Grid.id)
+        .where(Grid.id.in_(wanted))
+        .where(Grid.floor_id == floor_id)
+    )).scalars().all())
+
+    missing = wanted - found
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=("指定の通り芯がこの階にありません"
+                    f"（{', '.join(sorted(str(m) for m in missing))}）"),
+        )
+
+
 def get_wkt(geometry):
     if geometry is None:
         return None
@@ -459,6 +508,7 @@ async def create_member(
         )
 
     floor = await verify_floor_access(db, floor_id, org_id)
+    await verify_grid_refs(db, floor_id, member_in.grid_id_x, member_in.grid_id_y)
 
     # 人が打った値をそのまま検証する（マスター補完前）。補完後に見ると
     # 「打った 900 が補完値に置き換わって通る／メッセージが打った値と違う」が起きる
@@ -671,6 +721,10 @@ async def update_member(
         )
 
     member = await verify_member_access(db, member_id, org_id)
+    # 通り芯の参照先は、この部材が居る階のものに限る（create と同じ不変条件）。
+    # PUT は部材全体を送り返す経路なので、ここを抜くと更新1回で他階・他組織の
+    # 通り芯を指す行が作れてしまう
+    await verify_grid_refs(db, member.floor_id, member_in.grid_id_x, member_in.grid_id_y)
 
     if member.is_locked_by_approval:
         # 承認由来のロックは個別には外せない（案件単位の確定なので revoke-approval で外す）。
