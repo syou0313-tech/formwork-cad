@@ -812,11 +812,202 @@ END;
 $$ LANGUAGE plpgsql;
 """)
 
+# === 接触面積の高速経路（2026-08-06 設計変更） ===
+# 上の safe_contact_area は面1つ×相手1つごとに SFCGAL の 3D ブーリアンを1回呼ぶ。
+# これが積算全体の支配的コストで、実測 1回あたり約25ms・基準案件で 2,244回。
+#
+# ただし本アプリの部材ソリッドは GENERATE_POLYGONS(ST_MakeEnvelope) →
+# GENERATE_SOLIDS(ST_Extrude) で作るため **軸に平行な直方体** であり、
+# その面もまた **軸に平行な矩形** になる。この2条件が揃うとき、面を法線方向へ
+# 1mm 押し込んだ矩形と相手ソリッドの交差面積は
+#   「押し込んだ平面が相手の区間内にあるか」＋「残り2軸の区間の重なりの積」
+# で **厳密に** 決まる。3D ブーリアンを解く必要がない。
+#
+# 実測（2026-08-06・両プロジェクトとも全ペアを1件ずつ突き合わせ）:
+#   基準 45e3180f（157部材・3階）  2,244ペア   71.06秒 → 0.70秒
+#   フィクスチャ cd781ad8（785部材・5階） 11,220ペア  365.65秒 → 2.32秒
+#   SFCGAL の値との差は最大 1.76e-5 m²（SFCGAL 側の三角形分割による丸め誤差）。
+#   **控除するか否か（接続部1.0㎡の閾値）が変わる行は両案件とも 0 件＝数量は動かない**
+#
+# 前提が崩れる形（減算後の net_geometry で矩形でなくなった面・斜めの面・
+# 直方体でない相手）は下の CALC_FACE_CONTACTS 側で判別し、従来の SFCGAL 経路へ回す。
+# 判別に失敗した時は必ず SFCGAL 側に倒す（速度より数量の正しさを優先する）。
+
+# 相手ソリッドが軸平行の直方体か。判定は座標比較だけで行い SFCGAL を呼ばない
+# （速くするための判定自体が SFCGAL を呼んでは本末転倒になる）。
+CREATE_IS_AXIS_BOX_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.is_axis_aligned_box(solid geometry)
+RETURNS boolean AS $$
+DECLARE
+    tol float := 1e-6;   -- 座標は mm 単位でスナップ済み。1μm 以内なら同一点とみなす
+    xmin float; xmax float; ymin float; ymax float; zmin float; zmax float;
+    off_corner int;
+    distinct_corners int;
+    patch geometry;
+    pxmin float; pxmax float; pymin float; pymax float; pzmin float; pzmax float;
+    flat_x boolean; flat_y boolean; flat_z boolean;
+    face_bit int;
+    face_mask int := 0;
+BEGIN
+    IF solid IS NULL OR ST_IsEmpty(solid) THEN RETURN false; END IF;
+    -- 押し出した直方体は必ず6面。減算後の立体・複合形状はここで外れる
+    IF ST_NumGeometries(solid) <> 6 THEN RETURN false; END IF;
+
+    xmin := ST_XMin(solid); xmax := ST_XMax(solid);
+    ymin := ST_YMin(solid); ymax := ST_YMax(solid);
+    zmin := ST_ZMin(solid); zmax := ST_ZMax(solid);
+
+    -- どれかの軸で厚みが潰れた立体は、面の表裏（どちら側に接触するか）を
+    -- 区間だけでは決められないため箱として扱わない
+    IF xmax - xmin <= tol OR ymax - ymin <= tol OR zmax - zmin <= tol THEN
+        RETURN false;
+    END IF;
+
+    -- 全頂点が外接直方体の8隅のいずれかに乗ること。
+    -- L字・斜め切り・面取りなど、隅以外に頂点を持つ形はここで外れる
+    SELECT COUNT(*) INTO off_corner
+      FROM ST_DumpPoints(solid) dp
+     WHERE LEAST(ABS(ST_X(dp.geom) - xmin), ABS(ST_X(dp.geom) - xmax)) > tol
+        OR LEAST(ABS(ST_Y(dp.geom) - ymin), ABS(ST_Y(dp.geom) - ymax)) > tol
+        OR LEAST(ABS(COALESCE(ST_Z(dp.geom), 0) - zmin),
+                 ABS(COALESCE(ST_Z(dp.geom), 0) - zmax)) > tol;
+    IF off_corner > 0 THEN RETURN false; END IF;
+
+    -- 相異なる頂点がちょうど8個であること（2026-08-06 敵対レビュー是正）。
+    -- 「6面・全頂点が8隅上」だけでは、底面を対角線で2枚に割った四角錐
+    -- （6パッチ・頂点5個・全て隅上）が箱と誤判定され、区間演算が実際より
+    -- 大きい接触＝過大控除＝数量の下振れを生む
+    SELECT COUNT(DISTINCT (ROUND(ST_X(dp.geom)::numeric, 6),
+                           ROUND(ST_Y(dp.geom)::numeric, 6),
+                           ROUND(COALESCE(ST_Z(dp.geom), 0)::numeric, 6)))
+      INTO distinct_corners
+      FROM ST_DumpPoints(solid) dp;
+    IF distinct_corners <> 8 THEN RETURN false; END IF;
+
+    -- 各パッチが「外接直方体の1つの面をちょうど覆う四角形」であること。
+    --   ・5点リング（矩形の閉リング）
+    --   ・ちょうど1軸で平坦（斜めのパッチを排除）
+    --   ・平坦座標が外接直方体の境界（内部を横切る仕切り面を排除）
+    --   ・残り2軸でパッチの範囲＝立体の範囲（面の一部しか覆わない形を排除）
+    --   ・6つの (軸,側) が1枚ずつ（同じ面に2枚・欠けた面を排除）
+    -- ここまで満たせば境界は直方体の境界そのもの＝区間演算の前提が厳密に成立する
+    FOR patch IN SELECT (ST_Dump(solid)).geom LOOP
+        IF ST_NPoints(patch) <> 5 THEN RETURN false; END IF;
+        pxmin := ST_XMin(patch); pxmax := ST_XMax(patch);
+        pymin := ST_YMin(patch); pymax := ST_YMax(patch);
+        pzmin := ST_ZMin(patch); pzmax := ST_ZMax(patch);
+        flat_x := (pxmax - pxmin) <= tol;
+        flat_y := (pymax - pymin) <= tol;
+        flat_z := (pzmax - pzmin) <= tol;
+        IF (flat_x::int + flat_y::int + flat_z::int) <> 1 THEN RETURN false; END IF;
+        IF flat_x THEN
+            IF ABS(pymin - ymin) > tol OR ABS(pymax - ymax) > tol
+               OR ABS(pzmin - zmin) > tol OR ABS(pzmax - zmax) > tol THEN
+                RETURN false;
+            END IF;
+            IF ABS(pxmin - xmin) <= tol THEN face_bit := 1;
+            ELSIF ABS(pxmin - xmax) <= tol THEN face_bit := 2;
+            ELSE RETURN false; END IF;
+        ELSIF flat_y THEN
+            IF ABS(pxmin - xmin) > tol OR ABS(pxmax - xmax) > tol
+               OR ABS(pzmin - zmin) > tol OR ABS(pzmax - zmax) > tol THEN
+                RETURN false;
+            END IF;
+            IF ABS(pymin - ymin) <= tol THEN face_bit := 4;
+            ELSIF ABS(pymin - ymax) <= tol THEN face_bit := 8;
+            ELSE RETURN false; END IF;
+        ELSE
+            IF ABS(pxmin - xmin) > tol OR ABS(pxmax - xmax) > tol
+               OR ABS(pymin - ymin) > tol OR ABS(pymax - ymax) > tol THEN
+                RETURN false;
+            END IF;
+            IF ABS(pzmin - zmin) <= tol THEN face_bit := 16;
+            ELSIF ABS(pzmin - zmax) <= tol THEN face_bit := 32;
+            ELSE RETURN false; END IF;
+        END IF;
+        IF (face_mask & face_bit) <> 0 THEN RETURN false; END IF;
+        face_mask := face_mask | face_bit;
+    END LOOP;
+    RETURN face_mask = 63;
+EXCEPTION WHEN OTHERS THEN
+    -- 判定できない形は「箱ではない」に倒す＝SFCGAL 経路へ回るだけで数量は変わらない
+    RETURN false;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
+# 軸平行の矩形面 × 軸平行の直方体に限った接触面積。区間の重なりだけで解く。
+# 適用条件を満たさない入力には -1（判定不能マーカー）を返す。これは safe_contact_area の
+# 失敗時と同じ値で、Python 層は「控除しない（数量は多め＝施工者の安全側）」に倒す。
+CREATE_FAST_CONTACT_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.fast_contact_area(
+    face_geom geometry,
+    nx float, ny float, nz float,
+    other_solid geometry
+) RETURNS float AS $$
+DECLARE
+    plane float;   -- 面を法線方向へ 1mm 押し込んだ位置（safe_contact_area の nudge と同値）
+    d1 float;
+    d2 float;
+BEGIN
+    IF ABS(nx) > 0.999999 THEN
+        plane := ST_XMin(face_geom) + nx * 0.001;
+        IF plane < ST_XMin(other_solid) OR plane > ST_XMax(other_solid) THEN
+            RETURN 0;
+        END IF;
+        d1 := LEAST(ST_YMax(face_geom), ST_YMax(other_solid))
+            - GREATEST(ST_YMin(face_geom), ST_YMin(other_solid));
+        d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
+            - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
+    ELSIF ABS(ny) > 0.999999 THEN
+        plane := ST_YMin(face_geom) + ny * 0.001;
+        IF plane < ST_YMin(other_solid) OR plane > ST_YMax(other_solid) THEN
+            RETURN 0;
+        END IF;
+        d1 := LEAST(ST_XMax(face_geom), ST_XMax(other_solid))
+            - GREATEST(ST_XMin(face_geom), ST_XMin(other_solid));
+        d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
+            - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
+    ELSIF ABS(nz) > 0.999999 THEN
+        plane := ST_ZMin(face_geom) + nz * 0.001;
+        IF plane < ST_ZMin(other_solid) OR plane > ST_ZMax(other_solid) THEN
+            RETURN 0;
+        END IF;
+        d1 := LEAST(ST_XMax(face_geom), ST_XMax(other_solid))
+            - GREATEST(ST_XMin(face_geom), ST_XMin(other_solid));
+        d2 := LEAST(ST_YMax(face_geom), ST_YMax(other_solid))
+            - GREATEST(ST_YMin(face_geom), ST_YMin(other_solid));
+    ELSE
+        -- 軸に平行でない面は区間だけでは解けない（呼び出し側が弾く想定の防御）
+        RETURN -1;
+    END IF;
+    RETURN GREATEST(d1, 0) * GREATEST(d2, 0);
+EXCEPTION WHEN OTHERS THEN
+    RETURN -1;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
 # 面単位の生データ＋接触内訳を返す（集計・閾値判定は Python 層で行う）。
 # 列: member_id, member_type, face_idx, face_kind(side/bottom), face_area,
-#     other_id, other_type, contact_area（接触なしの面は other_* が NULL の1行）
+#     other_id, other_type, contact_area（接触なしの面は other_* が NULL の1行）,
+#     contact_method（'fast'=区間演算 / 'sfcgal'=3Dブーリアン。どちらで求めた値かの記録）
 _CALC_FACE_CONTACTS_TEMPLATE = """
-WITH face_dump AS (
+WITH box_flags AS MATERIALIZED (
+    -- 接触相手が軸平行の直方体かを **部材ごとに1回だけ** 判定する。
+    -- 面×相手のペアごとに判定すると回数が2桁増え（基準案件で 157回 vs 2,244回）、
+    -- 判定コスト自体が高速化の効果を食い潰す。
+    -- MATERIALIZED を外すと PostgreSQL が下の LATERAL へインライン展開でき、
+    -- ペアごとの評価に戻り得るため明示している
+    SELECT m.id, pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :project_id
+      {floor_filter}
+      AND COALESCE(m.is_deleted, false) = false
+      AND m.solid_geometry IS NOT NULL
+),
+face_dump AS (
     SELECT
         m.id,
         m.floor_id,
@@ -886,7 +1077,35 @@ side_faces AS (
                      THEN ABS(ST_X(fp.outward_normal)) > 0.9
                      ELSE ABS(ST_Y(fp.outward_normal)) > 0.9 END
             ELSE false
-        END as is_edge_face
+        END as is_edge_face,
+        -- 面が「軸に平行な矩形」か（接触面積の高速経路の適用条件・2026-08-06）。
+        -- 5点リング（矩形の閉リング）で、法線が軸と一致し、面積が外接矩形の面積と
+        -- 一致すること。面は net_geometry（他部材を 3D 減算した結果）から取るため、
+        -- 減算で欠けて矩形でなくなることがある。その面を外接矩形で近似すると
+        -- 接触面積が過大になり、控除が効きすぎて数量が下振れする
+        -- （＝請求できるはずの型枠が消える）。false の面は従来どおり SFCGAL へ回す。
+        -- 5点条件の意図（2026-08-06 敵対レビュー是正）: 面積照合に使う
+        -- calc_3d_polygon_area は外周リングしか測らないため、外周が矩形のまま
+        -- 内側に穴を持つ面は面積が一致してすり抜ける。現行の格納形（SFCGAL の
+        -- ブーリアン結果は三角形分割）では穴あき単一ポリゴンは生まれないが、
+        -- 生まれた瞬間に数量が黙って狂う構造を許さない。穴あき面は点数が
+        -- 5+穴分で必ず 5 を超えるため、この1条件で構造的に高速経路から外れる
+        CASE
+            WHEN ST_NPoints(fp.face_geom) <> 5 THEN false
+            WHEN ABS(ST_X(fp.outward_normal)) > 0.999999 THEN
+                 ABS(fp.face_area
+                     - (ST_YMax(fp.face_geom) - ST_YMin(fp.face_geom))
+                     * (ST_ZMax(fp.face_geom) - ST_ZMin(fp.face_geom))) <= 1e-6
+            WHEN ABS(ST_Y(fp.outward_normal)) > 0.999999 THEN
+                 ABS(fp.face_area
+                     - (ST_XMax(fp.face_geom) - ST_XMin(fp.face_geom))
+                     * (ST_ZMax(fp.face_geom) - ST_ZMin(fp.face_geom))) <= 1e-6
+            WHEN ABS(ST_Z(fp.outward_normal)) > 0.999999 THEN
+                 ABS(fp.face_area
+                     - (ST_XMax(fp.face_geom) - ST_XMin(fp.face_geom))
+                     * (ST_YMax(fp.face_geom) - ST_YMin(fp.face_geom))) <= 1e-6
+            ELSE false
+        END as is_axis_rect
     FROM face_props fp
     WHERE face_area > 0.0001
       AND (
@@ -910,8 +1129,22 @@ SELECT
     -- 相手の符号（C1・G12 等）。人が控除を検算するとき「何と接触して引かれたか」は
     -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
     m2.name AS other_name,
+    -- どちらの方法で接触面積を出したかを残す（2026-08-06）。
+    -- 高速経路から外れた面・相手がどれだけ出たかを呼び出し側がログに出せるようにする。
+    -- 黙って遅い経路へ落ちていると、性能が戻った理由を後から追えない
     CASE WHEN m2.id IS NULL THEN NULL
-         ELSE pg_temp.safe_contact_area(
+         WHEN sf.is_axis_rect AND m2.is_box THEN 'fast'
+         ELSE 'sfcgal'
+    END AS contact_method,
+    CASE
+        WHEN m2.id IS NULL THEN NULL
+        -- 軸平行の矩形面 × 軸平行の直方体は区間の重なりで厳密に解ける（3D交差は不要）
+        WHEN sf.is_axis_rect AND m2.is_box THEN pg_temp.fast_contact_area(
+             sf.face_geom,
+             ST_X(sf.outward_normal), ST_Y(sf.outward_normal), ST_Z(sf.outward_normal),
+             m2.solid_geometry
+         )
+        ELSE pg_temp.safe_contact_area(
              sf.face_geom,
              ST_X(sf.outward_normal), ST_Y(sf.outward_normal), ST_Z(sf.outward_normal),
              m2.solid_geometry
@@ -919,8 +1152,9 @@ SELECT
     END AS contact_area
 FROM side_faces sf
 LEFT JOIN LATERAL (
-    SELECT m2.id, m2.type, m2.name, m2.solid_geometry
+    SELECT m2.id, m2.type, m2.name, m2.solid_geometry, bf.is_box
     FROM members m2
+    JOIN box_flags bf ON bf.id = m2.id
     WHERE
       -- 接触相手は**同一階**に限る（2026-08-02 段階2）。
       -- 旧実装は「案件が同じ」だけを条件にしていて階の一致条件が無く、

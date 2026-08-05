@@ -164,6 +164,10 @@ async def probe_face_contacts(db: AsyncSession, project_id: UUID) -> dict:
     await db.execute(sq.CREATE_OUTWARD_NORMAL_FUNC)
     await db.execute(sq.CREATE_PRIORITY_FUNC)
     await db.execute(sq.CREATE_CONTACT_AREA_FUNC)
+    # 高速経路の2関数（2026-08-06）。本番経路（compute_formwork_breakdown）と
+    # 同じ顔ぶれを作らないと、ベンチだけ関数未定義で落ちる
+    await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+    await db.execute(sq.CREATE_FAST_CONTACT_FUNC)
     await db.commit()
 
     t0 = time.perf_counter()
@@ -176,10 +180,16 @@ async def probe_face_contacts(db: AsyncSession, project_id: UUID) -> dict:
         1 for r in rows
         if r.other_id is not None and r.contact_area is not None and float(r.contact_area) < 0
     )
+    # 区間演算で解けたペアと SFCGAL 3D交差へ回ったペアの内訳。
+    # 秒数だけ見ても「なぜ速い/遅い」が分からないため必ず並べて出す
+    fast_pairs = sum(1 for r in rows if getattr(r, "contact_method", None) == "fast")
+    slow_pairs = sum(1 for r in rows if getattr(r, "contact_method", None) == "sfcgal")
     return {
         "rows": len(rows),
         "faces": faces,
         "contact_pairs": pairs,
+        "fast_pairs": fast_pairs,
+        "sfcgal_pairs": slow_pairs,
         "undetermined": undetermined,
         "seconds": elapsed,
         "ms_per_pair": (elapsed / pairs * 1000) if pairs else 0.0,
@@ -187,9 +197,16 @@ async def probe_face_contacts(db: AsyncSession, project_id: UUID) -> dict:
 
 
 async def _adopted_total(db: AsyncSession, project_id: UUID) -> float:
-    """採用値（契約数量）の合計。ベンチ前後で壊れていないかの目視用"""
+    """採用値（契約数量）の合計。ベンチ前後で壊れていないかの目視用。
+
+    ::numeric に上げてから合計する（2026-08-06）。SUM(float8) は加算順序依存で、
+    再計算の UPDATE が行の物理配置を変えるだけで最下位ビット（~1e-12）が揺れる。
+    実測では部材157件の保存値が2回の再計算でビット単位まで一致しているのに、
+    素の SUM だけが不一致で「数量の再現性が壊れている」という偽警告が出ていた。
+    数量の物差しが順序でぶれてはいけないので、順序非依存の numeric で合計する。
+    """
     row = (await db.execute(text("""
-        SELECT COALESCE(SUM(COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0)), 0)
+        SELECT COALESCE(SUM(COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0)::numeric), 0)
         FROM members m JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
     """), {"pid": str(project_id)})).first()
@@ -252,8 +269,12 @@ async def benchmark_project(project_id: UUID, probe_only: bool, run_index: int =
         print(f"  面接触クエリ単体      : {probe['seconds']:.2f}秒", file=sys.stderr)
         print(f"  面数                  : {probe['faces']}", file=sys.stderr)
         print(f"  候補ペア数(行数)      : {probe['rows']}", file=sys.stderr)
-        print(f"  3D交差の実行回数      : {probe['contact_pairs']} "
+        print(f"  接触判定の回数        : {probe['contact_pairs']} "
               f"({probe['ms_per_pair']:.1f} ms/回)", file=sys.stderr)
+        print(f"  ├ 区間演算(高速経路)  : {probe['fast_pairs']}", file=sys.stderr)
+        print(f"  └ SFCGAL 3D交差       : {probe['sfcgal_pairs']}"
+              f"{'  ← 高速経路から外れたペア' if probe['sfcgal_pairs'] else ''}",
+              file=sys.stderr)
         print(f"  判定不能(-1)          : {probe['undetermined']}", file=sys.stderr)
         print(f"  採用値合計            : {result['adopted_total']:.2f} m2", file=sys.stderr)
         return result
@@ -273,7 +294,9 @@ _DETERMINISTIC_KEYS: tuple[str, ...] = (
     "adopted_total", "estimation_total_formwork", "members", "floors",
 )
 _DETERMINISTIC_FC_KEYS: tuple[str, ...] = (
-    "rows", "faces", "contact_pairs", "undetermined",
+    # fast/sfcgal の内訳も形（面と相手のジオメトリ）だけで決まるので、実行ごとに
+    # 変わったら経路の判定が不安定ということ＝警告に出す（2026-08-06）
+    "rows", "faces", "contact_pairs", "fast_pairs", "sfcgal_pairs", "undetermined",
 )
 
 

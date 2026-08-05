@@ -519,6 +519,11 @@ class SpatialCalculationServiceV2:
         await db.execute(sq.CREATE_OUTWARD_NORMAL_FUNC)
         await db.execute(sq.CREATE_PRIORITY_FUNC)
         await db.execute(sq.CREATE_CONTACT_AREA_FUNC)
+        # 接触面積の高速経路（2026-08-06）。軸平行の矩形面×軸平行の直方体は
+        # 3D ブーリアンを解かずに区間の重なりで厳密に求まる。
+        # 判定関数(is_axis_aligned_box)と計算関数(fast_contact_area)は対で必要
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_FAST_CONTACT_FUNC)
         await db.commit()
 
         # 面接触は **階ごとに** 引く。接触相手の探索が同一階に閉じている
@@ -542,6 +547,20 @@ class SpatialCalculationServiceV2:
                     logger.warning(f"floor progress report failed: {progress_err}")
         logger.debug(
             f"compute_formwork_breakdown: {len(rows)} face-contact rows / {total_floors} floors")
+
+        # 接触面積をどちらの経路で求めたかを必ず報告する（2026-08-06）。
+        # 高速経路（区間演算）から外れたペアは SFCGAL の 3D 交差へ落ち、1件あたり約25ms
+        # かかる。落ちていること自体は数量として正しい挙動だが、黙って落ちると
+        # 「なぜ今回だけ積算が遅いのか」を後から追えなくなる（沈黙を作らない）
+        slow_pairs = sum(1 for r in rows if getattr(r, "contact_method", None) == "sfcgal")
+        fast_pairs = sum(1 for r in rows if getattr(r, "contact_method", None) == "fast")
+        if slow_pairs:
+            logger.info(
+                f"接触面積: 区間演算 {fast_pairs} 件 / SFCGAL 3D交差 {slow_pairs} 件。"
+                f"3D交差へ回ったのは、面が矩形でない（減算で欠けた）か"
+                f"相手が軸平行の直方体でない部材です（1件あたり約25ms）")
+        else:
+            logger.info(f"接触面積: 全 {fast_pairs} 件を区間演算で算出（SFCGAL 3D交差 0 件）")
 
         # 面ごとに接触を集約（同一面に複数の上位部材が接触し得る）
         # 小口（端部の見付け面）を計上するかは案件ごとの人間の判断。
@@ -585,6 +604,10 @@ class SpatialCalculationServiceV2:
                     "other_id": str(r.other_id),
                     "other_name": getattr(r, "other_name", None),
                     "contact_area": float(r.contact_area) if r.contact_area is not None else -1.0,
+                    # どちらの方法で解いたか（'fast'=区間演算/'sfcgal'=3Dブーリアン・2026-08-06）。
+                    # breakdown → calculation_reasons へ永続化され、後から
+                    # 「この控除はどちらの計算か」を部材単位で追える（ログ1行だけにしない）
+                    "method": getattr(r, "contact_method", None),
                 })
 
         if exclude_edge:
@@ -621,6 +644,7 @@ class SpatialCalculationServiceV2:
                         "contact_area": None,
                         "deducted": False,
                         "undetermined": True,
+                        "method": c.get("method"),
                     })
                     continue
                 if ca <= 1e-9:
@@ -637,6 +661,7 @@ class SpatialCalculationServiceV2:
                     "contact_area": jis_round(ca, 3),
                     "deducted": deducted,
                     "undetermined": False,
+                    "method": c.get("method"),
                 })
                 if deducted:
                     face_ded += ca
