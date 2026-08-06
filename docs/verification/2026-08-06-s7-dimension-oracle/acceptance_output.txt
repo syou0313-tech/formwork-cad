@@ -1,0 +1,57 @@
+time="2026-08-06T23:36:51+09:00" level=warning msg="/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion"
+FROM organizations 
+ LIMIT $1::INTEGER
+FROM users 
+WHERE users.organization_id = $1::UUID 
+ LIMIT $2::INTEGER
+            SELECT f.name, g.axis_type, g.label, g.coordinate
+            FROM grids g JOIN floors f ON g.floor_id = f.id
+            WHERE f.project_id = $1
+            ORDER BY f.name, g.axis_type, g.coordinate, g.label
+        
+
+===== 訂正前（誤読グリッド） =====
+meta: {'format': 'jww', 'text_count': 3801, 'dim_token_count': 588, 'dim_value_count': 57}
+候補 15 件 / 一致 7 / 図面に無い 8
+  ⚠ X軸 X5-X6 3,650mm [棟1F] → 近傍: 3,700(15回,+50mm), 3,600(4回,-50mm), 3,500(7回,-150mm)
+  ⚠ X軸 X6-X7 3,925mm [棟1F] → 近傍: 3,900(8回,-25mm), 4,000(4回,+75mm), 3,850(3回,-75mm)
+  ⚠ X軸 X5-X7 7,575mm [棟1F] → 近傍: 7,600(7回,+25mm)
+  ⚠ Y軸 Y1-Y1a 2,525mm [棟1F] → 近傍: 2,500(15回,-25mm), 2,550(10回,+25mm), 2,700(6回,+175mm)
+  ⚠ Y軸 Y1e-Y2 2,525mm [棟1F] → 近傍: 2,500(15回,-25mm), 2,550(10回,+25mm), 2,700(6回,+175mm)
+  ⚠ Y軸 Y1d-Y2 2,675mm [排水処理槽] → 近傍: 2,700(6回,+25mm), 2,550(10回,-125mm), 2,500(15回,-175mm)
+  ⚠ Y軸 Y1-Y1b 4,875mm [排水処理槽] → 近傍: 4,900(8回,+25mm), 4,800(8回,-75mm), 4,700(3回,-175mm)
+  ⚠ Y軸 Y1-Y2 9,750mm [排水処理槽/棟1F] → 近傍: 9,800(14回,+50mm), 9,600(2回,-150mm)
+
+--- 受入基準: 誤読7件全件が entered_not_in_cad に挙がる ---
+   9,750 → 検出:✓ 正値9,800サジェスト:✓
+   7,575 → 検出:✓ 正値7,600サジェスト:✓
+   3,650 → 検出:✓ 正値3,700サジェスト:✓
+   3,925 → 検出:✓ 正値3,900サジェスト:✓
+   2,525 → 検出:✓ 正値2,550サジェスト:✓
+   4,875 → 検出:✓ 正値4,900サジェスト:✓
+   2,675 → 検出:✓ 正値2,700サジェスト:✓
+FROM organizations 
+ LIMIT $1::INTEGER
+FROM users 
+WHERE users.organization_id = $1::UUID 
+ LIMIT $2::INTEGER
+            SELECT f.name, g.axis_type, g.label, g.coordinate
+            FROM grids g JOIN floors f ON g.floor_id = f.id
+            WHERE f.project_id = $1
+            ORDER BY f.name, g.axis_type, g.coordinate, g.label
+        
+
+===== 訂正後（現行グリッド） =====
+meta: {'format': 'jww', 'text_count': 3801, 'dim_token_count': 588, 'dim_value_count': 57}
+候補 15 件 / 一致 15 / 図面に無い 0
+
+--- 逆検証: 訂正後は正値7件が全て一致扱い ---
+   9,800: ✓ matched
+   7,600: ✓ matched
+   3,700: ✓ matched
+   3,900: ✓ matched
+   2,550: ✓ matched
+   4,900: ✓ matched
+   2,700: ✓ matched
+
+受入判定: ✅ 全件合格

@@ -183,6 +183,10 @@ app.include_router(accuracy.router, prefix="/api", tags=["Accuracy"])
 from src.api import auxiliary_items
 app.include_router(auxiliary_items.router, prefix="/api", tags=["Auxiliary Items"])
 
+# 寸法オラクル照合（2026-08-06 S7: CAD文字要素と入力スパンの突合・誤読候補の検出）
+from src.api import dimension_oracle
+app.include_router(dimension_oracle.router, prefix="/api", tags=["Dimension Oracle"])
+
 
 @app.get("/")
 def read_root():
