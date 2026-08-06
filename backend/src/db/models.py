@@ -453,6 +453,13 @@ class Member(Base):
     is_snapped = Column(Boolean, default=False)
     confidence_score = Column(Float, default=1.0)
 
+    # 要レビューの出所（2026-08-06 実案件投入の教訓）。
+    #   'human' … 人が立てた要レビュー。積算(A式/B式)は needs_review/review_reason を消さない
+    #             （spatial_queries.HUMAN_REVIEW_PREDICATE）
+    #   NULL   … システム由来（積算・取込が立てたもの）。従来どおり積算が管理する
+    # 2値のみ。多値の出所enumにしない（増やす必然が3回出るまで）。
+    review_source = Column(String(10), nullable=True)
+
     # Integrity Status (Enum enforced)
     integrity_status = Column(Enum(IntegrityStatus), default=IntegrityStatus.VALID, nullable=False)
     integrity_message = Column(String(255), nullable=True)

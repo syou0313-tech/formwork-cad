@@ -123,6 +123,14 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
                 </div>
             )}
 
+            {/* AI状況メモ（429待機・モデル切替の実況・2026-08-06 S5）。
+                stall警告とは別枠＝「止まっている」でなく「なぜ待っているか」の行 */}
+            {r.ai_note && !finished && (
+                <div className="mt-2 p-2 rounded border border-amber-600/40 bg-amber-900/10 text-xs text-amber-200">
+                    ⏳ {r.ai_note}
+                </div>
+            )}
+
             {/* stall 警告（タイムアウトの代替。失敗扱いにせず人間が判断する） */}
             {stalled && (
                 <div className="mt-2 p-2 rounded border border-amber-600/60 bg-amber-900/20 text-xs text-amber-300">

@@ -128,6 +128,8 @@ export const importTaskWatcher = {
             }
             const sig = JSON.stringify([
                 task.status, task.result?.progress, task.result?.phase, task.result?.message,
+                // ai_note（429待機の実況）も変化として数える: 待機中を stall 誤検知にしない
+                task.result?.ai_note,
             ]);
             if (sig !== lastSig) {
                 lastSig = sig;

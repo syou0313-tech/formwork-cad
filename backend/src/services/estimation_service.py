@@ -34,6 +34,7 @@ from src.services.calculation_constants import (
     SMALL_OPENING_THRESHOLD,
 )
 from src.db.queries.spatial_queries import (
+    HUMAN_REVIEW_PREDICATE,
     MEMBER_WRITABLE_PREDICATE,
     SCHEDULE_GAP_PREDICATE,
     SCHEDULE_GAP_REASON,
@@ -594,6 +595,7 @@ class EstimationService:
         for r in results:
             if r.has_error:
                 # S1-3: エラー部材 → needs_review=TRUE + review_reason
+                # 人が書いた理由文はエラー文で上書きしない（HUMAN_REVIEW_PREDICATE・2026-08-06）
                 error_reason = "; ".join(r.reasons)
                 await db.execute(text(f"""
                     UPDATE members SET
@@ -601,7 +603,8 @@ class EstimationService:
                         concrete_volume = 0,
                         effective_area = 0,
                         needs_review = TRUE,
-                        review_reason = :reason
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                             THEN review_reason ELSE :reason END
                     WHERE id = :mid
                       AND {MEMBER_WRITABLE_PREDICATE}
                 """), {
@@ -611,16 +614,18 @@ class EstimationService:
             else:
                 # S2-8: effective_area = net_area（開口控除後の値）
                 # needs_review は「積算が立てたフラグ」だけを消す。取込が立てた
-                # 「符号表にこの階の断面が無い」は消さない（spatial_queries の
-                # SCHEDULE_GAP_PREDICATE と同じ規約・2026-08-02 段階2-3 是正）
+                # 「符号表にこの階の断面が無い」（SCHEDULE_GAP_PREDICATE・2026-08-02）と
+                # 人が立てた要レビュー（HUMAN_REVIEW_PREDICATE・2026-08-06）は消さない
                 await db.execute(text(f"""
                     UPDATE members SET
                         formwork_area = :fw,
                         concrete_volume = :cv,
                         effective_area = :ea,
-                        needs_review = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+                        needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                                 OR {SCHEDULE_GAP_PREDICATE}
                                             THEN TRUE ELSE FALSE END,
-                        review_reason = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                                             WHEN {SCHEDULE_GAP_PREDICATE}
                                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                                              ELSE NULL END
                     WHERE id = :mid

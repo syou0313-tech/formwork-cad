@@ -265,6 +265,11 @@ class MemberCreate(BaseModel):
     # 未指定(None)は「変更しない」＝既存値を消さない。空にするなら明示的に {} を送る
     # （画面は部材全体を PUT で送り返すため、指定漏れで段数が消えると数量が黙って減る）
     properties: dict | None = None
+    # 要レビュー（2026-08-06）。未指定(None)=「今回は触っていない」＝既存値を残す。
+    # 人がこの経路で立てた/書いた場合は review_source='human' が刻まれ、積算が消さない。
+    # False で閉じると理由と出所も消える（システム管理へ返す）
+    needs_review: bool | None = None
+    review_reason: str | None = None
 
 
 class MemberResponse(BaseModel):
@@ -811,6 +816,23 @@ async def update_member(
     if member_in.properties is not None:
         member.properties = member_in.properties
 
+    # 要レビュー（2026-08-06）。None=触っていない。人がこの経路で立てた/書いたら
+    # 出所 'human' を刻む（積算の HUMAN_REVIEW_PREDICATE が守る）。
+    # False で閉じたら理由・出所も下ろす（放置される恒久フラグを作らない）
+    if member_in.needs_review is not None:
+        member.needs_review = member_in.needs_review
+        if member_in.needs_review:
+            member.review_source = "human"
+        else:
+            member.review_source = None
+            member.review_reason = None
+    # needs_review=False（閉じる）と同時の review_reason は無視する。
+    # 適用すると「閉じたのに出所human＋理由あり」の矛盾状態になり、
+    # 次の積算で HUMAN_REVIEW_PREDICATE がフラグを立て直してしまう
+    if member_in.review_reason is not None and member_in.needs_review is not False:
+        member.review_reason = member_in.review_reason
+        member.review_source = "human"
+
     width, depth, height = MasterDataService.resolve_dimensions(
         member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
     )
@@ -1121,6 +1143,15 @@ async def bulk_update_members(
     # （「確定を外す」という操作を潰さないため）
     if _HUMAN_DECISION_FIELDS & set(safe_updates) and "is_confirmed" not in safe_updates:
         safe_updates["is_confirmed"] = True
+
+    # 要レビューの出所印（2026-08-06）。この経路は人間の操作卓なので、
+    # 人が立てた要レビュー（または理由文の記入）には 'human' を刻む。
+    # 積算は 'human' のフラグを消さない（spatial_queries.HUMAN_REVIEW_PREDICATE）。
+    # 人が needs_review=false で閉じたら出所も NULL へ戻す（システム管理に返す）。
+    if safe_updates.get("needs_review") is True or safe_updates.get("review_reason"):
+        safe_updates["review_source"] = "human"
+    elif safe_updates.get("needs_review") is False:
+        safe_updates["review_source"] = None
 
     # 変更前の値（監査ログ）。ロック中で除外される部材も含めて引き、
     # 実際に書き換わった ID だけを後で突き合わせる

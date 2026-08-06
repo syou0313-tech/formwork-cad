@@ -35,7 +35,14 @@ class GeminiService:
         api_key: Optional[str] = None,
         model_pro: Optional[str] = None,
         model_flash: Optional[str] = None,
+        on_status=None,
     ):
+        # on_status: Optional[Callable[[str | None], Awaitable[None]]]
+        # 429リトライ待機・モデル切替を「起きた瞬間に」人へ伝える口（2026-08-06 S5）。
+        # 実測の背景: 無料枠上限時に1頁最大210秒の無言待機が発生し、進捗カードが
+        # 止まって見えた（TaskProgressReporter.note が受け皿・None で表示を消す）。
+        # 通知の失敗で解析を殺さない（_notify が握り潰す）
+        self._on_status = on_status
         # 鍵の優先順: 明示引数（管理画面でDB登録した組織別キー）> 環境変数（開発・既定）
         # モデル名の優先順: 明示引数（DB・組織別）> 環境変数（config）> ハードコード既定
         # 旧実装は両スロットに flash が入っており use_pro=True が構造的に無効だった
@@ -52,6 +59,15 @@ class GeminiService:
         else:
             logger.warning("Gemini APIキー未設定。MOCK モードで動作します。")
             self.enabled = False
+
+    async def _notify(self, message: Optional[str]) -> None:
+        """待機・切替の状況を進捗へ流す。書けなくても解析は続ける"""
+        if self._on_status is None:
+            return
+        try:
+            await self._on_status(message)
+        except Exception:
+            logger.warning("AI状況通知に失敗（解析は継続）", exc_info=True)
 
     @staticmethod
     def _is_model_unavailable(error_text: str) -> bool:
@@ -165,6 +181,8 @@ class GeminiService:
                         ],
                         generation_config=generation_config,
                     )
+                    # 待機・切替の表示を消す（待ちが明けたことを伝える）
+                    await self._notify(None)
                     break
                 except Exception as e:
                     error_text = str(e)
@@ -173,6 +191,8 @@ class GeminiService:
                         logger.warning(
                             f"高精度モデル {self.model_pro_name} が利用不可のため "
                             f"{self.model_flash_name} へフォールバック: {e}")
+                        await self._notify(
+                            "高精度AIが利用できないため標準AIへ切り替えて続行しています")
                         model = self.flash_model
                         model_fallback = True
                         attempts = 0
@@ -181,6 +201,9 @@ class GeminiService:
                         attempts += 1
                         delay = 15 * (2 ** (attempts - 1))
                         logger.warning(f"Gemini 429: {delay}秒待機してリトライ {attempts}/3")
+                        await self._notify(
+                            f"AIの利用上限に達したため{delay}秒待機して再試行します"
+                            f"（{attempts}/3回目）")
                         await asyncio.sleep(delay)
                         continue
                     if "429" in error_text and can_fallback:
@@ -188,6 +211,8 @@ class GeminiService:
                         logger.warning(
                             f"高精度モデル {self.model_pro_name} の利用上限のため "
                             f"{self.model_flash_name} へフォールバック: {e}")
+                        await self._notify(
+                            "高精度AIの利用上限に達したため標準AIへ切り替えて続行しています")
                         model = self.flash_model
                         model_fallback = True
                         attempts = 0

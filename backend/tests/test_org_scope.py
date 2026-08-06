@@ -909,11 +909,13 @@ class TestRawSqlWritesAreScoped:
         "src/services/coordinate_resolver_service.py::resolve_coordinates::d03e5bc987":
             "anchor_id は同関数冒頭の SELECT "
             "（floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)）から取る",
-        "src/services/estimation_service.py::calculate_project::3535c1f477":
+        "src/services/estimation_service.py::calculate_project::f51f3eedcd":
             "mid は同関数の部材取得 SELECT（JOIN floors f ... WHERE f.project_id = :pid）"
-            "から取る。案件外の部材はループに入らない",
-        "src/services/estimation_service.py::calculate_project::9fc0a1da0f":
-            "同上（積算結果の書き戻し）。対象は :pid で引いた部材だけ",
+            "から取る。案件外の部材はループに入らない"
+            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
+        "src/services/estimation_service.py::calculate_project::59f53c2f5d":
+            "同上（積算結果の書き戻し）。対象は :pid で引いた部材だけ"
+            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
         "src/services/opening_service.py::process_openings::fb37903c79":
             "opening.id は『SELECT ... FROM openings WHERE member_id = :member_id』から取る。"
             "member_id は API 側（openings/members）で組織検証済み",
@@ -946,9 +948,10 @@ class TestRawSqlWritesAreScoped:
         "src/db/migrate_snapshot.py":
             "単体実行の移行スクリプト（CREATE TABLE IF NOT EXISTS）。"
             "アプリの経路から呼ばれず、行も触らない",
-        "src/db/queries/spatial_queries.py::<module>::e9f10e3c53":
-            "モジュール定数。実行するのは spatial_calculation_service_v2 で、"
-            ":m は project_id で引いた部材IDのみ",
+        "src/db/queries/spatial_queries.py::<module>::73878efd12":
+            "モジュール定数（UPDATE_FORMWORK_RESULT）。実行するのは "
+            "spatial_calculation_service_v2 で、:m は project_id で引いた部材IDのみ"
+            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
         "src/db/queries/spatial_queries.py::<module>::5db6eff2a7":
             "モジュール定数。:ids は同サービスの project_id 絞り込み SELECT の結果",
         "src/db/queries/spatial_queries.py::<module>::e354b18218":
@@ -1028,6 +1031,18 @@ class TestRawSqlWritesAreScoped:
             "同上（失敗記録）。where_clause は自分の task_db_id",
         "src/tasks/calculation_tasks.py::mark_failed::637562681f":
             "自タスクの失敗記録（WHERE は自分の task_db_id）。2箇所で同一文",
+        "src/services/task_progress.py::note::9abd1cad45":
+            "自タスク1行の ai_note 差し替え（WHERE は自分の _task_db_id 主キー）。"
+            "report() と同じ絞り・status は触らない",
+        "src/tasks/calculation_tasks.py::run_optimized_calculation::6be22a4848":
+            "積算の終了記録。_bt_where は background_task_update_target が返す "
+            "BackgroundTask.id ==（API が作った自タスクの record id）の等値のみ。"
+            "record 無し起動は None が返り更新自体をスキップ"
+            "（2026-08-06 name-LIKE フォールバック根絶）",
+        "src/tasks/calculation_tasks.py::run_optimized_calculation::fc7f3d8341":
+            "同上（フォールバック経路の終了記録）。絞りは同じ record id 等値のみ",
+        "src/tasks/calculation_tasks.py::update_error_status::43810c1dea":
+            "同上（失敗記録）。record 無しなら関数冒頭で return し一切書かない",
     }
 
     def test_unscoped_raw_writes_have_a_written_reason(self):

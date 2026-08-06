@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from src.db.models import BackgroundTask, TaskStatus
 
@@ -29,6 +29,9 @@ class NullProgressReporter:
 
     async def report(self, phase: str, progress: int, message: str,
                      extra: dict | None = None) -> None:
+        return None
+
+    async def note(self, ai_note: str | None) -> None:
         return None
 
 
@@ -57,3 +60,36 @@ class TaskProgressReporter(NullProgressReporter):
                 await db.commit()
         except Exception:
             logger.warning("進捗更新に失敗（処理は継続）", exc_info=True)
+
+    async def note(self, ai_note: str | None) -> None:
+        """進捗段階はそのまま、result.ai_note だけを差し替えて即時反映する（2026-08-06 S5）。
+
+        429リトライ待機・モデル切替など「今なぜ待っているか」を、result を丸ごと
+        置換する report() の契約を壊さずに伝える追記口。
+        実測の背景: 無料枠上限時は 15/30/60秒×pro/flash で1頁最大210秒の待機が
+        発生するが、その間 report() は呼ばれず進捗カードが無言で止まって見えた。
+
+        現在値を読んでから ai_note だけ差し替える（report() 前に呼ばれても
+        celery_task_id・total_pages 等の初期フィールドを消さない）。
+        status は触らない（完了済みタスクを RUNNING に戻さない）。
+        None を渡すと ai_note を消す（待機が明けたことを示す）。
+        """
+        try:
+            async with self._session_factory() as db:
+                current = (await db.execute(
+                    select(BackgroundTask.result)
+                    .where(BackgroundTask.id == self._task_db_id)
+                )).scalar_one_or_none()
+                base = dict(current or {})
+                if ai_note:
+                    base["ai_note"] = ai_note
+                else:
+                    base.pop("ai_note", None)
+                await db.execute(
+                    update(BackgroundTask)
+                    .where(BackgroundTask.id == self._task_db_id)
+                    .values(result=base)
+                )
+                await db.commit()
+        except Exception:
+            logger.warning("AI状況メモの書込に失敗（処理は継続）", exc_info=True)

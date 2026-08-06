@@ -413,6 +413,24 @@ SCHEDULE_GAP_PREDICATE = (
 # 取込時の詳細な理由（どの階に断面が無いか）が失われていた場合の代替文。
 SCHEDULE_GAP_REASON = "符号表にこの階の断面が無い符号です。断面の根拠を確認してください"
 
+# 「人が立てた要レビュー」の判定式（2026-08-06 実案件投入の教訓）。
+#
+# 実案件の手動投入で立てた needs_review が、直後の積算で FALSE に戻る事象を実測した。
+# SCHEDULE_GAP_PREDICATE と同じ構図（積算が消してよいのは積算が立てたフラグだけ）で、
+# 出所が「人」のフラグは積算が触らない。
+# 消える出口は2つ（沈黙の恒久化を防ぐ）:
+#   is_confirmed = true にする（人が確認済みへ）／ needs_review を False にする
+#   （bulk-update 経路が review_source も NULL へ戻す）
+# 別名 m を付ける版は JOIN を含む UPDATE 用（MEMBER_WRITABLE_PREDICATE と同じ理由）。
+HUMAN_REVIEW_PREDICATE = (
+    "review_source = 'human'"
+    " AND COALESCE(is_confirmed, false) = false"
+)
+HUMAN_REVIEW_PREDICATE_M = (
+    "m.review_source = 'human'"
+    " AND COALESCE(m.is_confirmed, false) = false"
+)
+
 # =============================================================================
 # 数量を書き換えてよい部材か（ロックガードの正典・2026-08-03 段階4-4）
 # =============================================================================
@@ -440,9 +458,11 @@ MEMBER_WRITABLE_PREDICATE_M = (
 UPDATE_FORMWORK_RESULT = text(f"""
     UPDATE members
     SET formwork_area_sfcgal = :a,
-        -- 積算が成功しても「断面の根拠が無い」事実は消さない（SCHEDULE_GAP_PREDICATE）
-        needs_review = CASE WHEN {SCHEDULE_GAP_PREDICATE} THEN TRUE ELSE FALSE END,
-        review_reason = CASE WHEN {SCHEDULE_GAP_PREDICATE}
+        -- 積算が成功しても「断面の根拠が無い」事実と「人が立てた要レビュー」は消さない
+        needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                 OR {SCHEDULE_GAP_PREDICATE} THEN TRUE ELSE FALSE END,
+        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                             WHEN {SCHEDULE_GAP_PREDICATE}
                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                              ELSE NULL END
     WHERE id = :m
@@ -465,7 +485,9 @@ UPDATE_EFFECTIVE_AREAS = text(f"""
 FLAG_UNQUANTIFIABLE_MEMBERS = text(f"""
     UPDATE members m
     SET needs_review = TRUE,
-        review_reason = '型枠面積計算不可（ジオメトリエラーまたは接続エラー）'
+        -- 人が書いた理由文はシステム文で上書きしない（needs_review は両者とも TRUE で一致）
+        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE_M} THEN m.review_reason
+                             ELSE '型枠面積計算不可（ジオメトリエラーまたは接続エラー）' END
     FROM floors f
     WHERE m.floor_id = f.id
       AND f.project_id = :pid

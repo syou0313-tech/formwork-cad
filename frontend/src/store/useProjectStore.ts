@@ -223,6 +223,8 @@ export interface ActiveImportTask {
         total_pages?: number;
         pages?: Array<{ page: number; role: string; status: string;
                         members_created?: number; saved?: number }>;
+        // 429待機・モデル切替の実況（2026-08-06 S5・TaskProgressReporter.note）
+        ai_note?: string;
     } | null;
     stalledSince: number | null;    // 5分間更新なしの検知時刻（null=正常）
 }

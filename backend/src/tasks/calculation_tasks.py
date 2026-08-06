@@ -9,6 +9,27 @@ from src.celery_app import celery_app
 logger = logging.getLogger(__name__)
 
 
+def background_task_update_target(pid: str, rec_id: str | None):
+    """background_tasks の更新対象を特定する。task_record_id があれば ID で厳密に特定。
+
+    rec_id が無い場合は **None を返し、呼び出し側は background_tasks を更新しない**。
+    旧実装の name-LIKE ("%pid%") フォールバックは `ai-import-batch-{pid}` 等の
+    別系統タスク行まで巻き込み、取込の警告・中止マーカーを「計算完了」で
+    丸ごと置換していた（2026-06-11 監査で本線は ID 化・2026-08-06 に残存経路の
+    破壊を実データで実証: task_record_id なしの手動起動2回が実案件の取込記録を
+    2度上書き）。LIKE で書くくらいなら書かない。record 無しの起動（スクリプト
+    直呼び・旧形式メッセージ）は celery の戻り値とワーカーログだけを残す。
+    """
+    from src.db.models import BackgroundTask
+
+    if rec_id:
+        return BackgroundTask.id == rec_id
+    logger.warning(
+        "task_record_id なしで積算タスクが起動されたため "
+        f"background_tasks は更新しない (project_id={pid})")
+    return None
+
+
 # 積算（3D幾何生成＋面単位の接触計算）は部材数に比例して重い。
 # 既定（celery_app の soft 300 / hard 600秒）ではなくこのタスク専用の上限を持たせる。
 #
@@ -89,13 +110,7 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
     from src.db.models import BackgroundTask, TaskStatus
     from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
-    def _task_where(pid: str, rec_id: str | None):
-        """更新対象タスクの特定。task_record_id があれば ID で厳密に特定する。
-        旧 name-LIKE は "ai-import-{pid}" 等の別系統タスクまで巻き込み
-        ステータスを相互汚染していた（2026-06-11 監査）"""
-        if rec_id:
-            return BackgroundTask.id == rec_id
-        return BackgroundTask.name.like(f"%{pid}%")
+    _task_where = background_task_update_target
 
     from datetime import datetime
 
@@ -195,21 +210,23 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                             }
                         )
 
-                    # background_tasks テーブルを更新
-                    await db.execute(
-                        update(BackgroundTask)
-                        .where(_task_where(project_id, task_record_id))
-                        .values(
-                            status=TaskStatus.COMPLETED,
-                            result={
-                                "progress": 100,
-                                "message": "計算完了",
-                                "status": "success",
-                                "execution_time_ms": result.get('execution_time_ms'),
-                                "mode": result.get('mode', 'optimized')
-                            }
+                    # background_tasks テーブルを更新（record 無しの起動は更新しない）
+                    _bt_where = _task_where(project_id, task_record_id)
+                    if _bt_where is not None:
+                        await db.execute(
+                            update(BackgroundTask)
+                            .where(_bt_where)
+                            .values(
+                                status=TaskStatus.COMPLETED,
+                                result={
+                                    "progress": 100,
+                                    "message": "計算完了",
+                                    "status": "success",
+                                    "execution_time_ms": result.get('execution_time_ms'),
+                                    "mode": result.get('mode', 'optimized')
+                                }
+                            )
                         )
-                    )
                     await db.commit()
 
                     return {
@@ -261,19 +278,21 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
                         )
                         await db.commit()
 
-                        await db.execute(
-                            update(BackgroundTask)
-                            .where(_task_where(project_id, task_record_id))
-                            .values(
-                                status=TaskStatus.COMPLETED,
-                                result={
-                                    "progress": 100,
-                                    "message": "計算完了（フォールバック）",
-                                    "status": "success",
-                                    "mode": "legacy_fallback"
-                                }
+                        _bt_where_fb = _task_where(project_id, task_record_id)
+                        if _bt_where_fb is not None:
+                            await db.execute(
+                                update(BackgroundTask)
+                                .where(_bt_where_fb)
+                                .values(
+                                    status=TaskStatus.COMPLETED,
+                                    result={
+                                        "progress": 100,
+                                        "message": "計算完了（フォールバック）",
+                                        "status": "success",
+                                        "mode": "legacy_fallback"
+                                    }
+                                )
                             )
-                        )
                         await db.commit()
 
                         return {
@@ -305,10 +324,13 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
             async_session_err = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
             
             async def update_error_status():
+                _bt_where_err = _task_where(project_id, task_record_id)
+                if _bt_where_err is None:
+                    return
                 async with async_session_err() as db:
                     await db.execute(
                         update(BackgroundTask)
-                        .where(_task_where(project_id, task_record_id))
+                        .where(_bt_where_err)
                         .values(
                             status=TaskStatus.FAILED,
                             error=error_msg,
@@ -603,7 +625,9 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
             model_pro, model_flash = (await SettingsService.get_gemini_models(db, org_row[0])
                                       if org_row else (None, None))
-            ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+            # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
+            ai = AIVisionService(api_key=api_key, model_pro=model_pro,
+                                 model_flash=model_flash, on_status=reporter.note)
 
             is_pdf = drawing.mime == "application/pdf"
             page_count = drawing.page_count if is_pdf else 1
@@ -744,7 +768,9 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
             api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
             model_pro, model_flash = (await SettingsService.get_gemini_models(db, org_row[0])
                                       if org_row else (None, None))
-            ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+            # on_status: 429待機・モデル切替の実況を進捗カードへ（2026-08-06 S5）
+            ai = AIVisionService(api_key=api_key, model_pro=model_pro,
+                                 model_flash=model_flash, on_status=reporter.note)
 
             # 中核ループはサービス側（順序・mode決定・失敗継続・計算1回をテスト可能に分離）
             outcome = await BatchImportService.run(

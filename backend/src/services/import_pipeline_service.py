@@ -117,16 +117,24 @@ class ImportPipelineService:
         return None
 
     @staticmethod
-    def _build_grid_maps(building_dims: dict) -> tuple[dict[str, float] | None, dict[str, float] | None]:
+    def _build_grid_maps(
+        building_dims: dict,
+        conflicts: list[dict] | None = None,
+    ) -> tuple[dict[str, float] | None, dict[str, float] | None]:
         """grid_labels_x/y（ラベル×座標の対応表・WS-D）→ {正規化ラベル: 座標} 辞書。
 
         表が無い（旧プロンプトの応答・mock）場合は None ＝レガシー添字解決へフォールバック。
         正規化は符号表と同じ規則（NFKC・大文字化・空白/ハイフン除去）で、
         「Ｘ３」「X-3」「X 3」を全て「X3」に寄せる
+
+        conflicts: 同一正規化ラベルに**異なる座標**が来た事実の収集先（2026-08-06）。
+        従来は後勝ちで黙って上書きし、「X1=0.00」と「X1=0.20」の併存が
+        どちらかの座標のまま数量確定していた。解決動作（後勝ち）は変えず、
+        検出だけを取込警告へ流す（どちらが図面の正かは人しか決められない）。
         """
         from src.services.member_schedule_service import normalize_symbol
 
-        def build(labels) -> dict[str, float] | None:
+        def build(axis: str, labels) -> dict[str, float] | None:
             if not labels:
                 return None
             result: dict[str, float] = {}
@@ -138,13 +146,20 @@ class ImportPipelineService:
                 if not label or pos is None:
                     continue
                 try:
-                    result[label] = float(pos)
+                    value = float(pos)
                 except (TypeError, ValueError):
                     continue
+                if (conflicts is not None and label in result
+                        and abs(result[label] - value) > 1e-9):
+                    conflicts.append({
+                        "axis": axis, "label": label,
+                        "dropped": result[label], "kept": value,
+                    })
+                result[label] = value
             return result or None
 
-        return (build(building_dims.get("grid_labels_x")),
-                build(building_dims.get("grid_labels_y")))
+        return (build("X", building_dims.get("grid_labels_x")),
+                build("Y", building_dims.get("grid_labels_y")))
 
     @staticmethod
     def _resolve_grid_position(
@@ -435,7 +450,12 @@ class ImportPipelineService:
                 api_key = await SettingsService.get_gemini_api_key(db, org_row[0])
                 model_pro, model_flash = await SettingsService.get_gemini_models(db, org_row[0])
 
-        ai_service = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+        # on_status: 429待機・モデル切替の実況を進捗へ（単頁経路・2026-08-06 S5。
+        # progress は既定 NullProgressReporter＝note() も無害な no-op。
+        # note を持たない独自レポーター（テスト等のダックタイピング）は None＝実況なしで通す）
+        ai_service = AIVisionService(api_key=api_key, model_pro=model_pro,
+                                     model_flash=model_flash,
+                                     on_status=getattr(progress, "note", None))
 
         # 1. AI抽出
         if use_mock:
@@ -479,7 +499,9 @@ class ImportPipelineService:
         # 却下＝DBに一切書かない＝顧客データ完全無傷、を構造で保証する
         from src.services.extraction_validation_service import ExtractionValidationService
         x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
-        x_map, y_map = ImportPipelineService._build_grid_maps(building_dims)
+        grid_label_conflicts: list[dict] = []
+        x_map, y_map = ImportPipelineService._build_grid_maps(
+            building_dims, conflicts=grid_label_conflicts)
         gate = ExtractionValidationService.validate(
             extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
         if gate.verdict == "REJECT":
@@ -495,6 +517,19 @@ class ImportPipelineService:
             }
         members_data = gate.members_data
         warnings: list[dict] = [f.as_dict() for f in gate.findings]
+
+        # 同一通り芯ラベルに異なる座標（後勝ちの黙殺上書きの検出・2026-08-06）。
+        # 取込警告に載せると readiness の「直近の取込に警告」チップで自動的に人へ届く
+        if grid_label_conflicts:
+            from src.core.error_codes import user_message as _um
+            names = "・".join(
+                f"{c['axis']}軸 {c['label']}（{c['dropped']:.2f}m→{c['kept']:.2f}m）"
+                for c in grid_label_conflicts[:5])
+            warnings.append({
+                "code": "W_GRID_LABEL_CONFLICT", "severity": "review",
+                "message": _um("W_GRID_LABEL_CONFLICT", names=names),
+                "detail": {"conflicts": grid_label_conflicts},
+            })
 
         # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
         # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、

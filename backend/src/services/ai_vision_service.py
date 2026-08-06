@@ -25,10 +25,13 @@ class AIVisionService:
         api_key: str | None = None,
         model_pro: str | None = None,
         model_flash: str | None = None,
+        on_status=None,
     ):
         # api_key・モデル名は管理画面で登録した組織別値
         # （未指定時は GeminiService が env → ハードコード既定へフォールバック）
-        self.gemini = GeminiService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+        # on_status は 429待機・モデル切替の実況を進捗カードへ流す口（2026-08-06 S5・素通し）
+        self.gemini = GeminiService(api_key=api_key, model_pro=model_pro,
+                                    model_flash=model_flash, on_status=on_status)
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"

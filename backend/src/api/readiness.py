@@ -116,6 +116,50 @@ async def get_readiness(
             f"{names}。同じラベルが複数あると梁や壁の長さが取り違えられます。"
             f"図面と見比べて余分な方を削除してください")
 
+    # --- 通り芯のスパン合計 vs 建物全長（自己整合・2026-08-06 実案件教訓） ---
+    # 実案件で通り芯寸法7箇所の誤読（25〜50mm）が起き、検出できたのは CAD 原図との
+    # 機械照合だけだった。最も安価な常設の検算として「両端の通り芯間の距離 =
+    # 申告された建物全長（anchors WIDTH/DEPTH）」を階×軸ごとに突き合わせる。
+    # 差 50mm 超で名指し警告。anchors が無い案件（手動投入等）は出さない。
+    # 自動補正はしない（どちらが図面の正かは人しか決められない = grid_duplicates と同じ判断）
+    anchor_rows = (await db.execute(text(
+        "SELECT type, length FROM anchors WHERE project_id = :pid"
+    ), {"pid": str(project_id)})).all()
+    anchor_by_axis: dict[str, float] = {}
+    for r in anchor_rows:
+        atype = (r[0] or "").upper()
+        if "WIDTH" in atype and r[1] is not None:
+            anchor_by_axis["X"] = float(r[1])
+        elif "DEPTH" in atype and r[1] is not None:
+            anchor_by_axis["Y"] = float(r[1])
+    if anchor_by_axis:
+        span_rows = (await db.execute(text("""
+            SELECT f.name, g.axis_type,
+                   MAX(g.coordinate) - MIN(g.coordinate) AS span
+            FROM grids g JOIN floors f ON g.floor_id = f.id
+            WHERE f.project_id = :pid
+            GROUP BY f.id, f.name, g.axis_type
+            HAVING count(*) >= 2
+            ORDER BY f.name, g.axis_type
+        """), {"pid": str(project_id)})).all()
+        mismatches = []
+        for floor_name, axis, span in span_rows:
+            expected = anchor_by_axis.get(axis)
+            if expected is None:
+                continue
+            diff_mm = abs(float(span) - expected) * 1000.0
+            if diff_mm > 50.0:
+                mismatches.append(
+                    (floor_name, axis, float(span), expected, diff_mm))
+        if mismatches:
+            names = "・".join(
+                f"{fn} {ax}軸（両端間 {sp:.3f}m / 全長 {exp:.3f}m・差 {dm:.0f}mm）"
+                for fn, ax, sp, exp, dm in mismatches[:4])
+            add("grid_total_mismatch", "warning",
+                f"通り芯と建物全長の食い違い {len(mismatches)} 件", len(mismatches),
+                f"{names}。通り芯の座標か全長のどちらかに読み違いがある可能性があります。"
+                f"図面の寸法線と見比べて通り芯表を確認してください")
+
     # --- 数量に反映されない開口（2026-08-01 段階1-4 是正） ---
     # 開口の控除が効くのは壁(WAL)・スラブ(SLB)だけ（OPENING_AWARE_TYPES）。
     # それ以外の部材に付いた開口は積算の根拠文に「反映していない」と残るものの、

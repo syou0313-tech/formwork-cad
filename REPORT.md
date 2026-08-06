@@ -2087,3 +2087,73 @@ CAD の寸法文字は印刷版の目視より確実（誤値が1回も出現し
 
 Jw_cad で **DXF 形式に保存**してもらえれば、ソフト実装済みの DXF 取込で図形ごと読める
 （JWW 直接対応は解析ライブラリ自作が必要＝費用対効果からDXF経由を推奨）。
+
+# 2026-08-06（続き3） 教訓対応プラン P0前半（S1/S2/S4/S5）実装
+
+翔さん承認の改良プラン（`~/.claude/plans/plan-joyful-reddy.md`・S1〜S11）のうち、
+数量を動かさない P0 の4ステージを実装した。数量が動き得る S3（耐圧盤底面ポリシー）と
+S6（削除監査）は次セッション（S3 はベースライン差分の実測込みで単独実施する価値があるため）。
+
+## S1: 人間フラグの生存機構（review_source 列）
+
+- migration `20260806_review_source`: `members.review_source` VARCHAR(10) NULL（'human'|NULL）
+- `HUMAN_REVIEW_PREDICATE`／`_M` を新設（spatial_queries.py・出所humanかつ未確認なら積算が消さない）。
+  適用先: B式 `UPDATE_FORMWORK_RESULT`・`FLAG_UNQUANTIFIABLE_MEMBERS`（理由文保護）・
+  A式 成功/エラー両分岐（estimation_service.py）
+- 立てる口: bulk-update（needs_review=True または review_reason 記入で 'human' 刻印・
+  False で NULL へ）／単票PUT に needs_review/review_reason をオプション追加（None=触らない・
+  False+reason 同時指定は矛盾として reason を無視）
+- スナップショット往復に review_source を追加（復元で人間印が消えない・旧スナップショットは None）
+- テスト9件 `test_review_source_survival.py`（A式/B式/計算不可/エラー系での生存・
+  システムフラグは従来どおり消える回帰・確認済みで閉じる出口・API刻印）
+
+## S2: 取込記録の破壊経路（name-LIKE フォールバック）の実証と根絶
+
+- **フォレンジックで破壊を実証**: 本日の実案件の `ai-import-batch-462a2e57` と
+  `ai-classify-462a2e57` が「計算完了/optimized_batch」で上書きされていた（10:46:46 UTC）。
+  発火元は**本セッションで私が task_record_id なしで手動起動した積算2回**（celeryログで特定）。
+  1回目（08:14）は中止マーカー「手動取込へ切り替えるため中止しました」を破壊していた
+- `_task_where` を module 関数 `background_task_update_target` へ抽出し、
+  **rec_id 無しは None を返して更新3箇所（成功/フォールバック/失敗）を全てスキップ**
+  （「LIKEで書くくらいなら書かない」）。破壊済み行の復元は不可能なため触らない
+- テスト4件 `test_background_task_isolation.py`（None返し・ID等値のみ・
+  旧LIKEが取込行に一致していた事実の固定・完了書込が取込行を無傷で残すこと）
+
+## S4: 通り芯の自己整合チェック（スパン合計=全長）
+
+- readiness 新項目 `grid_total_mismatch`: 階×軸ごとに grids の MAX-MIN と
+  anchors WIDTH/DEPTH を突合、差50mm超で軸名と差mmを名指し warning。
+  anchors 不在（手動投入案件）は出さない。フロントは汎用チップ描画で変更不要
+- `_build_grid_maps` に衝突収集を追加: 同一正規化ラベル異座標の後勝ち上書き
+  （従来は黙殺）を `W_GRID_LABEL_CONFLICT`（review）として取込警告へ。解決動作は不変
+- テスト6件 `test_readiness_grid_total.py`（50mm超で警告/以内で沈黙/anchors無しで沈黙/
+  衝突収集と後勝ち維持/収集先なしの後方互換）
+
+## S5: AIの沈黙可視化（429待機・フォールバックの実況）
+
+- `TaskProgressReporter.note(ai_note)`: 現在の result を読んで ai_note だけ差し替え
+  （report() の丸ごと置換契約は不変・celery_task_id 等の初期フィールドと status を壊さない・
+  None で表示消し）
+- `GeminiService(on_status=...)`: リトライ待機前に
+  「AIの利用上限に達したため{delay}秒待機して再試行します（n/3回目）」、
+  flash 切替2箇所で「…標準AIへ切り替えて続行しています」、成功で None。
+  通知失敗は握り潰し（解析を殺さない）
+- 配線: classify タスク・一括取込タスク（reporter.note）・単頁経路
+  （`getattr(progress, "note", None)`＝note を持たない独自レポーターも壊さない）
+- UI: ImportProgressCard に琥珀色の実況1行（stall警告とは別枠）・
+  importTaskWatcher の変化検知に ai_note を追加（429待機を stall 誤検知にしない）・
+  ActiveImportTask 型に ai_note 追加
+- テスト4件 `test_ai_note_progress.py`（fake model で待機実況→表示消し・フォールバック実況・
+  通知死亡でも完走・note() のフィールド非破壊）
+
+## 検証・その他
+
+- `test_org_scope.py` の防御台帳（REVIEWED/REVIEWED_BULK）を更新: 書き換えたSQL 3本の
+  ハッシュ再登録＋新規 ORM 書込4箇所（note/積算3箇所）の理由記入
+- **backend 1063 passed / 16 skipped / 0 failed**（最終フルスイート・数量SSoT非影響=
+  ゴールデン uacj_2f 含む全緑）
+- tsc 新規エラー0（検出は既存の e2e/useUndoRedo 系のみ）
+- **celery-worker 再起動済み**（S1/S2/S5 はワーカー側コード）。
+  S5 の実弾（実際の429での ai_note 表示）は次回の実取込で自然に確認される
+- 残: S3（耐圧盤底面・数量が動くためベースライン差分込みで単独実施）・S6（削除監査）・
+  P1（S7 寸法オラクル・S8 一括入力・S9 開口）・P2（S10/S11）

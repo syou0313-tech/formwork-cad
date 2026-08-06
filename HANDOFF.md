@@ -5,10 +5,11 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: /home/syou/Projects/formwork-cad/docs/2026-07-31-product-audit.md（製品監査の6段階プラン。**2026-08-04 に段階0〜5 の実装を全完了**＝新規に着手する段階は残っていない。残は同レポート末尾の「着手しない」明示分とヒアリング／判断待ちのみ）
-- parent_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（100点ロードマップ。AI 側で実行可能な残作業ゼロ＝2026-07-29 の宣言を維持）
-- active_child_plan: /home/syou/.claude/plans/formwork-cad-import-trust.md（子・図面取込「沈黙ゼロ」改修。100ten フェーズ1-2/1-4/2-6/4-4/4-5 の深掘り。**意図的な親子2本併走**＝plans-diagnose 呼称分裂警告は本宣言で解消・2026-07-30。WS-A〜F 完了・WS-G フル版のみ翔さん判断待ち）
-- 3本の関係: 2026-08-01〜08-04 の実装を駆動したのは監査プラン。親子2本は判断待ち項目だけを残して停止中
+- active_implementation_plan: /home/syou/.claude/plans/plan-joyful-reddy.md（**2026-08-06 実案件投入の教訓対応・S1〜S11**。翔さん承認済み・2026-08-06。P0=S1人間フラグ生存/S2 name-LIKE根絶/S3耐圧盤底面/S4通り芯整合/S5 AI沈黙可視化/S6削除監査）
+- 完了済み前プラン: /home/syou/Projects/formwork-cad/docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
+- parent_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（100点ロードマップ。AI側残ゼロ宣言済＝停止中）
+- active_child_plan: /home/syou/.claude/plans/formwork-cad-import-trust.md（WS-G フル版のみ翔さん判断待ち＝停止中）
+- **3本併走の宣言（plans-diagnose 呼称分裂警告は本宣言で解消・2026-08-06）**: 実行中の実装プランは plan-joyful-reddy のみ。100ten/import-trust は判断待ち残のみで停止中・supersede しない（教訓対応の後継世代）
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
@@ -17,6 +18,22 @@
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-06（続き3） 教訓対応プラン P0前半（S1/S2/S4/S5）実装完了
+
+翔さん承認の改良プラン（plan-joyful-reddy・S1〜S11）のうち数量を動かさない4ステージを実装。
+**backend 1063 passed / 16 skipped / 0 failed**・worker再起動済み。全詳細=REPORT.md「2026-08-06（続き3）」。
+
+- **S1 人間フラグ生存**: `members.review_source`（migration `20260806_review_source`）＋
+  `HUMAN_REVIEW_PREDICATE` を A式/B式/計算不可の全経路へ。人が立てた要レビューは積算が消さない
+- **S2 name-LIKE根絶**: 実データで破壊を実証（本日の私の手動起動2回が実案件の取込記録・
+  中止マーカーを上書きしていた）→ record 無し起動は background_tasks を一切書かない
+- **S4 通り芯自己整合**: readiness `grid_total_mismatch`（両端通り芯間 vs anchors 全長・50mm超で名指し）＋
+  同一ラベル異座標の黙殺上書きを取込警告化（`W_GRID_LABEL_CONFLICT`）
+- **S5 AI沈黙可視化**: 429待機・flash切替を進捗カードに実況表示（`result.ai_note`・
+  TaskProgressReporter.note・stall誤検知も解消）。**実弾確認は次回の実取込で自然に行われる**
+- **残**: S3（耐圧盤底面ポリシー・約165㎡が動くためベースライン差分込みで次セッション単独実施）・
+  S6（削除監査）・P1/P2（S7〜S11）
 
 ### 🟢 2026-08-06（続き） エースベーカリー春日井（実案件1号）を手動読取で投入・2D/3D実機確認済み
 
