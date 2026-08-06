@@ -13,11 +13,33 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-06（**S3 耐圧盤底面ポリシー実装完了・実案件で−204.43㎡を実測→原状復帰済み**。詳細=REPORT.md「2026-08-06（続き4）」）
+**最終更新**: 2026-08-06（**S6 削除監査 実装完了＝教訓対応プラン P0 全6ステージ完了**。詳細=REPORT.md「2026-08-06（続き5）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-06（続き5） S6 案件削除に耐える監査証跡 実装完了（P0 全6ステージ完了）
+
+「誰がいつどの案件を消したか」を operation_logs の CASCADE の外に残す1枚。
+operation_logs の追記専用設計は不変・監査の2テーブル分裂は意図的コスト。
+全詳細=REPORT.md「2026-08-06（続き5）」。
+
+- migration `20260806_org_audit_logs`: **project_id のみ FK なし**（削除後も残ることが
+  存在理由）・org FK CASCADE・user FK SET NULL・seq Identity。dev 適用済み
+- 削除APIが削除前に件数サマリ＋作成者/作成日＋部材一覧（5,000件超は counts のみ）を集め、
+  **挿入と削除を同一トランザクション**で確定（`log_org_event()`＝挿入失敗なら削除ごと巻き戻る。
+  実DBエラーで 500→案件残存をテストで実測）
+- 閲覧: GET /api/audit/organizations/audit-events（admin 以上・org-scoped・UIなし）
+- 段階5の防御台帳3件（読み取り行列/ルート分類/生SQL理由）が新設物を正しく検出→登録済み
+  （ルート分類は EXEMPT でなく get_current_org_id 依存注入の正道側で解消）
+- **実機実測**（証跡=docs/verification/2026-08-06-s6-org-audit/）: 使い捨て案件を作成→削除→
+  PROJECT_DELETE を閲覧APIと psql の両方で確認・**実案件15件は無傷**（エースベーカリー健在）
+- **backend 1087 passed / 16 skipped / 0 failed**（基準1082＋新規5・クリーンラン）・
+  backend/celery-worker 最終コードで再起動済み
+- **残**: P1（S7 寸法オラクル・S8 一括入力・S9 開口）・P2（S10/S11）。
+  S9 と合わせて檀社長照合用の数量2版（現状 1,690.16／耐圧盤除外 1,485.73）根拠書PDF出力
+  ＝プランの最終検証手順
 
 ### 🟢 2026-08-06（続き4） S3 耐圧盤・土間の底面型枠ポリシー 実装完了（単独セッション）
 
@@ -40,7 +62,7 @@
 - UI実機ウォークスルー（Playwright・console 0）・視覚検証 OK・frontend 再ビルド済み・
   backend/celery-worker 最終コードで再起動済み
 - **backend 1082 passed / 16 skipped / 0 failed**（基準1063＋新規19・ゴールデン含め全緑）
-- **残**: S6（削除監査・次セッション）・P1/P2（S7〜S11）
+- **残**: ~~S6（削除監査）~~ ✅同日（続き5）で完了・P1/P2（S7〜S11）
 
 ### 🟢 2026-08-06（続き3） 教訓対応プラン P0前半（S1/S2/S4/S5）実装完了
 

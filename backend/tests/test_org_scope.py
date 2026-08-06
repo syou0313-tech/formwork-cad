@@ -980,6 +980,12 @@ class TestRawSqlWritesAreScoped:
             "WHERE の無い INSERT（監査ログ）。:project_id は build_entry の引数で、"
             "呼び出し側の API が verify_project_access / require_project_editable で"
             "組織検証した project_id をそのまま渡す",
+        "src/services/operation_log_service.py::<module>::b56b4a4f21":
+            "WHERE の無い INSERT（組織監査証跡・案件削除に耐える S6）。"
+            ":organization_id は api/projects.delete_project が "
+            "Depends(get_current_org_id) で得た自組織のIDのみ。"
+            ":project_id は FK を張らない生値（削除後も残ることが存在理由）で、"
+            "同関数が組織検証済みの案件から渡す",
         "src/services/quota_service.py::log_usage::3b9fa775df":
             "WHERE の無い UPSERT。:org_id は呼び出し元が "
             "Depends(get_current_org_id) で得た自組織のIDのみ。"
@@ -1544,6 +1550,10 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
         ("GET /api/admin/unit-prices", "/api/admin/unit-prices", OWN_ONLY),
         ("GET /api/admin/ai-config", "/api/admin/ai-config", OWN_ONLY),
         ("GET /api/auth/me", "/api/auth/me", OWN_ONLY),
+        # 組織監査証跡（S6）。実データ入りの分離検証は
+        # tests/test_org_audit_logs.py::TestOrgAuditEventsApi が担当
+        ("GET /api/audit/organizations/audit-events",
+         "/api/audit/organizations/audit-events", OWN_ONLY),
     ]
 
 

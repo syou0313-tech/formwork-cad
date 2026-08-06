@@ -125,6 +125,60 @@ async def log_operations(db: AsyncSession, entries: list[dict]) -> None:
         raise HTTPException(status_code=500, detail=_AUDIT_WRITE_FAILED)
 
 
+# 組織スコープの監査証跡（org_audit_logs・2026-08-06 S6）。
+# operation_logs と違い projects へ FK を張らない＝案件削除（CASCADE）後も残る。
+# detail の JSONB バインド型指定は _INSERT_SQL と同じ理由（asyncpg に dict が
+# そのまま渡ると記録そのものが失敗する）
+_ORG_INSERT_SQL = text("""
+    INSERT INTO org_audit_logs
+    (organization_id, user_id, action_type, project_id, project_name, detail)
+    VALUES
+    (:organization_id, :user_id, :action_type, :project_id, :project_name, :detail)
+""").bindparams(
+    bindparam("detail", type_=JSONB),
+)
+
+# 案件削除の記録種別。閲覧側（api/audit.py）と INSERT 側で同じ文字列を使う
+ACTION_PROJECT_DELETE = "PROJECT_DELETE"
+
+
+async def log_org_event(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    user_id: UUID | None,
+    action_type: str,
+    project_id: UUID | None = None,
+    project_name: str | None = None,
+    detail: dict | None = None,
+) -> None:
+    """組織スコープの監査イベントを追記し、呼び出し側の変更ごと commit する
+
+    契約は log_operations と同じ:
+    呼び出し側は「変更（例: 案件の削除）→ flush → log_org_event()」の順に並べ、
+    **変更と記録を同じトランザクション**で確定させる。
+    記録に失敗した場合はロールバックして 500 を返す
+    （記録の無い削除を DB に残さない＝挿入失敗なら削除も取り消される）。
+    """
+    try:
+        await db.execute(_ORG_INSERT_SQL, {
+            "organization_id": organization_id,
+            "user_id": user_id,
+            "action_type": action_type,
+            "project_id": project_id,
+            "project_name": project_name,
+            "detail": detail,
+        })
+        await db.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        await db.rollback()
+        logger.exception("組織監査ログを記録できなかったため変更を取り消しました (%s)",
+                         action_type)
+        raise HTTPException(status_code=500, detail=_AUDIT_WRITE_FAILED)
+
+
 async def log_operation(
     db: AsyncSession,
     user_id: UUID,

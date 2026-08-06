@@ -2229,3 +2229,65 @@ S6（削除監査）は次セッション（S3 はベースライン差分の実
 - frontend 本番イメージ再ビルド＋再起動済み・backend/celery-worker も最終コードで再起動済み
 - **backend 1082 passed / 16 skipped / 0 failed**（基準1063＋新規19・16分57秒・
   ゴールデン uacj_2f／段階0ベースライン／org_scope 防御台帳 含め全緑＝既定設定で数量ゼロ差分）
+
+# 2026-08-06（続き5） S6: 案件削除に耐える監査証跡（org_audit_logs・P0全6ステージ完了）
+
+## 何を作ったか
+
+operation_logs は projects への ON DELETE CASCADE で案件ごと消える（追記専用設計として正しい）。
+その結果「誰がいつどの案件を消したか」だけがどこにも残らなかった
+（8/6 実案件投入でも、旧案件の削除操作が demo アカウントとしか分からなかった）。
+operation_logs の設計は壊さず、**CASCADE の外**に組織スコープの監査テーブルを1枚足した。
+監査が2テーブルに分裂するのは operation_logs 温存と引き換えの意図的コスト（プラン明記）。
+
+- migration `20260806_org_audit_logs`: `org_audit_logs`（organization_id FK CASCADE＝テナント
+  消滅時のみ道連れ／user_id FK SET NULL＝利用者削除でも履歴残存／**project_id は FK なし**＝
+  案件削除後も残ることが存在理由・列コメントに理由固定／project_name 文字列複製／detail JSONB／
+  seq Identity）。downgrade は記録1件でも例外で止める（operation_logs と同型）
+- `operation_log_service.log_org_event()`: 「記録できなければ変更ごと巻き戻す」契約
+  （log_operations と同じ。INSERT 失敗→rollback→500＝**記録の無い削除を DB に残さない**）
+- `api/projects.delete_project`: 削除前に消える内容を集計→ `db.delete` → flush →
+  log_org_event（挿入と削除が同一トランザクション）。detail = 件数サマリ
+  （階/部材/通り芯/開口/符号/図面/操作ログ）＋作成者/作成日＋**部材一覧**
+  （floor/name/type/area_a/area_b の生の保存値。採用値ロジックは複製しない＝系統を割らない。
+  部材5,000件超は counts のみ・members_omitted で仕様と欠損を区別可能）
+- `api/audit.py`: GET /api/audit/organizations/audit-events（admin 以上・org-scoped・
+  users LEFT JOIN で user_email 表示・seq 降順・limit≤200）。UI は作らない（プランどおり）
+
+## 防御台帳3件への登録（旧フルランで検出→是正）
+
+S6 実装後の最初のフルランは 1084 passed / **3 failed**。3件とも既存機能の回帰ではなく、
+段階5が新設ルート・新設SQLに台帳登録を強制する仕組みが正しく発火したもの:
+
+1. `TestReadRouteCoverage`: 読み取り行列に新ルートを OWN_ONLY で登録
+   （実データ入りの分離検証は test_org_audit_logs 側が担当と明記）
+2. `TestOrgScopeDependency`: EXEMPT 登録でなく **`get_current_org_id` 依存を注入**する正道側で解消
+3. `TestRawSqlWritesAreScoped`: WHERE の無い INSERT は必ず理由記入。指紋キー
+   `operation_log_service.py::<module>::b56b4a4f21` に「:organization_id は
+   Depends(get_current_org_id) 由来のみ」を記入
+
+## 検証
+
+- 新規 `test_org_audit_logs.py` 5件: 削除で記録（counts・作成者・部材一覧まで突合）／
+  案件と operation_logs が CASCADE で消えた後も残存／org 分離＋member 403／
+  挿入失敗（実DBエラー）で削除ロールバック
+- **backend 1087 passed / 16 skipped / 0 failed**（基準1082＋新規5・14分54秒・クリーンラン）
+- **実機実測**（証跡=docs/verification/2026-08-06-s6-org-audit/）: backend/celery-worker
+  再起動後、使い捨て案件を API で作成→削除→ org_audit_logs に PROJECT_DELETE
+  （demo@example.com・案件名・counts）を閲覧APIと psql の両方で確認。
+  projects から行が消えた後も証跡が残ることを実測。**実案件15件は無傷**
+  （エースベーカリー 462a2e57・基準 UACJ 45e3180f を psql で確認）
+- dev の org_audit_logs に残る seq=1 は実測で実際に行った削除の本物の記録＝追記専用の
+  設計どおり消さずに残す
+
+## 学び（テスト固有）
+
+- SQLAlchemy の flush 順序は relationship() ベース。OperationLog↔Project のように
+  FK だけで relationship の無いモデルを同一 flush に混ぜると INSERT 順が保証されず
+  FK 違反になる（テスト seed で実測・2段 commit で解消。本体コードは生SQLなので無関係）
+
+## 残
+
+- P1: S7 寸法オラクル・S8 一括入力・S9 開口（S9 と合わせて檀社長照合用の
+  数量2版〔現状 1,690.16／耐圧盤除外 1,485.73〕根拠書PDF出力＝プランの最終検証手順）
+- P2: S10 走行中タスク・S11 Geminiモデル設定キー

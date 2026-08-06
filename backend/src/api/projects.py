@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -21,14 +21,30 @@ from src.api.deps import (
     require_project_editable,
 )
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, Member, Project, User
+from src.db.models import (
+    Drawing,
+    Floor,
+    Grid,
+    Member,
+    MemberSchedule,
+    Opening,
+    OperationLog,
+    Project,
+    User,
+)
 from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
     stale_reason_for_settings,
 )
-from src.services.operation_log_service import build_entry, log_operations
+from src.services.operation_log_service import (
+    ACTION_PROJECT_DELETE,
+    build_entry,
+    log_operations,
+    log_org_event,
+    plain_value,
+)
 
 router = APIRouter()
 
@@ -554,10 +570,114 @@ async def delete_project(
             detail="プロジェクトを削除する権限がありません"
         )
 
+    # ------------------------------------------------------------
+    # 削除の証跡を org_audit_logs へ残す（2026-08-06 S6）
+    # operation_logs は projects への CASCADE で案件ごと消えるため、
+    # 「誰がいつどの案件を消したか」はこの1枚にしか残らない。
+    # 消える内容の要約は削除前にしか数えられないので、ここで先に集める
+    # ------------------------------------------------------------
+    detail = await _build_delete_detail(db, project)
+    project_name = project.name
+
     await db.delete(project)
-    await db.commit()
+    await db.flush()
+    # 挿入と削除は同一トランザクション（挿入に失敗したら削除ごと巻き戻る）
+    await log_org_event(
+        db,
+        organization_id=org_id,
+        user_id=current_user.id,
+        action_type=ACTION_PROJECT_DELETE,
+        project_id=project_id,
+        project_name=project_name,
+        detail=detail,
+    )
 
     return {"message": "削除しました"}
+
+
+# 削除記録に部材一覧まで残す上限。これを超える案件は counts のみ
+# （JSONB 1行が MB 級に膨れて閲覧APIごと重くなるのを防ぐ）
+_DELETE_DETAIL_MEMBER_LIMIT = 5000
+
+
+async def _build_delete_detail(db: AsyncSession, project: Project) -> dict:
+    """削除で消える内容の要約を作る（件数サマリ＋作成者/作成日＋部材一覧）
+
+    部材一覧は「消した案件に何がいくつ入っていたか」を後から検証する最後の手掛かり。
+    面積は保存値（A式=formwork_area / B式=formwork_area_sfcgal）をそのまま写す。
+    採用値ロジック（ロック/コア/特殊の分岐）をここに複製すると系統が割れるので、
+    どちらの列かを明示した生の値だけを残す。
+    """
+    floor_count = (await db.execute(
+        select(func.count(Floor.id)).where(Floor.project_id == project.id)
+    )).scalar_one()
+    member_count = (await db.execute(
+        select(func.count(Member.id))
+        .join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project.id)
+    )).scalar_one()
+    grid_count = (await db.execute(
+        select(func.count(Grid.id))
+        .join(Floor, Grid.floor_id == Floor.id)
+        .where(Floor.project_id == project.id)
+    )).scalar_one()
+    opening_count = (await db.execute(
+        select(func.count(Opening.id))
+        .join(Member, Opening.member_id == Member.id)
+        .join(Floor, Member.floor_id == Floor.id)
+        .where(Floor.project_id == project.id)
+    )).scalar_one()
+    schedule_count = (await db.execute(
+        select(func.count(MemberSchedule.id))
+        .where(MemberSchedule.project_id == project.id)
+    )).scalar_one()
+    drawing_count = (await db.execute(
+        select(func.count(Drawing.id)).where(Drawing.project_id == project.id)
+    )).scalar_one()
+    # 何件の人手修正記録が道連れに消えるか（CASCADE で消えること自体は設計どおり）
+    oplog_count = (await db.execute(
+        select(func.count(OperationLog.id))
+        .where(OperationLog.project_id == project.id)
+    )).scalar_one()
+
+    members_detail = None
+    if member_count <= _DELETE_DETAIL_MEMBER_LIMIT:
+        rows = (await db.execute(
+            select(Floor.name, Member.name, Member.type,
+                   Member.formwork_area, Member.formwork_area_sfcgal)
+            .join(Floor, Member.floor_id == Floor.id)
+            .where(Floor.project_id == project.id)
+            .order_by(Floor.name, Member.name)
+        )).all()
+        members_detail = [
+            {
+                "floor": floor_name,
+                "name": member_name,
+                "type": plain_value(member_type),
+                "area_a": area_a,
+                "area_b": area_b,
+            }
+            for floor_name, member_name, member_type, area_a, area_b in rows
+        ]
+
+    return {
+        "counts": {
+            "floors": floor_count,
+            "members": member_count,
+            "grids": grid_count,
+            "openings": opening_count,
+            "schedules": schedule_count,
+            "drawings": drawing_count,
+            "operation_logs": oplog_count,
+        },
+        "project_created_by": str(project.created_by) if project.created_by else None,
+        "project_created_at": (project.created_at.isoformat()
+                               if project.created_at else None),
+        # 部材5,000件超は counts のみ（None）。件数と上限をここに残して
+        # 「一覧が無い」が仕様か欠損かを後から区別できるようにする
+        "members": members_detail,
+        "members_omitted": members_detail is None,
+    }
 
 
 # =============================================================================

@@ -1,0 +1,19 @@
+2026-08-06 14:12:09,181 INFO sqlalchemy.engine.Engine select pg_catalog.version()
+2026-08-06 14:12:09,181 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-06 14:12:09,182 INFO sqlalchemy.engine.Engine select current_schema()
+2026-08-06 14:12:09,182 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-06 14:12:09,185 INFO sqlalchemy.engine.Engine show standard_conforming_strings
+2026-08-06 14:12:09,185 INFO sqlalchemy.engine.Engine [raw sql] ()
+2026-08-06 14:12:09,187 INFO sqlalchemy.engine.Engine BEGIN (implicit)
+2026-08-06 14:12:09,244 INFO sqlalchemy.engine.Engine SELECT users.id, users.organization_id, users.email, users.hashed_password, users.full_name, users.role, users.is_active, users.last_login_at, users.created_at, users.updated_at, users.oauth_provider, users.oauth_provider_id 
+FROM users 
+WHERE users.email = $1::VARCHAR
+2026-08-06 14:12:09,244 INFO sqlalchemy.engine.Engine [generated in 0.00026s] ('demo@example.com',)
+2026-08-06 14:12:09,249 INFO sqlalchemy.engine.Engine ROLLBACK
+created: e45f6dfa-3b9b-4405-956c-9bc2cdc788cf
+delete status: 200 {'message': '削除しました'}
+audit-events status: 200
+total: 1
+event: {'action_type': 'PROJECT_DELETE', 'user_email': 'demo@example.com', 'project_name': 'S6実測_削除監査テスト', 'created_at': '2026-08-06T14:12:09.435541'}
+counts: {'grids': 0, 'floors': 1, 'members': 0, 'drawings': 0, 'openings': 0, 'schedules': 0, 'operation_logs': 0}
+members_omitted: False

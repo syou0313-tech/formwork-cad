@@ -934,6 +934,56 @@ class OperationLog(Base):
     created_at = Column(DateTime, server_default=func.now(), nullable=False)
 
 
+class OrgAuditLog(Base):
+    """組織スコープの監査証跡＝案件削除に耐える1枚（2026-08-06 S6）
+
+    operation_logs は projects.id へ ON DELETE CASCADE で繋がっており、
+    案件を削除すると記録ごと消える（設計どおり）。その結果
+    「誰がいつどの案件を消したか」だけはどこにも残らなかった。
+    2026-08-06 の実案件投入でも、旧案件の削除操作が demo アカウントとしか
+    分からず、誰が消したかをログから区別できなかった。
+
+    operation_logs の追記専用設計は壊さず、CASCADE の外に組織スコープの
+    テーブルを1枚だけ足す。監査が2テーブルに分裂するのは意図的コスト。
+
+    ## project_id に FK を張らない（このテーブルの存在理由）
+    FK を張ると CASCADE で共倒れになるか削除自体を妨げるかの二択で、
+    どちらも「削除の記録が削除後に残る」目的と矛盾する。
+    案件名は project_name に文字列で複製して残す。
+
+    ## 追記専用（append-only）
+    operation_logs と同じ規律。UPDATE / DELETE を出すコードを書かない。
+    唯一の削除経路は組織そのものの削除（ON DELETE CASCADE・テナント消滅時のみ）。
+    """
+    __tablename__ = "org_audit_logs"
+    __table_args__ = (
+        # 組織の履歴を新しい順に引く（GET /api/audit/organizations/audit-events）
+        Index("ix_org_audit_logs_org_seq", "organization_id", "seq"),
+    )
+
+    # 記録は生SQLの INSERT で入る（operation_logs と同じ）。DB 側の既定値を必ず持たせる
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4,
+                server_default=func.gen_random_uuid())
+    # 挿入順の正典（created_at はトランザクション開始時刻で同値になり得る）
+    seq = Column(BigInteger, Identity(always=False), nullable=False, unique=True)
+    # テナント境界。組織そのものが消えるときだけ記録も消える
+    organization_id = Column(UUID(as_uuid=True),
+                             ForeignKey("organizations.id", ondelete="CASCADE"),
+                             nullable=False)
+    # 操作者。利用者を削除しても履歴は残す
+    user_id = Column(UUID(as_uuid=True),
+                     ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # PROJECT_DELETE（他イベント種の追加は S6 スコープ外・必要になってから）
+    action_type = Column(String(50), nullable=False)
+    # ⚠ FK を張らない: 案件削除（CASCADE）後も残ることがこのテーブルの存在理由
+    project_id = Column(UUID(as_uuid=True), nullable=True)
+    # 案件が消えた後も人が読めるよう名前を複製して残す
+    project_name = Column(String(255), nullable=True)
+    # 消えた内容の要約（件数サマリ・作成者・部材一覧など）
+    detail = Column(JSONB, nullable=True)
+    created_at = Column(DateTime, server_default=func.now(), nullable=False)
+
+
 class OrganizationSetting(Base):
     """組織ごとの設定値（暗号化が必要な秘密情報を含む）
 
