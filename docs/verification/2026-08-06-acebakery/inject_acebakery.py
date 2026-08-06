@@ -1,7 +1,10 @@
 """エースベーカリー春日井 排水処理棟・排水処理槽 手動投入スクリプト
 
 出典: エースベーカリー_排水処理施設_構造図.pdf（S-201〜S-305・ワイ・エム・エー建築設計事務所）
-読取: 2026-08-06 Claude目視読取（Gemini無料枠上限のためAI取込から切替・翔さん指示）
+読取: 2026-08-06 Claude目視読取（Gemini無料枠上限のためAI取込から切替・翔さん指示)
+訂正: 2026-08-06(続き2) JWW原図（書き込み版）の文字要素照合で通り芯寸法7箇所を訂正
+      （PDF目視の 9,750/7,575/3,650/3,925/2,525/4,875/2,675 はJWWに0回出現＝誤読。
+        正= 9,800/7,600/3,700/3,900/2,550/4,900/2,700。詳細=REPORT.md）
 
 座標系: Z=0 を GL とする。槽=原点配置、棟=X+14.0m オフセット（配置図がないため相対位置は仮置き・数量非影響）
 規約: pos=中心 / width=X / depth=Y / height=Z（seed_and_calculate.py と同一）
@@ -29,31 +32,31 @@ FLOORS = {
 
 GRIDS = {
     "tank": [("X", "X1", 0.0), ("X", "X2", 3.4), ("X", "X3", 8.0), ("X", "X4", 10.9),
-             ("Y", "Y1", 0.0), ("Y", "Y1b", 4.875), ("Y", "Y1c", 5.275),
-             ("Y", "Y1d", 7.075), ("Y", "Y2", 9.75)],
-    "bldg": [("X", "X5", OX), ("X", "X6", OX + 3.65), ("X", "X7", OX + 7.575),
-             ("Y", "Y1", 0.0), ("Y", "Y1a", 2.525), ("Y", "Y1e", 7.225), ("Y", "Y2", 9.75)],
+             ("Y", "Y1", 0.0), ("Y", "Y1b", 4.9), ("Y", "Y1c", 5.3),
+             ("Y", "Y1d", 7.1), ("Y", "Y2", 9.8)],
+    "bldg": [("X", "X5", OX), ("X", "X6", OX + 3.7), ("X", "X7", OX + 7.6),
+             ("Y", "Y1", 0.0), ("Y", "Y1a", 2.55), ("Y", "Y1e", 7.25), ("Y", "Y2", 9.8)],
 }
 
 # (floor, type, name, cx, cy, bot_z_global, w, h, d, needs_review, reason)
 MEMBERS = [
     # ============ 排水処理槽（S-301〜S-305） ============
-    ("tank", "SLB", "FS50",      5.45,   4.875, -0.9, 11.3,  0.5, 10.15, False, None),
-    ("tank", "WAL", "W40-X1s",   0.0,    2.6375, -0.4, 0.4,  4.6, 5.275, False, None),
-    ("tank", "WAL", "W40-X1n",   0.0,    7.5125, -0.4, 0.4,  3.7, 4.475, False, None),  # R1F低層部
-    ("tank", "WAL", "W40-X2",    3.4,    4.875, -0.4, 0.4,  4.6, 9.75,  False, None),
-    ("tank", "WAL", "W40-X3",    8.0,    4.875, -0.4, 0.4,  4.6, 9.75,  False, None),
-    ("tank", "WAL", "W40-X4",    10.9,   4.875, -0.4, 0.4,  4.6, 9.75,  False, None),
+    ("tank", "SLB", "FS50",      5.45,   4.9,   -0.9, 11.3,  0.5, 10.2,  False, None),
+    ("tank", "WAL", "W40-X1s",   0.0,    2.65,  -0.4, 0.4,  4.6, 5.3,   False, None),
+    ("tank", "WAL", "W40-X1n",   0.0,    7.55,  -0.4, 0.4,  3.7, 4.5,   False, None),  # R1F低層部
+    ("tank", "WAL", "W40-X2",    3.4,    4.9,   -0.4, 0.4,  4.6, 9.8,   False, None),
+    ("tank", "WAL", "W40-X3",    8.0,    4.9,   -0.4, 0.4,  4.6, 9.8,   False, None),
+    ("tank", "WAL", "W40-X4",    10.9,   4.9,   -0.4, 0.4,  4.6, 9.8,   False, None),
     ("tank", "WAL", "W40-Y1",    5.45,   0.0,   -0.4, 10.9, 4.6, 0.4,   False, None),
-    ("tank", "WAL", "W40-Y1bc",  4.0,    5.075, -0.4, 8.0,  4.6, 0.4,   True,
+    ("tank", "WAL", "W40-Y1bc",  4.0,    5.1,   -0.4, 8.0,  4.6, 0.4,   True,
      "内部間仕切り壁の範囲(X1〜X3)は軸組図からの推定・要照合"),
-    ("tank", "WAL", "W40-Y1d",   9.45,   7.075, -0.4, 2.9,  4.6, 0.4,   True,
+    ("tank", "WAL", "W40-Y1d",   9.45,   7.1,   -0.4, 2.9,  4.6, 0.4,   True,
      "内部間仕切り壁の範囲(X3〜X4)は軸組図からの推定・要照合"),
-    ("tank", "WAL", "W40-Y2w",   1.7,    9.75,  -0.4, 3.4,  3.7, 0.4,   False, None),  # R1F低層部
-    ("tank", "WAL", "W40-Y2e",   7.15,   9.75,  -0.4, 7.5,  4.6, 0.4,   False, None),
-    ("tank", "SLB", "S20-R2Fa",  5.45,   2.6375, 4.2, 10.9, 0.2, 5.275, False, None),
-    ("tank", "SLB", "S20-R2Fb",  7.15,   7.5125, 4.2, 7.5,  0.2, 4.475, False, None),
-    ("tank", "SLB", "S20-R1F",   1.7,    7.5125, 3.3, 3.4,  0.2, 4.475, False, None),
+    ("tank", "WAL", "W40-Y2w",   1.7,    9.8,   -0.4, 3.4,  3.7, 0.4,   False, None),  # R1F低層部
+    ("tank", "WAL", "W40-Y2e",   7.15,   9.8,   -0.4, 7.5,  4.6, 0.4,   False, None),
+    ("tank", "SLB", "S20-R2Fa",  5.45,   2.65,   4.2, 10.9, 0.2, 5.3,   False, None),
+    ("tank", "SLB", "S20-R2Fb",  7.15,   7.55,   4.2, 7.5,  0.2, 4.5,   False, None),
+    ("tank", "SLB", "S20-R1F",   1.7,    7.55,   3.3, 3.4,  0.2, 4.5,   False, None),
     ("tank", "GIR", "B1-R1F",    1.7,    8.2,    2.9, 3.4,  0.6, 0.3,   True,
      "梁位置はR1F伏図からの読取・要照合"),
     ("tank", "GIR", "B2-R1F",    1.7,    7.64,   2.9, 0.3,  0.6, 1.125, True,
@@ -63,46 +66,46 @@ MEMBERS = [
     ("tank", "SLB", "CS30-R1F", -0.825,  9.125,  3.2, 1.25, 0.3, 1.25, True,
      "階段スラブ(鉄骨階段支持)・形状簡略化・S-305詳細要照合"),
     # ============ 棟ピット（S-201/S-202） ============
-    ("pit", "SLB", "FS40A-pit", OX+1.825, 4.875, -2.5, 3.9,  0.4, 10.0, False, None),
-    ("pit", "WAL", "W25A-X5",   OX+0.0,   4.875, -2.1, 0.25, 2.0, 9.75, False, None),
-    ("pit", "WAL", "W25A-X6",   OX+3.65,  4.875, -2.1, 0.25, 2.0, 9.75, False, None),
-    ("pit", "WAL", "W25A-Y1",   OX+1.825, 0.0,   -2.1, 3.65, 2.0, 0.25, False, None),
-    ("pit", "WAL", "W25A-Y1a",  OX+1.825, 2.525, -2.1, 3.65, 2.0, 0.25, False, None),
-    ("pit", "WAL", "W25A-Y1e",  OX+1.825, 7.225, -2.1, 3.65, 2.0, 0.25, False, None),
-    ("pit", "WAL", "W25A-Y2",   OX+1.825, 9.75,  -2.1, 3.65, 2.0, 0.25, False, None),
+    ("pit", "SLB", "FS40A-pit", OX+1.85,  4.9,  -2.5, 3.95, 0.4, 10.05, False, None),
+    ("pit", "WAL", "W25A-X5",   OX+0.0,   4.9,  -2.1, 0.25, 2.0, 9.8,  False, None),
+    ("pit", "WAL", "W25A-X6",   OX+3.7,   4.9,  -2.1, 0.25, 2.0, 9.8,  False, None),
+    ("pit", "WAL", "W25A-Y1",   OX+1.85,  0.0,  -2.1, 3.7,  2.0, 0.25, False, None),
+    ("pit", "WAL", "W25A-Y1a",  OX+1.85,  2.55, -2.1, 3.7,  2.0, 0.25, False, None),
+    ("pit", "WAL", "W25A-Y1e",  OX+1.85,  7.25, -2.1, 3.7,  2.0, 0.25, False, None),
+    ("pit", "WAL", "W25A-Y2",   OX+1.85,  9.8,  -2.1, 3.7,  2.0, 0.25, False, None),
     # ============ 棟1F（S-201/S-202） ============
-    ("1f", "SLB", "S20A-1Fs",   OX+1.825, 2.4375, -0.1, 3.65, 0.2, 4.875, False, None),
-    ("1f", "SLB", "S20A-1Fn",   OX+1.825, 7.3125, -0.1, 3.65, 0.2, 4.875, False, None),
-    ("1f", "GIR", "B1A",        OX+1.825, 4.875,  -0.5, 3.65, 0.6, 0.3,  False, None),
-    ("1f", "SLB", "FS40A-east", OX+5.6125, 4.875, -0.3, 3.925, 0.4, 9.75, False, None),
-    ("1f", "WAL", "W20A-X5",    OX+0.0,   4.875,  0.1, 0.2, 3.1, 9.75, False, None),
-    ("1f", "WAL", "W20A-X6",    OX+3.65,  4.875,  0.1, 0.2, 3.1, 9.75, False, None),
-    ("1f", "WAL", "W20A-X7",    OX+7.575, 4.875,  0.1, 0.2, 3.1, 9.75, False, None),
-    ("1f", "WAL", "W20A-Y1w",   OX+1.825, 0.0,    0.1, 3.65, 3.1, 0.2, False, None),
-    ("1f", "WAL", "W20A-Y1e",   OX+5.6125, 0.0,   0.1, 3.925, 3.1, 0.2, False, None),
-    ("1f", "WAL", "W20A-Y2w",   OX+1.825, 9.75,   0.1, 3.65, 3.1, 0.2, False, None),
-    ("1f", "WAL", "W20A-Y2e",   OX+5.6125, 9.75,  0.1, 3.925, 3.1, 0.2, False, None),
-    ("1f", "SLB", "FS30A-小水槽", OX+8.925, 2.25,  -0.3, 2.5, 0.3, 4.5, True,
+    ("1f", "SLB", "S20A-1Fs",   OX+1.85,  2.45,  -0.1, 3.7,  0.2, 4.9, False, None),
+    ("1f", "SLB", "S20A-1Fn",   OX+1.85,  7.35,  -0.1, 3.7,  0.2, 4.9, False, None),
+    ("1f", "GIR", "B1A",        OX+1.85,  4.9,   -0.5, 3.7,  0.6, 0.3, False, None),
+    ("1f", "SLB", "FS40A-east", OX+5.65,  4.9,   -0.3, 3.9,  0.4, 9.8, False, None),
+    ("1f", "WAL", "W20A-X5",    OX+0.0,   4.9,    0.1, 0.2, 3.1, 9.8, False, None),
+    ("1f", "WAL", "W20A-X6",    OX+3.7,   4.9,    0.1, 0.2, 3.1, 9.8, False, None),
+    ("1f", "WAL", "W20A-X7",    OX+7.6,   4.9,    0.1, 0.2, 3.1, 9.8, False, None),
+    ("1f", "WAL", "W20A-Y1w",   OX+1.85,  0.0,    0.1, 3.7, 3.1, 0.2, False, None),
+    ("1f", "WAL", "W20A-Y1e",   OX+5.65,  0.0,    0.1, 3.9, 3.1, 0.2, False, None),
+    ("1f", "WAL", "W20A-Y2w",   OX+1.85,  9.8,    0.1, 3.7, 3.1, 0.2, False, None),
+    ("1f", "WAL", "W20A-Y2e",   OX+5.65,  9.8,    0.1, 3.9, 3.1, 0.2, False, None),
+    ("1f", "SLB", "FS30A-小水槽", OX+8.95, 2.25,  -0.3, 2.5, 0.3, 4.5, True,
      "東側小水槽のレベル(GL基準)は軸組図読取・要確認"),
-    ("1f", "WAL", "W15A-w",     OX+7.75,  2.25,   0.0, 0.15, 0.8, 4.5, True,
+    ("1f", "WAL", "W15A-w",     OX+7.775, 2.25,   0.0, 0.15, 0.8, 4.5, True,
      "W15A高さ800は軸組図読取・要確認"),
-    ("1f", "WAL", "W15A-e",     OX+10.1,  2.25,   0.0, 0.15, 0.8, 4.5, True,
+    ("1f", "WAL", "W15A-e",     OX+10.125, 2.25,  0.0, 0.15, 0.8, 4.5, True,
      "W15A高さ800は軸組図読取・要確認"),
-    ("1f", "WAL", "W15A-s",     OX+8.925, 0.075,  0.0, 2.5, 0.8, 0.15, True,
+    ("1f", "WAL", "W15A-s",     OX+8.95,  0.075,  0.0, 2.5, 0.8, 0.15, True,
      "W15A高さ800は軸組図読取・要確認"),
-    ("1f", "WAL", "W15A-n",     OX+8.925, 4.425,  0.0, 2.5, 0.8, 0.15, True,
+    ("1f", "WAL", "W15A-n",     OX+8.95,  4.425,  0.0, 2.5, 0.8, 0.15, True,
      "W15A高さ800は軸組図読取・要確認"),
     # ============ 棟R階（S-201/S-202） ============
-    ("roof", "SLB", "S20A-R",   OX+3.7875, 4.875, 3.2, 7.575, 0.2, 9.75, False, None),
-    ("roof", "GIR", "B2A-w",    OX+1.825,  4.875, 2.8, 3.65, 0.6, 0.3, False, None),
-    ("roof", "GIR", "B2A-e",    OX+5.6125, 4.875, 2.8, 3.925, 0.6, 0.3, False, None),
-    ("roof", "GIR", "G1A-w",    OX+1.825,  9.75,  2.0, 3.65, 1.4, 0.2, False, None),
-    ("roof", "GIR", "G1A-e",    OX+5.6125, 9.75,  2.0, 3.925, 1.4, 0.2, False, None),
-    ("roof", "SLB", "CS20A-n",  OX+3.7875, 10.0625, 3.2, 7.575, 0.2, 0.425, True,
+    ("roof", "SLB", "S20A-R",   OX+3.8,   4.9,   3.2, 7.6,  0.2, 9.8, False, None),
+    ("roof", "GIR", "B2A-w",    OX+1.85,  4.9,   2.8, 3.7,  0.6, 0.3, False, None),
+    ("roof", "GIR", "B2A-e",    OX+5.65,  4.9,   2.8, 3.9,  0.6, 0.3, False, None),
+    ("roof", "GIR", "G1A-w",    OX+1.85,  9.8,   2.0, 3.7,  1.4, 0.2, False, None),
+    ("roof", "GIR", "G1A-e",    OX+5.65,  9.8,   2.0, 3.9,  1.4, 0.2, False, None),
+    ("roof", "SLB", "CS20A-n",  OX+3.8,   10.1125, 3.2, 7.6, 0.2, 0.425, True,
      "庇の出425はR階伏図の印字読取・適用範囲要確認"),
-    ("roof", "SLB", "CS20A-e",  OX+7.8875, 4.875,  3.2, 0.425, 0.2, 9.75, True,
+    ("roof", "SLB", "CS20A-e",  OX+7.9125, 4.9,    3.2, 0.425, 0.2, 9.8, True,
      "庇の出425はR階伏図の印字読取・適用範囲要確認"),
-    ("roof", "SLB", "CS20A-s",  OX+3.7875, -0.3125, 3.2, 7.575, 0.2, 0.425, True,
+    ("roof", "SLB", "CS20A-s",  OX+3.8,   -0.3125, 3.2, 7.6, 0.2, 0.425, True,
      "庇の出425はR階伏図の印字読取・適用範囲要確認"),
 ]
 
@@ -137,7 +140,7 @@ async def main():
             select(Floor).where(Floor.project_id == PROJECT_ID))).scalars().all()
         floor_ids = [f.id for f in floors]
 
-        # AI取込の途中データを一掃（members → grids の順・FK依存）
+        # 既存データを一掃（members → grids の順・FK依存）
         n_m = (await db.execute(
             delete(Member).where(Member.floor_id.in_(floor_ids)))).rowcount
         n_g = (await db.execute(
@@ -147,13 +150,17 @@ async def main():
                 MemberSchedule.project_id == PROJECT_ID))).rowcount
         print(f"既存データ削除: 部材{n_m} 通り芯{n_g} 符号{n_s}")
 
-        # 階の整備: 既存1F→棟1F に改名、残り3階を新設
+        # 階の整備: 既存階を名前で引当・なければ新設
         fmap = {}
-        f1 = next((f for f in floors if f.name == "1F"), None)
+        by_name = {f.name: f for f in floors}
+        legacy_1f = by_name.get("1F")
         for key, (name, elev, sh) in FLOORS.items():
-            if key == "1f" and f1 is not None:
-                f1.name, f1.elevation, f1.story_height = name, elev, sh
-                fmap[key] = f1.id
+            f = by_name.get(name)
+            if f is None and key == "1f" and legacy_1f is not None:
+                f = legacy_1f
+            if f is not None:
+                f.name, f.elevation, f.story_height = name, elev, sh
+                fmap[key] = f.id
             else:
                 nf = Floor(id=uuid4(), project_id=PROJECT_ID,
                            name=name, elevation=elev, story_height=sh)
@@ -163,11 +170,10 @@ async def main():
 
         # 通り芯（槽=tank床のみ・棟=pit/1f/roof の3階に同一セット）
         n_grid = 0
-        for key, gset in (("tank", GRIDS["tank"]),):
-            for ax, label, coord in gset:
-                db.add(Grid(id=uuid4(), floor_id=fmap[key],
-                            axis_type=ax, label=label, coordinate=coord))
-                n_grid += 1
+        for ax, label, coord in GRIDS["tank"]:
+            db.add(Grid(id=uuid4(), floor_id=fmap["tank"],
+                        axis_type=ax, label=label, coordinate=coord))
+            n_grid += 1
         for key in ("pit", "1f", "roof"):
             for ax, label, coord in GRIDS["bldg"]:
                 db.add(Grid(id=uuid4(), floor_id=fmap[key],
