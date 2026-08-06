@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useProjectStore, Grid } from '@/store/useProjectStore';
 import { gridsApi, apiErrorMessage } from '@/services/api';
+import { parseGridPaste } from '@/utils/bulkPaste';
 import { toast } from 'sonner';
 
 export function GridEditor() {
@@ -14,6 +15,12 @@ export function GridEditor() {
     const [editingId, setEditingId] = useState<string | null>(null);
     const [editLabel, setEditLabel] = useState('');
     const [editCoordinate, setEditCoordinate] = useState('');
+    // S8: Excel/表からの一括貼り付け（実案件で通り芯30本が1本ずつ入力不能だった教訓）
+    const [isBulkOpen, setIsBulkOpen] = useState(false);
+    const [bulkAxis, setBulkAxis] = useState<'X' | 'Y'>('X');
+    const [bulkUnit, setBulkUnit] = useState<'mm' | 'm'>('mm');
+    const [bulkText, setBulkText] = useState('');
+    const [bulkBusy, setBulkBusy] = useState(false);
 
     const currentFloor = currentProject?.floors.find(f => f.id === currentFloorId);
     const grids = currentFloor?.grids || [];
@@ -56,6 +63,37 @@ export function GridEditor() {
             toast.success('通り芯を更新しました');
         } catch (e) {
             toast.error(apiErrorMessage(e, '通り芯の更新に失敗しました'));
+        }
+    };
+
+    const handleBulkAdd = async () => {
+        if (!currentFloorId || !currentProject) return;
+        const parsed = parseGridPaste(bulkText, bulkUnit);
+        if (parsed.errors.length > 0) {
+            toast.error(parsed.errors.slice(0, 4).join('\n')
+                + (parsed.errors.length > 4 ? `\nほか ${parsed.errors.length - 4} 件` : ''));
+            return;
+        }
+        if (parsed.rows.length === 0) {
+            toast.info('貼り付ける行がありません');
+            return;
+        }
+        setBulkBusy(true);
+        try {
+            const res = await gridsApi.bulkCreate(
+                currentFloorId,
+                parsed.rows.map(r => ({
+                    axis_type: bulkAxis, label: r.label, coordinate: r.coordinate,
+                })));
+            await fetchProject(currentProject.id);
+            // パネルは閉じない: X軸→Y軸と連続で貼るのが通常の使い方
+            setBulkText('');
+            toast.success(res.message);
+        } catch (e) {
+            // 全件拒否＝サーバが何行目が悪いかを名指しで返す。そのまま見せる
+            toast.error(apiErrorMessage(e, '通り芯の一括追加に失敗しました'));
+        } finally {
+            setBulkBusy(false);
         }
     };
 
@@ -147,13 +185,60 @@ export function GridEditor() {
                 <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
                     Grid Lines ({grids.length})
                 </h4>
-                <button
-                    className="text-xs text-blue-400 hover:text-blue-300"
-                    onClick={() => setIsAdding(!isAdding)}
-                >
-                    {isAdding ? 'Cancel' : '+ Add'}
-                </button>
+                <div className="flex gap-2">
+                    <button
+                        className="text-xs text-emerald-400 hover:text-emerald-300"
+                        onClick={() => setIsBulkOpen(!isBulkOpen)}
+                        title="Excelや表からコピーした「ラベル 座標」を一括で貼り付けて追加"
+                    >
+                        {isBulkOpen ? 'Cancel' : '📋 一括貼付'}
+                    </button>
+                    <button
+                        className="text-xs text-blue-400 hover:text-blue-300"
+                        onClick={() => setIsAdding(!isAdding)}
+                    >
+                        {isAdding ? 'Cancel' : '+ Add'}
+                    </button>
+                </div>
             </div>
+
+            {isBulkOpen && (
+                <div className="mb-2 p-2 bg-secondary/50 rounded border border-border">
+                    <div className="flex gap-1 mb-1">
+                        <select
+                            className="bg-secondary border border-border rounded px-1 py-0.5 text-xs"
+                            value={bulkAxis}
+                            onChange={e => setBulkAxis(e.target.value as 'X' | 'Y')}
+                            title="貼り付ける通り芯の軸"
+                        >
+                            <option value="X">X (Vertical)</option>
+                            <option value="Y">Y (Horizontal)</option>
+                        </select>
+                        <select
+                            className="bg-secondary border border-border rounded px-1 py-0.5 text-xs"
+                            value={bulkUnit}
+                            onChange={e => setBulkUnit(e.target.value as 'mm' | 'm')}
+                            title="座標の単位（図面の寸法表記は mm が普通）"
+                        >
+                            <option value="mm">mm</option>
+                            <option value="m">m</option>
+                        </select>
+                    </div>
+                    <textarea
+                        className="w-full h-24 bg-secondary border border-border rounded px-1.5 py-1 text-xs font-mono"
+                        placeholder={'ラベルと座標を1行1本で貼り付け\n例:\nX1\t0\nX2\t3,400\nX3\t8,000'}
+                        value={bulkText}
+                        onChange={e => setBulkText(e.target.value)}
+                    />
+                    <button
+                        className="w-full text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded py-1 mt-1"
+                        onClick={handleBulkAdd}
+                        disabled={bulkBusy || bulkText.trim() === ''}
+                    >
+                        {bulkBusy ? '追加中…' : `${bulkAxis}軸へ一括追加（1件でも不正なら全件中止）`}
+                    </button>
+                </div>
+            )}
 
             {isAdding && (
                 <div className="mb-2 p-2 bg-secondary/50 rounded border border-border">

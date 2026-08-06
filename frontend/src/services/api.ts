@@ -165,6 +165,20 @@ export const drawingsApi = {
     },
 };
 
+// S7: 寸法オラクル照合（CAD文字要素と入力スパンの突合・ステートレス）
+export const dimensionOracleApi = {
+    check: async (projectId: string, file: File) => {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await api.post(
+            `/api/projects/${projectId}/dimension-oracle/check`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            timeout: 120000,
+        });
+        return res.data;
+    },
+};
+
 // WS-E: 複数ページ一括取込
 export interface BatchPageEntry {
     page: number;
@@ -397,6 +411,15 @@ export const schedulesApi = {
         const res = await api.delete(`/api/projects/${projectId}/schedules/${scheduleId}`);
         return res.data;
     },
+    // S8: 手動一括追加（表からの貼り付け投入）。全件成功か全件拒否（409に行番号）
+    bulkCreateManual: async (projectId: string, rows: {
+        symbol: string; member_type: string; width_mm?: number;
+        depth_mm?: number; height_mm?: number; remarks?: string;
+        floor_scope?: string;
+    }[]) => {
+        const res = await api.post(`/api/projects/${projectId}/schedules/bulk`, rows);
+        return res.data as { message: string; created: number };
+    },
 };
 
 // Floors API（2026-07-28 フェーズ1-1: RC多層階の入力を可能にする）
@@ -589,6 +612,11 @@ export const gridsApi = {
     create: async (floorId: string, data: { axis_type: string; label: string; coordinate: number }) => {
         const res = await api.post(`/api/floors/${floorId}/grids`, data);
         return res.data;
+    },
+    // S8: 一括追加（Excel/表からの貼り付け投入）。全件成功か全件拒否
+    bulkCreate: async (floorId: string, grids: { axis_type: string; label: string; coordinate: number }[]) => {
+        const res = await api.post(`/api/floors/${floorId}/grids/bulk`, grids);
+        return res.data as { message: string; created: number };
     },
     update: async (gridId: string, data: { axis_type: string; label: string; coordinate: number }) => {
         const res = await api.put(`/api/grids/${gridId}`, data);

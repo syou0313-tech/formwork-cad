@@ -459,6 +459,9 @@ class TestWriteRouteGuardCoverage:
         "POST /api/projects/{project_id}/snapshots": "証跡の作成。確定後こそ残したい操作で、既存データを書き換えない",
         "POST /api/spatial-calc/tasks/{task_id}/cancel": "実行中タスクの中止。プロジェクトIDを取らない",
         "POST /api/ai-agent/preview": "解析結果の下見のみ。実行しない（execute 側で止める）",
+        "POST /api/projects/{project_id}/dimension-oracle/check":
+            "寸法照合のみ。DBにもディスクにも一切書かないステートレス読み取りで、"
+            "承認済み案件でも検算できるべき（テストで書き込みゼロを実測済み）",
     }
 
     def _write_routes(self) -> dict[str, APIRoute]:

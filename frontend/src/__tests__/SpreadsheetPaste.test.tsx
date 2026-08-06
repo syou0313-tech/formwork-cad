@@ -39,8 +39,12 @@ vi.mock('@tanstack/react-virtual', () => ({
     }),
 }));
 
+const bulkCreateMembers = vi.fn().mockResolvedValue([]);
 vi.mock('@/services/api', () => ({
-    membersApi: { delete: vi.fn(), update: vi.fn(), get: vi.fn() },
+    membersApi: {
+        delete: vi.fn(), update: vi.fn(), get: vi.fn(),
+        bulkCreateMembers: (...args: unknown[]) => bulkCreateMembers(...args),
+    },
 }));
 
 // 下部パネルの他タブ・集計は今回の対象外なので軽い置き換えにする
@@ -190,6 +194,50 @@ describe('部材表への複数行貼り付け', () => {
         const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
         expect(reported).toContain('5 行');
         expect(reported).toContain('表の行数を超えた');
+    });
+
+    it('S8: 名称列を含む貼り付けの超過行は「新しい部材」の確認パネルになり、追加で bulk が飛ぶ', async () => {
+        render(<SpreadsheetPanel />);
+        // 名称列（cells[0]）起点で、既存60行＋新規2行（名称+寸法つき）を貼る
+        const nameCell = document.querySelectorAll('[data-editable-cell]')[0];
+        const existing = Array.from({ length: MEMBER_COUNT }, (_, i) => `C${i}`);
+        const lines = [...existing,
+            '新規柱A\t0.9\t1.0\t3.3',
+            '新規柱B\t0.75\t0.7\t3.3'].join('\n');
+        await pasteInto(nameCell, lines);
+
+        // 確認パネルが開き、勝手には作らない
+        expect(bulkCreateMembers).not.toHaveBeenCalled();
+        const panel = screen.getByRole('alertdialog');
+        expect(panel.textContent).toContain('2 行');
+        expect(panel.textContent).toContain('新規柱A');
+
+        // 種別を選んで「追加する」→ bulk が1回・種別つきで飛ぶ
+        fireEvent.change(panel.querySelector('select')!, { target: { value: 'PIT' } });
+        await act(async () => {
+            fireEvent.click(screen.getByText('追加する'));
+            for (let i = 0; i < 50; i++) await Promise.resolve();
+        });
+        expect(bulkCreateMembers).toHaveBeenCalledTimes(1);
+        const [floorId, rows] = bulkCreateMembers.mock.calls[0];
+        expect(floorId).toBe('f1');
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toMatchObject(
+            { type: 'PIT', name: '新規柱A', width: 0.9, depth: 1.0, height: 3.3 });
+        expect(storeState.fetchProject).toHaveBeenCalled();
+    });
+
+    it('S8: 超過行に寸法が無ければ部材を作らず、理由を出す（0で作らない）', async () => {
+        render(<SpreadsheetPanel />);
+        const nameCell = document.querySelectorAll('[data-editable-cell]')[0];
+        const existing = Array.from({ length: MEMBER_COUNT }, (_, i) => `C${i}`);
+        // 名称だけの超過行（寸法なし）
+        await pasteInto(nameCell, [...existing, '名前だけの行'].join('\n'));
+
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(bulkCreateMembers).not.toHaveBeenCalled();
+        const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
+        expect(reported).toContain('部材を作れません');
     });
 
     it('mm のつもりの 900 は保存されず、理由が出る（単位は m）', async () => {

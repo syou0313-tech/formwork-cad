@@ -5,6 +5,7 @@
 'use client';
 
 import { useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useProjectStore } from '@/store/useProjectStore';
 import { CalculationResult } from '@/types';
 
@@ -15,6 +16,7 @@ import { MemberGroup } from './MemberGroup';
 import { AIAnalysisPanel } from '../features/editor/components/AIAnalysisPanel';
 import { MLITExportPanel } from './MLITExportPanel';
 import { AccuracyCheckModal } from './AccuracyCheckModal';
+import { DimensionOracleModal } from './DimensionOracleModal';
 import { ApprovalModal } from './ApprovalModal';
 import { CalculationDetailPanel } from './CalculationDetailPanel';
 import { MemberEditor } from './MemberEditor';
@@ -36,6 +38,7 @@ export default function Sidebar() {
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
     const [isMLITExportPanelOpen, setIsMLITExportPanelOpen] = useState(false);
     const [isAccuracyOpen, setIsAccuracyOpen] = useState(false);
+    const [isDimensionOracleOpen, setIsDimensionOracleOpen] = useState(false);
     const [isApprovalOpen, setIsApprovalOpen] = useState(false);
     const [isVisionImportPanelOpen, setIsVisionImportPanelOpen] = useState(false);
     const [isImportWizardOpen, setIsImportWizardOpen] = useState(false);
@@ -490,6 +493,15 @@ export default function Sidebar() {
                         <option value="SLB">スラブ</option>
                         <option value="FND">基礎</option>
                         <option value="FGB">地中梁</option>
+                        {/* S8: 実案件（階段・ピット・土間等）で必要になった形状特異型。
+                            バックエンドは対応済みでUIの選択肢だけが無かった */}
+                        <option value="STR">階段</option>
+                        <option value="PIT">ピット</option>
+                        <option value="RWL">擁壁</option>
+                        <option value="PAR">パラペット</option>
+                        <option value="DOM">土間</option>
+                        <option value="EVE">庇</option>
+                        <option value="HRW">腰壁</option>
                         <option value="MIZ">溝型枠</option>
                         <option value="KMB">釜場型枠</option>
                         <option value="JTK">人通孔型枠</option>
@@ -661,6 +673,14 @@ export default function Sidebar() {
                         <span>📐</span> 実績照合
                     </button>
                     <button
+                        onClick={() => setIsDimensionOracleOpen(true)}
+                        aria-label="CAD原図と寸法照合（誤読候補の検出）"
+                        title="CAD原図（JWW/DXF）の寸法文字と入力済み通り芯を突き合わせ、読み違いの候補を挙げる"
+                        className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
+                    >
+                        <span>📏</span> 寸法照合
+                    </button>
+                    <button
                         onClick={() => setIsApprovalOpen(true)}
                         aria-label={isApproved
                             ? '承認済み（取り消して編集できるようにする）'
@@ -679,8 +699,12 @@ export default function Sidebar() {
                 </div>
             </div>
 
-            {/* モーダル群: ハイドレーション後のみ描画 */}
-            {isHydrated && (
+            {/* モーダル群: ハイドレーション後のみ描画。
+                body へ portal で出す: aside 自身が transform（モバイル開閉の
+                translate-x）を持つため、ここに直接置くと fixed の基準が
+                ビューポートでなく aside になり、全モーダルがサイドバー幅
+                （約220px）の左上に潰れて表示される（2026-08-06 視覚検証で実測） */}
+            {isHydrated && createPortal(
                 <>
                     {isAIAnalysisPanelOpen && (
                         <AIAnalysisPanel
@@ -690,6 +714,10 @@ export default function Sidebar() {
 
                     {isAccuracyOpen && (
                         <AccuracyCheckModal onClose={() => setIsAccuracyOpen(false)} />
+                    )}
+
+                    {isDimensionOracleOpen && (
+                        <DimensionOracleModal onClose={() => setIsDimensionOracleOpen(false)} />
                     )}
 
                     {isApprovalOpen && (
@@ -731,7 +759,8 @@ export default function Sidebar() {
                             memberName: calculationMessage,
                         } : null}
                     />
-                </>
+                </>,
+                document.body,
             )}
         </aside>
         </>

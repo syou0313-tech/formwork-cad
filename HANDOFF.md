@@ -13,11 +13,34 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-06（**S6 削除監査 実装完了＝教訓対応プラン P0 全6ステージ完了**。詳細=REPORT.md「2026-08-06（続き5）」）
+**最終更新**: 2026-08-07 未明（**S7 寸法オラクル・S8 一括入力 実装完了＝P1 残り S9**。詳細=REPORT.md「2026-08-06（続き6）（続き7）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-07 未明 S7 寸法オラクル照合・S8 Excel貼り付け一括入力 実装完了（P1 前半）
+
+全詳細=REPORT.md「2026-08-06（続き6）（続き7）」。
+
+- **S7**: JWW（MFC文字列走査・cp932）／DXF（TEXT/MTEXT/DIMENSION）の寸法文字と
+  入力済みスパン（隣接＋全長＋anchors）を突合する `POST …/dimension-oracle/check`
+  （ステートレス・書き込みゼロを実測）＋「📏 寸法照合」モーダル。
+  **受入基準全件合格**: 実JWWで誤読7件全件が検出・全件に正値サジェスト・
+  訂正後グリッドは誤検出0（証跡=docs/verification/2026-08-06-s7-dimension-oracle/）
+- **S7の実案件発見2件**: ①anchors に誤読残骸 7.575/9.75 が実在（S4は閾値50mm以下で
+  沈黙・S7が初検出）→ JWW一次証拠で 7.6/9.8 へ訂正済み。⚠anchors は案件1組のため
+  2構造物案件では槽側X軸が構造的に grid_total_mismatch 警告になる（S4の既知の限界）
+  ②**Sidebar 内の全モーダル（実績照合・承認等）が aside の transform で約220px幅に
+  潰れる既存バグ**→ createPortal(document.body) で一括根治・視覚検証「提示可」
+- **S8**: 通り芯 `grids/bulk`（全件成功or全件拒否・行番号名指し・ログ/stale点灯）＋
+  GridEditor「📋 一括貼付」（mm/m選択・連続貼り対応）／SpreadsheetPanel 超過行→
+  確認パネル→members/bulk 配線（種別は人が選ぶ・寸法欠け行は0で作らない）＋
+  種別ドロップダウンに STR/PIT/RWL/PAR/DOM/EVE/HRW／符号表 手動追加API新設
+  （単発+bulk・is_manual・409）＋貼り付けUI。**実機: 30本TSV一発貼り・重複全件拒否・
+  符号16件投入**（証跡=docs/verification/2026-08-06-s8-bulk-input/）
+- 新規テスト: backend 40件（oracle 32＋bulk 8）・vitest 9件・防御台帳2冊登録済み
+- **残**: S9（開口の実在化）→ 檀社長照合用の数量2版根拠書PDF（最終検証手順）・P2（S10/S11）
 
 ### 🟢 2026-08-06（続き5） S6 案件削除に耐える監査証跡 実装完了（P0 全6ステージ完了）
 

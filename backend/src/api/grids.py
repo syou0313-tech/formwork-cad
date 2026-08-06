@@ -222,6 +222,97 @@ async def create_grid(
     )
 
 
+# 一括追加の上限。実案件は30本＝実務は数十本のオーダーで、それを大きく超える
+# リクエストは貼り付けミス（部材表を貼った等）の可能性が高い
+BULK_GRID_LIMIT = 200
+
+
+@router.post("/floors/{floor_id}/grids/bulk", response_model=dict)
+async def bulk_create_grids(
+    floor_id: UUID,
+    grids_in: list[GridCreate],
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
+):
+    """通り芯の一括追加（S8・2026-08-06: Excel/表からの貼り付け投入）
+
+    実案件で通り芯30本がUIから実質投入不能（1本ずつ）でスクリプト直挿しに
+    なった教訓への対応。単発POSTと同じ重複拒否をリクエスト内の相互重複にも
+    適用し、**1件でも不正があれば全体を拒否する**（何件目かを名指しして返す。
+    部材bulkと同じ「まとめて拒否する以上、直す場所が分かる本文」の流儀）。
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="通り芯を追加する権限がありません",
+        )
+    floor = await verify_floor_access(db, floor_id, org_id)
+
+    if not grids_in:
+        raise HTTPException(status_code=400, detail="追加する通り芯がありません")
+    if len(grids_in) > BULK_GRID_LIMIT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"一度に追加できる通り芯は {BULK_GRID_LIMIT} 本までです"
+                   f"（{len(grids_in)} 本が指定されました）")
+
+    from src.services.member_schedule_service import normalize_symbol
+
+    errors: list[str] = []
+    seen: dict[tuple[str, str], int] = {}  # (axis, 正規化ラベル) -> 行番号
+    for i, g in enumerate(grids_in, start=1):
+        if g.axis_type not in ("X", "Y"):
+            errors.append(f"{i}行目: axis_type は 'X' か 'Y' です（{g.axis_type}）")
+            continue
+        key = (g.axis_type, normalize_symbol(g.label or ""))
+        if not key[1]:
+            errors.append(f"{i}行目: ラベルが空です")
+            continue
+        if key in seen:
+            errors.append(
+                f"{i}行目: ラベル「{g.label}」が {seen[key]}行目と重複しています")
+            continue
+        seen[key] = i
+        # 既存（DB）との重複は単発POSTと同一の判定・同一の文言
+        try:
+            await _reject_duplicate_label(db, floor_id, g.axis_type, g.label)
+        except HTTPException as e:
+            errors.append(f"{i}行目: {e.detail}")
+
+    if errors:
+        head = "。".join(errors[:5])
+        raise HTTPException(
+            status_code=400,
+            detail=f"{len(errors)} 件の問題があるため1本も追加していません: {head}"
+                   + ("ほか" if len(errors) > 5 else ""))
+
+    rows = [Grid(floor_id=floor_id, axis_type=g.axis_type,
+                 label=g.label, coordinate=g.coordinate) for g in grids_in]
+    db.add_all(rows)
+    await db.flush()
+    # 1本ごとに監査ログ（追加と記録は同じトランザクション・log_operations が commit）
+    await log_operations(db, [build_entry(
+        user_id=current_user.id,
+        project_id=floor.project_id,
+        action_type=ACTION_INSERT,
+        target_table=AUDIT_TABLE,
+        target_id=grid.id,
+        target_name=grid.label,
+        old_value=None,
+        new_value=grid_snapshot(grid),
+    ) for grid in rows])
+
+    return {
+        "message": f"通り芯を {len(rows)} 本追加しました",
+        "created": len(rows),
+        "grids": [GridResponse(
+            id=g.id, floor_id=g.floor_id, axis_type=g.axis_type,
+            label=g.label, coordinate=g.coordinate) for g in rows],
+    }
+
+
 @router.put("/grids/{grid_id}", response_model=GridResponse)
 async def update_grid(
     grid_id: UUID,

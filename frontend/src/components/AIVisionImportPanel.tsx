@@ -44,6 +44,44 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         width: number | null; depth: number | null;
     }>>([]);
 
+    // S8: 符号表の貼り付け一括追加
+    const [isSchedulePasteOpen, setIsSchedulePasteOpen] = useState(false);
+    const [schedulePasteText, setSchedulePasteText] = useState('');
+    const [schedulePasteBusy, setSchedulePasteBusy] = useState(false);
+
+    const handleSchedulePaste = async () => {
+        if (!currentProject) return;
+        const { parseSchedulePaste } = await import('@/utils/bulkPaste');
+        const parsed = parseSchedulePaste(schedulePasteText);
+        if (parsed.errors.length > 0) {
+            toast.error(parsed.errors.slice(0, 4).join('\n')
+                + (parsed.errors.length > 4 ? `\nほか ${parsed.errors.length - 4} 件` : ''));
+            return;
+        }
+        if (parsed.rows.length === 0) {
+            toast.info('貼り付ける行がありません');
+            return;
+        }
+        setSchedulePasteBusy(true);
+        try {
+            const { schedulesApi } = await import('@/services/api');
+            const scope = scheduleFloorScope.trim();
+            const res = await schedulesApi.bulkCreateManual(
+                currentProject.id,
+                parsed.rows.map(r => scope ? { ...r, floor_scope: scope } : r));
+            toast.success(res.message);
+            // パネルは閉じない: 階別の断面表を続けて貼るのが通常の使い方
+            setSchedulePasteText('');
+            await refreshSchedules();
+        } catch (e: any) {
+            // 全件拒否＝サーバが何行目が重複かを名指しで返す。そのまま見せる
+            toast.error(e.response?.data?.error?.message
+                || e.response?.data?.detail || '符号の一括追加に失敗しました');
+        } finally {
+            setSchedulePasteBusy(false);
+        }
+    };
+
     const refreshSchedules = async () => {
         if (!currentProject) return;
         try {
@@ -315,6 +353,38 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                     ))}
                                 </tbody>
                             </table>
+                        </div>
+                    )}
+
+                    {/* S8: 手動一括追加（AI読取を経由しない案件でも符号表を作れる）。
+                        実案件で符号16件がUIから投入不能でスクリプト直挿しになった教訓 */}
+                    <button
+                        type="button"
+                        onClick={() => setIsSchedulePasteOpen(!isSchedulePasteOpen)}
+                        className="text-xs text-emerald-400 hover:text-emerald-300"
+                    >
+                        {isSchedulePasteOpen ? '× 貼り付けを閉じる' : '📋 表から貼り付けて一括追加'}
+                    </button>
+                    {isSchedulePasteOpen && (
+                        <div className="space-y-1">
+                            <textarea
+                                value={schedulePasteText}
+                                onChange={(e) => setSchedulePasteText(e.target.value)}
+                                placeholder={'1行1符号: 符号 種別 幅mm せいmm 高さmm\n例:\nC1\t柱\t900\t1,000\nb8\t小梁\t450\t900\nW15\t壁\t\t\t150'}
+                                className="w-full h-24 px-2 py-1 text-xs font-mono bg-gray-800 border border-gray-600 rounded"
+                            />
+                            <div className="text-[10px] text-gray-500">
+                                種別は 柱/大梁/小梁/壁/スラブ/地中梁/基礎/その他（または COL 等のコード）。
+                                適用階は上の「階」欄に従います（空欄＝共通）
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleSchedulePaste}
+                                disabled={schedulePasteBusy || schedulePasteText.trim() === ''}
+                                className="w-full px-2 py-1 text-xs rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-40"
+                            >
+                                {schedulePasteBusy ? '追加中…' : '一括追加（1件でも重複なら全件中止）'}
+                            </button>
                         </div>
                     )}
                 </div>

@@ -17,7 +17,9 @@ export type MemberType =
     | 'PIT'  // ピット
     | 'OTH'  // その他
     | 'OPN'  // 開口部
-    | 'DOM'; // 土間
+    | 'DOM'  // 土間
+    | 'EVE'  // 庇
+    | 'HRW'; // 腰壁
 
 // 仕上げタイプ
 export type FinishType = 'standard' | 'exposed' | 'tile';

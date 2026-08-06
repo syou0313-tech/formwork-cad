@@ -121,6 +121,13 @@ export const SpreadsheetPanel = () => {
     const [activeTab, setActiveTab] = React.useState<'members' | 'breakdown'>('members');
     const [showSelectedOnly, setShowSelectedOnly] = React.useState(false);
     const [breakdownMemberIds, setBreakdownMemberIds] = React.useState<string[]>([]);
+    // S8: 表の行数を超えた貼り付け行を「新しい部材」として追加する確認待ち
+    // （旧実装は超過行を理由つきで捨てるだけ＝実案件で部材49件が投入不能だった）。
+    // 種別は貼り付けデータに無いので人が選ぶ（推測で決めない）
+    const [pendingNewRows, setPendingNewRows] = React.useState<
+        Record<string, unknown>[] | null>(null);
+    const [pendingNewType, setPendingNewType] = React.useState<string>('COL');
+    const [creatingNewRows, setCreatingNewRows] = React.useState(false);
 
     const {
         currentProject,
@@ -324,12 +331,48 @@ export const SpreadsheetPanel = () => {
         let cellsBeyondTable = 0;
         let lockedRows = 0;
         const rejected: string[] = [];
+        // S8: 超過行は捨てずに「新しい部材」候補として集める。
+        // 作れるのは name 列を含む貼り付け（startCol===0）のみ＝名無しの部材を作らない。
+        // 寸法の欠けた候補行は黙って0にせず理由つきで弾く（数量を推測で動かさない）
+        const newRowCandidates: Record<string, unknown>[] = [];
 
         const pending: Array<{ rowData: RowMember; updates: Record<string, unknown> }> = [];
         matrix.forEach((cells, dr) => {
             const target = visualRows[startRow + dr];
             if (!target) {
-                rowsBeyondTable++;
+                if (startCol !== 0) {
+                    rowsBeyondTable++;
+                    return;
+                }
+                const candidate: Record<string, unknown> = {};
+                let bad = false;
+                cells.forEach((cellText, dc) => {
+                    const columnId = PASTE_COLUMN_ORDER[startCol + dc];
+                    if (!columnId || cellText === '') return;
+                    const coerced = coerceCellValue(columnId, cellText);
+                    if (!coerced.ok) {
+                        rejected.push(`${dr + 1}行目(新規): ${coerced.reason}`);
+                        bad = true;
+                        return;
+                    }
+                    candidate[columnId] = coerced.value;
+                });
+                if (bad) return;
+                const name = String(candidate.name ?? '').trim();
+                if (!name) {
+                    rejected.push(`${dr + 1}行目(新規): 名称が空のため部材を作れません`);
+                    return;
+                }
+                const missing = ['width', 'depth', 'height']
+                    .filter(k => candidate[k] === undefined)
+                    .map(k => COLUMN_LABELS_JA[k]);
+                if (missing.length > 0) {
+                    rejected.push(
+                        `${dr + 1}行目(新規): ${missing.join('・')}が無いため部材を作れません`
+                        + `（寸法なしの部材は数量に入らないため作りません）`);
+                    return;
+                }
+                newRowCandidates.push({ ...candidate, name });
                 return;
             }
             const rowData = target.original;
@@ -411,11 +454,16 @@ export const SpreadsheetPanel = () => {
             toast.success(`${applied} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
         }
 
+        // S8: 超過行の候補があれば確認パネルを開く（勝手には作らない・種別は人が選ぶ）
+        if (newRowCandidates.length > 0) {
+            setPendingNewRows(newRowCandidates);
+        }
+
         const problems: string[] = [];
         if (rowsBeyondTable > 0) {
             problems.push(
                 `${rowsBeyondTable} 行は表の行数を超えたため取り込んでいません`
-                + `（貼り付けは既存の行を書き換えます。先に部材を追加してください）`
+                + `（新しい部材として追加するには名称列を含めて貼り付けてください）`
             );
         }
         if (cellsBeyondTable > 0) {
@@ -720,8 +768,79 @@ export const SpreadsheetPanel = () => {
     // 貼り付けハンドラが並べ替え後の行順を読むための参照（render 中に差し替える）
     tableRef.current = table;
 
+    const createPendingRows = async () => {
+        if (!pendingNewRows || !currentFloorId || !currentProject) return;
+        setCreatingNewRows(true);
+        try {
+            const { membersApi } = await import('@/services/api');
+            await membersApi.bulkCreateMembers(
+                currentFloorId,
+                pendingNewRows.map(r => ({
+                    type: pendingNewType,
+                    pos_x: 0, pos_y: 0, pos_z: 0,
+                    ...r,
+                })));
+            await fetchProject(currentProject.id);
+            toast.success(`${pendingNewRows.length} 件を部材として追加しました`);
+            setPendingNewRows(null);
+        } catch (e) {
+            // 全件拒否＝サーバが何件目が範囲外かを名指しで返す。そのまま見せる
+            const err = e as { response?: { data?: { error?: { message?: string }; detail?: string } } };
+            toast.error(err.response?.data?.error?.message
+                || err.response?.data?.detail || '部材の一括追加に失敗しました');
+        } finally {
+            setCreatingNewRows(false);
+        }
+    };
+
     return (
         <div className="spreadsheet-panel" role="region" aria-label="部材一覧スプレッドシート">
+            {/* S8: 貼り付けが表の行数を超えたとき、超過分を新しい部材として追加する確認。
+                勝手に作らない（種別は貼り付けデータに無い＝人が決める） */}
+            {pendingNewRows && (
+                <div className="flex items-center gap-3 px-3 py-2 bg-amber-950/40 border-b border-amber-700 text-xs"
+                    role="alertdialog" aria-label="貼り付け超過行の部材追加確認">
+                    <span className="text-amber-200 font-bold">
+                        表を超えた {pendingNewRows.length} 行を新しい部材として追加できます
+                        （{pendingNewRows.slice(0, 3).map(r => String(r.name)).join('・')}
+                        {pendingNewRows.length > 3 ? ' ほか' : ''}）
+                    </span>
+                    <label className="flex items-center gap-1 text-amber-100">
+                        種別:
+                        <select
+                            value={pendingNewType}
+                            onChange={e => setPendingNewType(e.target.value)}
+                            className="bg-zinc-800 border border-zinc-600 rounded px-1 py-0.5">
+                            <option value="COL">柱</option>
+                            <option value="GIR">大梁</option>
+                            <option value="BEM">小梁</option>
+                            <option value="WAL">壁</option>
+                            <option value="SLB">スラブ</option>
+                            <option value="FND">基礎</option>
+                            <option value="FGB">地中梁</option>
+                            <option value="STR">階段</option>
+                            <option value="PIT">ピット</option>
+                            <option value="RWL">擁壁</option>
+                            <option value="PAR">パラペット</option>
+                            <option value="DOM">土間</option>
+                            <option value="EVE">庇</option>
+                            <option value="HRW">腰壁</option>
+                        </select>
+                    </label>
+                    <button
+                        onClick={createPendingRows}
+                        disabled={creatingNewRows}
+                        className="px-3 py-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded font-bold">
+                        {creatingNewRows ? '追加中…' : '追加する'}
+                    </button>
+                    <button
+                        onClick={() => setPendingNewRows(null)}
+                        disabled={creatingNewRows}
+                        className="px-3 py-1 bg-zinc-700 hover:bg-zinc-600 text-gray-200 rounded">
+                        取り込まない
+                    </button>
+                </div>
+            )}
             <div className="spreadsheet-header flex justify-between items-center">
                 <div className="flex gap-4 items-center">
                     {/* 部材一覧 ⇔ 内訳書 の切替（3-3 視覚トレーサビリティ）。
