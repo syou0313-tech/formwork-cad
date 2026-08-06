@@ -579,6 +579,13 @@ class SpatialCalculationServiceV2:
         exclude_edge = (edge_face_policy == "exclude")
         excluded_edge_area = 0.0
         excluded_edge_faces: set = set()   # 同一面が接触相手ごとに複数行来るため重複を除く
+        # 耐圧盤・土間の底面（2026-08-06 S3）。小口と違い案件設定でなく部材ごとの
+        # 人間の判断（members.bottom_face_policy）で、SQL 側が判定済みのフラグを読むだけ
+        excluded_bottom_area = 0.0
+        excluded_bottom_faces: set = set()
+        # 部材ごとの除外面積。根拠（breakdown）に残すのと、全面が除外で消えた部材を
+        # area_map に B=0 で載せるため（載せないと旧値が無言残置される）
+        bottom_excluded_members: dict = {}
 
         faces = {}
         member_types = {}
@@ -588,6 +595,16 @@ class SpatialCalculationServiceV2:
                 if fkey not in excluded_edge_faces:
                     excluded_edge_faces.add(fkey)
                     excluded_edge_area += float(r.face_area)
+                continue
+            if getattr(r, "is_excluded_bottom", False):
+                fkey = (r.member_id, r.face_idx)
+                if fkey not in excluded_bottom_faces:
+                    excluded_bottom_faces.add(fkey)
+                    excluded_bottom_area += float(r.face_area)
+                    bottom_excluded_members[r.member_id] = (
+                        bottom_excluded_members.get(r.member_id, 0.0)
+                        + float(r.face_area))
+                member_types[r.member_id] = r.member_type
                 continue
             key = (r.member_id, r.face_idx)
             f = faces.setdefault(key, {
@@ -614,6 +631,10 @@ class SpatialCalculationServiceV2:
             logger.info(
                 f"小口を計上しない設定のため {len(excluded_edge_faces)} 面 "
                 f"（合計 {excluded_edge_area:.2f} m²）を集計から除外した")
+        if excluded_bottom_faces:
+            logger.info(
+                f"底面型枠不要（耐圧盤指定）の部材があるため {len(excluded_bottom_faces)} 面 "
+                f"（合計 {excluded_bottom_area:.2f} m²）を集計から除外した")
 
         # 部材ごとに補正層を適用
         raw = {}
@@ -700,6 +721,17 @@ class SpatialCalculationServiceV2:
             logger.warning(f"スラブ開口控除をスキップ: {e}")
             slab_opn_map = {}
 
+        # 底面除外で面が1つも残らなかった部材（例: 底面exclude＋小口も案件設定でexclude の
+        # 耐圧盤）も B=0 を明示的に書く。raw に居ないと area_map から落ち、
+        # 旧 formwork_area_sfcgal が無言残置されて採用され続ける（1b の0確定は
+        # 減算消滅＝空ジオメトリしか拾わない）。旧値が NULL の部材は A式=0 と合わさって
+        # FLAG_UNQUANTIFIABLE が「計算不可」を誤って立てる（人が選んだ0は計算済みの0）
+        for mid in bottom_excluded_members:
+            raw.setdefault(mid, {
+                "gross": 0.0, "deduction": 0.0, "faces": 0,
+                "contacts": [], "unknown": 0,
+            })
+
         area_map = {}
         breakdown = {}
         for mid, acc in raw.items():
@@ -711,8 +743,9 @@ class SpatialCalculationServiceV2:
             slab_opn = min(slab_opn_map.get(str(mid), 0.0), remaining)
             net = acc["gross"] - acc["deduction"] + addback - slab_opn
             # スラブ開口を控除した部材は net=0 でも必ず書き込む（0 = 開口が計上面を
-            # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）
-            if net > 0.0 or slab_opn > 0.0:
+            # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）。
+            # 底面除外（耐圧盤指定）の部材も同じ理由で net=0 を必ず書き込む
+            if net > 0.0 or slab_opn > 0.0 or mid in bottom_excluded_members:
                 net = max(net, 0.0)
                 area_map[mid] = jis_round(net, 2)
                 breakdown[str(mid)] = {
@@ -732,6 +765,12 @@ class SpatialCalculationServiceV2:
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                 }
+                # 人が「底面型枠不要」を選んだ部材は、除外した面積を根拠に残す。
+                # 残さないと「面合計 0」だけが出て、人が検算するとき
+                # 「なぜ0なのか」を図面と突き合わせられない
+                if mid in bottom_excluded_members:
+                    breakdown[str(mid)]["bottom_excluded_area"] = jis_round(
+                        bottom_excluded_members[mid], 2)
 
         logger.debug(f"compute_formwork_breakdown final: {len(area_map)} members with area")
         return area_map, breakdown
@@ -792,6 +831,9 @@ class SpatialCalculationServiceV2:
                 note = "、".join(contact_notes) if contact_notes else "上位部材との接触なし"
                 if bd.get("undetermined_contacts"):
                     note += f"、判定不能{bd['undetermined_contacts']}件は控除せず計上(安全側)"
+                if bd.get("bottom_excluded_area"):
+                    note += (f"、耐圧盤指定: 底面 {bd['bottom_excluded_area']}㎡ は"
+                             f"型枠不要（捨てコン直打ち）のため除外")
                 slab_opn_part = (
                     f" − スラブ開口控除 {bd.get('slab_opening_deduction', 0)}"
                     if bd.get("slab_opening_deduction") else ""

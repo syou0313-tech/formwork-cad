@@ -460,6 +460,14 @@ class Member(Base):
     # 2値のみ。多値の出所enumにしない（増やす必然が3回出るまで）。
     review_source = Column(String(10), nullable=True)
 
+    # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 実案件投入の教訓 S3）。
+    #   'exclude' … 底面の型枠を計上しない（捨てコン直打ち・人が部材ごとに選ぶ）
+    #   NULL     … 自動＝従来どおり計上する（基準は檀社長未決のため既定を変えない）
+    # A式(_calc_slab)・B式(面SQL is_excluded_bottom)の両方が読む。concrete_volume は不変。
+    # nullable ポリシー列は edge_face_policy(案件設定)に続き2つ目。3つ目が要る時は
+    # 面ポリシーの一般化リファクタを先に払う（プラン明記の宿題）
+    bottom_face_policy = Column(String(10), nullable=True)
+
     # Integrity Status (Enum enforced)
     integrity_status = Column(Enum(IntegrityStatus), default=IntegrityStatus.VALID, nullable=False)
     integrity_message = Column(String(255), nullable=True)

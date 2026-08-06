@@ -442,7 +442,12 @@ class EstimationService:
                    -- ここに載せないと人が入れた値が計算関数まで届かず、
                    -- 階段が黙って過小のままになる。
                    -- 落ちたら tests/test_stair_properties_read_path.py が赤になる
-                   m.properties
+                   m.properties,
+                   -- 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+                   -- ここを落とすと _calc_slab の getattr が既定 None を拾い、
+                   -- 人が選んだ「底面不要」が A式だけ黙って無視される
+                   -- （B式は効くため A/B が食い違う。実測で一度嵌った）
+                   m.bottom_face_policy
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -1060,6 +1065,21 @@ class EstimationService:
         try:
             area = w * d
             concrete_vol = w * d * h
+
+            # 耐圧盤・土間の底面（2026-08-06 S3）: 人が「底面型枠不要」を選んだ板は
+            # 計上しない（捨てコン直打ち）。スラブのA式は底面のみなので net=0。
+            # コンクリート体積は型枠と無関係に打つので不変。
+            # B式（spatial_queries の is_excluded_bottom）と同時に入れる＝A/B対称
+            if getattr(m, "bottom_face_policy", None) == "exclude":
+                return FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type='SLB',
+                    gross_area=0, deduction=0, net_area=0,
+                    concrete_volume=concrete_vol,
+                    reasons=[
+                        f"耐圧盤指定: 底面型枠不要（捨てコン直打ち）。"
+                        f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない"
+                    ],
+                )
 
             deduction = 0.0
             reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]

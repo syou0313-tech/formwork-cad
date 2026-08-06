@@ -1,0 +1,17 @@
+time="2026-08-06T22:07:13+09:00" level=warning msg="/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion"
+========================================================================
+数量差分レポート
+  変更前: /app/backups/quantity_snapshots/s3_before_acebakery.csv
+  変更後: /app/backups/quantity_snapshots/s3_after_revert.csv
+========================================================================
+
+消えた部材: 0 件
+
+増えた部材: 0 件
+
+値が変わった部材: 0 件
+
+------------------------------------------------------------------------
+採用値合計: 1690.16 -> 1690.16 m2 (+0.00)
+------------------------------------------------------------------------
+差分なし

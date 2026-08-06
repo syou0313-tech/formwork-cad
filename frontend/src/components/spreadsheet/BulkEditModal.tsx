@@ -22,12 +22,20 @@ const LOCATION_TYPE_OPTIONS: { value: LocationType; label: string }[] = [
     { value: 'EQUIPMENT_FOUNDATION', label: '設備基礎' },
 ];
 
+// 耐圧盤・土間の底面型枠（2026-08-06 S3）。'auto' は「指定を解除して既定
+// （計上する）へ戻す」＝サーバへは null を送る。誤操作から人が戻れる道を残す
+const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'auto'; label: string }[] = [
+    { value: 'exclude', label: '不要（捨てコン直打ち・計上しない）' },
+    { value: 'auto', label: '指定を解除（計上する・既定）' },
+];
+
 export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModalProps) => {
     const [width, setWidth] = useState<string>('');
     const [height, setHeight] = useState<string>('');
     const [depth, setDepth] = useState<string>('');
     const [formworkType, setFormworkType] = useState<string>('');
     const [locationType, setLocationType] = useState<string>('');
+    const [bottomFacePolicy, setBottomFacePolicy] = useState<string>('');
 
     /**
      * 入力欄の値を保存値へ（単位は m。2026-08-03 段階4-7 で mm 表記を廃止）
@@ -79,6 +87,9 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
 
         if (formworkType) updates.formwork_type = formworkType;
         if (locationType) updates.location_type = locationType;
+        // 底面型枠: 'auto' は指定解除＝null を明示的に送る（undefined だと「変更しない」）
+        if (bottomFacePolicy === 'exclude') updates.bottom_face_policy = 'exclude';
+        else if (bottomFacePolicy === 'auto') updates.bottom_face_policy = null;
 
         if (Object.keys(updates).length === 0) {
             onClose();
@@ -162,6 +173,24 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
                                 <option key={opt.value} value={opt.value}>{opt.label}</option>
                             ))}
                         </select>
+                    </div>
+                    <div>
+                        <label className="text-xs text-gray-400 block mb-1">
+                            底面型枠（耐圧盤・土間）
+                        </label>
+                        <select
+                            value={bottomFacePolicy}
+                            onChange={(e) => setBottomFacePolicy(e.target.value)}
+                            className="w-full px-3 py-2 bg-zinc-800 border border-zinc-600 rounded text-sm focus:border-blue-500 focus:outline-none"
+                        >
+                            <option value="">変更しない</option>
+                            {BOTTOM_FACE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                        </select>
+                        <p className="text-[10px] text-gray-500 mt-1">
+                            「不要」を選ぶと次回の積算から底面を計上しません（数量は減る方向のみ）
+                        </p>
                     </div>
                 </div>
 

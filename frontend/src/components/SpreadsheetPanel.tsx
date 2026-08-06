@@ -905,22 +905,34 @@ export const SpreadsheetPanel = () => {
                         const ids = [...selectedMemberIds];
                         setShowBulkEdit(false);
 
-                        // 型枠区分（仕上げ・部位）と寸法で経路を分ける。
-                        // 区分は面積を変えないので一括APIで1回にまとめ、
-                        // 寸法は幾何再計算が要るので従来どおり1件ずつ確定させる
-                        const { formwork_type, location_type, ...dimensions } = updates as {
+                        // 型枠区分（仕上げ・部位）・底面型枠ポリシーと寸法で経路を分ける。
+                        // 区分・ポリシーは一括APIで1回にまとめ、
+                        // 寸法は幾何再計算が要るので従来どおり1件ずつ確定させる。
+                        // bottom_face_policy は null（指定解除）が有効値なので
+                        // キーの有無で判定し、寸法経路（updateMember）へ流さない
+                        const { formwork_type, location_type, bottom_face_policy, ...dimensions } = updates as {
                             formwork_type?: FormworkType;
                             location_type?: LocationType;
+                            bottom_face_policy?: 'exclude' | null;
                         } & Record<string, unknown>;
+                        const hasBottomPolicy = 'bottom_face_policy' in updates;
 
                         const messages: string[] = [];
-                        if (formwork_type || location_type) {
+                        if (formwork_type || location_type || hasBottomPolicy) {
                             const changed = await bulkUpdateClassification(ids, {
                                 ...(formwork_type ? { formwork_type } : {}),
                                 ...(location_type ? { location_type } : {}),
+                                ...(hasBottomPolicy ? { bottom_face_policy } : {}),
                             });
                             // 件数はサーバの実績を出す（ロック済みは変更されない）
-                            if (changed > 0) messages.push(`${changed}件の型枠区分を変更しました`);
+                            if (changed > 0) {
+                                const label = (formwork_type || location_type)
+                                    ? '型枠区分' : '底面型枠の扱い';
+                                messages.push(`${changed}件の${label}を変更しました`);
+                                if (hasBottomPolicy) {
+                                    messages.push('数量への反映は次回の積算実行から');
+                                }
+                            }
                         }
                         if (Object.keys(dimensions).length > 0) {
                             ids.forEach(id => updateMember(id, dimensions as Partial<Member>));

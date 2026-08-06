@@ -51,6 +51,9 @@ export interface Member {
     // 型枠区分（檀社長社内フォーマット用・S1-G）
     formwork_type?: FormworkType;       // 普通(NORMAL) / 打放(EXPOSED)
     location_type?: LocationType;       // 基礎(FOUNDATION) / 地上(ABOVE_GROUND) / 設備基礎(EQUIPMENT_FOUNDATION)
+    // 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+    // 'exclude'=底面を計上しない（捨てコン直打ち）／null・未設定=自動（計上する）
+    bottom_face_policy?: 'exclude' | null;
     // 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
     // 手入力・DXF取込の部材は未設定＝図面まで辿れない
     source_drawing_id?: string | null;
@@ -193,10 +196,15 @@ interface ProjectState {
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<void>;
-    // 段階1-3: 型枠区分（仕上げ・部位）の一括変更。1リクエストで確定させる
+    // 段階1-3: 型枠区分（仕上げ・部位）の一括変更。1リクエストで確定させる。
+    // bottom_face_policy は null が「自動へ戻す」の実値なので、省略(undefined)と区別する
     bulkUpdateClassification: (
         memberIds: string[],
-        updates: { formwork_type?: FormworkType; location_type?: LocationType },
+        updates: {
+            formwork_type?: FormworkType;
+            location_type?: LocationType;
+            bottom_face_policy?: 'exclude' | null;
+        },
     ) => Promise<number>;
 
     // WS-C（2026-07-30）: 実行中のAI取込タスク。パネルを閉じても・リロードしても
@@ -837,7 +845,10 @@ export const useProjectStore = create<ProjectState>()(
                 const state = get();
                 if (!state.currentProject || !state.currentFloorId) return 0;
                 if (memberIds.length === 0) return 0;
-                if (!updates.formwork_type && !updates.location_type) return 0;
+                // bottom_face_policy は null（自動へ戻す）が有効値なので、
+                // 値の真偽でなくキーの有無で「指定された」ことを判定する
+                if (!updates.formwork_type && !updates.location_type
+                    && !('bottom_face_policy' in updates)) return 0;
 
                 const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
                 if (!currentFloor) return 0;

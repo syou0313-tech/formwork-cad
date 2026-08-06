@@ -80,6 +80,10 @@ class MemberResponse(BaseModel):
     integrity_status: str | None = None
     needs_review: bool = False
     review_reason: str | None = None  # S1-3: 計算エラー理由
+    # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3・'exclude' | None=自動）。
+    # プロジェクト読込に載せないと、保存済みの「底面不要」印が再読込で
+    # 消えたように見え、人が同じ判断を入れ直す羽目になる
+    bottom_face_policy: str | None = None
     formwork_type: str | None = None
     location_type: str | None = None
     # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
@@ -343,6 +347,7 @@ async def get_project(
                         integrity_status=m.integrity_status.value if m.integrity_status else None,
                         needs_review=m.needs_review or False,
                         review_reason=m.review_reason,
+                        bottom_face_policy=m.bottom_face_policy,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
                         source_drawing_id=m.source_drawing_id,
@@ -495,6 +500,7 @@ async def update_project(
                         integrity_status=m.integrity_status.value if m.integrity_status else None,
                         needs_review=m.needs_review or False,
                         review_reason=m.review_reason,
+                        bottom_face_policy=m.bottom_face_policy,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
                         source_drawing_id=m.source_drawing_id,

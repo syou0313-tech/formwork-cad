@@ -270,6 +270,11 @@ class MemberCreate(BaseModel):
     # False で閉じると理由と出所も消える（システム管理へ返す）
     needs_review: bool | None = None
     review_reason: str | None = None
+    # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+    # 'exclude'=底面の型枠を計上しない（捨てコン直打ち・人間の判断）。
+    # 未指定(None)は「今回は触っていない」＝既存値を残す（更新経路）／NULL=自動（新規作成）。
+    # 自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
+    bottom_face_policy: Literal['exclude'] | None = None
 
 
 class MemberResponse(BaseModel):
@@ -310,6 +315,8 @@ class MemberResponse(BaseModel):
     is_deleted: bool
     needs_review: bool = False
     review_reason: str | None = None
+    # 耐圧盤・土間の底面型枠ポリシー（'exclude' | None=自動＝計上する）
+    bottom_face_policy: str | None = None
     # 型枠区分（檀社長社内フォーマット用）
     formwork_type: FormworkTypeLiteral = 'NORMAL'
     location_type: LocationTypeLiteral = 'ABOVE_GROUND'
@@ -462,6 +469,7 @@ def _member_to_response(m: Member) -> MemberResponse:
         is_deleted=m.is_deleted or False,
         needs_review=m.needs_review or False,
         review_reason=m.review_reason,
+        bottom_face_policy=m.bottom_face_policy,
         formwork_type=(m.formwork_type.value if hasattr(m.formwork_type, 'value') else (m.formwork_type or 'NORMAL')),
         location_type=(m.location_type.value if hasattr(m.location_type, 'value') else (m.location_type or 'ABOVE_GROUND')),
         source_drawing_id=m.source_drawing_id,
@@ -580,6 +588,7 @@ async def create_member(
         formwork_type=_resolved_formwork_type(member_in.formwork_type),
         location_type=_resolved_location_type(member_in.type, member_in.location_type),
         properties=member_in.properties,
+        bottom_face_policy=member_in.bottom_face_policy,
     )
 
     db.add(member)
@@ -653,6 +662,7 @@ async def bulk_create_members(
             formwork_type=_resolved_formwork_type(m_in.formwork_type),
             location_type=_resolved_location_type(m_in.type, m_in.location_type),
             properties=m_in.properties,
+            bottom_face_policy=m_in.bottom_face_policy,
         )
         new_members_db.append(new_member)
 
@@ -809,6 +819,16 @@ async def update_member(
     member.location_type = _new_lt
     if (_new_ft != _old_ft or _new_lt != _old_lt) and not member_in.is_confirmed:
         member.is_confirmed = True
+
+    # 底面型枠ポリシー（2026-08-06 S3）。None=触っていない＝保存値を残す。
+    # 変えたら確定印を立てる（型枠区分と同じ理由: 再取込の DELETE 条件から
+    # 人の判断を守る。立てないと 'exclude' が自動判定値で黙って作り直される）。
+    # 自動へ戻す操作（NULL 化）は一括更新 API だけが持つ（この経路の None と衝突するため）
+    if (member_in.bottom_face_policy is not None
+            and member_in.bottom_face_policy != member.bottom_face_policy):
+        member.bottom_face_policy = member_in.bottom_face_policy
+        if not member_in.is_confirmed:
+            member.is_confirmed = True
 
     # 部材固有の属性（階段の段数・蹴上・踏面等）。
     # None は「今回は触っていない」＝保存済みの値を残す。金額に効く入力を
@@ -1071,7 +1091,12 @@ _BULK_BOOL_FIELDS = ("is_confirmed", "is_deleted", "is_locked", "needs_review")
 _BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
     "formwork_type": get_args(FormworkTypeLiteral),
     "location_type": get_args(LocationTypeLiteral),
+    # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。数量が減る方向にだけ効く
+    "bottom_face_policy": ("exclude",),
 }
+# NULL（=自動へ戻す）を受け付ける列。formwork_type/location_type は NOT NULL 列なので
+# None を通すと DB エラーになる＝nullable な列だけを明示的に列挙する
+_BULK_NULLABLE_ENUM_FIELDS = frozenset({"bottom_face_policy"})
 _BULK_ALLOWED_FIELDS = set(_BULK_BOOL_FIELDS) | set(_BULK_ENUM_FIELDS) | {"review_reason"}
 
 # 人が値を決め直した列。ここが変わったら「人間が確定させた部材」として印を付ける。
@@ -1089,7 +1114,9 @@ def _validate_bulk_updates(updates: dict) -> dict:
             continue  # 未知のキーは黙って捨てる（既存挙動）
         if key in _BULK_ENUM_FIELDS:
             allowed = _BULK_ENUM_FIELDS[key]
-            if value not in allowed:
+            if value is None and key in _BULK_NULLABLE_ENUM_FIELDS:
+                pass  # 指定解除（自動へ戻す）。人が誤操作から戻れる道を残す
+            elif value not in allowed:
                 raise HTTPException(
                     status_code=422,
                     detail=f"{key} に指定できるのは {', '.join(allowed)} のみです（受信値: {value}）",

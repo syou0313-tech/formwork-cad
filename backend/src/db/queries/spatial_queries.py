@@ -1041,6 +1041,7 @@ face_dump AS (
         d.geom as face_geom,
         m.width,
         m.depth,
+        m.bottom_face_policy,
         m.solid_geometry as solid
     FROM members m
     JOIN floors f ON m.floor_id = f.id
@@ -1071,6 +1072,7 @@ face_props AS (
         -- 小口判定に長手方向が要るため部材の平面寸法を持ち回る
         fd.width,
         fd.depth,
+        fd.bottom_face_policy,
         pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
         pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
     FROM valid_faces fd
@@ -1100,6 +1102,15 @@ side_faces AS (
                      ELSE ABS(ST_Y(fp.outward_normal)) > 0.9 END
             ELSE false
         END as is_edge_face,
+        -- 耐圧盤・土間の底面（2026-08-06 S3）: 実務は捨てコン直打ちで底面型枠を
+        -- 組まないのが通例だが、どの板を「不要」とするかは檀社長未決のため
+        -- ソフトに固定しない。人が部材ごとに 'exclude' を選んだ底面だけ
+        -- 集計から外す（未指定 NULL は現状維持＝計上する。数量は減る方向にしか動かない）
+        CASE
+            WHEN ST_Z(fp.outward_normal) < -0.9
+                 AND fp.bottom_face_policy = 'exclude'
+            THEN true ELSE false
+        END as is_excluded_bottom,
         -- 面が「軸に平行な矩形」か（接触面積の高速経路の適用条件・2026-08-06）。
         -- 5点リング（矩形の閉リング）で、法線が軸と一致し、面積が外接矩形の面積と
         -- 一致すること。面は net_geometry（他部材を 3D 減算した結果）から取るため、
@@ -1145,6 +1156,7 @@ SELECT
     sf.face_idx,
     sf.face_kind,
     sf.is_edge_face,
+    sf.is_excluded_bottom,
     sf.face_area,
     m2.id AS other_id,
     m2.type AS other_type,
