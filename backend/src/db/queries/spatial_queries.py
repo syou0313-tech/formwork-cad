@@ -510,29 +510,34 @@ GET_CALCULATION_STATS = text("""
 """)
 
 # === Opening Subtraction ===
+# 控除面積は COALESCE(o.area, o.width*o.height)（S9・2026-08-07）。
+# area は円形開口（π/4·d²）の SSoT。既存行は area=NULL＝従来の width*height のまま
+# ＝数値不変（A式 opening_deduction_area と同じ規則・A/B対称）
 SELECT_WALL_OPENINGS = text("""
-    SELECT o.member_id, SUM(o.width * o.height) as total_opn_area
+    SELECT o.member_id,
+           SUM(COALESCE(o.area, o.width * o.height)) as total_opn_area
     FROM openings o
     JOIN members m ON o.member_id = m.id
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
       AND m.type = 'WAL'
       AND COALESCE(m.is_deleted, false) = false
-      AND (o.width * o.height) <= :threshold
+      AND COALESCE(o.area, o.width * o.height) <= :threshold
     GROUP BY o.member_id
 """)
 
-# スラブ開口（階段穴等）: 幾何側はスラブ開口を減算しないため、
+# スラブ開口（階段穴・マンホール等）: 幾何側はスラブ開口を減算しないため、
 # 補正層が「閾値超の開口のみ」底面1面分を算術控除する（壁の加算戻しと対称の扱い）
 SELECT_SLAB_OPENINGS = text("""
-    SELECT o.member_id, SUM(o.width * o.height) as total_opn_area
+    SELECT o.member_id,
+           SUM(COALESCE(o.area, o.width * o.height)) as total_opn_area
     FROM openings o
     JOIN members m ON o.member_id = m.id
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
       AND m.type = 'SLB'
       AND COALESCE(m.is_deleted, false) = false
-      AND (o.width * o.height) > :threshold
+      AND COALESCE(o.area, o.width * o.height) > :threshold
     GROUP BY o.member_id
 """)
 

@@ -83,7 +83,10 @@ class OpeningProcessingService:
         reasons = []
 
         for opening in openings:
-            opening_area = opening.width * opening.height
+            # area 列（円形開口は π/4·d²）を SSoT に、無ければ従来の width×height
+            # （A式/B式の控除判定と同じ規則・S9 2026-08-07）
+            opening_area = (float(opening.area) if opening.area is not None
+                            else opening.width * opening.height)
 
             if opening_area <= SMALL_OPENING_THRESHOLD:
                 # 0.5m²以下: 控除しない

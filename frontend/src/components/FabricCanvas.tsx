@@ -263,9 +263,12 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 }
 
                 // S1-5: 開口部描画（壁部材の開口を赤破線で表示）
+                // S9: MemberResponse に openings が同梱されるようになり配線が生きた。
+                // 円形（マンホール等）は shape='circle' を円で描く
                 const memberOpenings = (member as unknown as { openings?: Array<{
                     width: number; height: number;
                     offset_x: number; offset_z: number;
+                    shape?: string | null; diameter?: number | null;
                     geometry_2d?: string;
                 }> }).openings;
                 if (memberOpenings && memberOpenings.length > 0) {
@@ -284,6 +287,25 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                                 });
                                 canvas.add(openingShape);
                             }
+                        } else if (opening.shape === 'circle') {
+                            // 円形（マンホール等）: 平面図では直径の円で描く
+                            const cx = member.pos_x + (opening.offset_x || 0);
+                            const cy = member.pos_y;
+                            const oPos = coordinateService.worldToScreen({ x: cx, y: cy, z: 0 });
+                            const radiusPx = coordinateService.metersToPixels(
+                                (opening.diameter || opening.width || 0) / 2);
+                            canvas.add(new Circle({
+                                left: oPos.x - radiusPx,
+                                top: oPos.y - radiusPx,
+                                radius: radiusPx,
+                                fill: 'rgba(239, 68, 68, 0.15)',
+                                stroke: '#ef4444',
+                                strokeWidth: 2,
+                                strokeDashArray: [6, 4],
+                                strokeUniform: true,
+                                selectable: false,
+                                evented: false,
+                            }));
                         } else {
                             // 簡易描画: offset + size
                             const cx = member.pos_x + (opening.offset_x || 0);

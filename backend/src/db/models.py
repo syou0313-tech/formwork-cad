@@ -606,9 +606,17 @@ class Opening(Base):
     offset_x = Column(Float, nullable=False, default=0.0)
     offset_z = Column(Float, nullable=False, default=0.0)
 
+    # 控除面積の SSoT（2026-08-07 S9）。circle は π/4·d² をサーバが計算して保存。
+    # rect は NULL のまま＝計算式は COALESCE(area, width*height) で従来値と不変
     area = Column(Float, nullable=True)
     is_deducted = Column(Boolean, default=False)
     edge_area = Column(Float, nullable=True)
+
+    # 形状（2026-08-07 S9: 円形開口・マンホール対応）。
+    # 'rect' | 'circle'。NULL は従来どおり矩形扱い。
+    # circle は width=height=diameter も併せて保存（2D/3D 描画・境界枠の互換）
+    shape = Column(String(10), nullable=True)
+    diameter = Column(Float, nullable=True)
 
     # 3D Geometry (PostGIS) - Replacing WKT
     # Changed to generic GeometryZ to support POLYHEDRALSURFACEZ

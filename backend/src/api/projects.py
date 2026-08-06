@@ -72,6 +72,33 @@ def _wkt(geometry) -> str | None:
         return None
 
 
+def _member_openings(m) -> list["MemberOpeningResponse"]:
+    """部材に同梱する開口（S9・描画/目視検算用）。eager load 済み前提"""
+    return [
+        MemberOpeningResponse(
+            id=o.id, type=o.type, name=o.name,
+            shape=o.shape, diameter=o.diameter,
+            width=o.width, height=o.height,
+            offset_x=o.offset_x, offset_z=o.offset_z,
+            area=o.area,
+        ) for o in (m.openings or [])
+    ]
+
+
+class MemberOpeningResponse(BaseModel):
+    """部材レスポンスに同梱する開口（描画・目視検算用の読み取り専用・S9）"""
+    id: UUID
+    type: str
+    name: str | None = None
+    shape: str | None = None
+    diameter: float | None = None
+    width: float
+    height: float
+    offset_x: float
+    offset_z: float
+    area: float | None = None
+
+
 class MemberResponse(BaseModel):
     """部材レスポンス"""
     id: UUID
@@ -112,6 +139,10 @@ class MemberResponse(BaseModel):
     # 画面はプロジェクト読込で部材を組み立てるため、ここに載せないと
     # 保存済みの段数が再読込で消えたように見え、人が入れ直す羽目になる
     properties: dict | None = None
+    # 開口（2026-08-07 S9）。2D/3D キャンバスの開口描画コードは以前から実装済みだが、
+    # プロジェクト読込に開口が載っておらず一度も動いていなかった（配線修理）。
+    # 「入れたのに映らない」は控除漏れを人が目視で見つける手段を奪う
+    openings: list[MemberOpeningResponse] = []
 
 
 class GridResponse(BaseModel):
@@ -315,7 +346,8 @@ async def get_project(
     p_result = await db.execute(
         select(Project)
         .options(
-            selectinload(Project.floors).selectinload(Floor.members),
+            selectinload(Project.floors).selectinload(Floor.members)
+            .selectinload(Member.openings),  # S9: キャンバスの開口描画用
             selectinload(Project.floors).selectinload(Floor.grids)
         )
         .where(Project.id == project_id)
@@ -371,6 +403,7 @@ async def get_project(
                         source_bbox=m.source_bbox,
                         ai_extracted=m.ai_extracted,
                         properties=m.properties,
+                        openings=_member_openings(m),
                     ) for m in f.members
                 ],
                 grids=[
@@ -472,7 +505,8 @@ async def update_project(
     result2 = await db.execute(
         select(Project)
         .options(
-            selectinload(Project.floors).selectinload(Floor.members),
+            selectinload(Project.floors).selectinload(Floor.members)
+            .selectinload(Member.openings),  # S9: レスポンス構築で開口を同梱
             selectinload(Project.floors).selectinload(Floor.grids)
         )
         .where(Project.id == project_id)
@@ -524,6 +558,7 @@ async def update_project(
                         source_bbox=m.source_bbox,
                         ai_extracted=m.ai_extracted,
                         properties=m.properties,
+                        openings=_member_openings(m),
                     ) for m in f.members
                 ],
                 grids=[

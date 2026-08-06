@@ -114,6 +114,9 @@ class SnapshotService:
                                 "offset_x": o.offset_x,
                                 "offset_z": o.offset_z,
                                 "area": o.area,
+                                # S9: 円形開口（旧スナップショットには無い＝復元側は get で None）
+                                "shape": getattr(o, "shape", None),
+                                "diameter": getattr(o, "diameter", None),
                                 "is_deducted": getattr(o, "is_deducted", None),
                             }
                             for o in (m.openings or [])
@@ -278,6 +281,8 @@ class SnapshotService:
                         offset_x=o_data.get("offset_x", 0.0),
                         offset_z=o_data.get("offset_z", 0.0),
                         area=o_data.get("area"),
+                        shape=o_data.get("shape"),
+                        diameter=o_data.get("diameter"),
                     )
                     if o_data.get("is_deducted") is not None:
                         opening_kwargs["is_deducted"] = o_data["is_deducted"]

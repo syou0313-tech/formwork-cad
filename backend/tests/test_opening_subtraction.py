@@ -506,3 +506,269 @@ async def test_readiness_has_no_opening_item_when_all_reflected(
     res = await client.get(f"/api/projects/{project_id}/readiness", cookies=auth_cookies)
     keys = [i["key"] for i in res.json()["items"]]
     assert "unreflected_openings" not in keys
+
+
+# ============================================================
+# S9: 開口の実在化（2026-08-07）
+#
+# 固定する仕様:
+# - 円形開口は area=π/4·d² が控除面積の SSoT（width=height=diameter を併存保存）
+# - 計算式は COALESCE(area, width*height) ＝ 既存の矩形行（area NULL）は数値不変
+# - 壁=両面(×2)/スラブ=底面(×1) の非対称は円形でも不変
+# - 閾値は Project.settings.small_opening_threshold_m2（未設定=既定0.5）
+# - 一括投入は count をサーバ側でN行展開・全件成功か全件拒否
+# - MemberResponse に openings 同梱（2D/3D 描画の配線修理）
+# ============================================================
+import math
+from types import SimpleNamespace
+
+from src.api.openings import OpeningCreate, _resolve_shape
+from src.db.queries import spatial_queries as sq
+from src.services.calculation_constants import (
+    resolve_small_opening_threshold,
+)
+from src.services.estimation_service import EstimationService
+
+
+def _fake_opening(name, width=None, height=None, area=None,
+                  shape=None, diameter=None):
+    return SimpleNamespace(name=name, width=width, height=height,
+                           area=area, shape=shape, diameter=diameter)
+
+
+class TestCircleShapeResolution:
+    def test_circle_area_is_quarter_pi_d_squared(self):
+        resolved = _resolve_shape(OpeningCreate(
+            type="OTHER", shape="circle", diameter=0.6))
+        assert resolved["width"] == 0.6 and resolved["height"] == 0.6
+        assert abs(resolved["area"] - math.pi / 4 * 0.36) < 1e-12
+
+    def test_rect_keeps_area_null(self):
+        """矩形は area を保存しない＝COALESCE が従来の width*height を使う"""
+        resolved = _resolve_shape(OpeningCreate(
+            type="OTHER", shape="rect", width=1.0, height=2.0))
+        assert resolved["area"] is None
+
+    def test_circle_requires_diameter(self):
+        import pytest as _pytest
+        from fastapi import HTTPException
+        with _pytest.raises(HTTPException):
+            _resolve_shape(OpeningCreate(type="OTHER", shape="circle"))
+
+
+class TestThresholdResolution:
+    def test_default_when_unset_or_invalid(self):
+        assert resolve_small_opening_threshold(None) == 0.5
+        assert resolve_small_opening_threshold({}) == 0.5
+        assert resolve_small_opening_threshold(
+            {"small_opening_threshold_m2": "abc"}) == 0.5
+        assert resolve_small_opening_threshold(
+            {"small_opening_threshold_m2": -1}) == 0.5
+
+    def test_project_override(self):
+        assert resolve_small_opening_threshold(
+            {"small_opening_threshold_m2": 0.2}) == 0.2
+        assert resolve_small_opening_threshold(
+            {"small_opening_threshold_m2": 0}) == 0.0
+
+
+class TestCircleAFormula:
+    """A式: 円形開口の控除（壁×2/スラブ×1 の非対称は円形でも不変）"""
+
+    WALL = SimpleNamespace(id=uuid4(), name="W1", bottom_face_policy=None)
+
+    def test_wall_circle_over_threshold_deducts_both_sides(self):
+        opening = _fake_opening("MH", width=1.0, height=1.0,
+                                area=math.pi / 4, shape="circle", diameter=1.0)
+        r = EstimationService._calc_wall(self.WALL, 6.0, 3.0, 0.2, [opening])
+        # 総面積 6×3×2=36・控除 π/4×2（両面）
+        assert abs(r.deduction - math.pi / 4 * 2) < 1e-9
+        assert any("φ1.0" in s for s in r.reasons), r.reasons
+
+    def test_slab_circle_deducts_one_side_only(self):
+        opening = _fake_opening("MH", width=1.0, height=1.0,
+                                area=math.pi / 4, shape="circle", diameter=1.0)
+        r = EstimationService._calc_slab(self.WALL, 5.0, 0.2, 4.0, [opening])
+        assert abs(r.deduction - math.pi / 4) < 1e-9, "スラブは底面1面のみのはず"
+
+    def test_small_circle_not_deducted_by_default(self):
+        """φ600 のマンホールは π/4·0.36≈0.283 ≤ 0.5 → 既定では控除なし"""
+        opening = _fake_opening("MH600", width=0.6, height=0.6,
+                                area=math.pi / 4 * 0.36, shape="circle",
+                                diameter=0.6)
+        r = EstimationService._calc_slab(self.WALL, 5.0, 0.2, 4.0, [opening])
+        assert r.deduction == 0
+
+    def test_threshold_override_deducts_small_circle(self):
+        """案件設定で閾値を 0.2 に下げれば φ600 も控除される"""
+        opening = _fake_opening("MH600", width=0.6, height=0.6,
+                                area=math.pi / 4 * 0.36, shape="circle",
+                                diameter=0.6)
+        r = EstimationService._calc_slab(self.WALL, 5.0, 0.2, 4.0, [opening],
+                                         opening_threshold=0.2)
+        assert abs(r.deduction - math.pi / 4 * 0.36) < 1e-9
+
+    def test_rect_openings_unchanged(self):
+        """既存の矩形開口（area NULL）は従来どおり width×height（数値不変）"""
+        opening = _fake_opening("W-1", width=1.0, height=2.0, area=None)
+        r = EstimationService._calc_wall(self.WALL, 6.0, 3.0, 0.2, [opening])
+        assert abs(r.deduction - 2.0 * 2) < 1e-9
+
+
+@pytest.mark.asyncio
+async def test_b_formula_coalesce_uses_area_ssot(async_db_session):
+    """B式SQL: COALESCE(area, width*height)。矩形（NULL）は従来値・円形は area"""
+    db = async_db_session
+    project_id, floor_id = uuid4(), uuid4()
+    slab_id = uuid4()
+    db.add(Project(id=project_id, name="B式COALESCE"))
+    db.add(Floor(id=floor_id, project_id=project_id, name="1F", elevation=0.0))
+    db.add(Member(id=slab_id, floor_id=floor_id, type="SLB", name="S1",
+                  pos_x=0, pos_y=0, pos_z=0, width=5.0, depth=4.0, height=0.2))
+    # 矩形（area NULL・1.0×2.0=2.0）と円形（φ1.2 → area=1.1309…）
+    db.add(Opening(id=uuid4(), member_id=slab_id, type="OTHER", name="階段穴",
+                   width=1.0, height=2.0, offset_x=0, offset_z=0))
+    db.add(Opening(id=uuid4(), member_id=slab_id, type="OTHER", name="MH",
+                   width=1.2, height=1.2, shape="circle", diameter=1.2,
+                   area=math.pi / 4 * 1.44, offset_x=0, offset_z=0))
+    await db.commit()
+
+    rows = (await db.execute(sq.SELECT_SLAB_OPENINGS, {
+        "project_id": str(project_id), "threshold": 0.5})).all()
+    assert len(rows) == 1
+    total = float(rows[0][1])
+    expected = 2.0 + math.pi / 4 * 1.44
+    assert abs(total - expected) < 1e-9, (
+        f"円形が d²={1.44} で数えられている可能性: {total} != {expected}")
+
+
+@pytest.mark.asyncio
+async def test_bulk_openings_expand_count(
+    client, async_db_session, test_organization, test_user, auth_cookies
+):
+    """一括投入: count をサーバ側でN行展開（φ600×3 を1操作）・付番・監査ログ"""
+    db = async_db_session
+    project_id, floor_id, slab_id = uuid4(), uuid4(), uuid4()
+    db.add(Project(id=project_id, name="開口一括",
+                   organization_id=test_organization.id,
+                   created_by=test_user.id))
+    db.add(Floor(id=floor_id, project_id=project_id, name="1F", elevation=0.0))
+    db.add(Member(id=slab_id, floor_id=floor_id, type="SLB", name="FS1",
+                  pos_x=0, pos_y=0, pos_z=0, width=10.0, depth=8.0, height=0.5))
+    await db.commit()
+
+    res = await client.post(
+        f"/api/projects/{project_id}/openings/bulk",
+        json=[{"member_id": str(slab_id), "type": "OTHER", "name": "MH",
+               "shape": "circle", "diameter": 0.6, "count": 3}],
+        cookies=auth_cookies)
+    assert res.status_code == 200, res.text
+    assert res.json()["created"] == 3
+
+    rows = (await db.execute(
+        text("SELECT name, shape, diameter, area FROM openings "
+             "WHERE member_id = :mid ORDER BY name"),
+        {"mid": str(slab_id)})).all()
+    assert [r[0] for r in rows] == ["MH-1", "MH-2", "MH-3"]
+    assert all(r[1] == "circle" and r[2] == 0.6 for r in rows)
+    assert all(abs(r[3] - math.pi / 4 * 0.36) < 1e-9 for r in rows)
+
+    log_count = (await db.execute(
+        text("SELECT count(*) FROM operation_logs WHERE project_id = :pid "
+             "AND target_table = 'openings' AND action_type = 'INSERT'"),
+        {"pid": str(project_id)})).scalar()
+    assert log_count == 3, "開口1個ごとの操作記録が残っていない"
+
+
+@pytest.mark.asyncio
+async def test_bulk_openings_all_or_nothing(
+    client, async_db_session, test_organization, test_user, auth_cookies
+):
+    """1行でも不正（存在しない部材・不正count）なら1個も追加しない"""
+    db = async_db_session
+    project_id, floor_id, slab_id = uuid4(), uuid4(), uuid4()
+    db.add(Project(id=project_id, name="開口一括拒否",
+                   organization_id=test_organization.id,
+                   created_by=test_user.id))
+    db.add(Floor(id=floor_id, project_id=project_id, name="1F", elevation=0.0))
+    db.add(Member(id=slab_id, floor_id=floor_id, type="SLB", name="FS1",
+                  pos_x=0, pos_y=0, pos_z=0, width=10.0, depth=8.0, height=0.5))
+    await db.commit()
+
+    res = await client.post(
+        f"/api/projects/{project_id}/openings/bulk",
+        json=[{"member_id": str(slab_id), "type": "OTHER", "name": "OK",
+               "shape": "circle", "diameter": 0.6, "count": 1},
+              {"member_id": str(uuid4()), "type": "OTHER", "name": "BAD",
+               "shape": "circle", "diameter": 0.6, "count": 1}],
+        cookies=auth_cookies)
+    assert res.status_code == 400
+    assert "2行目" in res.json()["error"]["message"]
+    count = (await db.execute(
+        text("SELECT count(*) FROM openings WHERE member_id = :mid"),
+        {"mid": str(slab_id)})).scalar()
+    assert count == 0, "拒否したのに一部の開口が入っている（全件拒否契約違反）"
+
+
+@pytest.mark.asyncio
+async def test_project_response_includes_openings(
+    client, async_db_session, test_organization, test_user, auth_cookies
+):
+    """配線修理: プロジェクト読込の部材に開口が同梱される（2D/3D描画の前提）"""
+    db = async_db_session
+    project_id, floor_id, wall_id = uuid4(), uuid4(), uuid4()
+    db.add(Project(id=project_id, name="開口配線",
+                   organization_id=test_organization.id,
+                   created_by=test_user.id))
+    db.add(Floor(id=floor_id, project_id=project_id, name="1F", elevation=0.0))
+    db.add(Member(id=wall_id, floor_id=floor_id, type="WAL", name="W1",
+                  pos_x=0, pos_y=0, pos_z=0, width=6.0, depth=0.2, height=3.0))
+    db.add(Opening(id=uuid4(), member_id=wall_id, type="OTHER", name="MH",
+                   width=0.6, height=0.6, shape="circle", diameter=0.6,
+                   area=math.pi / 4 * 0.36, offset_x=1.0, offset_z=1.0))
+    await db.commit()
+
+    res = await client.get(f"/api/projects/{project_id}", cookies=auth_cookies)
+    assert res.status_code == 200, res.text
+    members = res.json()["floors"][0]["members"]
+    openings = members[0]["openings"]
+    assert len(openings) == 1
+    assert openings[0]["shape"] == "circle"
+    assert openings[0]["diameter"] == 0.6
+    assert abs(openings[0]["area"] - math.pi / 4 * 0.36) < 1e-9
+
+
+@pytest.mark.asyncio
+async def test_readiness_openings_missing_warning(
+    client, async_db_session, test_organization, test_user, auth_cookies
+):
+    """壁・スラブが居るのに開口0件 → 控除漏れの可能性を warning で名指し"""
+    db = async_db_session
+    project_id, floor_id = uuid4(), uuid4()
+    db.add(Project(id=project_id, name="開口未登録",
+                   organization_id=test_organization.id,
+                   created_by=test_user.id))
+    db.add(Floor(id=floor_id, project_id=project_id, name="1F", elevation=0.0))
+    db.add(Member(id=uuid4(), floor_id=floor_id, type="WAL", name="W1",
+                  pos_x=0, pos_y=0, pos_z=0, width=6.0, depth=0.2, height=3.0))
+    await db.commit()
+
+    res = await client.get(f"/api/projects/{project_id}/readiness",
+                           cookies=auth_cookies)
+    items = {i["key"]: i for i in res.json()["items"]}
+    assert items["openings_missing"]["level"] == "warning"
+    assert res.json()["summary"]["can_calculate"] is True, "積算は止めない"
+
+    # 開口を1件入れると ok になり、閾値の項目（既定0.5）が現れる
+    wall_id = (await db.execute(
+        text("SELECT id FROM members WHERE floor_id = :fid"),
+        {"fid": str(floor_id)})).scalar()
+    db.add(Opening(id=uuid4(), member_id=wall_id, type="OTHER", name="W-1",
+                   width=1.0, height=2.0, offset_x=0, offset_z=0))
+    await db.commit()
+    res2 = await client.get(f"/api/projects/{project_id}/readiness",
+                            cookies=auth_cookies)
+    items2 = {i["key"]: i for i in res2.json()["items"]}
+    assert items2["openings_missing"]["level"] == "ok"
+    assert items2["small_opening_threshold"]["level"] == "ok"
+    assert "0.5" in items2["small_opening_threshold"]["label_ja"]

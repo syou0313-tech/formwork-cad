@@ -654,17 +654,31 @@ export interface OpeningListResponse {
     ignored_count: number;
 }
 
+// S9: 形状つき開口（circle は diameter 必須・width/height はサーバが埋める）
+export interface OpeningPayload {
+    type: string; name?: string;
+    shape?: 'rect' | 'circle';
+    width?: number; height?: number; diameter?: number;
+    offset_x?: number; offset_z?: number;
+}
+
 export const openingsApi = {
     list: async (memberId: string): Promise<OpeningListResponse> => {
         const res = await api.get<OpeningListResponse>(`/api/members/${memberId}/openings`);
         return res.data;
     },
-    create: async (memberId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {
+    create: async (memberId: string, data: OpeningPayload) => {
         const res = await api.post<{ id: string; warning?: string | null }>(
             `/api/members/${memberId}/openings`, data);
         return res.data;
     },
-    update: async (openingId: string, data: { type: string; name?: string; width: number; height: number; offset_x?: number; offset_z?: number }) => {
+    // S9: count をサーバ側でN行展開（「マンホールφ600×12」を1操作）
+    bulkCreate: async (projectId: string, rows: (OpeningPayload & { member_id: string; count: number })[]) => {
+        const res = await api.post<{ message: string; created: number; warnings: string[] }>(
+            `/api/projects/${projectId}/openings/bulk`, rows);
+        return res.data;
+    },
+    update: async (openingId: string, data: OpeningPayload) => {
         const res = await api.put(`/api/openings/${openingId}`, data);
         return res.data;
     },

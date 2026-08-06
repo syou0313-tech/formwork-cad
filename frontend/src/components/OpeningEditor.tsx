@@ -36,6 +36,11 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
     const [isAdding, setIsAdding] = useState(false);
     const [newType, setNewType] = useState('WINDOW');
     const [newName, setNewName] = useState('');
+    // S9: 形状（矩形/円形φ）と個数。円形は直径だけを入力しサーバが π/4·d² を計算する。
+    // 個数>1 は一括投入API（「マンホールφ600×12」を1操作にする）
+    const [newShape, setNewShape] = useState<'rect' | 'circle'>('rect');
+    const [newDiameter, setNewDiameter] = useState('0.6');
+    const [newCount, setNewCount] = useState('1');
     const [newWidth, setNewWidth] = useState('1.0');
     const [newHeight, setNewHeight] = useState('1.0');
     const [newOffsetX, setNewOffsetX] = useState('0');
@@ -72,19 +77,42 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
     const handleAdd = async () => {
         if (!currentProject) return;
 
+        const payload = {
+            type: newType,
+            name: newName.trim() || undefined,
+            shape: newShape,
+            ...(newShape === 'circle'
+                ? { diameter: parseFloat(newDiameter) || 0 }
+                : {
+                    width: parseFloat(newWidth) || 1.0,
+                    height: parseFloat(newHeight) || 1.0,
+                }),
+            offset_x: parseFloat(newOffsetX) || 0,
+            offset_z: parseFloat(newOffsetZ) || 0,
+        };
+        if (newShape === 'circle' && !(parseFloat(newDiameter) > 0)) {
+            toast.error('円形開口には直径（m）を正の値で入力してください');
+            return;
+        }
+        const count = Math.max(1, parseInt(newCount) || 1);
+
         try {
-            const created = await openingsApi.create(memberId, {
-                type: newType,
-                name: newName.trim() || undefined,
-                width: parseFloat(newWidth) || 1.0,
-                height: parseFloat(newHeight) || 1.0,
-                offset_x: parseFloat(newOffsetX) || 0,
-                offset_z: parseFloat(newOffsetZ) || 0,
-            });
+            let warning: string | null | undefined;
+            if (count > 1) {
+                // 同一仕様のN個はサーバ側で展開（12回の操作を1回にする）
+                const res = await openingsApi.bulkCreate(currentProject.id,
+                    [{ ...payload, member_id: memberId, count }]);
+                warning = res.warnings?.[0];
+                toast.success(res.message);
+            } else {
+                const created = await openingsApi.create(memberId, payload);
+                warning = created?.warning;
+                if (!warning) toast.success('開口部を追加しました');
+            }
             // Refresh openings list
             const data = await openingsApi.list(memberId);
             setOpenings(data.openings || []);
-            setTypeNotice(data.type_notice ?? data.warning ?? created?.warning ?? null);
+            setTypeNotice(data.type_notice ?? data.warning ?? warning ?? null);
             setReflected(data.is_quantity_reflected !== false);
             // Refresh project to update calculations
             await fetchProject(currentProject.id);
@@ -92,13 +120,12 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
             resetForm();
             // 数量に反映されない部材型なら成功トーストで終わらせない
             // （「追加しました」だけだと数量に効いたと読める）
-            if (created?.warning) {
-                toast.warning(created.warning);
-            } else {
-                toast.success('開口部を追加しました');
+            if (warning) {
+                toast.warning(warning);
             }
-        } catch {
-            toast.error('開口部の追加に失敗しました');
+        } catch (e) {
+            const err = e as { response?: { data?: { error?: { message?: string } } } };
+            toast.error(err.response?.data?.error?.message || '開口部の追加に失敗しました');
         }
     };
 
@@ -118,6 +145,9 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
     const resetForm = () => {
         setNewType('WINDOW');
         setNewName('');
+        setNewShape('rect');
+        setNewDiameter('0.6');
+        setNewCount('1');
         setNewWidth('1.0');
         setNewHeight('1.0');
         setNewOffsetX('0');
@@ -201,25 +231,64 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
                             />
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">幅 (m)</label>
-                            <input
+                            <label className="text-[10px] text-gray-500">形状</label>
+                            <select
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                type="number"
-                                step="0.01"
-                                value={newWidth}
-                                onChange={e => setNewWidth(e.target.value)}
-                            />
+                                value={newShape}
+                                onChange={e => setNewShape(e.target.value as 'rect' | 'circle')}
+                                title="円形（マンホール等）は直径だけを入力します"
+                            >
+                                <option value="rect">矩形</option>
+                                <option value="circle">円形（φ）</option>
+                            </select>
                         </div>
                         <div>
-                            <label className="text-[10px] text-gray-500">高さ (m)</label>
+                            <label className="text-[10px] text-gray-500"
+                                title="同じ仕様をまとめて入れる（例: マンホールφ600×12）">個数</label>
                             <input
                                 className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
                                 type="number"
-                                step="0.01"
-                                value={newHeight}
-                                onChange={e => setNewHeight(e.target.value)}
+                                min="1"
+                                step="1"
+                                value={newCount}
+                                onChange={e => setNewCount(e.target.value)}
                             />
                         </div>
+                        {newShape === 'circle' ? (
+                            <div>
+                                <label className="text-[10px] text-gray-500">直径φ (m)</label>
+                                <input
+                                    className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
+                                    type="number"
+                                    step="0.01"
+                                    value={newDiameter}
+                                    onChange={e => setNewDiameter(e.target.value)}
+                                />
+                            </div>
+                        ) : (
+                            <>
+                                <div>
+                                    <label className="text-[10px] text-gray-500">幅 (m)</label>
+                                    <input
+                                        className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
+                                        type="number"
+                                        step="0.01"
+                                        value={newWidth}
+                                        onChange={e => setNewWidth(e.target.value)}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="text-[10px] text-gray-500">高さ (m)</label>
+                                    <input
+                                        className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
+                                        type="number"
+                                        step="0.01"
+                                        value={newHeight}
+                                        onChange={e => setNewHeight(e.target.value)}
+                                    />
+                                </div>
+                            </>
+                        )}
                         <div>
                             <label className="text-[10px] text-gray-500">位置X (m)</label>
                             <input
@@ -270,7 +339,9 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
                                     {opening.name || typeLabel}
                                 </span>
                                 <span className="text-gray-500">
-                                    {opening.width}×{opening.height}m
+                                    {opening.shape === 'circle'
+                                        ? `φ${opening.diameter ?? opening.width}m`
+                                        : `${opening.width}×${opening.height}m`}
                                 </span>
                                 <span className={`text-[10px] ${!reflected ? 'text-yellow-400' : isDeducted ? 'text-red-400' : 'text-green-400'}`}>
                                     {area.toFixed(2)}m²{' '}

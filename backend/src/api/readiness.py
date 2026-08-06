@@ -187,6 +187,49 @@ async def get_readiness(
             f"にしか効きません。数量はこの開口の分だけ多いままです。"
             f"部材の種別が図面どおりか確認してください（種別を直せば控除されます）")
 
+    # --- 開口の未登録（S9・2026-08-07 実案件教訓） ---
+    # 実案件で蓋スラブの円形開口・マンホール群が未控除のまま数量が確定しかけた。
+    # 壁・スラブが居るのに開口が1件も無い案件は「控除漏れの可能性」として名指しする。
+    # 開口の無い建物も実在するため warning 止まり（積算は止めない・判断は人間）
+    opening_stats = (await db.execute(text("""
+        SELECT
+            count(*) FILTER (WHERE m.type = ANY(:aware)
+                             AND COALESCE(m.is_deleted, false) = false) AS aware_members,
+            (SELECT count(*) FROM openings o
+             JOIN members m2 ON o.member_id = m2.id
+             JOIN floors f2 ON m2.floor_id = f2.id
+             WHERE f2.project_id = :pid) AS opening_count
+        FROM members m JOIN floors f ON m.floor_id = f.id
+        WHERE f.project_id = :pid
+    """), {"pid": str(project_id), "aware": list(OPENING_AWARE_TYPES)})).first()
+    aware_members = opening_stats[0] if opening_stats else 0
+    opening_count = opening_stats[1] if opening_stats else 0
+    if aware_members > 0 and opening_count == 0:
+        add("openings_missing", "warning", "開口が1件も登録されていません", 0,
+            "壁・スラブがあるのに開口（窓・扉・階段穴・マンホール等）が未登録です。"
+            "図面に開口があるなら控除漏れ＝数量が多いままです。"
+            "無い建物ならこの警告は無視してください")
+    elif opening_count > 0:
+        add("openings_missing", "ok", f"開口 {opening_count} 件", opening_count)
+
+    # --- 小開口の控除下限（S9・開口がある案件だけに問う） ---
+    # 基準の中身（0.5m²のままでよいか）は檀社長未決＝器だけ用意（edge_face と同じ扱い）。
+    # 既定 0.5m² でも積算は正しく走るため warning でなく ok 表示に留め、
+    # 案件で上書きした場合はその値を明示する（黙って違う閾値で計算しない）
+    if opening_count > 0:
+        threshold_raw = settings.get("small_opening_threshold_m2")
+        from src.services.calculation_constants import (
+            resolve_small_opening_threshold)
+        effective = resolve_small_opening_threshold(settings)
+        if threshold_raw is None:
+            add("small_opening_threshold", "ok",
+                f"小開口の控除下限: {effective} m²（既定）", None,
+                "この面積以下の開口は控除しません（公共建築数量積算基準の既定 0.5 m²。"
+                "案件設定 small_opening_threshold_m2 で変更できます）")
+        else:
+            add("small_opening_threshold", "ok",
+                f"小開口の控除下限: {effective} m²（案件設定）", None)
+
     # --- 符号表（2段階読み取りの1段目） ---
     schedule_count = (await db.execute(
         select(func.count()).select_from(MemberSchedule)

@@ -31,6 +31,7 @@ from src.services.calculation_constants import (
     CalculationMode,
     VerificationResult,
     SMALL_OPENING_THRESHOLD,
+    resolve_small_opening_threshold,
     CONNECTION_THRESHOLD,
     FINISH_TOLERANCE,
     NORMAL_THRESHOLD_VERTICAL,
@@ -510,7 +511,17 @@ class SpatialCalculationServiceV2:
             - breakdown: {str(member_id): 判定内訳 dict}
         """
         logger.info(f"Computing Formwork Areas [v5.0 - 面単位接触×積算基準補正層] for {project_id}")
-        opening_threshold = SMALL_OPENING_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
+        # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
+        # A式（estimation_service）と同じ resolve を通す＝A/B対称。
+        # NET モードは従来どおり 0（全控除）
+        if mode == CalculationMode.STANDARD:
+            settings_row = (await db.execute(text(
+                "SELECT settings FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)})).fetchone()
+            opening_threshold = resolve_small_opening_threshold(
+                settings_row.settings if settings_row else None)
+        else:
+            opening_threshold = 0.0
         contact_threshold = CONNECTION_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
 
         # pg_temp ヘルパー関数群（セッションローカル）

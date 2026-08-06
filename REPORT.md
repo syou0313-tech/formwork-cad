@@ -2379,3 +2379,45 @@ S6 実装後の最初のフルランは 1084 passed / **3 failed**。3件とも�
   符号16件貼り付け → 案件削除200（S6監査に PROJECT_DELETE が残る）
 - ウォークスルー中の設計是正1件: 成功後にパネルを閉じる実装だと X軸→Y軸の連続貼りが
   できない（実機で実証）→ 閉じない仕様へ変更
+
+# 2026-08-07 S9 開口の実在化 実装完了（P1 完了）
+
+## 何を作ったか
+
+実案件で蓋スラブの円形開口・マンホール群が「表現できず・1件ずつしか入れられず・
+入れても映らない」の三重苦で未控除だった教訓への対応。
+
+- **円形開口**: migration `20260807_opening_shape`（openings.shape/diameter・additive）。
+  circle は入力=直径のみ・サーバが width=height=diameter（描画互換）と
+  **area=π/4·d²（控除面積のSSoT）** を計算して保存
+- **計算式の SSoT 化**: A式（_calc_wall/_calc_slab・非対応型の無視面積文）・
+  B式（SELECT_WALL/SLAB_OPENINGS）・opening_service（is_deducted判定）の全てを
+  `COALESCE(area, width*height)` 相当へ。**既存行は area=NULL＝従来値のまま数値不変**
+  （dev実測: 既存 openings の area 全行NULL）。壁×2/スラブ×1 の非対称は円形でも不変
+- **一括投入**: `POST /projects/{id}/openings/bulk`（count をサーバ側でN行展開・
+  名前 -1..-N 付番・「φ600×12」を1操作・全件成功or全件拒否・1個ごと操作記録・
+  数量非反映型には warnings 明示）。OpeningEditor に 形状セレクト（矩形/円形φ）・
+  直径・個数フィールド（個数>1 は自動で bulk 経路）
+- **閾値の器**: `Project.settings.small_opening_threshold_m2`
+  （resolve_small_opening_threshold の1関数を A式/B式が共有＝二重定義なし・
+  未設定=既定0.5・基準の中身は檀社長未決のため固定しない）
+- **配線修理**: MemberResponse に openings 同梱（selectinload・読み取り専用）→
+  FabricCanvas/ThreeCanvas の既存開口描画コードが初めて動いた。円形は
+  2D=赤破線の円／3D=円筒で描画。スナップショット往復・階複製・監査フィールドにも
+  shape/diameter を追加（復元・複製で円形が矩形に化けない）
+- **readiness**: `openings_missing`（壁・スラブが居るのに開口0件→控除漏れの可能性
+  warning・積算は止めない）＋ `small_opening_threshold`（開口のある案件だけに
+  実効閾値を明示・黙って違う閾値で計算しない）
+
+## 検証
+
+- backend 新規15件（円形面積・閾値解決・A式円形控除と閾値上書き・既存矩形不変・
+  B式COALESCE・bulk展開/付番/監査ログ/all-or-nothing・MemberResponse同梱・readiness 2件）
+- **全体 1142 passed / 16 skipped / 0 failed**（基準1127＋15・ゴールデン/ベースライン
+  ゼロ差分込み）・防御台帳へ openings/bulk 登録済み・tsc 新規0・vitest 既存全緑
+- **実機（Playwright・使い捨て案件・console 0）**: readiness 開口未登録warning →
+  OpeningEditor で円形φ1.2×2個をUI投入（bulk経路・MH-1/MH-2付番・π/4·d²保存を実測）→
+  **2Dキャンバスに赤破線の円が描画**（視覚検証「提示可」・major 0）→
+  readiness 開口2件ok＋閾値既定0.5表示 → 案件削除
+- 実案件（エースベーカリー）へのマンホール投入は**個数が檀社長照合待ちのため未実施**
+  （割り切り10項目の一部）。投入手段は本ステージで整った＝個数判明後に1操作で入る

@@ -28,6 +28,33 @@ class CalculationMode(Enum):
 
 # 公共建築数量積算基準 閾値
 SMALL_OPENING_THRESHOLD = 0.5      # m² - 0.5m²以下の開口は控除しない
+
+
+def resolve_small_opening_threshold(settings) -> float:
+    """小開口の控除下限（m²）を案件設定から解決する（S9・2026-08-07）
+
+    Project.settings.small_opening_threshold_m2。未設定・不正値は既定 0.5
+    （edge_face_policy と同じ「基準の中身は檀社長未決＝器だけ用意」の扱い）。
+    A式・B式の両方がこの1関数を通る＝閾値の二重定義を作らない。
+    """
+    raw = (settings or {}).get("small_opening_threshold_m2")
+    if raw is None:
+        return SMALL_OPENING_THRESHOLD
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return SMALL_OPENING_THRESHOLD
+    if value < 0:
+        return SMALL_OPENING_THRESHOLD
+    return value
+
+
+def opening_deduction_area(width, height, area=None) -> float:
+    """開口1件の控除面積（m²）。area 列（円形は π/4·d²）を SSoT に、
+    無ければ従来どおり width×height（既存データはこちら＝数値不変）"""
+    if area is not None:
+        return float(area)
+    return float(width or 0) * float(height or 0)
 CONNECTION_THRESHOLD = 1.0          # m² - 1.0m²以下の接続部は控除しない
 FINISH_TOLERANCE = 0.05             # m  - 0.05m以下の仕上げ凹凸は無視
 

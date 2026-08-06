@@ -222,7 +222,8 @@ MEMBER_AUDIT_FIELDS = (
     "properties",
 )
 
-OPENING_AUDIT_FIELDS = ("name", "type", "width", "height", "offset_x", "offset_z")
+OPENING_AUDIT_FIELDS = ("name", "type", "width", "height", "offset_x", "offset_z",
+                        "shape", "diameter", "area")
 
 GRID_AUDIT_FIELDS = ("axis_type", "label", "coordinate")
 

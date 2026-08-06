@@ -313,7 +313,7 @@ async def duplicate_floor(
                 type=o.type, name=o.name,
                 width=o.width, height=o.height,
                 offset_x=o.offset_x, offset_z=o.offset_z,
-                area=o.area,
+                area=o.area, shape=o.shape, diameter=o.diameter,
             ))
 
     # 親子リンクの張り直し（複製セット内のみ・外部参照は安全に切る）

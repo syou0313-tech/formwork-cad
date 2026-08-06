@@ -69,6 +69,10 @@ export interface Opening {
     member_id: string;
     type: string;
     name?: string;
+    // S9: 円形開口（マンホール等）。shape='circle' のとき diameter が実寸で
+    // width=height=diameter（描画互換）・area=π/4·d²（控除面積の SSoT）
+    shape?: 'rect' | 'circle' | null;
+    diameter?: number | null;
     width: number;
     height: number;
     offset_x: number;

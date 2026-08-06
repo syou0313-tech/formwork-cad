@@ -353,6 +353,12 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          f"/api/floors/{f}/grids/bulk",
          {"json": [{"axis_type": "X", "label": "HACKB", "coordinate": 9.9}]},
          DENIED),
+        # S9: 開口の一括投入（2026-08-07）
+        ("POST /api/projects/{project_id}/openings/bulk", "POST",
+         f"/api/projects/{p}/openings/bulk",
+         {"json": [{"member_id": w, "type": "OTHER", "name": "HK",
+                    "shape": "circle", "diameter": 0.6, "count": 2}]},
+         DENIED),
         # S7: 寸法オラクル照合（読み取り専用だが POST なので書込行列に載せる）
         ("POST /api/projects/{project_id}/dimension-oracle/check", "POST",
          f"/api/projects/{p}/dimension-oracle/check",

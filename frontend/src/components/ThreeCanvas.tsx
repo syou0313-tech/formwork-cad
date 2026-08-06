@@ -365,18 +365,30 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
         mesh.userData = { memberId: member.id, type: member.type };
 
         // S1-5: 開口部を半透明赤ボックスで描画（壁部材の子要素）
+        // S9: MemberResponse に openings が同梱されるようになり配線が生きた。
+        // 円形（マンホール等）は円筒で描く
         const memberOpenings = (member as unknown as { openings?: Array<{
             width: number; height: number;
             offset_x: number; offset_z: number;
+            shape?: string | null; diameter?: number | null;
         }> }).openings;
         if (memberOpenings && memberOpenings.length > 0 && !showEffectiveGeometry) {
             const wallThickness = member.depth || member.width || 0.2;
             memberOpenings.forEach(opening => {
-                const oGeo = new THREE.BoxGeometry(
-                    opening.width || 0.5,
-                    opening.height || 0.5,
-                    wallThickness + 0.02  // 壁を貫通して見えるように少し厚く
-                );
+                let oGeo: THREE.BufferGeometry;
+                if (opening.shape === 'circle') {
+                    const radius = (opening.diameter || opening.width || 0.5) / 2;
+                    // 円筒はY軸向きが既定。壁/スラブを貫通して見えるよう少し厚く
+                    oGeo = new THREE.CylinderGeometry(
+                        radius, radius, wallThickness + 0.02, 24);
+                    oGeo.rotateX(Math.PI / 2);
+                } else {
+                    oGeo = new THREE.BoxGeometry(
+                        opening.width || 0.5,
+                        opening.height || 0.5,
+                        wallThickness + 0.02  // 壁を貫通して見えるように少し厚く
+                    );
+                }
                 const oMat = new THREE.MeshPhongMaterial({
                     color: 0xef4444,
                     transparent: true,

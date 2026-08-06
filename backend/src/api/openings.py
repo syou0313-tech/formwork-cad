@@ -16,6 +16,7 @@ from src.api.deps import (
     get_db,
     require_member_editable,
     require_opening_editable,
+    require_project_editable,
 )
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, Opening, User
@@ -42,11 +43,18 @@ ACTION_DELETE = "DELETE"
 # ============================================================
 
 class OpeningCreate(BaseModel):
-    """開口部作成リクエスト"""
+    """開口部作成リクエスト
+
+    shape='circle'（2026-08-07 S9: マンホール等）は diameter 必須・width/height は
+    サーバが diameter で埋める（2D/3D描画・境界枠の互換）。控除面積 area は
+    サーバが π/4·d² を計算して保存する（人の入力値から機械が導く＝入力は直径だけ）。
+    """
     type: str  # "WINDOW", "DOOR", "OTHER"
     name: str | None = None
-    width: float
-    height: float
+    shape: str = "rect"          # 'rect' | 'circle'
+    width: float | None = None   # rect のとき必須
+    height: float | None = None  # rect のとき必須
+    diameter: float | None = None  # circle のとき必須
     offset_x: float = 0.0
     offset_z: float = 0.0
 
@@ -57,6 +65,8 @@ class OpeningResponse(BaseModel):
     member_id: UUID
     type: str
     name: str | None = None
+    shape: str | None = None
+    diameter: float | None = None
     width: float
     height: float
     offset_x: float
@@ -178,12 +188,46 @@ def unsupported_type_warning(member_type: str | None) -> str | None:
     )
 
 
+def _resolve_shape(opening_in: OpeningCreate) -> dict:
+    """shape に応じて width/height/area/diameter を確定する（S9・2026-08-07）
+
+    circle: 入力は直径だけ。width=height=diameter（描画・境界枠の互換）・
+            area=π/4·d²（控除面積の SSoT。人の入力から機械が導く）
+    rect:   従来どおり width/height 必須。area は保存しない（NULL）＝
+            計算式の COALESCE(area, width*height) が従来値のまま働く
+    """
+    import math
+
+    shape = (opening_in.shape or "rect").lower()
+    if shape == "circle":
+        d = opening_in.diameter
+        if d is None or d <= 0:
+            raise HTTPException(
+                status_code=422,
+                detail="円形開口には直径（diameter・m）を正の値で指定してください")
+        return {"shape": "circle", "diameter": d, "width": d, "height": d,
+                "area": math.pi / 4.0 * d * d}
+    if shape != "rect":
+        raise HTTPException(
+            status_code=422,
+            detail=f"開口の形状は 'rect' か 'circle' です（{opening_in.shape}）")
+    if opening_in.width is None or opening_in.height is None:
+        raise HTTPException(
+            status_code=422,
+            detail="矩形開口には width と height（m）を指定してください")
+    return {"shape": None, "diameter": None,
+            "width": opening_in.width, "height": opening_in.height,
+            "area": None}
+
+
 def _to_response(opening: Opening, warning: str | None = None) -> OpeningResponse:
     return OpeningResponse(
         id=opening.id,
         member_id=opening.member_id,
         type=opening.type,
         name=opening.name,
+        shape=opening.shape,
+        diameter=opening.diameter,
         width=opening.width,
         height=opening.height,
         offset_x=opening.offset_x,
@@ -261,14 +305,14 @@ async def create_opening(
     # 「ロックした値は動かない」という約束が追加経路だけ破れていた。
     _reject_if_member_locked(member)
 
+    resolved = _resolve_shape(opening_in)
     opening = Opening(
         member_id=member_id,
         type=opening_in.type,
         name=opening_in.name,
-        width=opening_in.width,
-        height=opening_in.height,
         offset_x=opening_in.offset_x,
         offset_z=opening_in.offset_z,
+        **resolved,
     )
     db.add(opening)
     await db.flush()
@@ -295,6 +339,138 @@ async def create_opening(
     return _to_response(opening, unsupported_type_warning(member.type))
 
 
+class OpeningBulkRow(OpeningCreate):
+    """一括投入の1行（S9・2026-08-07）。count で同一仕様をN個に展開する
+
+    実案件で「マンホールφ600×12」を1個ずつしか入れられなかった教訓への対応。
+    展開はサーバ側（名前に -1..-N を付番）＝12回の操作を1回にする。
+    """
+    member_id: UUID
+    count: int = 1
+
+
+# 一括投入の上限（展開後の総数）。マンホール群でも数十個のオーダー
+BULK_OPENING_LIMIT = 200
+
+
+@router.post("/projects/{project_id}/openings/bulk")
+async def bulk_create_openings(
+    project_id: UUID,
+    rows: list[OpeningBulkRow],
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+):
+    """開口の一括投入（count をサーバ側でN行展開・全件成功か全件拒否）"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="開口部を追加する権限がありません",
+        )
+    if not rows:
+        raise HTTPException(status_code=400, detail="追加する開口がありません")
+
+    total = sum(max(r.count, 0) for r in rows)
+    if total <= 0:
+        raise HTTPException(status_code=400, detail="count は 1 以上で指定してください")
+    if total > BULK_OPENING_LIMIT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"一度に投入できる開口は展開後 {BULK_OPENING_LIMIT} 個までです"
+                   f"（{total} 個が指定されました）")
+
+    # 全行の部材を org スコープで検証してから作る（1件でも不正なら全件拒否）
+    members: dict[UUID, Member] = {}
+    errors: list[str] = []
+    resolved_rows: list[tuple[OpeningBulkRow, dict]] = []
+    for i, row in enumerate(rows, start=1):
+        if row.count < 1:
+            errors.append(f"{i}行目: count は 1 以上です（{row.count}）")
+            continue
+        try:
+            resolved = _resolve_shape(row)
+        except HTTPException as e:
+            errors.append(f"{i}行目: {e.detail}")
+            continue
+        member = members.get(row.member_id)
+        if member is None:
+            member = (await db.execute(
+                select(Member).options(
+                    selectinload(Member.floor).selectinload(Floor.project))
+                .where(Member.id == row.member_id)
+            )).scalar_one_or_none()
+            if (member is None
+                    or member.floor.project.id != project_id
+                    or member.floor.project.organization_id != org_id):
+                errors.append(f"{i}行目: 部材が見つかりません")
+                continue
+            members[row.member_id] = member
+        try:
+            _reject_if_member_locked(member)
+        except HTTPException as e:
+            errors.append(f"{i}行目（{member.name}）: {e.detail}")
+            continue
+        resolved_rows.append((row, resolved))
+
+    if errors:
+        head = "。".join(errors[:5])
+        raise HTTPException(
+            status_code=400,
+            detail=f"{len(errors)} 件の問題があるため1個も追加していません: {head}"
+                   + ("ほか" if len(errors) > 5 else ""))
+
+    created: list[Opening] = []
+    log_entries = []
+    warnings: list[str] = []
+    for row, resolved in resolved_rows:
+        member = members[row.member_id]
+        w = unsupported_type_warning(member.type)
+        if w and w not in warnings:
+            warnings.append(w)
+        for n in range(1, row.count + 1):
+            name = (f"{row.name}-{n}" if row.name and row.count > 1
+                    else row.name)
+            opening = Opening(
+                member_id=row.member_id,
+                type=row.type,
+                name=name,
+                offset_x=row.offset_x,
+                offset_z=row.offset_z,
+                **resolved,
+            )
+            db.add(opening)
+            created.append(opening)
+    await db.flush()
+    for opening in created:
+        member = members[opening.member_id]
+        log_entries.append(build_entry(
+            user_id=current_user.id,
+            project_id=project_id,
+            action_type=ACTION_INSERT,
+            target_table=AUDIT_TABLE,
+            target_id=opening.id,
+            target_name=opening.name,
+            old_value=None,
+            new_value=opening_snapshot(opening),
+            ai_instruction=f"部材 {member.name} の開口（一括投入）",
+        ))
+    # 追加と記録は同じトランザクション（log_operations が commit する）
+    await log_operations(db, log_entries)
+
+    for member in members.values():
+        background_tasks.add_task(_recalculate_openings, db, member, project_id)
+
+    return {
+        "message": f"開口を {len(created)} 個投入しました",
+        "created": len(created),
+        "member_count": len(members),
+        # 「登録できたのに数量が動かない」を一括経路でも黙らせない
+        "warnings": warnings,
+    }
+
+
 @router.put("/openings/{opening_id}", response_model=OpeningResponse)
 async def update_opening(
     opening_id: UUID,
@@ -319,10 +495,14 @@ async def update_opening(
 
     before = opening_snapshot(opening)
 
+    resolved = _resolve_shape(opening_in)
     opening.type = opening_in.type
     opening.name = opening_in.name
-    opening.width = opening_in.width
-    opening.height = opening_in.height
+    opening.shape = resolved["shape"]
+    opening.diameter = resolved["diameter"]
+    opening.width = resolved["width"]
+    opening.height = resolved["height"]
+    opening.area = resolved["area"]
     opening.offset_x = opening_in.offset_x
     opening.offset_z = opening_in.offset_z
 

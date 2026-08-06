@@ -13,11 +13,32 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-07 未明（**S7 寸法オラクル・S8 一括入力 実装完了＝P1 残り S9**。詳細=REPORT.md「2026-08-06（続き6）（続き7）」）
+**最終更新**: 2026-08-07（**S7・S8・S9 実装完了＝P1 全完了**。詳細=REPORT.md「2026-08-06（続き6）（続き7）」「2026-08-07 S9」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-07 S9 開口の実在化 実装完了（P1 全完了・残=P2）
+
+全詳細=REPORT.md「2026-08-07 S9」。
+
+- **円形開口**: migration `20260807_opening_shape`（shape/diameter・additive・dev適用済み）。
+  入力=直径のみ・area=π/4·d² が控除面積SSoT。A式/B式/opening_service 全てを
+  `COALESCE(area, width*height)` へ（**既存行は area=NULL＝数値不変を実測**）
+- **一括投入**: `POST …/openings/bulk`（count展開・付番・全件成功or全件拒否）＋
+  OpeningEditor に形状/直径/個数（個数>1で自動bulk）。「φ600×12」が1操作
+- **閾値の器**: `Project.settings.small_opening_threshold_m2`（未設定=0.5・
+  A/B式が同一 resolve を共有・檀社長未決のため中身は固定しない）
+- **配線修理**: MemberResponse に openings 同梱 → 2D/3Dの既存開口描画が初めて動いた
+  （円形=2D円/3D円筒・実機で描画確認・視覚検証「提示可」）。スナップショット往復・
+  階複製・監査フィールドにも shape/diameter を追加
+- **readiness**: `openings_missing`（壁/スラブ有・開口0→控除漏れ可能性warning）＋
+  `small_opening_threshold`（開口ある案件に実効閾値を明示）
+- **検証**: backend **1142 passed / 16 skipped / 0 failed**（基準1127＋新規15・
+  ゴールデン/ベースラインゼロ差分込み）・実機ウォークスルー console 0
+- **残**: エースベーカリーへのマンホール実投入は個数が檀社長照合待ち（手段は整備済み）。
+  P2（S10 走行中タスク・S11 Geminiモデル設定キー）
 
 ### 🟢 2026-08-07 未明 S7 寸法オラクル照合・S8 Excel貼り付け一括入力 実装完了（P1 前半）
 

@@ -32,6 +32,8 @@ from src.services.calculation_constants import (
     HYBRID_B_TYPES,
     OPENING_AWARE_TYPES,
     SMALL_OPENING_THRESHOLD,
+    opening_deduction_area,
+    resolve_small_opening_threshold,
 )
 from src.db.queries.spatial_queries import (
     HUMAN_REVIEW_PREDICATE,
@@ -457,9 +459,10 @@ class EstimationService:
         result = await db.execute(sql, {"pid": project_id})
         members = result.fetchall()
 
-        # 開口部を取得
+        # 開口部を取得（S9: area=控除面積SSoT・shape/diameter=円形の表示用）
         opening_sql = text("""
-            SELECT o.member_id, o.width, o.height, o.name, o.type
+            SELECT o.member_id, o.width, o.height, o.name, o.type,
+                   o.area, o.shape, o.diameter
             FROM openings o
             JOIN members m ON o.member_id = m.id
             JOIN floors f ON m.floor_id = f.id
@@ -480,6 +483,14 @@ class EstimationService:
             if fid not in floor_members:
                 floor_members[fid] = []
             floor_members[fid].append(m)
+
+        # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
+        # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
+        settings_row = (await db.execute(
+            text("SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": project_id})).fetchone()
+        opening_threshold = resolve_small_opening_threshold(
+            settings_row.settings if settings_row else None)
 
         # 部材別計算
         results = []
@@ -519,9 +530,11 @@ class EstimationService:
             elif m.type in ('GIR', 'BEM'):
                 r = EstimationService._calc_beam(m, w, h, d, adjacent)
             elif m.type == 'WAL':
-                r = EstimationService._calc_wall(m, w, h, d, openings)
+                r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                 opening_threshold)
             elif m.type == 'SLB':
-                r = EstimationService._calc_slab(m, w, h, d, openings)
+                r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                 opening_threshold)
             elif m.type in ('FND',):
                 r = EstimationService._calc_foundation(m, w, h, d)
             elif m.type in ('FGB',):
@@ -565,7 +578,9 @@ class EstimationService:
             # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
             if openings and m.type not in OPENING_AWARE_TYPES:
                 ignored_area = sum(
-                    float(o.width or 0) * float(o.height or 0) for o in openings
+                    opening_deduction_area(o.width, o.height,
+                                           getattr(o, "area", None))
+                    for o in openings
                 )
                 r.reasons.append(
                     f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
@@ -1008,12 +1023,14 @@ class EstimationService:
             )
 
     @staticmethod
-    def _calc_wall(m, w, h, d, openings) -> FormworkResult:
+    def _calc_wall(m, w, h, d, openings,
+                   opening_threshold: float = SMALL_OPENING_THRESHOLD) -> FormworkResult:
         """
         壁: 両面 × 面積
 
         - 面積 = 壁長さ × 壁高さ × 2（両面）
-        - 開口: 0.5m² 以下は控除しない
+        - 開口: 閾値（既定 0.5m²・案件設定で上書き可）以下は控除しない。
+          控除面積は opening_deduction_area（円形は area=π/4·d² が SSoT）
         """
         try:
             # 壁の長手方向を判定
@@ -1032,12 +1049,15 @@ class EstimationService:
             reasons = [f"壁型枠 = 長さ{wall_length:.3f} × 高さ{h:.3f} × 2面 = {jis_round(gross, 2)} m²"]
 
             for o in openings:
-                o_area = o.width * o.height
-                if o_area > SMALL_OPENING_THRESHOLD:
+                o_area = opening_deduction_area(
+                    o.width, o.height, getattr(o, "area", None))
+                label = (f"φ{o.diameter}" if getattr(o, "shape", None) == "circle"
+                         else f"{o.width}×{o.height}")
+                if o_area > opening_threshold:
                     deduction += o_area * 2  # 両面から控除
-                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² > {SMALL_OPENING_THRESHOLD}m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
+                    reasons.append(f"開口({o.name}) {label}={jis_round(o_area, 2)} m² > {opening_threshold}m² → 両面控除 {jis_round(o_area * 2, 2)} m²")
                 else:
-                    reasons.append(f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m² ≤ {SMALL_OPENING_THRESHOLD}m² → 控除なし")
+                    reasons.append(f"開口({o.name}) {label}={jis_round(o_area, 2)} m² ≤ {opening_threshold}m² → 控除なし")
 
             net = gross - deduction
             return FormworkResult(
@@ -1053,14 +1073,16 @@ class EstimationService:
             )
 
     @staticmethod
-    def _calc_slab(m, w, h, d, openings) -> FormworkResult:
+    def _calc_slab(m, w, h, d, openings,
+                   opening_threshold: float = SMALL_OPENING_THRESHOLD) -> FormworkResult:
         """
         スラブ: 底面のみ
 
         - 面積 = 梁内法で囲まれた面積（≒ 幅 × 奥行）
         - 側面の型枠は計上しない（梁の一部として扱う）
-        - 開口（階段穴等）: 1箇所あたり 0.5m² 以下は控除しない。
-          開口の width × height を平面寸法として扱い、底面1面分のみ控除する
+        - 開口（階段穴・マンホール等）: 1箇所あたり閾値（既定 0.5m²・案件設定で
+          上書き可）以下は控除しない。控除面積は opening_deduction_area
+          （円形は area=π/4·d² が SSoT）で底面1面分のみ控除する
         """
         try:
             area = w * d
@@ -1085,17 +1107,20 @@ class EstimationService:
             reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
 
             for o in openings:
-                o_area = (o.width or 0) * (o.height or 0)
-                if o_area > SMALL_OPENING_THRESHOLD:
+                o_area = opening_deduction_area(
+                    o.width, o.height, getattr(o, "area", None))
+                label = (f"φ{o.diameter}" if getattr(o, "shape", None) == "circle"
+                         else f"{o.width}×{o.height}")
+                if o_area > opening_threshold:
                     deduction += o_area
                     reasons.append(
-                        f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m²"
-                        f" > {SMALL_OPENING_THRESHOLD}m² → 底面控除"
+                        f"開口({o.name}) {label}={jis_round(o_area, 2)} m²"
+                        f" > {opening_threshold}m² → 底面控除"
                     )
                 else:
                     reasons.append(
-                        f"開口({o.name}) {o.width}×{o.height}={jis_round(o_area, 2)} m²"
-                        f" ≤ {SMALL_OPENING_THRESHOLD}m² → 控除なし"
+                        f"開口({o.name}) {label}={jis_round(o_area, 2)} m²"
+                        f" ≤ {opening_threshold}m² → 控除なし"
                     )
 
             net = max(area - deduction, 0.0)
