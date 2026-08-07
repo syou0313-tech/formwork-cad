@@ -433,6 +433,9 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          OWN_ONLY),
         ("PUT /api/admin/ai-config", "PUT", "/api/admin/ai-config",
          {"json": {"api_key": "AIza" + "x" * 35}}, OWN_ONLY),
+        # S11: モデル名上書き（自組織の organization_settings にしか書けない）
+        ("PUT /api/admin/ai-config/models", "PUT", "/api/admin/ai-config/models",
+         {"json": {"model_pro": "attacker-model"}}, OWN_ONLY),
         ("DELETE /api/admin/ai-config", "DELETE", "/api/admin/ai-config", {}, OWN_ONLY),
         ("POST /api/admin/master-data", "POST", "/api/admin/master-data",
          {"json": {"key": "K", "value": "V", "category": "member_types"}}, OWN_ONLY),
@@ -607,6 +610,9 @@ class TestOrgScopeDependency:
              "admin.organization_id"),
         "DELETE /api/admin/ai-config":
             ("自組織のAI設定だけを消す（他組織の鍵には届かない）",
+             "admin.organization_id"),
+        "PUT /api/admin/ai-config/models":
+            ("自組織のモデル名上書きだけを書く（organization_settings の主キーに組織が入る）",
              "admin.organization_id"),
         "POST /api/admin/ai-config/test":
             ("自組織の鍵を読んで Gemini へ疎通確認するだけ。案件データを書かない",
@@ -1525,6 +1531,9 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/auxiliary-items", DENIED),
         ("GET /api/projects/{project_id}/calculation",
          f"/api/projects/{p}/calculation", DENIED),
+        # S10: 走行中タスク一覧（result に案件名・警告文が入るため読み取りも他社に見せない）
+        ("GET /api/projects/{project_id}/tasks/active",
+         f"/api/projects/{p}/tasks/active", DENIED),
         ("GET /api/projects/{project_id}/calculation-reasons",
          f"/api/projects/{p}/calculation-reasons", DENIED),
         ("GET /api/projects/{project_id}/calculation/stream",

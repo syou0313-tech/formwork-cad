@@ -45,6 +45,8 @@ export default function Sidebar() {
     const [isCalcDetailPanelOpen, setIsCalcDetailPanelOpen] = useState(false);
     const [calculationResult, setCalculationResult] = useState<CalculationResult | null>(null);
     const [isCalculating, setIsCalculating] = useState(false);
+    // S10: 実行中の積算タスクID（中止ボタンの到達先）
+    const [calculatingTaskId, setCalculatingTaskId] = useState<string | null>(null);
     const {
         currentProject,
         currentFloorId,
@@ -221,6 +223,7 @@ export default function Sidebar() {
             const startRes = await calculationApi.recalc(currentProject.id);
             const taskId = startRes.data?.task_id;
             if (!taskId) throw new Error('タスクIDが取得できませんでした');
+            setCalculatingTaskId(taskId);
 
             setCalculationMessage('積算を実行中...');
             const startedAt = Date.now();
@@ -247,6 +250,10 @@ export default function Sidebar() {
                 }
                 if (statusData.status === 'COMPLETED') break;
                 if (statusData.status === 'FAILED') {
+                    // S10: 人が中止した場合は失敗でなく中止として伝える
+                    if (statusData.result?.status === 'cancelled') {
+                        throw new Error('積算を中止しました');
+                    }
                     throw new Error(statusData.error || '積算に失敗しました');
                 }
                 // 多階案件は数分〜十数分かかる。経過を出さないと「固まった」と誤解される
@@ -276,6 +283,7 @@ export default function Sidebar() {
         } catch {
         } finally {
             setIsCalculating(false);
+            setCalculatingTaskId(null);
             setCalculationProgress(0);
             setCalculationMessage('');
         }
@@ -597,6 +605,24 @@ export default function Sidebar() {
                                 className="bg-primary h-full rounded-full transition-all duration-300 ease-out"
                             />
                         </div>
+                        {/* S10: 走行中の積算を人が止められる出口（取込の中止と同じ cancelTask） */}
+                        {calculatingTaskId && (
+                            <button
+                                onClick={async () => {
+                                    const { spatialCalcApi } = await import('@/services/api');
+                                    try {
+                                        await spatialCalcApi.cancelTask(calculatingTaskId);
+                                        // 終了検知はポーリング側が拾う（cancelled → 中止トースト）
+                                    } catch {
+                                        toast.error('中止リクエストに失敗しました');
+                                    }
+                                }}
+                                className="mt-2 w-full text-xs py-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-200 border border-rose-800"
+                                aria-label="実行中の積算を中止"
+                            >
+                                ✕ 積算を中止
+                            </button>
+                        )}
                     </div>
                 )}
 

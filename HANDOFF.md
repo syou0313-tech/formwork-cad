@@ -5,19 +5,34 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: /home/syou/.claude/plans/plan-joyful-reddy.md（**2026-08-06 実案件投入の教訓対応・S1〜S11**。翔さん承認済み・2026-08-06。P0=S1人間フラグ生存/S2 name-LIKE根絶/S3耐圧盤底面/S4通り芯整合/S5 AI沈黙可視化/S6削除監査）
-- 完了済み前プラン: /home/syou/Projects/formwork-cad/docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
+- active_implementation_plan: **なし**（plan-joyful-reddy は 2026-08-07 に S1〜S11＋最終検証まで全完了 → status: completed）
+- 提案（翔さん承認待ち）: docs/proposals/2026-08-07-ui-simplification.md（操作簡素化 U1〜U4。承認後に plans/ へ active 登録する）
+- 完了済み前プラン: /home/syou/.claude/plans/plan-joyful-reddy.md（実案件教訓対応 S1〜S11・2026-08-07全完了）／ docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
 - parent_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（100点ロードマップ。AI側残ゼロ宣言済＝停止中）
 - active_child_plan: /home/syou/.claude/plans/formwork-cad-import-trust.md（WS-G フル版のみ翔さん判断待ち＝停止中）
-- **3本併走の宣言（plans-diagnose 呼称分裂警告は本宣言で解消・2026-08-06）**: 実行中の実装プランは plan-joyful-reddy のみ。100ten/import-trust は判断待ち残のみで停止中・supersede しない（教訓対応の後継世代）
+- **併走の宣言（plans-diagnose 呼称分裂警告は本宣言で解消・2026-08-07更新）**: 100ten/import-trust は判断待ち残のみで停止中・supersede しない
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-07（**S7・S8・S9 実装完了＝P1 全完了＋檀社長照合用の数量2版根拠書PDF出力済み**。詳細=REPORT.md「2026-08-06（続き6）（続き7）」「2026-08-07 S9」「2026-08-07 最終検証」）
+**最終更新**: 2026-08-07（**S10・S11 実装完了＝plan-joyful-reddy 全11ステージ完了**＋操作簡素化プラン提案。詳細=REPORT.md「2026-08-07（続き）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-07（続き） P2 完了＝教訓対応プラン全11ステージ完了・操作簡素化を提案
+
+全詳細=REPORT.md「2026-08-07（続き）」。
+
+- **S10**: `GET /projects/{id}/tasks/active`（既知4タスク名の完全一致IN・LIKE禁止）＋
+  importTaskWatcher のサーバフォールバック（**別タブ・別ブラウザでも進捗カード復帰**を実測）＋
+  積算実行UIに「✕ 積算を中止」ボタン
+- **S11**: `PUT /api/admin/ai-config/models` 新設で死んでいた gemini_model_pro/flash を蘇生。
+  管理画面🤖AIタブ「AIモデル設定（上級者向け）」＝上限日に pro→flash 固定へ切り替える
+  デプロイ無しの運用レバー（保存→永続→空欄で既定復帰を実測）
+- **plan-joyful-reddy（S1〜S11）全完了** → status: completed・マーカー更新済み
+- **操作簡素化プラン（翔さん承認待ち）**: docs/proposals/2026-08-07-ui-simplification.md
+  （U1 次の一手ガイド／U2 用語平易化／U3 危険操作の格納／U4 檀社長試用の実測ループ）
 
 ### 🟢 2026-08-07 S9 開口の実在化 実装完了（P1 全完了・残=P2）
 

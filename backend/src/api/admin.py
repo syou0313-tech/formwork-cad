@@ -13,9 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, get_db
 from src.db.models import User, Project, Organization, Member, CalculationHistory, Floor
 from src.config import settings
-from src.services.settings_service import SettingsService, GEMINI_API_KEY
+from src.services.settings_service import (
+    SettingsService, GEMINI_API_KEY, GEMINI_MODEL_FLASH, GEMINI_MODEL_PRO,
+)
 
 import logging
+import re
 
 logger = logging.getLogger(__name__)
 
@@ -311,6 +314,18 @@ class GeminiKeyStatus(BaseModel):
     configured: bool
     source: str            # "organization" | "environment" | "none"
     masked: str | None     # 例: "AIza••••••••1a2b"（末尾のみ）
+    # S11（2026-08-07）: 組織別モデル名上書き。None=未設定＝既定へフォールバック。
+    # 読み経路（取込・頁分類）は実装済みで、書込API/UIが無く死んでいたキーの蘇生
+    model_pro: str | None = None
+    model_flash: str | None = None
+    default_model_pro: str = ""
+    default_model_flash: str = ""
+
+
+class GeminiModelsUpdate(BaseModel):
+    """モデル名上書きの更新（S11）。空文字/None は「上書きを解除して既定へ戻す」"""
+    model_pro: str | None = None
+    model_flash: str | None = None
 
 
 def _mask_key(key: str) -> str:
@@ -327,13 +342,24 @@ async def get_ai_config(
 ):
     """自組織の Gemini APIキー設定状態を取得（鍵本体は返さない）"""
     org_key = await SettingsService.get_gemini_api_key(db, admin.organization_id)
+    # S11: モデル名上書きの現在値（未設定は None＝既定へフォールバック）
+    model_pro, model_flash = await SettingsService.get_gemini_models(
+        db, admin.organization_id)
+    model_fields = dict(
+        model_pro=model_pro, model_flash=model_flash,
+        default_model_pro=settings.GEMINI_MODEL_PRO,
+        default_model_flash=settings.GEMINI_MODEL_FLASH,
+    )
     if org_key:
-        return GeminiKeyStatus(configured=True, source="organization", masked=_mask_key(org_key))
+        return GeminiKeyStatus(configured=True, source="organization",
+                               masked=_mask_key(org_key), **model_fields)
     if settings.GEMINI_API_KEY:
         return GeminiKeyStatus(
-            configured=True, source="environment", masked=_mask_key(settings.GEMINI_API_KEY)
+            configured=True, source="environment",
+            masked=_mask_key(settings.GEMINI_API_KEY), **model_fields
         )
-    return GeminiKeyStatus(configured=False, source="none", masked=None)
+    return GeminiKeyStatus(configured=False, source="none", masked=None,
+                           **model_fields)
 
 
 @router.put("/ai-config")
@@ -366,6 +392,47 @@ async def delete_ai_config(
     await SettingsService.delete_secret(db, admin.organization_id, GEMINI_API_KEY)
     await db.commit()
     return {"message": "APIキーを削除しました"}
+
+
+_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{3,64}$")
+
+
+@router.put("/ai-config/models")
+async def update_ai_models(
+    body: GeminiModelsUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """組織別のGeminiモデル名上書きを保存する（S11・2026-08-07）
+
+    「無料枠の上限日は pro を外して flash 固定にする」等の、デプロイ無しの
+    運用レバー。読み経路（取込・頁分類の GeminiService 解決）は実装済みで、
+    このキーには書込API/UIが無く死んでいた（settings_service.py の定義だけ存在）。
+    空文字/None は上書きを解除して既定（env/config）へ戻す。
+    """
+    async def _apply(key: str, raw: str | None) -> str | None:
+        value = (raw or "").strip()
+        if not value:
+            await SettingsService.delete_secret(db, admin.organization_id, key)
+            return None
+        if not _MODEL_NAME_RE.match(value):
+            raise HTTPException(
+                status_code=400,
+                detail=f"モデル名の形式が正しくありません（{value}）。"
+                       f"例: gemini-flash-latest")
+        await SettingsService.set_secret(
+            db, admin.organization_id, key, value, admin.id)
+        return value
+
+    pro = await _apply(GEMINI_MODEL_PRO, body.model_pro)
+    flash = await _apply(GEMINI_MODEL_FLASH, body.model_flash)
+    await db.commit()
+    return {
+        "message": "モデル設定を保存しました",
+        "model_pro": pro, "model_flash": flash,
+        "default_model_pro": settings.GEMINI_MODEL_PRO,
+        "default_model_flash": settings.GEMINI_MODEL_FLASH,
+    }
 
 
 @router.post("/ai-config/test")

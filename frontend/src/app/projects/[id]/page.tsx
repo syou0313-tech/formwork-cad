@@ -34,8 +34,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const [isHydrated, setIsHydrated] = useState(false);
     useEffect(() => { setIsHydrated(true); }, []);
 
-    // WS-C: リロード後もAI取込タスクの追跡を復帰する（sessionStorage 経由）
-    useEffect(() => { importTaskWatcher.resume(); }, []);
+    // WS-C: リロード後もAI取込タスクの追跡を復帰する。
+    // S10: sessionStorage が空でも（別タブ・別ブラウザ）サーバの走行中タスクから復帰
+    useEffect(() => { void importTaskWatcher.resume(params.id); }, [params.id]);
     const activeImportTask = useProjectStore(s => s.activeImportTask);
 
     const [isCalculationModalOpen, setCalculationModalOpen] = useState(false);

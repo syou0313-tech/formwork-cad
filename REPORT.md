@@ -2443,3 +2443,42 @@ S6 実装後の最初のフルランは 1084 passed / **3 failed**。3件とも�
 これで plan-joyful-reddy の P0（S1〜S6）・P1（S7〜S9）・最終検証手順が全て完了。
 残は P2（S10 走行中タスクの発見と中止・S11 Geminiモデル設定キーの蘇生）と、
 檀社長側の照合（読取割り切り10項目・マンホール個数・小開口閾値の基準）。
+
+# 2026-08-07（続き） P2 完了（S10 走行中タスクの発見と中止・S11 モデル設定キーの蘇生）＋操作簡素化の提案
+
+## S10: 走行中タスクの発見と中止の到達性
+
+- `GET /projects/{id}/tasks/active`: 既知タスク名4種（ai-import / ai-import-batch /
+  ai-classify / Calculate Quantities for Project）の**完全一致IN**（LIKE禁止=S2の教訓）・
+  PENDING/RUNNING のみ・org-scoped。読み取り行列にも登録
+- importTaskWatcher.resume(projectId): sessionStorage は同一タブの速い経路に格下げし、
+  空なら**サーバの走行中タスクへフォールバック**。実測: まっさらなブラウザ文脈で
+  プロジェクトを開くと進捗カード（42%・実況文言・中止ボタン）が復帰
+- 積算実行UIに「✕ 積算を中止」ボタン（既存 cancelTask 呼ぶだけ・中止は失敗でなく
+  「積算を中止しました」として伝える）
+
+## S11: Geminiモデル設定キーの蘇生
+
+- DB設定キー gemini_model_pro/flash は**読み経路（取込・頁分類）だけ実装済みで
+  書込API/UIが無く死んでいた** → `PUT /api/admin/ai-config/models` 新設
+  （空文字=解除して既定へ・モデル名形式検証・org-scoped・台帳3冊登録）
+- GET /ai-config に現在値＋既定値を追加。管理画面🤖AIタブに
+  「AIモデル設定（上級者向け・利用上限日の切替レバー）」details を新設
+  （通常は空欄=既定。上限日だけ pro 欄に flash を入れて2分停止を回避する運用）
+- 実測: 保存→リロード永続→空欄保存で organization_settings から行が消え既定へ復帰
+
+## 検証
+
+- backend 新規7件（active tasks 4＋model overrides 3）・実機ウォークスルー console 0・
+  tsc 新規0
+- これで **plan-joyful-reddy（S1〜S11）全完了** → status: completed・
+  HANDOFF の CURRENT_PLAN マーカー更新済み
+
+## 操作簡素化の提案（翔さん承認待ち）
+
+翔さん指摘「素人でも簡単に操作出来るUIが課題」を受け、設計案を
+`docs/proposals/2026-08-07-ui-simplification.md` に作成（実装は未着手）。
+U1=次の一手ガイド化（readiness昇格）／U2=用語の平易化（表示層のみ）／
+U3=危険操作の格納（2層化）／U4=檀社長試用の実測ループ（本丸・実装ゼロで観測）。
+前提の実測事実: 実案件投入で檀社長側の操作が確認できたのは「案件の削除」のみ＝
+「素人が一人で通せるか」は未実測。

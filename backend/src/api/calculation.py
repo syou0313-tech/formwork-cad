@@ -77,6 +77,74 @@ async def verify_project_access(
     return project
 
 
+def _known_task_names(project_id: UUID) -> list[str]:
+    """この案件の走行中タスクとして数える既知タスク名（S10・2026-08-07）
+
+    **完全一致の列挙**にする（LIKE 禁止＝S2 の教訓: name-LIKE は無関係の行に
+    一致して取込記録を破壊した）。新しいタスク種を作ったらここに足す。
+    正典: import_routes.py（ai-import / ai-import-batch / ai-classify）・
+    calculation.py / spatial_calc.py（Calculate Quantities for Project）
+    """
+    return [
+        f"ai-import-{project_id}",
+        f"ai-import-batch-{project_id}",
+        f"ai-classify-{project_id}",
+        f"Calculate Quantities for Project {project_id}",
+    ]
+
+
+_TASK_KIND_BY_PREFIX = [
+    ("ai-import-batch-", "import_batch"),
+    ("ai-import-", "import"),
+    ("ai-classify-", "classify"),
+    ("Calculate Quantities", "calculation"),
+]
+
+
+def _task_kind(name: str) -> str:
+    for prefix, kind in _TASK_KIND_BY_PREFIX:
+        if name.startswith(prefix):
+            return kind
+    return "other"
+
+
+@router.get("/projects/{project_id}/tasks/active")
+async def list_active_tasks(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """この案件の走行中タスク一覧（S10: 発見と中止の到達性）
+
+    進捗カードの復帰が sessionStorage 頼みだと、別タブ・別ブラウザ・別PCからは
+    走行中の取込・積算が**見えず、中止にも到達できない**。サーバの事実
+    （background_tasks の PENDING/RUNNING 行）を正典として返す。
+    読み取り専用・org-scoped。
+    """
+    await verify_project_access(db, project_id, org_id)
+    rows = (await db.execute(
+        select(BackgroundTask)
+        .where(BackgroundTask.organization_id == org_id)
+        .where(BackgroundTask.name.in_(_known_task_names(project_id)))
+        .where(BackgroundTask.status.in_(
+            [TaskStatus.PENDING, TaskStatus.RUNNING]))
+        .order_by(BackgroundTask.created_at.desc())
+    )).scalars().all()
+    return {
+        "total": len(rows),
+        "tasks": [{
+            "id": t.id,
+            "name": t.name,
+            "kind": _task_kind(t.name or ""),
+            "status": t.status.value if hasattr(t.status, "value") else t.status,
+            "result": t.result,
+            "created_at": t.created_at,
+            "updated_at": t.updated_at,
+        } for t in rows],
+    }
+
+
 @router.get("/projects/{project_id}/calculation")
 async def get_calculation(
     project_id: UUID,

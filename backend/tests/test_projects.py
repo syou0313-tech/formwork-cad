@@ -450,6 +450,7 @@ class TestWriteRouteGuardCoverage:
         "POST /api/admin/master-data": "部材マスタ。特定プロジェクトに紐づかない",
         "PUT /api/admin/ai-prompt": "AIプロンプト。特定プロジェクトに紐づかない",
         "PUT /api/admin/ai-config": "AI設定。特定プロジェクトに紐づかない",
+        "PUT /api/admin/ai-config/models": "AIモデル設定。特定プロジェクトに紐づかない",
         "DELETE /api/admin/ai-config": "AI設定。特定プロジェクトに紐づかない",
         "POST /api/admin/ai-config/test": "疎通確認のみ。DBのプロジェクトデータを書かない",
         "PUT /api/admin/unit-prices": "単価マスタ。特定プロジェクトに紐づかない",

@@ -34,6 +34,11 @@ interface AiConfigStatus {
     configured: boolean;
     source: string;          // "organization" | "environment" | "none"
     masked: string | null;
+    // S11: 組織別モデル名上書き（null=未設定＝既定へフォールバック）
+    model_pro: string | null;
+    model_flash: string | null;
+    default_model_pro: string;
+    default_model_flash: string;
 }
 
 export default function AdminPage() {
@@ -115,6 +120,11 @@ export default function AdminPage() {
     const [aiConfig, setAiConfig] = useState<AiConfigStatus | null>(null);
     const [apiKeyInput, setApiKeyInput] = useState('');
     const [savingKey, setSavingKey] = useState(false);
+    // S11: モデル名上書き（「上限日は pro を外して flash 固定」の運用レバー）
+    const [modelProInput, setModelProInput] = useState('');
+    const [modelFlashInput, setModelFlashInput] = useState('');
+    const [savingModels, setSavingModels] = useState(false);
+    const [modelMessage, setModelMessage] = useState<{ ok: boolean; text: string } | null>(null);
     const [testing, setTesting] = useState(false);
     const [keyMessage, setKeyMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -151,8 +161,8 @@ export default function AdminPage() {
                 setAiPrompt(data.prompt);
             } catch { /* 同上 */ }
 
-            // AI設定（Gemini APIキー）状態取得
-            try { setAiConfig(await adminApi.getAiConfig<AiConfigStatus>()); } catch { /* 同上 */ }
+            // AI設定（Gemini APIキー・モデル上書き）状態取得
+            await refreshAiConfig();
         } catch {
             setError('データの取得に失敗しました');
         } finally {
@@ -162,8 +172,30 @@ export default function AdminPage() {
 
     const refreshAiConfig = async () => {
         try {
-            setAiConfig(await adminApi.getAiConfig<AiConfigStatus>());
+            const cfg = await adminApi.getAiConfig<AiConfigStatus>();
+            setAiConfig(cfg);
+            // S11: 入力欄は保存済みの上書き値で初期化（未設定は空欄＝既定を使う）
+            setModelProInput(cfg.model_pro ?? '');
+            setModelFlashInput(cfg.model_flash ?? '');
         } catch { /* 取得失敗時は直前の表示を維持する */ }
+    };
+
+    const handleSaveModels = async () => {
+        setSavingModels(true);
+        setModelMessage(null);
+        try {
+            await adminApi.updateAiModels(modelProInput.trim(), modelFlashInput.trim());
+            await refreshAiConfig();
+            setModelMessage({ ok: true, text: 'モデル設定を保存しました。次回の取込から反映されます。' });
+        } catch (e) {
+            const err = e as { response?: { data?: { error?: { message?: string } } } };
+            setModelMessage({
+                ok: false,
+                text: err.response?.data?.error?.message || 'モデル設定の保存に失敗しました',
+            });
+        } finally {
+            setSavingModels(false);
+        }
     };
 
     const handleSaveApiKey = async () => {
@@ -646,6 +678,60 @@ export default function AdminPage() {
                                 うまくいかない場合は担当者までご連絡ください。お電話・ご訪問でお手伝いします。
                             </div>
                         </div>
+
+                        {/* S11: モデル設定（運用レバー・上級者向けに格納）。
+                            「無料枠の上限日は pro を外して flash 固定」をデプロイ無しで行う */}
+                        <details className="lg:col-span-3 bg-gray-800 rounded-lg p-6">
+                            <summary className="cursor-pointer text-sm text-gray-400">
+                                AIモデル設定（上級者向け・利用上限日の切替レバー）
+                            </summary>
+                            <div className="mt-4 space-y-3">
+                                <p className="text-sm text-gray-300">
+                                    通常は空欄のまま（既定モデル）で使います。無料枠の利用上限に達した日だけ、
+                                    高精度モデル欄に標準モデル名を入れると「上限待ちの2分停止」を避けられます。
+                                    空欄に戻して保存すると既定へ戻ります。
+                                </p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">
+                                            高精度モデル（既定: <span className="font-mono">{aiConfig?.default_model_pro || '—'}</span>）
+                                        </label>
+                                        <input
+                                            value={modelProInput}
+                                            onChange={(e) => setModelProInput(e.target.value)}
+                                            placeholder={aiConfig?.default_model_pro || 'gemini-pro-latest'}
+                                            className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600 font-mono text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-2">
+                                            標準モデル（既定: <span className="font-mono">{aiConfig?.default_model_flash || '—'}</span>）
+                                        </label>
+                                        <input
+                                            value={modelFlashInput}
+                                            onChange={(e) => setModelFlashInput(e.target.value)}
+                                            placeholder={aiConfig?.default_model_flash || 'gemini-flash-latest'}
+                                            className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600 font-mono text-sm"
+                                        />
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={handleSaveModels}
+                                    disabled={savingModels}
+                                    className="px-6 py-2 bg-amber-600 hover:bg-amber-700 disabled:bg-gray-600 rounded font-medium"
+                                >
+                                    {savingModels ? '保存中…' : 'モデル設定を保存'}
+                                </button>
+                                {modelMessage && (
+                                    <div className={`text-sm rounded px-4 py-3 ${modelMessage.ok
+                                        ? 'bg-green-900/40 border border-green-700 text-green-200'
+                                        : 'bg-red-900/40 border border-red-700 text-red-200'
+                                        }`}>
+                                        {modelMessage.ok ? '✓ ' : '⚠ '}{modelMessage.text}
+                                    </div>
+                                )}
+                            </div>
+                        </details>
 
                         {/* AIプロンプト（社内用・下段に格納） */}
                         <details className="lg:col-span-3 bg-gray-800 rounded-lg p-6">

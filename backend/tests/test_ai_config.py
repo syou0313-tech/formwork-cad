@@ -664,3 +664,61 @@ class TestProductionComposeFragileLines:
             "NGROK_AUTHTOKEN を ${VAR:?...} にしてはいけない。"
             "compose の変数展開は profiles と無関係にファイル全体へ効くため、"
             "トンネルを使わない通常の up -d まで止まる")
+
+
+class TestGeminiModelOverrides:
+    """S11（2026-08-07）: モデル名上書きの書込API蘇生
+
+    固定する仕様:
+    - PUT /api/admin/ai-config/models で pro/flash を組織別に上書きできる
+    - 空文字/None は上書きを解除して既定（config）へ戻す
+    - GET /api/admin/ai-config に現在値と既定値が載る（UIの表示用）
+    - 不正なモデル名（記号・空白入り）は 400
+    - 読み経路（SettingsService.get_gemini_models）が保存値を返す＝取込に効く
+    """
+
+    async def test_save_and_clear_models(
+            self, client: AsyncClient, async_db_session, admin_user: User):
+        cookies = _cookies(admin_user)
+        r = await client.put("/api/admin/ai-config/models",
+                             json={"model_pro": "gemini-2.5-pro",
+                                   "model_flash": "gemini-flash-latest"},
+                             cookies=cookies)
+        assert r.status_code == 200, r.text
+        assert r.json()["model_pro"] == "gemini-2.5-pro"
+
+        # GET に現在値と既定値が載る
+        status = (await client.get("/api/admin/ai-config",
+                                   cookies=cookies)).json()
+        assert status["model_pro"] == "gemini-2.5-pro"
+        assert status["model_flash"] == "gemini-flash-latest"
+        assert status["default_model_pro"], "既定値が空＝UIのプレースホルダが出せない"
+
+        # 読み経路（取込パイプラインが使う解決）に効いている
+        pro, flash = await SettingsService.get_gemini_models(
+            async_db_session, admin_user.organization_id)
+        assert (pro, flash) == ("gemini-2.5-pro", "gemini-flash-latest")
+
+        # 空文字で解除 → None（config フォールバック）
+        r2 = await client.put("/api/admin/ai-config/models",
+                              json={"model_pro": "", "model_flash": ""},
+                              cookies=cookies)
+        assert r2.status_code == 200
+        pro2, flash2 = await SettingsService.get_gemini_models(
+            async_db_session, admin_user.organization_id)
+        assert (pro2, flash2) == (None, None)
+
+    async def test_invalid_model_name_rejected(
+            self, client: AsyncClient, admin_user: User):
+        r = await client.put("/api/admin/ai-config/models",
+                             json={"model_pro": "gemini pro; DROP TABLE"},
+                             cookies=_cookies(admin_user))
+        assert r.status_code == 400
+        assert "形式" in r.json()["error"]["message"]
+
+    async def test_member_forbidden(
+            self, client: AsyncClient, test_member_user: User):
+        r = await client.put("/api/admin/ai-config/models",
+                             json={"model_pro": "gemini-2.5-pro"},
+                             cookies=_cookies(test_member_user))
+        assert r.status_code == 403

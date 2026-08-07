@@ -480,11 +480,27 @@ export const masterDataApi = {
     get: () => api.get('/api/master-data'),
 };
 
+// S10: 走行中タスク（サーバの事実が正典。sessionStorage は速い経路にすぎない）
+export interface ActiveTaskRow {
+    id: string;
+    name: string;
+    kind: 'import' | 'import_batch' | 'classify' | 'calculation' | 'other';
+    status: 'PENDING' | 'RUNNING';
+    result: Record<string, unknown> | null;
+    created_at: string;
+}
+
 // Calculation API
 export const calculationApi = {
     get: (projectId: string, mode: 'standard' | 'net' | 'diff' = 'standard') =>
         api.get(`/api/projects/${projectId}/calculation`, { params: { mode } }),
     recalc: (projectId: string) => api.post(`/api/projects/${projectId}/calculation/recalc`),
+    // S10: この案件の走行中タスク（別タブ・別ブラウザからの進捗復帰と中止到達）
+    listActiveTasks: async (projectId: string) => {
+        const res = await api.get<{ total: number; tasks: ActiveTaskRow[] }>(
+            `/api/projects/${projectId}/tasks/active`);
+        return res.data;
+    },
     diff: (projectId: string) => api.get(`/api/projects/${projectId}/calculation`, { params: { mode: 'diff' } }),
     // Calculation (Alias to recalc)
     calculate: async (projectId: string) => {
@@ -725,6 +741,10 @@ export const adminApi = {
     saveAiPrompt: async (prompt: string) =>
         (await api.put('/api/admin/ai-prompt', { prompt })).data,
     getAiConfig: async <T = unknown>() => (await api.get<T>('/api/admin/ai-config')).data,
+    // S11: 組織別モデル名上書き（空文字=解除して既定へ戻す）
+    updateAiModels: async (modelPro: string, modelFlash: string) =>
+        (await api.put('/api/admin/ai-config/models',
+            { model_pro: modelPro, model_flash: modelFlash })).data,
     saveAiConfig: async (apiKey: string) =>
         (await api.put('/api/admin/ai-config', { api_key: apiKey })).data,
     deleteAiConfig: async () => (await api.delete('/api/admin/ai-config')).data,

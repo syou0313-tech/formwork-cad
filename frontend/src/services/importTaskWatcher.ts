@@ -160,19 +160,42 @@ export const importTaskWatcher = {
         }
     },
 
-    /** リロード後の追跡復帰（プロジェクトページの mount で呼ぶ） */
-    resume() {
+    /** リロード後の追跡復帰（プロジェクトページの mount で呼ぶ）
+
+    S10（2026-08-07）: sessionStorage は「同じタブ」の速い経路にすぎない。
+    別タブ・別ブラウザ・別PCでは空になり、走行中の取込が見えず中止にも
+    到達できなかった。projectId があればサーバの走行中タスク一覧
+    （background_tasks の事実）へフォールバックして進捗カードを復帰する。 */
+    async resume(projectId?: string) {
         if (timer) return; // 既に追跡中
         try {
             const raw = sessionStorage.getItem(SESSION_KEY);
-            if (!raw) return;
-            const saved = JSON.parse(raw);
-            if (saved?.taskId && saved?.projectId) {
+            if (raw) {
+                const saved = JSON.parse(raw);
+                if (saved?.taskId && saved?.projectId) {
+                    this.start({
+                        taskId: saved.taskId, projectId: saved.projectId,
+                        floorId: saved.floorId ?? null, startedAt: saved.startedAt,
+                    });
+                    return;
+                }
+            }
+        } catch { /* 壊れた保存値は無視（サーバ照会へ進む） */ }
+
+        if (!projectId) return;
+        try {
+            const { calculationApi } = await import('@/services/api');
+            const data = await calculationApi.listActiveTasks(projectId);
+            // この watcher が扱うのは取込系のみ（積算は Sidebar の実行UIが追跡する）
+            const target = (data.tasks ?? []).find(t =>
+                t.kind === 'import' || t.kind === 'import_batch' || t.kind === 'classify');
+            if (target) {
                 this.start({
-                    taskId: saved.taskId, projectId: saved.projectId,
-                    floorId: saved.floorId ?? null, startedAt: saved.startedAt,
+                    taskId: target.id, projectId,
+                    floorId: null,
+                    startedAt: Date.parse(target.created_at) || Date.now(),
                 });
             }
-        } catch { /* 壊れた保存値は無視 */ }
+        } catch { /* 照会失敗は致命的でない（従来どおり手動で再実行できる） */ }
     },
 };
