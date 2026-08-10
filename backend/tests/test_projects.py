@@ -932,6 +932,30 @@ class TestCalculationStalenessIsDetected:
         assert at is not None, "安全率を変えても要再計算が立たない"
         assert "安全率" in reason, reason
 
+    async def test_small_opening_threshold_change_marks_stale(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+        test_organization: Organization, test_user: User, auth_cookies: dict,
+    ):
+        """小開口控除の下限を変えたら立つ（2026-08-10 是正の回帰）
+
+        S9（2026-08-07）で閾値の器を作った際、QUANTITY_SETTING_KEYS への登録が
+        漏れていた。このキーは小開口の加算戻しとスラブ開口控除の両方に効く
+        数量入力なのに、変更しても要再計算バッジが立たず監査ログにも残らない＝
+        edge_face_policy と同じ「部材は1つも変わらないのに数量が変わる」最も
+        気づきにくい経路が無防備だった。
+        """
+        project, _, _ = await _seed_approvable_project(
+            async_db_session, test_organization, test_user)
+
+        resp = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {"small_opening_threshold_m2": 0.3}})
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["calculation_stale_at"] is not None, "応答が古い状態を返していない"
+
+        at, reason = await _stale(async_db_session, project.id)
+        assert at is not None, "小開口控除の下限を変えても要再計算が立たない"
+        assert "小開口" in reason, reason
+
     async def test_renaming_project_does_not_mark_stale(
         self, client: AsyncClient, async_db_session: AsyncSession,
         test_organization: Organization, test_user: User, auth_cookies: dict,

@@ -90,6 +90,11 @@ QUANTITY_SETTING_KEYS: dict[str, str] = {
     "edge_face_policy": "小口の扱い",
     "safety_factor": "安全率",
     "embedded_hardware": "打込み金物の設定",
+    # S9（2026-08-07）で追加された小開口控除の下限。B系統の加算戻しと
+    # スラブ開口控除の両方に効く数量入力（resolve_small_opening_threshold）。
+    # 2026-08-10 の調査で未登録が発覚: このキーを変えても要再計算バッジが立たず
+    # 監査ログにも残らない＝段階4-6 が塞いだ「古い数量が計算済みの顔で残る」穴の再発
+    "small_opening_threshold_m2": "小開口控除の下限",
 }
 
 # 記録に残る action_type のうち、**データを書き換えない**もの。これだけを除外し、

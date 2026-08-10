@@ -21,12 +21,26 @@ from uuid import UUID
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.spatial_calculation_service_v2 import jis_round
 
 logger = logging.getLogger(__name__)
+
+# 採用値（契約数量）の CASE。正典は calculation_service.py の読込ハイブリッド
+# （ロック=人間確定値 / HYBRID_B_TYPES=幾何B・NULLならA式へフォールバック / それ以外=A式）。
+# 旧実装は formwork_area_sfcgal の直読で採用値規則を通っておらず、
+# ①ロック部材の人間確定値が反映されない ②B値を持たない部材（特殊型枠など）が
+# 0 で出力される、の2点で他帳票（内訳書・画面）と食い違っていた（2026-08-10 是正）
+ADOPTED_AREA_SQL = """
+    CASE
+        WHEN COALESCE(m.is_locked, false) THEN COALESCE(m.formwork_area, 0.0)
+        WHEN m.type IN :b_types THEN COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0.0)
+        ELSE COALESCE(m.formwork_area, 0.0)
+    END
+"""
 
 
 # スタイル定義
@@ -84,11 +98,11 @@ class MLITExportService:
         ws["A3"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
 
         # 集計データ取得
-        summary_sql = text("""
+        summary_sql = text(f"""
             SELECT
                 m.type,
                 COUNT(m.id) as count,
-                SUM(COALESCE(m.formwork_area_sfcgal, 0)) as total_formwork,
+                SUM({ADOPTED_AREA_SQL}) as total_formwork,
                 SUM(COALESCE(m.concrete_volume, 0)) as total_concrete
             FROM members m
             JOIN floors f ON m.floor_id = f.id
@@ -104,8 +118,9 @@ class MLITExportService:
                     WHEN 'SLB' THEN 5
                     ELSE 99
                 END
-        """)
-        result = await db.execute(summary_sql, {"project_id": project_id})
+        """).bindparams(bindparam("b_types", expanding=True))
+        result = await db.execute(summary_sql, {
+            "project_id": project_id, "b_types": sorted(HYBRID_B_TYPES)})
         rows = result.fetchall()
 
         # テーブルヘッダー
@@ -188,7 +203,7 @@ class MLITExportService:
         ws["A2"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
 
         # データ取得
-        detail_sql = text("""
+        detail_sql = text(f"""
             SELECT
                 m.name,
                 m.type,
@@ -196,15 +211,16 @@ class MLITExportService:
                 COALESCE(m.width, 0) as width,
                 COALESCE(m.depth, 0) as depth,
                 COALESCE(m.height, 0) as height,
-                COALESCE(m.formwork_area_sfcgal, 0) as formwork,
+                {ADOPTED_AREA_SQL} as formwork,
                 COALESCE(m.concrete_volume, 0) as concrete
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :project_id
               AND COALESCE(m.is_deleted, false) = false
             ORDER BY f.elevation, m.type, m.name
-        """)
-        result = await db.execute(detail_sql, {"project_id": project_id})
+        """).bindparams(bindparam("b_types", expanding=True))
+        result = await db.execute(detail_sql, {
+            "project_id": project_id, "b_types": sorted(HYBRID_B_TYPES)})
         rows = result.fetchall()
 
         # テーブルヘッダー
@@ -260,12 +276,13 @@ class MLITExportService:
         ws["A1"].font = Font(name="游ゴシック", bold=True, size=14)
 
         # データ取得
-        floor_sql = text("""
+        floor_sql = text(f"""
             SELECT
                 f.name as floor_name,
                 f.elevation,
                 COUNT(m.id) as member_count,
-                SUM(COALESCE(m.formwork_area_sfcgal, 0)) as total_formwork,
+                -- LEFT JOIN で部材ゼロの階は m.* が全て NULL → CASE は ELSE 経由で 0.0
+                SUM({ADOPTED_AREA_SQL}) as total_formwork,
                 SUM(COALESCE(m.concrete_volume, 0)) as total_concrete
             FROM floors f
             LEFT JOIN members m ON m.floor_id = f.id
@@ -273,8 +290,9 @@ class MLITExportService:
             WHERE f.project_id = :project_id
             GROUP BY f.id, f.name, f.elevation
             ORDER BY f.elevation DESC
-        """)
-        result = await db.execute(floor_sql, {"project_id": project_id})
+        """).bindparams(bindparam("b_types", expanding=True))
+        result = await db.execute(floor_sql, {
+            "project_id": project_id, "b_types": sorted(HYBRID_B_TYPES)})
         rows = result.fetchall()
 
         # テーブルヘッダー

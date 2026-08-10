@@ -298,6 +298,60 @@ class TestMLITExport:
         assert resp.status_code == 200
         assert "spreadsheetml" in resp.headers["content-type"]
 
+    async def test_mlit_uses_adopted_area_rule(
+        self, client: AsyncClient, auth_cookies: dict,
+        async_db_session: AsyncSession, test_organization: Organization,
+        test_user: User,
+    ):
+        """国交省様式が採用値規則（ロック優先→B→A）を通ること（2026-08-10 是正の回帰）
+
+        旧実装は formwork_area_sfcgal の直読で、
+        ①ロック部材は人間確定値でなく古いB値が出る
+        ②B値を持たない部材（特殊型枠・未計算のB対象）は 0 で出る
+        ＝内訳書・画面（採用値CASE）と数字が食い違う帳票だった。
+        3分岐（locked / B対象のAフォールバック / A専用型）を1部材ずつ置いて
+        合計 10.00 + 7.50 + 3.25 = 20.75 を合計行で確認する。
+        旧実装ならこの合計は 99.0（ロック部材の古いB値だけ）になる。
+        """
+        import io
+
+        from openpyxl import load_workbook
+
+        project = Project(id=uuid4(), name="採用値規則テスト",
+                          organization_id=test_organization.id,
+                          created_by=test_user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        members = [
+            # ロック＝人間確定値 10.0 が正。古いB値 99.0 を拾ったら旧バグ
+            Member(id=uuid4(), floor_id=floor.id, type="COL", name="C1",
+                   width=0.8, height=3.0, depth=0.8, pos_x=0.0, pos_y=0.0, pos_z=1.5,
+                   is_locked=True, formwork_area=10.0, formwork_area_sfcgal=99.0),
+            # B対象だがB値なし＝A式 7.5 へフォールバック。直読なら 0
+            Member(id=uuid4(), floor_id=floor.id, type="COL", name="C2",
+                   width=0.8, height=3.0, depth=0.8, pos_x=5.0, pos_y=0.0, pos_z=1.5,
+                   formwork_area=7.5, formwork_area_sfcgal=None),
+            # A専用型（特殊型枠・HYBRID_B_TYPES 外）＝A式 3.25。直読なら 0
+            Member(id=uuid4(), floor_id=floor.id, type="MIZ", name="M1",
+                   width=1.0, height=1.0, depth=1.0, pos_x=10.0, pos_y=0.0, pos_z=0.5,
+                   formwork_area=3.25, formwork_area_sfcgal=None),
+        ]
+        async_db_session.add_all([project, floor, *members])
+        await async_db_session.commit()
+
+        resp = await client.get(
+            f"/api/projects/{project.id}/export/mlit/summary", cookies=auth_cookies)
+        assert resp.status_code == 200, resp.text
+
+        wb = load_workbook(io.BytesIO(resp.content), data_only=True)
+        ws = wb.active
+        total = None
+        for row in ws.iter_rows():
+            if row[0].value == "合計":
+                total = row[2].value  # 3列目=型枠面積(m²)
+        assert total is not None, "合計行が見つからない"
+        assert abs(float(total) - 20.75) < 0.005, \
+            f"採用値規則を通っていない: 合計={total}（期待 20.75・旧バグなら 99.0）"
+
 
 class TestGenericExport:
     """汎用フォーマットテスト"""
