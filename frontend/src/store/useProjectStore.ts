@@ -135,6 +135,9 @@ export interface Project {
     // 判定はサーバが持つ（画面で合計を比べて判断しない＝物差しを2本にしない）
     calculation_stale_at?: string | null;
     calculation_stale_reason?: string | null;
+    // 拾いの基準（2026-08-10 P0）。design=設計図（構造寸法）＝組向け／shop=施工図＝職人向け
+    quantity_basis?: 'design' | 'shop';
+    related_project_id?: string | null;
 }
 
 interface ProjectState {

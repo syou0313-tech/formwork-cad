@@ -7,7 +7,7 @@
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
 - active_implementation_plan: **なし**（plan-joyful-reddy は 2026-08-07 に S1〜S11＋最終検証まで全完了 → status: completed）
 - 提案（翔さん承認待ち）: docs/proposals/2026-08-07-ui-simplification.md（操作簡素化 U1〜U4。承認後に plans/ へ active 登録する）
-- 提案（翔さん承認待ち・2026-08-10）: docs/proposals/2026-08-10-dual-quantity-basis.md（**設計図拾い／施工図拾いの2系統**。檀社長「組に出すのは設計図ベース・職人に渡すのは施工図ベース」起点の検討書。推奨=別案件方式を骨格に P0 基準ラベル→P1 案件複製API→P2 差分レポートの段階案＋ヒアリング追問4件）
+- 提案→一部実装済み（2026-08-10）: docs/proposals/2026-08-10-dual-quantity-basis.md（**設計図拾い／施工図拾いの2系統**。**P0=基準ラベル＋現場紐付け＋帳票明示は翔さん承認「着手して下さい」で同日実装完了**。P1=案件複製APIは檀社長ヒアリング追問4件の回答待ち・P2=差分レポートは P1 後）
 - 完了済み前プラン: /home/syou/.claude/plans/plan-joyful-reddy.md（実案件教訓対応 S1〜S11・2026-08-07全完了）／ docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
 - parent_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（100点ロードマップ。AI側残ゼロ宣言済＝停止中）
 - active_child_plan: /home/syou/.claude/plans/formwork-cad-import-trust.md（WS-G フル版のみ翔さん判断待ち＝停止中）
@@ -15,11 +15,31 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-10（**設計図拾い／施工図拾いの2系統の検討書**＋調査副産物の既存バグ2件是正。詳細=REPORT.md「2026-08-10」）
+**最終更新**: 2026-08-10（検討書＋既存バグ2件是正 → **P0 実装完了＝基準ラベル・現場紐付け・帳票への基準明示**。詳細=REPORT.md「2026-08-10（続き）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-10（続き） P0 実装完了: 拾いの基準ラベル＋現場紐付け＋帳票への基準明示
+
+翔さん「着手して下さい」で検討書の P0 を同日実装。**全詳細=REPORT.md「2026-08-10（続き）」**。
+
+- **migration `20260810_quantity_basis`**（dev適用済み）: `projects.quantity_basis`
+  （'design'=設計図（構造寸法）＝組向け／'shop'=施工図＝職人向け・CHECK制約・既定design）＋
+  `related_project_id`（現場の対・同一組織限定・自己参照拒否）。**既存15案件は全件 design へ確定**
+- **帳票に「数量の基準」を明示**: 国交省様式3帳票ヘッダ・根拠書PDF表紙・
+  内訳書は**タイトルへ併記**（「型枠工事 内訳書【設計図（構造寸法）ベース】」）
+- ⚠ **内訳書は行を増やさない**が教訓: 基準の独立行を挿すと冒頭サマリ固定行（SUMMARY_ROW）を
+  上書きし本文行位置の回帰テスト15件が赤＝**この帳票は行構成が檀社長フォーマットの契約**。
+  情報追加は既存セルへの併記で行う（SUMMARY_ROW の註に明文化）
+- **UI**: 作成フォームで基準を選択（既定=設計図）・一覧カードとエディタヘッダに
+  「設計図拾い／施工図拾い」バッジ（施工図は琥珀色）
+- 基準の訂正は監査ログ（SETTINGS_UPDATE）に残る・要再計算は立てない（計算入力ではない）
+- **検証**: 新規テスト12件・影響4ファイル209 passed・実機スモーク（UI作成→バッジ→console 0）・
+  tsc新規0・next build成功・frontend再ビルド反映済み・全スイートは最終値をREPORTに記録
+- **残（P1・檀社長ヒアリング待ち）**: 案件複製API（施工図案件を設計図案件の複製から作る）→
+  紐付け設定UI もこのとき（対を作る手段が無い現状は器のみ）。P2=設計vs施工の差分レポート
 
 ### 🟢 2026-08-10 設計図拾い／施工図拾いの2系統: 検討書＋既存バグ2件是正
 

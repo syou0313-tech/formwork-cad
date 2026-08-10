@@ -24,10 +24,22 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.calculation_constants import HYBRID_B_TYPES, quantity_basis_label
 from src.services.spatial_calculation_service_v2 import jis_round
 
 logger = logging.getLogger(__name__)
+
+
+async def _basis_line(db: AsyncSession, project_id: UUID) -> str:
+    """帳票ヘッダに刷る「数量の基準」行（2026-08-10 P0）。
+
+    組（元請）へ出す数字は設計図（構造寸法）ベース・職人へは施工図ベースという
+    業務構造（檀社長 2026-08-10）を帳票側に明示し、出し先の取り違えを防ぐ
+    """
+    basis = (await db.execute(
+        text("SELECT quantity_basis FROM projects WHERE id = :pid"),
+        {"pid": project_id})).scalar()
+    return f"数量の基準: {quantity_basis_label(basis)}"
 
 # 採用値（契約数量）の CASE。正典は calculation_service.py の読込ハイブリッド
 # （ロック=人間確定値 / HYBRID_B_TYPES=幾何B・NULLならA式へフォールバック / それ以外=A式）。
@@ -96,6 +108,7 @@ class MLITExportService:
 
         ws["A2"] = f"工事名称: {project_name}"
         ws["A3"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
+        ws["A4"] = await _basis_line(db, project_id)
 
         # 集計データ取得
         summary_sql = text(f"""
@@ -201,6 +214,7 @@ class MLITExportService:
         ws["A1"].alignment = CENTER_ALIGN
 
         ws["A2"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
+        ws["A3"] = await _basis_line(db, project_id)
 
         # データ取得
         detail_sql = text(f"""
@@ -273,6 +287,7 @@ class MLITExportService:
 
         # ヘッダー
         ws["A1"] = "階別集計表"
+        ws["A2"] = await _basis_line(db, project_id)
         ws["A1"].font = Font(name="游ゴシック", bold=True, size=14)
 
         # データ取得

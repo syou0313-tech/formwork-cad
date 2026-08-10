@@ -122,6 +122,20 @@ PRIORITY_MAP = {
 HYBRID_B_TYPES = ('COL', 'GIR', 'BEM', 'WAL', 'SLB', 'SLA', 'FND', 'FGB', 'PAR', 'HRW', 'DOM')
 
 
+# 拾いの基準（projects.quantity_basis・2026-08-10 P0）の表示ラベル。
+# 檀社長の業務構造:「組（元請）に出すのは設計図ベース／職人に渡すのは施工図ベース」。
+# 帳票に必ず刷る＝この数字がどちらの図面から拾ったものかを、出し先が取り違えないため
+QUANTITY_BASIS_LABELS = {
+    "design": "設計図（構造寸法）ベース",
+    "shop": "施工図ベース",
+}
+
+
+def quantity_basis_label(basis) -> str:
+    """拾いの基準の表示ラベル。未知の値は隠さずそのまま見せる（沈黙を作らない）"""
+    return QUANTITY_BASIS_LABELS.get(basis, f"不明（{basis}）")
+
+
 # 開口（openings テーブル）を型枠数量へ反映する部材型（2026-08-01 段階1-4）。
 # 積算A: estimation_service._calc_wall（両面控除）/ _calc_slab（底面1面控除）
 # 幾何B: spatial_queries.SELECT_WALL_OPENINGS（小開口の加算戻し）

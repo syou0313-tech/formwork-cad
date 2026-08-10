@@ -66,8 +66,10 @@ from uuid import UUID
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.calculation_constants import quantity_basis_label
 from src.services.breakdown_axes import (
     SUPPORT_HEIGHT_UNSET_LABEL,
     SUPPORT_HEIGHT_UNSET_NOTE,
@@ -119,6 +121,10 @@ ZERO_PRICE_NOTE = "単価0円"
 # 件数をまとめて出すときの見出し。未登録と 0 円の両方を数えていることを明示する
 PRICE_ISSUE_NOTE = "単価未設定・0円"
 # 冒頭サマリを置く行（既存のレイアウトを崩さないよう、タイトル直下の空行を使う）
+# 冒頭サマリ（⚠警告）の固定行（1=タイトル / 2=プロジェクト名+出力日 / 3=空行＝ここへ書く）。
+# ⚠ この内訳書は檀社長の社内フォーマット＝**行構成が契約**。行の挿入・削除をすると
+# 本文の行位置を検証している回帰テスト群が正しく赤になる（2026-08-10 に基準行の挿入で実証）。
+# 情報を足すときは既存セルへの併記で行う（数量の基準はタイトルへ併記した）
 SUMMARY_ROW = 3
 
 # ============================================================
@@ -493,6 +499,20 @@ class InternalBreakdownExportService:
         # members と calculation_reasons が書き換わっていた。
         # 未計算なら 409（ProjectNotCalculatedError）＝黙って計算しない。
         calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+
+        # 拾いの基準（2026-08-10 P0）。この内訳書がどちらの図面から拾った数字かを
+        # ヘッダに刷る（組へ出すのは設計図ベース＝出し先の取り違え防止）。
+        # .first() を使う（このメソッドの単体テストは .first() だけを実装した
+        # モック db を渡す契約・下の _org_row と同じ流儀）。db=None も同契約＝
+        # 行構成は本番と同じに保ち、値だけ「未取得」と明示する（黙って設計図と決めつけない）
+        if db is not None:
+            _basis_row = (await db.execute(
+                text("SELECT quantity_basis FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)})).first()
+            basis_title = quantity_basis_label(_basis_row[0] if _basis_row else None)
+        else:
+            # db=None は単体テスト（計算モック）の契約。黙って設計図と決めつけない
+            basis_title = "基準未取得"
         summary = calc_result.get("summary", {}) or {}
         # コア型枠の行（部位グループ × 階 × 型枠区分）。集計はここでやり直さない
         breakdown_rows = normalize_breakdown_rows(summary)
@@ -630,7 +650,10 @@ class InternalBreakdownExportService:
         row = 1
 
         # === タイトル ===
-        title_cell = ws.cell(row=row, column=1, value="型枠工事 内訳書")
+        # 数量の基準はタイトルへ併記（2026-08-10 P0）。この紙がどちらの図面から
+        # 拾った数字かを1行目で言い切る＝組（元請）と職人の取り違え防止。
+        # 独立行にしない理由: この帳票は行構成が檀社長フォーマットの契約（上の SUMMARY_ROW 註）
+        title_cell = ws.cell(row=row, column=1, value=f"型枠工事 内訳書【{basis_title}】")
         title_cell.font = TITLE_FONT
         title_cell.alignment = CENTER_ALIGN
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=LAST_COL)

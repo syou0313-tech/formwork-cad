@@ -32,6 +32,9 @@ interface Project {
     // 旧実装は存在しない列（members.is_dirty）を見ていたため**常に「計算済み」**だった
     calculation_stale_at?: string | null;
     calculation_stale_reason?: string | null;
+    // 拾いの基準（2026-08-10 P0）。design=設計図（構造寸法）＝組向け／shop=施工図＝職人向け
+    quantity_basis?: 'design' | 'shop';
+    related_project_id?: string | null;
 }
 
 export default function ProjectsPage() {
@@ -42,6 +45,8 @@ export default function ProjectsPage() {
     const [error, setError] = useState<string | null>(null);
     const [isCreating, setIsCreating] = useState(false);
     const [newProjectName, setNewProjectName] = useState('');
+    // 拾いの基準。既定=設計図（見積の入口は設計図しか無い段階が普通のため）
+    const [newProjectBasis, setNewProjectBasis] = useState<'design' | 'shop'>('design');
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [confirmDelete, setConfirmDelete] = useState<{ id: string, name: string } | null>(null);
 
@@ -71,7 +76,9 @@ export default function ProjectsPage() {
 
         try {
             setIsCreating(true);
-            const res = await projectsApi.create({ name: newProjectName });
+            const res = await projectsApi.create({
+                name: newProjectName, quantity_basis: newProjectBasis,
+            });
             const newProject = res.data;
             toast.success('プロジェクトを作成しました');
             router.push(`/projects/${newProject.id}`);
@@ -185,6 +192,19 @@ export default function ProjectsPage() {
                             className="flex-1 bg-[#0a0a0f] border border-gray-600 rounded-lg px-4 py-3 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
                             disabled={isCreating}
                         />
+                        {/* 拾いの基準（2026-08-10 P0）。組へ出す見積は設計図ベース・
+                            職人への作業指示は施工図ベース、という檀社長の業務構造を
+                            案件の入口で宣言する。後からの機械判定は不可能なため作成時に問う */}
+                        <select
+                            value={newProjectBasis}
+                            onChange={(e) => setNewProjectBasis(e.target.value as 'design' | 'shop')}
+                            disabled={isCreating}
+                            title="どちらの図面から数量を拾う現場か（帳票に明示されます）"
+                            className="bg-[#0a0a0f] border border-gray-600 rounded-lg px-3 py-3 focus:outline-none focus:border-blue-500"
+                        >
+                            <option value="design">設計図から拾う（組への見積用）</option>
+                            <option value="shop">施工図から拾う（職人への指示用）</option>
+                        </select>
                         <button
                             type="submit"
                             disabled={!newProjectName.trim() || isCreating}
@@ -229,9 +249,22 @@ export default function ProjectsPage() {
                                 >
                                     {/* ヘッダー */}
                                     <div className="flex justify-between items-start mb-3">
-                                        <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
-                                            {project.name}
-                                        </h3>
+                                        <div>
+                                            <h3 className="text-lg font-bold text-white group-hover:text-blue-400 transition-colors leading-tight">
+                                                {project.name}
+                                            </h3>
+                                            {/* 拾いの基準（2026-08-10 P0）。施工図の現場だけ色を変えて目立たせる */}
+                                            <span
+                                                title={project.quantity_basis === 'shop'
+                                                    ? '施工図から拾う現場（職人への指示用の数量）'
+                                                    : '設計図（構造寸法）から拾う現場（組への見積用の数量）'}
+                                                className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-medium ${project.quantity_basis === 'shop'
+                                                    ? 'bg-amber-900/60 text-amber-300 border border-amber-700'
+                                                    : 'bg-gray-800 text-gray-400 border border-gray-700'}`}
+                                            >
+                                                {project.quantity_basis === 'shop' ? '施工図拾い' : '設計図拾い'}
+                                            </span>
+                                        </div>
                                         {getStatusBadge(project.calculation_status,
                                             project.calculation_stale_reason,
                                             project.calculation_stale_at)}

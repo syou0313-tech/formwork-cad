@@ -295,6 +295,20 @@ class Project(Base):
     # 理由を出さないバッジは「とりあえず押しておく」になって形骸化する。
     calculation_stale_reason = Column(String(200), nullable=True)
 
+    # 拾いの基準（2026-08-10 P0・docs/proposals/2026-08-10-dual-quantity-basis.md）。
+    #   'design' = 設計図（構造寸法）から拾う＝組（元請）への見積・請求用（数量多い側）
+    #   'shop'   = 施工図から拾う＝職人への作業指示用（数量少ない側）
+    # ラベル＝宣言であって計算入力ではない（数量計算はこの列を読まない・stale も立てない）。
+    # 既定 'design'。既存案件は migration の server_default で全件 'design' に確定
+    # （現存データは全て構造図由来＝この断言は 2026-08-10 時点でしかできない）。
+    # 値の語彙は DB の CHECK 制約でも固定（ck_projects_quantity_basis）
+    quantity_basis = Column(String(10), nullable=False, server_default="design")
+    # 同じ現場の対になる案件（設計図案件⇔施工図案件）。対を作る手段（案件複製API）は
+    # P1＝檀社長ヒアリング後。SET NULL＝対が消えても案件本体は壊さない
+    related_project_id = Column(UUID(as_uuid=True),
+                                ForeignKey("projects.id", ondelete="SET NULL"),
+                                nullable=True)
+
     # Relationships
     organization = relationship("Organization", back_populates="projects")
     creator = relationship("User", back_populates="created_projects")

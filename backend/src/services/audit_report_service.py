@@ -25,6 +25,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.services.calculation_constants import quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
 from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
@@ -298,9 +299,15 @@ class AuditReportService:
         classification_tolerance = TOTAL_MATCH_TOLERANCE * (
             len(by_classification) + len(special_formwork) + 1)
 
+        # 拾いの基準（2026-08-10 P0）。この根拠書がどちらの図面から拾った数字かを表紙に刷る
+        _basis = (await db.execute(
+            text("SELECT quantity_basis FROM projects WHERE id = :pid"),
+            {"pid": str(project_id)})).scalar()
+
         return {
             "project_id": str(project_id),
             "project_name": project_name,
+            "quantity_basis_label": quantity_basis_label(_basis),
             "generated_at": datetime.now(),
             "standard": calc_result.get("standard", "公共建築数量積算基準"),
             "summary": summary,
@@ -440,6 +447,9 @@ class AuditReportService:
         c.drawString(margin_left, y, f"出力日: {data['generated_at'].strftime('%Y年%m月%d日')}")
         y -= 8 * mm
         c.drawString(margin_left, y, f"準拠基準: {data['standard']}")
+        y -= 8 * mm
+        # どちらの図面から拾った数字か（組へ出すのは設計図ベース＝出し先の取り違え防止）
+        c.drawString(margin_left, y, f"数量の基準: {data['quantity_basis_label']}")
         y -= 12 * mm
 
         # === 承認情報 ===

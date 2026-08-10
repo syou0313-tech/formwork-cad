@@ -189,6 +189,55 @@ class TestPermissions:
 
         assert response.status_code == 403
 
+    async def test_viewer_cannot_update_project(
+        self,
+        client: AsyncClient,
+        async_db_session: AsyncSession,
+        test_organization: Organization,
+        test_user: User,
+        auth_cookies: dict,
+    ):
+        """viewerはプロジェクト更新不可（2026-08-10 敵対レビュー是正の回帰）
+
+        作成・削除・承認には権限チェックが元からあるのに更新だけ無く、
+        閲覧専用ユーザーが名前・案件設定（小口の扱い＝数量に効く）・
+        拾いの基準を書き換えられる状態だった。
+        """
+        from src.core.security import create_access_token, get_password_hash
+
+        created = await client.post("/api/projects", cookies=auth_cookies,
+                                    json={"name": "viewer更新テスト"})
+        pid = created.json()["id"]
+
+        viewer = User(
+            id=uuid4(),
+            organization_id=test_organization.id,
+            email="viewer_update@test.com",
+            hashed_password=get_password_hash("password123"),
+            role="viewer",
+        )
+        async_db_session.add(viewer)
+        await async_db_session.commit()
+        viewer_token = create_access_token(
+            user_id=viewer.id,
+            organization_id=viewer.organization_id,
+            role=viewer.role,
+        )
+
+        response = await client.put(
+            f"/api/projects/{pid}",
+            cookies={"access_token": viewer_token},
+            json={"quantity_basis": "shop",
+                  "settings": {"edge_face_policy": "exclude"}},
+        )
+        assert response.status_code == 403
+
+        # 書き換わっていないこと（拒否の実効性）
+        current = (await client.get(f"/api/projects/{pid}",
+                                    cookies=auth_cookies)).json()
+        assert current["quantity_basis"] == "design"
+        assert (current.get("settings") or {}).get("edge_face_policy") is None
+
 
 # =============================================================================
 # 確定（承認）の不変性 — 2026-08-03 段階4-1 / 4-3 / 4-4

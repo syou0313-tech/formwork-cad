@@ -115,8 +115,22 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 <HistoryControl />
 
                 <div className="flex-1 flex items-center gap-4">
-                    <div className="text-sm text-muted-foreground">
-                        {currentProject?.name || 'No Project'}
+                    <div className="text-sm text-muted-foreground flex items-center gap-2">
+                        <span>{currentProject?.name || 'No Project'}</span>
+                        {/* 拾いの基準（2026-08-10 P0）。この画面の数量がどちらの図面由来かを常時明示。
+                            ヘッダーは 1440px で満杯（4-6 の実測）のため最小の文字数に留める */}
+                        {currentProject && (
+                            <span
+                                title={currentProject.quantity_basis === 'shop'
+                                    ? '施工図から拾う現場（職人への指示用の数量）'
+                                    : '設計図（構造寸法）から拾う現場（組への見積用の数量）'}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${currentProject.quantity_basis === 'shop'
+                                    ? 'bg-amber-900/60 text-amber-300 border-amber-700'
+                                    : 'bg-secondary text-muted-foreground border-border'}`}
+                            >
+                                {currentProject.quantity_basis === 'shop' ? '施工図拾い' : '設計図拾い'}
+                            </span>
+                        )}
                     </div>
                     {/* WS-F: 積算準備チェック（足りない物を常時可視化） */}
                     <ReadinessChips />

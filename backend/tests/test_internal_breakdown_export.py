@@ -12,7 +12,10 @@ import pytest
 from openpyxl import load_workbook
 
 from src.services import internal_breakdown_export_service as ibe_module
-from src.services.internal_breakdown_export_service import InternalBreakdownExportService
+from src.services.internal_breakdown_export_service import (
+    SUMMARY_ROW,
+    InternalBreakdownExportService,
+)
 
 
 def _make_calc_result(by_classification=None, special_formwork=None, auxiliary_items=None,
@@ -102,7 +105,10 @@ class TestExportBasicStructure:
         out = await InternalBreakdownExportService.export(db=None, project_id=uuid4(), project_name="UACJ-test")
         wb = _load_xlsx(out)
         ws = wb["内訳書"]
-        assert ws.cell(row=1, column=1).value == "型枠工事 内訳書"
+        # タイトルには拾いの基準が併記される（2026-08-10 P0・行構成は従来のまま）。
+        # db=None（このモック契約）では基準を取得できないため「基準未取得」と明示する
+        assert str(ws.cell(row=1, column=1).value).startswith("型枠工事 内訳書")
+        assert ws.cell(row=1, column=1).value == "型枠工事 内訳書【基準未取得】"
 
     @pytest.mark.asyncio
     async def test_project_name_appears(self, mock_estimation):
@@ -527,7 +533,7 @@ class TestExcelMissingUnitPrice:
             db=None, project_id=uuid4(), project_name="test")
         ws = _load_xlsx(out)["内訳書"]
 
-        summary = str(ws.cell(row=3, column=1).value or "")
+        summary = str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
         assert "単価未設定・0円 2 件" in summary, f"冒頭サマリが出ていない: {summary}"
 
     @pytest.mark.asyncio
@@ -559,7 +565,7 @@ class TestExcelMissingUnitPrice:
         ws = _load_xlsx(out)["内訳書"]
 
         # コア2 + 特殊1 + 補助1 + 金物1 = 5 件
-        assert "単価未設定・0円 5 件" in str(ws.cell(row=3, column=1).value or "")
+        assert "単価未設定・0円 5 件" in str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
 
     @pytest.mark.asyncio
     async def test_registered_price_removes_warning(self, mock_estimation, mock_price_map):
@@ -586,7 +592,7 @@ class TestExcelMissingUnitPrice:
         assert ws.cell(row=7, column=6).value == 5900.0
         # 備考は空（openpyxl は空文字を None として保存する）
         assert not ws.cell(row=6, column=8).value
-        assert ws.cell(row=3, column=1).value is None, "全行登録済みなのに冒頭サマリが出ている"
+        assert ws.cell(row=SUMMARY_ROW, column=1).value is None, "全行登録済みなのに冒頭サマリが出ている"
         total_row = _find_first_row_with_value(ws, 2, "合計")
         assert ws.cell(row=total_row, column=8).value is None
 
@@ -603,7 +609,7 @@ class TestExcelMissingUnitPrice:
         assert not ws.cell(row=6, column=8).value
         assert ws.cell(row=7, column=6).value is None
         assert ws.cell(row=7, column=8).value == "単価未設定"
-        assert "単価未設定・0円 1 件" in str(ws.cell(row=3, column=1).value or "")
+        assert "単価未設定・0円 1 件" in str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
 
 
 class TestZeroUnitPriceIsWarned:
@@ -633,7 +639,7 @@ class TestZeroUnitPriceIsWarned:
         assert ws.cell(row=6, column=6).fill.start_color.rgb.endswith("FFC7CE")
         # 単価が入っている行は警告しない（0円だけを識別できていることの確認）
         assert not ws.cell(row=7, column=8).value
-        assert "単価未設定・0円 1 件" in str(ws.cell(row=3, column=1).value or "")
+        assert "単価未設定・0円 1 件" in str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
 
     @pytest.mark.asyncio
     async def test_rows_flag_zero_price(self, mock_estimation, mock_price_map):
@@ -1486,7 +1492,7 @@ class TestStoryHeightUnsetIsNotGuessed:
                     column=8).value or "")
         assert SUPPORT_HEIGHT_UNSET_LABEL in str(
             ws.cell(row=_find_first_row_with_value(ws, 2, "合計"), column=8).value or "")
-        summary = str(ws.cell(row=3, column=1).value or "")
+        summary = str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
         assert SUPPORT_HEIGHT_UNSET_LABEL in summary, f"冒頭サマリに出ていない: {summary}"
 
     @pytest.mark.asyncio
@@ -1568,7 +1574,7 @@ class TestLegacyRowsAreNotWarnedAboutHeight:
             db=None, project_id=uuid4(), project_name="test")
         ws = _load_xlsx(out)["内訳書"]
 
-        assert SUPPORT_HEIGHT_UNSET_LABEL not in str(ws.cell(row=3, column=1).value or "")
+        assert SUPPORT_HEIGHT_UNSET_LABEL not in str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
         for r in (6, 7):
             assert ws.cell(row=r, column=8).value == "単価未設定"
 
@@ -1762,7 +1768,7 @@ class TestLaborRatioUnsetIsNotSilent:
         # 件数（2行とも未設定）を合計・冒頭サマリでも申告する
         total_row = _find_first_row_with_value(ws, 2, "合計")
         assert "労務比率未設定 2 件" in str(ws.cell(row=total_row, column=8).value or "")
-        assert "労務比率未設定" in str(ws.cell(row=3, column=1).value or "")
+        assert "労務比率未設定" in str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
 
     @pytest.mark.asyncio
     async def test_total_does_not_claim_to_include_welfare(
@@ -1841,7 +1847,8 @@ class TestLaborRatioSaysWhereToFixIt:
         from src.services.internal_breakdown_export_service import (
             LABOR_RATIO_KEY_HINT_LIMIT,
             labor_ratio_hint,
-        )
+            SUMMARY_ROW,
+)
 
         assert labor_ratio_hint([]) == ""
         assert labor_ratio_hint([None, ""]) == ""
@@ -1918,7 +1925,7 @@ class TestLaborRatioSaysWhereToFixIt:
         ws = _load_xlsx(out)["内訳書"]
 
         welfare_note = str(ws.cell(row=_welfare_row(ws), column=8).value or "")
-        summary = str(ws.cell(row=3, column=1).value or "")
+        summary = str(ws.cell(row=SUMMARY_ROW, column=1).value or "")
         for text in (welfare_note, summary):
             assert "CORE:NORMAL:FOUNDATION" in text, (
                 f"労務比率をどの行に入れればよいか書かれていない: {text!r}")

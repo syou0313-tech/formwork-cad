@@ -93,10 +93,13 @@ api.interceptors.response.use(
 // Projects API
 export const projectsApi = {
     list: () => api.get('/api/projects'),
-    create: (data: { name: string; description?: string }) => api.post('/api/projects', data),
+    create: (data: { name: string; description?: string; quantity_basis?: 'design' | 'shop' }) =>
+        api.post('/api/projects', data),
     get: (id: string) => api.get(`/api/projects/${id}`),
-    update: (id: string, data: { name?: string; description?: string; settings?: Record<string, unknown> }) =>
-        api.put(`/api/projects/${id}`, data),
+    update: (id: string, data: {
+        name?: string; description?: string; settings?: Record<string, unknown>;
+        quantity_basis?: 'design' | 'shop'; related_project_id?: string | null;
+    }) => api.put(`/api/projects/${id}`, data),
     delete: (id: string) => api.delete(`/api/projects/${id}`),
     importDxf: async (projectId: string, floorId: string, file: File) => {
         const formData = new FormData();

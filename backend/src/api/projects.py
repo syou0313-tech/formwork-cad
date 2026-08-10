@@ -3,12 +3,13 @@
 """
 import functools
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -61,6 +62,10 @@ class ProjectCreate(BaseModel):
     """プロジェクト作成リクエスト"""
     name: str
     description: str | None = None
+    # 拾いの基準（2026-08-10 P0）。'design'=設計図（構造寸法）＝組向け／'shop'=施工図＝職人向け。
+    # 既定は design（見積の入口は設計図しか無い段階が普通のため）。
+    # 作成時に人が宣言する＝後から「この案件はどちらの図面から拾ったか」を推測しないための入口
+    quantity_basis: Literal["design", "shop"] = "design"
 
 
 def _wkt(geometry) -> str | None:
@@ -177,6 +182,10 @@ class ProjectResponse(BaseModel):
     # （合計値の一致を画面側で判定させない＝判定の正典をサーバに1本化する）
     calculation_stale_at: datetime | None = None
     calculation_stale_reason: str | None = None
+    # 拾いの基準（2026-08-10 P0）。'design'=設計図（構造寸法）／'shop'=施工図
+    quantity_basis: str = "design"
+    # 同じ現場の対になる案件（設計図案件⇔施工図案件・未設定は None）
+    related_project_id: UUID | None = None
 
 
 class ProjectUpdate(BaseModel):
@@ -184,6 +193,12 @@ class ProjectUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
     settings: dict | None = None
+    # 拾いの基準の訂正用（作成時の選び間違いを直せる必要がある）。
+    # 変更は監査ログに残す。数量計算の入力ではないため要再計算は立てない
+    quantity_basis: Literal["design", "shop"] | None = None
+    # 現場の対の紐付け。None での上書き（紐付け解除）と「未指定」を区別するため、
+    # 適用判定は model_fields_set で行う
+    related_project_id: UUID | None = None
 
 
 @router.get("", response_model=dict)
@@ -276,6 +291,9 @@ async def list_projects(
             # 一覧のバッジに「なぜ古いのか」を出す（理由の無い警告は押し流される）
             "calculation_stale_at": p.calculation_stale_at,
             "calculation_stale_reason": p.calculation_stale_reason,
+            # 拾いの基準（2026-08-10 P0）。一覧バッジで設計図/施工図を常時見せる
+            "quantity_basis": p.quantity_basis,
+            "related_project_id": p.related_project_id,
         })
 
     return {
@@ -297,6 +315,8 @@ async def create_project(
         description=project_in.description,
         organization_id=org_id,  # 組織に紐付け
         created_by=current_user.id,  # 作成者を記録
+        # 拾いの基準（設計図/施工図）は作成時に人が宣言する（2026-08-10 P0）
+        quantity_basis=project_in.quantity_basis,
     )
 
     # 権限チェック: MEMBER以上
@@ -324,6 +344,8 @@ async def create_project(
         name=project.name,
         description=project.description,
         created_at=project.created_at,
+        quantity_basis=project.quantity_basis,
+        related_project_id=project.related_project_id,
         floors=[
             FloorResponse(id=floor.id, name=floor.name, elevation=floor.elevation)
         ]
@@ -366,6 +388,8 @@ async def get_project(
         settings=project.settings,
         calculation_stale_at=project.calculation_stale_at,
         calculation_stale_reason=project.calculation_stale_reason,
+        quantity_basis=project.quantity_basis,
+        related_project_id=project.related_project_id,
         floors=[
             FloorResponse(
                 id=f.id,
@@ -430,6 +454,15 @@ async def update_project(
     _editable=Depends(require_project_editable),
 ):
     """プロジェクトを更新（S1-E: settings 含む）"""
+    # 権限チェック: MEMBER以上（2026-08-10 敵対レビュー是正）。
+    # 作成・削除・承認には元からあるのに更新だけ無く、閲覧専用ユーザーが
+    # 名前・案件設定（小口の扱い等）・拾いの基準を書き換えられる状態だった
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="プロジェクトを更新する権限がありません"
+        )
+
     result = await db.execute(
         select(Project)
         .options(
@@ -444,10 +477,54 @@ async def update_project(
     if not project:
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
 
+    # 現場の対の紐付けの**検証を先に**行う（2026-08-10 敵対レビュー是正:
+    # 変更を ORM へ載せた後に検証クエリを打つと、autoflush が載せ済みの変更を
+    # 先に flush し得る＝拒否したはずの更新の一部が残る形。検証→変更の順に固定）。
+    # 「未指定」と「None での解除」は model_fields_set で区別する
+    link_requested = "related_project_id" in project_in.model_fields_set
+    if link_requested:
+        rid = project_in.related_project_id
+        if rid is not None:
+            if rid == project_id:
+                raise HTTPException(status_code=400,
+                                    detail="自分自身を対の案件にはできません")
+            # 紐付け先も **同じ組織** に限る（他社案件への紐付け＝情報漏えいの入口を作らない）。
+            # 存在しない場合と他組織の場合を応答で区別しない（一覧可能性を漏らさない）
+            rel = (await db.execute(
+                select(Project.id).where(Project.id == rid)
+                .where(Project.organization_id == org_id))).scalar_one_or_none()
+            if rel is None:
+                raise HTTPException(status_code=404,
+                                    detail="紐付け先の案件が見つかりません")
+
     if project_in.name is not None:
         project.name = project_in.name
     if project_in.description is not None:
         project.description = project_in.description
+
+    # 拾いの基準の訂正（2026-08-10 P0）。宣言の変更＝出力物の意味が変わるため
+    # 監査ログに残す（下の SETTINGS_UPDATE と同じ器に相乗り）。
+    # 数量計算の入力ではないので要再計算は立てない。
+    # 承認済み案件は入口の require_project_editable が409で止める＝承認後に基準を
+    # 直したい場合は承認取消→訂正→再承認（他の訂正と同じ経路）が正
+    basis_change: dict | None = None
+    if (project_in.quantity_basis is not None
+            and project_in.quantity_basis != project.quantity_basis):
+        basis_change = {"old": {"quantity_basis": project.quantity_basis},
+                        "new": {"quantity_basis": project_in.quantity_basis}}
+        project.quantity_basis = project_in.quantity_basis
+
+    # 紐付けの変更も監査対象（2026-08-10 敵対レビュー是正: 基準は記録されるのに
+    # 紐付けは無記録だった）。値は UUID を文字列化して残す
+    link_change: dict | None = None
+    if link_requested and project.related_project_id != project_in.related_project_id:
+        link_change = {
+            "old": {"related_project_id":
+                    str(project.related_project_id) if project.related_project_id else None},
+            "new": {"related_project_id":
+                    str(project_in.related_project_id) if project_in.related_project_id else None},
+        }
+        project.related_project_id = project_in.related_project_id
 
     # 案件設定のうち **数量計算の入力**（小口の扱い・安全率・打込み金物）が変わったら
     # 「要再計算」を立てる（2026-08-03 段階4-6）。
@@ -485,21 +562,39 @@ async def update_project(
         project.calculation_stale_at = marked_at
         project.calculation_stale_reason = stale_reason
 
-    if quantity_setting_change:
-        # log_operations が commit を担う（記録に失敗したら設定変更ごと巻き戻る）
-        await db.flush()
-        await log_operations(db, [build_entry(
-            user_id=current_user.id,
-            project_id=project_id,
-            action_type=ACTION_SETTINGS_UPDATE,
-            target_table="projects",
-            target_id=project_id,
-            target_name=project.name,
-            old_value=quantity_setting_change["old"],
-            new_value=quantity_setting_change["new"],
-        )])
-    else:
-        await db.commit()
+    # 拾いの基準・現場の対の変更も同じ SETTINGS_UPDATE の器で記録する
+    # （「誰が・いつ・どちらからどちらへ」＝出力物の意味の変更履歴）
+    for extra in (basis_change, link_change):
+        if extra:
+            if quantity_setting_change is None:
+                quantity_setting_change = {"old": {}, "new": {}}
+            quantity_setting_change["old"].update(extra["old"])
+            quantity_setting_change["new"].update(extra["new"])
+
+    try:
+        if quantity_setting_change:
+            # log_operations が commit を担う（記録に失敗したら設定変更ごと巻き戻る）
+            await db.flush()
+            await log_operations(db, [build_entry(
+                user_id=current_user.id,
+                project_id=project_id,
+                action_type=ACTION_SETTINGS_UPDATE,
+                target_table="projects",
+                target_id=project_id,
+                target_name=project.name,
+                old_value=quantity_setting_change["old"],
+                new_value=quantity_setting_change["new"],
+            )])
+        else:
+            await db.commit()
+    except IntegrityError:
+        # 紐付け先の存在チェックと commit の間に相手案件が削除された競合（2026-08-10
+        # 敵対レビュー是正）。素通しすると未翻訳の 500 になり、利用者には
+        # 「システムが壊れた」に見える。事実（相手が消えた）をそのまま伝える
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="紐付け先の案件が削除されました。画面を再読み込みしてください")
 
     # 再クエリ（commit後は selectinload が無効になるため）
     result2 = await db.execute(
@@ -521,6 +616,8 @@ async def update_project(
         settings=project.settings,
         calculation_stale_at=project.calculation_stale_at,
         calculation_stale_reason=project.calculation_stale_reason,
+        quantity_basis=project.quantity_basis,
+        related_project_id=project.related_project_id,
         floors=[
             FloorResponse(
                 id=f.id,
@@ -695,6 +792,18 @@ async def _build_delete_detail(db: AsyncSession, project: Project) -> dict:
             for floor_name, member_name, member_type, area_a, area_b in rows
         ]
 
+    # この案件を「現場の対」として参照している案件（2026-08-10 敵対レビュー是正）。
+    # 削除すると参照元の related_project_id は DB の SET NULL で外れる（設計どおり）が、
+    # その変更は承認済みガードも監査ログも通らない。唯一書ける場所がこの削除証跡なので、
+    # 「どの案件の対が外れたか」をここに名指しで残す（後から突き合わせを辿れるように）
+    related_from = [
+        {"id": str(rid), "name": rname}
+        for rid, rname in (await db.execute(
+            select(Project.id, Project.name)
+            .where(Project.related_project_id == project.id)
+        )).all()
+    ]
+
     return {
         "counts": {
             "floors": floor_count,
@@ -708,6 +817,8 @@ async def _build_delete_detail(db: AsyncSession, project: Project) -> dict:
         "project_created_by": str(project.created_by) if project.created_by else None,
         "project_created_at": (project.created_at.isoformat()
                                if project.created_at else None),
+        # 削除で対が外れる案件の名指し（空リスト=どこからも参照されていない）
+        "related_from": related_from,
         # 部材5,000件超は counts のみ（None）。件数と上限をここに残して
         # 「一覧が無い」が仕様か欠損かを後から区別できるようにする
         "members": members_detail,
