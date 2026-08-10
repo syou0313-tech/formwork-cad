@@ -23,6 +23,7 @@
  */
 'use client';
 
+import { TERMS } from '@/constants/terms';
 import React from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 
@@ -42,7 +43,7 @@ export const RecalcBadge: React.FC<{ onRecalculate?: () => void }> = ({ onRecalc
 
     const body = (
         <>
-            <span>⚠ 要再計算</span>
+            <span>⚠ {TERMS.stale}</span>
             {/* 理由を必ず併記する。理由の無い警告は読み飛ばされ、
                 結局そのまま出力される＝バッジがあっても沈黙と同じになる */}
             <span className="font-normal text-amber-200/80">{reason}</span>

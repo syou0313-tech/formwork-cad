@@ -9,6 +9,7 @@
  * - 計算状況（未計算/済み）
  * - 削除機能
  */
+import { TERMS } from '@/constants/terms';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -130,7 +131,7 @@ export default function ProjectsPage() {
             case 'outdated':
                 return <span
                     title={`${reason ?? '入力の変更'}${since ? `（${new Date(since).toLocaleString('ja-JP')}）` : ''}の後、まだ再計算していません`}
-                    className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>;
+                    className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ {TERMS.stale}</span>;
             default:
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>;
         }
@@ -331,7 +332,7 @@ export default function ProjectsPage() {
                         <div className="flex items-center gap-4 justify-center">
                             <span>凡例:</span>
                             <span className="px-2 py-0.5 rounded bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>
-                            <span className="px-2 py-0.5 rounded bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ 要再計算</span>
+                            <span className="px-2 py-0.5 rounded bg-amber-600/30 text-amber-400 border border-amber-500/50">⚠ {TERMS.stale}</span>
                             <span className="px-2 py-0.5 rounded bg-gray-600/30 text-gray-400 border border-gray-500/50">未計算</span>
                         </div>
                     </div>

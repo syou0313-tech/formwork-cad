@@ -116,7 +116,7 @@ export const CalculationSummaryPanel = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="bg-red-900/60 hover:bg-red-900 text-red-100 px-2 py-1 rounded text-xs no-underline flex items-center gap-1 font-bold"
-                            title="計算根拠報告書PDFを出力（部材別の採用値とその根拠・出所別内訳・承認情報。元請提出用）"
+                            title="計算根拠報告書PDFを出力（部材別の提出する数量とその根拠・出所別内訳・承認情報。元請提出用）"
                         >
                             🧾 根拠書PDF
                         </a>

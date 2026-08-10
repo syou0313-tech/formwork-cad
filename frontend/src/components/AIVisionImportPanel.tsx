@@ -99,7 +99,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const handleDeleteSchedule = async (row: { id: string; symbol: string; floor_scope?: string }) => {
         if (!currentProject) return;
         const scope = row.floor_scope ?? '共通';
-        if (!window.confirm(`符号表から「階 ${scope} / ${row.symbol}」を削除します。よろしいですか？`)) return;
+        if (!window.confirm(`断面リスト（符号表）から「階 ${scope} / ${row.symbol}」を削除します。よろしいですか？`)) return;
         try {
             const { schedulesApi } = await import('@/services/api');
             await schedulesApi.remove(currentProject.id, row.id);
@@ -343,7 +343,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                                 <button
                                                     type="button"
                                                     onClick={() => handleDeleteSchedule(s)}
-                                                    title="この行を符号表から削除（階を間違えて読ませた行を消す）"
+                                                    title="この行を断面リスト（符号表）から削除（階を間違えて読ませた行を消す）"
                                                     className="px-1 text-gray-500 hover:text-red-400"
                                                 >
                                                     ×

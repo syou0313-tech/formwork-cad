@@ -74,7 +74,7 @@ function reducer(state: WizardState, action: Action): WizardState {
 
 const ROLE_LABEL: Record<string, string> = {
     FLOOR_PLAN: '伏図（部材を拾う）',
-    SCHEDULE: '符号表（寸法を読む）',
+    SCHEDULE: '断面リスト（符号表・寸法を読む）',
     SKIP: '対象外',
 };
 
@@ -290,13 +290,13 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
                         </label>
                         <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">
-                            符号表の登録:{' '}
+                            断面リスト（符号表）の登録:{' '}
                             <span className={scheduleTotal === 0 ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
                                 {scheduleTotal ?? '—'} 符号
                             </span>
                             {scheduleTotal === 0 && (
                                 <div className="text-amber-400/80 mt-1">
-                                    符号表頁を「符号表」に指定すると先に読み取ります
+                                    断面リストの頁を「断面リスト（符号表）」に指定すると先に読み取ります
                                 </div>
                             )}
                         </div>
@@ -445,7 +445,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 )}
                                 <div className="grid grid-cols-3 gap-3 text-sm">
                                     <div className="rounded border border-amber-600/50 bg-amber-900/10 p-3">
-                                        <div className="font-bold text-amber-300 mb-1">① 符号表を先に読取</div>
+                                        <div className="font-bold text-amber-300 mb-1">① 断面リスト（符号表）を先に読取</div>
                                         {plan.schedules.length === 0
                                             ? <div className="text-xs text-gray-500">なし{(scheduleTotal ?? 0) === 0 && '（⚠ 符号表未登録のまま伏図を拾います）'}</div>
                                             : plan.schedules.map(p => (

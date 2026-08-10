@@ -8,6 +8,7 @@
  *
  * 数値は縦積みにせず左右に並べる（横並びで同時に見える＝比較が成立する）。
  */
+import { TERMS } from '@/constants/terms';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
 import { drawingsApi } from '@/services/api';
@@ -238,7 +239,7 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                                 </div>
                             ) : null}
                             <div className="flex justify-between">
-                                <span className="text-zinc-500">型枠面積（採用値）</span>
+                                <span className="text-zinc-500">{TERMS.adopted}</span>
                                 <span className="font-mono text-green-400">
                                     {(member.formwork_area_sfcgal ?? member.formwork_area) != null
                                         ? `${(member.formwork_area_sfcgal ?? member.formwork_area)!.toFixed(2)} m²`

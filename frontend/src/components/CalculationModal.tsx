@@ -1,3 +1,4 @@
+import { TERMS } from '@/constants/terms';
 import React, { useState } from 'react';
 import { CalculationResult } from '../types';
 import { calculationApi, auditApi } from '../services/api';
@@ -149,7 +150,7 @@ const AuditPanel: React.FC<{ data: AuditData }> = ({ data }) => {
                     </span>
                 </span>
                 <span className="text-xs font-normal text-gray-500">
-                    採用値の出どころ: {AREA_SOURCE_LABELS[data.area_source] ?? data.area_source}
+                    {TERMS.adoptedShort}の出どころ: {AREA_SOURCE_LABELS[data.area_source] ?? data.area_source}
                     {data.calculated_at && ` / 計算日時 ${data.calculated_at.replace('T', ' ').slice(0, 16)}`}
                 </span>
             </h5>
@@ -182,7 +183,7 @@ const AuditPanel: React.FC<{ data: AuditData }> = ({ data }) => {
                     { label: '小開口戻し', value: data.small_opening_addback, tone: 'text-emerald-400', sign: '＋' },
                     { label: 'スラブ開口控除', value: data.slab_opening_deduction, tone: 'text-red-400', sign: '−' },
                     { label: '根拠の値', value: data.reason_output_area, tone: 'text-blue-300' },
-                    { label: '採用値', value: data.adopted_area, tone: 'text-blue-200 font-bold' },
+                    { label: TERMS.adoptedShort, value: data.adopted_area, tone: 'text-blue-200 font-bold' },
                 ].map((c) => (
                     <div key={c.label} className="bg-gray-800/40 rounded border border-gray-700/50 px-2 py-1.5">
                         <p className="text-gray-500 text-[10px]">{c.label}</p>
@@ -782,7 +783,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                 </button>
                                 <button
                                     onClick={handleExportAuditReport}
-                                    title="計算根拠報告書PDF（採用値とその根拠・出所別内訳・承認情報。元請提出用）"
+                                    title="計算根拠報告書PDF（提出する数量とその根拠・出所別内訳・承認情報。元請提出用）"
                                     className="px-4 py-2 bg-red-600/30 text-red-200 hover:bg-red-600/40 border border-red-500/40 rounded-lg text-sm font-bold transition-colors flex items-center gap-2"
                                 >
                                     根拠書PDF

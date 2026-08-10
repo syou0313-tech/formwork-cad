@@ -26,6 +26,7 @@
  *   - 人が理由付きで直せるようにする（理由なしでは保存できない）
  * の2つで対応する。上書きした行は自動算出値を併記して、元の値を消さない。
  */
+import { TERMS } from '@/constants/terms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
@@ -596,7 +597,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             {!error && staleWarning && (
                 <div className="mx-4 mt-3 rounded border border-amber-500/50 bg-amber-500/10
                     px-3 py-2 text-xs text-amber-200">
-                    <span className="font-bold">⚠ 要再計算</span>
+                    <span className="font-bold">⚠ {TERMS.stale}</span>
                     <span className="ml-2">{staleWarning.message_ja}</span>
                     {staleWarning.reason_ja && (
                         <span className="ml-2 text-amber-300">

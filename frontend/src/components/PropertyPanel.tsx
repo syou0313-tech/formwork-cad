@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { TERMS } from '@/constants/terms';
 import { useShallow } from 'zustand/react/shallow';
 import { useProjectStore } from '@/store/useProjectStore';
 import { HYBRID_B_TYPES } from '@/constants/calculation';
@@ -179,10 +180,10 @@ export function PropertyPanel() {
                 return (
                     <div className="p-4 border-b border-border">
                         <div className="flex items-center justify-between mb-2">
-                            <h4 className="text-xs text-gray-400 uppercase tracking-wider">型枠面積（採用値）</h4>
+                            <h4 className="text-xs text-gray-400 uppercase tracking-wider">{TERMS.adopted}</h4>
                             {selectedMember.isDirty && (
                                 <span className="text-xs bg-yellow-900/50 text-yellow-400 px-2 py-0.5 rounded flex items-center gap-1">
-                                    ⚠️ 要再計算
+                                    ⚠️ {TERMS.stale}
                                 </span>
                             )}
                         </div>
