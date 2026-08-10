@@ -5,8 +5,8 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: **なし**（plan-joyful-reddy は 2026-08-07 に S1〜S11＋最終検証まで全完了 → status: completed）
-- 提案（翔さん承認待ち）: docs/proposals/2026-08-07-ui-simplification.md（操作簡素化 U1〜U4。承認後に plans/ へ active 登録する）
+- active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10 承認→**同日 U1〜U3 実装完了・U4 準備完了**。以後は檀社長試用→観測→是正の継続ループ＝ループ中は active 維持。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
+- **併走の宣言（2026-08-10 更新・plans-diagnose 呼称分裂警告は本宣言で解消）**: formwork-cad×product の active 3本のうち、実装が動くのは ui-simplification のみ。100ten/import-trust は判断待ち残のみで停止中・supersede しない（2026-08-07 宣言の維持）
 - 提案→一部実装済み（2026-08-10）: docs/proposals/2026-08-10-dual-quantity-basis.md（**設計図拾い／施工図拾いの2系統**。**P0=基準ラベル＋現場紐付け＋帳票明示は翔さん承認「着手して下さい」で同日実装完了**。P1=案件複製APIは檀社長ヒアリング追問4件の回答待ち・P2=差分レポートは P1 後）
 - 完了済み前プラン: /home/syou/.claude/plans/plan-joyful-reddy.md（実案件教訓対応 S1〜S11・2026-08-07全完了）／ docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
 - parent_plan: /home/syou/.claude/plans/formwork-cad-100ten.md（100点ロードマップ。AI側残ゼロ宣言済＝停止中）
@@ -15,11 +15,28 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-10（検討書＋既存バグ2件是正 → **P0 実装完了＝基準ラベル・現場紐付け・帳票への基準明示**。詳細=REPORT.md「2026-08-10（続き）」）
+**最終更新**: 2026-08-10（P0 実装完了 → **操作簡素化 U1〜U4 完了**。詳細=REPORT.md「2026-08-10（続き2）」）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-10（続き2） 操作簡素化プラン U1〜U4 実装完了（導線の信頼）
+
+翔さん承認で proposal を active 化し同日完遂。**機能追加ゼロ・数量影響ゼロ**（ベースラインゼロ差分）。
+**全詳細=REPORT.md「2026-08-10（続き2）」**。
+
+- **U1 次の一手ガイド**: readiness に next_action（仕事の順: 図面保管→断面リスト→伏図→積算→警告→完了）。
+  Sidebar 上部に1つだけ表示・折りたたみ記憶・警告はその場展開
+- **U2 用語の平易化**: terms.ts（採用値→提出する数量（採用値）等の併記形）＋マニュアル同時改訂
+- **U3 2層化**: 詳細な操作（1頁ずつ・官公庁・照合2種）を <details> へ・通り芯は既定折りたたみ＋
+  パネル内スクロール＝**押し出し根治（積算ボタン常時可視）**
+- **U4 試用ループ準備**: 檀社長へ渡す3ステップ手順書（trial-guide.pdf・視覚検証9指摘反映）＋
+  観測手順（docs/trial-observation.md・既存記録だけで詰まりTop3を特定）
+- 視覚検証ワーカー3回・指摘16件全是正・console 0・tsc新規0・frontend再ビルド反映済み
+- **次アクション（翔さん）**: trial-guide.pdf の footer 記入→檀社長へ渡す→試用後に観測手順で
+  詰まりTop3を特定（以後このループが本丸）
+
 
 ### 🟢 2026-08-10（続き） P0 実装完了: 拾いの基準ラベル＋現場紐付け＋帳票への基準明示
 
