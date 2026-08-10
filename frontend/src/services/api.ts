@@ -206,9 +206,20 @@ export interface ReadinessItem {
     count: number | null;
     hint_ja?: string | null;
 }
+// 次の一手（U1・操作簡素化 2026-08-10）。判定はサーバ（derive_next_action）が持つ。
+// target はフロントの遷移先の語彙: import_wizard=一括取込を開く / calculate=積算実行 /
+// warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ）
+export interface NextAction {
+    key: string;
+    target: 'import_wizard' | 'calculate' | 'warnings' | 'export';
+    label_ja: string;
+    hint_ja?: string | null;
+    count?: number;
+}
 export const readinessApi = {
     get: async (projectId: string): Promise<{
         items: ReadinessItem[];
+        next_action?: NextAction;
         summary: { errors: number; warnings: number; ok: number; can_calculate: boolean };
     }> => {
         const res = await api.get(`/api/projects/${projectId}/readiness`);

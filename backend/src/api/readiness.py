@@ -21,6 +21,53 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
+def derive_next_action(items: list[dict]) -> dict:
+    """readiness の項目一覧から「次の一手」を1つだけ導く（U1・2026-08-10）。
+
+    「今どこまで進んでいて、次に何をすべきか」を利用者の仕事の順
+    （図面を保管 → 符号表を読む → 伏図を取り込む → 積算 → 警告確認 → 出力）で返す。
+    判定の材料は readiness が既に計算した items だけ＝物差しを2本にしない。
+    純関数（DBを見ない）: 6状態の分岐はテストで固定する。
+
+    target はフロントの遷移先の語彙:
+        import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）
+        calculate     = 積算を実行する
+        warnings      = 警告一覧をその場で見せる（遷移なし＝1画面内で完結）
+        export        = 出力できる状態（情報のみ・強制遷移しない）
+    """
+    by = {i["key"]: i for i in items}
+
+    def level(key: str) -> str | None:
+        return by.get(key, {}).get("level")
+
+    if level("drawing_stored") == "warning":
+        return {"key": "store_drawing", "target": "import_wizard",
+                "label_ja": "図面を保管する",
+                "hint_ja": "元図面（PDF）を保管すると、読み取り・再取込・検算の土台ができます"}
+    if level("schedule") == "warning":
+        return {"key": "read_schedule", "target": "import_wizard",
+                "label_ja": "断面リスト（符号表）を読み取る",
+                "hint_ja": "寸法の正しさは符号表が土台です。伏図より先に読み取ります"}
+    if level("members") == "error":
+        return {"key": "import_plan", "target": "import_wizard",
+                "label_ja": "伏図を取り込む",
+                "hint_ja": "伏図から部材を取り込むと積算できるようになります"}
+    if level("calculation_stale") == "warning":
+        return {"key": "run_calculation", "target": "calculate",
+                "label_ja": "積算を実行する",
+                "hint_ja": by["calculation_stale"].get("hint_ja")
+                or "入力が変わっています。積算を実行して数量を最新にしてください"}
+    warnings = [i for i in items if i["level"] == "warning"]
+    if warnings:
+        return {"key": "check_warnings", "target": "warnings",
+                "count": len(warnings),
+                "label_ja": f"警告を確認する（{len(warnings)}件）",
+                "hint_ja": "積算はできますが、確認した方がよい点があります"}
+    return {"key": "ready", "target": "export",
+            "label_ja": "準備完了：内訳書を出力できます",
+            "hint_ja": "数量は最新です。画面下の「内訳書」タブで確認・出力できます"}
+
+
 @router.get("/projects/{project_id}/readiness")
 async def get_readiness(
     project_id: UUID,
@@ -270,6 +317,8 @@ async def get_readiness(
     warnings = len([i for i in items if i["level"] == "warning"])
     return {
         "items": items,
+        # 次の一手（U1・2026-08-10）。items から導くだけ＝判定の正典は items 側
+        "next_action": derive_next_action(items),
         "summary": {
             "errors": errors,
             "warnings": warnings,

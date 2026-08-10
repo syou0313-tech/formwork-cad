@@ -1,0 +1,161 @@
+/**
+ * 次の一手ガイド（U1・操作簡素化プラン 2026-08-10）
+ *
+ * 「今どこまで進んでいて、次に何をすべきか」を **1つだけ** 大きく表示する。
+ * 判定はサーバ（readiness の derive_next_action）が持ち、ここは表示と遷移だけ。
+ * 既存の ReadinessChips（ヘッダーのチップ列）とは併存＝熟練者の直接操作を奪わない。
+ *
+ * 1画面固定原則との両立（視覚検証 2026-08-10 指摘#1）:
+ * 折りたたみ可能にし、選択を localStorage に記憶する。畳んでも「次の一手」の
+ * ラベル1行は常に見える（見出しごと消すと「次に何をすべきか」が消えてしまう）。
+ * ※実案件でサイドバー下部が見切れる主因は GRID LINES の行数＝U3（2層化）で扱う
+ *
+ * target の扱い:
+ *   import_wizard = 図面一括取込ウィザードを開く（保管・符号表・伏図を内包）
+ *   calculate     = 積算を実行（Sidebar の既存ハンドラをそのまま呼ぶ）
+ *   warnings      = その場で警告一覧を展開（遷移なし＝1画面内で完結）
+ *   export        = 出力できる状態（情報のみ・ボタンにしない）
+ */
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import { useProjectStore } from '@/store/useProjectStore';
+import { useReadiness } from './ReadinessChips';
+
+const COLLAPSE_KEY = 'formwork.nextActionGuide.collapsed';
+
+interface NextActionGuideProps {
+    /** 積算実行（Sidebar の handleCalculate をそのまま渡す） */
+    onRunCalculation: () => void;
+    /** 図面一括取込ウィザードを開く */
+    onOpenImportWizard: () => void;
+    /** 積算実行中（実行中はボタンを無効化） */
+    isCalculating: boolean;
+    /** 値が変わるたびに readiness を再取得する（積算完了後の更新用） */
+    refreshKey?: number;
+}
+
+export const NextActionGuide: React.FC<NextActionGuideProps> = ({
+    onRunCalculation,
+    onOpenImportWizard,
+    isCalculating,
+    refreshKey = 0,
+}) => {
+    const currentProject = useProjectStore(s => s.currentProject);
+    const { items, nextAction, refresh } = useReadiness(currentProject?.id ?? null);
+    const [showWarnings, setShowWarnings] = useState(false);
+    // SSR とハイドレーションを分けるため、初期値は展開・マウント後に記憶を読む
+    const [collapsed, setCollapsed] = useState(false);
+    useEffect(() => {
+        try { setCollapsed(localStorage.getItem(COLLAPSE_KEY) === '1'); } catch { /* 記憶なしは展開 */ }
+    }, []);
+    const toggleCollapsed = () => {
+        setCollapsed(prev => {
+            try { localStorage.setItem(COLLAPSE_KEY, prev ? '0' : '1'); } catch { /* 保存失敗は無視 */ }
+            return !prev;
+        });
+    };
+
+    // 積算完了などの合図（refreshKey の変化）で再取得。
+    // 初回は useReadiness 側の useEffect が取得するため、変化した時だけ呼ぶ
+    const prevKey = useRef(refreshKey);
+    useEffect(() => {
+        if (prevKey.current !== refreshKey) refresh();
+        prevKey.current = refreshKey;
+    }, [refreshKey, refresh]);
+
+    if (!nextAction) return null;
+
+    const isReady = nextAction.target === 'export';
+    const warnings = items.filter(i => i.level === 'warning');
+
+    const handleClick = () => {
+        if (nextAction.target === 'import_wizard') onOpenImportWizard();
+        else if (nextAction.target === 'calculate') onRunCalculation();
+        else if (nextAction.target === 'warnings') setShowWarnings(prev => !prev);
+    };
+
+    // 畳んだ状態: ラベル1行だけ（クリックで展開。誤って実行しないよう展開専用）
+    if (collapsed) {
+        return (
+            <button
+                data-testid="next-action-guide"
+                onClick={toggleCollapsed}
+                aria-expanded={false}
+                aria-label={`次にすること: ${nextAction.label_ja}（クリックで展開）`}
+                className={`w-full px-3 py-1.5 border-b border-border text-left text-xs
+                    flex items-center gap-1.5 transition-colors hover:bg-accent
+                    ${isReady ? 'bg-emerald-950/40 text-emerald-300' : 'bg-blue-950/40 text-gray-200'}`}
+            >
+                <span aria-hidden="true">🧭</span>
+                <span className="truncate flex-1">{nextAction.label_ja}</span>
+                <span aria-hidden="true" className="text-gray-500">▸</span>
+            </button>
+        );
+    }
+
+    return (
+        <div
+            data-testid="next-action-guide"
+            className={`px-3 py-2 border-b border-border ${isReady ? 'bg-emerald-950/40' : 'bg-blue-950/40'}`}
+        >
+            <div className="text-[10px] text-gray-400 mb-1 flex items-center gap-1">
+                <span aria-hidden="true">🧭</span> 次にすること
+                <button
+                    onClick={toggleCollapsed}
+                    aria-expanded={true}
+                    aria-label="ガイドを畳む"
+                    title="ガイドを1行に畳む（畳んでも次の一手は見えます）"
+                    className="ml-auto px-1 text-gray-500 hover:text-gray-300 transition-colors"
+                >▾</button>
+            </div>
+            {isReady ? (
+                // 出力できる状態は「情報」であって操作ではない（強制遷移しない）
+                <div className="text-sm font-semibold text-emerald-300">
+                    {nextAction.label_ja}
+                    {nextAction.hint_ja && (
+                        <div className="mt-1 text-xs font-normal text-gray-300 leading-snug">{nextAction.hint_ja}</div>
+                    )}
+                </div>
+            ) : (
+                <>
+                    <button
+                        onClick={handleClick}
+                        disabled={isCalculating && nextAction.target === 'calculate'}
+                        aria-label={nextAction.label_ja}
+                        className={`w-full py-2 px-3 rounded text-sm font-bold text-white text-left
+                            flex items-center justify-between gap-2 transition-colors shadow-lg
+                            ${nextAction.target === 'calculate'
+                                ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-900/20'
+                                : nextAction.target === 'warnings'
+                                    // 警告の確認は注意喚起＝琥珀（視覚検証 2026-08-10 指摘#2。
+                                    // 既存の警告リンク（階高未設定等）と同系色で一貫させる）
+                                    ? 'bg-amber-700 hover:bg-amber-600 shadow-amber-900/20'
+                                    : 'bg-blue-600 hover:bg-blue-500 shadow-blue-900/20'}
+                            ${isCalculating && nextAction.target === 'calculate'
+                                ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    >
+                        <span>{nextAction.label_ja}</span>
+                        <span aria-hidden="true">{nextAction.target === 'warnings' ? (showWarnings ? '▲' : '▼') : '▶'}</span>
+                    </button>
+                    {nextAction.hint_ja && (
+                        <div className="mt-1 text-xs text-gray-300 leading-snug">{nextAction.hint_ja}</div>
+                    )}
+                    {/* 警告確認はその場で展開（1画面内で完結・遷移で迷子にしない） */}
+                    {nextAction.target === 'warnings' && showWarnings && (
+                        <ul className="mt-2 space-y-1.5" data-testid="next-action-warnings">
+                            {warnings.map(w => (
+                                <li key={w.key} className="text-xs bg-amber-950/40 border border-amber-800/50 rounded p-2">
+                                    <div className="text-amber-300 font-medium">{w.label_ja}</div>
+                                    {w.hint_ja && (
+                                        <div className="mt-0.5 text-gray-300 leading-snug">{w.hint_ja}</div>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </>
+            )}
+        </div>
+    );
+};

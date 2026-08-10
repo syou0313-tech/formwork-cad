@@ -24,6 +24,7 @@ import { WarningList } from './WarningList';
 import { AIVisionImportPanel } from './AIVisionImportPanel';
 import { ImportWizard } from '@/features/import-wizard/ImportWizard';
 import { confirmReadinessGate } from '@/features/readiness/ReadinessChips';
+import { NextActionGuide } from '@/features/readiness/NextActionGuide';
 import { GridEditor } from './GridEditor';
 
 export default function Sidebar() {
@@ -47,6 +48,8 @@ export default function Sidebar() {
     const [isCalculating, setIsCalculating] = useState(false);
     // S10: 実行中の積算タスクID（中止ボタンの到達先）
     const [calculatingTaskId, setCalculatingTaskId] = useState<string | null>(null);
+    // U1: 積算の完了・失敗後に「次の一手」を再取得させる合図（値の変化だけに意味がある）
+    const [readinessRefreshKey, setReadinessRefreshKey] = useState(0);
     const {
         currentProject,
         currentFloorId,
@@ -286,6 +289,8 @@ export default function Sidebar() {
             setCalculatingTaskId(null);
             setCalculationProgress(0);
             setCalculationMessage('');
+            // U1: 次の一手（要再計算→積算実行 など）を最新状態へ
+            setReadinessRefreshKey(k => k + 1);
         }
     };
 
@@ -340,6 +345,16 @@ export default function Sidebar() {
             <div className="p-4 border-b border-border">
                 <h2 className="font-semibold truncate">{currentProject.name}</h2>
             </div>
+
+            {/* U1: 次の一手ガイド（2026-08-10 操作簡素化）。
+                「今なにをすべきか」を1つだけ大きく出す。判定はサーバ（readiness）。
+                既存のヘッダーチップとは併存＝熟練者の直接操作を奪わない */}
+            <NextActionGuide
+                onRunCalculation={handleCalculate}
+                onOpenImportWizard={() => setIsImportWizardOpen(true)}
+                isCalculating={isCalculating}
+                refreshKey={readinessRefreshKey}
+            />
 
             {/* 階切替 */}
             <nav aria-label="階切替" className="p-2 border-b border-border">

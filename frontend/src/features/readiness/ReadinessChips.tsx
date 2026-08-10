@@ -8,18 +8,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { readinessApi, projectsApi, ReadinessItem, apiErrorMessage } from '@/services/api';
+import { readinessApi, projectsApi, ReadinessItem, NextAction, apiErrorMessage } from '@/services/api';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 
 export function useReadiness(projectId: string | null) {
     const [items, setItems] = useState<ReadinessItem[]>([]);
+    // 次の一手（U1・2026-08-10）。判定はサーバが持ち、フロントは表示だけ
+    const [nextAction, setNextAction] = useState<NextAction | null>(null);
     const [summary, setSummary] = useState<{ errors: number; warnings: number; can_calculate: boolean } | null>(null);
     const refresh = useCallback(async () => {
         if (!projectId) return;
         try {
             const data = await readinessApi.get(projectId);
             setItems(data.items);
+            setNextAction(data.next_action ?? null);
             setSummary(data.summary);
         } catch { /* 取得失敗時は表示を変えない（チップは古いまま＝嘘の「OK」を新規に出さない） */ }
     }, [projectId]);
@@ -33,7 +36,7 @@ export function useReadiness(projectId: string | null) {
         prevTask.current = activeImportTask;
     }, [activeImportTask, refresh]);
 
-    return { items, summary, refresh };
+    return { items, nextAction, summary, refresh };
 }
 
 export const ReadinessChips: React.FC = () => {
