@@ -572,8 +572,9 @@ export default function Sidebar() {
             {/* 通り芯エディタ */}
             {currentFloorId && <GridEditor />}
 
-            {/* 部材一覧 */}
-            <div className="flex-1 overflow-y-auto p-2">
+            {/* 部材一覧（min-h: 空きが無い時も見出し1行分は必ず確保＝半欠け表示を作らない。
+                一覧はこのゾーン内でスクロールする＝パネル内スクロール原則） */}
+            <div className="flex-1 min-h-10 overflow-y-auto p-2">
                 <div className="text-xs text-gray-400 mb-2">
                     部材 ({currentFloor?.members.length || 0})
                 </div>
@@ -599,11 +600,9 @@ export default function Sidebar() {
                 </div>
             </div>
 
-            {/* ショートカットヘルプ */}
-            <div className="p-2 border-t border-border text-xs text-gray-500">
-                <div>1-9: 階切替</div>
-                <div>Space: 2D/3D</div>
-                <div>M: 計測</div>
+            {/* ショートカットヘルプ（U3: 1行化。縦3行が部材見出しの表示域を食っていた） */}
+            <div className="px-2 py-1 border-t border-border text-[10px] text-gray-500 whitespace-nowrap overflow-hidden">
+                1-9: 階切替 ／ Space: 2D/3D ／ M: 計測
             </div>
 
             {/* Calculation Progress Display - Professional UI */}
@@ -690,38 +689,6 @@ export default function Sidebar() {
                         <span>📚</span> 図面一括取込（全ページ）
                     </button>
                     <button
-                        onClick={() => setIsVisionImportPanelOpen(true)}
-                        aria-label="AI Vision Import（1頁ずつ）を開く"
-                        className="col-span-2 py-1.5 px-3 bg-secondary hover:bg-accent border border-input text-secondary-foreground rounded text-xs flex items-center justify-center gap-1.5 transition-colors"
-                    >
-                        <span>👁️</span> 1頁ずつ取り込む（従来方式）
-                    </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                    <button
-                        onClick={() => setIsMLITExportPanelOpen(true)}
-                        aria-label="官公庁帳票パネルを開く"
-                        className="py-2 px-3 bg-amber-600 hover:bg-amber-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-amber-900/20"
-                    >
-                        <span>🏛️</span> 官公庁帳票
-                    </button>
-                    <button
-                        onClick={() => setIsAccuracyOpen(true)}
-                        aria-label="実績と照合（±3%判定）"
-                        title="過去の拾い実績と比べて ±3% 判定"
-                        className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
-                    >
-                        <span>📐</span> 実績照合
-                    </button>
-                    <button
-                        onClick={() => setIsDimensionOracleOpen(true)}
-                        aria-label="CAD原図と寸法照合（誤読候補の検出）"
-                        title="CAD原図（JWW/DXF）の寸法文字と入力済み通り芯を突き合わせ、読み違いの候補を挙げる"
-                        className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
-                    >
-                        <span>📏</span> 寸法照合
-                    </button>
-                    <button
                         onClick={() => setIsApprovalOpen(true)}
                         aria-label={isApproved
                             ? '承認済み（取り消して編集できるようにする）'
@@ -729,7 +696,7 @@ export default function Sidebar() {
                         title={isApproved
                             ? '確定済みです。編集するには承認を取り消してください'
                             : '安全率を指定して確定します'}
-                        className={`py-2 px-3 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg ${isApproved
+                        className={`col-span-2 py-2 px-3 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg ${isApproved
                             ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-900/20'
                             : 'bg-green-600 hover:bg-green-500 shadow-green-900/20'
                             }`}
@@ -738,6 +705,58 @@ export default function Sidebar() {
                         {isApproved ? '承認済み（取消）' : '承認して確定'}
                     </button>
                 </div>
+
+                {/* U3（2026-08-10）: たまの操作は「詳細」へ畳む（admin 🤖AIタブと同じ流儀）。
+                    日常（取込・積算・AI窓口・計算詳細・承認）を前面に残し、
+                    従来方式・照合・官公庁は展開しないと見えない＝誤操作と情報過多を減らす。
+                    誤操作ガード自体（確認ダイアログ・承認凍結・監査）は一切変えない */}
+                <details
+                    className="mt-1 mb-1 group"
+                    onToggle={(e) => {
+                        // summary が最下端にあると、展開してもパネルが viewport 外に出て
+                        // 「押したのに何も起きない」ように見える（視覚検証 2026-08-10 指摘#2）
+                        const el = e.currentTarget;
+                        if (el.open) requestAnimationFrame(() =>
+                            el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+                    }}
+                >
+                    <summary className="cursor-pointer list-none text-xs text-gray-500 hover:text-gray-300 py-1 px-1 flex items-center gap-1.5 transition-colors">
+                        <span aria-hidden="true" className="inline-block transition-transform group-open:rotate-90">▸</span>
+                        <span aria-hidden="true">⚙</span> 詳細な操作（従来方式・照合・官公庁）
+                    </summary>
+                    <div className="grid grid-cols-2 gap-2 mt-1">
+                        <button
+                            onClick={() => setIsVisionImportPanelOpen(true)}
+                            aria-label="AI Vision Import（1頁ずつ）を開く"
+                            className="col-span-2 py-1.5 px-3 bg-secondary hover:bg-accent border border-input text-secondary-foreground rounded text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                            <span>👁️</span> 1頁ずつ取り込む（従来方式）
+                        </button>
+                        <button
+                            onClick={() => setIsMLITExportPanelOpen(true)}
+                            aria-label="官公庁帳票パネルを開く"
+                            className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
+                        >
+                            <span>🏛️</span> 官公庁帳票
+                        </button>
+                        <button
+                            onClick={() => setIsAccuracyOpen(true)}
+                            aria-label="実績と照合（±3%判定）"
+                            title="過去の拾い実績と比べて ±3% 判定"
+                            className="py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
+                        >
+                            <span>📐</span> 実績照合
+                        </button>
+                        <button
+                            onClick={() => setIsDimensionOracleOpen(true)}
+                            aria-label="CAD原図と寸法照合（誤読候補の検出）"
+                            title="CAD原図（JWW/DXF）の寸法文字と入力済み通り芯を突き合わせ、読み違いの候補を挙げる"
+                            className="col-span-2 py-2 px-3 bg-secondary hover:bg-border text-gray-200 rounded text-xs flex items-center justify-center gap-1.5 transition-colors border border-input"
+                        >
+                            <span>📏</span> 寸法照合
+                        </button>
+                    </div>
+                </details>
             </div>
 
             {/* モーダル群: ハイドレーション後のみ描画。

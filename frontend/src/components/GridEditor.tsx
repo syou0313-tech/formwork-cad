@@ -180,26 +180,32 @@ export function GridEditor() {
     };
 
     return (
-        <div className="px-3 py-2 border-t border-border">
-            <div className="flex items-center justify-between mb-2">
+        // U3（2026-08-10）: 既定は畳む。通り芯は取込後に触ることが稀な一方、
+        // 実案件では行数がサイドバー下部の主要ボタンを viewport 外へ押し出す主因だった
+        // （視覚検証 2026-08-10 指摘#1）。<details> は admin 🤖AIタブと同じ流儀
+        <details className="border-t border-border group">
+            <summary className="px-3 py-2 cursor-pointer list-none flex items-center justify-between hover:bg-accent/50 transition-colors">
                 <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                    Grid Lines ({grids.length})
+                    通り芯 ({grids.length})
                 </h4>
-                <div className="flex gap-2">
+                <span aria-hidden="true"
+                      className="text-xs text-gray-500 inline-block transition-transform group-open:rotate-90">▸</span>
+            </summary>
+            <div className="px-3 pb-2">
+            <div className="flex items-center justify-end mb-2 gap-2">
                     <button
                         className="text-xs text-emerald-400 hover:text-emerald-300"
                         onClick={() => setIsBulkOpen(!isBulkOpen)}
                         title="Excelや表からコピーした「ラベル 座標」を一括で貼り付けて追加"
                     >
-                        {isBulkOpen ? 'Cancel' : '📋 一括貼付'}
+                        {isBulkOpen ? 'やめる' : '📋 一括貼付'}
                     </button>
                     <button
                         className="text-xs text-blue-400 hover:text-blue-300"
                         onClick={() => setIsAdding(!isAdding)}
                     >
-                        {isAdding ? 'Cancel' : '+ Add'}
+                        {isAdding ? 'やめる' : '＋ 追加'}
                     </button>
-                </div>
             </div>
 
             {isBulkOpen && (
@@ -276,6 +282,9 @@ export function GridEditor() {
                 </div>
             )}
 
+            {/* リストは最大高つき＝通り芯が多い案件でも下の日常操作を押し出さない
+                （スクロールはパネル内のみ・視覚検証 2026-08-10 指摘#3） */}
+            <div className="max-h-56 overflow-y-auto">
             {xGrids.length > 0 && (
                 <div className="mb-1">
                     <span className="text-[10px] text-gray-500 uppercase">X (Vertical)</span>
@@ -291,8 +300,10 @@ export function GridEditor() {
             )}
 
             {grids.length === 0 && !isAdding && (
-                <p className="text-xs text-gray-500">No grid lines</p>
+                <p className="text-xs text-gray-500">通り芯はまだありません</p>
             )}
-        </div>
+            </div>
+            </div>
+        </details>
     );
 }
