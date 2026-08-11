@@ -271,7 +271,9 @@ class OpeningProcessingService:
         op_width: float,
         op_height: float,
         op_offset_x: float,
-        op_offset_z: float
+        op_offset_z: float,
+        op_shape: str | None = None,
+        op_diameter: float | None = None,
     ) -> str:
         """
         Openingの3Dジオメトリ(WKT)を計算して更新する
@@ -347,10 +349,24 @@ class OpeningProcessingService:
 
             # 開口の2Dフットプリント（ローカル）
             # 壁厚方向の中心を0とする
+            #
+            # ⚠ 円形開口（S9・2026-08-07）は、面積計算（A式/B式とも COALESCE(area,...)）
+            #   では π/4·d² を使うのに、**この3D減算だけ矩形のままだった**（2026-08-11 発見）。
+            #   円を外接正方形でくり抜くと控除が約 27% 過大になり、壁の採用値（幾何B）が
+            #   その分だけ小さく出る＝請求できるはずの型枠が消える。
+            #   実データに円形開口が入る前（檀社長のマンホール投入前）に是正した。
+            #
+            #   断面は「壁面に空く穴の輪郭」で、押し出し方向は壁厚。ここでは従来どおり
+            #   XY 平面のフットプリント（長辺方向 × 壁厚）を Z 方向へ押し出す構造を保つため、
+            #   円形は**長辺方向の幅**として直径を使い、下の verts 生成で Z 方向にも
+            #   円の輪郭を持たせる（＝円柱を作る）
+            is_circle = (op_shape == "circle") and bool(op_diameter)
+            span = float(op_diameter) if is_circle else op_width
+            rise = float(op_diameter) if is_circle else op_height
             local_box = box(
                 op_offset_x,
                 -op_depth / 2,
-                op_offset_x + op_width,
+                op_offset_x + span,
                 op_depth / 2
             )
 
@@ -371,7 +387,7 @@ class OpeningProcessingService:
             # fp_coords are (x, y)
 
             z_bottom = wall_base_z + op_offset_z
-            z_top = z_bottom + op_height
+            z_top = z_bottom + rise
 
             # 6面体を作成 (PolyhedralSurface Z)
             # vertices:
@@ -404,7 +420,53 @@ class OpeningProcessingService:
                 f"(({verts[3]}, {verts[0]}, {verts[4]}, {verts[7]}, {verts[3]}))"  # Front (Y-) -> 3-0-4-7-3
             ]
 
-            wkt_str = f"POLYHEDRALSURFACE Z ({', '.join(faces)})"
+            if is_circle:
+                # 円柱（壁面に空く丸穴）は **PostGIS に作らせる**（2026-08-11）。
+                # 面を手で組むと閉じた立体にならず（SFCGAL が
+                # "PolyhedralSurface is invalid: not connected" で拒否）、
+                # iterative_3d_diff の減算が失敗して控除が黙って消える＝数量が過大になる。
+                # ST_Extrude は妥当な PolyhedralSurface を返すので、
+                #   ① XY 平面に円 → Z 方向へ壁厚ぶん押し出す（軸=Z の円柱）
+                #   ② RotateX(-90°) で軸を Y 方向へ倒す（円が壁面=XZ 平面に立つ）
+                #   ③ 厚みの中心を 0 に合わせる
+                #   ④ RotateZ(壁の向き) で壁面へ回し、⑤ 円の中心へ平行移動
+                # の順で組む。分割数 32（面積誤差 -0.32%・JIS丸め2桁には出ない）
+                r = float(op_diameter) / 2.0
+                cz = z_bottom + r
+                # 壁の長辺方向へ (op_offset_x + r)、法線方向は 0（厚みの中心）
+                cx_abs = p_start[0] + (op_offset_x + r) * math.cos(angle_rad)
+                cy_abs = p_start[1] + (op_offset_x + r) * math.sin(angle_rad)
+                built = (await db.execute(text("""
+                    SELECT ST_AsText(ST_Translate(
+                        ST_RotateZ(
+                            ST_Translate(
+                                ST_RotateX(
+                                    ST_Extrude(
+                                        ST_Buffer(ST_MakePoint(0, 0), :r, 32),
+                                        0, 0, :depth),
+                                    -pi()/2),
+                                -- 厚み方向を **原点対称** [-depth/2, +depth/2] にする。
+                                -- 非対称のままだと下の RotateZ（壁の向きが 180° の時）で
+                                -- 符号が反転し、円柱が壁の外へ飛んで減算が空振りする
+                                -- （矩形版の local_box が原点対称なのと同じ理由・2026-08-11 実測）
+                                0, :half, 0),
+                            :ang),
+                        :cx, :cy, :cz))
+                """), {"r": r, "depth": op_depth,
+                       # half の符号は **Python 側**で付ける。SQL に `-:half` と
+                       # 書くと、asyncpg の型未指定パラメータで単項マイナスが
+                       # 解決できず "operator is not unique: - unknown" になる
+                       "half": -op_depth / 2.0,
+                       "ang": angle_rad, "cx": cx_abs, "cy": cy_abs,
+                       "cz": cz})).scalar()
+                if not built:
+                    logger.error(
+                        f"円形開口 {opening_id} の立体生成に失敗しました。"
+                        "矩形として扱うと控除が過大になるため、この開口は形状なしで返します")
+                    return None
+                wkt_str = built
+            else:
+                wkt_str = f"POLYHEDRALSURFACE Z ({', '.join(faces)})"
             logger.info(f"Generated WKT for opening {opening_id}: {wkt_str[:50]}...")
 
             # 2D footprint WKT for frontend rendering
@@ -445,6 +507,7 @@ class OpeningProcessingService:
         )
         sql = text(f"""
             SELECT o.id, o.width, o.height, o.offset_x, o.offset_z,
+                   o.shape, o.diameter,
                    ST_AsText(m.geometry) as m_geom_wkt,
                    (COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)) as m_z,
                    m.height as m_h, m.depth as m_depth
@@ -473,7 +536,8 @@ class OpeningProcessingService:
 
             await OpeningProcessingService.update_opening_wkt(
                 db, row.id, row.m_geom_wkt, wall_base_z, wall_height, thickness,
-                row.width, row.height, row.offset_x, row.offset_z
+                row.width, row.height, row.offset_x, row.offset_z,
+                row.shape, row.diameter,
             )
             count += 1
 
