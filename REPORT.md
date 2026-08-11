@@ -2731,3 +2731,57 @@ HANDOFF マーカーの併走宣言で解消）。同日 U1〜U4 を実装。**�
 3. 円形開口の控除量は「円として小さく扱われる」ことは実測したが、比 0.693 が単純な
    π/4=0.785 と一致しない（幾何Bの小口判定・接触控除が絡む）。**実データは0件**のため
    影響ゼロだが、マンホール投入時に実図面で検算すること
+
+# 2026-08-11（続き） バグハント申し送り2件を実装（権限15ルート・スナップショット6列）
+
+翔さん「着手して下さい」で、同日のバグハントで未対応にしていた2件を実装。commit e13dcb6。
+
+## 1. 作業系ルートのロール権限（15ルート）
+
+### 先の報告の訂正
+
+**「30ルート」は過大だった**。最初の走査はルート関数の本体に `has_permission` の
+文字列があるかだけを見ており、`ai_agent_api._require_member_role` のような
+**ファイル内ヘルパー経由の保護を欠落と誤判定**していた。ヘルパー定義も検出する走査へ
+改めた結果、実際の欠落は **36→19、うち認証4本を除く15ルート**。
+
+### 実装
+
+- `deps.py` に `require_member_role` を新設。役割が判定できないアカウント
+  （role が NULL・未知文字列）も通さない。出力（export）は
+  `require_export_permission` が別管理で、viewer に開くのは意図どおり
+- 適用15本: calculation/recalc・openings/process・estimation/calculate・rebar/calculate・
+  dimension-oracle/check・import 5本（dxf/ai/inspect/classify-pages/batch）・
+  operation-logs/undo・nudge・validate・calculate/quantities・tasks/cancel
+- 残る未チェックは認証4本（login/logout/refresh/accept）＝ロール判定より前の入口
+
+### 再発防止（この穴が2度出た理由への対応）
+
+- `tests/test_write_role_coverage.py`: 全書込ルートを走査し、チェックの無いものが
+  増えたら落ちる。除外は理由必須・実在しない除外も落とす
+- `tests/test_viewer_cannot_operate.py`: **実際に viewer で叩いて 403 を確認**
+  （走査は文字列しか見ないため）。併せて通常ユーザーが 403 にならないことも見る
+  ＝「全部 403 にすれば緑」になる締めすぎを防ぐ
+
+## 2. スナップショット復元で消えていた列（6列）
+
+`build_project_data` に含まれず、復元で NULL に戻っていた:
+`bottom_face_policy`（耐圧盤の底面型枠＝実案件で 204.43 m² の差を生む列）／
+`properties`（階段の段数・蹴上・側板）／図面出所4列（source_drawing_id・source_page・
+source_bbox・ai_extracted）。
+
+復元直後は mark_stale が立つので利用者は指示どおり再計算し、**その再計算で数量が黙って動く**。
+このスナップショットは承認時の「提出版」・再計算前の自動保存として常時作られ、
+「承認 → 承認取消 → 提出版を復元」は実際に案内している手順。
+
+- 保存・復元の両方へ6列を追加。旧形式（キーが無い）は `.get()` で None ＝後方互換維持
+- 旧形式からの復元は `legacy_missing_columns` として申告し、API メッセージでも
+  「この記録は古い形式のため…必要なら入力し直してから積算してください」と伝える
+  （黙って未設定に戻さない）
+- 実案件（エースベーカリー 49部材）で6キーの収録を実測
+
+## 検証
+
+- 全スイート **1190 passed / 16 skipped / 0 failed**（16分47秒・基準1182＋新規8）
+- 既存の完全一致アサート2件は「件数の契約」を見る形へ是正
+  （戻り値にキーを1つ足すたび、機能と無関係に赤くなる書き方だったため）
