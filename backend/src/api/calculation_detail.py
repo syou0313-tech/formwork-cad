@@ -15,6 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
+    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -66,6 +67,9 @@ async def process_project_openings(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     プロジェクト全体の開口部を処理
@@ -106,6 +110,9 @@ async def calculate_estimation(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     公共建築数量積算基準に準拠した型枠面積計算
@@ -148,6 +155,9 @@ async def calculate_member_rebar(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     部材の鉄筋を計算

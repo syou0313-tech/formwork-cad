@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
+    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -50,6 +51,9 @@ async def import_dxf_file(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     DXFファイルをインポートし、現在の階に部材を追加する。
@@ -106,6 +110,9 @@ async def inspect_ai_import_file(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """取込前のファイル検査（実体 MIME・PDF のページ数）
 
@@ -150,6 +157,9 @@ async def import_ai_layout(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     PDF/画像をAI解析し、部材レイアウトをインポートする (Phase 6)
@@ -325,6 +335,9 @@ async def classify_drawing_pages(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """保管済み図面の頁役割をAI判定する（202 + task_id・一括取込ウィザードの第0段）。
 
@@ -378,6 +391,9 @@ async def import_ai_batch(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """複数ページ一括取込（202 + task_id）。
 

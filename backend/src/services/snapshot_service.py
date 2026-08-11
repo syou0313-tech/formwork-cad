@@ -100,6 +100,23 @@ class SnapshotService:
                         "needs_review": m.needs_review,
                         "review_reason": m.review_reason,
                         "review_source": m.review_source,
+                        # 人が選んだ入力・図面の出所（2026-08-11 是正）。
+                        # 収録漏れのまま復元すると NULL に戻り、restore が直後に
+                        # mark_stale を立てるので利用者は指示どおり再計算する。
+                        # その再計算で **数量が黙って動く**（承認済み→取消→提出版を復元、
+                        # という実際に案内している手順で起きる）。
+                        #   bottom_face_policy … 耐圧盤・土間の底面型枠の扱い。A式(_calc_slab)と
+                        #     B式(is_excluded_bottom)の両方が読む。実案件で 204.43 m² の差が出る列
+                        #   properties … 階段の段数・蹴上・側板等。無いと _calc_stairs が
+                        #     「段数未入力のため蹴上を計上していない」に落ちて過小になる
+                        #   source_* / ai_extracted … 図面の出所（フェーズ3-3 の視覚トレーサビリティ）。
+                        #     数量は動かないが「どの図面のどこから読んだか」を辿る手段が消える
+                        "bottom_face_policy": m.bottom_face_policy,
+                        "properties": m.properties,
+                        "source_drawing_id": str(m.source_drawing_id) if m.source_drawing_id else None,
+                        "source_page": m.source_page,
+                        "source_bbox": m.source_bbox,
+                        "ai_extracted": m.ai_extracted,
                         "parent_member_id": str(m.parent_member_id) if m.parent_member_id else None,
                         "offset_from_parent_x": m.offset_from_parent_x,
                         "offset_from_parent_y": m.offset_from_parent_y,
@@ -175,6 +192,10 @@ class SnapshotService:
             if g_data.get("id")
         }
         dropped_grid_refs = 0
+        # 旧形式スナップショット（2026-08-11 より前）は人の選択・図面出所の列を
+        # 持たない。復元すると NULL に戻り、直後の再計算で数量が動く可能性がある。
+        # 「戻したのに数字が変わった」を黙って起こさないため、事実として返す
+        legacy_missing_columns = False
 
         def _grid_ref(raw):
             """復元対象の通り芯だけを残す（それ以外は None にする）"""
@@ -226,6 +247,8 @@ class SnapshotService:
                 except ValueError:
                     integrity_enum = IntegrityStatus.VALID
 
+                if "bottom_face_policy" not in m_data or "properties" not in m_data:
+                    legacy_missing_columns = True
                 member = Member(
                     id=UUID(m_data["id"]),
                     floor_id=floor_id,
@@ -263,6 +286,18 @@ class SnapshotService:
                     offset_from_parent_x=m_data.get("offset_from_parent_x"),
                     offset_from_parent_y=m_data.get("offset_from_parent_y"),
                     offset_from_parent_z=m_data.get("offset_from_parent_z"),
+                    # 人が選んだ入力・図面の出所（2026-08-11 是正）。
+                    # **旧スナップショット（これらのキーが無い）は .get() で None になる**＝
+                    # 従来どおりの復元結果になり、後方互換は保たれる。
+                    # ただし旧スナップショットからの復元では元々これらが失われているため、
+                    # 復元後に数量が動き得る事実は変わらない（下の警告で人へ伝える）
+                    bottom_face_policy=m_data.get("bottom_face_policy"),
+                    properties=m_data.get("properties"),
+                    source_drawing_id=(UUID(m_data["source_drawing_id"])
+                                       if m_data.get("source_drawing_id") else None),
+                    source_page=m_data.get("source_page"),
+                    source_bbox=m_data.get("source_bbox"),
+                    ai_extracted=m_data.get("ai_extracted"),
                 )
                 db.add(member)
                 member_objs[m_data["id"]] = member
@@ -302,5 +337,14 @@ class SnapshotService:
                 "(project_id=%s)。部材は復元済みで、通り芯の紐付けだけが外れています",
                 dropped_grid_refs, project_id,
             )
+        if legacy_missing_columns:
+            logger.warning(
+                "旧形式のスナップショットから復元しました (project_id=%s)。"
+                "耐圧盤の底面型枠の扱い・階段の詳細・図面の出所はこの記録に含まれておらず、"
+                "復元後は未設定に戻ります。再計算すると数量が変わる可能性があります",
+                project_id,
+            )
         return {"floors": floors_restored, "members": members_restored,
-                "dropped_grid_refs": dropped_grid_refs}
+                "dropped_grid_refs": dropped_grid_refs,
+                # 旧形式から戻した事実。API はこれを人へ伝える（黙って欠けさせない）
+                "legacy_missing_columns": legacy_missing_columns}

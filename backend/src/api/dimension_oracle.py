@@ -16,7 +16,12 @@ from fastapi import (APIRouter, Depends, File, Form, HTTPException,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import (
+    get_current_org_id,
+    get_current_user,
+    get_db,
+    require_member_role,
+)
 from src.db.models import Drawing, Project, User
 from src.services.dimension_oracle_service import DimensionOracleService
 
@@ -37,6 +42,9 @@ async def check_dimensions(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """CAD文字要素との寸法照合。file か drawing_id のどちらか一方を指定する"""
     project = (await db.execute(

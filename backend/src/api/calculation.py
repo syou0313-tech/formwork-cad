@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
+    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -179,6 +180,9 @@ async def recalculate(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """再計算を実行 (非同期: BackgroundTasks + SSE notifications)"""
     

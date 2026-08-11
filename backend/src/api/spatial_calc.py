@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uuid import UUID
 
 from src.api.deps import (
+    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -46,6 +47,9 @@ async def apply_nudge(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     [SYNC] Applies Nudge (Snap to Grid) logic for the project.
@@ -63,6 +67,9 @@ async def validate_integrity(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     [SYNC] Validates structural integrity (Sho Protocol Phase 5).
@@ -85,6 +92,9 @@ async def calculate_quantities(
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
     _editable=Depends(require_project_editable),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """
     [ASYNC] Calculates formwork quantities for the project.
@@ -170,6 +180,9 @@ async def cancel_task(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
+    # 作業系ルートの役割チェック（2026-08-11）。閲覧専用ユーザーが
+    # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
+    _role=Depends(require_member_role)
 ):
     """実行中タスクの中止（WS-C・2026-07-30）
 

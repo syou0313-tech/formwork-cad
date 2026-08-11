@@ -254,8 +254,18 @@ async def restore_snapshot(
                        "snapshot_id": str(snapshot.id)},
         )])
 
+        # 旧形式（2026-08-11 より前）のスナップショットには、人が選んだ入力
+        # （耐圧盤の底面型枠の扱い・階段の詳細）と図面の出所が入っていない。
+        # 復元で未設定に戻るため、再計算すると数量が変わり得る。
+        # 「戻したのに数字が違う」を黙って起こさないよう、メッセージで先に伝える
+        message = "復元しました"
+        if stats.get("legacy_missing_columns"):
+            message = (
+                "復元しました（この記録は古い形式のため、耐圧盤の底面型枠の扱い・"
+                "階段の詳細・図面の出所は含まれていません。必要なら入力し直してから"
+                "積算してください）")
         return {
-            "message": "復元しました",
+            "message": message,
             "snapshot_id": str(snapshot.id),
             **stats,
         }

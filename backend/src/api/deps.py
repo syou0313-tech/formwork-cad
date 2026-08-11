@@ -9,6 +9,7 @@ from fastapi import Cookie, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.permissions import Role, has_permission
 from src.core.security import verify_token
 from src.db.models import Floor, Grid, Member, Opening, Project, User
 from src.db.session import async_session_maker
@@ -180,6 +181,31 @@ def _reject_if_approved(project: Project) -> Project:
     if _is_approved(project):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_APPROVED_DETAIL)
     return project
+
+
+def require_member_role(current_user: User = Depends(get_current_user)) -> User:
+    """作業系（データを書き換える／計算を走らせる／他人の実行を止める）ルートの役割チェック。
+
+    なぜ要るか（2026-08-11 バグハント）:
+        作成・削除・承認・部材更新には元から has_permission があるのに、
+        取込・積算実行・undo・座標補正・タスク中止などには1つも無く、
+        **閲覧専用ユーザー（viewer）が実行できる状態**だった。
+        2026-08-10 に PUT /api/projects で見つけた穴と同じ類型が横に広がっていた。
+
+    方針:
+        - viewer に開くのは「見る」と「出す」だけ。出力は require_export_permission
+          （export.py）が別に管理しており、そちらは意図的に viewer を通す
+        - 役割が判定できないユーザー（role が NULL・未知文字列）は通さない。
+          招待が中断したアカウントや壊れた行で作業を走らせない
+        - 承認済み案件の凍結は require_project_editable が別に見る（役割とは別軸）
+    """
+    role = getattr(current_user, "role", None)
+    if not isinstance(role, str) or not has_permission(role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この操作を行う権限がありません（閲覧専用のアカウントです）",
+        )
+    return current_user
 
 
 @_mark_guard
