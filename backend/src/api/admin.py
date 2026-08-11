@@ -5,7 +5,7 @@
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -189,8 +189,9 @@ async def get_system_settings(
     return SystemSettings(
         access_token_expire_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
         refresh_token_expire_days=settings.REFRESH_TOKEN_EXPIRE_DAYS,
-        ai_prompt_template="",  # TODO: DBから取得
-        calculation_formula_notes="",  # TODO: DBから取得
+        # この2つは保存先も参照元も無い（2026-08-11 調査）。空で返し、更新は 501 で断る
+        ai_prompt_template="",
+        calculation_formula_notes="",
     )
 
 
@@ -200,17 +201,22 @@ async def update_system_settings(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """システム設定を更新
-    
-    Note: セッション時間の変更は再起動が必要です。
-    AIプロンプトと計算式メモはDBに保存されます。
+    """システム設定を更新 — **現在は保存先が無い**（2026-08-11 是正）
+
+    旧実装は何も保存せずに 200 と「設定を更新しました」を返していた。
+    利用者は保存できたと信じ、再読込で元に戻って初めて気づく（＝黙って嘘をつく口）。
+    この画面の項目の実体:
+      access_token_expire_minutes / refresh_token_expire_days … .env（src/config.py）が正典。
+        DB に二重化すると「どちらが効くのか」が分からなくなるため保存先を作らない
+      ai_prompt_template … 取込の実プロンプトは ai_vision_service が持っており、
+        この値を読む箇所は存在しない（grep 0件）
+      calculation_formula_notes … 参照箇所なし
+    保存を実装するのは「その値が実際に効く経路」を作る時。それまでは 501 で正直に断る。
     """
-    # TODO: DBにシステム設定テーブルを作成して保存
-    # 現在は設定値を返すのみ
-    return {
-        "message": "設定を更新しました（再起動後に反映）",
-        "settings": new_settings,
-    }
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="この画面ではシステム設定を保存できません（トークン有効期限はサーバ設定 .env が正典です）",
+    )
 
 
 @router.get("/master-data")
@@ -258,15 +264,15 @@ async def add_master_data(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """マスターデータを追加
-    
-    Note: 現在は読み取り専用です。将来的にDBテーブルで管理予定。
+    """マスターデータを追加 — **現在は保存先が無い**（2026-08-11 是正）
+
+    get_master_data が返すのはこのモジュール内のハードコード辞書で、追加を受ける器が無い。
+    旧実装は保存せずに「マスターデータを追加しました」と返していた。
     """
-    # TODO: DBにマスターデータテーブルを作成して保存
-    return {
-        "message": "マスターデータを追加しました",
-        "item": item,
-    }
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="マスターデータの追加は未対応です（現在の一覧は固定値です）",
+    )
 
 
 @router.get("/ai-prompt")
@@ -290,12 +296,16 @@ async def update_ai_prompt(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    """AIプロンプトテンプレートを更新"""
-    # TODO: DBに保存
-    return {
-        "message": "AIプロンプトを更新しました",
-        "prompt": prompt,
-    }
+    """AIプロンプトテンプレートを更新 — **保存先も参照元も無い**（2026-08-11 是正）
+
+    取込で実際に使われるプロンプトは ai_vision_service が持っており、
+    ここで受け取った文字列を読む箇所は存在しない（grep 0件）。
+    保存しないまま「更新しました」と返すと、利用者は AI の挙動を変えられたと誤認する。
+    """
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="AIプロンプトはこの画面から変更できません（取込時のプロンプトはシステム側で固定です）",
+    )
 
 
 # ============================================================

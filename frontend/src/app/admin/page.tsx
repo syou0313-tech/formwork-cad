@@ -244,27 +244,6 @@ export default function AdminPage() {
         }
     };
 
-    const handleSaveSettings = async () => {
-        if (!settings) return;
-        try {
-            // 旧実装は res.ok を見ておらず、400/500 でも「保存しました」と表示していた
-            // （axios は非2xxで throw するため catch 側で正しく失敗を伝えられる）
-            await adminApi.saveSettings(settings);
-            alert('設定を保存しました');
-        } catch (err) {
-            alert(apiErrorMessage(err, '設定の保存に失敗しました'));
-        }
-    };
-
-    const handleSaveAiPrompt = async () => {
-        try {
-            await adminApi.saveAiPrompt(aiPrompt);
-            alert('AIプロンプトを保存しました');
-        } catch (err) {
-            alert(apiErrorMessage(err, 'AIプロンプトの保存に失敗しました'));
-        }
-    };
-
     if (loading) {
         return (
             <div className="min-h-screen bg-gray-900 flex items-center justify-center">
@@ -394,10 +373,9 @@ export default function AdminPage() {
                             <input
                                 type="number"
                                 value={settings.access_token_expire_minutes}
-                                onChange={(e) =>
-                                    setSettings({ ...settings, access_token_expire_minutes: parseInt(e.target.value) })
-                                }
-                                className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600"
+                                readOnly
+                                aria-readonly="true"
+                                className="w-full px-4 py-2 bg-gray-800 text-gray-400 rounded border border-gray-700 cursor-not-allowed"
                             />
                             <p className="text-sm text-gray-400 mt-1">
                                 ※変更後はサーバー再起動が必要です
@@ -411,19 +389,21 @@ export default function AdminPage() {
                             <input
                                 type="number"
                                 value={settings.refresh_token_expire_days}
-                                onChange={(e) =>
-                                    setSettings({ ...settings, refresh_token_expire_days: parseInt(e.target.value) })
-                                }
-                                className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600"
+                                readOnly
+                                aria-readonly="true"
+                                className="w-full px-4 py-2 bg-gray-800 text-gray-400 rounded border border-gray-700 cursor-not-allowed"
                             />
                         </div>
 
-                        <button
-                            onClick={handleSaveSettings}
-                            className="px-6 py-2 bg-amber-600 hover:bg-amber-700 rounded font-medium"
-                        >
-                            設定を保存
-                        </button>
+                        {/* 2026-08-11 是正: このタブは保存先が無い（サーバは 501 を返す）。
+                            旧実装は保存されないのに「設定を保存しました」と出しており、
+                            利用者は再読込で元に戻って初めて気づいた＝黙って嘘をつく口だった。
+                            トークン有効期限の正典はサーバ設定(.env)。二重管理を作らないため
+                            保存先は用意せず、ここでは現在値の表示に留める */}
+                        <p className="text-sm text-amber-300 bg-amber-950/40 border border-amber-800/50 rounded p-3">
+                            この画面は現在の設定値の<b>表示のみ</b>です。
+                            トークンの有効期限はサーバ設定で管理しており、変更が必要な場合は開発担当へご連絡ください。
+                        </p>
                     </div>
                 )}
 
@@ -739,19 +719,20 @@ export default function AdminPage() {
                                 AIプロンプトテンプレート（上級者向け設定）
                             </summary>
                             <div className="mt-4 space-y-3">
+                                {/* 2026-08-11 是正: 取込で実際に使うプロンプトは ai_vision_service が持ち、
+                                    ここで保存した値を読む箇所は無い（grep 0件）。旧実装は保存されないのに
+                                    「AIプロンプトを保存しました」と出していた */}
+                                <p className="text-sm text-amber-300 bg-amber-950/40 border border-amber-800/50 rounded p-3">
+                                    参考表示です。図面取込で実際に使う指示文はシステム側で固定されており、
+                                    ここからは変更できません（変更のご要望は開発担当へ）。
+                                </p>
                                 <textarea
                                     value={aiPrompt}
-                                    onChange={(e) => setAiPrompt(e.target.value)}
+                                    readOnly
+                                    aria-readonly="true"
                                     rows={10}
-                                    className="w-full px-4 py-2 bg-gray-700 rounded border border-gray-600 font-mono text-sm"
-                                    placeholder="AIへの指示を入力..."
+                                    className="w-full px-4 py-2 bg-gray-800 text-gray-400 rounded border border-gray-700 font-mono text-sm cursor-not-allowed"
                                 />
-                                <button
-                                    onClick={handleSaveAiPrompt}
-                                    className="px-6 py-2 bg-amber-600 hover:bg-amber-700 rounded font-medium"
-                                >
-                                    プロンプトを保存
-                                </button>
                             </div>
                         </details>
                     </div>

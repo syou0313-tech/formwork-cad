@@ -241,6 +241,20 @@ async def _fingerprint(db: AsyncSession, org_id: str) -> dict:
 DENIED = "denied"            # 他社の資源を指す要求。2xx で返ってはいけない
 OWN_ONLY = "own_only"        # 自社の資源にしか効かない要求。2xx でよいが A社は不変
 
+# **意図的に 501 を返す**ルート（2026-08-11）。保存先が無い設定画面の受け口で、
+# 旧実装は保存しないまま 200 と「更新しました」を返していた（黙って嘘をつく口）。
+# 501 は 5xx だが「境界の手前で落ちた事故」ではないため、ここに名前で挙げた分だけ
+# 下の failures 判定から除外する。**理由を書けないルートをここへ足さないこと**
+# （事故の 500 を見逃す穴になる）。保存を実装したらこの表から外す。
+NOT_IMPLEMENTED_501: dict[str, str] = {
+    "PUT /api/admin/settings":
+        "トークン有効期限の正典は .env。DBに二重化しないと決めたため保存先が無い",
+    "POST /api/admin/master-data":
+        "マスタは組み込み定数。追加を受ける器が無い",
+    "PUT /api/admin/ai-prompt":
+        "取込の実プロンプトは ai_vision_service が持ち、この値を読む箇所が無い",
+}
+
 
 def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
     """(ルートキー, method, url, kwargs, 期待) の並び
@@ -467,9 +481,11 @@ class TestCrossOrgWriteMatrix:
                                         **kwargs)
             if expectation is DENIED and 200 <= resp.status_code < 300:
                 leaked.append(f"{method} {url} → {resp.status_code} {resp.text[:120]}")
-            if resp.status_code >= 500:
+            if resp.status_code >= 500 and not (
+                    resp.status_code == 501 and key in NOT_IMPLEMENTED_501):
                 # 500 は「塞がっている」ではない。境界の手前で落ちているだけで、
-                # 別の入力なら通り抜ける可能性がある（未処理の FK 違反など）
+                # 別の入力なら通り抜ける可能性がある（未処理の FK 違反など）。
+                # 例外は NOT_IMPLEMENTED_501（意図して「できません」と答えるルート）だけ
                 failures.append(f"{method} {url} → {resp.status_code}")
 
         assert not leaked, (
@@ -626,15 +642,15 @@ class TestOrgScopeDependency:
         "GET /api/admin/settings":
             ("プロセスの設定値（トークン有効期限）を返すだけでDBの行を読まない", None),
         "PUT /api/admin/settings":
-            ("未実装。受け取った値をそのまま返すだけでDBには1行も書かない", None),
+            ("未実装。501 で断りDBには1行も書かない（2026-08-11: 旧実装は保存せず200を返していた）", None),
         "GET /api/admin/master-data":
             ("組み込み定数を返すだけで、組織に属する行を読まない", None),
         "POST /api/admin/master-data":
-            ("未実装。受け取った値をそのまま返すだけでDBには1行も書かない", None),
+            ("未実装。501 で断りDBには1行も書かない（2026-08-11: 旧実装は保存せず200を返していた）", None),
         "GET /api/admin/ai-prompt":
             ("組み込みの既定プロンプト文字列を返すだけでDBを触らない", None),
         "PUT /api/admin/ai-prompt":
-            ("未実装。受け取った値をそのまま返すだけでDBには1行も書かない", None),
+            ("未実装。501 で断りDBには1行も書かない（2026-08-11: 旧実装は保存せず200を返していた）", None),
     }
 
     def _routes(self) -> dict[str, APIRoute]:
