@@ -145,6 +145,9 @@ export const SpreadsheetPanel = () => {
         setConfidenceThreshold,
         bulkConfirmMembers,
         bulkUpdateClassification,
+        // 表を画面いっぱいに広げる（2026-08-12 UX検査）
+        isTableFocused,
+        setTableFocused,
     } = useProjectStore();
 
     const rawData = useMemo(() => {
@@ -869,6 +872,22 @@ export const SpreadsheetPanel = () => {
                             📑 内訳書を見る
                         </button>
                     </div>
+                    {/* 表を画面いっぱいに広げる（2026-08-12 UX検査）。
+                        実案件は 49〜785 部材あり、下部の帯では3〜4行しか見えず
+                        Excel と紙に慣れた利用者の検算に耐えなかった。
+                        図面は隠すだけ（アンマウントしない）ので、戻れば元の表示位置に戻る */}
+                    <button
+                        onClick={() => setTableFocused(!isTableFocused)}
+                        title={isTableFocused
+                            ? '図面（2D/3D）をもう一度表示します'
+                            : '図面を隠して、表を画面いっぱいに広げます'}
+                        aria-pressed={isTableFocused}
+                        className={`px-3 py-1 rounded text-xs font-bold transition-colors border whitespace-nowrap ${isTableFocused
+                            ? 'bg-blue-600 hover:bg-blue-500 text-white border-blue-500'
+                            : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border-zinc-600'}`}
+                    >
+                        {isTableFocused ? '🖼 図面に戻る' : '⛶ 表を広げる'}
+                    </button>
                     {selectedMemberIds.length > 0 && (
                         <span className="text-blue-400 font-bold">{selectedMemberIds.length} 件選択中</span>
                     )}

@@ -48,12 +48,13 @@ const MEMBER_TYPE_LABELS: Record<string, string> = {
 
 export function PropertyPanel() {
     // UX最適化: useShallowで必要な値のみ購読
-    const { currentProject, currentFloorId, selectedMemberIds, updateMember } = useProjectStore(
+    const { currentProject, currentFloorId, selectedMemberIds, updateMember, isTableFocused } = useProjectStore(
         useShallow((s) => ({
             currentProject: s.currentProject,
             currentFloorId: s.currentFloorId,
             selectedMemberIds: s.selectedMemberIds,
             updateMember: s.updateMember,
+            isTableFocused: s.isTableFocused,
         }))
     );
 
@@ -62,6 +63,10 @@ export function PropertyPanel() {
     const selectedMember = currentFloor?.members.find(m => selectedMemberIds.includes(m.id));
 
     if (!selectedMember) {
+        // 表を画面いっぱいに広げている間は、空のプロパティ欄で幅を占めない
+        // （2026-08-12 視覚検証: 全面表示でも右 282px が空欄のまま残っていた）。
+        // 部材を選べば下の分岐で通常どおり表示される＝機能は失わない
+        if (isTableFocused) return null;
         return (
             <aside
                 className="sidebar w-64 lg:w-80 border-l flex flex-col shrink-0"

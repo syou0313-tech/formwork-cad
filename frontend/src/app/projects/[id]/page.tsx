@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Canvas2D } from '@/components/Canvas2D';
@@ -38,6 +38,25 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     // S10: sessionStorage が空でも（別タブ・別ブラウザ）サーバの走行中タスクから復帰
     useEffect(() => { void importTaskWatcher.resume(params.id); }, [params.id]);
     const activeImportTask = useProjectStore(s => s.activeImportTask);
+    const isTableFocused = useProjectStore(s => s.isTableFocused);
+
+    // 「その他」メニュー（2026-08-12）。外側クリックと Esc で閉じる。
+    // <details> は既定だと押した項目の実行後も開いたままで、画面を覆い続ける
+    const toolsMenuRef = useRef<HTMLDetailsElement | null>(null);
+    useEffect(() => {
+        const close = () => { if (toolsMenuRef.current) toolsMenuRef.current.open = false; };
+        const onDown = (e: MouseEvent) => {
+            const el = toolsMenuRef.current;
+            if (el?.open && !el.contains(e.target as Node)) close();
+        };
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, []);
 
     const [isCalculationModalOpen, setCalculationModalOpen] = useState(false);
     const [isExportPanelOpen, setExportPanelOpen] = useState(false);
@@ -144,28 +163,12 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 </div>
 
                 <div className="flex items-center gap-3">
-                    <div className="text-xs text-muted-foreground mr-2">{user?.email}</div>
-
-                    <button onClick={() => logout()} title="アカウントからログアウト"
-                        className="px-3 py-1.5 text-xs font-medium bg-secondary border border-input text-secondary-foreground rounded hover:bg-accent transition-colors">
-                        ログアウト
-                    </button>
-
-                    <div className="h-6 w-px bg-border mx-1" />
-
-                    <button onClick={handleNudge} title="通り芯に吸着 (10mm以内の部材を自動補正)"
-                        aria-label="通り芯に吸着"
-                        className="px-3 py-1.5 text-xs font-medium bg-amber-600 hover:bg-amber-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
-                        <span aria-hidden="true">🧲</span> 吸着
-                    </button>
-
-                    <button onClick={handleValidate} title="構造整合性チェック（支持不足部材を検出）"
-                        aria-label="構造整合性を検証"
-                        className="px-3 py-1.5 text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
-                        <span aria-hidden="true">🛡️</span> 検証
-                    </button>
-
-                    <div className="h-6 w-px bg-border mx-1" />
+                    {/* ヘッダーの整理（2026-08-12 UX検査・翔さん選択A）。
+                        旧: 12 個のボタンが同じ強さで一列に並び、初見で「まずどれを押すか」が
+                        決まらなかった。常時出すのは日常の3つ（積算実行・出力・自動保存の状態）
+                        だけにして、CAD 操作系（吸着・検証・計測・作図）と管理系
+                        （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
+                        **機能は1つも削っていない**（誤操作ガードも不変） */}
 
                     <button onClick={onCalculateClick} disabled={!currentProject}
                         title="公共建築数量積算基準に基づく型枠積算を実行"
@@ -176,68 +179,99 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         <span aria-hidden="true">📊</span> 積算実行
                     </button>
 
-                    <div className="h-6 w-px bg-border mx-1" />
-
                     <button onClick={() => setExportPanelOpen(true)} title="国交省様式エクスポート（JACIC対応）"
                         aria-label="官公庁様式で出力"
                         className="px-3 py-1.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
-                        <span aria-hidden="true">🏛️</span> 官公庁出力
-                    </button>
-
-                    <div className="h-6 w-px bg-border mx-1" />
-
-                    <button onClick={() => setMeasurementMode(!isMeasurementMode)}
-                        title={isMeasurementMode ? '計測モードを終了' : '2点間の距離を計測'}
-                        aria-label={isMeasurementMode ? '計測モードを終了' : '計測モードを開始'}
-                        aria-pressed={isMeasurementMode}
-                        className={`px-3 py-1.5 text-xs font-medium rounded border transition-colors flex items-center gap-1.5
-                            ${isMeasurementMode ? 'bg-blue-600 border-blue-500 text-white' : 'bg-secondary border-input text-secondary-foreground hover:bg-accent'}`}>
-                        <span aria-hidden="true">📏</span> 計測
-                    </button>
-
-
-                    <div className={`flex items-center gap-1 px-1.5 py-1 rounded border transition-colors
-                        ${drawMode ? 'bg-blue-600/20 border-blue-500' : 'bg-secondary border-input'}`}>
-                        <button onClick={() => setDrawMode(drawMode ? null : 'WAL')}
-                            title={drawMode ? '作図モードを終了' : 'キャンバス上のドラッグで部材を作成'}
-                            aria-label={drawMode ? '作図モードを終了' : '作図モードを開始'}
-                            aria-pressed={!!drawMode}
-                            className="text-xs font-medium flex items-center gap-1">
-                            <span aria-hidden="true">✏️</span> 作図
-                        </button>
-                        {drawMode && (
-                            <select
-                                value={drawMode}
-                                onChange={(e) => setDrawMode(e.target.value)}
-                                title="作図する部材の種類"
-                                className="text-xs bg-gray-800 border border-gray-600 rounded px-1 py-0.5"
-                            >
-                                <option value="WAL">壁</option>
-                                <option value="COL">柱</option>
-                                <option value="GIR">大梁</option>
-                                <option value="BEM">小梁</option>
-                                <option value="SLB">スラブ</option>
-                                <option value="FND">基礎</option>
-                            </select>
-                        )}
-                    </div>
-
-                    <button onClick={toggleViewMode}
-                        title={viewMode === '2d' ? '3Dビューに切り替え' : '2Dビューに切り替え'}
-                        aria-label={viewMode === '2d' ? '3Dビューに切り替え' : '2Dビューに切り替え'}
-                        className="px-3 py-1.5 text-xs font-medium bg-secondary border border-input text-secondary-foreground rounded hover:bg-accent transition-colors w-16 text-center">
-                        {viewMode === '2d' ? '3D' : '2D'}
+                        <span aria-hidden="true">🏛️</span> 出力
                     </button>
 
                     {/* 編集はセル/パネル単位で即時にサーバ保存される（旧「保存」ボタンは
                         onClick が無い死にボタンだったため、誤解を生まない状態表示に置換） */}
                     <div
-                        className="px-3 py-1.5 text-xs text-muted-foreground flex items-center gap-1.5"
+                        className="px-2 py-1.5 text-xs text-muted-foreground flex items-center gap-1.5"
                         title="編集内容は変更のたびに自動でサーバへ保存されます"
                     >
                         <span className="w-2 h-2 rounded-full bg-green-500 inline-block" aria-hidden="true" />
                         自動保存
                     </div>
+
+                    <div className="h-6 w-px bg-border mx-1" />
+
+                    {/* たまに使う操作。<details> は Sidebar の「詳細な操作」と同じ流儀 */}
+                    <details className="relative group" ref={toolsMenuRef}>
+                        {/* 開いている間の配色を明示する（2026-08-12 視覚検証で実測）。
+                            hover:bg-accent（琥珀）が開状態でも残り、文字色は据え置きのため
+                            コントラストが 6.47:1 → 1.19:1 に落ちてラベルが読めなくなっていた。
+                            開いた時は文字を暗くして琥珀の上でも読めるようにする */}
+                        <summary className="list-none cursor-pointer px-3 py-1.5 text-xs font-medium
+                                            bg-secondary border border-input text-secondary-foreground rounded
+                                            hover:bg-accent hover:text-white
+                                            group-open:bg-accent group-open:text-zinc-900 group-open:font-bold
+                                            transition-colors flex items-center gap-1.5"
+                                 aria-label="その他の操作">
+                            <span aria-hidden="true">⋯</span> その他
+                        </summary>
+                        <div className="absolute right-0 top-full mt-1 z-50 w-56 p-2 rounded border border-border
+                                        bg-card shadow-xl flex flex-col gap-1">
+                            <button onClick={toggleViewMode}
+                                title={viewMode === '2d' ? '3Dビューに切り替え' : '2Dビューに切り替え'}
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                {viewMode === '2d' ? '🧊 3D表示に切り替える' : '🗺 2D表示に切り替える'}
+                            </button>
+
+                            <div className="h-px bg-border my-1" />
+                            <div className="px-2 text-[10px] text-muted-foreground">図面をさわる</div>
+
+                            <button onClick={handleNudge} title="通り芯に吸着 (10mm以内の部材を自動補正)"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                🧲 通り芯にぴったり合わせる（吸着）
+                            </button>
+                            <button onClick={handleValidate} title="構造整合性チェック（支持不足部材を検出）"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                🛡️ 支えの過不足をしらべる（整合性の検証）
+                            </button>
+                            <button onClick={() => setMeasurementMode(!isMeasurementMode)}
+                                aria-pressed={isMeasurementMode}
+                                title={isMeasurementMode ? '計測モードを終了' : '2点間の距離を計測'}
+                                className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors
+                                    ${isMeasurementMode ? 'bg-blue-600 text-white' : 'hover:bg-accent'}`}>
+                                📏 長さをはかる{isMeasurementMode ? '（終了する）' : ''}
+                            </button>
+                            <div className={`flex items-center gap-1 px-2 py-1.5 rounded transition-colors
+                                ${drawMode ? 'bg-blue-600/20' : ''}`}>
+                                <button onClick={() => setDrawMode(drawMode ? null : 'WAL')}
+                                    aria-pressed={!!drawMode}
+                                    title={drawMode ? '作図モードを終了' : 'キャンバス上のドラッグで部材を作成'}
+                                    className="text-xs flex-1 text-left">
+                                    ✏️ 図面に部材をかき足す{drawMode ? '（終了する）' : ''}
+                                </button>
+                                {drawMode && (
+                                    <select
+                                        value={drawMode}
+                                        onChange={(e) => setDrawMode(e.target.value)}
+                                        title="作図する部材の種類"
+                                        className="text-xs bg-gray-800 border border-gray-600 rounded px-1 py-0.5"
+                                    >
+                                        <option value="WAL">壁</option>
+                                        <option value="COL">柱</option>
+                                        <option value="GIR">大梁</option>
+                                        <option value="BEM">小梁</option>
+                                        <option value="SLB">スラブ</option>
+                                        <option value="FND">基礎</option>
+                                    </select>
+                                )}
+                            </div>
+
+                            <div className="h-px bg-border my-1" />
+                            <div className="px-2 text-[10px] text-muted-foreground truncate" title={user?.email}>
+                                {user?.email}
+                            </div>
+                            <button onClick={() => logout()} title="アカウントからログアウト"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors text-rose-300">
+                                🚪 ログアウト
+                            </button>
+                        </div>
+                    </details>
                 </div>
             </header>
 
@@ -245,7 +279,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 <Sidebar />
 
                 <main className="flex-1 relative bg-background/50 flex flex-col">
-                    <div className="flex-1 relative">
+                    {/* 図面（2D/3D）。表を主役にしている間は隠す（2026-08-12 UX検査）。
+                        実案件は 49〜785 部材あり、画面下部の帯で3〜4行ずつ見る形は
+                        Excel と紙に慣れた利用者の検算作業に耐えない。
+                        アンマウントせず hidden にする＝ズーム位置や選択状態を失わずに戻れる */}
+                    <div className={`flex-1 relative ${isTableFocused ? 'hidden' : ''}`}>
                         {viewMode === '2d' && <Canvas2D />}
                         {viewMode === '3d' && <Canvas3D />}
 
@@ -261,7 +299,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         )}
                     </div>
 
-                    <div className="min-h-[160px] h-[28%] md:h-[35%] border-t border-border">
+                    <div className={`border-t border-border ${isTableFocused
+                        ? 'flex-1 min-h-0'                       // 表が主役: 残り全部を使う
+                        : 'min-h-[160px] h-[28%] md:h-[35%]'}`}>
                         <SpreadsheetPanel />
                     </div>
 

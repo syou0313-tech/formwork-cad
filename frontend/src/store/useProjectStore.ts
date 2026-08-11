@@ -146,6 +146,11 @@ interface ProjectState {
     currentFloorId: string | null;
     selectedMemberIds: string[];
     viewMode: '2d' | '3d';
+    // 表（部材一覧・内訳書）を画面の主役にするか（2026-08-12 UX検査）。
+    // 既定は false＝従来どおり図面と表を上下で同時に見る。
+    // true では図面を隠して表を全面に出す。実案件は 49〜785 部材あり、
+    // 画面下部の帯（28〜35%）で3〜4行ずつ見る形は検算の作業に耐えない
+    isTableFocused: boolean;
     isMeasurementMode: boolean; // 計測モードフラグ
     drawMode: string | null; // 作図モード（部材型 or null・2026-07-29 フェーズ2-5）
     isLoading: boolean;
@@ -160,6 +165,7 @@ interface ProjectState {
     clearSelection: () => void;
     toggleViewMode: () => void;
     setViewMode: (mode: '2d' | '3d') => void;
+    setTableFocused: (focused: boolean) => void;
     setMeasurementMode: (enabled: boolean) => void;
     setDrawMode: (type: string | null) => void;
     setLoading: (loading: boolean) => void;
@@ -255,6 +261,7 @@ export const useProjectStore = create<ProjectState>()(
             currentFloorId: null,
             selectedMemberIds: [],
             viewMode: '2d',
+            isTableFocused: false,
             isMeasurementMode: false,
             drawMode: null,
             isLoading: false,
@@ -295,6 +302,14 @@ export const useProjectStore = create<ProjectState>()(
                 })),
 
             setViewMode: (mode) => set({ viewMode: mode }),
+
+            // 表を主役にする/戻す。図面側の一時モード（計測・作図）は畳む
+            // ＝図面が見えないのにモードだけ生きている、を作らない
+            setTableFocused: (focused) => set(
+                focused
+                    ? { isTableFocused: true, isMeasurementMode: false, drawMode: null }
+                    : { isTableFocused: false }
+            ),
 
             setMeasurementMode: (enabled) => set({ isMeasurementMode: enabled, drawMode: null }),
             setDrawMode: (type) => set({ drawMode: type, isMeasurementMode: false }),
