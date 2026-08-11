@@ -19,7 +19,8 @@ from src.services.internal_breakdown_export_service import (
 
 
 def _make_calc_result(by_classification=None, special_formwork=None, auxiliary_items=None,
-                      embedded_hardware=None, by_breakdown=None, total_formwork=0):
+                      embedded_hardware=None, by_breakdown=None, total_formwork=0,
+                      additional_items=None):
     """quantity_read_service.read_project_quantities の戻り値を模擬
 
     by_breakdown を渡さない呼び出しは「段階3-1 以前の形の summary」を模す。
@@ -35,6 +36,8 @@ def _make_calc_result(by_classification=None, special_formwork=None, auxiliary_i
             "special_formwork": special_formwork or [],
             "auxiliary_items": auxiliary_items or [],
             "embedded_hardware": embedded_hardware or [],
+            # 別途計上（2026-08-12 G-2）。渡さない呼び出しは追加前とまったく同じ出力
+            "additional_items": additional_items or [],
             "total_formwork": total_formwork,
             "total_concrete": 0,
         },
@@ -57,7 +60,8 @@ def mock_estimation(monkeypatch):
     """
 
     def _set(by_classification=None, special_formwork=None, auxiliary_items=None,
-             embedded_hardware=None, by_breakdown=None, total_formwork=0):
+             embedded_hardware=None, by_breakdown=None, total_formwork=0,
+             additional_items=None):
         async def fake_calc(db, project_id):
             return _make_calc_result(
                 by_classification=by_classification,
@@ -66,6 +70,7 @@ def mock_estimation(monkeypatch):
                 embedded_hardware=embedded_hardware,
                 by_breakdown=by_breakdown,
                 total_formwork=total_formwork,
+                additional_items=additional_items,
             )
 
         monkeypatch.setattr(
@@ -1729,7 +1734,12 @@ class TestLegalWelfareIsLaborBased:
     @pytest.mark.asyncio
     async def test_total_uses_sum_so_the_blank_rate_does_not_break_it(
             self, mock_estimation, mock_price_map):
-        """合計（法定福利費込み）は SUM で組む（空欄の法定福利費で #VALUE! にしない）"""
+        """合計は SUM で組む（空欄の法定福利費・安全衛生経費で #VALUE! にしない）
+
+        2026-08-12 G-3 で安全衛生経費の行を足したため、合算対象が3つになった。
+        SUM は空欄・文字列を無視するので、率が未入力の経費があっても
+        「その経費ぶんだけ入っていない合計」が出る（エラーにならない）。
+        """
         mock_estimation(CORE_TWO_ROWS)
         db = mock_price_map(
             {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
@@ -1742,7 +1752,9 @@ class TestLegalWelfareIsLaborBased:
         w = _welfare_row(ws)
         final_row = _find_first_row_with_value(ws, 2, "合計（法定福利費込み）")
         assert final_row is not None, "労務比率が入っているのに『込み』の合計が出ていない"
-        assert ws.cell(row=final_row, column=7).value == f"=SUM(G{total_row},G{w})"
+        s = _find_first_row_with_value(ws, 2, "安全衛生経費")
+        assert s is not None, "安全衛生経費の行が出ていない（制度上の内訳明示の対象）"
+        assert ws.cell(row=final_row, column=7).value == f"=SUM(G{total_row},G{w},G{s})"
 
 
 class TestLaborRatioUnsetIsNotSilent:
@@ -1988,3 +2000,274 @@ class TestLaborTotalIsBlankWhenNothingIsComputable:
         formula = str(ws.cell(row=subtotal_row, column=10).value)
         assert formula.startswith('=IF(COUNT('), f"0 円が出る合計式: {formula}"
         assert '"",SUM(' in formula
+
+
+# ============================================================
+# 別途計上（2026-08-12 G-2）
+# ============================================================
+#
+# なぜ足したか: 日本型枠工事業協会の標準見積内訳書は㎡建ての本体が 9 行に対し
+# 別途計上が約 58 行あり、単位も m / ヶ所 / 本 が混在する。製品側には
+# 補助項目 5 種・特殊型枠 7 種・打込み金物手間しか無く、アンカーボルト・
+# スリーブ・複雑形状の割増などを書く場所が無かった（内訳書を別 Excel へ
+# 転記して作り直す＝拾い漏れゼロと根拠の追跡がそこで切れる）。
+
+_ADD_SECTION = "別途計上"
+_ADD_SUBTOTAL = "別途計上 小計"
+
+
+def _find_first_row_with_value_local(ws, col: int, value: str):
+    for r in range(1, ws.max_row + 1):
+        if ws.cell(row=r, column=col).value == value:
+            return r
+    return None
+
+
+class TestAdditionalItems:
+
+    @pytest.mark.asyncio
+    async def test_no_items_means_no_section(self, mock_estimation):
+        """行が1つも無ければセクションごと出ない＝既存案件の出力は1行も動かない"""
+        mock_estimation([])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        assert _find_first_row_with_value_local(ws, 2, _ADD_SECTION) is None
+
+    @pytest.mark.asyncio
+    async def test_output_is_byte_identical_without_items(self, mock_estimation):
+        """別途計上を追加しても、行が無い案件の Excel は追加前と同じ構造
+
+        「既存案件の出力を1行も動かさない」を行位置で確かめる。
+        合計行の行番号が動いていなければ、間に行は挿さっていない。
+        """
+        mock_estimation([{"classification": "普通型枠", "part": "基礎部",
+                          "area": 10.0, "count": 1}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        total_row = _find_first_row_with_value_local(ws, 2, "合計")
+        assert total_row is not None
+        # 別途計上を空リストで明示的に渡しても同じ行に来る
+        mock_estimation([{"classification": "普通型枠", "part": "基礎部",
+                          "area": 10.0, "count": 1}], additional_items=[])
+        out2 = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws2 = _load_xlsx(out2)["内訳書"]
+        assert _find_first_row_with_value_local(ws2, 2, "合計") == total_row
+
+    @pytest.mark.asyncio
+    async def test_free_row_appears_with_inline_price(self, mock_estimation):
+        """行に直接入れた単価が使われる（単価マスタに無くても金額が出る）
+
+        自由行は利用者がその場で名前を付けるため、固定カタログの単価マスタに
+        必ず存在しない。行に直接入れられないと器として成立しない。
+        """
+        mock_estimation([], additional_items=[{
+            "name": "アンカーボルト取付", "spec": "M16",
+            "quantity": 120, "unit": "ヶ所", "unit_price": 350,
+            "labor_ratio": 0.8, "remark": "1〜3階分",
+        }])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        r = _find_first_row_with_value_local(ws, 2, "アンカーボルト取付")
+        assert r is not None, "別途計上の行が出力されていない"
+        assert ws.cell(row=r, column=3).value == "M16"
+        assert ws.cell(row=r, column=4).value == 120
+        assert ws.cell(row=r, column=5).value == "ヶ所"
+        assert ws.cell(row=r, column=6).value == 350          # 単価
+        assert ws.cell(row=r, column=7).value == f"=IFERROR(D{r}*F{r},0)"
+        assert ws.cell(row=r, column=9).value == 0.8          # 労務比率
+        assert "1〜3階分" in (ws.cell(row=r, column=8).value or "")
+
+    @pytest.mark.asyncio
+    async def test_unit_defaults_when_blank(self, mock_estimation):
+        """単位が空なら「式」（協会内訳書にも単位の無い割増行がある）"""
+        mock_estimation([], additional_items=[
+            {"name": "複雑形状割増", "quantity": 1, "unit": ""}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        r = _find_first_row_with_value_local(ws, 2, "複雑形状割増")
+        assert ws.cell(row=r, column=5).value == "式"
+
+    @pytest.mark.asyncio
+    async def test_nameless_row_is_not_output(self, mock_estimation):
+        """名称が空の行は出さない（誰も読めない行が内訳書に並ぶ）"""
+        mock_estimation([], additional_items=[
+            {"name": "", "quantity": 5, "unit": "m"},
+            {"name": "打継処理", "quantity": 3, "unit": "m", "unit_price": 100},
+        ])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        assert _find_first_row_with_value_local(ws, 2, "打継処理") is not None
+        start = _find_first_row_with_value_local(ws, 2, _ADD_SECTION)
+        sub = _find_first_row_with_value_local(ws, 2, _ADD_SUBTOTAL)
+        # 見出しと小計の間は 1 行だけ＝名前なしの行は出ていない
+        assert sub - start == 2
+
+    @pytest.mark.asyncio
+    async def test_zero_quantity_row_is_kept(self, mock_estimation):
+        """数量 0 でも出す
+
+        補助項目・金物手間は「数量 > 0 のみ」だが、別途計上は人が意図して
+        足した行で、0 は「拾ったが 0 だった」という申告になり得る。
+        黙って消すと入力そのものが消えたように見える。
+        """
+        mock_estimation([], additional_items=[
+            {"name": "スリーブ", "quantity": 0, "unit": "ヶ所", "unit_price": 500}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        assert _find_first_row_with_value_local(ws, 2, "スリーブ") is not None
+
+    @pytest.mark.asyncio
+    async def test_missing_price_is_flagged(self, mock_estimation):
+        """単価が無い行は、他セクションと同じ「単価未設定」の扱いになる
+
+        別経路で書くと「Excel は警告するが画面は出さない」が生まれるため、
+        単価マスタと同じ put_price を通していることの回帰。
+        """
+        mock_estimation([], additional_items=[
+            {"name": "インサート", "quantity": 10, "unit": "ヶ所"}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        r = _find_first_row_with_value_local(ws, 2, "インサート")
+        assert ws.cell(row=r, column=6).value is None
+        assert "単価未設定" in (ws.cell(row=r, column=8).value or "")
+        # 冒頭サマリにも件数が出る（合計だけ見て総額と読まれるのを防ぐ）
+        assert "単価" in (ws.cell(row=SUMMARY_ROW, column=1).value or "")
+
+    @pytest.mark.asyncio
+    async def test_subtotal_sums_the_free_rows(self, mock_estimation):
+        """小計は自由行の範囲を合計する"""
+        mock_estimation([], additional_items=[
+            {"name": "A", "quantity": 1, "unit": "式", "unit_price": 100},
+            {"name": "B", "quantity": 2, "unit": "式", "unit_price": 200},
+        ])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        first = _find_first_row_with_value_local(ws, 2, "A")
+        sub = _find_first_row_with_value_local(ws, 2, _ADD_SUBTOTAL)
+        assert ws.cell(row=sub, column=7).value == f"=SUM(G{first}:G{first + 1})"
+
+    @pytest.mark.asyncio
+    async def test_subtotal_is_in_grand_total_but_not_in_area(self, mock_estimation):
+        """金額の総合計には入るが、面積（m²）の合計には入らない
+
+        単位が m / ヶ所 / 本 と混在するため（補助項目・金物手間と同じ扱い）。
+        面積に足すと「1690 m²」のような契約数量が別単位の数で汚れる。
+        """
+        mock_estimation([{"classification": "普通型枠", "part": "基礎部",
+                          "area": 10.0, "count": 1}],
+                        additional_items=[
+                            {"name": "A", "quantity": 1, "unit": "本", "unit_price": 100}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        sub = _find_first_row_with_value_local(ws, 2, _ADD_SUBTOTAL)
+        total = _find_first_row_with_value_local(ws, 2, "合計")
+        assert f"G{sub}" in (ws.cell(row=total, column=7).value or "")   # 金額には入る
+        assert f"D{sub}" not in (ws.cell(row=total, column=4).value or "")  # 面積には入らない
+
+
+# ============================================================
+# 安全衛生経費（2026-08-12 G-3）
+# ============================================================
+#
+# 制度上の位置づけ（一次情報で確認）: 改正後の建設業法第20条は、材料費・労務費・
+# 「適正な施工を確保するために不可欠な経費」の内訳を記載した見積書を作成するよう
+# **努めなければならない**（義務ではなく努力義務）と定める。
+# 算出方法の簡便法は「工事金額 × 率」で、法定福利費（労務費総額 × 率）とは
+# 率を掛ける相手が違う。
+# 出典: 国土交通省「労務費・必要経費等を内訳明示した見積りの普及に向けて」
+#       https://www.mlit.go.jp/policy/shingikai/content/001855074.pdf
+
+
+class TestSafetyCost:
+
+    @pytest.mark.asyncio
+    async def test_row_is_always_present(self, mock_estimation):
+        """行は常に出す（率が未入力でも）
+
+        制度上の内訳明示の対象なので、行そのものが無いと
+        「その経費を検討していない」ことすら紙から読めない。
+        """
+        mock_estimation([])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        assert _find_first_row_with_value_local(ws, 2, "安全衛生経費") is not None
+
+    @pytest.mark.asyncio
+    async def test_basis_is_construction_amount_not_labor(self, mock_estimation):
+        """率を掛ける相手は工事金額（労務費ではない）
+
+        国の作成手順の簡便法が「工事金額×(1年間の総額÷売上高)」であるため。
+        法定福利費と同じ労務費ベースにすると、制度と違う数字が出る。
+        """
+        mock_estimation([{"classification": "普通型枠", "part": "基礎部",
+                          "area": 10.0, "count": 1}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        total_row = _find_first_row_with_value_local(ws, 2, "合計")
+        r = _find_first_row_with_value_local(ws, 2, "安全衛生経費")
+        assert ws.cell(row=r, column=4).value == f"=G{total_row}"   # 数量＝工事金額
+        assert ws.cell(row=r, column=5).value == "円"
+        assert "工事金額" in (ws.cell(row=r, column=3).value or "")
+
+    @pytest.mark.asyncio
+    async def test_rate_is_blank_with_no_default(self, mock_estimation):
+        """率に既定値を書かない
+
+        率は「1年間に店社で支出した安全衛生経費の総額 ÷ 売上高」で会社ごとの実績値。
+        製品が例示値を書くと、それが正解に見えてそのまま通る。
+        """
+        mock_estimation([])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        r = _find_first_row_with_value_local(ws, 2, "安全衛生経費")
+        assert ws.cell(row=r, column=6).value is None
+        # 率が空欄の間は金額を出さない（0 円で合計に入れない）
+        assert ws.cell(row=r, column=7).value == f'=IF(F{r}="","",D{r}*F{r})'
+        assert "未入力" in (ws.cell(row=r, column=8).value or "")
+
+    @pytest.mark.asyncio
+    async def test_shown_even_when_labor_is_blocked(self, mock_estimation):
+        """労務費が出せない状態でも安全衛生経費の行は黙らせない
+
+        工事金額は労務比率と無関係に出ているので、率さえ入れれば正しく出る。
+        法定福利費の欠けに巻き込むと、直せるものまで空欄になる。
+        """
+        # db=None ＝ 労務比率が1件も無い＝ labor_blocked
+        mock_estimation([{"classification": "普通型枠", "part": "基礎部",
+                          "area": 10.0, "count": 1}])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        w = _find_first_row_with_value_local(ws, 2, "法定福利費")
+        r = _find_first_row_with_value_local(ws, 2, "安全衛生経費")
+        # 法定福利費は空欄（労務費が出せない）
+        assert ws.cell(row=w, column=7).value is None
+        # 安全衛生経費は式が入っている（率を入れれば出る）
+        assert ws.cell(row=r, column=7).value == f'=IF(F{r}="","",D{r}*F{r})'
+
+    @pytest.mark.asyncio
+    async def test_note_points_to_additional_items_for_itemized_case(self, mock_estimation):
+        """現場ごとの積み上げは別途計上へ、と紙の上で案内する
+
+        国の作成手順は「個別工事現場における安全衛生経費は個別に積み上げ計算」も
+        認めている。率方式しか案内しないと、積み上げたい人の行き先が無い。
+        """
+        mock_estimation([])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="t")
+        ws = _load_xlsx(out)["内訳書"]
+        r = _find_first_row_with_value_local(ws, 2, "安全衛生経費")
+        assert "別途計上" in (ws.cell(row=r, column=8).value or "")

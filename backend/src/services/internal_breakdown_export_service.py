@@ -157,6 +157,43 @@ LEGAL_WELFARE_BLOCKED_NOTE = (
 TOTAL_WITH_WELFARE_LABEL = "合計（法定福利費込み）"
 TOTAL_WITHOUT_WELFARE_LABEL = "合計（法定福利費を含みません）"
 
+# ============================================================
+# 安全衛生経費（2026-08-12 G-3）
+# ============================================================
+#
+# 制度上の位置づけ（一次情報で確認・2026-08-12）:
+#   改正後の建設業法第20条は「工事の種別ごとの材料費、労務費及び当該建設工事に
+#   従事する労働者による適正な施工を確保するために不可欠な経費 … の内訳 …
+#   を記載した建設工事の見積書を作成するよう **努めなければならない**」と定める。
+#   ＝ 義務ではなく **努力義務**。元請ー下請間・下請ー下請間・発注者ー元請間の
+#   いずれも対象。
+#   出典: 国土交通省「労務費・必要経費等を内訳明示した見積りの普及に向けて」
+#         https://www.mlit.go.jp/policy/shingikai/content/001855074.pdf
+#
+# 算出方法（同資料 2 ページ「安全衛生経費を内訳明示した見積書 作成手順」）:
+#   ○個別工事現場における安全衛生経費 … 個別に積み上げ計算を行う
+#       → 製品では **別途計上** の自由行で書く（G-2）
+#   ○建設技能者にかかる安全衛生経費 … 延べ人工数×単価÷耐用年数
+#                                    / 工事金額×(1年間に購入した保護具等の総額÷売上高)
+#   ○店社で支出する安全衛生経費   … 工事金額×(1年間に店社で支出した総額÷売上高)
+#   簡便法はいずれも **工事金額 × 率**。法定福利費（労務費総額 × 率）とは
+#   率を掛ける相手が違うので、行を分けて課税標準を紙の上に出す。
+#   同資料は「見積書には簡便な方法による内訳の示し方も許容する」と明記している。
+#
+# 率に既定値を置かない理由:
+#   率は「1年間に店社で支出した安全衛生経費の総額 ÷ 1年間の売上高」で、
+#   会社ごとの実績値。製品が例示値を書くと、それが正解に見えてそのまま通る。
+SAFETY_COST_LABEL = "安全衛生経費"
+SAFETY_COST_BASIS = "工事金額 × 率（率をF列へ入力）"
+SAFETY_COST_RATE_NOTE = (
+    "率（安全衛生経費率）が未入力の間は金額を出しません（0 円で合計に入れない）。"
+    "率＝1年間に店社で支出した安全衛生経費の総額÷1年間の売上高（国土交通省の作成手順）。"
+    "現場ごとに積み上げる場合は別途計上へ行を足してください")
+# 合計行の名前は法定福利費の有無だけで決める（TOTAL_WITH/WITHOUT_WELFARE_LABEL）。
+# 安全衛生経費は率が未入力の間は金額が出ず、率は Excel を開いた人がその場で入れる。
+# 生成時点で「安全衛生経費込み」と名乗れないので、名前には出さない
+# ＝名前が実態より多くを主張しない側に倒す
+
 
 def is_labor_blocked(labor_ratio_missing_count: int, labor_ratio_rows: int) -> bool:
     """法定福利費を計上できない状態か（Excel と画面プレビューが共有する唯一の判定）
@@ -276,6 +313,84 @@ def labor_fields(price, quantity, matched_key, labor_ratio_map: dict) -> dict:
                        else jis_round(float(quantity) * float(price) * float(ratio), 2)),
         "labor_ratio_missing": False,
     }
+
+
+# ============================================================
+# 別途計上（2026-08-12 G-2）
+# ============================================================
+#
+# なぜ品目を固定しないか:
+#   日本型枠工事業協会の標準見積内訳書は、㎡建ての本体が 9 行なのに対し
+#   別途計上（補正割増・雑型枠・型枠関連雑）が約 58 行あり、単位も
+#   m / ヶ所 / 本 が混在する。製品が持つのは補助項目 5 種＋特殊型枠 7 種＋
+#   打込み金物手間だけで、アンカーボルト・スリーブ・インサート・
+#   複雑形状の割増などの受け皿が無い。
+#   固定品目を増やしても「この現場だけの項目」は必ず残るため、
+#   **行そのものを人が足せる器** にする。
+#
+# 単価・労務比率の出所（人が上書きできることを既定にする）:
+#   1. 行に直接入力された値（unit_price / labor_ratio）
+#   2. 無ければ単価マスタの ADD:{名称}
+#   自由行は利用者がその場で名前を付けるため、単価マスタ（固定カタログ約400行）に
+#   必ず存在するとは限らない。行に直接入れられないと器として成立しない。
+ADDITIONAL_KEY_PREFIX = "ADD:"
+ADDITIONAL_SECTION_TITLE = "別途計上"
+ADDITIONAL_SUBTOTAL_LABEL = "別途計上 小計"
+# 単位は自由入力。空なら「式」（協会内訳書でも単位が無い割増行がある）
+ADDITIONAL_DEFAULT_UNIT = "式"
+
+
+def additional_item_key(item: dict) -> str:
+    """別途計上1行の単価キー。単価マスタへ登録した場合に当たるキーでもある"""
+    return f"{ADDITIONAL_KEY_PREFIX}{item.get('name', '')}"
+
+
+def valid_additional_items(items) -> list[dict]:
+    """出力対象の別途計上行だけを返す
+
+    名称が空の行は出さない（誰も読めない行が内訳書に並ぶ）。
+    数量は 0 でも出す ＝ 補助項目・金物手間が「数量 > 0 のみ」なのと分ける。
+    別途計上は人が意図して足した行で、0 は「拾ったが 0 だった」という
+    申告になり得るため、黙って消すと入力そのものが消えたように見える。
+    """
+    out: list[dict] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        if not str(item.get("name", "")).strip():
+            continue
+        out.append(item)
+    return out
+
+
+def additional_overrides(items) -> tuple[dict, dict]:
+    """別途計上行の直接入力値を、単価マスタと同じ形の2つのマップにして返す
+
+    こうしておくと Excel 側の put_price と画面側の labor_fields が
+    **単価マスタと同じ経路のまま** 自由行を扱える。
+    未設定・0円・労務比率未設定の判定、赤地の塗り、件数の集計、
+    法定福利費を止める条件が自動的に共有される
+    （別経路を書くと「Excel は警告するが画面は出さない」が生まれる）。
+
+    値が無い行はマップに **入れない**。0 や None を入れると
+    「単価マスタに登録済みの 0 円」と区別できなくなる。
+    """
+    price_over: dict = {}
+    ratio_over: dict = {}
+    for item in valid_additional_items(items):
+        key = additional_item_key(item)
+        price = item.get("unit_price")
+        if price is not None:
+            price_over[key] = price
+        ratio = item.get("labor_ratio")
+        if ratio is not None:
+            ratio_over[key] = ratio
+    return price_over, ratio_over
+
+
+def additional_unit(item: dict) -> str:
+    unit = str(item.get("unit", "") or "").strip()
+    return unit or ADDITIONAL_DEFAULT_UNIT
 
 
 def auxiliary_remark(item: dict) -> str:
@@ -534,6 +649,13 @@ class InternalBreakdownExportService:
                 price_map = await UnitPriceService.get_price_map(db, _org_row[0])
                 labor_ratio_map = await UnitPriceService.get_labor_ratio_map(
                     db, _org_row[0])
+
+        # 別途計上の直接入力値を単価マスタの上に重ねる（2026-08-12 G-2）。
+        # 行に入れた値が勝つ＝自動・マスタの値は既定であって固定ではない
+        _add_price_over, _add_ratio_over = additional_overrides(
+            summary.get("additional_items"))
+        price_map = {**price_map, **_add_price_over}
+        labor_ratio_map = {**labor_ratio_map, **_add_ratio_over}
 
         # Workbook 作成
         wb = Workbook()
@@ -955,6 +1077,56 @@ class InternalBreakdownExportService:
             subtotal_rows.append(row)
             row += 1
 
+        # === 別途計上（人が足した自由行・2026-08-12 G-2）===
+        # 行が1つも無ければセクションごと出さない＝既存案件の出力は1行も動かない
+        additional_items = valid_additional_items(summary.get("additional_items"))
+        if additional_items:
+            row += 1  # 空行
+            section_cell = ws.cell(row=row, column=2, value=ADDITIONAL_SECTION_TITLE)
+            section_cell.font = SECTION_FONT
+            section_cell.alignment = LEFT_ALIGN
+            for col_idx in range(1, LAST_COL + 1):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = SECTION_FILL
+            row += 1
+
+            add_start = row
+            add_missing = 0
+            for item in additional_items:
+                ws.cell(row=row, column=2, value=item.get("name", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=3, value=item.get("spec", "")).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4, value=item.get("quantity", 0)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value=additional_unit(item)).alignment = CENTER_ALIGN
+                ws.cell(row=row, column=7, value=f"=IFERROR(D{row}*F{row},0)").alignment = RIGHT_ALIGN
+                # 単価・労務比率は price_map / labor_ratio_map へ重ねた直接入力値が
+                # 当たる。未入力なら単価マスタの ADD:{名称}、それも無ければ
+                # 単価未設定として赤地＋件数に入る（他セクションと同じ扱い）
+                if put_price(row, additional_item_key(item),
+                             extra_notes=(str(item.get("remark", "") or ""),)):
+                    add_missing += 1
+                for col_idx in range(1, LAST_COL + 1):
+                    ws.cell(row=row, column=col_idx).border = BORDER
+                row += 1
+            add_end = row - 1
+
+            ws.cell(row=row, column=2, value=ADDITIONAL_SUBTOTAL_LABEL).font = SECTION_FONT
+            ws.cell(row=row, column=2).alignment = LEFT_ALIGN
+            if add_start <= add_end:
+                ws.cell(row=row, column=7,
+                        value=_sum_range("G", add_start, add_end)).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=LABOR_AMOUNT_COL,
+                        value=_labor_sum_range(add_start, add_end)).alignment = RIGHT_ALIGN
+            if add_missing:
+                ws.cell(row=row, column=8,
+                        value=f"{PRICE_ISSUE_NOTE} {add_missing} 件").alignment = LEFT_ALIGN
+            for col_idx in range(1, LAST_COL + 1):
+                ws.cell(row=row, column=col_idx).border = BORDER
+                ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
+            # 金額（G）の総合計には入れる。面積（D）の合計には入れない
+            # ＝単位が m / ヶ所 / 本 と混在するため（補助項目・金物手間と同じ扱い）
+            subtotal_rows.append(row)
+            row += 1
+
         # === 総合計行（全セクション小計の合算）===
         row += 1  # 空行
         total_cell = ws.cell(row=row, column=2, value="合計")
@@ -1034,6 +1206,31 @@ class InternalBreakdownExportService:
         welfare_row = row
         row += 1
 
+        # === 安全衛生経費（2026-08-12 G-3）===
+        #
+        # 法定福利費と違い、率を掛ける相手は **工事金額**（労務費ではない）。
+        # 国土交通省の作成手順が示す簡便法が
+        #   工事金額 ×（1年間に店社で支出した安全衛生経費の総額 ÷ 1年間の売上高）
+        # であるため。相手が違うので行を分け、課税標準を紙の上に出す。
+        #
+        # 労務費が出せない（labor_blocked）状態でも **この行は出す**。
+        # 工事金額は労務比率と無関係に出ているので、率さえ入れれば正しく出る
+        # ＝法定福利費の欠けに巻き込んで黙らせない。
+        ws.cell(row=row, column=2, value=SAFETY_COST_LABEL).alignment = LEFT_ALIGN
+        ws.cell(row=row, column=3, value=SAFETY_COST_BASIS).alignment = LEFT_ALIGN
+        # 数量 = 工事金額（円）。率を掛ける相手を紙の上に出す
+        ws.cell(row=row, column=4, value=f"=G{grand_total_row}").alignment = RIGHT_ALIGN
+        ws.cell(row=row, column=5, value="円").alignment = CENTER_ALIGN
+        ws.cell(row=row, column=6, value=None).alignment = RIGHT_ALIGN
+        # 率が空欄なら空欄を返す（Excel は空白×数値を 0 にするので IF で先に見る）
+        ws.cell(row=row, column=7,
+                value=f'=IF(F{row}="","",D{row}*F{row})').alignment = RIGHT_ALIGN
+        ws.cell(row=row, column=8, value=SAFETY_COST_RATE_NOTE).alignment = LEFT_ALIGN
+        for col_idx in range(1, LAST_COL + 1):
+            ws.cell(row=row, column=col_idx).border = BORDER
+        safety_row = row
+        row += 1
+
         # 合計（法定福利費込み）。計上できていないときに「込み」と名乗らせない
         ws.cell(row=row, column=2,
                 value=TOTAL_WITHOUT_WELFARE_LABEL if labor_blocked
@@ -1043,7 +1240,8 @@ class InternalBreakdownExportService:
         # SUM は空欄・文字列を無視する。率が未入力（G が空文字）でも #VALUE! にならず、
         # 「法定福利費ぶんだけ入っていない合計」が出る
         ws.cell(row=row, column=7,
-                value=f"=SUM(G{grand_total_row},G{welfare_row})").alignment = RIGHT_ALIGN
+                value=f"=SUM(G{grand_total_row},G{welfare_row},G{safety_row})"
+                ).alignment = RIGHT_ALIGN
         ws.cell(row=row, column=LABOR_AMOUNT_COL,
                 value=f"={LABOR_AMOUNT_LETTER}{grand_total_row}").alignment = RIGHT_ALIGN
         if total_notes:
@@ -1130,6 +1328,13 @@ class InternalBreakdownExportService:
                 price_map = await UnitPriceService.get_price_map(db, _org_row[0])
                 labor_ratio_map = await UnitPriceService.get_labor_ratio_map(
                     db, _org_row[0])
+
+        # 別途計上の直接入力値を重ねる（Excel 側と同じ順序・同じ勝ち負け）。
+        # ここを揃えないと「画面では単価が入っているのに Excel は赤地」が起きる
+        _add_price_over, _add_ratio_over = additional_overrides(
+            summary.get("additional_items"))
+        price_map = {**price_map, **_add_price_over}
+        labor_ratio_map = {**labor_ratio_map, **_add_ratio_over}
 
         sections: list[dict] = []
 
@@ -1300,6 +1505,35 @@ class InternalBreakdownExportService:
                              "labor_ratio_missing_count": labor_missing_count(hw_rows),
                              "labor_subtotal": labor_subtotal(hw_rows)})
 
+        # === 別途計上（人が足した自由行・2026-08-12 G-2）===
+        add_rows = []
+        for item in valid_additional_items(summary.get("additional_items")):
+            _key = additional_item_key(item)
+            _price = price_map.get(_key)
+            add_rows.append({
+                "name": item.get("name", ""),
+                "spec": item.get("spec", "") or "",
+                "quantity": item.get("quantity", 0),
+                "unit": additional_unit(item),
+                "unit_price": _price,
+                "unit_price_missing": price_issue_note(_price) is not None,
+                "unit_price_note": price_issue_note(_price),
+                "count": None,
+                # 部材の積み上げでない行＝図面へ逆引きできないことを明示する
+                # （補助項目・金物手間と同じ扱い。曖昧にしない）
+                "member_ids": [],
+                "traceable": False,
+                "remark": str(item.get("remark", "") or ""),
+                **labor_fields(_price, item.get("quantity", 0), _key, labor_ratio_map),
+            })
+        if add_rows:
+            sections.append({"key": "additional", "title": ADDITIONAL_SECTION_TITLE,
+                             "rows": add_rows,
+                             "subtotal": None, "subtotal_unit": None,
+                             "unit_price_missing_count": missing_count(add_rows),
+                             "labor_ratio_missing_count": labor_missing_count(add_rows),
+                             "labor_subtotal": labor_subtotal(add_rows)})
+
         # コア型枠以外の行にも同じ欄を（値 None で）持たせる。
         # 欄そのものが無いと、画面側が「階が無い行」と「欄が無い行」を区別できず
         # 折りたたみの実装が行の種類ごとに分岐して壊れやすくなる
@@ -1393,4 +1627,9 @@ class InternalBreakdownExportService:
             "legal_welfare_note": (
                 LEGAL_WELFARE_BLOCKED_NOTE if welfare_blocked
                 else LEGAL_WELFARE_RATE_NOTE),
+            # 安全衛生経費（2026-08-12 G-3）。Excel には行があるが、率は
+            # Excel を開いた人がその場で入れる値なので画面では金額を出せない。
+            # それでも **行が存在すること** を画面が言わないと、
+            # 「画面に無い＝この経費は無い」と読まれる（Excel と食い違う）
+            "safety_cost_note": SAFETY_COST_RATE_NOTE,
         }

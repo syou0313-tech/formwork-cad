@@ -32,6 +32,7 @@ import { toast } from 'sonner';
 import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { formatApiError } from '@/constants/errorMessages';
+import { AdditionalItemsSection } from '@/components/properties/AdditionalItemsSection';
 
 interface Props {
     /** 行の部材を部材一覧タブで絞り込んで見せる（呼び出し側でタブを切り替える） */
@@ -116,6 +117,8 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     const [laborMissingCount, setLaborMissingCount] = useState(0);
     const [welfareBlocked, setWelfareBlocked] = useState(false);
     const [welfareNote, setWelfareNote] = useState('');
+    // 安全衛生経費の案内（2026-08-12 G-3）。金額でなく「率を入れる場所」を伝える
+    const [safetyCostNote, setSafetyCostNote] = useState('');
     // 「どの行に労務比率を入れれば直るか」。比率はフォールバックしないので、
     // 件数だけ出しても人は直せない（文言はサーバが持つ＝Excel と同じ直し方を出す）
     const [laborHint, setLaborHint] = useState('');
@@ -149,6 +152,7 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setLaborMissingCount(data.labor_ratio_missing_count ?? 0);
             setWelfareBlocked(data.legal_welfare_blocked ?? false);
             setWelfareNote(data.legal_welfare_note ?? '');
+            setSafetyCostNote(data.safety_cost_note ?? '');
             setLaborHint(data.labor_ratio_hint ?? '');
             setLaborTotal(data.labor_total ?? null);
             setStaleWarning(data.stale_warning ?? null);
@@ -588,6 +592,18 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                             労務費 <span className="font-bold text-zinc-100">{laborTotal.toLocaleString()}</span> 円
                         </div>
                     )}
+                    {/* 安全衛生経費（2026-08-12 G-3）。率は Excel を開いた人がその場で
+                        入れる値なので画面では金額を出せない。それでも **行が Excel に
+                        あること** を画面が言わないと「画面に無い＝この経費は無い」と
+                        読まれ、Excel と食い違う */}
+                    {safetyCostNote && (
+                        <div
+                            className="text-xs px-2 py-0.5 rounded bg-zinc-800/70 border border-zinc-600 text-zinc-300"
+                            title={safetyCostNote}
+                        >
+                            安全衛生経費は内訳書で率を入力
+                        </div>
+                    )}
                     {total != null && (
                         <div className="text-xs text-zinc-300">
                             型枠合計 <span className="text-base font-bold text-accent">{total.toFixed(2)}</span> m²
@@ -767,6 +783,13 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     ))}
                 </tbody>
             </table>
+
+            {/* 別途計上の入力（2026-08-12 G-2）。
+                足りない行に気づく場所（内訳書）と足す場所を同じにする。
+                プロパティ欄に置くと部材を選ばないと辿り着けず、
+                案件単位の項目なのに部材が要るという筋の悪さが残る
+                （打込み金物手間が現にその状態） */}
+            <AdditionalItemsSection onSaved={load} />
         </div>
     );
 };

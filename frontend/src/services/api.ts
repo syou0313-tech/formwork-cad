@@ -346,6 +346,8 @@ export const breakdownApi = {
             legal_welfare_blocked: boolean;
             /** その理由・直し方（文言はサーバが持つ＝Excel と食い違わせない） */
             legal_welfare_note: string;
+            /** 安全衛生経費の案内（2026-08-12 G-3）。率は内訳書Excelで入力する */
+            safety_cost_note?: string;
             /** 保存されている数量が現在の入力より古い可能性（null＝古くない・2026-08-03 段階4）。
              *  帳票側に警告が1件も無く、古い案件でも内訳書が無警告で出せた欠陥の是正 */
             stale_warning: {

@@ -1,6 +1,7 @@
 """
 テスト設定・フィクスチャ
 """
+import os
 import time
 from typing import AsyncGenerator
 from uuid import uuid4
@@ -47,6 +48,60 @@ else:
 _TEST_DB_LOCK_KEY = 20260801_0001
 # 先行プロセスの待ち時間上限（秒）。全テスト実行が10分規模のため余裕を取る
 _TEST_DB_LOCK_WAIT_SECONDS = 1800
+# 待っている間、何秒ごとに「誰が握っているか」を出すか（2026-08-12 追加）
+_TEST_DB_LOCK_REPORT_SECONDS = 15
+# ロック接続に付ける名札。待つ側がこれを頼りに保持者を名指しする
+_TEST_DB_LOCK_APP_PREFIX = "pytest-lock-"
+
+
+def _lock_holder(cur) -> tuple[int, str, float] | None:
+    """アドバイザリロックを握っている接続の (backend_pid, 名札, idle秒) を返す"""
+    cur.execute(
+        """
+        SELECT a.pid, COALESCE(a.application_name, ''),
+               EXTRACT(EPOCH FROM (now() - a.state_change))
+        FROM pg_locks l
+        JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE l.locktype = 'advisory' AND l.granted
+          AND ((l.classid::bigint << 32) | l.objid::bigint) = %s
+        LIMIT 1
+        """,
+        (_TEST_DB_LOCK_KEY,),
+    )
+    row = cur.fetchone()
+    return (row[0], row[1], float(row[2] or 0)) if row else None
+
+
+def _holder_process_is_dead(app_name: str) -> bool:
+    """ロック保持者の pytest プロセスが既に死んでいるか
+
+    なぜ要るか（2026-08-12 実測で踏んだ事故）:
+        pytest を中断（Ctrl-C / kill / タイムアウト）すると、ロックを握っていた
+        psycopg2 接続が **PostgreSQL 側では idle のまま10分以上残る**。
+        TCP の切断を DB がすぐには検知しないため。
+        その間、次に起動した pytest は 1800 秒（30分）黙って待ち続け、
+        `-q` では待機メッセージも出ないので **完全に無反応に見える**。
+        実際にこの状態で「17%で止まる」「1件目で止まる」を何度も踏んだ。
+
+    どう判定するか:
+        ロック接続の application_name に自分の OS プロセスID を埋めておき、
+        待つ側が同じマシン上でそのプロセスの生存を確認する。
+        別ホスト・別コンテナから回している場合は判定できない（False を返す）
+        ＝その場合は従来どおり待つ。誤って生きているプロセスを殺さない。
+    """
+    if not app_name.startswith(_TEST_DB_LOCK_APP_PREFIX):
+        return False
+    try:
+        holder_pid = int(app_name[len(_TEST_DB_LOCK_APP_PREFIX):])
+    except ValueError:
+        return False
+    try:
+        os.kill(holder_pid, 0)   # 送信はしない。存在確認だけ
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False             # 別ユーザーのプロセス＝生きている
+    return False
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -63,9 +118,17 @@ def exclusive_test_database():
 
     どう直すか:
         PostgreSQL のセッションアドバイザリロックで「同時に1プロセスだけ」を機械的に保証する。
-        接続が切れると自動解放されるので、異常終了してもロックは残らない。
         DB へ繋げない環境（DB 不要な単体テストだけを回す場合）では黙って素通りする
         ＝この仕組みが原因で新たに落ちることはない。
+
+    ⚠ 2026-08-12 訂正: 旧コメントは「接続が切れると自動解放されるので、異常終了しても
+      ロックは残らない」と書いていたが、**実測では残る**。
+      pytest を中断すると psycopg2 の接続が PostgreSQL 側で idle のまま10分以上残り
+      （TCP の切断を DB が即座に検知しない）、次の pytest が 1800 秒黙って待ち続ける。
+      実際に「全スイートが17%で止まる」「1件目で止まる」を繰り返し踏んだ。
+      対策として (1) ロック接続に自分の OS プロセスIDを名札として付ける
+      (2) 待つ側は保持者を名指しして 15 秒ごとに報告する
+      (3) 保持者のプロセスが既に死んでいれば待たずに解放する、を入れた。
     """
     import psycopg2
 
@@ -80,22 +143,46 @@ def exclusive_test_database():
 
     conn.autocommit = True
     deadline = time.monotonic() + _TEST_DB_LOCK_WAIT_SECONDS
-    waited = False
+    next_report = 0.0
     try:
         with conn.cursor() as cur:
+            # 自分の名札を付ける。次に待つ側がこれで保持者を名指しできる
+            cur.execute("SET application_name = %s",
+                        (f"{_TEST_DB_LOCK_APP_PREFIX}{os.getpid()}",))
             while True:
                 cur.execute("SELECT pg_try_advisory_lock(%s)", (_TEST_DB_LOCK_KEY,))
                 if cur.fetchone()[0]:
                     break
+
+                holder = _lock_holder(cur)
+
+                # 中断された pytest の残骸なら、待たずに解放して進む。
+                # 待っても永久に解放されない（DB は接続が死んだことを検知しない）
+                if holder and _holder_process_is_dead(holder[1]):
+                    print(
+                        f"DEBUG_FIXTURE: テストDBのロックを、既に終了した pytest "
+                        f"（{holder[1]} / DB接続 pid={holder[0]} / idle "
+                        f"{holder[2]:.0f} 秒）が握ったままでした。解放して続行します。",
+                        flush=True)
+                    cur.execute("SELECT pg_terminate_backend(%s)", (holder[0],))
+                    continue
+
                 if time.monotonic() > deadline:
+                    who = (f"（保持者: {holder[1] or '不明'} / DB接続 pid={holder[0]} / "
+                           f"idle {holder[2]:.0f} 秒）") if holder else ""
                     raise TimeoutError(
                         f"テストDB {dsn.rsplit('/', 1)[-1]} を別の pytest プロセスが "
-                        f"{_TEST_DB_LOCK_WAIT_SECONDS} 秒以上使い続けています"
+                        f"{_TEST_DB_LOCK_WAIT_SECONDS} 秒以上使い続けています{who}"
                     )
-                if not waited:
-                    print("DEBUG_FIXTURE: 別プロセスがテストDBを使用中。解放待ち...",
-                          flush=True)
-                    waited = True
+
+                # **待っていることを黙らない**。1回だけの出力だと、-q や
+                # ログを tail している運用では「無反応」にしか見えない
+                now = time.monotonic()
+                if now >= next_report:
+                    who = (f"保持者: {holder[1] or '不明'} / DB接続 pid={holder[0]} / "
+                           f"idle {holder[2]:.0f} 秒") if holder else "保持者を特定できません"
+                    print(f"DEBUG_FIXTURE: テストDBの解放待ち（{who}）", flush=True)
+                    next_report = now + _TEST_DB_LOCK_REPORT_SECONDS
                 time.sleep(1.0)
         yield
     finally:

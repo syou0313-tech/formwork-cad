@@ -388,8 +388,16 @@ async def build_summary(
     )
     project_row = project_result.fetchone()
     embedded_hardware = []
+    additional_items = []
     if project_row and project_row.settings:
         embedded_hardware = project_row.settings.get("embedded_hardware", [])
+        # 別途計上（2026-08-12 G-2）。日本型枠工事業協会の標準見積内訳書は
+        # ㎡建ての本体が 9 行に対し、別途計上（補正割増・雑型枠・型枠関連雑）が
+        # 約 58 行あり、単位も m / ヶ所 / 本 が混在する。品目を製品側で固定すると
+        # 必ず「この現場だけの割増」が入る場所を失い、利用者は別 Excel へ
+        # 転記して作り直す＝拾い漏れゼロと根拠の追跡がそこで切れる。
+        # よって **品目を固定せず、行を人が足せる器** として持つ
+        additional_items = project_row.settings.get("additional_items", [])
 
     return {
         "by_type": {k: {kk: jis_round(vv, 2) for kk, vv in v.items()} for k, v in by_type.items()},
@@ -400,6 +408,7 @@ async def build_summary(
         "special_formwork": special_formwork,          # S1-C 追加
         "auxiliary_items": auxiliary_items,             # S1-D 追加
         "embedded_hardware": embedded_hardware,        # S1-E 追加
+        "additional_items": additional_items,           # 別途計上（2026-08-12 G-2）
         "total_formwork": jis_round(total_fw, 2),
         "total_concrete": jis_round(total_cv, 3),
     }
