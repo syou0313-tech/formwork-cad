@@ -27,6 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
+from src.services.slope_formwork import (
+    SLOPE_AWARE_TYPES,
+    resolve_slope_n,
+    slope_top_area,
+)
 from src.services.calculation_constants import (
     CalculationMode,
     VerificationResult,
@@ -743,6 +748,40 @@ class SpatialCalculationServiceV2:
                 "contacts": [], "unknown": 0,
             })
 
+        # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+        #
+        # ⚠ A式（estimation_service）と **同時に** 足すこと。片方だけ増やすと、
+        #   採用値が部材型によってどちらの系統を通るかで食い違い、
+        #   どちらが正なのか誰にも分からなくなる（OPENING_AWARE_TYPES と同じ理由）。
+        #
+        # なぜ幾何から出さないか: 本製品の部材は直方体で持っており、ハンチや勾配は
+        # その直方体に入っていない＝面接触の計算では原理的に見えない。
+        # 人が入力した値を、判定規則（slope_formwork が唯一の情報源）に通して足す。
+        slope_area_map: dict = {}
+        try:
+            _slope_rows = (await db.execute(text("""
+                SELECT m.id, m.type, m.width, m.height, m.depth, m.properties,
+                       p.settings
+                FROM members m
+                JOIN floors f ON m.floor_id = f.id
+                JOIN projects p ON f.project_id = p.id
+                WHERE f.project_id = CAST(:pid AS uuid)
+                  AND COALESCE(m.is_deleted, false) = false
+                  AND m.type = ANY(:types)
+            """), {"pid": str(project_id), "types": list(SLOPE_AWARE_TYPES)})).fetchall()
+            for _r in _slope_rows:
+                _n = resolve_slope_n(_r.settings)
+                _a, _ = slope_top_area(
+                    _r.type, _r.properties,
+                    float(_r.width or 0), float(_r.height or 0), float(_r.depth or 0),
+                    _n)
+                if _a > 0:
+                    slope_area_map[_r.id] = _a
+        except Exception as e:
+            # 黙って 0 にしない。傾斜が計上されないまま数量が出るのが最悪
+            logger.warning(f"傾斜上面型枠の加算をスキップ: {e}")
+            slope_area_map = {}
+
         area_map = {}
         breakdown = {}
         for mid, acc in raw.items():
@@ -752,7 +791,11 @@ class SpatialCalculationServiceV2:
             # 部材が無言で脱落し、古い formwork_area_sfcgal が採用値に残存する（敵対レビュー指摘）
             remaining = max(acc["gross"] - acc["deduction"] + addback, 0.0)
             slab_opn = min(slab_opn_map.get(str(mid), 0.0), remaining)
-            net = acc["gross"] - acc["deduction"] + addback - slab_opn
+            # 傾斜上面は「面接触で削られる面」ではなく **足す面**。
+            # 控除・クランプの後に足す（控除の対象にすると、接続部が
+            # 傾斜面を食ったことになり実態と合わない）
+            slope_add = slope_area_map.get(mid, 0.0)
+            net = acc["gross"] - acc["deduction"] + addback - slab_opn + slope_add
             # スラブ開口を控除した部材は net=0 でも必ず書き込む（0 = 開口が計上面を
             # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）。
             # 底面除外（耐圧盤指定）の部材も同じ理由で net=0 を必ず書き込む
@@ -766,6 +809,9 @@ class SpatialCalculationServiceV2:
                     "contact_deduction": jis_round(acc["deduction"], 2),
                     "small_opening_addback": jis_round(addback, 2),
                     "slab_opening_deduction": jis_round(slab_opn, 2),
+                    # 傾斜上面（勾配 n/10 超・ハンチ）。0 でも欄を出す
+                    # ＝「足されていない」ことが検算で見える
+                    "slope_top_addition": jis_round(slope_add, 2),
                     "contacts": acc["contacts"],
                     "undetermined_contacts": acc["unknown"],
                     # 面積上限クランプが効いた面の数と、切り捨てた量（2026-08-03 段階3 是正）。

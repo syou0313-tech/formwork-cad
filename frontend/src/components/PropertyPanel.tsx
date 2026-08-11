@@ -10,6 +10,7 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { HYBRID_B_TYPES } from '@/constants/calculation';
 import { SafetySection } from './properties/SafetySection';
 import { StairSection } from './properties/StairSection';
+import { SlopeSection } from './properties/SlopeSection';
 import { DimensionSection } from './properties/DimensionSection';
 import { PositionSection } from './properties/PositionSection';
 import { ClassificationSection } from './properties/ClassificationSection';
@@ -136,6 +137,11 @@ export function PropertyPanel() {
 
             {/* 階段詳細 (High Fidelity) */}
             <StairSection member={selectedMember} />
+
+            {/* 傾斜上面の型枠（勾配3/10超・ハンチ・2026-08-12）。
+                対象部材型（梁・基礎梁・スラブ）でだけ出る＝
+                柱や壁に無関係な欄を並べない */}
+            <SlopeSection member={selectedMember} />
 
             {/* 寸法・位置 (Structured Departments) */}
             <DimensionSection member={selectedMember} />

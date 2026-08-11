@@ -35,6 +35,11 @@ from src.services.calculation_constants import (
     opening_deduction_area,
     resolve_small_opening_threshold,
 )
+from src.services.slope_formwork import (
+    SLOPE_AWARE_TYPES,
+    resolve_slope_n,
+    slope_top_area,
+)
 from src.db.queries.spatial_queries import (
     HUMAN_REVIEW_PREDICATE,
     MEMBER_WRITABLE_PREDICATE,
@@ -500,6 +505,9 @@ class EstimationService:
             {"pid": project_id})).fetchone()
         opening_threshold = resolve_small_opening_threshold(
             settings_row.settings if settings_row else None)
+        # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
+        # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
+        slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
 
         # 部材別計算
         results = []
@@ -580,6 +588,21 @@ class EstimationService:
                 r = SpecialFormworkService._calc_suc(m, w, h, d)
             else:
                 r = EstimationService._calc_generic(m, w, h, d)
+
+            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+            #
+            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+            if m.type in SLOPE_AWARE_TYPES:
+                slope_area, slope_reasons = slope_top_area(
+                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                if slope_area > 0:
+                    r.gross_area += slope_area
+                    r.net_area += slope_area
+                r.reasons.extend(slope_reasons)
 
             # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
             # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
