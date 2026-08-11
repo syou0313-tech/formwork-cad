@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { accuracyApi } from '@/services/api';
 import { formatApiError } from '@/constants/errorMessages';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface Row {
     label: string;
@@ -30,6 +31,9 @@ interface Report {
 }
 
 export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject } = useProjectStore();
     const [report, setReport] = useState<Report | null>(null);
     const [draft, setDraft] = useState<Record<string, string>>({});

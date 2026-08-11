@@ -863,7 +863,10 @@ export const SpreadsheetPanel = () => {
                             className={`px-3 py-1 rounded text-xs transition-colors ${activeTab === 'breakdown'
                                 ? 'bg-accent text-white font-bold' : 'text-zinc-400 hover:text-zinc-200'}`}
                         >
-                            📑 内訳書
+                            {/* 2026-08-11 UX検査: 同じ画面に「内訳書」が2つ（この表示タブと
+                                Excel出力ボタン）あり、目的が「内訳書Excel」の人が
+                                どちらを押すか決められなかった。用途で言い切る */}
+                            📑 内訳書を見る
                         </button>
                     </div>
                     {selectedMemberIds.length > 0 && (

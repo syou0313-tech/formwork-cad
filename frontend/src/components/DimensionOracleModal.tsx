@@ -12,6 +12,7 @@ import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { dimensionOracleApi } from '@/services/api';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface NearestValue {
     value_mm: number;
@@ -42,6 +43,9 @@ interface OracleResult {
 const fmt = (mm: number) => mm.toLocaleString();
 
 export const DimensionOracleModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject } = useProjectStore();
     const [result, setResult] = useState<OracleResult | null>(null);
     const [fileName, setFileName] = useState<string>('');

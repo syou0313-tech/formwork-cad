@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { operationLogsApi, aiAgentApi, apiErrorMessage } from '@/services/api';
 import { formatApiError } from '@/constants/errorMessages';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface AIAnalysisPanelProps {
     onClose: () => void;
@@ -103,6 +104,9 @@ interface PreviewResponse {
 }
 
 export const AIAnalysisPanel: React.FC<AIAnalysisPanelProps> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査）
+    useEscapeToClose(onClose);
+
     const { currentProject } = useProjectStore();
     const projectId = currentProject?.id;
     const [instructions, setInstructions] = useState("C1の高さを3mに変更して");

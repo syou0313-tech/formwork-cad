@@ -8,12 +8,16 @@ import React, { useState } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
 import { mlitExportApi } from '@/services/api';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface MLITExportPanelProps {
     onClose: () => void;
 }
 
 export const MLITExportPanel: React.FC<MLITExportPanelProps> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject } = useProjectStore();
     const projectId = currentProject?.id;
     const [loading, setLoading] = useState<string | null>(null);

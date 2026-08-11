@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { projectsApi } from '@/services/api';
 import { formatApiError } from '@/constants/errorMessages';
 import { useProjectStore } from '@/store/useProjectStore';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 // バックエンド（api/projects.py approve_project）と同じ受け入れ範囲。
 // ここで弾けなくても 422 で戻るが、打った瞬間に理由が分かる方がよい
@@ -29,6 +30,9 @@ const SAFETY_FACTOR_MIN = 0.5;
 const SAFETY_FACTOR_MAX = 2.0;
 
 export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject, fetchProject } = useProjectStore();
     const settings = (currentProject?.settings ?? {}) as Record<string, unknown>;
     const isApproved = settings.status === 'approved';

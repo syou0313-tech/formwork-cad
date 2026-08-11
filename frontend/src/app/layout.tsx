@@ -19,7 +19,9 @@ export default function RootLayout({
   return (
     <html lang="ja" suppressHydrationWarning>
       <body className={inter.className} suppressHydrationWarning>
-        <SplashScreen minDisplayTime={2500} />
+        {/* 起動演出。同じタブでは1回だけ・1.2秒（2026-08-11 UX検査で是正）。
+            旧: 2.5秒＋フェード1秒を画面遷移のたびに再生し、実測 3.7 秒ブロックしていた */}
+        <SplashScreen minDisplayTime={1200} />
         <Toaster richColors position="top-right" theme="dark" />
         {children}
       </body>

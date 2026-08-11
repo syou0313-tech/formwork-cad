@@ -11,12 +11,16 @@ import { toast } from 'sonner';
 import { projectsApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface AIVisionImportPanelProps {
     onClose: () => void;
 }
 
 export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject, currentFloorId } = useProjectStore();
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);

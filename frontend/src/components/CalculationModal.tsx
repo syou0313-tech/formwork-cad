@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { CalculationResult } from '../types';
 import { calculationApi, auditApi } from '../services/api';
 import { toast } from 'sonner';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 // 積算モード定義
 type CalculationMode = 'standard' | 'net' | 'diff';
@@ -352,6 +353,8 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
     currentMode = 'standard',
     onModeChange,
 }) => {
+    // Esc で閉じる（2026-08-11 UX検査）。開いている時だけ有効
+    useEscapeToClose(onClose, isOpen);
     const [activeTab, setActiveTab] = useState<'dashboard' | 'details'>('dashboard');
     const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
     const [auditData, setAuditData] = useState<AuditData | null>(null);

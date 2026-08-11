@@ -16,6 +16,7 @@ import { batchImportApi, drawingsApi, schedulesApi, spatialCalcApi } from '@/ser
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { formatApiError } from '@/constants/errorMessages';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
 
@@ -86,6 +87,9 @@ function toRole(aiRole: string | null | undefined): Role {
 }
 
 export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+    // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
+    useEscapeToClose(onClose);
+
     const { currentProject, currentFloorId } = useProjectStore();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const [state, dispatch] = useReducer(reducer, {

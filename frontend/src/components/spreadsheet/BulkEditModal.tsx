@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { toast } from 'sonner';
 import { FormworkType, LocationType } from '@/store/useProjectStore';
 import { LENGTH_UNIT, MAX_HEIGHT_M, MAX_PLAN_DIMENSION_M } from '@/constants/dimensions';
+import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface BulkEditModalProps {
     selectedCount: number;
@@ -30,6 +31,9 @@ const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'auto'; label: string }[] = [
 ];
 
 export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModalProps) => {
+    // Esc で閉じる（2026-08-11 UX検査）
+    useEscapeToClose(onClose);
+
     const [width, setWidth] = useState<string>('');
     const [height, setHeight] = useState<string>('');
     const [depth, setDepth] = useState<string>('');

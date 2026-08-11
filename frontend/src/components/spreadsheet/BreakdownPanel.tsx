@@ -529,12 +529,20 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                         </div>
                     )}
                     {missingPriceCount > 0 && (
-                        <div
-                            className="text-xs px-2 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200"
-                            title="単価が未登録、または 0 円で登録されている行です。金額は 0 円として小計・合計に入ります"
+                        // 2026-08-11 UX検査: 「何が起きているか」は書いてあったが
+                        // **どこで直すか**が無く、利用者はここで止まっていた。
+                        // 押せば単価の画面へ直行する（別タブ＝作業中の画面を失わない）
+                        <a
+                            href="/admin?tab=prices"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs px-2 py-0.5 rounded bg-red-950/60 border border-red-800 text-red-200
+                                       hover:bg-red-900/70 hover:border-red-600 transition-colors no-underline"
+                            title="単価が未登録、または 0 円で登録されている行です。金額は 0 円として小計・合計に入ります。押すと単価の設定画面を開きます"
                         >
                             ⚠ 単価未設定・0円 <span className="font-bold">{missingPriceCount}</span> 件（金額未計上）
-                        </div>
+                            <span className="ml-1 underline">単価を設定する →</span>
+                        </a>
                     )}
                     {/* 階高未設定（2026-08-03 段階3-2）。単価未設定と別の帯にする＝直し方が違う */}
                     {heightMissingCount > 0 && (
@@ -551,9 +559,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                         ＝直す場所が違う（単価マスタの労務比率列）。
                         法定福利費は労務費合計×率で出すため、欠けている間は計上しない */}
                     {welfareBlocked && (
-                        <div
-                            className="text-xs px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200"
-                            title={laborHint ? `${welfareNote}\n${laborHint}` : welfareNote}
+                        <a
+                            href="/admin?tab=prices"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200
+                                       hover:bg-amber-900/70 hover:border-amber-500 transition-colors no-underline"
+                            title={(laborHint ? `${welfareNote}\n${laborHint}` : welfareNote)
+                                   + '\n押すと単価の設定画面（労務比率の列）を開きます'}
                         >
                             ⚠ 労務比率未設定
                             {laborMissingCount > 0 && (
@@ -567,7 +580,8 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                     {laborHint}
                                 </span>
                             )}
-                        </div>
+                            <span className="ml-1 underline">労務比率を入力する →</span>
+                        </a>
                     )}
                     {laborTotal != null && (
                         <div className="text-xs text-zinc-300" title="法定福利費の課税標準（労務費合計）">

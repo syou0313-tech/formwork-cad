@@ -106,7 +106,8 @@ export const CalculationSummaryPanel = () => {
                             className="bg-accent/80 hover:bg-accent text-white px-2 py-1 rounded text-xs no-underline flex items-center gap-1 font-bold"
                             title="社内フォーマットの内訳書Excelを出力（コア型枠・特殊型枠・補助項目・金物手間）"
                         >
-                            📑 内訳書
+                            {/* 同上。こちらは Excel ファイルが保存される側 */}
+                            📑 内訳書Excelを保存
                         </a>
                         {/* 計算根拠報告書（元請へ出す根拠書）。明細も合計も採用値（契約数量）で
                             揃えた文書はこの経路にしかない。下の「PDF」は積算結果レポート

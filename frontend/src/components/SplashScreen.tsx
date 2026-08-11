@@ -3,18 +3,38 @@
 import { useEffect, useState } from 'react';
 
 // Typing effect messages
+// 起動時の表示（2026-08-11 UX検査で日本語化）。
+// 旧: "Initializing core systems..." 等の英語のみ。利用者（型枠工事会社の社長・
+// PC操作は初心者寄り）には意味が取れず、待たされている理由も伝わらなかった
 const MESSAGES = [
-    "Initializing core systems...",
-    "Loading spatial modules...",
-    "Calibrating extensive geometry...",
-    "Establishing connection...",
-    "System Ready."
+    "準備しています…",
+    "画面を用意しています…",
+    "準備ができました"
 ];
 
-export function SplashScreen({ minDisplayTime = 3000 }: { minDisplayTime?: number }) {
+const SEEN_KEY = 'formwork.splash.seen';
+
+export function SplashScreen({ minDisplayTime = 1200 }: { minDisplayTime?: number }) {
+    // **画面遷移のたびに再生しない**（2026-08-11 UX検査で実測: layout.tsx に
+    // 置かれているため一覧→エディタ→管理画面の移動ごとに 3.7 秒ブロックしていた）。
+    // 業務中に毎回 3.7 秒待たされるのは、この製品の利用者にとって
+    // 「固まった」と同義。同じタブの間は1回だけ出す
     const [isVisible, setIsVisible] = useState(true);
     const [isRemoved, setIsRemoved] = useState(false);
     const [loadingText, setLoadingText] = useState("");
+
+    useEffect(() => {
+        try {
+            if (sessionStorage.getItem(SEEN_KEY)) {
+                setIsVisible(false);
+                setIsRemoved(true);
+                return;
+            }
+            sessionStorage.setItem(SEEN_KEY, '1');
+        } catch {
+            // sessionStorage が使えない環境では従来どおり毎回出す（壊さない）
+        }
+    }, []);
 
 
 
@@ -85,14 +105,13 @@ export function SplashScreen({ minDisplayTime = 3000 }: { minDisplayTime?: numbe
                             型枠積算CAD
                         </h1>
                     </div>
-                    <span className="text-5xl md:text-7xl font-mono font-bold text-white opacity-80 select-none">CAD</span>
                 </div>
 
                 {/* Subtitle / Version */}
-                <div className="flex items-center gap-3 text-gray-500 font-mono text-xs md:text-sm tracking-[0.2em] uppercase opacity-70">
-                    <span>v2.0.0</span>
-                    <span className="w-1 h-1 bg-gray-500 rounded-full" />
-                    <span>Spatial Intelligence</span>
+                {/* 旧実装は "v2.0.0 • SPATIAL INTELLIGENCE" と英語だけを出していた。
+                    利用者に意味が無く、製品名の隣に読めない語が並ぶのは信頼を損なう */}
+                <div className="text-gray-400 text-sm md:text-base tracking-wide">
+                    型枠工事の数量を拾うソフト
                 </div>
             </div>
 

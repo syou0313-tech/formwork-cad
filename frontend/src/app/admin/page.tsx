@@ -47,7 +47,16 @@ export default function AdminPage() {
     const [users, setUsers] = useState<UserItem[]>([]);
     const [settings, setSettings] = useState<SystemSettings | null>(null);
     const [aiPrompt, setAiPrompt] = useState('');
+    // 開くタブは URL で指定できる（例 /admin?tab=prices）。2026-08-11 UX検査:
+    // 内訳書の「単価未設定」警告から直しに来られる導線が1つも無く、
+    // 利用者は管理画面のどのタブへ行けばよいか自力で探すしかなかった
     const [activeTab, setActiveTab] = useState<'stats' | 'users' | 'settings' | 'master' | 'ai' | 'prices'>('ai');
+    useEffect(() => {
+        const t = new URLSearchParams(window.location.search).get('tab');
+        if (t && ['stats', 'users', 'settings', 'master', 'ai', 'prices'].includes(t)) {
+            setActiveTab(t as typeof activeTab);
+        }
+    }, []);
 
     // 単価マスタ（2026-07-28 フェーズ1-5）
     type PriceRow = { item_key: string; label: string; unit: string; price: number | null; labor_ratio: number | null };
