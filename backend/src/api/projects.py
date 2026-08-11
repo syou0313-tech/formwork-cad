@@ -148,6 +148,11 @@ class MemberResponse(BaseModel):
     # プロジェクト読込に開口が載っておらず一度も動いていなかった（配線修理）。
     # 「入れたのに映らない」は控除漏れを人が目視で見つける手段を奪う
     openings: list[MemberOpeningResponse] = []
+    # ソフト削除（2026-08-11 是正）。画面はゴミ箱方式で、削除済みも受け取って
+    # 取り消し線で表示し復元ボタンを出す（SpreadsheetTable / SafetySection）。
+    # 応答にこの列が無かったため、削除しても再読込で「生きている部材」として
+    # 戻って見え、復元ボタンも出なかった（積算からは除外されるので数量は正しい）
+    is_deleted: bool = False
 
 
 class GridResponse(BaseModel):
@@ -395,6 +400,10 @@ async def get_project(
                 id=f.id,
                 name=f.name,
                 elevation=f.elevation,
+                # 階高（2026-08-11 是正）。DB には保存されているのに応答へ積んでおらず、
+                # 画面の階設定が常に空欄＝「未設定」に見えていた（人は入力が消えたと思い
+                # 何度も入れ直す／内訳書の支保工区分の警告と食い違う）
+                story_height=f.story_height,
                 members=[
                     MemberResponse(
                         id=m.id,
@@ -428,6 +437,7 @@ async def get_project(
                         ai_extracted=m.ai_extracted,
                         properties=m.properties,
                         openings=_member_openings(m),
+                        is_deleted=bool(m.is_deleted),
                     ) for m in f.members
                 ],
                 grids=[
@@ -623,6 +633,10 @@ async def update_project(
                 id=f.id,
                 name=f.name,
                 elevation=f.elevation,
+                # 階高（2026-08-11 是正）。DB には保存されているのに応答へ積んでおらず、
+                # 画面の階設定が常に空欄＝「未設定」に見えていた（人は入力が消えたと思い
+                # 何度も入れ直す／内訳書の支保工区分の警告と食い違う）
+                story_height=f.story_height,
                 members=[
                     MemberResponse(
                         id=m.id,
@@ -656,6 +670,7 @@ async def update_project(
                         ai_extracted=m.ai_extracted,
                         properties=m.properties,
                         openings=_member_openings(m),
+                        is_deleted=bool(m.is_deleted),
                     ) for m in f.members
                 ],
                 grids=[

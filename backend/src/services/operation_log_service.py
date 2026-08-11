@@ -220,6 +220,11 @@ MEMBER_AUDIT_FIELDS = (
     "formwork_type", "location_type",
     "is_confirmed", "is_locked", "is_deleted", "needs_review", "review_reason",
     "properties",
+    # 底面型枠の扱い（S3・耐圧盤/土間で人が選ぶ・2026-08-11 追加）。
+    # 数量に直接効く（A式 _calc_slab は底面を 0 にし、B式は is_excluded_bottom で
+    # 集計から外す）のに監査対象から漏れており、変更が記録されないだけでなく
+    # undo が「元に戻しました」と言いながらこの列を戻していなかった
+    "bottom_face_policy",
 )
 
 OPENING_AUDIT_FIELDS = ("name", "type", "width", "height", "offset_x", "offset_z",

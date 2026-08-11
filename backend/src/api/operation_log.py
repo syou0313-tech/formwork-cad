@@ -60,11 +60,15 @@ ACTION_AUTO_ADJUST = "AUTO_ADJUST"
 #   name だけが書き戻り rowcount>=1 になるので success=True『変更を元に戻しました』
 #   を返しながら、is_deleted は true のまま＝数量は戻っていなかった（実測 PROBE_A）。
 #   階段の properties も同じ理由で戻らなかった（旧値 NULL・実測 PROBE_B）。
+#   2026-08-11 追加: bottom_face_policy（耐圧盤・土間の底面型枠の扱い）。
+#   人が部材ごとに選ぶ入力で、A式/B式の両方が読む＝数量に直接効く。
+#   監査対象に入れた以上、undo でも戻せなければ「元に戻しました」が再び嘘になる。
+#   NULL（自動）へ戻すのも正当な旧値なので NOT NULL 集合には入れない
 _UNDO_MEMBER_FIELDS = tuple(
     f for f in MEMBER_AUDIT_FIELDS
     if f in {"name", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
              "formwork_type", "location_type", "is_confirmed", "needs_review",
-             "review_reason", "properties", "is_deleted"}
+             "review_reason", "properties", "is_deleted", "bottom_face_policy"}
 )
 
 # NOT NULL 列（src/db/models.Member）。記録された旧値が NULL の場合、

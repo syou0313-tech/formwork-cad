@@ -804,6 +804,16 @@ async def update_member(
     member.is_confirmed = member_in.is_confirmed
     member.is_locked = member_in.is_locked
 
+    # ソフト削除（2026-08-11 是正）。旧実装はこの列を**一度も代入していなかった**ため、
+    # 画面の🗑️（useProjectStore の deleteMember → PUT /api/members/{id} に
+    # is_deleted=true を積む経路）が保存されず、「部材をゴミ箱に移動しました」と
+    # 出るのにリロードで復活していた。削除したはずの部材は積算にも残り続けるため、
+    # 数量は消したつもりの分だけ多いまま元請へ出る（実機で再現確認済み）。
+    # **明示的に送られた時だけ**反映する（MemberCreate の既定 False をそのまま
+    # 代入すると、削除済み部材の別目的の更新1回で黙って復活する）
+    if "is_deleted" in member_in.model_fields_set:
+        member.is_deleted = bool(member_in.is_deleted)
+
     # 型枠区分（檀社長社内フォーマット用）
     # 未指定(None)は「今回は触っていない」＝保存済みの値を残す。
     # 人が区分を変えたら確定印を立てる。立てないと AI 再取込（replace）の
