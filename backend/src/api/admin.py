@@ -489,6 +489,9 @@ class UnitPriceItem(BaseModel):
     # キーごと落とし、upsert_bulk 側が「キーが無い＝触らない」と解釈する）。
     # None を明示的に送ると未設定へ戻る
     labor_ratio: float | None = None
+    # 歩掛（2026-08-12 G-3）: この行の単位 1 あたりの人工（人日/単位）。
+    # labor_ratio と同じく「送られてこなければ触らない / None なら未設定へ戻す」
+    productivity: float | None = None
 
 
 class UnitPriceBulk(BaseModel):
@@ -517,10 +520,15 @@ async def update_unit_prices(
     労務比率（段階3-5）は 0〜1 の範囲外を **黙って丸めずに 400 で弾く**。
     「90%」のつもりで 90 と打った値を 1.0 に丸めると、入力ミスが
     「労務比率100%」という確定値になって法定福利費の金額に効いてしまう。
+
+    歩掛（2026-08-12 G-3）も同じ理由で丸めずに 400 で弾く。上限 10 人日/単位は
+    実務値ではなく「桁を1つ打ち間違えた」を止めるための打ち止め。
     """
     from src.services.unit_price_service import (
         LABOR_RATIO_MAX,
         LABOR_RATIO_MIN,
+        PRODUCTIVITY_MAX,
+        PRODUCTIVITY_MIN,
         UnitPriceService,
     )
     for item in body.items:
@@ -533,9 +541,15 @@ async def update_unit_prices(
                 status_code=400,
                 detail=(f"労務比率は {LABOR_RATIO_MIN}〜{LABOR_RATIO_MAX} で入力してください"
                         f"（材工共単価に占める労務費の割合）: {item.item_key}"))
-    # exclude_unset: 送られてこなかった labor_ratio を「触らない」として通す
-    # （キーごと落とす）。落とさないと、比率を知らない呼び出しが単価を保存するたび
-    # 入力済みの比率を全部消す
+        if item.productivity is not None and not (
+                PRODUCTIVITY_MIN <= item.productivity <= PRODUCTIVITY_MAX):
+            raise HTTPException(
+                status_code=400,
+                detail=(f"歩掛は {PRODUCTIVITY_MIN}〜{PRODUCTIVITY_MAX} で入力してください"
+                        f"（その単位 1 あたりに要る人工・人日）: {item.item_key}"))
+    # exclude_unset: 送られてこなかった labor_ratio / productivity を「触らない」として
+    # 通す（キーごと落とす）。落とさないと、それらを知らない呼び出しが
+    # 単価を保存するたび入力済みの比率・歩掛を全部消す
     saved = await UnitPriceService.upsert_bulk(
         db, admin.organization_id,
         [i.model_dump(exclude_unset=True) for i in body.items])

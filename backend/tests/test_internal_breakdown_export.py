@@ -473,15 +473,27 @@ def mock_price_map(monkeypatch):
     labor_ratios を渡さない呼び出しは「単価は入れたが労務比率は未入力」の状態
     （2026-08-03 段階3-5 以前と同じ入力状況）を模す。
     その状態では労務費が出せないため、法定福利費は計上されない。
+
+    productivities / labor_unit_price（2026-08-12 G-3）も同じ作法で、
+    渡さない呼び出しは「歩掛を1つも入れていない」＝従来の労務比率だけの状態になる。
+    ここを既定で空にしておくことで、歩掛を足しても既存テストの期待値は動かない。
     """
     from src.services import unit_price_service as ups_module
 
-    def _set(price_map: dict, labor_ratios: dict | None = None):
+    def _set(price_map: dict, labor_ratios: dict | None = None,
+             productivities: dict | None = None,
+             labor_unit_price: float | None = None):
         async def fake_get_price_map(db, organization_id):
             return dict(price_map)
 
         async def fake_get_labor_ratio_map(db, organization_id):
             return dict(labor_ratios or {})
+
+        async def fake_get_productivity_map(db, organization_id):
+            return dict(productivities or {})
+
+        async def fake_get_labor_unit_price(db, organization_id):
+            return labor_unit_price
 
         monkeypatch.setattr(
             ups_module.UnitPriceService,
@@ -492,6 +504,16 @@ def mock_price_map(monkeypatch):
             ups_module.UnitPriceService,
             "get_labor_ratio_map",
             AsyncMock(side_effect=fake_get_labor_ratio_map),
+        )
+        monkeypatch.setattr(
+            ups_module.UnitPriceService,
+            "get_productivity_map",
+            AsyncMock(side_effect=fake_get_productivity_map),
+        )
+        monkeypatch.setattr(
+            ups_module.UnitPriceService,
+            "get_labor_unit_price",
+            AsyncMock(side_effect=fake_get_labor_unit_price),
         )
         return _FakeDB(uuid4())
 
@@ -2271,3 +2293,189 @@ class TestSafetyCost:
         ws = _load_xlsx(out)["内訳書"]
         r = _find_first_row_with_value_local(ws, 2, "安全衛生経費")
         assert "別途計上" in (ws.cell(row=r, column=8).value or "")
+
+
+# ============================================================
+# 歩掛による労務費（2026-08-12 G-3 訂正3）
+# ============================================================
+#
+# 制度（国土交通省「労務費・必要経費等を内訳明示した見積りの普及に向けて」）は
+# 労務費額を「技能者の労務の単価 × 歩掛 × 作業量」で算出することを基本とし、
+# 歩掛の併記も求めている。ここで固定するのは次の3点:
+#   ① 歩掛のある行は制度の式で出す（労務比率の式に落ちない）
+#   ② 歩掛を入れていない案件の出力は 1 セルも変わらない（既存案件を壊さない）
+#   ③ 労務単価が未設定なら金額を出さない（0 円で黙って通さない）
+
+
+def _rate_row(ws) -> int | None:
+    return _find_first_row_with_value(ws, 2, "労務単価")
+
+
+class TestProductivityColumns:
+    """歩掛の列（K: 歩掛 / L: 延べ人工）と労務費の式"""
+
+    @pytest.mark.asyncio
+    async def test_headers_have_productivity_columns(self, mock_estimation):
+        """見出しに歩掛・延べ人工が出る（既存の A〜J は動かさない）"""
+        mock_estimation([])
+        out = await InternalBreakdownExportService.export(
+            db=None, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert ws.cell(row=4, column=8).value == "備考", "既存の列位置が動いている"
+        assert ws.cell(row=4, column=9).value == "労務比率"
+        assert ws.cell(row=4, column=10).value == "うち労務費"
+        assert ws.cell(row=4, column=11).value == "歩掛（人日/単位）"
+        assert ws.cell(row=4, column=12).value == "延べ人工（人日）"
+
+    @pytest.mark.asyncio
+    async def test_labor_cost_uses_rate_times_man_days(
+            self, mock_estimation, mock_price_map):
+        """歩掛のある行は「労務単価 × 延べ人工」＝制度の式で出す
+
+        比率の式（G×I）に落ちていないことを式そのもので固定する。
+        労務単価は末尾の専用行を **絶対参照**する（紙の上で単価を変えられる）。
+        """
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25,
+                            "CORE:NORMAL:ABOVE_GROUND": 0.2},
+            labor_unit_price=24000.0)
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        rate = _rate_row(ws)
+        assert rate is not None, "労務単価の行が出ていない"
+        assert ws.cell(row=rate, column=6).value == 24000.0
+        for r, prod in ((6, 0.25), (7, 0.2)):
+            assert ws.cell(row=r, column=11).value == prod
+            # 延べ人工 = 数量 × 歩掛（歩掛が空なら空欄）
+            assert ws.cell(row=r, column=12).value == f'=IF(K{r}="","",D{r}*K{r})'
+            # うち労務費 = 労務単価 × 延べ人工
+            assert ws.cell(row=r, column=10).value == (
+                f'=IF(L{r}="","",IF($F${rate}="","",$F${rate}*L{r}))')
+            # 労務比率の欄は空のまま（2つの根拠を同じ行に並べない）
+            assert ws.cell(row=r, column=9).value is None
+
+    @pytest.mark.asyncio
+    async def test_man_days_are_subtotaled(self, mock_estimation, mock_price_map):
+        """延べ人工は小計・合計にも出る（人工が1つも無ければ空欄）"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25,
+                            "CORE:NORMAL:ABOVE_GROUND": 0.2},
+            labor_unit_price=24000.0)
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        subtotal_row = _find_first_row_with_value(ws, 2, "型枠工事 小計")
+        assert ws.cell(row=subtotal_row, column=12).value == (
+            '=IF(COUNT(L6:L7)=0,"",SUM(L6:L7))')
+        total_row = _find_first_row_with_value(ws, 2, "合計")
+        assert ws.cell(row=total_row, column=12).value == (
+            f'=IF(COUNT(L{subtotal_row})=0,"",SUM(L{subtotal_row}))')
+
+    @pytest.mark.asyncio
+    async def test_without_productivity_nothing_changes(
+            self, mock_estimation, mock_price_map):
+        """歩掛が1つも無ければ K/L は空・労務単価の行も出ない
+
+        既存案件の内訳書が歩掛の実装で変わらないことを固定する
+        （労務費の式は従来どおり金額 × 労務比率のまま）。
+        """
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            {"CORE:NORMAL:FOUNDATION": 0.55, "CORE:NORMAL:ABOVE_GROUND": 0.55})
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert _rate_row(ws) is None, "使わない労務単価の行が紙に出ている"
+        for r in (6, 7):
+            assert ws.cell(row=r, column=11).value is None
+            assert ws.cell(row=r, column=12).value is None
+            assert ws.cell(row=r, column=10).value == f'=IF(I{r}="","",G{r}*I{r})'
+
+
+class TestLaborUnitPriceUnsetIsNotSilent:
+    """労務単価が未設定なら労務費を出さない（0 円で黙って通さない）"""
+
+    @pytest.mark.asyncio
+    async def test_rate_cell_is_marked_and_welfare_is_blocked(
+            self, mock_estimation, mock_price_map):
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25,
+                            "CORE:NORMAL:ABOVE_GROUND": 0.2})
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        rate = _rate_row(ws)
+        assert ws.cell(row=rate, column=6).value is None
+        # 単価未設定と同じ「悪い」書式＝直すべき1セルが目で分かる
+        assert ws.cell(row=rate, column=6).fill.start_color.rgb.endswith("FFC7CE")
+        assert "労務単価" in (ws.cell(row=rate, column=8).value or "")
+
+        # 労務費合計が欠けるので法定福利費は計上しない（既存の作法どおり）
+        w = _find_first_row_with_value(ws, 2, "法定福利費")
+        assert ws.cell(row=w, column=7).value is None
+        # 直す場所は「労務比率」ではなく「労務単価」だと名指しする
+        assert "労務単価" in (ws.cell(row=w, column=8).value or "")
+
+    @pytest.mark.asyncio
+    async def test_man_days_still_appear(self, mock_estimation, mock_price_map):
+        """金額は止めても人工数は出す（数量と歩掛だけで決まる値）"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25,
+                            "CORE:NORMAL:ABOVE_GROUND": 0.2})
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+        for r in (6, 7):
+            assert ws.cell(row=r, column=12).value == f'=IF(K{r}="","",D{r}*K{r})'
+
+
+class TestBasisIsDeclared:
+    """どちらの式で労務費を出したかを紙の上で申告する"""
+
+    @pytest.mark.asyncio
+    async def test_summary_declares_the_basis(self, mock_estimation, mock_price_map):
+        """冒頭サマリに「労務費の算出: 歩掛 N 行 / 労務比率 M 行」が出る"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            {"CORE:NORMAL:ABOVE_GROUND": 0.55},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25},
+            labor_unit_price=24000.0)
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        summary = ws.cell(row=SUMMARY_ROW, column=1).value or ""
+        assert "労務費の算出: 歩掛 1 行" in summary
+        assert "労務比率 1 行" in summary
+
+    @pytest.mark.asyncio
+    async def test_ignored_ratio_is_reported_on_the_row(
+            self, mock_estimation, mock_price_map):
+        """歩掛と比率が両方入っている行は、比率を使っていないことを備考に出す"""
+        mock_estimation(CORE_TWO_ROWS)
+        db = mock_price_map(
+            {"CORE:NORMAL:FOUNDATION": 6800.0, "CORE:NORMAL:ABOVE_GROUND": 5900.0},
+            {"CORE:NORMAL:FOUNDATION": 0.55},
+            productivities={"CORE:NORMAL:FOUNDATION": 0.25},
+            labor_unit_price=24000.0)
+        out = await InternalBreakdownExportService.export(
+            db=db, project_id=uuid4(), project_name="test")
+        ws = _load_xlsx(out)["内訳書"]
+
+        assert "労務比率は未使用" in (ws.cell(row=6, column=8).value or "")

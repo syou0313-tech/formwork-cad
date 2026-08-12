@@ -306,6 +306,24 @@ export interface BreakdownRow {
      * 単価そのものが未登録なら null（先に単価を入れる必要がある）。
      */
     labor_ratio_key: string | null;
+
+    // --- 歩掛（2026-08-12 G-3 訂正3）---
+    /**
+     * この行の歩掛（人日/単位）。**未設定は null**。
+     * 制度（国交省）が労務費の基本の算出式としているのは
+     * 「技能者の労務の単価 × 歩掛 × 作業量」で、labor_ratio 方式は制度の形ではない。
+     */
+    productivity: number | null;
+    /** 延べ人工（＝歩掛 × 数量）。単価が未設定の行でも出る（人工は単価に左右されない） */
+    man_days: number | null;
+    /** どちらの式で労務費を出したか。null は出せていない行 */
+    labor_basis: 'productivity' | 'ratio' | null;
+    /** 歩掛はあるが労務単価（円/人日）が未設定＝組織で1行入れれば全行直る */
+    labor_unit_price_missing: boolean;
+    /** 歩掛を採ったため労務比率を使わなかった行（黙って無視しない） */
+    labor_ratio_ignored: boolean;
+    /** 労務費を算出できた行か（法定福利費を出せるかの判定に使う） */
+    labor_computable: boolean;
 }
 
 export interface BreakdownSection {
@@ -321,6 +339,10 @@ export interface BreakdownSection {
     labor_ratio_missing_count?: number;
     /** 労務費の小計。1行も算出できていなければ null（0 と書かない） */
     labor_subtotal?: number | null;
+    /** 歩掛はあるが労務単価が未設定の行数（2026-08-12 G-3・労務比率とは別勘定） */
+    labor_unit_price_missing_count?: number;
+    /** 延べ人工の小計（人日）。1行も歩掛が入っていなければ null */
+    man_days_subtotal?: number | null;
 }
 
 export const breakdownApi = {
@@ -342,6 +364,21 @@ export const breakdownApi = {
             labor_ratio_hint: string;
             /** 労務費合計（法定福利費の課税標準）。算出できなければ null */
             labor_total: number | null;
+            // --- 歩掛（2026-08-12 G-3 訂正3）---
+            /** 労務単価（円/人日）。未設定なら null＝歩掛のある行の労務費が出ない */
+            labor_unit_price: number | null;
+            /** 歩掛はあるが労務単価が未設定の行数。労務比率未設定とは別勘定 */
+            labor_unit_price_missing_count: number;
+            /** その直し方（文言はサーバが持つ＝Excel と食い違わせない） */
+            labor_unit_price_hint: string;
+            /** 延べ人工の合計（人日）。歩掛が1行も無ければ null */
+            man_days_total: number | null;
+            /** どちらの式で出したかの行数（混在は入力の途中で普通に起きる） */
+            labor_basis_counts: {
+                productivity: number;
+                ratio: number;
+                ratio_ignored: number;
+            };
             /** 労務費が出せず法定福利費を計上できない状態か */
             legal_welfare_blocked: boolean;
             /** その理由・直し方（文言はサーバが持つ＝Excel と食い違わせない） */

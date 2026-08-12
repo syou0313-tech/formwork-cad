@@ -442,3 +442,72 @@ describe('BreakdownPanel の労務費・法定福利費', () => {
             .toBeInTheDocument();
     });
 });
+
+/**
+ * 歩掛による労務費（2026-08-12 G-3 訂正3）
+ *
+ * 固定する仕様:
+ *   - 歩掛で出した行は金額の下に「延べ人工（歩掛 …）」を出す
+ *     ＝制度が求める「労務費と歩掛を併せて示す」を画面でも満たす
+ *   - 労務単価が未設定の行は金額を出さず「労務単価未設定」と言う（0 円で通さない）
+ *   - その警告は「労務比率未設定」と**別の帯**に出る（直す場所が違うため）
+ */
+const productivityRow = (over: Record<string, unknown> = {}) => coreRow({
+    name: '柱', part_group: 'COLUMN', part_group_label: '柱', quantity: 100,
+    unit_price: 6800, unit_price_missing: false, unit_price_note: null,
+    labor_ratio: null, labor_ratio_missing: false, labor_ratio_key: 'CORE:NORMAL:ABOVE_GROUND',
+    productivity: 0.25, man_days: 25, labor_basis: 'productivity',
+    labor_cost: 600000, labor_unit_price_missing: false, labor_ratio_ignored: false,
+    labor_computable: true,
+    ...over,
+});
+
+const productivityResponse = (row: Record<string, unknown>, top: Record<string, unknown> = {}) => ({
+    sections: [{
+        key: 'core', title: '型枠工事', rows: [row],
+        subtotal: 100, subtotal_unit: 'm²', unit_price_missing_count: 0,
+        labor_ratio_missing_count: 0, labor_unit_price_missing_count: 0,
+    }],
+    total_formwork: 100,
+    unit_price_missing_count: 0,
+    labor_ratio_missing_count: 0,
+    labor_unit_price_missing_count: 0,
+    labor_unit_price_hint: '',
+    man_days_total: 25,
+    legal_welfare_blocked: false,
+    ...top,
+});
+
+describe('BreakdownPanel の歩掛表示', () => {
+    beforeEach(() => {
+        rowsMock.mockReset();
+    });
+
+    it('歩掛で出した行は延べ人工と歩掛を金額に添える', async () => {
+        rowsMock.mockResolvedValue(productivityResponse(productivityRow()));
+        render(<BreakdownPanel />);
+
+        expect(await screen.findByText('600,000')).toBeInTheDocument();
+        expect(screen.getByText(/25 人日（歩掛 0\.25）/)).toBeInTheDocument();
+        // 合計側にも延べ人工が出る（元請へ「何人工か」を示せる状態）
+        expect(screen.getByText(/延べ人工/)).toBeInTheDocument();
+    });
+
+    it('労務単価が未設定なら金額でなく「労務単価未設定」を出す', async () => {
+        rowsMock.mockResolvedValue(productivityResponse(
+            productivityRow({ labor_cost: null, labor_unit_price_missing: true }),
+            {
+                labor_unit_price_missing_count: 1,
+                labor_unit_price_hint: '労務単価未設定のため歩掛のある行の労務費を計上していません',
+                legal_welfare_blocked: true,
+            },
+        ));
+        render(<BreakdownPanel />);
+
+        // 行のセル（0 円と書かない）
+        expect(await screen.findByText('労務単価未設定')).toBeInTheDocument();
+        // 上部の帯（直す場所を名指しする）。労務比率の帯は出さない
+        expect(screen.getByText(/⚠ 労務単価未設定/)).toBeInTheDocument();
+        expect(screen.queryByText(/⚠ 労務比率未設定/)).not.toBeInTheDocument();
+    });
+});

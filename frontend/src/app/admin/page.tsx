@@ -59,7 +59,7 @@ export default function AdminPage() {
     }, []);
 
     // 単価マスタ（2026-07-28 フェーズ1-5）
-    type PriceRow = { item_key: string; label: string; unit: string; price: number | null; labor_ratio: number | null };
+    type PriceRow = { item_key: string; label: string; unit: string; price: number | null; labor_ratio: number | null; productivity: number | null };
     const [priceRows, setPriceRows] = useState<PriceRow[]>([]);
     const [priceDraft, setPriceDraft] = useState<Record<string, string>>({});
     // 労務比率（2026-08-03 段階3-5）。材工共単価のうち労務費が占める割合 0〜1。
@@ -67,6 +67,10 @@ export default function AdminPage() {
     // 「労務比率未設定」と出す。ここで 0.5 等を初期表示すると、誰も決めていない
     // 比率が入力済みに見えて金額が動く）
     const [ratioDraft, setRatioDraft] = useState<Record<string, string>>({});
+    // 歩掛（2026-08-12 G-3）。その単位 1 あたりに要る人工（人日）。
+    // 制度（国交省）が労務費の基本の算出式としているのは
+    // 「技能者の労務の単価 × 歩掛 × 作業量」。労務比率と同じく **既定値を持たない**
+    const [productivityDraft, setProductivityDraft] = useState<Record<string, string>>({});
     const [savingPrices, setSavingPrices] = useState(false);
     const [priceMessage, setPriceMessage] = useState<string | null>(null);
     // 表示の絞り込み（2026-08-03 段階3-1 で部位別の行が増えたため）。
@@ -80,12 +84,16 @@ export default function AdminPage() {
             setPriceRows(data.items ?? []);
             const draft: Record<string, string> = {};
             const ratios: Record<string, string> = {};
+            const productivities: Record<string, string> = {};
             for (const it of data.items ?? []) {
                 draft[it.item_key] = it.price != null ? String(it.price) : '';
                 ratios[it.item_key] = it.labor_ratio != null ? String(it.labor_ratio) : '';
+                productivities[it.item_key] =
+                    it.productivity != null ? String(it.productivity) : '';
             }
             setPriceDraft(draft);
             setRatioDraft(ratios);
+            setProductivityDraft(productivities);
         } catch { /* 取得失敗は表示のみ */ }
     };
     useEffect(() => { if (activeTab === 'prices') loadPrices(); }, [activeTab]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,6 +110,9 @@ export default function AdminPage() {
                     ? null : parseFloat(priceDraft[r.item_key]),
                 labor_ratio: ratioDraft[r.item_key] === '' || ratioDraft[r.item_key] == null
                     ? null : parseFloat(ratioDraft[r.item_key]),
+                productivity: productivityDraft[r.item_key] === ''
+                    || productivityDraft[r.item_key] == null
+                    ? null : parseFloat(productivityDraft[r.item_key]),
             }));
             const bad = items.find(i => i.price != null && (Number.isNaN(i.price) || i.price < 0));
             if (bad) { setPriceMessage(`数値を確認してください: ${bad.item_key}`); return; }
@@ -111,6 +122,15 @@ export default function AdminPage() {
                 && (Number.isNaN(i.labor_ratio) || i.labor_ratio < 0 || i.labor_ratio > 1));
             if (badRatio) {
                 setPriceMessage(`労務比率は 0〜1 で入力してください: ${badRatio.item_key}`);
+                return;
+            }
+            // 歩掛は 0〜10 人日/単位。上限は実務値ではなく「桁の打ち間違い」の打ち止め
+            // （型枠工事はおおむね 0.1〜0.5 人日/m² の桁）。サーバも同じ範囲で 400 を返す
+            const badProductivity = items.find(i => i.productivity != null
+                && (Number.isNaN(i.productivity) || i.productivity < 0 || i.productivity > 10));
+            if (badProductivity) {
+                setPriceMessage(
+                    `歩掛は 0〜10（人日/単位）で入力してください: ${badProductivity.item_key}`);
                 return;
             }
             const data = await adminApi.saveUnitPrices<{ message?: string }>(items);
@@ -506,6 +526,22 @@ export default function AdminPage() {
                             （「単価マスタの次の行に労務比率を入力してください: …」）。その行をこの表で絞り込んで入力してください。
                             実値は檀社長の単価表ヒアリング（G-4）の回答後に確定する<span className="font-bold">未確定項目</span>です。
                         </p>
+                        {/* 歩掛（2026-08-12 G-3 訂正3）。制度が基本とする算出式なので、
+                            「あると良い列」ではないことを先に言い切る */}
+                        <p className="text-sm text-amber-300/90">
+                            ⚠ 「歩掛」はその単位 1 あたりに要る<span className="font-bold">人工（人日）</span>です。
+                            国土交通省の資料は、見積書に内訳明示する労務費を
+                            <span className="font-bold">「技能者の労務の単価 × 歩掛 × 作業量」</span>で算出することを基本とし、
+                            歩掛を併記することも求めています（労務比率方式は制度の形ではありません）。
+                            歩掛を入れた行は<span className="font-bold">その行だけ</span>この式に切り替わり、
+                            入れていない行は従来どおり「金額 × 労務比率」のままです
+                            （＝既存案件の金額は動きません）。
+                            歩掛を使うには、この表の先頭にある
+                            <span className="font-bold">「労務単価」（円/人日）</span>も入れてください。
+                            そこが空だと歩掛のある行の労務費は出ません（0 円で合計に入れないため）。
+                            内訳書には歩掛と延べ人工（歩掛 × 数量）の列が出ます。
+                            実値は檀社長のヒアリング待ちの<span className="font-bold">未確定項目</span>です。
+                        </p>
                         {priceMessage && (
                             <div className="text-sm px-3 py-2 rounded bg-gray-700/70 border border-gray-600">{priceMessage}</div>
                         )}
@@ -530,6 +566,7 @@ export default function AdminPage() {
                                     <th className="py-2 w-20">単位</th>
                                     <th className="py-2 w-40">単価（円・材工共）</th>
                                     <th className="py-2 w-40">労務比率（0〜1）</th>
+                                    <th className="py-2 w-40">歩掛（人日/単位）</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -553,6 +590,17 @@ export default function AdminPage() {
                                                 inputMode="decimal"
                                                 value={ratioDraft[r.item_key] ?? ''}
                                                 onChange={(e) => setRatioDraft({ ...ratioDraft, [r.item_key]: e.target.value })}
+                                                placeholder="未設定"
+                                                className="w-32 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-right"
+                                            />
+                                        </td>
+                                        {/* 歩掛（2026-08-12 G-3）。入れた行だけ制度の式
+                                            （労務単価 × 歩掛 × 数量）に切り替わる */}
+                                        <td className="py-1.5">
+                                            <input
+                                                inputMode="decimal"
+                                                value={productivityDraft[r.item_key] ?? ''}
+                                                onChange={(e) => setProductivityDraft({ ...productivityDraft, [r.item_key]: e.target.value })}
                                                 placeholder="未設定"
                                                 className="w-32 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-right"
                                             />

@@ -30,6 +30,24 @@ item_key 体系:
   - **比率はフォールバックさせない**。単価が旧キーに落ちた行は、**その落ちた先の行の**
     比率を使う（internal_breakdown_export_service）。部位別の比率を部位共通の単価へ
     掛けるのは、別の単価の内訳を推測で当てはめることになる。
+
+## 歩掛と労務単価（2026-08-12 G-3 訂正3）
+
+国土交通省「労務費・必要経費等を内訳明示した見積りの普及に向けて」は、内訳明示する
+労務費額を **技能者の労務の単価 × 歩掛 × 作業量** で算出することを基本とし、
+歩掛を見積書に併記することも求めている。上の「金額 × 労務比率」は制度の式ではない。
+
+    労務費 = 労務単価（円/人日） × 歩掛（人日/単位） × 数量
+    延べ人工 = 歩掛 × 数量
+
+  - 歩掛は行ごと（`productivity`）。**比率と同じく既定値なし・フォールバックなし**。
+  - 労務単価は組織で1つ（`LABOR_UNIT_PRICE_KEY` 行の price・単位 人日）。
+    行ごとに持たせない: 約400行のカタログ全部に入れないと歩掛が使えなくなる。
+    職種別の軸は、檀社長ヒアリングで職種が確定してから足す（今作ると
+    誰も決めていない職種区分が製品仕様になる）。
+  - **歩掛が入っている行は歩掛式、入っていない行は従来の比率式**。両方入っている
+    行は歩掛式（制度が基本とする式）を採り、どちらで出したかは内訳書に件数で出す。
+    ＝歩掛を入れるまで既存案件の金額は 1 円も動かない。
 """
 import logging
 from uuid import UUID, uuid4
@@ -79,6 +97,17 @@ _AUX_ITEMS = [("運搬費", "m²"), ("躯体補修費", "m²"),
 # （足し忘れると、その型だけ再び登録手段の無い赤になる）。
 _HW_ITEMS = ["タラップ", "マンホール", "床下点検口", "人通口上部手掛け"]
 
+# 労務単価（2026-08-12 G-3 訂正3）: 歩掛式の「技能者の労務の単価」（円/人日）。
+# **単価マスタの1行として持つ**（新しいテーブル・新しい列を作らない）。
+# こうすると管理画面の一覧・保存・API がそのまま使え、内訳書は price_map から
+# 引くだけで済む。内訳書の品目行にはならない（品目行は summary から作るため）。
+#
+# キーを職種別（LABOR:型枠大工 等）にしないのは、職種区分がまだ決まっていないため
+# （檀社長ヒアリング待ち）。製品が先に区分を決めると、それが仕様として固定される。
+LABOR_UNIT_PRICE_KEY = "LABOR:標準"
+LABOR_UNIT_PRICE_LABEL = "労務単価（歩掛式で使う 1 人日あたりの単価）"
+LABOR_UNIT_PRICE_UNIT = "人日"
+
 
 def _core_row(
     ft: str, ft_label: str, lt: str, lt_label: str,
@@ -113,9 +142,12 @@ def _core_row(
 
 
 CATALOG: list[tuple[str, str, str]] = (
+    # 労務単価（歩掛式の一部）。**先頭に置く**: 歩掛をいくら入れても
+    # この1行が空だと労務費が1円も出ない＝最初に目に入る場所に置く
+    [(LABOR_UNIT_PRICE_KEY, LABOR_UNIT_PRICE_LABEL, LABOR_UNIT_PRICE_UNIT)]
     # 部位を問わない既定（旧キー）。部位別が未登録のとき内訳書はここへ落ちる。
     # 先に並べるのは、まずこの6行だけ入れれば全行に金額が出るため
-    [_core_row(ft, ft_label, lt, lt_label)
+    + [_core_row(ft, ft_label, lt, lt_label)
      for ft, ft_label in _CORE_FT for lt, lt_label in _CORE_LT]
     # 部位別（2026-08-03 段階3-1）。入れた部位だけ上の既定より優先される。
     # 部位グループの一覧は catalog_part_groups()＝**内訳書が実際に作りうるもの**。
@@ -148,6 +180,15 @@ CATALOG: list[tuple[str, str, str]] = (
 # 入力ミスが「労務比率100%」という確定値として金額に効く）。
 LABOR_RATIO_MIN = 0.0
 LABOR_RATIO_MAX = 1.0
+
+# 歩掛の許容範囲（2026-08-12 G-3 訂正3・人日/単位）。
+# 負＝人工がマイナス。上限は「型枠 1 ㎡ に 10 人日」＝実在しない水準を弾くための
+# 打ち止めで、実務値（型枠工事はおおむね 0.1〜0.5 人日/㎡ の桁）ではない。
+# **既定値ではないので、この数字が見積に出ることはない**（範囲外を 400 で断るだけ）。
+# 0 は通す: 「人手の要らない行」を人が意図して 0 と申告する場合があり、
+# 黙って丸めない作法（単価 0 円と同じく通して警告する側）に揃える。
+PRODUCTIVITY_MIN = 0.0
+PRODUCTIVITY_MAX = 10.0
 
 # upsert_bulk へ渡す dict に labor_ratio のキー自体が無いときの目印。
 # 「キーが無い＝触らない」「キーがあって None＝未設定に戻す」を区別する。
@@ -183,6 +224,41 @@ class UnitPriceService:
         return {r.item_key: r.labor_ratio for r in rows if r.labor_ratio is not None}
 
     @staticmethod
+    async def get_productivity_map(
+        db: AsyncSession, organization_id: UUID,
+    ) -> dict[str, float]:
+        """item_key → 歩掛（人日/単位）。**未設定の行は含めない**（2026-08-12 G-3）
+
+        含めないことが仕様（get_labor_ratio_map と同じ理由）。0.0 を埋めると
+        「人手の要らない行」と「まだ誰も入れていない行」が区別できなくなり、
+        延べ人工が黙って過小に出る。
+        """
+        rows = (await db.execute(
+            select(UnitPrice).where(UnitPrice.organization_id == organization_id)
+        )).scalars().all()
+        return {r.item_key: r.productivity for r in rows if r.productivity is not None}
+
+    @staticmethod
+    async def get_labor_unit_price(
+        db: AsyncSession, organization_id: UUID,
+    ) -> float | None:
+        """労務単価（円/人日）。未設定なら None（2026-08-12 G-3）
+
+        歩掛式の「技能者の労務の単価」。0 以下は未設定として扱う
+        ＝ 0 円の労務単価で歩掛を掛けると、人工数だけ出て労務費が 0 円になり、
+        「労務費 0 円の工事」が紙の上で成立してしまう。
+        """
+        row = (await db.execute(
+            select(UnitPrice).where(
+                UnitPrice.organization_id == organization_id,
+                UnitPrice.item_key == LABOR_UNIT_PRICE_KEY,
+            )
+        )).scalars().first()
+        if row is None or row.price is None or row.price <= 0:
+            return None
+        return float(row.price)
+
+    @staticmethod
     async def list_with_catalog(db: AsyncSession, organization_id: UUID) -> list[dict]:
         """既定カタログ＋登録済み行のマージ一覧（管理画面表示用・カタログ順）"""
         rows = {r.item_key: r for r in (await db.execute(
@@ -201,6 +277,8 @@ class UnitPriceService:
                 # 労務比率（段階3-5）。カタログに既定値は無い＝未登録は必ず None。
                 # 管理画面はこの列を入力欄として描く（入力する場所がここ）
                 "labor_ratio": row.labor_ratio if row else None,
+                # 歩掛（2026-08-12 G-3）。同じく既定値なし
+                "productivity": row.productivity if row else None,
             })
             seen.add(key)
         # カタログ外の登録行（HW 等・将来の拡張）も末尾に出す
@@ -208,7 +286,8 @@ class UnitPriceService:
             if key not in seen:
                 merged.append({"item_key": key, "label": row.label,
                                "unit": row.unit, "price": row.price,
-                               "labor_ratio": row.labor_ratio})
+                               "labor_ratio": row.labor_ratio,
+                               "productivity": row.productivity})
         return merged
 
     @staticmethod
@@ -217,13 +296,14 @@ class UnitPriceService:
     ) -> int:
         """一括更新。price=None は「未設定に戻す」として保存する
 
-        labor_ratio（段階3-5）は **キーの有無で意味が変わる**:
-            キーが無い   … 触らない（入力済みの比率を消さない）
+        labor_ratio（段階3-5）と productivity（2026-08-12 G-3）は
+        **キーの有無で意味が変わる**:
+            キーが無い   … 触らない（入力済みの値を消さない）
             キーがあり値 … その値を保存する（範囲検査は api/admin.py が済ませている）
             キーがあり None … 未設定に戻す
-        price と同じ「無ければ None」にしないのは、labor_ratio を知らない
+        price と同じ「無ければ None」にしないのは、これらを知らない
         既存の呼び出し（保守スクリプト等）が単価を保存するたびに
-        入力済みの比率を全部消してしまうため。
+        入力済みの比率・歩掛を全部消してしまうため。
         """
         existing = {r.item_key: r for r in (await db.execute(
             select(UnitPrice).where(UnitPrice.organization_id == organization_id)
@@ -250,6 +330,11 @@ class UnitPriceService:
             ratio = item.get("labor_ratio", _UNSET)
             if ratio is not _UNSET:
                 ratio = float(ratio) if ratio is not None and ratio != "" else None
+            productivity = item.get("productivity", _UNSET)
+            if productivity is not _UNSET:
+                productivity = (float(productivity)
+                                if productivity is not None and productivity != ""
+                                else None)
 
             row = existing.get(key)
             if row is not None:
@@ -258,10 +343,14 @@ class UnitPriceService:
                 row.unit = unit
                 if ratio is not _UNSET:
                     row.labor_ratio = ratio
+                if productivity is not _UNSET:
+                    row.productivity = productivity
             else:
-                db.add(UnitPrice(id=uuid4(), organization_id=organization_id,
-                                 item_key=key, label=label, unit=unit, price=price,
-                                 labor_ratio=None if ratio is _UNSET else ratio))
+                db.add(UnitPrice(
+                    id=uuid4(), organization_id=organization_id,
+                    item_key=key, label=label, unit=unit, price=price,
+                    labor_ratio=None if ratio is _UNSET else ratio,
+                    productivity=(None if productivity is _UNSET else productivity)))
             saved += 1
 
         await db.commit()

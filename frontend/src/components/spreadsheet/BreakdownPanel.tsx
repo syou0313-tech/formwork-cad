@@ -123,6 +123,12 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     // 件数だけ出しても人は直せない（文言はサーバが持つ＝Excel と同じ直し方を出す）
     const [laborHint, setLaborHint] = useState('');
     const [laborTotal, setLaborTotal] = useState<number | null>(null);
+    // 歩掛（2026-08-12 G-3）。労務比率未設定と**別に**持つ＝直す場所が違う
+    // （単価マスタの「労務単価」1行に円/人日を入れれば、歩掛のある行が全部直る）
+    const [laborUnitPriceMissingCount, setLaborUnitPriceMissingCount] = useState(0);
+    const [laborUnitPriceHint, setLaborUnitPriceHint] = useState('');
+    // 延べ人工の合計（人日）。歩掛が1行も入っていなければ null＝「0 人工」と書かない
+    const [manDaysTotal, setManDaysTotal] = useState<number | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     // 「保存されている数量は現在の入力より古い」の警告（2026-08-03 段階4 是正）。
@@ -155,6 +161,9 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setSafetyCostNote(data.safety_cost_note ?? '');
             setLaborHint(data.labor_ratio_hint ?? '');
             setLaborTotal(data.labor_total ?? null);
+            setLaborUnitPriceMissingCount(data.labor_unit_price_missing_count ?? 0);
+            setLaborUnitPriceHint(data.labor_unit_price_hint ?? '');
+            setManDaysTotal(data.man_days_total ?? null);
             setStaleWarning(data.stale_warning ?? null);
         } catch (e) {
             // 2026-08-03 段階4 是正: 旧実装は catch でサーバの本文を捨て、
@@ -311,6 +320,20 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
      * 比率の入力漏れが数字の上から消える（＝法定福利費が黙って過小になる）。
      */
     const laborCell = (r: BreakdownRow) => {
+        // 歩掛はあるが労務単価が未設定（2026-08-12 G-3）。直す場所は労務比率ではなく
+        // 単価マスタの「労務単価」1行なので、文言を分ける
+        if (r.labor_unit_price_missing) {
+            return (
+                <span
+                    className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200 font-sans text-[11px]"
+                    title={'単価マスタの「労務単価」（円/人日）が未設定です。'
+                        + `\n歩掛 ${r.productivity} は入っているので、労務単価を入れれば`
+                        + '「労務単価 × 歩掛 × 数量」で労務費が出ます。'}
+                >
+                    労務単価未設定
+                </span>
+            );
+        }
         if (r.labor_ratio_missing) {
             // 比率はフォールバックしない＝「部位共通に入れれば全部に効く」は成り立たない。
             // どの行に入れれば直るか（単価が当たったキー）をここで名指しする
@@ -328,6 +351,25 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             );
         }
         if (r.labor_cost == null) return <span className="text-zinc-600">—</span>;
+        // 歩掛で出した行は、制度が併記を求める歩掛と延べ人工をその場に出す
+        // （どちらの式で出したかが金額の隣で読める＝黙って式が変わらない）
+        if (r.labor_basis === 'productivity') {
+            return (
+                <span
+                    title={`労務単価 × 歩掛 ${r.productivity} × 数量`
+                        + (r.labor_ratio_ignored
+                            ? '\n労務比率も入力されていますが、制度の式である歩掛を採用しています'
+                            : '')}
+                >
+                    {Math.round(r.labor_cost).toLocaleString()}
+                    {r.man_days != null && (
+                        <span className="block text-[10px] text-zinc-500">
+                            {r.man_days.toLocaleString()} 人日（歩掛 {r.productivity}）
+                        </span>
+                    )}
+                </span>
+            );
+        }
         return (
             <span title={`労務比率 ${r.labor_ratio}（金額 × 労務比率）`}>
                 {Math.round(r.labor_cost).toLocaleString()}
@@ -562,7 +604,29 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     {/* 労務比率未設定（2026-08-03 段階3-5）。単価未設定・階高未設定と別の帯にする
                         ＝直す場所が違う（単価マスタの労務比率列）。
                         法定福利費は労務費合計×率で出すため、欠けている間は計上しない */}
-                    {welfareBlocked && (
+                    {/* 労務単価未設定（2026-08-12 G-3）。労務比率の帯と分ける
+                        ＝直す場所が違う（単価マスタの「労務単価」1行） */}
+                    {laborUnitPriceMissingCount > 0 && (
+                        <a
+                            href="/admin?tab=prices"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs px-2 py-0.5 rounded bg-amber-950/60 border border-amber-700 text-amber-200
+                                       hover:bg-amber-900/70 hover:border-amber-500 transition-colors no-underline"
+                            title={laborUnitPriceHint
+                                   + '\n押すと単価の設定画面（先頭の「労務単価」の行）を開きます'}
+                        >
+                            ⚠ 労務単価未設定
+                            <span className="font-bold"> {laborUnitPriceMissingCount}</span> 行
+                            （歩掛のある行の労務費が未計上）
+                            <span className="ml-1 underline">労務単価を入力する →</span>
+                        </a>
+                    )}
+                    {/* 労務比率の帯は「比率が原因のとき」だけ出す。労務単価が原因なのに
+                        「労務比率を入力してください」と出すと、入れても直らない場所を
+                        製品が名指しすることになる */}
+                    {(laborMissingCount > 0
+                      || (welfareBlocked && laborUnitPriceMissingCount === 0)) ? (
                         <a
                             href="/admin?tab=prices"
                             target="_blank"
@@ -586,6 +650,12 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                             )}
                             <span className="ml-1 underline">労務比率を入力する →</span>
                         </a>
+                    ) : null}
+                    {manDaysTotal != null && (
+                        <div className="text-xs text-zinc-300"
+                             title="延べ人工（歩掛 × 数量の合計）。制度は労務費と併せて歩掛を示すことを求めている">
+                            延べ人工 <span className="font-bold text-zinc-100">{manDaysTotal.toLocaleString()}</span> 人日
+                        </div>
                     )}
                     {laborTotal != null && (
                         <div className="text-xs text-zinc-300" title="法定福利費の課税標準（労務費合計）">

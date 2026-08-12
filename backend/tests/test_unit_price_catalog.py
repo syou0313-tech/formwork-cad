@@ -32,7 +32,12 @@ from src.services.internal_breakdown_export_service import (
     MISSING_PRICE_NOTE,
 )
 from src.services.breakdown_axes import ITEM_KEY_MAX_LEN
-from src.services.unit_price_service import CATALOG, _HW_ITEMS, UnitPriceService
+from src.services.unit_price_service import (
+    CATALOG,
+    LABOR_UNIT_PRICE_KEY,
+    _HW_ITEMS,
+    UnitPriceService,
+)
 
 # ITEM_KEY_MAX_LEN は breakdown_axes（＝models.UnitPrice.item_key の長さの正典）から読む。
 # ここに数値を書き写すと、列を広げたときにテストだけ古い値を見張り続ける
@@ -385,3 +390,119 @@ class TestLaborRatioApiValidation:
         row = next(i for i in listed.json()["items"]
                    if i["item_key"] == "CORE:NORMAL:ABOVE_GROUND")
         assert row["labor_ratio"] == 0.55
+
+
+class TestProductivityIsRegisterable:
+    """歩掛と労務単価（2026-08-12 G-3 訂正3）を管理画面の経路で入れられること
+
+    HW の片肺（内訳書が引くキーの行が管理画面に無く、警告を消す手段が
+    存在しなかった）と同じ構造をここでも防ぐ。歩掛と労務単価を入れる場所が
+    無ければ、制度が基本とする算出式は永久に使えない。
+    """
+
+    def test_labor_unit_price_row_is_in_the_catalog(self):
+        """労務単価の行が管理画面のカタログに **先頭で** 出る
+
+        ここが空だと歩掛をいくら入れても労務費が 1 円も出ないため、
+        最初に目に入る位置に置く（探しに行かないと見つからない位置にしない）。
+        """
+        assert CATALOG[0][0] == LABOR_UNIT_PRICE_KEY, (
+            "労務単価の行がカタログの先頭に無い")
+        assert CATALOG[0][2] == "人日", "労務単価の単位が人日でない"
+
+    async def test_admin_list_has_a_productivity_field(
+        self, async_db_session, test_organization,
+    ):
+        """管理画面の一覧に productivity の欄が出る（未登録は None＝既定値なし）"""
+        items = await UnitPriceService.list_with_catalog(
+            async_db_session, test_organization.id)
+        assert all("productivity" in i for i in items), (
+            "歩掛の欄が無く、管理画面から入力できない")
+        assert all(i["productivity"] is None for i in items), (
+            "未登録なのに歩掛の既定値が入っている（誰も決めていない人工数で金額が動く）")
+
+    async def test_saved_productivity_is_readable_by_the_breakdown(
+        self, async_db_session, test_organization,
+    ):
+        """画面に出た行を保存すると、内訳書が引く productivity_map に載る"""
+        admin_rows = await UnitPriceService.list_with_catalog(
+            async_db_session, test_organization.id)
+        row = next(r for r in admin_rows
+                   if r["item_key"] == "CORE:NORMAL:ABOVE_GROUND")
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{**row, "price": 6800, "productivity": 0.25}])
+
+        productivities = await UnitPriceService.get_productivity_map(
+            async_db_session, test_organization.id)
+        assert productivities.get("CORE:NORMAL:ABOVE_GROUND") == 0.25
+
+    async def test_labor_unit_price_is_readable(
+        self, async_db_session, test_organization,
+    ):
+        """労務単価は単価マスタの1行として保存・取得できる（新テーブルを作らない）"""
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": LABOR_UNIT_PRICE_KEY, "label": "労務単価",
+              "unit": "人日", "price": 24000}])
+        assert await UnitPriceService.get_labor_unit_price(
+            async_db_session, test_organization.id) == 24000.0
+
+    async def test_zero_labor_unit_price_counts_as_unset(
+        self, async_db_session, test_organization,
+    ):
+        """0 円の労務単価は未設定として扱う
+
+        0 を通すと人工数だけ出て労務費が 0 円になり、
+        「労務費 0 円の工事」が紙の上で成立してしまう。
+        """
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": LABOR_UNIT_PRICE_KEY, "label": "労務単価",
+              "unit": "人日", "price": 0}])
+        assert await UnitPriceService.get_labor_unit_price(
+            async_db_session, test_organization.id) is None
+
+    async def test_saving_without_the_field_keeps_the_productivity(
+        self, async_db_session, test_organization,
+    ):
+        """productivity を含まない保存は歩掛を消さない（労務比率と同じ作法）"""
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:NORMAL:FOUNDATION", "price": 6000,
+              "productivity": 0.3}])
+        await UnitPriceService.upsert_bulk(
+            async_db_session, test_organization.id,
+            [{"item_key": "CORE:NORMAL:FOUNDATION", "price": 6100}])
+
+        productivities = await UnitPriceService.get_productivity_map(
+            async_db_session, test_organization.id)
+        assert productivities.get("CORE:NORMAL:FOUNDATION") == 0.3
+
+
+class TestProductivityApiValidation:
+    """歩掛の入力を API 境界で検査する（範囲外を黙って丸めない）"""
+
+    async def test_out_of_range_is_rejected(self, client, auth_cookies):
+        for bad in (-0.1, 25, 1000):
+            res = await client.put(
+                "/api/admin/unit-prices",
+                json={"items": [{"item_key": "CORE:NORMAL:ABOVE_GROUND",
+                                 "price": 6800, "productivity": bad}]},
+                cookies=auth_cookies,
+            )
+            assert res.status_code == 400, f"歩掛 {bad} が通ってしまう"
+            assert "歩掛" in res.json()["error"]["message"]
+
+    async def test_in_range_is_saved(self, client, auth_cookies):
+        res = await client.put(
+            "/api/admin/unit-prices",
+            json={"items": [{"item_key": "CORE:NORMAL:ABOVE_GROUND",
+                             "price": 6800, "productivity": 0.25}]},
+            cookies=auth_cookies,
+        )
+        assert res.status_code == 200, res.text
+        listed = await client.get("/api/admin/unit-prices", cookies=auth_cookies)
+        row = next(i for i in listed.json()["items"]
+                   if i["item_key"] == "CORE:NORMAL:ABOVE_GROUND")
+        assert row["productivity"] == 0.25
