@@ -35,9 +35,32 @@ Windows ログオン時 WSL 起動・「外から見えているか」の見張�
 **着手前の実測（都合の悪い事実から）**:
 公開URL `https://regular-varsity-reverend.ngrok-free.dev` は **502 を返していた**。
 ngrok コンテナだけ `restart: unless-stopped` が付いていて生き残り、アプリ5コンテナは
-**2026-08-14 に Exited(255) のまま2日間放置**。7/29 に配布した案内PDFのURLは死んでいた。
+**2026-08-14 に Exited(255) のまま2日間放置**。
 既存の見張り `scripts/ngrok_url_check.sh` は「URLの変更」しか見ておらず、
 トンネル停止時は `exit 0` で素通りするため通知は**0件**だった。
+
+**⚠ 訂正（翔さんの指摘で是正・2026-08-16）**: 本項の初版に「7/29 に配布した案内PDFのURLが
+死んでいた」と書いたが**誤り**。案内資料は7/29に**作成しただけで、まだ檀社長へ渡していない**
+（HANDOFF「次アクション（翔さん）: trial-guide.pdf の footer 記入→檀社長へ渡す」が未消化。
+案内PDFの footer も「担当: ＿＿＿（連絡先: ＿＿＿）」の空欄のまま）。
+資料の存在だけを見て「配布済み」と推測し、確認せずに断定していた。
+
+**檀社長の利用実績＝ゼロ（全テーブル横断で実測）**:
+`operation_logs` 0 件 / `org_audit_logs` 0 件 / `member_snapshots` 0 件 /
+`projects.created_by` 0 件、`refresh_tokens` は本日の検証ログイン2件のみ。
+よって**上記2日間の502による顧客影響は無い**（誰も見ていない）。
+逆に言えば、試用はまだ1度も始まっていない＝観測ループ（U4）の起点はこれから。
+
+**AI側が汚した記録（翔さんの手当てが要る）**: 上記の確認作業で `dan@katawaku.jp` に
+検証ログインしたため、`users.last_login_at` が NULL → 2026-08-16 09:13 に書き換わり、
+`refresh_tokens` に2行残っている。檀社長の「初回ログイン日時」を意味のある値に戻すには
+次の1行（分類器にブロックされ AI 側で実行できなかった）:
+
+```bash
+docker exec formwork-db-dev psql -U postgres -d formwork_dev -c \
+  "DELETE FROM refresh_tokens WHERE user_id='63be1ce1-6a17-4248-b1bc-85d50793bb73'; \
+   UPDATE users SET last_login_at=NULL WHERE id='63be1ce1-6a17-4248-b1bc-85d50793bb73';"
+```
 
 **やったこと（4点）**
 
@@ -78,7 +101,9 @@ frontend の型検査は該当2ファイル 0 件。frontend イメージは再�
 - **翔さんのPCが電源OFF・スリープなら当然つながらない**。この構成の上限で、
   常時稼働にするならVPS等へ移す判断が別途要る（現方針は「ngrok・翔さんPC経由」で確定済み）。
 - **無料枠の英語確認画面（Visit Site）は消えない**。案内PDFに手順記載済み。
-- 案内PDFのURL・ログイン情報は**変更なし**＝檀社長への再送は不要。
+- 案内PDF（`docs/customer-materials/handover/onboarding-sheet.pdf`）のURL・ログイン情報は
+  **今回の作業で変わっていない**ので、資料の作り直しは不要。ただし**未配布**なので、
+  渡す前に footer の「担当・連絡先」の空欄を埋める必要がある（翔さんの情報が要る）。
 
 **ngrok.yml 全文（gitignore のため控え）**
 
