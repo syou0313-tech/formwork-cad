@@ -16,13 +16,83 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-12（**第三者目線の競合評価**＝`docs/2026-08-12-competitive-assessment.md` →
+**最終更新**: 2026-08-16（**檀社長への公開URLの無人化**＝固定URL・全コンテナ自動復帰・
+Windows ログオン時 WSL 起動・「外から見えているか」の見張りへ作り替え。
+併せて ngrok 経由の Cookie `Secure` 欠落とログアウト無効の2件を修正）
+
+前回: 2026-08-12（**第三者目線の競合評価**＝`docs/2026-08-12-competitive-assessment.md` →
 別途計上の自由行・安全衛生経費・傾斜上面の型枠・**歩掛による労務費**を実装。
 制度要件は一次情報で3点訂正済み）
 
 ---
 
 ## 現在の状態
+
+### 🟢 2026-08-16 檀社長への公開URLを「翔さんが操作しなくても生きている」状態にした
+
+**きっかけ**: 翔さんの指示「ngrok で共有できるように・私が操作しなくても URL で発行できるように」。
+
+**着手前の実測（都合の悪い事実から）**:
+公開URL `https://regular-varsity-reverend.ngrok-free.dev` は **502 を返していた**。
+ngrok コンテナだけ `restart: unless-stopped` が付いていて生き残り、アプリ5コンテナは
+**2026-08-14 に Exited(255) のまま2日間放置**。7/29 に配布した案内PDFのURLは死んでいた。
+既存の見張り `scripts/ngrok_url_check.sh` は「URLの変更」しか見ておらず、
+トンネル停止時は `exit 0` で素通りするため通知は**0件**だった。
+
+**やったこと（4点）**
+
+1. **URLを固定した** — `ngrok.yml` に `domain: regular-varsity-reverend.ngrok-free.dev` を明示。
+   ngrok を再起動して同一URLで上がることを実測（＝無料枠の予約済みドメイン）。
+   指定が通らない場合、ngrok は別URLで勝手に上がらず起動時に落ちる＝黙って変わらない。
+   ※ `ngrok.yml` は `.gitignore` 済み（環境依存のため）。端末を移す時の再現用に全文を末尾に控える。
+2. **アプリ側も自動復帰にした** — `docker-compose.dev.yml` の db / redis / backend /
+   celery-worker / frontend に `restart: unless-stopped` を追加（6コンテナ全てで実測確認）。
+   Docker や WSL が再起動しても勝手に戻る。`docker compose stop` で意図的に止めた時は戻らない。
+3. **Windows ログオン時に WSL を起動する** —
+   `C:\Users\syou\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\FormworkCAD-WSL-Autostart.vbs`
+   を設置（コンソール非表示で `wsl.exe -d Ubuntu -e /bin/true`）。
+   WSL が上がる → systemd が docker.service を起動 → 上記2でコンテナが復帰、という連鎖。
+   **未検証**: 実行テストが自動モードの分類器にブロックされたため、Windows 再起動での実挙動は
+   次回ログオン時に確認が必要（ファイル設置は確認済み）。
+4. **見張りを「外から見えているか」に作り替えた** — `scripts/ngrok_url_check.sh`。
+   公開URLを実際に叩いて 200 以外が2回続いたら Windows のダウンロードフォルダへ通知を置く。
+   復旧したら通知を自動で消す。URL変更検知は保険として残置。crontab（15分毎）は変更なし。
+   自動復旧はさせない（`restart: unless-stopped` が「勝手に落ちた」を既に戻すため、
+   ここで `up -d` を打つと翔さんが意図して止めた時に勝手に起こしてしまう）。
+
+**ついでに見つけて直した認証の欠陥2件（公開URL経由で実測 → 修正 → 再実測）**
+
+`frontend/src/app/api/auth/{login,logout}/route.ts` は手書きのプロキシで、ヘッダーを
+両方向とも落としていた。`next.config.mjs` の rewrites 経由（`/api/auth/refresh` 等）は
+Next が自動で `X-Forwarded-*` を付けるため無事で、**手書きの2本だけが壊れていた**。
+
+| 症状 | 原因 | 修正後の実測 |
+|---|---|---|
+| ngrok(https) 経由のログインで Cookie に `Secure` が付かない | `X-Forwarded-Proto` を backend へ渡していない。backend の `_cookie_secure()` は正しく書かれていたが判定材料が届いていなかった | `Secure` 付与を確認。localhost(http) は従来どおり付かない（回帰なし） |
+| ログアウトしてもログイン状態のまま（直後の `/api/auth/me` が 200） | backend が返す Cookie 削除の `Set-Cookie` を捨て、存在しない `session` だけ空にしていた。最大1時間ログインが残る | ログアウト後 `/api/auth/me` が **401** |
+
+frontend の型検査は該当2ファイル 0 件。frontend イメージは再ビルド済み。
+
+**残っている弱点（隠さない）**
+
+- **翔さんのPCが電源OFF・スリープなら当然つながらない**。この構成の上限で、
+  常時稼働にするならVPS等へ移す判断が別途要る（現方針は「ngrok・翔さんPC経由」で確定済み）。
+- **無料枠の英語確認画面（Visit Site）は消えない**。案内PDFに手順記載済み。
+- 案内PDFのURL・ログイン情報は**変更なし**＝檀社長への再送は不要。
+
+**ngrok.yml 全文（gitignore のため控え）**
+
+```yaml
+version: "3"
+tunnels:
+  frontend:
+    proto: http
+    addr: frontend:3000
+    description: "型枠積算CAD - Frontend"
+    domain: regular-varsity-reverend.ngrok-free.dev
+```
+
+---
 
 ### 🟢 2026-08-12（続き3） 歩掛による労務費（制度が基本とする算出式へ）
 

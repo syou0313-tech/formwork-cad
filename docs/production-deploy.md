@@ -173,7 +173,17 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml up -d backend cel
 ```
 
 `ngrok.yml`（リポジトリ直下）が転送先を決めている。読み取り専用でマウントするだけなので、
-dev と prod で同じ設定を使う。固定ドメイン（有料枠）を使うなら `ngrok.yml` に書く。
+dev と prod で同じ設定を使う。
+
+**2026-08-16 追記: 公開URLは固定済み**（`ngrok.yml` の `domain:` で明示）。
+無料アカウントに1本付く予約ドメイン `regular-varsity-reverend.ngrok-free.dev` を使う。
+上の「3) 払い出された公開URLを取得する」「URL は張り直すたびに変わる」は
+固定前の記述で、今は毎回同じURLになる（`.env.prod` の `CORS_ORIGINS` /
+`INVITATION_BASE_URL` も一度入れれば張り替え不要）。
+指定したドメインが使えない場合、ngrok は別URLで勝手に上がらず**起動時にエラーで落ちる**。
+
+なお `ngrok.yml` は `.gitignore` 済み（トンネル設定＝端末ローカル）。
+端末を移すときは手で作り直す必要がある。
 
 > Origin ヘッダの付かない呼び出し（curl・サーバー間）で発行される招待リンクは
 > `INVITATION_BASE_URL` に従う。既定は `http://localhost:3000/invite` で**開けないリンク**に

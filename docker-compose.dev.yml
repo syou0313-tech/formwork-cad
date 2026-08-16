@@ -1,9 +1,16 @@
 version: '3.8'
 
+# 2026-08-16: 檀社長の試用URL（ngrok）はこの dev スタックを公開している。
+# Docker Desktop の再起動・Windows Update・WSL の停止でコンテナが落ちると、
+# ngrok（restart: unless-stopped）だけが生き残り、公開URLが 502 を返す状態になる。
+# 実際 2026-08-14 に5サービスが Exited(255) のまま2日間放置され、URLは死んでいた。
+# そのため全サービスに restart: unless-stopped を入れて Docker 起動時に自動復帰させる。
+# （`docker compose stop` で明示的に止めた場合は復帰しない＝開発時の停止は従来どおり）
 services:
   db:
     image: postgis/postgis:17-3.5
     container_name: formwork-db-dev
+    restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -21,6 +28,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: formwork-redis-dev
+    restart: unless-stopped
     ports:
       - "6379:6379"
     healthcheck:
@@ -34,6 +42,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: formwork-backend-dev
+    restart: unless-stopped
     ports:
       - "8800:8000"
     environment:
@@ -63,6 +72,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: formwork-celery-dev
+    restart: unless-stopped
     command: celery -A src.celery_app:celery_app worker --loglevel=info --concurrency=2
     environment:
       - DATABASE_URL=postgresql://postgres:postgres@db:5432/formwork_dev
@@ -85,6 +95,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: formwork-frontend-dev
+    restart: unless-stopped
     ports:
       - "3800:3000"
     environment:
