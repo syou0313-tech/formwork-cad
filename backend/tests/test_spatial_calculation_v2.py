@@ -135,7 +135,8 @@ class TestSpatialCalculationServiceV2:
         # 単純な部材1つ
         col = Member(
             id=uuid4(), floor_id=spatial_floor.id, name="CacheCol", type="COL",
-            height=3.0, pos_x=10.0, pos_y=10.0, pos_z=0.0, width=1.0, depth=1.0, geometry="POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
+            height=3.0, pos_x=10.0, pos_y=10.0, pos_z=0.0, width=1.0, depth=1.0,
+            geometry="POLYGON((9.5 9.5, 10.5 9.5, 10.5 10.5, 9.5 10.5, 9.5 9.5))",
         )
         async_db_session.add(col)
         await async_db_session.commit()

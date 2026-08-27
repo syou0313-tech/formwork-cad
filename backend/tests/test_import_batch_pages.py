@@ -6,14 +6,17 @@
 - 頁単位の失敗は記録して次頁へ継続する（全滅のみ FAILED）
 - 立体計算は全頁登録後に1回だけ実行される
 """
-from unittest.mock import AsyncMock, patch
+import io
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
+from PIL import Image
+from sqlalchemy import select
 
 from src.core.security import create_access_token
-from src.db.models import Drawing, Floor, Project, User
+from src.db.models import BackgroundTask, Drawing, Floor, Project, TaskStatus, User
 
 
 def _cookies(user: User) -> dict:
@@ -22,7 +25,14 @@ def _cookies(user: User) -> dict:
     )}
 
 
-async def _make_project_with_drawing(db, org, user, page_count=8):
+def _multipage_tiff(page_count: int) -> bytes:
+    out = io.BytesIO()
+    frames = [Image.new("RGB", (12, 8), "white") for _ in range(page_count)]
+    frames[0].save(out, format="TIFF", save_all=True, append_images=frames[1:])
+    return out.getvalue()
+
+
+async def _make_project_with_drawing(db, org, user, tmp_path, page_count=8):
     project = Project(id=uuid4(), organization_id=org.id,
                       name="一括取込テスト", created_by=user.id)
     floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
@@ -30,9 +40,12 @@ async def _make_project_with_drawing(db, org, user, page_count=8):
     # insert 順が保証されず FK 違反になる。親を先に確定させる
     db.add_all([project, floor])
     await db.flush()
-    drawing = Drawing(id=uuid4(), project_id=project.id, filename="test.pdf",
-                      mime="application/pdf", size_bytes=1000,
-                      page_count=page_count, path="/tmp/nonexistent-test.pdf")
+    content = _multipage_tiff(page_count)
+    path = tmp_path / f"{uuid4()}.tif"
+    path.write_bytes(content)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="test.tif",
+                      mime="image/tiff", size_bytes=len(content),
+                      page_count=page_count, path=str(path))
     db.add(drawing)
     await db.commit()
     return project, floor, drawing
@@ -40,10 +53,10 @@ async def _make_project_with_drawing(db, org, user, page_count=8):
 
 class TestBatchApiValidation:
     async def test_page_out_of_range_rejected(
-        self, client: AsyncClient, async_db_session, test_organization, test_user,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
     ):
         project, floor, drawing = await _make_project_with_drawing(
-            async_db_session, test_organization, test_user, page_count=3)
+            async_db_session, test_organization, test_user, tmp_path, page_count=3)
         res = await client.post(
             f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
             json={"drawing_id": str(drawing.id), "mode": "replace",
@@ -53,10 +66,10 @@ class TestBatchApiValidation:
         assert "範囲外" in res.json()["error"]["message"]
 
     async def test_invalid_role_rejected(
-        self, client: AsyncClient, async_db_session, test_organization, test_user,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
     ):
         project, floor, drawing = await _make_project_with_drawing(
-            async_db_session, test_organization, test_user)
+            async_db_session, test_organization, test_user, tmp_path)
         res = await client.post(
             f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
             json={"drawing_id": str(drawing.id), "mode": "replace",
@@ -65,10 +78,10 @@ class TestBatchApiValidation:
         assert res.status_code == 422  # pydantic pattern violation
 
     async def test_foreign_floor_rejected(
-        self, client: AsyncClient, async_db_session, test_organization, test_user,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
     ):
         project, floor, drawing = await _make_project_with_drawing(
-            async_db_session, test_organization, test_user)
+            async_db_session, test_organization, test_user, tmp_path)
         other_project = Project(id=uuid4(), organization_id=test_organization.id,
                                 name="別案件", created_by=test_user.id)
         other_floor = Floor(id=uuid4(), project_id=other_project.id, name="1F", elevation=0.0)
@@ -84,10 +97,15 @@ class TestBatchApiValidation:
         assert "階" in res.json()["error"]["message"]
 
     async def test_batch_dispatches_task(
-        self, client: AsyncClient, async_db_session, test_organization, test_user,
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
     ):
         project, floor, drawing = await _make_project_with_drawing(
-            async_db_session, test_organization, test_user)
+            async_db_session, test_organization, test_user, tmp_path)
+        # 旧台帳の過小なpage_countを、原本の完全検証で8頁へ更新できることも固定する。
+        drawing.page_count = 1
+        drawing.content_sha256 = None
+        drawing.content_validation_version = None
+        await async_db_session.commit()
         with patch("src.tasks.calculation_tasks.import_ai_batch_task") as task:
             res = await client.post(
                 f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
@@ -105,6 +123,63 @@ class TestBatchApiValidation:
                 {"page": 2, "role": "SCHEDULE", "floor_id": None},
                 {"page": 3, "role": "FLOOR_PLAN", "floor_id": None},
             ]
+        await async_db_session.refresh(drawing)
+        assert drawing.page_count == 8
+
+    async def test_batch_missing_drawing_file_returns_410(
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+    ):
+        project, floor, drawing = await _make_project_with_drawing(
+            async_db_session, test_organization, test_user, tmp_path)
+        (tmp_path / drawing.path.rsplit("/", 1)[-1]).unlink()
+
+        res = await client.post(
+            f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
+            json={"drawing_id": str(drawing.id), "mode": "replace",
+                  "pages": [{"page": 1, "role": "FLOOR_PLAN"}]},
+            cookies=_cookies(test_user))
+
+        assert res.status_code == 410
+
+    async def test_batch_corrupt_drawing_file_returns_400(
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+    ):
+        project, floor, drawing = await _make_project_with_drawing(
+            async_db_session, test_organization, test_user, tmp_path)
+        (tmp_path / drawing.path.rsplit("/", 1)[-1]).write_bytes(b"II*\x00broken")
+        drawing.content_sha256 = None
+        drawing.content_validation_version = None
+        await async_db_session.commit()
+
+        res = await client.post(
+            f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
+            json={"drawing_id": str(drawing.id), "mode": "replace",
+                  "pages": [{"page": 1, "role": "FLOOR_PLAN"}]},
+            cookies=_cookies(test_user))
+
+        assert res.status_code == 400
+
+    async def test_batch_dispatch_failure_ends_pending_task(
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+    ):
+        project, floor, drawing = await _make_project_with_drawing(
+            async_db_session, test_organization, test_user, tmp_path)
+        with patch("src.tasks.calculation_tasks.import_ai_batch_task") as task:
+            task.apply_async.side_effect = RuntimeError("celery unavailable (test)")
+            res = await client.post(
+                f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
+                json={"drawing_id": str(drawing.id), "mode": "replace",
+                      "pages": [{"page": 1, "role": "FLOOR_PLAN"}]},
+                cookies=_cookies(test_user))
+
+        assert res.status_code == 503
+        row = (await async_db_session.execute(
+            select(BackgroundTask).where(
+                BackgroundTask.name == f"ai-import-batch-{project.id}",
+            )
+        )).scalar_one()
+        assert row.status == TaskStatus.FAILED
+        assert row.result["error_code"] == "E_TASK_DISPATCH"
 
 
 class TestBatchOrdering:
@@ -147,10 +222,10 @@ class TestBatchOrdering:
 
         monkeypatch.setattr(bis, "logger", bis.logger)
         # BatchImportService.run は関数内 import のため、参照元モジュール側を差し替える
-        from src.services.import_pipeline_service import ImportPipelineService
-        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
         from src.services.drawing_preprocess_service import DrawingPreprocessService
+        from src.services.import_pipeline_service import ImportPipelineService
         from src.services.member_schedule_service import MemberScheduleService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
         monkeypatch.setattr(ImportPipelineService, "run_import_pipeline",
                             staticmethod(fake_pipeline))
         monkeypatch.setattr(SpatialCalculationServiceV2, "run_full_pipeline",
@@ -231,6 +306,130 @@ class TestBatchOrdering:
         assert outcome["task_status"] == "COMPLETED"
         assert outcome["result"]["status"] == "warning", "部分失敗を success と同じ顔にしない"
         assert [c[0] for c in calls].count("calc") == 1, "成功頁があれば計算は1回走る"
+
+    @pytest.mark.asyncio
+    async def test_final_calculation_failure_preserves_pages_as_partial(self, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+
+        async def fail_final_calc(_db, _project_id):
+            raise RuntimeError("final calculation failed")
+
+        monkeypatch.setattr(
+            SpatialCalculationServiceV2, "run_full_pipeline",
+            staticmethod(fail_final_calc),
+        )
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai(calls), content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(),
+            mode="replace",
+            pages_plan=[
+                {"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1},
+                {"page": 6, "role": "FLOOR_PLAN", "floor_id": self.F1},
+            ],
+            reporter=NullProgressReporter(),
+        )
+
+        assert outcome["task_status"] == "COMPLETED"
+        result = outcome["result"]
+        assert result["status"] == "partial"
+        assert result["data_committed"] is True
+        assert result["calculation_completed"] is False
+        assert result["members_created"] == 6
+        assert all(p["status"] == "done" for p in result["pages"])
+        assert "保存済み" in result["warning"]
+        assert "再取込" in result["warning"]
+
+    @pytest.mark.asyncio
+    async def test_pipeline_partial_page_is_saved_done_and_batch_partial(self, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+
+        async def partial_pipeline(**kwargs):
+            calls.append((
+                "plan", kwargs["page"], str(kwargs["floor_id"]),
+                kwargs["mode"], kwargs["run_calculation"],
+            ))
+            assert isinstance(kwargs["progress"], NullProgressReporter)
+            return {
+                "status": "PARTIAL",
+                "members_created": 5,
+                "data_committed": True,
+                "calculation_completed": False,
+                "warning": "保存済みです。同じ図面を再取込しないでください",
+            }
+
+        monkeypatch.setattr(
+            ImportPipelineService,
+            "run_import_pipeline",
+            staticmethod(partial_pipeline),
+        )
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai(calls), content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(),
+            mode="replace",
+            pages_plan=[{"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1}],
+            reporter=NullProgressReporter(),
+        )
+
+        assert outcome["task_status"] == "COMPLETED"
+        assert outcome["result"]["status"] == "partial"
+        assert outcome["result"]["members_created"] == 5
+        assert outcome["result"]["pages"][0]["status"] == "done"
+        assert outcome["result"]["pages"][0]["partial"] is True
+
+    @pytest.mark.asyncio
+    async def test_task_inactive_from_page_pipeline_is_not_recorded_as_page_failure(
+        self, monkeypatch,
+    ):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.task_progress import NullProgressReporter, TaskInactiveError
+
+        reporter = NullProgressReporter()
+
+        async def inactive_pipeline(**kwargs):
+            assert kwargs["progress"] is reporter
+            raise TaskInactiveError(TaskStatus.FAILED, {"status": "cancelled"})
+
+        monkeypatch.setattr(
+            ImportPipelineService,
+            "run_import_pipeline",
+            staticmethod(inactive_pipeline),
+        )
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        with pytest.raises(TaskInactiveError):
+            await BatchImportService.run(
+                db=FakeDB(), ai=self._make_ai([]), content=b"pdf",
+                project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(),
+                mode="replace",
+                pages_plan=[{
+                    "page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1,
+                }],
+                reporter=reporter,
+            )
 
     @pytest.mark.asyncio
     async def test_all_failed_marks_failed_and_skips_calc(self, monkeypatch):

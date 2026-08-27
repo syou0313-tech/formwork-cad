@@ -3,13 +3,15 @@
 UACJ 級（129MB・202頁）の図面を毎回アップロードし直さず、一度保管して
 取込・寸法表読取・ページプレビューが参照する。実体はディスク・台帳は drawings。
 """
+import asyncio
+import hashlib
 import io
 import logging
 import os
 from uuid import UUID, uuid4
 
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Drawing
@@ -26,11 +28,94 @@ THUMB_DPI = 40      # サムネイル変換の解像度（軽量・全文判読�
 VIEW_WIDTH = 1800
 VIEW_DPI = 150
 
-_EXT_BY_MIME = {"application/pdf": ".pdf", "image/png": ".png", "image/jpeg": ".jpg"}
+# この値を変えた版は、保存済み行を初回利用時にもう一度完全検証する。
+# page_count だけでは旧validatorを通ったか判定できないため、必ず実体SHAと対にする。
+CONTENT_VALIDATION_VERSION = "full-decode-v1"
+
+_EXT_BY_MIME = {
+    "application/pdf": ".pdf",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+    "image/tiff": ".tif",
+    "application/x-jww": ".jww",
+}
 
 
 def _upload_root() -> str:
     return "/app/uploads" if os.path.exists("/app/uploads") else "./uploads"
+
+
+def _write_atomic(path: str, content: bytes) -> None:
+    """部分書込みを完成ファイルとして露出させず保存する。"""
+    temporary_path = f"{path}.uploading"
+    try:
+        with open(temporary_path, "xb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        # write/fsync/replace のどこで失敗しても原本断片を残さない。
+        try:
+            os.unlink(temporary_path)
+        except FileNotFoundError:
+            pass
+
+
+def _sha256_hex(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _related_files(path: str) -> list[str]:
+    """原本と、この原本から生成したページキャッシュだけを列挙する。"""
+    dir_path = os.path.dirname(path)
+    base = os.path.basename(path)
+    try:
+        return [
+            os.path.join(dir_path, name)
+            for name in os.listdir(dir_path)
+            if name == base or name.startswith(base + ".p")
+        ]
+    except FileNotFoundError:
+        return []
+
+
+def _stage_delete_files(path: str, token: str) -> list[tuple[str, str]]:
+    """同一FS内のrenameで原本群を一時退避する。途中失敗なら全て復元する。"""
+    staged: list[tuple[str, str]] = []
+    try:
+        for source in _related_files(path):
+            tombstone = f"{source}.deleting.{token}"
+            os.replace(source, tombstone)
+            staged.append((source, tombstone))
+        return staged
+    except Exception:
+        for source, tombstone in reversed(staged):
+            try:
+                os.replace(tombstone, source)
+            except OSError:
+                logger.exception("図面削除の一時退避を復元できませんでした: %s", source)
+        raise
+
+
+def _restore_staged_files(staged: list[tuple[str, str]]) -> None:
+    for source, tombstone in reversed(staged):
+        try:
+            os.replace(tombstone, source)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception("図面削除失敗後に原本を復元できませんでした: %s", source)
+
+
+def _purge_staged_files(staged: list[tuple[str, str]]) -> None:
+    for _source, tombstone in staged:
+        try:
+            os.unlink(tombstone)
+        except FileNotFoundError:
+            pass
 
 
 class DrawingService:
@@ -42,38 +127,55 @@ class DrawingService:
         """アップロードされた図面を検証して保管する。
 
         Raises:
-            ValueError: 未対応形式・サイズ超過・破損PDF
+            ValueError: 未対応形式・サイズ超過・破損ファイル
         """
         if len(content) > MAX_DRAWING_BYTES:
             raise ValueError(
                 f"ファイルが大きすぎます（{len(content) // (1024*1024)}MB・"
-                f"上限 {MAX_DRAWING_BYTES // (1024*1024)}MB）。PDF の分割をご検討ください")
+                f"上限 {MAX_DRAWING_BYTES // (1024*1024)}MB）。"
+                "複数ページのファイルは分割をご検討ください")
         mime = DrawingPreprocessService.detect_mime(content)
         if mime is None:
-            raise ValueError("対応していないファイル形式です（PDF/PNG/JPEG の実体のみ）")
+            raise ValueError(DrawingPreprocessService.unsupported_format_message())
 
-        page_count = 1
-        if mime == "application/pdf":
-            try:
-                page_count = DrawingPreprocessService.pdf_page_count(content)
-            except Exception:
-                raise ValueError("PDF を読み取れませんでした（破損の可能性）")
+        # マジックだけでなく、JWW解析器/PDF・画像デコーダーで実体を開けることまで確認する。
+        # これにより拡張子偽装や途中で切れた画像を保管後まで持ち越さない。
+        # JWW展開・全画像フレームdecode・pdfinfoはCPU/プロセスI/Oを伴うため、
+        # FastAPIのevent loopを占有しないスレッドで実行する。
+        page_count = await asyncio.to_thread(DrawingPreprocessService.page_count, content)
+        content_sha256 = await asyncio.to_thread(_sha256_hex, content)
 
         drawing_id = uuid4()
         dir_path = os.path.join(_upload_root(), "drawings", str(project_id))
-        os.makedirs(dir_path, exist_ok=True)
+        await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
         path = os.path.join(dir_path, f"{drawing_id}{_EXT_BY_MIME[mime]}")
-        with open(path, "wb") as f:
-            f.write(content)
+        await asyncio.to_thread(_write_atomic, path, content)
 
-        row = Drawing(
-            id=drawing_id, project_id=project_id,
-            filename=filename or f"drawing{_EXT_BY_MIME[mime]}",
-            mime=mime, size_bytes=len(content),
-            page_count=page_count, path=path,
-        )
-        db.add(row)
-        await db.commit()
+        try:
+            row = Drawing(
+                id=drawing_id, project_id=project_id,
+                filename=filename or f"drawing{_EXT_BY_MIME[mime]}",
+                mime=mime, size_bytes=len(content),
+                page_count=page_count, path=path,
+                content_sha256=content_sha256,
+                content_validation_version=CONTENT_VALIDATION_VERSION,
+            )
+            db.add(row)
+            await db.commit()
+        except Exception:
+            # 台帳commitが失敗した原本をディスクだけへ孤児化させない。
+            # rollback/削除の失敗で元の例外を隠さず、双方をログへ残す。
+            try:
+                await db.rollback()
+            except Exception:
+                logger.exception("図面台帳commit失敗後のrollbackにも失敗しました")
+            try:
+                await asyncio.to_thread(os.unlink, path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception("図面台帳commit失敗後に原本を削除できませんでした: %s", path)
+            raise
         logger.info(f"図面保管: {filename} {len(content)//1024}KB {page_count}頁 → {path}")
         return row
 
@@ -96,22 +198,83 @@ class DrawingService:
             return f.read()
 
     @staticmethod
-    def thumbnail_png(drawing: Drawing, page: int) -> bytes:
-        """ページ選択用サムネイル（ディスクキャッシュ付き・低解像度）"""
-        if page < 1 or page > drawing.page_count:
-            raise ValueError(f"ページ番号が範囲外です: {page}（全{drawing.page_count}頁）")
+    async def validated_content(
+        db: AsyncSession, drawing: Drawing,
+    ) -> tuple[bytes, int]:
+        """保管済み実体を読み、現行validatorの通過を保証する。
 
-        cache_path = f"{drawing.path}.p{page}.thumb.png"
+        旧行（version/hash が NULL）や、実体が保存後に変化した行は全頁を再検証し、
+        成功した場合だけ現行version/hashを永続化する。これにより多頁TIFFを頁ごとに
+        O(n)回decodeせずに済みつつ、旧データを検証済みと誤認しない。
+        """
+        content = await asyncio.to_thread(DrawingService.read_bytes, drawing)
+        digest = await asyncio.to_thread(_sha256_hex, content)
+        is_current = (
+            drawing.content_validation_version == CONTENT_VALIDATION_VERSION
+            and drawing.content_sha256 == digest
+        )
+        if is_current:
+            return content, int(drawing.page_count)
+
+        page_count = await asyncio.to_thread(DrawingPreprocessService.page_count, content)
+        detected_mime = DrawingPreprocessService.detect_mime(content)
+        if detected_mime is None:
+            raise ValueError(DrawingPreprocessService.unsupported_format_message())
+
+        # 実体差し替わり時に以前のサムネイルを返さない。原本そのものは残す。
+        if drawing.content_sha256 not in (None, digest):
+            await asyncio.to_thread(DrawingService.delete_cache_files, drawing)
+
+        drawing.mime = detected_mime
+        drawing.size_bytes = len(content)
+        drawing.page_count = page_count
+        drawing.content_sha256 = digest
+        drawing.content_validation_version = CONTENT_VALIDATION_VERSION
+        try:
+            await db.commit()
+        except Exception:
+            await db.rollback()
+            raise
+        return content, page_count
+
+    @staticmethod
+    def _validated_page_count_for_content(drawing: Drawing, content: bytes) -> int:
+        """同期利用でも旧行を素通りさせない（永続化は validated_content が担当）。"""
+        digest = _sha256_hex(content)
+        if (
+            drawing.content_validation_version == CONTENT_VALIDATION_VERSION
+            and drawing.content_sha256 == digest
+        ):
+            return int(drawing.page_count)
+        return DrawingPreprocessService.page_count(content)
+
+    @staticmethod
+    def thumbnail_png(
+        drawing: Drawing,
+        page: int,
+        content: bytes | None = None,
+        validated_page_count: int | None = None,
+    ) -> bytes:
+        """ページ選択用サムネイル（ディスクキャッシュ付き・低解像度）"""
+        content = content if content is not None else DrawingService.read_bytes(drawing)
+        page_count = (
+            int(validated_page_count)
+            if validated_page_count is not None
+            else DrawingService._validated_page_count_for_content(drawing, content)
+        )
+        if page < 1 or page > page_count:
+            raise ValueError(f"ページ番号が範囲外です: {page}（全{page_count}頁）")
+
+        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.thumb.png"
         if os.path.exists(cache_path):
             with open(cache_path, "rb") as f:
                 return f.read()
 
-        content = DrawingService.read_bytes(drawing)
-        if drawing.mime == "application/pdf":
-            png = DrawingPreprocessService.pdf_page_to_png_bytes(content, page, dpi=THUMB_DPI)
-            img = Image.open(io.BytesIO(png))
-        else:
-            img = Image.open(io.BytesIO(content))
+        png, _mime, _meta = DrawingPreprocessService.prepare_image(
+            content, page=page, dpi=THUMB_DPI,
+            validated_page_count=page_count,
+        )
+        img = Image.open(io.BytesIO(png))
 
         ratio = THUMB_WIDTH / img.width
         img = img.convert("RGB").resize((THUMB_WIDTH, max(1, int(img.height * ratio))))
@@ -123,26 +286,36 @@ class DrawingService:
         return data
 
     @staticmethod
-    def page_png(drawing: Drawing, page: int) -> bytes:
+    def page_png(
+        drawing: Drawing,
+        page: int,
+        content: bytes | None = None,
+        validated_page_count: int | None = None,
+    ) -> bytes:
         """照合表示用のページ画像（3-3 視覚トレーサビリティ・ディスクキャッシュ付き）
 
         サムネイルと違い「図面の寸法・符号を人間が読める」ことが目的なので
         解像度を上げる。202頁級でも指定1頁だけを変換するため全体コストは増えない。
         """
-        if page < 1 or page > drawing.page_count:
-            raise ValueError(f"ページ番号が範囲外です: {page}（全{drawing.page_count}頁）")
+        content = content if content is not None else DrawingService.read_bytes(drawing)
+        page_count = (
+            int(validated_page_count)
+            if validated_page_count is not None
+            else DrawingService._validated_page_count_for_content(drawing, content)
+        )
+        if page < 1 or page > page_count:
+            raise ValueError(f"ページ番号が範囲外です: {page}（全{page_count}頁）")
 
-        cache_path = f"{drawing.path}.p{page}.view.png"
+        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view.png"
         if os.path.exists(cache_path):
             with open(cache_path, "rb") as f:
                 return f.read()
 
-        content = DrawingService.read_bytes(drawing)
-        if drawing.mime == "application/pdf":
-            png = DrawingPreprocessService.pdf_page_to_png_bytes(content, page, dpi=VIEW_DPI)
-            img = Image.open(io.BytesIO(png))
-        else:
-            img = Image.open(io.BytesIO(content))
+        png, _mime, _meta = DrawingPreprocessService.prepare_image(
+            content, page=page, dpi=VIEW_DPI,
+            validated_page_count=page_count,
+        )
+        img = Image.open(io.BytesIO(png))
 
         # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する
         if img.width > VIEW_WIDTH:
@@ -160,11 +333,43 @@ class DrawingService:
     @staticmethod
     def delete_files(drawing: Drawing) -> None:
         """実体とサムネイルキャッシュを削除（台帳削除とセットで呼ぶ）"""
-        dir_path = os.path.dirname(drawing.path)
-        base = os.path.basename(drawing.path)
+        for path in _related_files(drawing.path):
+            try:
+                os.remove(path)
+            except OSError as e:
+                logger.warning(f"図面ファイル削除に失敗: {e}")
+
+    @staticmethod
+    def delete_cache_files(drawing: Drawing) -> None:
+        """原本を残して、派生ページキャッシュだけを消す。"""
+        for path in _related_files(drawing.path):
+            if path == drawing.path:
+                continue
+            try:
+                os.remove(path)
+            except OSError as e:
+                logger.warning(f"図面キャッシュ削除に失敗: {e}")
+
+    @staticmethod
+    async def delete_record_and_files(db: AsyncSession, drawing: Drawing) -> None:
+        """原本を退避してDB削除をcommitし、失敗時は原本を復元する。"""
+        staged = await asyncio.to_thread(
+            _stage_delete_files, drawing.path, str(uuid4()),
+        )
         try:
-            for name in os.listdir(dir_path):
-                if name == base or name.startswith(base + ".p"):
-                    os.remove(os.path.join(dir_path, name))
-        except OSError as e:
-            logger.warning(f"図面ファイル削除に失敗: {e}")
+            await db.execute(delete(Drawing).where(Drawing.id == drawing.id))
+            await db.commit()
+        except Exception:
+            try:
+                await db.rollback()
+            except Exception:
+                logger.exception("図面削除commit失敗後のrollbackにも失敗しました")
+            await asyncio.to_thread(_restore_staged_files, staged)
+            raise
+
+        try:
+            await asyncio.to_thread(_purge_staged_files, staged)
+        except OSError:
+            # DB削除は確定済み。不可逆な原本消失ではなく隠し退避ファイルの残留なので、
+            # API成功を覆さず運用ログへ残す。
+            logger.exception("図面削除後の退避ファイル回収に失敗しました")

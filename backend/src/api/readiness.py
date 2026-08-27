@@ -43,7 +43,10 @@ def derive_next_action(items: list[dict]) -> dict:
     if level("drawing_stored") == "warning":
         return {"key": "store_drawing", "target": "import_wizard",
                 "label_ja": "図面を保管する",
-                "hint_ja": "元図面（PDF）を保管すると、読み取り・再取込・検算の土台ができます"}
+                "hint_ja": (
+                    "元図面（JWW・PDF・画像・DXF）を選ぶと、"
+                    "読み取り・部材取込・検算を始められます"
+                )}
     if level("schedule") == "warning":
         return {"key": "read_schedule", "target": "import_wizard",
                 "label_ja": "断面リスト（符号表）を読み取る",

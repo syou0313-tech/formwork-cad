@@ -9,8 +9,9 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from src.api.deps import (
     get_current_org_id,
@@ -20,7 +21,7 @@ from src.api.deps import (
 )
 from src.core.permissions import Role, has_permission
 from src.db.models import Drawing, Project, User
-from src.services.drawing_service import DrawingService
+from src.services.drawing_service import MAX_DRAWING_BYTES, DrawingService
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,8 @@ async def upload_drawing(
     """図面をアップロードして保管する（以後の取込・寸法表読取は再送なしで参照）"""
     _require_member(current_user)
     await _verify_project(db, project_id, org_id)
-    content = await file.read()
+    # 上限+1バイトで打ち切り、想定外の巨大入力を全量メモリ化しない。
+    content = await file.read(MAX_DRAWING_BYTES + 1)
     try:
         row = await DrawingService.save_upload(db, project_id, file.filename or "", content)
     except ValueError as e:
@@ -102,7 +104,10 @@ async def page_thumbnail(
     if not drawing:
         raise HTTPException(status_code=404, detail="図面が見つかりません")
     try:
-        data = DrawingService.thumbnail_png(drawing, page)
+        content, page_count = await DrawingService.validated_content(db, drawing)
+        data = await run_in_threadpool(
+            DrawingService.thumbnail_png, drawing, page, content, page_count,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
@@ -130,7 +135,10 @@ async def page_image(
     if not drawing:
         raise HTTPException(status_code=404, detail="図面が見つかりません")
     try:
-        data = DrawingService.page_png(drawing, page)
+        content, page_count = await DrawingService.validated_content(db, drawing)
+        data = await run_in_threadpool(
+            DrawingService.page_png, drawing, page, content, page_count,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except FileNotFoundError as e:
@@ -153,7 +161,5 @@ async def delete_drawing(
     drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
     if not drawing:
         raise HTTPException(status_code=404, detail="図面が見つかりません")
-    DrawingService.delete_files(drawing)
-    await db.execute(delete(Drawing).where(Drawing.id == drawing_id))
-    await db.commit()
+    await DrawingService.delete_record_and_files(db, drawing)
     return {"message": f"図面「{drawing.filename}」を削除しました"}

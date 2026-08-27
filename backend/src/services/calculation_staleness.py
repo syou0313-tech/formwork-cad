@@ -172,6 +172,39 @@ async def mark_stale(db: AsyncSession, project_id: UUID | str, reason: str) -> d
     return now
 
 
+async def mark_stale_if_clear(
+    db: AsyncSession,
+    project_id: UUID | str,
+    reason: str,
+    *,
+    marked_at: datetime | None = None,
+) -> datetime | None:
+    """staleでない案件だけに再計算中markerを立てる（commitはしない）。
+
+    通常の入力変更は :func:`mark_stale` が最新理由へ上書きする。一方、再計算開始は
+    既存の入力変更理由より優先度が低いため、NULL行だけを条件付きUPDATEする。
+    ``marked_at`` は統合計算taskの開始時刻を渡せるようにし、A/B両系統成功後の
+    ``clear_stale(calculated_since=...)`` が従来どおりこのmarkerだけを下ろせる。
+
+    Returns:
+        今回markerを立てた時刻。既にstaleなら ``None``。
+    """
+    at = marked_at or datetime.utcnow()
+    trimmed = reason[:200]
+    result = await db.execute(
+        text("""
+            UPDATE projects
+               SET calculation_stale_at = :at,
+                   calculation_stale_reason = :reason
+             WHERE id = :pid
+               AND calculation_stale_at IS NULL
+         RETURNING calculation_stale_at
+        """),
+        {"pid": str(project_id), "at": at, "reason": trimmed},
+    )
+    return result.scalar_one_or_none()
+
+
 async def mark_stale_for_log_entries(db: AsyncSession, entries: list[dict]) -> None:
     """監査ログの記録から、数量の入力が変わった案件に印を立てる
 

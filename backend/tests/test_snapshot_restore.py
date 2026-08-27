@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from src.db.models import Floor, Grid, Member, Project
+from src.db.models import Anchor, Floor, Grid, Member, Project
 from src.services.snapshot_service import SnapshotService
 
 
@@ -64,8 +64,7 @@ class TestSnapshotRestoreRoundtrip:
             "新形式で保存したのに旧形式と判定された"
 
         # 検証は DB 直読（SQL）で行う。同一セッションの identity map が旧世代の
-        # ORM オブジェクトを返すテスト固有の staleness を避け、永続化された真値を固定する
-        # （実運用の復元後読み取りは別リクエスト＝新セッションのため直読と等価）
+        # ORM オブジェクトを返すテスト固有の staleness を避ける。
         rows = (await async_db_session.execute(text("""
             SELECT m.name, m.parent_member_id, m.offset_from_parent_x,
                    m.formwork_area_sfcgal,
@@ -91,14 +90,106 @@ class TestSnapshotRestoreRoundtrip:
         await SnapshotService.restore_project_data(async_db_session, project.id, data)
         stats = await SnapshotService.restore_project_data(
             async_db_session, project.id, data)
-        # 件数の契約だけを見る（戻り値のキーは増える。2026-08-11 に
-        # legacy_missing_columns を追加した。完全一致で縛ると、
-        # 事実を1つ増やすたびに機能と無関係に赤くなる）
         assert stats["floors"] == 1
         assert stats["members"] == 2
         assert stats["dropped_grid_refs"] == 0
-        assert stats["legacy_missing_columns"] is False, \
-            "新形式で保存したのに旧形式と判定された"
+        assert stats["legacy_missing_columns"] is False
+
+    async def test_deferred_restore_rolls_back_when_audit_boundary_fails(
+        self, async_db_session, test_organization, test_user,
+    ):
+        """APIの監査失敗相当で、復元だけが確定しない。"""
+        project, parent, _ = await self._make_project(
+            async_db_session, test_organization, test_user,
+        )
+        project_id, parent_id = project.id, parent.id
+        old_snapshot = await SnapshotService.build_project_data(
+            async_db_session, project_id,
+        )
+        await async_db_session.execute(text(
+            "UPDATE members SET name = '現在のC1' WHERE id = :mid"
+        ), {"mid": str(parent_id)})
+        await async_db_session.commit()
+
+        await SnapshotService.restore_project_data(
+            async_db_session, project_id, old_snapshot, commit=False,
+        )
+        # log_operationsが監査INSERTに失敗した場合と同じrollback。
+        await async_db_session.rollback()
+
+        name = (await async_db_session.execute(text(
+            "SELECT name FROM members WHERE id = :mid"
+        ), {"mid": str(parent_id)})).scalar_one()
+        assert name == "現在のC1"
+
+
+class TestSnapshotAnchorRoundtrip:
+    async def test_new_snapshot_restores_pre_import_anchors(
+        self, async_db_session, test_organization, test_user,
+    ):
+        project = Project(
+            id=uuid4(), organization_id=test_organization.id,
+            name="基準寸法線往復", created_by=test_user.id,
+        )
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        old_anchor = Anchor(
+            id=uuid4(), project_id=project.id, type="WIDTH",
+            start_x=0.0, start_y=0.0, end_x=12.0, end_y=0.0,
+            length=12.0, original_length=11.9, confidence=0.8,
+        )
+        async_db_session.add_all([project, floor, old_anchor])
+        await async_db_session.commit()
+
+        data = await SnapshotService.build_project_data(async_db_session, project.id)
+        assert data["schema_version"] == 3
+        assert data["anchors"][0]["length"] == 12.0
+
+        await async_db_session.execute(text(
+            "UPDATE anchors SET length = 99.0, end_x = 99.0 WHERE project_id = :pid"
+        ), {"pid": str(project.id)})
+        await async_db_session.commit()
+
+        stats = await SnapshotService.restore_project_data(
+            async_db_session, project.id, data,
+        )
+        restored = (await async_db_session.execute(text(
+            "SELECT length, end_x, original_length, confidence "
+            "FROM anchors WHERE project_id = :pid"
+        ), {"pid": str(project.id)})).one()
+        assert tuple(restored) == (12.0, 12.0, 11.9, 0.8)
+        assert stats["legacy_missing_anchors"] is False
+
+    async def test_legacy_snapshot_preserves_current_anchors_and_reports_it(
+        self, async_db_session, test_organization, test_user,
+    ):
+        project = Project(
+            id=uuid4(), organization_id=test_organization.id,
+            name="旧基準寸法線", created_by=test_user.id,
+        )
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        anchor = Anchor(
+            id=uuid4(), project_id=project.id, type="DEPTH",
+            start_x=0.0, start_y=0.0, end_x=0.0, end_y=7.5,
+            length=7.5, original_length=7.5, confidence=1.0,
+        )
+        async_db_session.add_all([project, floor, anchor])
+        await async_db_session.commit()
+        legacy = {
+            "schema_version": 2,
+            "floors": [{
+                "id": str(floor.id), "name": "1F", "elevation": 0.0,
+                "grids": [], "members": [],
+            }],
+        }
+
+        stats = await SnapshotService.restore_project_data(
+            async_db_session, project.id, legacy,
+        )
+        length = (await async_db_session.execute(text(
+            "SELECT length FROM anchors WHERE project_id = :pid"
+        ), {"pid": str(project.id)})).scalar_one()
+        assert length == 7.5
+        assert stats["legacy_missing_anchors"] is True
 
 
 class TestStoryHeightSurvivesRestore:

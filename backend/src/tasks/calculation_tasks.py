@@ -1,12 +1,177 @@
 # Celery タスク: 計算ジョブ
 # 翔理論: バックグラウンドで重い計算を実行しUIフリーズを防止
 
+import asyncio
 import logging
+from datetime import datetime
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from src.celery_app import celery_app
 
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
 logger = logging.getLogger(__name__)
+
+
+async def claim_pending_background_task(db, task_db_id: str | UUID) -> bool:
+    """PENDING行を1実行だけRUNNINGへ進める（Celeryの重複配送対策）。"""
+    from sqlalchemy import update
+
+    from src.db.models import BackgroundTask, TaskStatus
+
+    claimed_id = (await db.execute(
+        update(BackgroundTask)
+        .where(BackgroundTask.id == UUID(str(task_db_id)))
+        .where(BackgroundTask.status == TaskStatus.PENDING)
+        .values(status=TaskStatus.RUNNING)
+        .returning(BackgroundTask.id)
+    )).scalar_one_or_none()
+    await db.commit()
+    return claimed_id is not None
+
+
+async def complete_running_background_task(
+    db,
+    task_db_id: str | UUID,
+    result: dict,
+) -> bool:
+    """RUNNINGの所有行だけをCOMPLETEDへ進める。中止・終端済み行は触らない。"""
+    from sqlalchemy import update
+
+    from src.db.models import BackgroundTask, TaskStatus
+
+    completed_id = (await db.execute(
+        update(BackgroundTask)
+        .where(BackgroundTask.id == UUID(str(task_db_id)))
+        .where(BackgroundTask.status == TaskStatus.RUNNING)
+        .values(status=TaskStatus.COMPLETED, result=result, error=None)
+        .returning(BackgroundTask.id)
+    )).scalar_one_or_none()
+    await db.commit()
+    return completed_id is not None
+
+
+async def fail_active_background_task(
+    db,
+    task_db_id: str | UUID,
+    error_message: str,
+) -> bool:
+    """未終端の自taskだけをFAILEDへ進め、完了・中止結果を保持する。"""
+    from sqlalchemy import update
+
+    from src.db.models import BackgroundTask, TaskStatus
+
+    failed_id = (await db.execute(
+        update(BackgroundTask)
+        .where(BackgroundTask.id == UUID(str(task_db_id)))
+        .where(BackgroundTask.status.in_([TaskStatus.PENDING, TaskStatus.RUNNING]))
+        .values(
+            status=TaskStatus.FAILED,
+            error=error_message,
+            result={
+                "progress": 0,
+                "status": "failed",
+                "message": f"エラー: {error_message}",
+            },
+        )
+        .returning(BackgroundTask.id)
+    )).scalar_one_or_none()
+    await db.commit()
+    return failed_id is not None
+
+
+def build_ai_import_task_completion(result: dict) -> tuple[object, str | None, dict]:
+    """単頁AI取込のpipeline結果をBackgroundTask終端値へ写像する。
+
+    保存境界後のPARTIALはFAILEDへ潰さず、保存済み事実と復旧情報をそのままUIへ渡す。
+    """
+    from src.db.models import TaskStatus
+
+    raw_status = result.get("status")
+    is_failed = raw_status in ("FAILED", "REJECTED")
+    task_status = TaskStatus.FAILED if is_failed else TaskStatus.COMPLETED
+    validation = result.get("dimension_validation") or {}
+    warnings_list = result.get("warnings") or []
+    failure = result.get("error") or "AI解析に失敗しました"
+
+    if raw_status == "REJECTED":
+        message = f"取り込みを中止しました: {failure}"
+        result_status = "rejected"
+    elif is_failed:
+        message = f"エラー: {failure}"
+        result_status = "failed"
+    elif raw_status == "PARTIAL":
+        message = result.get("warning") or result.get("message") or "取込データは保存済みです"
+        result_status = "partial"
+    elif warnings_list:
+        message = f"AI解析完了（警告{len(warnings_list)}件）"
+        result_status = "warning"
+    else:
+        message = "AI解析完了"
+        result_status = "success"
+
+    warning = result.get("warning")
+    if warning is None and validation.get("status") == "WARNING":
+        warning = validation.get("message")
+    if warning is None and warnings_list:
+        warning = warnings_list[0]["message"]
+
+    payload = {
+        "progress": 100,
+        "message": message,
+        "status": result_status,
+        "error_code": result.get("error_code"),
+        "errors": result.get("errors"),
+        "warnings": warnings_list,
+        "members_created": result.get(
+            "members_created", result.get("extracted_count", 0),
+        ),
+        "schedule_matched": result.get("schedule_matched", 0),
+        "resolved_count": result.get("resolved_count", 0),
+        "warning": warning,
+        "data_committed": bool(result.get("data_committed", False)),
+        "calculation_completed": bool(result.get("calculation_completed", False)),
+        "snapshot_id": result.get("snapshot_id"),
+    }
+    task_error = (
+        result.get("error_detail") or result.get("error")
+        if is_failed
+        else None
+    )
+    return task_status, task_error, payload
+
+
+async def complete_running_ai_import_task(
+    db,
+    task_db_id: str | UUID,
+    result: dict,
+) -> bool:
+    """RUNNINGの単頁取込だけを終端し、cancelled/terminalを上書きしない。"""
+    from sqlalchemy import update
+
+    from src.db.models import BackgroundTask, TaskStatus
+
+    status, error, payload = build_ai_import_task_completion(result)
+    changed = (await db.execute(
+        update(BackgroundTask)
+        .where(BackgroundTask.id == UUID(str(task_db_id)))
+        .where(BackgroundTask.status == TaskStatus.RUNNING)
+        .values(status=status, error=error, result=payload)
+        .returning(BackgroundTask.id)
+    )).scalar_one_or_none()
+    await db.commit()
+    return changed is not None
+
+
+def _claim_pending_background_task_once(session_factory, task_db_id: str | UUID) -> bool:
+    """同期Celery taskから非同期DBのclaimを共通実行する。"""
+    async def claim() -> bool:
+        async with session_factory() as db:
+            return await claim_pending_background_task(db, task_db_id)
+
+    return asyncio.run(claim())
 
 
 def background_task_update_target(pid: str, rec_id: str | None):
@@ -28,6 +193,100 @@ def background_task_update_target(pid: str, rec_id: str | None):
         "task_record_id なしで積算タスクが起動されたため "
         f"background_tasks は更新しない (project_id={pid})")
     return None
+
+
+async def run_legacy_geometry_fallback(
+    db: "AsyncSession",
+    project_id: UUID | str,
+    calculation_started_at: datetime,
+) -> dict[str, int | bool | str | None]:
+    """optimized失敗後のgeometry fallbackを、staleを含む安全な順序で実行する。
+
+    最初のsolid commitより前にstale markerと2D refreshを同じtransactionへ置く。
+    したがってsolid生成失敗なら全てrollbackし、後段失敗ならcommit済みのcurrent
+    2D/3Dとstale markerが残る。再実行時も同じ導出処理を繰り返せる冪等契約。
+    hash保存とstale解除はgeometry・net・formworkの完了後にだけ行う。
+    """
+    from src.db.queries import spatial_queries as sq
+    from src.services.calculation_staleness import clear_stale, mark_stale_if_clear
+    from src.services.estimation_service import EstimationService
+    from src.services.spatial_calculation_service_v2 import (
+        SpatialCalculationServiceV2,
+    )
+
+    normalized_project_id = UUID(str(project_id))
+    await db.rollback()
+    try:
+        # optimizedが最初のsolid commit前に失敗すると、その経路で立てたmarkerも
+        # rollbackされる。fallback自身が同じmarkerを再度置いてから派生物をcommitする。
+        await mark_stale_if_clear(
+            db,
+            normalized_project_id,
+            "フォールバック形状再計算の開始",
+            marked_at=calculation_started_at,
+        )
+        await SpatialCalculationServiceV2.refresh_derived_polygons_for_algorithm(
+            db, normalized_project_id,
+        )
+        # refreshはflushのみ。このcommitでmarker・2D・3Dを一緒に確定する。
+        await SpatialCalculationServiceV2.generate_solids(
+            db, normalized_project_id,
+        )
+
+        n_upd = await SpatialCalculationServiceV2.calculate_net_geometries_optimized(
+            db, normalized_project_id,
+        )
+
+        # 既存fallback契約: net処理が内部で握り潰したDBエラーのtransactionをリセットし、
+        # formwork計算を使用可能なsessionで始める。
+        await db.rollback()
+        await db.begin()
+        f_count = await SpatialCalculationServiceV2.calculate_formwork_areas(
+            db, normalized_project_id,
+        )
+
+        estimation_ok = True
+        estimation_error = None
+        try:
+            await EstimationService.calculate_project(db, normalized_project_id)
+        except Exception as est_err:
+            estimation_ok = False
+            estimation_error = str(est_err)
+            logger.error(f"EstimationService (書込A/fallback) failed: {est_err}")
+            # A式のDB例外でtransactionがabortedでも、commit済みのB結果は保持し、
+            # hash保存と「A失敗warning」の終端記録を続けられる状態へ戻す。
+            await db.rollback()
+            await db.begin()
+
+        await db.execute(
+            sq.UPDATE_GEOMETRY_HASHES,
+            {"project_id": str(normalized_project_id)},
+        )
+        cache_ineligible_count = int((await db.execute(
+            sq.COUNT_GEOMETRY_HASH_INELIGIBLE,
+            {"project_id": str(normalized_project_id)},
+        )).scalar_one())
+
+        stale_cleared = False
+        if estimation_ok and cache_ineligible_count == 0:
+            stale_cleared = await clear_stale(
+                db, normalized_project_id, calculation_started_at,
+            )
+        await db.commit()
+    except Exception:
+        # solid失敗時はmarker/refreshも未commit。後段失敗時はcommit済みmarkerを残した
+        # まま、現在の未確定transactionだけを破棄してtask失敗へ伝播する。
+        await db.rollback()
+        raise
+
+    return {
+        "net_updated": n_upd,
+        "formwork_updated": f_count,
+        "estimation_ok": estimation_ok,
+        "estimation_error": estimation_error,
+        "cache_ineligible_count": cache_ineligible_count,
+        "stale_cleared": stale_cleared,
+    }
 
 
 # 積算（3D幾何生成＋面単位の接触計算）は部材数に比例して重い。
@@ -87,7 +346,12 @@ def background_task_update_target(pid: str, rec_id: str | None):
 #    5階の実測ではこの段階だけで286〜344秒かかり、分割前は無更新のままだった。
 @celery_app.task(bind=True, name="calculate_project_geometries",
                  soft_time_limit=1800, time_limit=2100)
-def calculate_project_geometries(self, project_id: str, force_recalc: bool = False, task_record_id: str | None = None):
+def calculate_project_geometries(
+    self,
+    project_id: str,
+    force_recalc: bool = False,
+    task_record_id: str | None = None,
+):
     """
     プロジェクトの3D幾何計算をバックグラウンドで実行
 
@@ -100,250 +364,269 @@ def calculate_project_geometries(self, project_id: str, force_recalc: bool = Fal
         project_id: プロジェクトID
         force_recalc: キャッシュを無視して強制再計算
     """
-    import asyncio
-
-    from sqlalchemy import update
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
     from sqlalchemy.orm import sessionmaker
 
     from src.config import settings
-    from src.db.models import BackgroundTask, TaskStatus
+    from src.services.calculation_staleness import (
+        clear_stale,
+        is_stale,
+        mark_stale_if_clear,
+    )
     from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
-
-    _task_where = background_task_update_target
-
-    from datetime import datetime
-
-    from src.services.calculation_staleness import clear_stale, is_stale
 
     # タスクIDを生成（進捗追跡用）
     task_id = f"celery-{self.request.id}" if self.request.id else f"calc-{project_id}"
     logger.info(f"Starting optimized calculation for project: {project_id} (task_id: {task_id})")
 
-    # この計算が入力を読み始めた時刻（2026-08-03 段階4-6）。
-    # 「要再計算」の印を下ろすとき、**この時刻より古い印だけ**を消すのに使う。
-    # 計算中に人が部材を1本消したら、その印は残さないといけない
-    # （消すと、古い数量が「計算済み」の顔をして提出される）。
-    calculation_started_at = datetime.utcnow()
-
-    try:
-        # 進捗更新（Celery内部）
-        self.update_state(state='PROGRESS', meta={'status': '計算開始', 'progress': 0})
-
-        # 非同期DB接続
-        async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-        engine = create_async_engine(async_db_url)
-        async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-
-        async def run_optimized_calculation():
-            async with async_session() as db:
-                try:
-                    # 最適化版パイプラインを使用
-                    result = await SpatialCalculationServiceV2.run_optimized_pipeline(
-                        db=db,
-                        project_id=UUID(project_id),
-                        task_id=task_id,
-                        force_recalc=force_recalc
-                    )
-
-                    logger.info(f"Optimized pipeline completed: {result}")
-
-                    # 統合パイプライン第2フェーズ: 積算式エンジン(書込A)も同一トリガーで更新。
-                    # 特殊型枠7種・形状特異型(STR/PIT/RWL/EVE等)・社内Excel内訳書は書込Aが
-                    # 唯一のソースのため、ここで併走させないと「修正→再計算」後も古い値が残る。
-                    # （ロック部材は EstimationService 側の is_locked ガードで保護される）
-                    from src.services.estimation_service import EstimationService
-                    try:
-                        est = await EstimationService.calculate_project(db, UUID(project_id))
-                        result["estimation_a"] = {
-                            "total_formwork": est["summary"]["total_formwork"],
-                            "calculated": len(est.get("results", [])),
-                        }
-                        logger.info(f"EstimationService (書込A) completed: {result['estimation_a']}")
-                    except Exception as est_err:
-                        # A失敗でもB結果は有効なので失敗扱いにはしない（結果に明記して人間に伝える）
-                        logger.error(f"EstimationService (書込A) failed: {est_err}")
-                        result["estimation_a"] = {"error": str(est_err)}
-
-                    # 「要再計算」の印を下ろす（2026-08-03 段階4-6）。
-                    # 下ろす条件を3つとも満たしたときだけにしている:
-                    #   1. B（幾何）が実際に走った ＝ キャッシュヒットで素通りしていない
-                    #   2. A（積算式）が成功した ＝ 採用値の片系統が古いまま残っていない
-                    #   3. その印が計算開始より前に立ったもの ＝ 計算中の変更を消していない
-                    # 1つでも欠けたら印は残す。「計算した」と言えない状態で
-                    # バッジだけ消すのは、この製品が最も避けたい沈黙にあたる。
-                    if result.get("skipped"):
-                        result["stale_cleared"] = False
-                        logger.info("キャッシュヒットのため要再計算の印は下ろさない")
-                    elif "error" in (result.get("estimation_a") or {}):
-                        result["stale_cleared"] = False
-                        logger.warning("積算式(書込A)が失敗したため要再計算の印は下ろさない")
-                    else:
-                        cleared = await clear_stale(
-                            db, project_id, calculation_started_at)
-                        await db.commit()
-                        result["stale_cleared"] = cleared
-                        # cleared=False は「元々印が無かった」と「計算中に入力が変わった」の
-                        # どちらでも起きる。後者だけを記録する（前者は正常）
-                        if not cleared and await is_stale(db, project_id):
-                            logger.info(
-                                "計算中に入力が変わったため要再計算の印を残した "
-                                f"(project={project_id})")
-
-                    # キャッシュヒットの場合
-                    if result.get("skipped"):
-                        self.update_state(
-                            state='SUCCESS',
-                            meta={
-                                'status': 'キャッシュヒット - 計算スキップ',
-                                'progress': 100,
-                                'cache_hit': True
-                            }
-                        )
-                    else:
-                        self.update_state(
-                            state='SUCCESS',
-                            meta={
-                                'status': '計算完了',
-                                'progress': 100,
-                                'execution_time_ms': result.get('execution_time_ms')
-                            }
-                        )
-
-                    # background_tasks テーブルを更新（record 無しの起動は更新しない）
-                    _bt_where = _task_where(project_id, task_record_id)
-                    if _bt_where is not None:
-                        await db.execute(
-                            update(BackgroundTask)
-                            .where(_bt_where)
-                            .values(
-                                status=TaskStatus.COMPLETED,
-                                result={
-                                    "progress": 100,
-                                    "message": "計算完了",
-                                    "status": "success",
-                                    "execution_time_ms": result.get('execution_time_ms'),
-                                    "mode": result.get('mode', 'optimized')
-                                }
-                            )
-                        )
-                    await db.commit()
-
-                    return {
-                        'status': 'success',
-                        'project_id': project_id,
-                        'result': result
-                    }
-
-                except Exception as calc_error:
-                    logger.error(f"Optimized calculation failed: {calc_error}")
-
-                    # フォールバック: 従来のパイプラインを試行
-                    logger.info("Falling back to legacy pipeline...")
-                    try:
-                        await db.rollback()
-
-                        # レガシーパイプライン
-                        n_upd = await SpatialCalculationServiceV2.calculate_net_geometries_optimized(
-                            db, UUID(project_id)
-                        )
-
-                        await db.rollback()
-                        await db.begin()
-
-                        f_count = await SpatialCalculationServiceV2.calculate_formwork_areas(
-                            db, UUID(project_id)
-                        )
-
-                        # フォールバック経路でも書込A(積算式)を併走（統合パイプライン）
-                        from src.services.estimation_service import EstimationService
-                        estimation_ok = True
-                        try:
-                            await EstimationService.calculate_project(db, UUID(project_id))
-                        except Exception as est_err:
-                            estimation_ok = False
-                            logger.error(f"EstimationService (書込A/fallback) failed: {est_err}")
-
-                        # フォールバックでも A・B の両方が走ったときだけ印を下ろす
-                        # （本線と同じ規則。ここを忘れると「フォールバックで計算したのに
-                        #   ずっと要再計算のまま」になり、バッジが信用されなくなる）
-                        if estimation_ok:
-                            await clear_stale(db, project_id, calculation_started_at)
-
-                        # ハッシュ更新
-                        from src.db.queries import spatial_queries as sq
-                        await db.execute(
-                            sq.UPDATE_GEOMETRY_HASHES,
-                            {"project_id": str(project_id)}
-                        )
-                        await db.commit()
-
-                        _bt_where_fb = _task_where(project_id, task_record_id)
-                        if _bt_where_fb is not None:
-                            await db.execute(
-                                update(BackgroundTask)
-                                .where(_bt_where_fb)
-                                .values(
-                                    status=TaskStatus.COMPLETED,
-                                    result={
-                                        "progress": 100,
-                                        "message": "計算完了（フォールバック）",
-                                        "status": "success",
-                                        "mode": "legacy_fallback"
-                                    }
-                                )
-                            )
-                        await db.commit()
-
-                        return {
-                            'status': 'success',
-                            'project_id': project_id,
-                            'mode': 'legacy_fallback',
-                            'net_updated': n_upd,
-                            'formwork_updated': f_count
-                        }
-
-                    except Exception as fallback_error:
-                        logger.error(f"Fallback also failed: {fallback_error}")
-                        raise calc_error  # 元のエラーを再送出
-
-        # イベントループ実行
-        result = asyncio.run(run_optimized_calculation())
-        logger.info(f"Background calculation completed for project: {project_id}")
-        return result
-
-    except Exception as e:
-        logger.error(f"Background calculation failed: {e}")
-        self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
-        
-        # エラー時も background_tasks テーブルを更新
-        error_msg = str(e)  # クロージャ用にキャプチャ
+    def update_celery_state(*, state: str, meta: dict) -> None:
+        """結果backendの一時障害で、DB上の業務結果まで失敗へ倒さない。"""
         try:
-            async_db_url_err = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-            engine = create_async_engine(async_db_url_err)
-            async_session_err = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-            
-            async def update_error_status():
-                _bt_where_err = _task_where(project_id, task_record_id)
-                if _bt_where_err is None:
-                    return
-                async with async_session_err() as db:
-                    await db.execute(
-                        update(BackgroundTask)
-                        .where(_bt_where_err)
-                        .values(
-                            status=TaskStatus.FAILED,
-                            error=error_msg,
-                            result={"progress": 0, "message": f"エラー: {error_msg}"}
-                        )
+            self.update_state(state=state, meta=meta)
+        except Exception:
+            logger.warning("Celery result state update failed", exc_info=True)
+
+    async def run_optimized_calculation(
+        db: AsyncSession,
+        calculation_started_at: datetime,
+    ) -> dict:
+        try:
+            result = await SpatialCalculationServiceV2.run_optimized_pipeline(
+                db=db,
+                project_id=UUID(project_id),
+                task_id=task_id,
+                force_recalc=force_recalc,
+                calculation_started_at=calculation_started_at,
+                # B系統だけでmarkerを下ろさず、A系統成功後にだけ下ろす。
+                defer_stale_clear=True,
+            )
+            logger.info(f"Optimized pipeline completed: {result}")
+
+            # 特殊型枠等で唯一の値を持つA式も、B幾何と同じtriggerで更新する。
+            from src.services.estimation_service import EstimationService
+
+            try:
+                estimation = await EstimationService.calculate_project(
+                    db, UUID(project_id),
+                )
+                result["estimation_a"] = {
+                    "total_formwork": estimation["summary"]["total_formwork"],
+                    "calculated": len(estimation.get("results", [])),
+                }
+                logger.info(
+                    f"EstimationService (書込A) completed: {result['estimation_a']}")
+            except Exception as estimation_error:
+                # Bは各段階でcommit済み。Aの未確定変更とaborted transactionだけを
+                # 捨て、完了warningとerror detailを同じtask行へ確定できるようにする。
+                await db.rollback()
+                logger.error(f"EstimationService (書込A) failed: {estimation_error}")
+                # cache hitはB pipelineが再計算markerを立てる前にreturnするため、
+                # clean案件でもA失敗の事実をDBへ残す。既存・並行の入力変更markerは
+                # mark_stale_if_clearのNULL条件で上書きしない。
+                await mark_stale_if_clear(
+                    db,
+                    project_id,
+                    "A式の積算に失敗（B系統のみ完了・要再計算）",
+                    marked_at=calculation_started_at,
+                )
+                await db.commit()
+                result["estimation_a"] = {"error": str(estimation_error)}
+
+            estimation_error = (result.get("estimation_a") or {}).get("error")
+            if estimation_error:
+                result["stale_cleared"] = False
+                logger.warning("積算式(書込A)が失敗したため要再計算の印は下ろさない")
+            elif result.get("skipped"):
+                result["stale_cleared"] = False
+                logger.info("キャッシュヒットのため要再計算の印は下ろさない")
+            elif result.get("cache_ineligible_count", 0) > 0:
+                result["stale_cleared"] = False
+                logger.warning(
+                    "parameterと整合しない形状が残るため要再計算の印は下ろさない "
+                    f"(count={result['cache_ineligible_count']})")
+            else:
+                cleared = await clear_stale(db, project_id, calculation_started_at)
+                await db.commit()
+                result["stale_cleared"] = cleared
+                if not cleared and await is_stale(db, project_id):
+                    logger.info(
+                        "計算中に入力が変わったため要再計算の印を残した "
+                        f"(project={project_id})")
+        except Exception as calc_error:
+            logger.error(f"Optimized calculation failed: {calc_error}")
+            logger.info("Falling back to legacy pipeline...")
+            try:
+                fallback_result = await run_legacy_geometry_fallback(
+                    db, project_id, calculation_started_at,
+                )
+            except Exception as fallback_error:
+                logger.error(f"Fallback also failed: {fallback_error}")
+                raise calc_error
+
+            estimation_ok = bool(fallback_result["estimation_ok"])
+            estimation_error = fallback_result.get("estimation_error")
+            cache_ineligible_count = int(
+                fallback_result.get("cache_ineligible_count", 0),
+            )
+            if not estimation_ok:
+                result_status = "warning"
+                message = (
+                    "B系統の幾何計算は完了しましたが、A式の積算に失敗しました。"
+                    "要再計算です（フォールバック）"
+                )
+            elif cache_ineligible_count > 0:
+                result_status = "warning"
+                message = (
+                    "フォールバック計算は完了しましたが、形状の不整合が残っています。"
+                    "要再計算です"
+                )
+            else:
+                result_status = "success"
+                message = "計算完了（フォールバック）"
+
+            task_result = {
+                "progress": 100,
+                "message": message,
+                "status": result_status,
+                "mode": "legacy_fallback",
+                "estimation_a": (
+                    {"status": "success"}
+                    if estimation_ok else {"error": estimation_error}
+                ),
+                "stale_cleared": bool(fallback_result.get("stale_cleared")),
+                "cache_ineligible_count": cache_ineligible_count,
+            }
+            if task_record_id is not None:
+                completed = await complete_running_background_task(
+                    db, task_record_id, task_result,
+                )
+                if not completed:
+                    logger.info(
+                        "積算taskは中止または終端済みのためfallback完了を書き込まない: %s",
+                        task_record_id,
                     )
-                    await db.commit()
-            
-            asyncio.run(update_error_status())
-        except Exception as e2:
-            logger.error(f"Failed to update error status: {e2}")
-        
-        raise
+            else:
+                # legacy配送は業務transactionだけを確定し、task台帳へ書かない。
+                await db.commit()
+
+            update_celery_state(
+                state="SUCCESS",
+                meta={"status": message, "progress": 100},
+            )
+            return {
+                "status": result_status,
+                "project_id": project_id,
+                "mode": "legacy_fallback",
+                "net_updated": fallback_result["net_updated"],
+                "formwork_updated": fallback_result["formwork_updated"],
+                "estimation_ok": estimation_ok,
+                "estimation_error": estimation_error,
+            }
+
+        estimation_error = (result.get("estimation_a") or {}).get("error")
+        cache_ineligible_count = int(result.get("cache_ineligible_count", 0))
+        if estimation_error:
+            result_status = "warning"
+            message = (
+                "B系統の幾何計算は完了しましたが、A式の積算に失敗しました。"
+                "要再計算です"
+            )
+        elif cache_ineligible_count > 0:
+            result_status = "warning"
+            message = (
+                "幾何計算は完了しましたが、形状の不整合が残っています。要再計算です"
+            )
+        else:
+            result_status = "success"
+            message = "計算完了"
+
+        task_result = {
+            "progress": 100,
+            "message": message,
+            "status": result_status,
+            "execution_time_ms": result.get("execution_time_ms"),
+            "mode": result.get("mode", "optimized"),
+            "estimation_a": result.get("estimation_a"),
+            "stale_cleared": bool(result.get("stale_cleared")),
+            "cache_ineligible_count": cache_ineligible_count,
+        }
+        if task_record_id is not None:
+            completed = await complete_running_background_task(
+                db, task_record_id, task_result,
+            )
+            if not completed:
+                logger.info(
+                    "積算taskは中止または終端済みのため完了を書き込まない: %s",
+                    task_record_id,
+                )
+        else:
+            await db.commit()
+
+        update_celery_state(
+            state="SUCCESS",
+            meta={
+                "status": message,
+                "progress": 100,
+                "cache_hit": bool(result.get("skipped")),
+                "execution_time_ms": result.get("execution_time_ms"),
+            },
+        )
+        return {
+            "status": result_status,
+            "project_id": project_id,
+            "result": result,
+        }
+
+    async def run_task_lifecycle() -> dict:
+        async_db_url = settings.DATABASE_URL.replace(
+            "postgresql://", "postgresql+asyncpg://",
+        )
+        engine = create_async_engine(async_db_url)
+        async_session = None
+        try:
+            async_session = sessionmaker(
+                engine, class_=AsyncSession, expire_on_commit=False,
+            )
+            async with async_session() as db:
+                if task_record_id is not None:
+                    claimed = await claim_pending_background_task(db, task_record_id)
+                    if not claimed:
+                        logger.warning(
+                            "積算taskはPENDINGでないため重複・中止・終端配送を無視: %s",
+                            task_record_id,
+                        )
+                        return {"status": "ignored", "project_id": project_id}
+
+                # claimは重複配送だけを防ぐ。acks_late hard-kill後のRUNNING lease回収は
+                # この実装の保証外で、別watchdogを導入するまで自動復旧を約束しない。
+                update_celery_state(
+                    state="PROGRESS",
+                    meta={"status": "計算開始", "progress": 0},
+                )
+                calculation_started_at = datetime.utcnow()
+                return await run_optimized_calculation(db, calculation_started_at)
+        except Exception as task_error:
+            logger.error(f"Background calculation failed: {task_error}")
+            update_celery_state(
+                state="FAILURE",
+                meta={"status": f"エラー: {task_error}"},
+            )
+            if task_record_id is not None and async_session is not None:
+                try:
+                    async with async_session() as failure_db:
+                        await fail_active_background_task(
+                            failure_db, task_record_id, str(task_error),
+                        )
+                except Exception:
+                    logger.error("Failed to update calculation error status", exc_info=True)
+            raise
+        finally:
+            # createからdisposeまでを同じasyncio.run内に閉じ、loop跨ぎとpool残留を防ぐ。
+            await engine.dispose()
+
+    result = asyncio.run(run_task_lifecycle())
+    logger.info(f"Background calculation completed for project: {project_id}")
+    return result
 
 
 @celery_app.task(bind=True, name="export_project_excel")
@@ -383,13 +666,26 @@ def export_project_excel(self, project_id: str, output_path: str):
         raise
 
 
-@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600)
-def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, use_mock: bool = False, page: int = 1, task_db_id: str | None = None, mode: str = "replace", preserve_file: bool = False, drawing_id: str | None = None):
+# AI単頁は画像化・推論・座標解決までで10分を超え得る。Celery全体のhard=600秒
+# のままだとsoft通知と同時に強制終了し、保存済み/未保存の境界を曖昧にする。
+@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600, time_limit=660)
+def import_ai_layout_task(
+    self,
+    project_id: str,
+    floor_id: str,
+    file_path: str,
+    use_mock: bool = False,
+    page: int = 1,
+    task_db_id: str | None = None,
+    mode: str = "replace",
+    preserve_file: bool = False,
+    drawing_id: str | None = None,
+):
     """
     AI図面解析をバックグラウンドで実行
 
     ファイルはtempに保存済み。パイプラインを実行してDBに部材を登録する。
-    page: PDF の場合に解析するページ番号（1始まり）
+    page: PDF・複数ページTIFFで解析するページ番号（JWWは1固定）
     drawing_id: 保管済み図面から取り込んだ場合の図面ID（部材の出所として記録・3-3）
     """
     import asyncio
@@ -405,18 +701,34 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
 
     logger.info(f"Starting AI import for project: {project_id}, floor: {floor_id}")
 
+    engine = None
     progress_engine = None  # finally での dispose 用（作成前の例外でも参照可能に）
+    # task_db_id無しの旧形式呼出は自分だけが入力を所有する。task行がある場合は、
+    # PENDING→RUNNINGのclaimに成功した配送だけが一時入力を削除できる。
+    owns_temporary_input = task_db_id is None
     try:
         self.update_state(state='PROGRESS', meta={'status': 'AI解析中', 'progress': 10})
-
-        # ファイル読み込み
-        with open(file_path, "rb") as f:
-            content = f.read()
 
         # 非同期DB接続
         async_db_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
         engine = create_async_engine(async_db_url)
         async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+        # publish成功後の応答喪失ではAPI側にも例外が見える。APIの同期fallbackと
+        # workerを両方走らせず、PENDING行を原子的に取得できた1実行だけが原本を読む。
+        if task_db_id:
+            if not _claim_pending_background_task_once(async_session, task_db_id):
+                logger.warning(
+                    "AI import task was not PENDING; duplicate/cancelled delivery ignored: %s",
+                    task_db_id,
+                )
+                return {"status": "ignored", "project_id": project_id}
+            owns_temporary_input = True
+
+        # claim後にだけ原本を読む。APIが先にFAILEDへ終端した配送はここへ来ず、
+        # API側が安全に一時ファイルを回収できる。
+        with open(file_path, "rb") as f:
+            content = f.read()
 
         # 進捗レポーター（WS-C）: 業務トランザクションと別セッションで
         # background_tasks 行へ即時反映する。UI は同じ行を2秒毎ポーリング済み。
@@ -440,7 +752,10 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 await reporter.report("START", 3, "解析を開始しました")
 
             async with async_session() as db:
-                self.update_state(state='PROGRESS', meta={'status': 'パイプライン実行中', 'progress': 30})
+                self.update_state(
+                    state='PROGRESS',
+                    meta={'status': 'パイプライン実行中', 'progress': 30},
+                )
 
                 result = await ImportPipelineService.run_import_pipeline(
                     db=db,
@@ -461,57 +776,17 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 #
                 # 結果契約（WS-B・2026-07-30。既存キーは全維持＝旧UIポーリング互換）:
                 # - REJECTED（受け入れ検証ゲート却下・DB無傷）→ FAILED + result.status="rejected"
-                # - 警告あり成功 → COMPLETED + result.status="warning"（「AI解析完了」と同じ顔をさせない）
+                # - 警告あり成功 → COMPLETED + result.status="warning"
+                #   （「AI解析完了」と同じ顔をさせない）
                 # - クリーン成功 → COMPLETED + result.status="success"
-                raw_status = result.get("status")
-                is_failed = raw_status in ("FAILED", "REJECTED")
-                status = TaskStatus.FAILED if is_failed else TaskStatus.COMPLETED
-                validation = result.get("dimension_validation") or {}
-                warnings_list = result.get("warnings") or []
-                where_clause = (
-                    BackgroundTask.id == UUID(task_db_id) if task_db_id
-                    else BackgroundTask.name == f"ai-import-{project_id}"
-                )
-                # 表示文言: パイプラインが構造化エラー（日本語・error_code付き）を
-                # 返した場合はそれを使い、生の英語詳細は error 列に残す（調査用）
-                fail_message = result.get("error") or "AI解析に失敗しました"
-                if raw_status == "REJECTED":
-                    message = f"取り込みを中止しました: {fail_message}"
-                    result_status = "rejected"
-                elif is_failed:
-                    message = f"エラー: {fail_message}"
-                    result_status = "failed"
-                elif warnings_list:
-                    message = f"AI解析完了（警告{len(warnings_list)}件）"
-                    result_status = "warning"
+                if task_db_id:
+                    await complete_running_ai_import_task(
+                        db, task_db_id, result,
+                    )
                 else:
-                    message = "AI解析完了"
-                    result_status = "success"
-                await db.execute(
-                    update(BackgroundTask)
-                    .where(where_clause)
-                    .values(
-                        status=status,
-                        error=(result.get("error_detail") or result.get("error")) if is_failed else None,
-                        result={
-                            "progress": 100,
-                            "message": message,
-                            "status": result_status,
-                            "error_code": result.get("error_code"),
-                            "errors": result.get("errors"),
-                            "warnings": warnings_list,
-                            "members_created": result.get("extracted_count", 0),
-                            "schedule_matched": result.get("schedule_matched", 0),
-                            "resolved_count": result.get("resolved_count", 0),
-                            # 旧キー互換（既存UIは result.warning を単文表示する）
-                            "warning": (
-                                validation.get("message") if validation.get("status") == "WARNING"
-                                else (warnings_list[0]["message"] if warnings_list else None)
-                            ),
-                        },
-                    ),
-                )
-                await db.commit()
+                    # task_db_id無しの旧形式配送はbackground_tasksを更新しないが、
+                    # パイプラインが残した監査ログ等の業務変更はここで確定する。
+                    await db.commit()
 
                 return result
 
@@ -526,38 +801,50 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
 
     except Exception as e:
         logger.error(f"AI import failed: {e}")
+        task_error = e
         # BackgroundTask 行を FAILED で終端させる。run_import の外へ抜ける例外
         # （tmp消失の open 失敗・SoftTimeLimitExceeded・DB接続断）では行が PENDING の
         # まま残り、フロントのポーリングが実エラーを表示できず10分タイムアウトしていた
-        try:
-            async def mark_failed():
-                # 表示は日本語のコード文言・生の例外詳細は error 列へ（P6・WS-A）
-                from src.core.error_codes import classify_exception, user_message
-                code = classify_exception(e)
-                url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-                engine = create_async_engine(url)
-                session_factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-                async with session_factory() as db:
-                    where_clause = (
-                        BackgroundTask.id == UUID(task_db_id) if task_db_id
-                        else BackgroundTask.name == f"ai-import-{project_id}"
+        if task_db_id:
+            try:
+                async def mark_failed():
+                    # 表示は日本語のコード文言・生の例外詳細は error 列へ（P6・WS-A）
+                    from src.core.error_codes import classify_exception, user_message
+                    code = classify_exception(task_error)
+                    url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+                    failure_engine = create_async_engine(url)
+                    session_factory = sessionmaker(
+                        failure_engine, class_=AsyncSession, expire_on_commit=False,
                     )
-                    await db.execute(
-                        update(BackgroundTask)
-                        .where(where_clause)
-                        .values(
-                            status=TaskStatus.FAILED,
-                            error=str(e),
-                            result={"progress": 0, "message": f"エラー: {user_message(code)}",
-                                    "status": "failed", "error_code": code},
+                    async with session_factory() as db:
+                        await db.execute(
+                            update(BackgroundTask)
+                            .where(BackgroundTask.id == UUID(task_db_id))
+                            .where(BackgroundTask.status.in_([
+                                TaskStatus.PENDING, TaskStatus.RUNNING,
+                            ]))
+                            .values(
+                                status=TaskStatus.FAILED,
+                                error=str(task_error),
+                                result={
+                                    "progress": 0,
+                                    "message": f"エラー: {user_message(code)}",
+                                    "status": "failed",
+                                    "error_code": code,
+                                },
+                            )
                         )
-                    )
-                    await db.commit()
-                await engine.dispose()
+                        await db.commit()
+                    await failure_engine.dispose()
 
-            asyncio.run(mark_failed())
-        except Exception as mark_err:
-            logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
+                asyncio.run(mark_failed())
+            except Exception as mark_err:
+                logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
+        else:
+            logger.warning(
+                "task_db_idなしの旧形式AI取込配送のため "
+                "background_tasksは更新しません",
+            )
         self.update_state(state='FAILURE', meta={'status': f'エラー: {str(e)}'})
         raise
     finally:
@@ -567,16 +854,21 @@ def import_ai_layout_task(self, project_id: str, floor_id: str, file_path: str, 
                 asyncio.run(progress_engine.dispose())
             except Exception:
                 pass
+        if engine is not None:
+            try:
+                asyncio.run(engine.dispose())
+            except Exception:
+                pass
         # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）。
         # 保管済み図面（preserve_file=True）は再利用資産のため削除しない
-        if not preserve_file:
+        if owns_temporary_input and not preserve_file:
             try:
                 os.remove(file_path)
             except OSError:
                 pass
 
 
-@celery_app.task(bind=True, name="classify_drawing_pages", soft_time_limit=900)
+@celery_app.task(bind=True, name="classify_drawing_pages", soft_time_limit=900, time_limit=960)
 def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_id: str):
     """保管済み図面の全頁の役割（伏図/符号表/立面・断面/詳細/表紙/その他）をAI判定する。
 
@@ -610,13 +902,23 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
 
     async def run() -> dict:
         async with session_factory() as db:
+            # Celeryは少なくとも1回配送なので、分類API呼出し1回につきDB行を
+            # claimした1配送だけがAI課金とpage_roles更新を実行する。
+            if not await claim_pending_background_task(db, task_db_id):
+                logger.warning(
+                    "Page classification task was not PENDING; "
+                    "duplicate/cancelled delivery ignored: %s",
+                    task_db_id,
+                )
+                return {"ignored": True}
+
             drawing = (await db.execute(
                 select(Drawing).where(Drawing.id == UUID(drawing_id),
                                       Drawing.project_id == UUID(project_id))
             )).scalar_one_or_none()
             if drawing is None:
                 raise ValueError("指定の図面が見つかりません")
-            content = DrawingService.read_bytes(drawing)
+            content, page_count = await DrawingService.validated_content(db, drawing)
 
             from sqlalchemy import text as sql_text
             org_row = (await db.execute(
@@ -629,19 +931,21 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             ai = AIVisionService(api_key=api_key, model_pro=model_pro,
                                  model_flash=model_flash, on_status=reporter.note)
 
-            is_pdf = drawing.mime == "application/pdf"
-            page_count = drawing.page_count if is_pdf else 1
+            # TIFF も複数ページを持てるため、MIME ではなく保管時に検証した
+            # Drawing.page_count を正典にする。
             pages: list[dict] = []
             for p in range(1, page_count + 1):
                 await reporter.report(
                     "CLASSIFY", 5 + int(p / page_count * 90),
                     f"{p}/{page_count}頁目の種類を判定しています",
                     extra={"current_page": p, "total_pages": page_count, "pages": pages})
-                if is_pdf:
-                    png = DrawingPreprocessService.pdf_page_to_png_bytes(content, p, dpi=100)
-                    mime = "image/png"
-                else:
-                    png, mime = content, drawing.mime
+                png, mime, _meta = await asyncio.to_thread(
+                    DrawingPreprocessService.prepare_image,
+                    content,
+                    page=p,
+                    dpi=100,
+                    validated_page_count=page_count,
+                )
                 res = await ai.classify_page(png, mime_type=mime)
                 ok = bool(res.get("success"))
                 entry = {
@@ -677,6 +981,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             await db.execute(
                 update(BackgroundTask)
                 .where(BackgroundTask.id == UUID(task_db_id))
+                .where(BackgroundTask.status == TaskStatus.RUNNING)
                 .values(status=TaskStatus.COMPLETED,
                         result={"progress": 100, "phase": "DONE", "status": result_status,
                                 "message": message, "unclassified_pages": failed,
@@ -686,19 +991,25 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
 
     try:
         result = asyncio.run(run())
+        if result.get("ignored"):
+            return {"status": "ignored", "drawing_id": drawing_id}
         return {"status": "success", "drawing_id": drawing_id,
                 "page_count": len(result["pages"])}
     except Exception as e:
         logger.exception(f"Page classification failed: {e}")
+        task_error = e
         try:
             async def mark_failed():
                 from src.core.error_codes import classify_exception, user_message
-                code = classify_exception(e)
+                code = classify_exception(task_error)
                 async with session_factory() as db:
                     await db.execute(
                         update(BackgroundTask)
                         .where(BackgroundTask.id == UUID(task_db_id))
-                        .values(status=TaskStatus.FAILED, error=str(e),
+                        .where(BackgroundTask.status.in_([
+                            TaskStatus.PENDING, TaskStatus.RUNNING,
+                        ]))
+                        .values(status=TaskStatus.FAILED, error=str(task_error),
                                 result={"progress": 0, "status": "failed",
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))
@@ -715,7 +1026,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             pass
 
 
-@celery_app.task(bind=True, name="import_ai_batch", soft_time_limit=3600)
+@celery_app.task(bind=True, name="import_ai_batch", soft_time_limit=3600, time_limit=3660)
 def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_id: str,
                          mode: str, pages_plan: list, task_db_id: str):
     """複数ページ一括取込（WS-E・2026-07-31）。
@@ -754,13 +1065,23 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
 
     async def run() -> dict:
         async with session_factory() as db:
+            # replace/appendを伴う一括取込は重複配送の副作用が大きいため、
+            # 業務処理の読み出し前にPENDING行を原子的に1回だけclaimする。
+            if not await claim_pending_background_task(db, task_db_id):
+                logger.warning(
+                    "Batch AI import task was not PENDING; "
+                    "duplicate/cancelled delivery ignored: %s",
+                    task_db_id,
+                )
+                return {"ignored": True}
+
             drawing = (await db.execute(
                 select(Drawing).where(Drawing.id == UUID(drawing_id),
                                       Drawing.project_id == UUID(project_id))
             )).scalar_one_or_none()
             if drawing is None:
                 raise ValueError("指定の図面が見つかりません")
-            content = DrawingService.read_bytes(drawing)
+            content, page_count = await DrawingService.validated_content(db, drawing)
 
             org_row = (await db.execute(
                 sql_text("SELECT organization_id FROM projects WHERE id = :pid"),
@@ -778,11 +1099,13 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
                 project_id=UUID(project_id), default_floor_id=UUID(default_floor_id),
                 drawing_id=UUID(drawing_id), mode=mode,
                 pages_plan=pages_plan, reporter=reporter,
+                validated_page_count=page_count,
             )
 
             await db.execute(
                 update(BackgroundTask)
                 .where(BackgroundTask.id == UUID(task_db_id))
+                .where(BackgroundTask.status == TaskStatus.RUNNING)
                 .values(status=TaskStatus[outcome["task_status"]],
                         result=outcome["result"]))
             await db.commit()
@@ -790,18 +1113,24 @@ def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_i
 
     try:
         result = asyncio.run(run())
+        if result.get("ignored"):
+            return {"status": "ignored", "project_id": project_id}
         return {"status": result["status"], "project_id": project_id}
     except Exception as e:
         logger.exception(f"Batch AI import failed: {e}")
+        task_error = e
         try:
             async def mark_failed():
                 from src.core.error_codes import classify_exception, user_message
-                code = classify_exception(e)
+                code = classify_exception(task_error)
                 async with session_factory() as db:
                     await db.execute(
                         update(BackgroundTask)
                         .where(BackgroundTask.id == UUID(task_db_id))
-                        .values(status=TaskStatus.FAILED, error=str(e),
+                        .where(BackgroundTask.status.in_([
+                            TaskStatus.PENDING, TaskStatus.RUNNING,
+                        ]))
+                        .values(status=TaskStatus.FAILED, error=str(task_error),
                                 result={"progress": 0, "status": "failed",
                                         "message": f"エラー: {user_message(code)}",
                                         "error_code": code}))

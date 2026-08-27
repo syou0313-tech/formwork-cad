@@ -12,11 +12,20 @@ import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
-import { batchImportApi, drawingsApi, schedulesApi, spatialCalcApi } from '@/services/api';
+import { batchImportApi, drawingsApi, projectsApi, schedulesApi, spatialCalcApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import {
+    DRAWING_FILE_ACCEPT,
+    DRAWING_FORMATS_LABEL,
+    drawingFileKind,
+    drawingFileValidationError,
+    dxfEmptyImportMessage,
+    dxfImportUnitWarning,
+    DXF_REFRESH_FAILED_MESSAGE,
+} from '@/lib/drawing-file-formats';
 
 type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
 
@@ -90,7 +99,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
 
-    const { currentProject, currentFloorId } = useProjectStore();
+    const { currentProject, currentFloorId, fetchProject } = useProjectStore();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const [state, dispatch] = useReducer(reducer, {
         step: 1, drawingId: null, pages: [], mode: 'replace',
@@ -100,6 +109,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [uploading, setUploading] = useState(false);
+    const [draggingFile, setDraggingFile] = useState(false);
     const [scheduleTotal, setScheduleTotal] = useState<number | null>(null);
     const selectedDrawing = drawings.find(d => d.id === state.drawingId) ?? null;
 
@@ -117,7 +127,50 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     useEffect(() => { refresh(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleUpload = async (file: File) => {
-        if (!currentProject) return;
+        if (!currentProject) {
+            toast.error('プロジェクトが選択されていません');
+            return;
+        }
+        const validationError = drawingFileValidationError(file);
+        if (validationError) {
+            toast.error(validationError);
+            return;
+        }
+
+        if (drawingFileKind(file.name) === 'dxf') {
+            if (!currentFloorId) {
+                toast.error('DXFの取込先となる階を選択してください');
+                return;
+            }
+            setUploading(true);
+            const toastId = toast.loading(`DXFを取り込み中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
+            try {
+                const res = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
+                const count = Number(res.count ?? 0);
+                if (count > 0) {
+                    const unitWarning = dxfImportUnitWarning(res);
+                    if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+                    const refreshed = await fetchProject(
+                        currentProject.id,
+                        { onlyIfCurrent: true },
+                    );
+                    if (!refreshed) {
+                        toast.warning(DXF_REFRESH_FAILED_MESSAGE, { id: toastId, duration: 12000 });
+                        return;
+                    }
+                    toast.success(`DXFから${count}部材を追加しました`, { id: toastId });
+                    onClose();
+                } else {
+                    toast.error(dxfEmptyImportMessage(res), { id: toastId });
+                }
+            } catch (e: any) {
+                toast.error(formatApiError(e), { id: toastId });
+            } finally {
+                setUploading(false);
+            }
+            return;
+        }
+
         setUploading(true);
         const toastId = toast.loading(`図面を保管中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
         try {
@@ -136,7 +189,18 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const [classifying, setClassifying] = useState(false);
 
     const startClassify = async () => {
-        if (!currentProject || !state.drawingId || !selectedDrawing) return;
+        if (!currentProject) {
+            toast.error('プロジェクトが選択されていません');
+            return;
+        }
+        if (!currentFloorId) {
+            toast.error('取込先となる階を選択してください');
+            return;
+        }
+        if (!state.drawingId || !selectedDrawing) {
+            toast.error('図面を選択してください');
+            return;
+        }
         dispatch({ type: 'GO', step: 2 });
         setClassifying(true);
         try {
@@ -205,7 +269,14 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         () => state.pages.filter(p => !p.aiOk), [state.pages]);
 
     const handleRun = async () => {
-        if (!currentProject || !currentFloorId || !state.drawingId) return;
+        if (!currentProject || !currentFloorId) {
+            toast.error('プロジェクトまたは取込先の階が選択されていません');
+            return;
+        }
+        if (!state.drawingId) {
+            toast.error('図面を選択してください');
+            return;
+        }
         const toastId = toast.loading('一括取込を開始しています…');
         try {
             const entries = [...plan.schedules, ...plan.plans].map(p => ({
@@ -286,13 +357,44 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 </span>
                             </button>
                         ))}
-                        <label className={`block w-full text-center px-2 py-2 rounded border border-dashed text-xs cursor-pointer
-                            ${uploading ? 'border-gray-600 text-gray-500' : 'border-gray-500 text-gray-300 hover:bg-gray-800'}`}>
-                            {uploading ? '保管中…' : '＋ 新しい図面を保管'}
-                            <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="hidden"
-                                disabled={uploading}
-                                onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(f); }} />
-                        </label>
+                        <div
+                            onDragEnter={(e) => { e.preventDefault(); if (!uploading) setDraggingFile(true); }}
+                            onDragOver={(e) => { e.preventDefault(); if (!uploading) setDraggingFile(true); }}
+                            onDragLeave={(e) => {
+                                e.preventDefault();
+                                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingFile(false);
+                            }}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                setDraggingFile(false);
+                                if (!uploading) {
+                                    const dropped = e.dataTransfer.files[0];
+                                    if (dropped) void handleUpload(dropped);
+                                }
+                            }}
+                            className={`rounded border border-dashed text-center transition-colors
+                                ${draggingFile ? 'border-indigo-400 bg-indigo-900/30' : 'border-gray-500'}`}
+                        >
+                            <label className={`block w-full px-2 py-2 text-xs cursor-pointer
+                                ${uploading ? 'text-gray-500' : 'text-gray-300 hover:bg-gray-800'}`}>
+                                {uploading ? '取込中…' : '＋ 選択またはドロップ'}
+                                <input
+                                    type="file"
+                                    accept={DRAWING_FILE_ACCEPT}
+                                    className="hidden"
+                                    disabled={uploading}
+                                    onChange={(e) => {
+                                        const selected = e.currentTarget.files?.[0];
+                                        e.currentTarget.value = '';
+                                        if (selected) void handleUpload(selected);
+                                    }}
+                                />
+                            </label>
+                            <div className="px-1 pb-2 text-[10px] leading-tight text-gray-500">
+                                {DRAWING_FORMATS_LABEL}<br />
+                                DXFは現在の階へ直接取込
+                            </div>
+                        </div>
                         <div className="pt-2 border-t border-gray-700 text-xs text-gray-400">
                             断面リスト（符号表）の登録:{' '}
                             <span className={scheduleTotal === 0 ? 'text-amber-400 font-bold' : 'text-emerald-400'}>
@@ -312,10 +414,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
                                 <div className="text-4xl">🗂️</div>
                                 <div className="text-sm text-gray-300">
-                                    左の一覧から図面を選ぶか、新しい図面を保管してください。<br />
+                                    左の一覧から図面を選ぶか、新しいファイルを選択・ドロップしてください。<br />
                                     <span className="text-gray-500 text-xs">
-                                        一括取込は保管済み図面が対象です（頁をまたいで参照するため）。
-                                        1頁だけ取り込む場合は従来の「AI Vision Import」も使えます。
+                                        JWW・PDF・画像は保管後に頁を判定します。DXFは現在選択中の階へ直接取り込みます。
+                                        JWWは原本のままAI読取できます。DWGはDXFまたはPDFへ書き出してください。
                                     </span>
                                 </div>
                                 <button

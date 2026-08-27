@@ -1,22 +1,40 @@
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+import logging
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
 from uuid import UUID
 
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.api.deps import (
-    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
+    require_member_role,
     require_project_editable,
 )
 from src.db.models import BackgroundTask, Floor, Project, TaskStatus, User
-from src.worker import BackgroundWorker
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
-
-from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+_SINGLE_IMPORT_TASK_NAME = re.compile(
+    r"ai-import-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+_RUNNING_IMPORT_CANCEL_MESSAGE = (
+    "中止しました。取込済みデータが残っている可能性があります。案件を再読込し、"
+    "同じ図面を再取込せず、再計算または取込前スナップショットからの復元を行ってください。"
+)
+_RUNNING_CALC_CANCEL_MESSAGE = (
+    "中止しました。計算結果が一部更新されている可能性があります。案件を再読込し、"
+    "再計算してください。"
+)
 
 
 async def _verify_project_org(db: AsyncSession, project_id: UUID, org_id: UUID) -> None:
@@ -87,7 +105,6 @@ async def validate_integrity(
 @router.post("/calculate/quantities", status_code=202)
 async def calculate_quantities(
     project_id: UUID,
-    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -101,26 +118,18 @@ async def calculate_quantities(
     Returns a Task ID immediately.
     """
     await _verify_project_org(db, project_id, org_id)
-    try:
-        # Create Task Record
-        task = BackgroundTask(
-            # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
-            organization_id=org_id,
-            name=f"Calculate Quantities for Project {project_id}",
-            status=TaskStatus.PENDING
-        )
-        db.add(task)
-        await db.commit()
-        await db.refresh(task)
+    # 旧URLもcanonical Celery受付へ合流させる。別BackgroundTaskを作るとpartial
+    # unique indexに衝突するだけでなく、別行ならworker claimも二重実行を防げない。
+    from src.api.calculation import recalculate
 
-        # Dispatch Background Task
-        background_tasks.add_task(BackgroundWorker.process_calculation_task, task.id, project_id)
-
-        return {"task_id": task.id, "message": "Calculation started in background."}
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).exception(f"calculate_quantities failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    return await recalculate(
+        project_id=project_id,
+        db=db,
+        current_user=current_user,
+        org_id=org_id,
+        _editable=_editable,
+        _role=_role,
+    )
 
 
 async def _own_task_or_404(
@@ -142,11 +151,38 @@ async def _own_task_or_404(
         select(BackgroundTask)
         .where(BackgroundTask.id == task_id)
         .where(BackgroundTask.organization_id == org_id)
+        .execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if not task:
         # 他組織のタスクは「無い」と答える（存在を漏らさない・既存 IDOR 規約と同じ）
         raise HTTPException(status_code=404, detail="Task not found")
     return task
+
+
+def _known_pending_import_input(task: BackgroundTask) -> Path | None:
+    """API自身が作った単一取込の一時コピーだけを返す。
+
+    保存済み図面は別名・別パスであり、batch/classificationにもこの名前を適用しない。
+    """
+    if not _SINGLE_IMPORT_TASK_NAME.fullmatch(task.name or ""):
+        return None
+    upload_dir = (
+        Path("/app/uploads")
+        if os.path.exists("/app/uploads")
+        else Path(tempfile.gettempdir())
+    )
+    return upload_dir / f"import_{task.id}.tmp"
+
+
+def _terminal_cancel_response(task: BackgroundTask) -> dict[str, Any]:
+    result = task.result or {}
+    return {
+        "id": task.id,
+        "status": task.status,
+        "message": "タスクは既に終了しています",
+        "data_may_be_partial": bool(result.get("data_may_be_partial", False)),
+        "temporary_input_removed": False,
+    }
 
 
 @router.get("/tasks/{task_id}")
@@ -184,12 +220,12 @@ async def cancel_task(
     # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
     _role=Depends(require_member_role)
 ):
-    """実行中タスクの中止（WS-C・2026-07-30）
+    """実行中タスクをベストエフォートで中止する。
 
-    ベストエフォート: celery revoke(terminate=True) でワーカー子プロセスを止める。
-    パイプラインは業務トランザクション内で走るため、途中終了しても rollback で
-    顧客データは無傷（受け入れゲートと同じ保証構造）。
-    ワーカーが直前に完了していた場合は完了が勝つ競合があり得る（許容）。
+    PENDING はワーカー取得前に状態を確定し、APIが作った既知の一時入力だけを削除する。
+    RUNNING は部材置換のコミット境界を既に越えている可能性があるため、保存済みデータが
+    残り得ることと、再読込後に再計算またはスナップショット復元が必要なことを返す。
+    状態変更は PENDING/RUNNING の比較更新で行い、完了済み状態を上書きしない。
 
     自組織のタスクだけを止める（2026-08-03 段階5 是正）。
     旧実装は id だけで引いており、**他社の取込・積算を止められた**（実測）。
@@ -197,29 +233,107 @@ async def cancel_task(
     task = await _own_task_or_404(db, task_id, org_id)
 
     if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
-        return {"id": task.id, "status": task.status,
-                "message": "タスクは既に終了しています"}
+        return _terminal_cancel_response(task)
 
-    celery_task_id = (task.result or {}).get("celery_task_id")
+    task_id_value = task.id
+    # PENDING読取直後にworkerがRUNNINGをclaimする競合だけは起こり得る。
+    # 最新行をpopulate_existingで読み直し、PENDING→RUNNINGの1遷移を吸収する。
+    for _attempt in range(2):
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+            return _terminal_cancel_response(task)
+
+        observed_status = task.status
+        celery_task_id = (task.result or {}).get("celery_task_id")
+        is_running_import = (
+            observed_status == TaskStatus.RUNNING
+            and (task.name or "").startswith("ai-import-")
+        )
+        is_running_calculation = (
+            observed_status == TaskStatus.RUNNING
+            and (task.name or "").startswith("Calculate Quantities for Project ")
+        )
+        data_may_be_partial = is_running_import or is_running_calculation
+        if is_running_import:
+            message = _RUNNING_IMPORT_CANCEL_MESSAGE
+        elif is_running_calculation:
+            message = _RUNNING_CALC_CANCEL_MESSAGE
+        else:
+            message = "ユーザーの操作で中止しました"
+        cancellation_result = {
+            **(task.result or {}),
+            "progress": 100,
+            "status": "cancelled",
+            "message": message,
+            "data_may_be_partial": data_may_be_partial,
+        }
+        pending_input = (
+            _known_pending_import_input(task)
+            if observed_status == TaskStatus.PENDING
+            else None
+        )
+
+        changed = (await db.execute(
+            update(BackgroundTask)
+            .where(BackgroundTask.id == task_id_value)
+            .where(BackgroundTask.organization_id == org_id)
+            .where(BackgroundTask.status == observed_status)
+            .where(BackgroundTask.status.in_((TaskStatus.PENDING, TaskStatus.RUNNING)))
+            .values(
+                status=TaskStatus.FAILED,
+                result=cancellation_result,
+                error="cancelled by user",
+            )
+            .returning(BackgroundTask.id)
+        )).scalar_one_or_none()
+        if changed is not None:
+            await db.commit()
+            break
+
+        await db.rollback()
+        task = await _own_task_or_404(db, task_id_value, org_id)
+    else:
+        # 2回とも別状態へ動いた場合は「中止済み」と偽らず、最新状態をそのまま返す。
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED):
+            return _terminal_cancel_response(task)
+        return {
+            "id": task.id,
+            "status": task.status,
+            "message": "タスクの状態が変わったため、中止結果を再確認してください",
+            "data_may_be_partial": (
+                task.status == TaskStatus.RUNNING
+                and (
+                    (task.name or "").startswith("ai-import-")
+                    or (task.name or "").startswith("Calculate Quantities for Project ")
+                )
+            ),
+            "temporary_input_removed": False,
+        }
+
     if celery_task_id:
         try:
             from src.celery_app import celery_app
             celery_app.control.revoke(celery_task_id, terminate=True)
         except Exception:
-            import logging
-            logging.getLogger(__name__).warning(
+            logger.warning(
                 f"celery revoke に失敗（DB側は中止扱いにする）: {celery_task_id}", exc_info=True)
 
-    task.status = TaskStatus.FAILED
-    task.result = {
-        **(task.result or {}),
-        "progress": 100,
-        "status": "cancelled",
-        "message": "ユーザーの操作で中止しました",
+    temporary_input_removed = False
+    if pending_input is not None:
+        input_path = pending_input
+        try:
+            input_existed = input_path.is_file()
+            input_path.unlink(missing_ok=True)
+            temporary_input_removed = input_existed and not input_path.exists()
+        except OSError:
+            logger.warning("取込一時入力の削除に失敗: %s", input_path, exc_info=True)
+
+    return {
+        "id": task_id_value,
+        "status": TaskStatus.FAILED,
+        "message": message,
+        "data_may_be_partial": data_may_be_partial,
+        "temporary_input_removed": temporary_input_removed,
     }
-    task.error = "cancelled by user"
-    await db.commit()
-    return {"id": task.id, "status": task.status, "message": "中止しました"}
 
 
 @router.get("/floors/{floor_id}/net-geometries")

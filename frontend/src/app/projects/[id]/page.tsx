@@ -24,7 +24,7 @@ import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useCalculation } from '@/hooks/useCalculation';
-import { projectsApi, membersApi, spatialCalcApi } from '@/services/api';
+import { membersApi, spatialCalcApi } from '@/services/api';
 
 interface ProjectPageProps {
     params: { id: string };
@@ -78,6 +78,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     } = useCalculation({ projectId: currentProject?.id });
 
     const onCalculateClick = async () => {
+        if (isCalculating) return;
         setCalculationModalOpen(true);
         await handleCalculate();
     };
@@ -170,13 +171,17 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
                         **機能は1つも削っていない**（誤操作ガードも不変） */}
 
-                    <button onClick={onCalculateClick} disabled={!currentProject}
-                        title="公共建築数量積算基準に基づく型枠積算を実行"
-                        aria-label="積算を実行"
-                        aria-disabled={!currentProject}
+                    <button onClick={onCalculateClick} disabled={!currentProject || isCalculating}
+                        title={isCalculating
+                            ? '積算を実行中です'
+                            : '公共建築数量積算基準に基づく型枠積算を実行'}
+                        aria-label={isCalculating ? '積算中' : '積算を実行'}
+                        aria-disabled={!currentProject || isCalculating}
                         className={`px-4 py-1.5 text-sm font-medium rounded shadow-sm flex items-center gap-2 transition-all active:scale-95
-                            ${!currentProject ? 'bg-gray-400 cursor-not-allowed opacity-50' : 'bg-green-600 hover:bg-green-500 text-white'}`}>
-                        <span aria-hidden="true">📊</span> 積算実行
+                            ${!currentProject || isCalculating
+                                ? 'bg-gray-400 cursor-not-allowed opacity-50'
+                                : 'bg-green-600 hover:bg-green-500 text-white'}`}>
+                        <span aria-hidden="true">📊</span> {isCalculating ? '積算中' : '積算実行'}
                     </button>
 
                     <button onClick={() => setExportPanelOpen(true)} title="国交省様式エクスポート（JACIC対応）"

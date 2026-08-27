@@ -612,9 +612,7 @@ export const calculationApi = {
 export const spatialCalcApi = {
     // Start calculation - returns 202 with task_id
     startCalculation: async (projectId: string) => {
-        const res = await api.post(`/api/spatial-calc/calculate/quantities`, null, {
-            params: { project_id: projectId } // Use Query Param as per FastAPI definition
-        });
+        const res = await api.post(`/api/projects/${projectId}/calculation/recalc`);
         return res.data; // { task_id: '...', message: '...' }
     },
     // Poll task status（AI取込・頁分類・積算タスク共通）

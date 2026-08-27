@@ -46,6 +46,15 @@ class TaskStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
+ACTIVE_CALCULATION_TASK_INDEX_NAME = (
+    "uq_background_tasks_active_calculation_per_org_name"
+)
+ACTIVE_CALCULATION_TASK_INDEX_PREDICATE = (
+    "status IN ('PENDING', 'RUNNING') "
+    "AND name LIKE 'Calculate Quantities for Project %'"
+)
+
+
 class BackgroundTask(Base):
     """非同期処理（積算・AI取込・頁分類）の進捗行
 
@@ -62,6 +71,15 @@ class BackgroundTask(Base):
     NULL の行は照会も中止もできない（見せない側に倒す）。
     """
     __tablename__ = "background_tasks"
+    __table_args__ = (
+        Index(
+            ACTIVE_CALCULATION_TASK_INDEX_NAME,
+            "organization_id",
+            "name",
+            unique=True,
+            postgresql_where=text(ACTIVE_CALCULATION_TASK_INDEX_PREDICATE),
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id = Column(
@@ -802,10 +820,16 @@ class Drawing(Base):
     project_id = Column(UUID(as_uuid=True),
                         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     filename = Column(String(255), nullable=False)   # 元のファイル名（表示用）
-    mime = Column(String(64), nullable=False)        # application/pdf | image/png | image/jpeg
+    # JWW・PDF と Pillow で検証/PNG正規化できる画像形式
+    mime = Column(String(64), nullable=False)
     size_bytes = Column(Integer, nullable=False)
     page_count = Column(Integer, nullable=False, default=1)
     path = Column(String(512), nullable=False)       # サーバ内の実体パス
+    # 旧保管データと、現行の「全画像フレームを完全decode」検証済みデータを
+    # 区別する。version が現行かつ sha256 が実体と一致する場合だけ、頁ごとの
+    # 再処理で全フレーム検証を省略してよい（旧行は NULL → 初回利用時に再検証）。
+    content_sha256 = Column(String(64), nullable=True)
+    content_validation_version = Column(String(64), nullable=True)
     # AI頁役割分類の保存（WS-E・2026-07-31）。分類は既定値であって固定でない
     # （一括取込ウィザードで人間が上書きした値が実行計画になる）
     page_roles = Column(JSONB, nullable=True)

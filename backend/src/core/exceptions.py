@@ -59,6 +59,22 @@ class InternalError(AppError):
         super().__init__(message=message, code="INTERNAL_ERROR", status_code=500, details=details)
 
 
+class ServiceUnavailableError(AppError):
+    """サーバー側の依存機能を一時的に利用できない → 503"""
+
+    def __init__(
+        self,
+        message: str = "この機能を現在利用できません。サーバー管理者に連絡してください",
+        details: dict[str, Any] | None = None,
+    ):
+        super().__init__(
+            message=message,
+            code="SERVICE_UNAVAILABLE",
+            status_code=503,
+            details=details,
+        )
+
+
 class CalculationError(AppError):
     """積算計算失敗（部材データ不正・計算ロジックエラー）→ 500"""
 

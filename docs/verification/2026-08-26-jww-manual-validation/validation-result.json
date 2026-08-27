@@ -1,0 +1,946 @@
+{
+  "validation_id": "jww-manual-2026-08-26-foundation-column-ground-beam-v2",
+  "executed_at": "2026-08-26T16:03:44.875452Z",
+  "passed": true,
+  "claim": "積算Aの控除前部材式と手計算の一致、幾何B pipelineの内部検証、B採用値読取経路、stale解除の成功",
+  "not_claimed": [
+    "地中梁の基礎/柱内食い込みを除いた実施工clear lengthの図面正解",
+    "地中梁底面に実際に型枠が必要かという施工条件",
+    "FG2・FG13・FG13Aの外形上面/高さ2条件のスパン内適用区間",
+    "FG3Aの端部・中央レベル差を一様な直方体へ置換したZ位置",
+    "幾何Bの接触控除後数量が実施工netの第三者正解と一致すること",
+    "offset_zからpos_zを生成するresolver（現製品には未実装）"
+  ],
+  "project": {
+    "id": "675d1261-7313-4b33-a869-74ed746645b4",
+    "name": "JWW積算検証 2026-08-26",
+    "created_this_run": false,
+    "organization_id": "0d78d371-6941-430b-a444-4bf818a7e233",
+    "organization_name": "Default Org",
+    "floor_id": "9d64cd8f-9e00-4990-ba8f-1854c46d6640",
+    "drawing_id": "a5344185-33fa-40ad-9b17-fd0ec0299e85",
+    "quantity_basis": "shop",
+    "dataset": {
+      "action": "reused_exact_364",
+      "members_before": 364,
+      "members_added": 0,
+      "members_updated": 0,
+      "members_after": 364,
+      "drawing_created": false,
+      "coordinate_resolver": {
+        "service": "CoordinateResolverService.resolve_coordinates",
+        "anchor": "FND@X1-Y1",
+        "resolved_non_anchor_members": 363,
+        "pos_xy_basis": "relative_x/relative_y",
+        "pos_z_basis": "direct_existing_product_contract",
+        "pos_z_limitation": "no_offset_z_resolver_in_current_product"
+      },
+      "geometry_generator": {
+        "service": "SpatialCalculationServiceV2.generate_polygons_from_params",
+        "generated_members": 364
+      }
+    },
+    "stale_cleared": true,
+    "stale_remaining": false
+  },
+  "source": {
+    "filename": "251024_基礎伏図_全体図-200.jww",
+    "size_bytes": 5165162,
+    "sha256": "0ce692259a9acc189b06c5129fea32afc6f9fbf96f917ce25d5103b0d6c5de20",
+    "entity_count": 230820,
+    "entity_types": {
+      "CIRCLE": 1374,
+      "LINE": 209804,
+      "POINT": 11209,
+      "TEXT": 8433
+    },
+    "audit_issue_codes": [],
+    "drawing_bbox": [
+      -841.0,
+      -594.0,
+      841.0,
+      594.0
+    ],
+    "trace_render_long_side": 3072,
+    "trace_bbox_basis": "JwwPreprocessService renderer margin/scale適用後のページ画像正規化座標",
+    "mm_per_drawing_unit": 100.0
+  },
+  "scope": {
+    "included": [
+      "96基の独立基礎フーチング（FND）",
+      "96本の基礎柱・柱脚コンクリート（COL）",
+      "通り芯上の全格子辺172本の地中梁（FGB）"
+    ],
+    "excluded": [
+      "土間・舗装・地盤改良・アンカー・鉄骨柱"
+    ],
+    "reason": "基礎・柱はJWWの符号・レベル文字・閉じた外形を交点単位で照合し、地中梁は全172格子辺の符号と直属する断面寸法文字を照合した。FG2・FG13・FG13Aの二条件とFG3Aの端/中央レベル差は適用区間を確定できないため、範囲と投入仮定を明示する。"
+  },
+  "validation_settings": {
+    "quantity_basis": "shop",
+    "quantity_basis_reason": "各側10mm増打ちを含む施工外形の投入値",
+    "edge_face_policy": "exclude",
+    "edge_face_policy_reason": "積算Aと幾何Bを底面1面+側面2面の同条件で比較するため",
+    "edge_face_policy_is_drawing_inference": false,
+    "ground_beam_bottom_face_policy": "製品FGB式の底面計上を使用。図面単独で施工要否は未確定",
+    "position_contract": {
+      "pos_x_pos_y": "relative_x/relative_y + CoordinateResolverService",
+      "anchor": "X1-Y1のFNDのみ",
+      "pos_z": "既存import/APIと同じ直接設定",
+      "pos_z_limitation": "no_offset_z_resolver_in_current_product",
+      "global_member_triggers_modified": false
+    },
+    "geometry_contract": {
+      "geometry": "SpatialCalculationServiceV2.generate_polygons_from_params",
+      "solid_and_net": "SpatialCalculationServiceV2.run_optimized_pipeline",
+      "expected_each": 364
+    },
+    "ground_beam_assumptions": [
+      {
+        "id": "FGB-X-X1-Y4-X2-Y4-SECTION-UPPER",
+        "status": "explicit_conservative_assumption",
+        "unresolved_from_drawing": "直属寸法は上面0/-50mmと上フカシ300/250mmの2条件を併記するが、対象スパン内の適用区間は一次平面だけで確定できない",
+        "confirmed_range": {
+          "outer_width_mm": {
+            "lower": 720,
+            "upper": 720
+          },
+          "outer_height_mm": {
+            "lower": 1950,
+            "upper": 2000
+          },
+          "outer_top_mm_from_1fl": {
+            "lower": -50,
+            "upper": 0
+          },
+          "outer_bottom_mm_from_1fl": {
+            "lower": -2000,
+            "upper": -2000
+          }
+        },
+        "selected_for_injection": {
+          "outer_width_mm": 720,
+          "outer_height_mm": 2000,
+          "outer_top_mm_from_1fl": 0,
+          "outer_bottom_mm_from_1fl": -2000,
+          "policy": "型枠面積を過小にしない外形高さ上限"
+        }
+      },
+      {
+        "id": "FG13A-OUTER-HEIGHT-UPPER-2150",
+        "status": "explicit_conservative_assumption",
+        "unresolved_from_drawing": "直属寸法は外形上面 1FL±0 / -50mmの2条件を示すが、対象スパン内の適用区間は一次平面だけで確定できない",
+        "confirmed_range": {
+          "outer_width_mm": {
+            "lower": 720,
+            "upper": 720
+          },
+          "outer_height_mm": {
+            "lower": 2100,
+            "upper": 2150
+          },
+          "outer_top_mm_from_1fl": {
+            "lower": -50,
+            "upper": 0
+          },
+          "outer_bottom_mm_from_1fl": {
+            "lower": -2150,
+            "upper": -2150
+          }
+        },
+        "selected_for_injection": {
+          "outer_width_mm": 720,
+          "outer_height_mm": 2150,
+          "outer_top_mm_from_1fl": 0,
+          "outer_bottom_mm_from_1fl": -2150,
+          "policy": "型枠面積を過小にしない保守的上限"
+        }
+      },
+      {
+        "id": "FGB-Y-X9-Y7-X9-Y8-BOX-Z-UPPER",
+        "status": "explicit_modeling_assumption",
+        "unresolved_from_drawing": "同一区間の端部表記は外形上面-1390mm、中央表記は-1090mm。現行FGBは一様な直方体のため、この縦断変化を単一Zへ確定できない",
+        "confirmed_range": {
+          "outer_width_mm": {
+            "lower": 1320,
+            "upper": 1320
+          },
+          "outer_height_mm": {
+            "lower": 2000,
+            "upper": 2000
+          },
+          "outer_top_mm_from_1fl": {
+            "lower": -1390,
+            "upper": -1090
+          },
+          "outer_bottom_mm_from_1fl": {
+            "lower": -3390,
+            "upper": -3090
+          }
+        },
+        "selected_for_injection": {
+          "outer_width_mm": 1320,
+          "outer_height_mm": 2000,
+          "outer_top_mm_from_1fl": -1090,
+          "outer_bottom_mm_from_1fl": -3090,
+          "policy": "面積・体積に影響しない単一箱Zとして上側(-1090mm)を選択"
+        }
+      },
+      {
+        "id": "FGB-Y-X12-Y4-X12-Y5-SECTION-UPPER",
+        "status": "explicit_conservative_assumption",
+        "unresolved_from_drawing": "直属寸法は上面0/-50mmと上フカシ300/250mmの2条件を併記するが、対象スパン内の適用区間は一次平面だけで確定できない",
+        "confirmed_range": {
+          "outer_width_mm": {
+            "lower": 1060,
+            "upper": 1060
+          },
+          "outer_height_mm": {
+            "lower": 1950,
+            "upper": 2000
+          },
+          "outer_top_mm_from_1fl": {
+            "lower": -50,
+            "upper": 0
+          },
+          "outer_bottom_mm_from_1fl": {
+            "lower": -2000,
+            "upper": -2000
+          }
+        },
+        "selected_for_injection": {
+          "outer_width_mm": 1060,
+          "outer_height_mm": 2000,
+          "outer_top_mm_from_1fl": 0,
+          "outer_bottom_mm_from_1fl": -2000,
+          "policy": "型枠面積を過小にしない外形高さ上限"
+        }
+      }
+    ]
+  },
+  "expected_formula_a": {
+    "foundation_formwork_m2": 2337.0,
+    "foundation_concrete_m3": 2792.292,
+    "column_formwork_m2": 554.28,
+    "column_concrete_m3": 191.02,
+    "ground_beam_gross_formwork_m2": 8715.79,
+    "ground_beam_concrete_m3": 2984.536,
+    "ground_beam_by_symbol": {
+      "FG1": {
+        "count": 4,
+        "centerline_length_mm": 42100,
+        "gross_formwork_m2": 213.04,
+        "concrete_m3": 89.252
+      },
+      "FG11": {
+        "count": 4,
+        "centerline_length_mm": 44000,
+        "gross_formwork_m2": 235.84,
+        "concrete_m3": 119.68
+      },
+      "FG12": {
+        "count": 18,
+        "centerline_length_mm": 207000,
+        "gross_formwork_m2": 790.74,
+        "concrete_m3": 231.012
+      },
+      "FG12A": {
+        "count": 12,
+        "centerline_length_mm": 138000,
+        "gross_formwork_m2": 609.96,
+        "concrete_m3": 183.816
+      },
+      "FG12B": {
+        "count": 4,
+        "centerline_length_mm": 46000,
+        "gross_formwork_m2": 217.12,
+        "concrete_m3": 86.804
+      },
+      "FG12C": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 101.66,
+        "concrete_m3": 30.636
+      },
+      "FG13": {
+        "count": 11,
+        "centerline_length_mm": 121000,
+        "gross_formwork_m2": 571.12,
+        "concrete_m3": 174.24
+      },
+      "FG13A": {
+        "count": 1,
+        "centerline_length_mm": 11000,
+        "gross_formwork_m2": 55.22,
+        "concrete_m3": 17.028
+      },
+      "FG14": {
+        "count": 6,
+        "centerline_length_mm": 69000,
+        "gross_formwork_m2": 325.68,
+        "concrete_m3": 99.36
+      },
+      "FG14A": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 140.76,
+        "concrete_m3": 72.864
+      },
+      "FG14B": {
+        "count": 5,
+        "centerline_length_mm": 57500,
+        "gross_formwork_m2": 271.4,
+        "concrete_m3": 82.8
+      },
+      "FG14C": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 108.56,
+        "concrete_m3": 33.12
+      },
+      "FG15": {
+        "count": 21,
+        "centerline_length_mm": 241500,
+        "gross_formwork_m2": 1067.43,
+        "concrete_m3": 321.678
+      },
+      "FG1A": {
+        "count": 4,
+        "centerline_length_mm": 42100,
+        "gross_formwork_m2": 211.36,
+        "concrete_m3": 85.884
+      },
+      "FG2": {
+        "count": 6,
+        "centerline_length_mm": 61800,
+        "gross_formwork_m2": 312.72,
+        "concrete_m3": 131.016
+      },
+      "FG2A": {
+        "count": 4,
+        "centerline_length_mm": 41200,
+        "gross_formwork_m2": 208.48,
+        "concrete_m3": 87.344
+      },
+      "FG3": {
+        "count": 10,
+        "centerline_length_mm": 105250,
+        "gross_formwork_m2": 433.6,
+        "concrete_m3": 128.83
+      },
+      "FG3A": {
+        "count": 6,
+        "centerline_length_mm": 63150,
+        "gross_formwork_m2": 335.94,
+        "concrete_m3": 166.716
+      },
+      "FG4": {
+        "count": 22,
+        "centerline_length_mm": 226600,
+        "gross_formwork_m2": 1069.64,
+        "concrete_m3": 326.304
+      },
+      "FG4A": {
+        "count": 16,
+        "centerline_length_mm": 164800,
+        "gross_formwork_m2": 777.92,
+        "concrete_m3": 237.312
+      },
+      "FG4B": {
+        "count": 2,
+        "centerline_length_mm": 20600,
+        "gross_formwork_m2": 97.24,
+        "concrete_m3": 29.664
+      },
+      "FG4C": {
+        "count": 4,
+        "centerline_length_mm": 41200,
+        "gross_formwork_m2": 210.96,
+        "concrete_m3": 92.288
+      },
+      "FG5": {
+        "count": 6,
+        "centerline_length_mm": 61800,
+        "gross_formwork_m2": 349.4,
+        "concrete_m3": 156.888
+      }
+    },
+    "total_formwork_m2": 11607.07,
+    "total_concrete_m3": 5967.848
+  },
+  "formula_a": {
+    "total_formwork_m2": 11607.07,
+    "total_concrete_m3": 5967.848,
+    "total_formwork_error_m2": 0.0,
+    "total_concrete_error_m3": 0.0,
+    "member_comparison": {
+      "basis": "manual_pre_deduction_formula_A",
+      "expected_count": 364,
+      "actual_count": 364,
+      "missing": [],
+      "unexpected": [],
+      "error_members": [],
+      "mismatch_count": 0,
+      "mismatches": []
+    }
+  },
+  "geometry_b_adopted": {
+    "status": "provisional_until_construction_conditions_confirmed",
+    "total_formwork_m2": 11462.59,
+    "total_concrete_m3": 5967.848,
+    "by_type": {
+      "COL": {
+        "formwork": 409.7999999999998,
+        "concrete": 191.01999999999987
+      },
+      "FGB": {
+        "formwork": 8715.789999999995,
+        "concrete": 2984.535999999995
+      },
+      "FND": {
+        "formwork": 2336.9999999999986,
+        "concrete": 2792.2919999999976
+      }
+    },
+    "member_comparison": {
+      "basis": "estimation_adopted_geometry_B_vs_calculation_service",
+      "expected_count": 364,
+      "actual_count": 364,
+      "missing": [],
+      "unexpected": [],
+      "mismatch_count": 0,
+      "mismatches": [],
+      "area_sources": {
+        "geometry_b": 364
+      }
+    }
+  },
+  "formula_a_vs_geometry_b": {
+    "changed_member_count": 42,
+    "formula_a_total_m2": 11607.07,
+    "adopted_b_total_m2": 11462.59,
+    "members": [
+      {
+        "name": "COL-C1A-BP1@X12-Y1",
+        "type": "COL",
+        "formula_a_m2": 7.83,
+        "adopted_b_m2": 4.35,
+        "b_minus_a_m2": -3.48
+      },
+      {
+        "name": "COL-C1A-BP1@X12-Y8",
+        "type": "COL",
+        "formula_a_m2": 8.92,
+        "adopted_b_m2": 4.95,
+        "b_minus_a_m2": -3.97
+      },
+      {
+        "name": "COL-C1A-BP1@X1-Y1",
+        "type": "COL",
+        "formula_a_m2": 10.01,
+        "adopted_b_m2": 5.9,
+        "b_minus_a_m2": -4.11
+      },
+      {
+        "name": "COL-C1A-BP1@X1-Y8",
+        "type": "COL",
+        "formula_a_m2": 8.11,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -3.61
+      },
+      {
+        "name": "COL-C2-BP1@X11-Y1",
+        "type": "COL",
+        "formula_a_m2": 9.86,
+        "adopted_b_m2": 4.75,
+        "b_minus_a_m2": -5.11
+      },
+      {
+        "name": "COL-C2-BP1@X11-Y8",
+        "type": "COL",
+        "formula_a_m2": 9.86,
+        "adopted_b_m2": 4.75,
+        "b_minus_a_m2": -5.11
+      },
+      {
+        "name": "COL-C2-BP1@X2-Y1",
+        "type": "COL",
+        "formula_a_m2": 9.86,
+        "adopted_b_m2": 4.75,
+        "b_minus_a_m2": -5.11
+      },
+      {
+        "name": "COL-C2-BP1@X2-Y8",
+        "type": "COL",
+        "formula_a_m2": 9.86,
+        "adopted_b_m2": 4.75,
+        "b_minus_a_m2": -5.11
+      },
+      {
+        "name": "COL-C3-BP1@X12-Y4",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.47,
+        "b_minus_a_m2": -4.86
+      },
+      {
+        "name": "COL-C3-BP1@X12-Y5",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -4.83
+      },
+      {
+        "name": "COL-C3-BP1@X1-Y4",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -4.83
+      },
+      {
+        "name": "COL-C3-BP1@X1-Y5",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -4.83
+      },
+      {
+        "name": "COL-C3-BP2@X12-Y2",
+        "type": "COL",
+        "formula_a_m2": 7.18,
+        "adopted_b_m2": 4.34,
+        "b_minus_a_m2": -2.84
+      },
+      {
+        "name": "COL-C3-BP2@X12-Y3",
+        "type": "COL",
+        "formula_a_m2": 7.18,
+        "adopted_b_m2": 4.34,
+        "b_minus_a_m2": -2.84
+      },
+      {
+        "name": "COL-C3-BP2@X12-Y6",
+        "type": "COL",
+        "formula_a_m2": 7.18,
+        "adopted_b_m2": 4.34,
+        "b_minus_a_m2": -2.84
+      },
+      {
+        "name": "COL-C3-BP2@X12-Y7",
+        "type": "COL",
+        "formula_a_m2": 7.18,
+        "adopted_b_m2": 4.34,
+        "b_minus_a_m2": -2.84
+      },
+      {
+        "name": "COL-C3-BP2@X1-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -4.83
+      },
+      {
+        "name": "COL-C3-BP2@X1-Y3",
+        "type": "COL",
+        "formula_a_m2": 9.33,
+        "adopted_b_m2": 4.5,
+        "b_minus_a_m2": -4.83
+      },
+      {
+        "name": "COL-C3-BP2@X1-Y6",
+        "type": "COL",
+        "formula_a_m2": 6.38,
+        "adopted_b_m2": 3.86,
+        "b_minus_a_m2": -2.52
+      },
+      {
+        "name": "COL-C3-BP2@X1-Y7",
+        "type": "COL",
+        "formula_a_m2": 6.38,
+        "adopted_b_m2": 3.86,
+        "b_minus_a_m2": -2.52
+      },
+      {
+        "name": "COL-C4AB-BP3@X4-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.78,
+        "b_minus_a_m2": -2.48
+      },
+      {
+        "name": "COL-C4AB-BP3@X4-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.1,
+        "b_minus_a_m2": -3.16
+      },
+      {
+        "name": "COL-C4AB-BP3@X7-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.78,
+        "b_minus_a_m2": -2.48
+      },
+      {
+        "name": "COL-C4AB-BP3@X7-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.78,
+        "b_minus_a_m2": -2.48
+      },
+      {
+        "name": "COL-C4AB-BP3@X9-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.78,
+        "b_minus_a_m2": -2.48
+      },
+      {
+        "name": "COL-C4AB-BP3@X9-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 6.1,
+        "b_minus_a_m2": -3.16
+      },
+      {
+        "name": "COL-C4A-BP4@X4-Y5",
+        "type": "COL",
+        "formula_a_m2": 15.29,
+        "adopted_b_m2": 6.59,
+        "b_minus_a_m2": -8.7
+      },
+      {
+        "name": "COL-C4A-BP4@X9-Y5",
+        "type": "COL",
+        "formula_a_m2": 15.29,
+        "adopted_b_m2": 6.59,
+        "b_minus_a_m2": -8.7
+      },
+      {
+        "name": "COL-C4B-BP3@X10-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X10-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 7.35,
+        "b_minus_a_m2": -1.91
+      },
+      {
+        "name": "COL-C4B-BP3@X3-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X3-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 7.35,
+        "b_minus_a_m2": -1.91
+      },
+      {
+        "name": "COL-C4B-BP3@X5-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X5-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X6-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X6-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X8-Y2",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4B-BP3@X8-Y7",
+        "type": "COL",
+        "formula_a_m2": 9.26,
+        "adopted_b_m2": 8.03,
+        "b_minus_a_m2": -1.23
+      },
+      {
+        "name": "COL-C4-BP3@X11-Y2",
+        "type": "COL",
+        "formula_a_m2": 8.66,
+        "adopted_b_m2": 4.62,
+        "b_minus_a_m2": -4.04
+      },
+      {
+        "name": "COL-C4-BP3@X11-Y7",
+        "type": "COL",
+        "formula_a_m2": 8.66,
+        "adopted_b_m2": 4.62,
+        "b_minus_a_m2": -4.04
+      },
+      {
+        "name": "COL-C4-BP3@X2-Y2",
+        "type": "COL",
+        "formula_a_m2": 8.66,
+        "adopted_b_m2": 4.62,
+        "b_minus_a_m2": -4.04
+      },
+      {
+        "name": "COL-C4-BP3@X2-Y7",
+        "type": "COL",
+        "formula_a_m2": 8.66,
+        "adopted_b_m2": 4.62,
+        "b_minus_a_m2": -4.04
+      }
+    ]
+  },
+  "pipeline_health": {
+    "passed": true,
+    "checks": {
+      "status_success": true,
+      "not_skipped": true,
+      "verification_is_valid": true,
+      "invalid_geometry_count_zero": true,
+      "polygons_generated_all_members": true,
+      "geometry_present_all_members": true,
+      "solid_present_all_members": true,
+      "net_present_all_members": true,
+      "geometry_b_area_present_all_members": true,
+      "geometry_b_calculated_all_members": true,
+      "geometry_b_adopted_all_members": true,
+      "formwork_total_all_members": true,
+      "solid_volume_positive": true,
+      "net_volume_positive": true,
+      "solid_volume_matches_unrounded_inputs": true
+    },
+    "derived_counts": {
+      "geometry": 364,
+      "solid_geometry": 364,
+      "net_geometry": 364,
+      "formwork_area_sfcgal": 364
+    }
+  },
+  "pipeline": {
+    "status": "success",
+    "net_updated": 0,
+    "formwork_updated": {
+      "calculated": 364,
+      "needs_review": 4,
+      "total": 364
+    },
+    "verification": {
+      "is_valid": true,
+      "total_solid_volume": 5967.845144,
+      "total_net_volume": 5967.845144,
+      "volume_difference": 0.0,
+      "invalid_geometry_count": 0,
+      "messages": []
+    },
+    "execution_time_ms": 19885,
+    "mode": "optimized_batch"
+  },
+  "geometry_volume_integrity": {
+    "passed": true,
+    "checks": {
+      "member_set_exact": true,
+      "pipeline_total_matches_member_solids": true,
+      "manual_total_matches_member_rounded_sum": true,
+      "solid_matches_unrounded_member_inputs": true,
+      "difference_decomposition_balances": true
+    },
+    "input_unrounded_total_m3": 5967.845144,
+    "manual_member_rounded_total_m3": 5967.848,
+    "solid_total_m3": 5967.845144,
+    "manual_minus_input_m3": 0.002856,
+    "solid_minus_input_m3": 0.0,
+    "solid_minus_manual_m3": -0.002856,
+    "mismatch_count": 0,
+    "missing": [],
+    "unexpected": [],
+    "mismatches": [],
+    "observed_cause": null
+  },
+  "calculation_history": {
+    "passed": true,
+    "checks": {
+      "new_history_written": true,
+      "history_formwork_matches": true,
+      "history_concrete_matches": true,
+      "history_contains_all_members": true
+    },
+    "history_id": "d9e54a2b-4cec-4bb5-8c3a-fa7e54918799",
+    "created_at": "2026-08-26T16:03:44.771325"
+  },
+  "structural_dimension_reference": {
+    "foundation_formwork_m2": 2327.2,
+    "foundation_concrete_m3": 2768.976,
+    "column_formwork_m2": 554.28,
+    "column_concrete_m3": 191.02,
+    "ground_beam_gross_formwork_m2": 8715.79,
+    "ground_beam_concrete_m3": 2984.536,
+    "ground_beam_by_symbol": {
+      "FG1": {
+        "count": 4,
+        "centerline_length_mm": 42100,
+        "gross_formwork_m2": 213.04,
+        "concrete_m3": 89.252
+      },
+      "FG11": {
+        "count": 4,
+        "centerline_length_mm": 44000,
+        "gross_formwork_m2": 235.84,
+        "concrete_m3": 119.68
+      },
+      "FG12": {
+        "count": 18,
+        "centerline_length_mm": 207000,
+        "gross_formwork_m2": 790.74,
+        "concrete_m3": 231.012
+      },
+      "FG12A": {
+        "count": 12,
+        "centerline_length_mm": 138000,
+        "gross_formwork_m2": 609.96,
+        "concrete_m3": 183.816
+      },
+      "FG12B": {
+        "count": 4,
+        "centerline_length_mm": 46000,
+        "gross_formwork_m2": 217.12,
+        "concrete_m3": 86.804
+      },
+      "FG12C": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 101.66,
+        "concrete_m3": 30.636
+      },
+      "FG13": {
+        "count": 11,
+        "centerline_length_mm": 121000,
+        "gross_formwork_m2": 571.12,
+        "concrete_m3": 174.24
+      },
+      "FG13A": {
+        "count": 1,
+        "centerline_length_mm": 11000,
+        "gross_formwork_m2": 55.22,
+        "concrete_m3": 17.028
+      },
+      "FG14": {
+        "count": 6,
+        "centerline_length_mm": 69000,
+        "gross_formwork_m2": 325.68,
+        "concrete_m3": 99.36
+      },
+      "FG14A": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 140.76,
+        "concrete_m3": 72.864
+      },
+      "FG14B": {
+        "count": 5,
+        "centerline_length_mm": 57500,
+        "gross_formwork_m2": 271.4,
+        "concrete_m3": 82.8
+      },
+      "FG14C": {
+        "count": 2,
+        "centerline_length_mm": 23000,
+        "gross_formwork_m2": 108.56,
+        "concrete_m3": 33.12
+      },
+      "FG15": {
+        "count": 21,
+        "centerline_length_mm": 241500,
+        "gross_formwork_m2": 1067.43,
+        "concrete_m3": 321.678
+      },
+      "FG1A": {
+        "count": 4,
+        "centerline_length_mm": 42100,
+        "gross_formwork_m2": 211.36,
+        "concrete_m3": 85.884
+      },
+      "FG2": {
+        "count": 6,
+        "centerline_length_mm": 61800,
+        "gross_formwork_m2": 312.72,
+        "concrete_m3": 131.016
+      },
+      "FG2A": {
+        "count": 4,
+        "centerline_length_mm": 41200,
+        "gross_formwork_m2": 208.48,
+        "concrete_m3": 87.344
+      },
+      "FG3": {
+        "count": 10,
+        "centerline_length_mm": 105250,
+        "gross_formwork_m2": 433.6,
+        "concrete_m3": 128.83
+      },
+      "FG3A": {
+        "count": 6,
+        "centerline_length_mm": 63150,
+        "gross_formwork_m2": 335.94,
+        "concrete_m3": 166.716
+      },
+      "FG4": {
+        "count": 22,
+        "centerline_length_mm": 226600,
+        "gross_formwork_m2": 1069.64,
+        "concrete_m3": 326.304
+      },
+      "FG4A": {
+        "count": 16,
+        "centerline_length_mm": 164800,
+        "gross_formwork_m2": 777.92,
+        "concrete_m3": 237.312
+      },
+      "FG4B": {
+        "count": 2,
+        "centerline_length_mm": 20600,
+        "gross_formwork_m2": 97.24,
+        "concrete_m3": 29.664
+      },
+      "FG4C": {
+        "count": 4,
+        "centerline_length_mm": 41200,
+        "gross_formwork_m2": 210.96,
+        "concrete_m3": 92.288
+      },
+      "FG5": {
+        "count": 6,
+        "centerline_length_mm": 61800,
+        "gross_formwork_m2": 349.4,
+        "concrete_m3": 156.888
+      }
+    },
+    "total_formwork_m2": 11597.27,
+    "total_concrete_m3": 5944.532
+  }
+}

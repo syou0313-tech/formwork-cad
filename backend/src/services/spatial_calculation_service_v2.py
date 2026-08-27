@@ -14,17 +14,18 @@ Spatial Calculation Service v2.0 - Sho Theory Implementation
 - JIS Z 8401: 五捨五超入による端数処理
 """
 
-import hashlib
 import json
 import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
 from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
 from src.services.slope_formwork import (
@@ -52,7 +53,11 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
 )
-from src.services.calculation_staleness import is_stale
+from src.services.calculation_staleness import (
+    clear_stale,
+    is_stale,
+    mark_stale_if_clear,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +69,14 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     def compute_geometry_hash(
-        width: float,
-        height: float,
-        depth: float,
-        pos_x: float,
-        pos_y: float,
-        pos_z: float,
-        member_type: str,
-        floor_elevation: float = 0.0,
+        width: float | None,
+        height: float | None,
+        depth: float | None,
+        pos_x: float | None,
+        pos_y: float | None,
+        pos_z: float | None,
+        member_type: str | None,
+        floor_elevation: float | None = 0.0,
     ) -> str:
         """
         部材のジオメトリパラメータからSHA256ハッシュを計算
@@ -82,13 +87,16 @@ class SpatialCalculationServiceV2:
         pos_z + floor_elevation。階の登録高さもハッシュの材料に含める
         （SQL 側 FIND_CHANGED_MEMBERS / CHECK_CACHE_HIT / UPDATE_GEOMETRY_HASHES と同じ材料・同じ順序）。
         """
-        # 精度を3桁に丸めて浮動小数点誤差を吸収
-        canonical = f"{round(width or 0, 3)}:{round(height or 0, 3)}:" \
-                    f"{round(depth or 0, 3)}:{round(pos_x or 0, 3)}:" \
-                    f"{round(pos_y or 0, 3)}:{round(pos_z or 0, 3)}:" \
-                    f"{round(floor_elevation or 0, 3)}:" \
-                    f"{member_type or 'OTH'}"
-        return hashlib.sha256(canonical.encode()).hexdigest()
+        return _compute_geometry_hash(
+            width=width,
+            height=height,
+            depth=depth,
+            pos_x=pos_x,
+            pos_y=pos_y,
+            pos_z=pos_z,
+            floor_elevation=floor_elevation,
+            member_type=member_type,
+        )
 
     @staticmethod
     async def ensure_indexes(db: AsyncSession) -> None:
@@ -315,6 +323,21 @@ class SpatialCalculationServiceV2:
         """2Dポリゴンから3Dソリッドを生成"""
         result = await db.execute(sq.GENERATE_SOLIDS, {"project_id": project_id})
         await db.commit()
+        return result.rowcount
+
+    @staticmethod
+    async def refresh_derived_polygons_for_algorithm(
+        db: AsyncSession,
+        project_id: UUID,
+    ) -> int:
+        """旧generator由来と安全に推定できる2D形状だけを現algorithmへ移行する。"""
+        result = await db.execute(
+            sq.REFRESH_DERIVED_POLYGONS_FOR_ALGORITHM,
+            {"project_id": project_id},
+        )
+        # 直後のGENERATE_SOLIDSと同じtransactionに置く。ここでcommitすると、
+        # solid生成失敗時に2Dだけ新しくなりrollback不能になる。
+        await db.flush()
         return result.rowcount
 
     @staticmethod
@@ -1105,7 +1128,7 @@ class SpatialCalculationServiceV2:
 
         # Audit Caching: 計算完了後にハッシュを更新
         # 次回計算時にハッシュ比較でスキップ可能にする。
-        # ハッシュの材料は spatial_queries.UPDATE_GEOMETRY_HASHES に一本化する
+        # ハッシュのversion・材料・順序は src.db.geometry_hash に一本化する
         # （同じ式をここに複製すると、材料を足した時に片方だけ古くなって
         #   「更新した材料で判定 / 別の材料で保存」というズレが静かに起きる）
         await db.execute(sq.UPDATE_GEOMETRY_HASHES, {"project_id": str(project_id)})
@@ -1570,7 +1593,9 @@ class SpatialCalculationServiceV2:
         db: AsyncSession,
         project_id: UUID,
         task_id: str | None = None,
-        force_recalc: bool = False
+        force_recalc: bool = False,
+        calculation_started_at: datetime | None = None,
+        defer_stale_clear: bool = False,
     ) -> dict:
         """
         [最適化版] 完全計算パイプライン
@@ -1586,6 +1611,16 @@ class SpatialCalculationServiceV2:
             project_id: プロジェクトID
             task_id: 進捗追跡用タスクID
             force_recalc: キャッシュを無視して強制再計算
+            calculation_started_at: 統合taskの開始時刻。taskの既存clear条件と揃える。
+            defer_stale_clear: Trueならpipelineが立てたmarkerを成功時も残し、
+                A/B統合callerが全処理成功後に ``clear_stale`` する。
+
+        Transaction / stale contract:
+            pipelineは複数の既存commit境界を持つため、cache miss/forceで元々cleanな
+            案件には最初のsolid commitと同時にstale markerを確定する。後続失敗時は
+            markerを残す。direct caller（既定）はB系統の成功時に自身のmarkerだけを
+            下ろす。Celery等A/B統合callerは ``defer_stale_clear=True`` を指定し、
+            両系統成功後に既存の ``clear_stale`` 契約で下ろす責任を持つ。
 
         Returns:
             dict: 計算結果
@@ -1593,6 +1628,8 @@ class SpatialCalculationServiceV2:
         from .progress_service import ProgressService
 
         start_time = time.time()
+        pipeline_started_at = calculation_started_at or datetime.utcnow()
+        force_recalc_requested = force_recalc
         logger.info(f"Starting optimized pipeline for {project_id}")
 
         # === Step 0: キャッシュチェック ===
@@ -1602,7 +1639,8 @@ class SpatialCalculationServiceV2:
         #    数量が1 m² も動かないまま「計算完了」と返っていた（2026-08-03 段階4-6 実測）。
         #    要再計算の印が立っている案件はキャッシュを使わない。
         #    ＝人が入力を変えたと分かっている時だけ全計算に落ちるので、常時 force とは違う。
-        if not force_recalc and await is_stale(db, project_id):
+        project_was_stale = await is_stale(db, project_id)
+        if not force_recalc and project_was_stale:
             logger.info(
                 f"{project_id}: 要再計算の印が立っているためキャッシュを使わず全計算する")
             force_recalc = True
@@ -1629,14 +1667,34 @@ class SpatialCalculationServiceV2:
                     "mode": "skipped"
                 }
 
-        # === Step 0.5: 3Dソリッドを格納パラメータから再生成 ===
+        # この後は既存method内のcommitにより部分結果が外から見える。元々cleanな案件だけへ
+        # 再計算中markerを置き、最初のsolid commitと同時に確定させる。条件付きUPDATEなので
+        # 既存の入力変更理由・時刻や、並行して立ったmarkerは上書きしない。
+        stale_reason = (
+            "強制再計算の開始"
+            if force_recalc_requested
+            else "形状計算アルゴリズム・入力差分の再計算開始"
+        )
+        stale_marked_at = await mark_stale_if_clear(
+            db,
+            project_id,
+            stale_reason,
+            marked_at=pipeline_started_at,
+        )
+        pipeline_owns_stale_marker = stale_marked_at is not None
+
+        # === Step 0.5: 導出2D形状の安全な移行 → 3Dソリッド再生成 ===
         # pos_z（階内相対）と floors.elevation から絶対Zのソリッドを作り直す。
         # 再計算のたびに必ず通す理由（2026-08-02 段階2）:
         #   このパイプラインは solid_geometry を「既にあるもの」として使うため、
         #   ここを通さないと Z 規約を直しても既存案件のソリッドは古い高さのまま残り、
         #   再計算しても数量が変わらない＝直したつもりで直っていない沈黙になる。
-        #   ソリッドは常にパラメータからの導出値（書き手は本SQLと部材単体編集のみ）なので
-        #   作り直しは冪等。2Dフットプリント(geometry)は取込・部材編集の担当なので触らない。
+        #   ソリッドは常に2D geometryからの導出値なので作り直しは冪等。
+        #   2DはNULLまたは寸法一致の軸平行矩形をcurrent posの0.5mm版へ移行する。
+        #   非矩形DXF等はposとの差だけ平行移動し、輪郭を保ったまま3Dを再生成する。
+        await SpatialCalculationServiceV2.refresh_derived_polygons_for_algorithm(
+            db, project_id,
+        )
         await SpatialCalculationServiceV2.generate_solids(db, project_id)
 
         # === Step 1: バッチ差分計算 ===
@@ -1687,7 +1745,27 @@ class SpatialCalculationServiceV2:
 
         # === Step 4: ハッシュ更新（次回キャッシュ用） ===
         await db.execute(sq.UPDATE_GEOMETRY_HASHES, {"project_id": str(project_id)})
+        cache_ineligible_count = (await db.execute(
+            sq.COUNT_GEOMETRY_HASH_INELIGIBLE,
+            {"project_id": str(project_id)},
+        )).scalar_one()
         await db.commit()
+
+        # direct callerではB系統完了までをpipeline自身が所有する。統合taskはA系統完了まで
+        # markerを残す。不整合形状がありhashを保存できなかった場合も、cache missの事実を
+        # 人から隠さないためmarkerを残す。
+        stale_cleared_by_pipeline = False
+        if (
+            pipeline_owns_stale_marker
+            and not defer_stale_clear
+            and cache_ineligible_count == 0
+        ):
+            stale_cleared_by_pipeline = await clear_stale(
+                db,
+                project_id,
+                pipeline_started_at,
+            )
+            await db.commit()
 
         # === Step 5: 完了 ===
         execution_time = (time.time() - start_time) * 1000
@@ -1705,7 +1783,7 @@ class SpatialCalculationServiceV2:
             "formwork_updated": f_count,
             "verification": v_res if isinstance(v_res, dict) else v_res.__dict__,
             "execution_time_ms": int(execution_time),
-            "mode": "optimized_batch"
+            "mode": "optimized_batch",
+            "cache_ineligible_count": cache_ineligible_count,
+            "pipeline_stale_cleared": stale_cleared_by_pipeline,
         }
-
-

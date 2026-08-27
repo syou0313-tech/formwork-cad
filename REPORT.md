@@ -2984,3 +2984,161 @@ frontend テストは変更前後とも 13 failed/58 passed（既存の座標変
 **「労務費が金額（材工共）を超えた」行の申告は未実装**（提案書 §5 の1番目）。
 
 実値（歩掛・労務単価）は檀社長ヒアリング待ち。器は完成し、値を入れれば金額が出る。
+
+# 2026-08-26 初期の図面ファイル取込を統一（DXF＋追加画像形式）
+
+## 依頼と原因
+
+「DXFやfileの取り込みが初期の取り込みの際にしにくい。出来ない場合がある。PDFだけではなく、
+他の拡張子も読めるように」との依頼。調査すると、初回ガイドが開く一括取込は
+PDF/PNG/JPEGだけ、DXFは部材表上の別入口で、利用者が「DXF非対応」と受け取り得る構造だった。
+旧AIVision画面には、新しいローカルファイルを選んでも保管済みdrawing_idが残り、表示中の
+ファイルではなく古い図面をAPIが優先する状態競合もあった。
+
+DXF自体もUTF-8/CP932の手動decode、modelspace直下、閉じたLWPOLYLINE/POLYLINE、mm固定を
+前提としていた。一般的なINSERT、m/inch単位、開ポリライン等は0件または誤縮尺になり、
+0件でもHTTP 200の英語メッセージだけだった。
+
+## 実装
+
+- 共通ファイル形式ヘルパーを新設。AI経路はJWW/PDF/PNG/JPEG/JFIF/WebP/BMP/TIFF、
+  CAD経路はDXF。空ファイル、300MB超、未知拡張子を送信前に説明し、DWGだけは
+  DXF/PDFへの変換を案内する
+- Sidebar→ImportWizardの最初のpickerへDXFを統合。選択またはドラッグ＆ドロップで、
+  DXFは現在階へ直接取込、JWW/PDF/画像は原本保管→頁分類へ分岐
+- AIVisionでも同じ形式表を使用し、ローカルfileとstored drawingを双方向に排他化。
+  inputを毎回空にして同一ファイルを失敗後すぐ再試行できるようにした
+- DXFのDB保存後に画面再取得だけ失敗した場合、完全な成功表示を出してパネルを閉じない。
+  `fetchProject`が再取得成否を返し、AIVision／ImportWizard／部材表の3入口が
+  「保存済み・画面は要再読み込み」と案内する
+- backendはWebP/BMP/TIFFの実体マジックを認識し、Pillowでデコード検証。
+  AIへはEXIF向き補正・透明背景の白合成後にPNG正規化。複数ページTIFFのframeを
+  保存、inspect、preview、符号表、頁分類、一括取込の全経路で扱う
+- PNG/JPEGもマジックだけの偽装を正常扱いせず、破損実体を入口で拒否
+- 全アップロード入口を上限+1バイト読込にし、300MB超を無制限に全量メモリ化しない
+- DXFは`ezdxf.recover.read(BytesIO)`、`$INSUNITS`→m換算、INSERT展開、block内layer 0の
+  INSERTレイヤー継承へ変更。単位なしは既存互換でmmとし、その仮定をUIに警告
+- DXF 0件は開線/レイヤー0/不正ポリゴンを診断し、閉ポリライン化・レイヤー分け・再保存を案内。
+  LINE/HATCHだけから図形を推測して誤部材を作る拡張は行っていない
+- READMEと顧客向け操作マニュアルの対応形式・導線・DXF条件を更新。
+  マニュアルはSidebar→ImportWizardの実ラベル・4ステップへ書き換え、HTMLからPDFも再生成
+
+## 検証
+
+- backend: `test_drawing_preprocess.py` / `test_drawings.py` / `test_dxf_import.py` /
+  `test_member_schedules.py` / `test_import_batch_pages.py` = **101 passed / 0 failed**
+- frontend: 形式helper＋ImportWizard＋AIVision＋project再取得race＋task watcher = **33 passed / 0 failed**
+- `npm run build` = 成功（既知のdynamic routeログは出るがexit 0）
+- リポジトリ全体の`npm run lint`は、今回外の旧画面に残る未使用変数等で未達。
+  production buildと上記集中テストの合格とは分けて記録する
+- 操作マニュアルPDF = ChromiumでA4・6頁を再生成。`pdftotext`で現行の
+  「図面ファイル取込」「頁を判定」「一括取込を実行」と第3版発行日を確認し、旧主導線は不検出
+- 2026-08-27の最終統合でbackend / celery-worker / frontendを再build・再作成。
+  backend healthy、Celery ready、migration head、`/api/health` 200を確認
+- frontendのproduction buildとコンテナ反映は完了。認証を伴う実ブラウザsmokeは未実施
+- 実ブラウザsmokeは既存デモアカウントが401または無効状態でログインできず未実施。
+  検証のためのアカウント作成・有効化は行わず、UIは集中テストとproduction buildで確認
+
+## 残す境界
+
+- JWWは原本受付・保管・内部PNG描画・AI読取に対応した。CAD形状を直接部材化する経路ではなく、
+  大判全体図のAI全件抽出は時間切れになるためタイル分割・重複統合が残る
+- DWGの直接取込は未対応で、DXF/PDFへの変換を明示する
+- DXF直接取込は閉じたLWPOLYLINE/POLYLINEが契約。LINE/ARC/HATCHの輪郭推測は
+  誤部材・誤数量を生むため今回行わない
+- 固定SHAの実JWWは後述の決定論的直読検証まで完了。Jw_cadが出す単位未設定DXFについては、
+  UIのmm仮定警告と取込後寸法を実ファイルで人が照合する確認が残る
+
+---
+
+# 2026-08-27 実JWW直読積算・取込耐障害性の最終検証
+
+## 結論と検証境界
+
+固定した実原本 `251024_基礎伏図_全体図-200.jww`（5,165,162 bytes、SHA-256
+`0ce692259a9acc189b06c5129fea32afc6f9fbf96f917ce25d5103b0d6c5de20`）を変更せず、
+`ezjww` で展開した文字・レイヤー・座標・線形状を直接照合した。230,820要素を展開し、
+未対応要素・文字化け・未解決ブロックは0件だった。これはGeminiの回答を正解データへ転記した
+検証ではなく、CAD要素から決定論的に作った検証ハーネスである。一方、このハーネスは製品の
+production自動取込経路にはまだ組み込んでいない。
+
+検証対象は通り芯20本、独立基礎FND 96基、基礎柱COL 96本、全格子辺の地中梁FGB 172本、
+計364部材。FGBは23符号、中心線総延長1,874,600mmである。基礎の `h` は下端、`d` は高さ、
+天端は `h+d` と原本の凡例・断面・文字位置から確定し、旧検証の `h=天端` 解釈は破棄した。
+FNDの閉じた四辺、連結性、一意性と各側10mmの施工増打ち、FGB各符号に直属する回転文字も
+抽出時に機械検査する。
+
+## A式・幾何B・体積精度
+
+積算Aは製品の控除前部材式に従い、各部材をJIS丸めしてから合算した。
+
+| 部位 | 件数 | A式・控除前型枠 (m²) | コンクリート (m³) |
+|---|---:|---:|---:|
+| FND | 96 | 2,337.00 | 2,792.292 |
+| COL | 96 | 554.28 | 191.020 |
+| FGB | 172 | 8,715.79 | 2,984.536 |
+| 合計 | **364** | **11,607.07** | **5,967.848** |
+
+製品の正規geometry生成とoptimized pipelineを通した幾何B採用値は
+**11,462.59m² / 5,967.848m³**。全364件にgeometry / solid / net / B型枠面積が存在し、
+invalid geometryは0件、計算履歴成功、stale=falseまで確認した。AからBへ変化したのは42件で、
+型枠差は **-144.48m²**。ただし、Bは接触控除経路の内部整合を示す暫定値であり、実施工netの
+第三者正解を示すものではない。
+
+体積は丸め基準を分離して検査した。非丸めの投入寸法合計とPostGISソリッド合計は全364件で
+**5,967.845144m³** に一致し、部材別最大誤差も浮動小数点誤差の範囲だった。帳票の
+5,967.848m³との差 **+0.002856m³** は、各部材を0.001m³へ丸めてから合算する契約で説明できる。
+
+初回検証では10.525mのY方向梁12本だけが10.526mへ膨らみ、ソリッドが+0.02236m³となる不具合を
+検出した。中心位置の3桁丸めと1mm `ST_SnapToGrid` の組合せが原因で、batch / single双方の
+形状境界を0.5mmグリッドへ統一した。10.525mを保持する2件の回帰テストと上記364件の精密体積
+照合で修正を確認した。
+
+## 再現性と隔離投入
+
+検証一式は `docs/verification/2026-08-26-jww-manual-validation/` に置いた。
+`ground-truth.json` は固定原本から再生成してbyte一致し、SHA-256は
+`f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540`。最終injector再実行は
+`passed=true`、`reused_exact_364`、追加0・更新0で、A/B数量と精密体積を再現した。
+
+投入先はvalidation_idを持つ専用案件 `JWW積算検証 2026-08-26` と専用1Fだけである。
+`quantity_basis="shop"`、比較条件として `edge_face_policy="exclude"` を明示し、同名案件の
+validation_id不一致や既存部材の全フィールド不一致では停止する。project advisory lockの中で
+図面・通り芯・部材状態を検査し、既知の中断状態以外をrepairしない。X/Yは単一anchorと
+`relative_x/relative_y`から `CoordinateResolverService` で解決した。Zは現製品に
+`offset_z` resolverがないため、既存import/API契約と同じ直接設定である。
+
+既存の「日東」「日東三和倉庫」を含む顧客案件に検証metadataや部材変更はなく、global member
+triggerも追加していない。後述のmigrationはnullable列を加えるschema変更だけで、既存drawingを
+一括して検証済みにはしていない。
+
+## 図面実体検証・Celery・稼働確認
+
+Alembic migration `20260826_drawing_validation` を追加してheadまで適用した。`drawings` にnullableの
+`content_sha256` と `content_validation_version` を持たせ、完全decodeと実体SHAが一致した図面だけを
+検証済みとして再利用する。旧行は初回の完全検証までNULLのままである。
+
+AI取込、頁分類、一括取込では、BackgroundTaskのPENDING行を原子的に1配送だけRUNNINGへclaimする。
+broker publish失敗時の同期fallbackを廃止して二重実行を避け、入力はタスク固有名へatomic write、
+例外はFAILEDへ終端し、一時ファイルとDB engineを異常経路でも回収する。進捗更新も別sessionへ
+分離した。
+
+focused backend統合テストは **262 passed / 0 failed**。最終のbackend / celery-worker / frontend
+コンテナを再build・再作成し、backend healthy、Celery ready、Alembic headを確認した。これは
+リポジトリ全テストや認証済み実ブラウザ操作を実施したという主張ではない。
+
+## 未確定事項と残存リスク
+
+- 4梁は一次平面だけで単一値を確定できない。FG13とFG2は外形高さ1,950〜2,000mm、FG13Aは
+  2,100〜2,150mm、FG3Aは上端Z -1,390〜-1,090mmの範囲を保存し、投入には過小計上を避ける
+  上限または明示した単一箱Zを採用した。結果JSONでは4件を `needs_review` のままにしている
+- 幾何Bは、FGBの基礎・柱内への食込みを除く実施工clear length、地中梁底面型枠の要否、
+  FND/COL接続部の施工順序を図面単独で確定していない。したがってBを実施工net正解とは呼ばない
+- 製品のJWW経路は原本受付→内部PNG描画→Geminiであり、CAD要素から364部材を自動生成する経路
+  ではない。8192px全図と4096px cropの単一Gemini要求は504で、タイル分割、重複統合、一次証拠
+  との全件照合は未実装。全図自動AI積算は継続未達である
+- DB commitとCelery publishの間を保護するtransactional outboxは未実装で、その間のhard crashでは
+  PENDINGが残り得る。画面の5分stall表示はサーバ側watchdogではなく、PENDING/RUNNINGの再queue・
+  FAILED化やworker強制終了時の孤児タスク・一時ファイル回収は今後の耐障害課題である
+
+---

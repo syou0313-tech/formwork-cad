@@ -27,6 +27,17 @@ import { confirmReadinessGate } from '@/features/readiness/ReadinessChips';
 import { NextActionGuide } from '@/features/readiness/NextActionGuide';
 import { GridEditor } from './GridEditor';
 
+function calculationWarningMessage(result: unknown): string | null {
+    if (!result || typeof result !== 'object') return null;
+
+    const taskResult = result as { status?: unknown; message?: unknown };
+    if (taskResult.status !== 'warning') return null;
+
+    return typeof taskResult.message === 'string' && taskResult.message.trim()
+        ? taskResult.message
+        : '積算は警告付きで完了しました。結果を確認して再計算してください。';
+}
+
 export default function Sidebar() {
     // ハイドレーションガード: SSR/CSR不一致によるinsertBeforeエラーを防止
     const [isHydrated, setIsHydrated] = useState(false);
@@ -55,8 +66,6 @@ export default function Sidebar() {
         currentFloorId,
         setCurrentFloor,
         selectedMemberIds,
-        selectMember,
-        clearSelection,
         showAllFloors,
         toggleShowAllFloors,
     } = useProjectStore();
@@ -238,6 +247,7 @@ export default function Sidebar() {
             // 35分＝サーバの hard time_limit(2100秒)。ここに到達したらタスク自体が
             // 既に殺されているので、待ち続ける意味がない。
             const TIMEOUT_MS = 35 * 60 * 1000;
+            let completedTaskResult: unknown;
             for (;;) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
                 if (Date.now() - startedAt > TIMEOUT_MS) {
@@ -251,7 +261,10 @@ export default function Sidebar() {
                 } catch {
                     continue;  // 一時的な通信断はリトライ（タイムアウトが上限）
                 }
-                if (statusData.status === 'COMPLETED') break;
+                if (statusData.status === 'COMPLETED') {
+                    completedTaskResult = statusData.result;
+                    break;
+                }
                 if (statusData.status === 'FAILED') {
                     // S10: 人が中止した場合は失敗でなく中止として伝える
                     if (statusData.result?.status === 'cancelled') {
@@ -266,24 +279,52 @@ export default function Sidebar() {
                 setCalculationProgress(prev => Math.min(90, (prev || 0) + 5));
             }
 
-            const report = await calculationApi.get(currentProject.id);
-            setCalculationResult(report.data);
-            await useProjectStore.getState().fetchProject(currentProject.id);
-
-            setCalculationMessage('完了');
+            const warning = calculationWarningMessage(completedTaskResult);
+            setCalculationMessage(warning ? '確認が必要です' : '完了');
             setCalculationProgress(100);
-            setTimeout(() => setIsCalculationModalOpen(true), 500);
+
+            // 完了タスクのwarningは、帳票GETの成否とは別の事実。帳票の再取得が
+            // 一時的に失敗しても、警告本文を消したり案件再取得を省略したりしない。
+            let reportError: unknown = null;
+            try {
+                const report = await calculationApi.get(currentProject.id);
+                setCalculationResult(report.data);
+            } catch (error) {
+                reportError = error;
+            }
+            try {
+                await useProjectStore.getState().fetchProject(currentProject.id);
+            } catch (error) {
+                // 成功完了では更新失敗を呼び出し側へ返す。warning完了では
+                // warning通知を優先し、次回表示時の再取得へ委ねる。
+                if (!reportError) reportError = error;
+            }
+            if (reportError && !warning) throw reportError;
+
+            // warning は「積算成功」と同じ自動モーダルを開かない。B系統だけの
+            // 数字を確定結果に見せず、toast の要再計算メッセージを先に読ませる。
+            if (!warning) {
+                setTimeout(() => setIsCalculationModalOpen(true), 500);
+            }
+            return completedTaskResult;
         })();
 
-        toast.promise(promise, {
-            loading: '厳密積算を開始しました...',
-            success: '積算が完了しました',
-            error: (err) => `エラーが発生しました: ${err.message}`,
-        });
+        // toast.promise は resolve を常に green success として描画するため、
+        // COMPLETED + result.status=warning を区別できない。loading の同じIDを
+        // success / warning / error の正しい色へ明示的に更新する。
+        const calculationToastId = toast.loading('厳密積算を開始しました...');
 
         try {
-            await promise;
-        } catch {
+            const taskResult = await promise;
+            const message = calculationWarningMessage(taskResult);
+            if (message) {
+                toast.warning(message, { id: calculationToastId });
+            } else {
+                toast.success('積算が完了しました', { id: calculationToastId });
+            }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            toast.error(`エラーが発生しました: ${message}`, { id: calculationToastId });
         } finally {
             setIsCalculating(false);
             setCalculatingTaskId(null);
@@ -683,10 +724,10 @@ export default function Sidebar() {
                     </button>
                     <button
                         onClick={() => setIsImportWizardOpen(true)}
-                        aria-label="図面一括取込ウィザードを開く"
+                        aria-label="図面ファイル取込を開く（JWW・PDF・画像・DXF）"
                         className="col-span-2 py-2 px-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-xs flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-emerald-900/20 font-bold"
                     >
-                        <span>📚</span> 図面一括取込（全ページ）
+                        <span>📚</span> 図面ファイル取込（JWW・PDF・画像・DXF）
                     </button>
                     <button
                         onClick={() => setIsApprovalOpen(true)}

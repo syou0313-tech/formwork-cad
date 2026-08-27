@@ -1,25 +1,31 @@
 
+import asyncio
 import logging
 import re
 import unicodedata
+from typing import Any, Dict
 from uuid import UUID
-from typing import Dict, Any
 
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text, select
 
 from src.config import settings
+from src.db.models import Anchor, Floor, Member
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 from src.services.ai_vision_service import AIVisionService
+from src.services.calculation_staleness import mark_stale
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.formwork_classification_service import FormworkClassificationService
-from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
-from src.services.calculation_staleness import mark_stale
 from src.services.operation_log_service import build_entry, log_operations
-from src.db.models import Member, Anchor, Floor
-from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 logger = logging.getLogger(__name__)
+
+_POST_COMMIT_WARNING = (
+    "部材の取込データは保存済みです。同じ図面を再取込しないでください。"
+    "再計算を実行するか、必要なら取込前スナップショットから復元してください"
+)
 
 
 def _f_or_none(value):
@@ -416,22 +422,25 @@ class ImportPipelineService:
         page: int = 1,
         mode: str = "replace",
         drawing_id: UUID | None = None,
+        validated_page_count: int | None = None,
         progress=None,
         run_calculation: bool = True,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
-        page: PDF の場合に解析対象とするページ番号（1始まり・既定1ページ目）。
-              202頁級の大型 PDF でも指定ページだけを画像化する
+        page: PDF・複数ページTIFFで解析対象とするページ番号（JWWは1固定）。
+              202頁級の大型ファイルでも指定ページだけを画像化する
         drawing_id: 保管済み図面から取り込んだ場合の図面ID。部材の出所として記録し、
               内訳書の数量を図面上で検算できるようにする（3-3 視覚トレーサビリティ）。
               都度アップロード（保管しない）の場合は None ＝出所を辿れない
+        validated_page_count: DrawingServiceで全頁検証済みの場合の頁数。多頁処理で
+              全フレーム検証を頁ごとに繰り返さず、選択頁だけを画像化する
         progress: TaskProgressReporter（WS-C）。celery 経路が渡し、各段の進捗を
               background_tasks 行へ即時反映する。None＝進捗を書かない（同期経路・テスト互換）
         run_calculation: False で最終の立体計算・積算をスキップ（WS-E の複数頁一括取込が
               全頁登録後に1回だけ計算するための分離。既定 True＝単頁経路は従来どおり）
         """
-        from src.services.task_progress import NullProgressReporter
+        from src.services.task_progress import NullProgressReporter, TaskInactiveError
         progress = progress or NullProgressReporter()
         logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
 
@@ -462,12 +471,15 @@ class ImportPipelineService:
             logger.info("Using AI Vision Mock Data")
             extraction_result = ai_service.mock_extraction()
         else:
-            # 前処理: PDF→指定ページの PNG 化／画像→実体 MIME 判定
+            # 前処理: JWW→内部描画／PDF・TIFF等→指定ページPNG／画像→実体MIME判定
             # （旧実装は PDF の生バイトを image/png として Gemini へ送り壊れていた）
             await progress.report("PREPROCESS", 5, "図面を画像化しています")
             try:
-                image_bytes, mime_type, meta = DrawingPreprocessService.prepare_image(
-                    image_data, page=page
+                prepare_kwargs = {"page": page}
+                if validated_page_count is not None:
+                    prepare_kwargs["validated_page_count"] = validated_page_count
+                image_bytes, mime_type, meta = await asyncio.to_thread(
+                    DrawingPreprocessService.prepare_image, image_data, **prepare_kwargs,
                 )
             except ValueError as e:
                 from src.core.error_codes import user_message
@@ -541,8 +553,11 @@ class ImportPipelineService:
         # 階別断面（段階2-3）: この伏図がどの階かを鍵にして引き当てる。
         # 同一符号C1でも 9F=900×900 / 2F=900×1000 と断面が違うのが実図面の標準。
         schedule_floor_scope = await MemberScheduleService.floor_scope_for_floor(db, floor_id)
-        members_data, schedule_matched, schedule_rows = await MemberScheduleService.apply_to_members(
-            db, project_id, members_data, floor_scope=schedule_floor_scope)
+        members_data, schedule_matched, schedule_rows = (
+            await MemberScheduleService.apply_to_members(
+                db, project_id, members_data, floor_scope=schedule_floor_scope,
+            )
+        )
         if schedule_rows == 0 and not use_mock:
             warnings.append({
                 "code": "W_SCHEDULE_EMPTY", "severity": "warning",
@@ -565,7 +580,32 @@ class ImportPipelineService:
                 "detail": {"floor_scope": schedule_floor_scope, "symbols": miss_names},
             })
 
+        snapshot_id: UUID | None = None
+        data_committed = False
+        new_members: list[Member] = []
+        resolved_count = 0
+        validation: dict[str, Any] | None = None
+        audit_entries: list[dict] = []
+
         try:
+            # replace の復元点は、anchorsを含む最初の業務mutationより前に作る。
+            # SnapshotServiceの新形式はanchorsも含めるため、ここを後ろへ戻すと
+            # 「AI取込前」という名前なのに取込後寸法を保存することになる。
+            if mode == "replace":
+                from src.db.models import Snapshot
+                from src.services.snapshot_service import SnapshotService
+
+                snapshot_data = await SnapshotService.build_project_data(db, project_id)
+                snapshot = Snapshot(
+                    project_id=project_id,
+                    name="自動保存 (AI取込前)",
+                    description=f"AI取込（置き換え・page {page}）実行前の自動保存",
+                    data=snapshot_data,
+                )
+                db.add(snapshot)
+                await db.flush()
+                snapshot_id = snapshot.id
+
             # 2. Anchorテーブルに建物寸法を記録
             await db.execute(
                 text("DELETE FROM anchors WHERE project_id = :pid"),
@@ -611,17 +651,6 @@ class ImportPipelineService:
             #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
             # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
             if mode == "replace":
-                from src.db.models import Snapshot
-                from src.services.snapshot_service import SnapshotService
-                snapshot_data = await SnapshotService.build_project_data(db, project_id)
-                db.add(Snapshot(
-                    project_id=project_id,
-                    name="自動保存 (AI取込前)",
-                    description=f"AI取込（置き換え・page {page}）実行前の自動保存",
-                    data=snapshot_data,
-                ))
-                await db.flush()
-
                 # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
                 # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
                 # 「取込で置き換えたら部材が減っていた、誰がやったか記録が無い」が
@@ -649,8 +678,7 @@ class ImportPipelineService:
                     {"fid": floor_id}
                 )
                 if doomed:
-                    await db.flush()
-                    await log_operations(db, [build_entry(
+                    audit_entries.extend(build_entry(
                         user_id=None,
                         project_id=project_id,
                         action_type="DELETE",
@@ -666,8 +694,12 @@ class ImportPipelineService:
                                    "pos_z": _f_or_none(r.pos_z)},
                         new_value=None,
                         ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
-                    ) for r in doomed])
-                logger.info(f"Cleared unconfirmed members for floor {floor_id} (locked/confirmed preserved)")
+                    ) for r in doomed)
+                logger.info(
+                    "Cleared unconfirmed members for floor %s "
+                    "(locked/confirmed preserved)",
+                    floor_id,
+                )
             else:
                 logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
 
@@ -682,7 +714,6 @@ class ImportPipelineService:
             if floor_height:
                 logger.info(f"階高 {floor_height:.3f} m を高さ未申告部材の既定に使用")
 
-            new_members = []
             for m in members_data:
                 # 「AIが読んだ寸法」は幾何処理より前に控えておく。
                 # 後段はスパンを width/depth へ代入するため、処理後の値を ai_extracted に
@@ -809,7 +840,34 @@ class ImportPipelineService:
 
             await db.flush()
             logger.info(f"Inserted {len(new_members)} members to DB")
-            await db.commit()
+
+            # 取込監査は削除監査と同じリストへ蓄積し、snapshot/anchors/delete/insert/
+            # staleと一緒に log_operations の1回のcommitで確定する。
+            if new_members:
+                audit_entries.append(build_entry(
+                    user_id=None,
+                    project_id=project_id,
+                    action_type="IMPORT",
+                    target_table="drawings",
+                    target_id=drawing_id,
+                    target_name=f"page {page}",
+                    old_value=None,
+                    new_value={
+                        "floor_id": str(floor_id),
+                        "inserted_member_count": len(new_members),
+                        "mode": mode,
+                    },
+                    ai_instruction=f"図面の取込（page {page}・{mode}）",
+                ))
+
+            await mark_stale(
+                db, project_id, f"図面の取込（部材{len(new_members)}件）",
+            )
+            # 外部セッションのcancel状態を、破壊的commitの直前で確認する。
+            # NullProgressReporterはno-opなので、タスク行を持たない直呼びも同じ経路を通る。
+            await progress.ensure_active()
+            await log_operations(db, audit_entries)
+            data_committed = True
 
             # 4. 座標解決
             logger.info("Resolving coordinates from anchor...")
@@ -835,7 +893,10 @@ class ImportPipelineService:
                         "message": user_message(
                             "W_DIM_MISMATCH",
                             ai=f"{ai_dims.get('width', 0):.2f}×{ai_dims.get('depth', 0):.2f}",
-                            actual=f"{calc_dims.get('width', 0):.2f}×{calc_dims.get('depth', 0):.2f}",
+                            actual=(
+                                f"{calc_dims.get('width', 0):.2f}×"
+                                f"{calc_dims.get('depth', 0):.2f}"
+                            ),
                             pct=round(ratio * 100),
                         ),
                         "detail": validation,
@@ -851,43 +912,12 @@ class ImportPipelineService:
                 logger.info("Skipping Spatial Calculation (batch mode: run once at the end)")
                 calc_result = {"skipped": True}
 
-            # 取込後は必ず「要再計算」を立てる（2026-08-03 段階4-6）。
-            # run_calculation=True で走るのは run_full_pipeline ＝ **B（幾何）だけ**で、
-            # 採用値のもう一方 A（EstimationService の積算式）はこの経路では走らない
-            # （実測: EstimationService.calculate_project の呼び出しは
-            #  tasks/calculation_tasks.py と api/calculation_detail.py にしか無い）。
-            # STR/PIT/RWL 等 A が唯一のソースの部材は、取込直後まだ面積を持っていない。
-            # 「取り込んだ＝出せる」と誤解させないために、事実として印を残す。
-            await mark_stale(
-                db, project_id, f"図面の取込（部材{len(new_members)}件）")
-
-            # 取込による部材の増加も監査対象（2026-08-03 段階4 是正）。
-            # 1本ずつ足す POST /api/floors/{id}/members は記録されるのに、
-            # 数百本を一度に足す取込が記録ゼロだと「いつ何本増えたか」が残らない。
-            # 本数が多いので1件に集約する（個々の中身は部材行と
-            # 「自動保存 (AI取込前)」スナップショットに残る）。
-            # target_table は snapshots と同じ理由で members にしない
-            # （mark_stale_for_log_entries が上の具体的な理由を上書きしてしまう）。
-            if new_members:
-                await db.flush()
-                await log_operations(db, [build_entry(
-                    user_id=None,
-                    project_id=project_id,
-                    action_type="IMPORT",
-                    target_table="drawings",
-                    target_id=drawing_id,
-                    target_name=f"page {page}",
-                    old_value=None,
-                    new_value={"floor_id": str(floor_id),
-                               "inserted_member_count": len(new_members),
-                               "mode": mode},
-                    ai_instruction=f"図面の取込（page {page}・{mode}）",
-                )])
-            else:
-                await db.commit()
-
             return {
                 "status": "SUCCESS",
+                "data_committed": True,
+                "calculation_completed": bool(run_calculation),
+                "members_created": len(new_members),
+                "snapshot_id": str(snapshot_id) if snapshot_id else None,
                 "extracted_count": len(members_data),
                 "schedule_matched": schedule_matched,
                 "building_dimensions": building_dims,
@@ -901,4 +931,36 @@ class ImportPipelineService:
         except Exception as e:
             logger.exception(f"Pipeline failed: {e}")
             await db.rollback()
-            return {"status": "FAILED", "step": "PIPELINE_EXEC", "error": str(e)}
+            if data_committed:
+                return {
+                    "status": "PARTIAL",
+                    "step": "POST_COMMIT",
+                    "error": str(e),
+                    "error_code": "E_IMPORT_POST_COMMIT",
+                    "warning": _POST_COMMIT_WARNING,
+                    "warnings": [
+                        {
+                            "code": "E_IMPORT_POST_COMMIT",
+                            "severity": "warning",
+                            "message": _POST_COMMIT_WARNING,
+                        }
+                    ],
+                    "data_committed": True,
+                    "calculation_completed": False,
+                    "members_created": len(new_members),
+                    "extracted_count": len(members_data),
+                    "schedule_matched": schedule_matched,
+                    "snapshot_id": str(snapshot_id) if snapshot_id else None,
+                    "resolved_count": resolved_count,
+                    "dimension_validation": validation,
+                }
+            # ensure_activeの専用例外はworkerまで伝播し、cancelled終端をgeneric FAILEDで
+            # 上書きしない。型の直接importを避け、独自reporterの例外も同じ意味で伝える。
+            if isinstance(e, TaskInactiveError):
+                raise
+            return {
+                "status": "FAILED", "step": "PIPELINE_EXEC", "error": str(e),
+                "data_committed": False, "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
+            }

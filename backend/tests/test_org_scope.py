@@ -45,6 +45,7 @@ import hashlib
 import inspect
 import pathlib
 import re
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -1043,6 +1044,13 @@ class TestRawSqlWritesAreScoped:
             "WHERE の無い INSERT（計算根拠ログ）。:project_id は同関数の引数で、"
             ":member_id は『JOIN floors f ... WHERE f.project_id = :project_id』で"
             "引いた部材のみ（reason_rows は同ループ内で作られる）",
+        "src/services/jww_preprocess_service.py":
+            "SQLではなくPillow ImageDrawの draw.text()/text_draw.text()。"
+            "画像キャンバスへJWW文字を描画するだけでDB行を読み書きしない",
+        "src/db/models.py":
+            "SQL実行ではなくBackgroundTaskのpartial unique Indexへ渡すpredicate metadata。"
+            "organization_idと完全task nameをunique keyにし、PENDING/RUNNINGの"
+            "積算taskだけをDB制約で1行へ限定する",
     }
 
     # ORM の一括書込（bulk update / delete）で WHERE にテナントの縛りが無いもの。
@@ -1060,39 +1068,46 @@ class TestRawSqlWritesAreScoped:
             "old_autos は直前の SELECT（Snapshot.project_id == project_id かつ "
             "name='自動保存 (再計算前)' を 5世代残して offset）の結果。"
             "project_id は同ルートの require_project_editable で組織検証済み",
-        "src/api/drawings.py::delete_drawing::d1b9d4e8cb":
-            "直前に _verify_project(db, project_id, org_id) と "
-            "DrawingService.get_for_project(db, drawing_id, project_id) を通し、"
-            "他組織・他案件の図面は 404 で先に落ちる",
+        "src/services/drawing_service.py::delete_record_and_files::1fd6cbf3dc":
+            "呼び出し元 api/drawings.delete_drawing が _verify_project と "
+            "DrawingService.get_for_project(drawing_id, project_id) で組織・案件を検証し、"
+            "その結果のDrawing主キー1行だけを削除する",
         "src/api/operation_log.py::undo_last_operation::c51d6c22da":
             "row.target_id は operation_logs を project_id = :project_id で絞った行から取る。"
             "その project_id は verify_project_access で組織検証済み",
-        "src/services/task_progress.py::report::2c15be3700":
+        "src/services/task_progress.py::report::82982c3558":
             "自分が作った BackgroundTask 1行の進捗更新（WHERE は自タスクの主キー）。"
-            "行の organization_id は作成時に刻まれ、読み取りは _own_task_or_404 が絞る",
-        "src/tasks/calculation_tasks.py::run::6d7253eed6":
-            "自タスクの終了記録（WHERE は自分の task_db_id）。他人のタスク行には届かない",
-        "src/tasks/calculation_tasks.py::run::b86d1d3d13":
-            "同上（取込タスクの終了記録）。WHERE は自分の task_db_id のみ",
-        "src/tasks/calculation_tasks.py::run_import::b88cd3bf57":
-            "where_clause は BackgroundTask.id == 自分の task_db_id を組んだもの。"
-            "自タスク1行だけを更新する",
-        "src/tasks/calculation_tasks.py::mark_failed::3d948119c0":
-            "同上（失敗記録）。where_clause は自分の task_db_id",
-        "src/tasks/calculation_tasks.py::mark_failed::637562681f":
-            "自タスクの失敗記録（WHERE は自分の task_db_id）。2箇所で同一文",
-        "src/services/task_progress.py::note::9abd1cad45":
+            "行の organization_id は作成時に刻まれ、読み取りは _own_task_or_404 が絞る。"
+            "PENDING/RUNNINGだけを更新して中止・終端済み行も保持する",
+        "src/tasks/calculation_tasks.py::run::74a3542d8b":
+            "頁分類タスクの終了記録。WHERE はAPIが作成してworkerへ渡したtask_db_idと "
+            "RUNNING状態の積で、自タスク1行だけを更新する",
+        "src/tasks/calculation_tasks.py::run::964694f0c1":
+            "一括取込タスクの終了記録。WHERE はAPIが作成してworkerへ渡したtask_db_idと "
+            "RUNNING状態の積で、自タスク1行だけを更新する",
+        "src/tasks/calculation_tasks.py::complete_running_ai_import_task::0d60dd18b0":
+            "APIが自組織のBackgroundTask作成時に採番してworkerへ渡したtask_db_idと "
+            "RUNNING状態の積で、自タスク1行だけを成功・業務失敗へ終端する",
+        "src/tasks/calculation_tasks.py::claim_pending_background_task::cf7567b9e9":
+            "APIが自組織のBackgroundTask作成時に採番してCeleryへ渡したtask_db_idの "
+            "主キー1行を、PENDINGの場合だけRUNNINGへ原子的に進める",
+        "src/tasks/calculation_tasks.py::mark_failed::d2764ac9ff":
+            "APIが自組織のBackgroundTask作成時に採番してworkerへ渡したtask_db_idと "
+            "PENDING/RUNNING状態の積で、自タスク1行だけを失敗終端する",
+        "src/tasks/calculation_tasks.py::mark_failed::ef23ee56ea":
+            "頁分類・一括取込の失敗記録。APIが作成してworkerへ渡したtask_db_idと "
+            "PENDING/RUNNING状態の積で、自タスク1行だけを更新する",
+        "src/services/task_progress.py::note::e3a348edac":
             "自タスク1行の ai_note 差し替え（WHERE は自分の _task_db_id 主キー）。"
-            "report() と同じ絞り・status は触らない",
-        "src/tasks/calculation_tasks.py::run_optimized_calculation::6be22a4848":
-            "積算の終了記録。_bt_where は background_task_update_target が返す "
-            "BackgroundTask.id ==（API が作った自タスクの record id）の等値のみ。"
-            "record 無し起動は None が返り更新自体をスキップ"
-            "（2026-08-06 name-LIKE フォールバック根絶）",
-        "src/tasks/calculation_tasks.py::run_optimized_calculation::fc7f3d8341":
-            "同上（フォールバック経路の終了記録）。絞りは同じ record id 等値のみ",
-        "src/tasks/calculation_tasks.py::update_error_status::43810c1dea":
-            "同上（失敗記録）。record 無しなら関数冒頭で return し一切書かない",
+            "report() と同じ絞りで、PENDING/RUNNINGだけを更新する",
+        "src/tasks/calculation_tasks.py::complete_running_background_task::3f002ce9e1":
+            "APIが自組織のBackgroundTask作成時に採番してworkerへ渡したtask_db_idと "
+            "RUNNING状態の積で、自タスク1行だけをCOMPLETEDへ原子的に進める。"
+            "task_db_id無しの旧形式配送はこのhelperを呼ばない",
+        "src/tasks/calculation_tasks.py::fail_active_background_task::02ab684664":
+            "APIが自組織のBackgroundTask作成時に採番してworkerへ渡したtask_db_idと "
+            "PENDING/RUNNING状態の積で、自タスク1行だけをFAILEDへ原子的に進める。"
+            "task_db_id無しの旧形式配送はこのhelperを呼ばない",
     }
 
     def test_unscoped_raw_writes_have_a_written_reason(self):
@@ -1303,14 +1318,37 @@ class TestBackgroundTaskIsolation:
         本物のルートを叩いて DB の行と応答の両方を見る。
         """
         victim = await _seed_victim(async_db_session, test_organization, test_user)
+        # _seed_victim の RUNNING 同名taskをそのままにすると、active dedupe が
+        # 正しく既存行を返すだけになり、「新規作成時にorgを刻む」目的を検証できない。
+        await async_db_session.execute(
+            text(
+                "UPDATE background_tasks SET status = 'COMPLETED' "
+                "WHERE id = :task_id"
+            ),
+            {"task_id": victim["task_id"]},
+        )
+        await async_db_session.commit()
         # rollback で属性が expire すると再読込（＝別の IO）が走るので、先に控える
         expected_org = str(test_organization.id)
-        resp = await client.post(
-            "/api/spatial-calc/calculate/quantities",
-            params={"project_id": victim["project_id"]}, cookies=auth_cookies)
+        with (
+            patch(
+                "src.services.snapshot_service.SnapshotService.build_project_data",
+                new=AsyncMock(return_value={"floors": [], "schema_version": 2}),
+            ),
+            patch(
+                "src.tasks.calculation_tasks.calculate_project_geometries"
+            ) as celery_task,
+        ):
+            resp = await client.post(
+                "/api/spatial-calc/calculate/quantities",
+                params={"project_id": victim["project_id"]},
+                cookies=auth_cookies,
+            )
         assert resp.status_code in (200, 202), resp.text
         task_id = resp.json().get("task_id")
         assert task_id, resp.text
+        assert task_id != victim["task_id"], "既存terminal taskを誤って再利用しています"
+        celery_task.apply_async.assert_called_once()
 
         await async_db_session.rollback()
         row = (await async_db_session.execute(text(
