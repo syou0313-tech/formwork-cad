@@ -18,6 +18,11 @@ from src.services.calculation_staleness import mark_stale
 from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.formwork_classification_service import FormworkClassificationService
+from src.services.image_tiling_service import DEFAULT_MAX_TILES
+from src.services.jww_preprocess_service import (
+    MAX_JWW_LONG_SIDE,
+    MAX_JWW_RENDER_ENTITIES,
+)
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
@@ -54,43 +59,92 @@ def _num(value, default: float) -> float:
         return float(default)
 
 
-_TILE_CONFLICT_FIELDS = frozenset({
+_TILE_QUANTITY_FIELDS = frozenset({
     "width", "depth", "height", "pos_z",
     "properties.count", "properties.step_count", "properties.pitch_mm",
     "properties.riser", "properties.tread", "relative_x", "relative_y",
-    "grid_x", "grid_y", "grid_location", "direction", "endpoints",
 })
+_TILE_LOCATOR_FIELDS = frozenset({
+    "grid_x", "grid_y", "grid_location", "direction",
+})
+_TILE_CONFLICT_FIELDS = (
+    _TILE_QUANTITY_FIELDS | _TILE_LOCATOR_FIELDS | {"endpoints"}
+)
+_MAX_TILE_CONFLICT_QUANTITY_ABS = MAX_JWW_RENDER_ENTITIES
+_MAX_TILE_LOCATOR_LENGTH = 80
+_MAX_TILED_OBSERVATION_COUNT = MAX_JWW_RENDER_ENTITIES * DEFAULT_MAX_TILES
 _SAFE_DIAGNOSTIC_CODE = re.compile(r"^[EW]_[A-Z0-9_]{1,80}$")
+_SECRET_LIKE_DIAGNOSTIC = re.compile(
+    r"(?:api[\s_-]*key|access[\s_-]*token|authorization|bearer(?:\s|$)|"
+    r"password|passwd|secret|AIza[0-9A-Za-z_-]{16,}|sk-[0-9A-Za-z_-]{8,})",
+    re.IGNORECASE,
+)
+_UNSAFE_DIAGNOSTIC_VALUE = object()
 
 
-def _safe_diagnostic_value(value: Any, *, depth: int = 0) -> Any:
-    """タイル競合の値だけを有限なJSON互換値へ制限する。"""
+def _safe_diagnostic_text(value: Any, *, max_length: int) -> str | None:
+    """Return a short non-secret diagnostic label, never arbitrary AI payload."""
 
-    if value is None or isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        try:
-            number = float(value)
-        except OverflowError:
-            return None
-        return value if math.isfinite(number) else None
-    if isinstance(value, str):
-        return value[:200]
-    if depth >= 2:
+    if not isinstance(value, str):
         return None
-    if isinstance(value, list):
-        return [
-            _safe_diagnostic_value(item, depth=depth + 1)
-            for item in value[:20]
+    text_value = value.strip()
+    if (
+        not text_value
+        or len(text_value) > max_length
+        or _SECRET_LIKE_DIAGNOSTIC.search(text_value)
+        or any(unicodedata.category(char).startswith("C") for char in text_value)
+    ):
+        return None
+    return text_value
+
+
+def _safe_diagnostic_value(field: str, value: Any) -> Any:
+    """Allow only the documented value shape for each tile-conflict field."""
+
+    if field in _TILE_QUANTITY_FIELDS:
+        if value is None:
+            return None
+        if type(value) not in (int, float):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        if isinstance(value, float) and not math.isfinite(value):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        if (
+            value < -_MAX_TILE_CONFLICT_QUANTITY_ABS
+            or value > _MAX_TILE_CONFLICT_QUANTITY_ABS
+        ):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        return value
+    if field in _TILE_LOCATOR_FIELDS:
+        text_value = _safe_diagnostic_text(
+            value, max_length=_MAX_TILE_LOCATOR_LENGTH,
+        )
+        return text_value if text_value is not None else _UNSAFE_DIAGNOSTIC_VALUE
+    if field == "endpoints":
+        if not isinstance(value, list) or len(value) != 2:
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        endpoints = [
+            _safe_diagnostic_text(item, max_length=_MAX_TILE_LOCATOR_LENGTH)
+            for item in value
         ]
-    if isinstance(value, dict):
-        return {
-            str(key)[:80]: _safe_diagnostic_value(item, depth=depth + 1)
-            for key, item in list(value.items())[:20]
-            if isinstance(key, str)
-            and not any(token in key.lower() for token in ("raw", "prompt", "image"))
-        }
-    return None
+        if any(endpoint is None for endpoint in endpoints):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        return endpoints
+    return _UNSAFE_DIAGNOSTIC_VALUE
+
+
+def _safe_bounded_int(
+    value: Any,
+    *,
+    maximum: int,
+    minimum: int = 0,
+) -> int | None:
+    """Validate an integer without float/string conversion of attacker-sized ints."""
+
+    if type(value) is not int:
+        return None
+    if value < minimum or value > maximum:
+        return None
+    return value
 
 
 def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
@@ -111,9 +165,11 @@ def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
             detail = {}
 
         if code == "W_TILE_CONFLICT" and severity == "review":
-            identity = detail.get("identity")
+            identity = _safe_diagnostic_text(
+                detail.get("identity"), max_length=240,
+            )
             conflicts = detail.get("conflicts")
-            if not isinstance(identity, str) or not isinstance(conflicts, list):
+            if identity is None or not isinstance(conflicts, list):
                 continue
             clean_conflicts: list[dict[str, Any]] = []
             for conflict in conflicts[:50]:
@@ -124,48 +180,72 @@ def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
                     continue
                 tile_ids = [
                     tile_id for tile_id in conflict.get("tile_ids", [])[:20]
-                    if isinstance(tile_id, int) and not isinstance(tile_id, bool)
-                    and tile_id >= 0
+                    if _safe_bounded_int(
+                        tile_id, maximum=DEFAULT_MAX_TILES - 1,
+                    ) is not None
                 ] if isinstance(conflict.get("tile_ids"), list) else []
+                chosen_value = _safe_diagnostic_value(
+                    field, conflict.get("chosen_value"),
+                )
+                chosen_tile_id = _safe_bounded_int(
+                    conflict.get("chosen_tile_id"),
+                    maximum=DEFAULT_MAX_TILES - 1,
+                )
+                chosen_item_index = _safe_bounded_int(
+                    conflict.get("chosen_item_index"),
+                    maximum=MAX_JWW_RENDER_ENTITIES - 1,
+                )
+                if (
+                    chosen_value is _UNSAFE_DIAGNOSTIC_VALUE
+                    or chosen_tile_id is None
+                    or chosen_item_index is None
+                ):
+                    continue
                 clean_choices = []
                 raw_choices = conflict.get("choices")
                 if isinstance(raw_choices, list):
                     for choice in raw_choices[:20]:
                         if not isinstance(choice, dict):
                             continue
-                        tile_id = choice.get("tile_id")
-                        item_index = choice.get("item_index")
-                        if not all(
-                            isinstance(item, int) and not isinstance(item, bool) and item >= 0
-                            for item in (tile_id, item_index)
+                        tile_id = _safe_bounded_int(
+                            choice.get("tile_id"),
+                            maximum=DEFAULT_MAX_TILES - 1,
+                        )
+                        item_index = _safe_bounded_int(
+                            choice.get("item_index"),
+                            maximum=MAX_JWW_RENDER_ENTITIES - 1,
+                        )
+                        value = _safe_diagnostic_value(field, choice.get("value"))
+                        if (
+                            tile_id is None
+                            or item_index is None
+                            or value is _UNSAFE_DIAGNOSTIC_VALUE
                         ):
                             continue
                         clean_choices.append({
                             "tile_id": tile_id,
                             "item_index": item_index,
-                            "value": _safe_diagnostic_value(choice.get("value")),
+                            "value": value,
                         })
+                if len(clean_choices) < 2:
+                    continue
                 clean_conflicts.append({
                     "field": field,
                     "tile_ids": tile_ids,
-                    "chosen_value": _safe_diagnostic_value(
-                        conflict.get("chosen_value")
-                    ),
-                    "chosen_tile_id": conflict.get("chosen_tile_id")
-                    if isinstance(conflict.get("chosen_tile_id"), int) else None,
-                    "chosen_item_index": conflict.get("chosen_item_index")
-                    if isinstance(conflict.get("chosen_item_index"), int) else None,
+                    "chosen_value": chosen_value,
+                    "chosen_tile_id": chosen_tile_id,
+                    "chosen_item_index": chosen_item_index,
                     "choices": clean_choices,
                 })
             if not clean_conflicts:
                 continue
             page_tile_ids = [
                 tile_id for tile_id in detail.get("tile_ids", [])[:20]
-                if isinstance(tile_id, int) and not isinstance(tile_id, bool)
-                and tile_id >= 0
+                if _safe_bounded_int(
+                    tile_id, maximum=DEFAULT_MAX_TILES - 1,
+                ) is not None
             ] if isinstance(detail.get("tile_ids"), list) else []
             fields = "・".join(item["field"] for item in clean_conflicts)
-            identity = identity[:240]
             safe.append({
                 "code": code,
                 "severity": "review",
@@ -218,25 +298,37 @@ def _safe_tiled_import(
 ) -> dict[str, Any]:
     summary: dict[str, Any] = {"enabled": True}
     if isinstance(raw_summary, dict):
-        for key in (
-            "tile_count", "raw_observation_count", "duplicate_count", "conflict_count",
-        ):
-            value = raw_summary.get(key)
-            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        count_limits = {
+            "tile_count": DEFAULT_MAX_TILES,
+            "raw_observation_count": _MAX_TILED_OBSERVATION_COUNT,
+            "duplicate_count": _MAX_TILED_OBSERVATION_COUNT,
+            "conflict_count": _MAX_TILED_OBSERVATION_COUNT,
+        }
+        for key, maximum in count_limits.items():
+            value = _safe_bounded_int(raw_summary.get(key), maximum=maximum)
+            if value is not None:
                 summary[key] = value
         page_size = raw_summary.get("page_size")
         if isinstance(page_size, dict):
-            width = page_size.get("width_px")
-            height = page_size.get("height_px")
-            if all(
-                isinstance(value, int) and not isinstance(value, bool) and value > 0
-                for value in (width, height)
-            ):
+            width = _safe_bounded_int(
+                page_size.get("width_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+            )
+            height = _safe_bounded_int(
+                page_size.get("height_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+            )
+            if width is not None and height is not None:
                 summary["page_size"] = {"width_px": width, "height_px": height}
-    for key in ("render_long_side", "entity_count"):
-        value = preprocess_meta.get(key)
-        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-            summary[key] = value
+    if isinstance(preprocess_meta, dict):
+        preprocess_limits = {
+            "render_long_side": (1, MAX_JWW_LONG_SIDE),
+            "entity_count": (0, MAX_JWW_RENDER_ENTITIES),
+        }
+        for key, (minimum, maximum) in preprocess_limits.items():
+            value = _safe_bounded_int(
+                preprocess_meta.get(key), minimum=minimum, maximum=maximum,
+            )
+            if value is not None:
+                summary[key] = value
     return summary
 
 
