@@ -136,3 +136,49 @@ trueになります。非丸め合計・部材ごとの3桁丸め和・3Dソリ�
 
 幾何Bの差は製品の接触控除処理を通した結果であり、前節の施工条件が未確定のため、
 この値を実施工netの独立正解としては採用しません。
+
+## 2026-08-31 重複タイル統合の決定論的受入
+
+`verify_tiled_merge.py`は固定済みの`ground-truth.json`だけを読み、8192×5786pxの
+ページへ364部材の`source_bbox`を投影します。productionと同じ3072px・overlap 320px・
+最大12タイルの計画を使い、正面積で交差する全タイルへclipしたtile-local bboxを
+`TiledExtractionService.merge_tile_results()`へ渡します。原本JWW、DB、Gemini APIには
+アクセスしません。
+
+受入結果は次のとおりです。
+
+- 6タイルの観測数: `[90, 119, 63, 56, 75, 39]`
+- raw観測442件 → 重複78件を統合 → FND 96 / COL 96 / FGB 172、合計364件
+- strong locator identityと数量tupleが固定正解へ一致、競合・finding 0
+- clipしたbboxを統合後、原bboxとの最大絶対誤差1e-12以下
+- anchorはX12-Y1のCOLだけ、pickup順は1〜364
+- tile順と各tile内観測順を逆転してもnormalized結果が同一
+
+FGBの`source_bbox`は梁全長の外形ではなく符号文字の証拠領域です。そのため同じ符号の
+物理梁を、符号にground beam idを混ぜず、方向・順不同の始終点・直交通り芯を加えた
+strong locatorで区別する検証です。
+
+リポジトリをread-only mountし、結果を一時ディレクトリへ2回生成してbyte一致を確認します。
+
+```bash
+result_dir="$(mktemp -d)"
+for run in 1 2; do
+  docker run --rm --entrypoint python \
+    -e PYTHONPATH=/workspace/backend \
+    -v "$PWD:/workspace:ro" \
+    -v "$result_dir:/output" \
+    formwork-cad-backend:latest \
+    /workspace/docs/verification/2026-08-26-jww-manual-validation/verify_tiled_merge.py \
+    --output "/output/tiled-merge-result-$run.json"
+done
+sha256sum "$result_dir"/tiled-merge-result-*.json
+cmp "$result_dir/tiled-merge-result-1.json" "$result_dir/tiled-merge-result-2.json"
+```
+
+コミット済み`./tiled-merge-result.json`は上記の1回目と同じ決定論的JSONです。productionの
+`ImageTilingService`と`TiledExtractionService`のsource SHAも記録するため、実装変更後は
+再実行が必要です。
+
+この受入が証明するのは**bbox座標変換・重複統合・数量保持**です。Geminiが図面から
+364部材を認識できること、過去の単一要求504がlive環境で解消したこと、プロンプト精度、
+機密原本を使うlive全図取込は証明していません。

@@ -6,6 +6,7 @@
 <style>
   :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #2b2b2b; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  @page { size: A4; margin: 8mm; }
   body {
     font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
     color: var(--ink); line-height: 1.9; font-size: 14px;
@@ -146,7 +147,6 @@
     <b>階を増やす:</b> 編集画面の左メニュー「階」の <span class="btn">＋</span> で階を追加できます。<br>
     同じ間取りの階が続く建物は、<span class="btn">この階を複製</span> を押すと<b>部材ごとコピーした新しい階</b>が作れて早いです
     （例: 基準階を1つ作り、2F〜9Fへ複製）。階名の変更は <span class="btn">✎</span>、削除は <span class="btn">🗑</span> です。
-  </div>
 </div>
 
 <h2>STEP 3　図面を取り込む</h2>
@@ -221,7 +221,11 @@
 <div class="callout">
   <b>JWWについて:</b> Jw_cadからPDFへ書き出す必要はありません。JWW原本を方法Aで選ぶと、
   原本のまま保管し、ソフト内部で表示用画像を作ってAIが読み取ります。
-  大判の全体図は一度のAI読取が時間切れになる場合があるため、必要な範囲や頁に分けてお試しください。<br>
+  大判の全体図は、ソフト内部で<b>重なりのある複数領域へ自動分割</b>して順番に読み取り、
+  同じ部材を統合します。手作業で頁や範囲へ分割する必要はありませんが、小規模図面より時間がかかります。
+  進捗欄には「図面全体の解析」「タイル n/N」の順で表示されます。領域の読取失敗や位置の矛盾を
+  検出した場合は、誤った一部結果を確定せず、取込を止めて理由を表示します。表示理由を確認して再実行し、
+  取込後は必ず元図と見比べてください。AI結果は大判JWWでも下書きです。<br>
   <b>対応形式・上限:</b> JWWは64MBまで。PDF・PNG・JPEG/JPG/JFIF・WebP・BMP・TIFF/TIFは
   1ファイル300MBまでで、複数ページPDF/TIFFにも対応します。<br>
   <b>DWGについて:</b> 直接取込には未対応です。CADからDXFまたはPDFへ書き出してください。
@@ -348,7 +352,7 @@
 </table>
 
 <footer>
-  発行日: 2026年8月26日（第3版: JWW・追加画像形式・DXFを図面ファイル取込へ統合）　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）<br>
+  発行日: 2026年8月31日（第4版: 大判JWWの自動分割・重複統合と安全停止を反映）　／　担当: ＿＿＿＿＿＿＿＿（連絡先: ＿＿＿＿＿＿＿＿）<br>
   ※ 画面の文言・構成は改良により変わることがあります。
 </footer>
 
