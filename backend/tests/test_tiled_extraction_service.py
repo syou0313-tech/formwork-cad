@@ -252,6 +252,114 @@ async def test_nonpositive_dimensions_or_missing_grid_tables_fail_before_tiles(d
     assert ai.tile_calls == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "grid_labels_x",
+    [
+        [
+            {"label": "X1", "position": -0.1},
+            {"label": "X3", "position": 20.0},
+        ],
+        [
+            {"label": "X1", "position": 0.0},
+            {"label": "X4", "position": 21.0},
+        ],
+        [
+            {"label": "X1", "position": 0.5},
+            {"label": "X3", "position": 20.0},
+        ],
+        [
+            {"label": "X1", "position": 0.0},
+            {"label": "X3", "position": 19.0},
+        ],
+        [
+            {"label": "X1", "position": 0.0100005},
+            {"label": "X3", "position": 20.0},
+        ],
+    ],
+    ids=(
+        "negative",
+        "out_of_range",
+        "nonzero_origin",
+        "width_max_mismatch",
+        "just_over_tolerance",
+    ),
+)
+async def test_invalid_grid_extents_fail_before_tile_calls(grid_labels_x):
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    dimensions = copy.deepcopy(_context()["building_dimensions"])
+    dimensions["grid_labels_x"] = grid_labels_x
+    ai = FakeAI(context=_context(building_dimensions=dimensions))
+
+    result = await service.extract(_png(), ai, uuid4())
+
+    assert result["success"] is False
+    assert result["error_code"] == "E_TILE_CONTEXT_CONFLICT"
+    assert ai.tile_calls == []
+
+
+@pytest.mark.asyncio
+async def test_grid_rounding_tolerance_builds_one_shared_sanitized_anchor_context():
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    dimensions = {
+        "width": 20.0,
+        "depth": 8.0,
+        "grid_labels_x": [
+            {"label": "Ｘ－３", "position": 20.0},
+            {"label": "Ｘ－１", "position": 0.01},
+            {"label": "X2", "position": 10.0},
+        ],
+        "grid_labels_y": [
+            {"label": "Ｙ－２", "position": 7.995},
+            {"label": "Ｙ－１", "position": 0.004},
+        ],
+        "grid_spacings_x": [10.0, 10.0],
+        "grid_spacings_y": [8.0],
+        "nested_sentinel": {"raw": "must-not-reach-tiles-or-result"},
+    }
+    context = _context(building_dimensions=dimensions)
+    context["raw_response"] = "must-not-reach-tiles-or-result"
+    context["scale_info"]["unknown"] = {"raw": "must-not-reach-tiles-or-result"}
+    ai = FakeAI(
+        context=context,
+        tile_results={
+            0: {
+                "success": True,
+                "members": [_member(grid_x="X1", grid_y="Y1")],
+            }
+        },
+    )
+
+    result = await service.extract(_png(), ai, uuid4())
+
+    assert result["success"] is True
+    shared_context = ai.tile_calls[0][4]
+    assert all(call[4] is shared_context for call in ai.tile_calls)
+    assert shared_context["building_dimensions"]["grid_labels_x"] == [
+        {"label": "X1", "position": 0.0},
+        {"label": "X2", "position": 10.0},
+        {"label": "X3", "position": 20.0},
+    ]
+    assert shared_context["building_dimensions"]["grid_labels_y"] == [
+        {"label": "Y1", "position": 0.0},
+        {"label": "Y2", "position": 8.0},
+    ]
+    assert shared_context["canonical_anchor"] == {
+        "grid_x": {"label": "X3", "position": 20.0},
+        "grid_y": {"label": "Y1", "position": 0.0},
+    }
+    assert "grid_spacings_x" not in shared_context["building_dimensions"]
+    assert "grid_spacings_y" not in shared_context["building_dimensions"]
+    assert "must-not-reach-tiles-or-result" not in json.dumps(
+        shared_context, ensure_ascii=False
+    )
+    encoded_result = json.dumps(result, ensure_ascii=False)
+    assert "canonical_anchor" not in encoded_result
+    assert "must-not-reach-tiles-or-result" not in encoded_result
+    assert result["building_dimensions"]["grid_spacings_x"] == [10.0, 10.0]
+    assert result["building_dimensions"]["grid_spacings_y"] == [8.0]
+
+
 def _tile_results_for_overlap(member_left, member_right):
     tiles = ImageTilingService(tile_size=400, overlap=100).plan((700, 700))
     return [
@@ -297,6 +405,68 @@ def test_overlap_duplicate_merges_and_owner_core_selects_whole_observation():
     )
     assert merged.raw_observation_count == 2
     assert merged.duplicate_count == 1
+
+
+@pytest.mark.parametrize(
+    ("field_name", "present_value"),
+    [
+        ("width", 0.9),
+        ("depth", 0.9),
+        ("height", 4.0),
+        ("pos_z", 1.2),
+        ("properties.count", 0),
+        ("properties.step_count", 12),
+        ("properties.pitch_mm", 450.0),
+        ("properties.riser", 180.0),
+        ("properties.tread", 250.0),
+    ],
+)
+def test_missing_contract_quantity_conflicts_with_present_value(
+    field_name, present_value
+):
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    left = _member(
+        grid_x="X2", grid_y="Y1", bbox=[0.825, 0.25, 0.925, 0.35]
+    )
+    right = _member(
+        grid_x="X2", grid_y="Y1", bbox=[0.0875, 0.25, 0.1875, 0.35]
+    )
+    left["observation_marker"] = "loser"
+    right["observation_marker"] = "winner"
+    if field_name.startswith("properties."):
+        property_name = field_name.split(".", 1)[1]
+        left["properties"] = {property_name: present_value}
+        right["properties"] = {}
+    else:
+        left[field_name] = present_value
+        right[field_name] = None
+
+    tile_results = _tile_results_for_overlap(left, right)
+    merged = service.merge_tile_results(_context(), tile_results)
+    reversed_merge = service.merge_tile_results(_context(), list(reversed(tile_results)))
+
+    assert merged.success is True
+    assert merged.as_normalized_dict() == reversed_merge.as_normalized_dict()
+    assert len(merged.findings) == 1
+    conflict = merged.findings[0]["detail"]["conflicts"]
+    assert conflict == [
+        {
+            "field": field_name,
+            "choices": [
+                {"tile_id": 0, "item_index": 0, "value": present_value},
+                {"tile_id": 1, "item_index": 0, "value": None},
+            ],
+            "tile_ids": [0, 1],
+            "chosen_value": None,
+            "chosen_tile_id": 1,
+            "chosen_item_index": 0,
+        }
+    ]
+    assert merged.members[0]["observation_marker"] == "winner"
+    if field_name.startswith("properties."):
+        assert merged.members[0]["properties"] == {}
+    else:
+        assert merged.members[0][field_name] is None
 
 
 def test_strong_grid_identity_ignores_raw_relative_noise_and_derives_coordinates():

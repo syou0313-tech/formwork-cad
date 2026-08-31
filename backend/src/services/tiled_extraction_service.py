@@ -30,6 +30,10 @@ from src.services.member_schedule_service import normalize_symbol
 METRE_CONFLICT_TOLERANCE = 0.001
 MILLIMETRE_CONFLICT_TOLERANCE = 1.0
 GRID_POSITION_TOLERANCE = 1e-6
+# Overview measurements can differ by a few millimetres after OCR/scale
+# conversion. Origins and outer-grid extents within one centimetre are clamped
+# to the declared page dimensions; larger disagreements reject the context.
+CONTEXT_GRID_TOLERANCE_METRES = 0.01
 # Full-width observations in adjacent default tiles overlap by about 0.055 IoU.
 # A 0.05 floor keeps those clipped observations mergeable while the same-tile
 # uniqueness guard below prevents weak many-to-one chains.
@@ -53,6 +57,19 @@ _INTERNAL_MEMBER_KEYS = frozenset(
         "core_px", "ownership_core_px", "provenance",
     }
 )
+_CONTRACT_QUANTITY_FIELDS = frozenset(
+    {
+        "width",
+        "depth",
+        "height",
+        "pos_z",
+        "properties.count",
+        "properties.step_count",
+        "properties.pitch_mm",
+        "properties.riser",
+        "properties.tread",
+    }
+)
 
 
 class _ContextConflict(ValueError):
@@ -61,6 +78,8 @@ class _ContextConflict(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class _GridContext:
+    width: float
+    depth: float
     x: dict[str, float]
     y: dict[str, float]
 
@@ -247,9 +266,10 @@ class TiledExtractionService:
             return self._failure(code=code, step="AI_CONTEXT", message=message)
 
         try:
-            self._validate_context(context_result)
+            grids = self._validate_context(context_result)
         except _ContextConflict as exc:
             return self._context_failure(str(exc))
+        tile_context = self._build_tile_context(context_result, grids)
 
         crops = self.tiler.crop_png(page_png, tiles)
         tile_results: list[tuple[TileDescriptor, dict[str, Any]]] = []
@@ -258,7 +278,7 @@ class TiledExtractionService:
             try:
                 result = await ai_service.extract_anchor_tile(
                     crop.image_data,
-                    context_result,
+                    tile_context,
                     crop.tile.as_metadata(),
                     project_id,
                     mime_type="image/png",
@@ -274,7 +294,7 @@ class TiledExtractionService:
                 return self._incomplete_tile_failure(crop.tile, source_code)
             tile_results.append((crop.tile, result))
 
-        merged = self.merge_tile_results(context_result, tile_results)
+        merged = self.merge_tile_results(tile_context, tile_results)
         if not merged.success:
             message = merged.error or user_message("E_TILE_CONTEXT_CONFLICT")
             return self._failure(
@@ -297,13 +317,16 @@ class TiledExtractionService:
         model_fallback = bool(context_result.get("model_fallback")) or any(
             bool(result.get("model_fallback")) for _, result in tile_results
         )
+        legacy_dimensions = self._legacy_building_dimensions(
+            context_result, tile_context
+        )
         return {
             "success": True,
             "members": merged.members,
-            "building_dimensions": copy.deepcopy(context_result["building_dimensions"]),
+            "building_dimensions": legacy_dimensions,
             "page_type": context_result.get("page_type"),
             "page_type_reason": context_result.get("page_type_reason"),
-            "scale_info": copy.deepcopy(context_result.get("scale_info")),
+            "scale_info": copy.deepcopy(tile_context.get("scale_info")),
             "model_used": model_used,
             "model_fallback": model_fallback,
             "tiled_import": {
@@ -345,6 +368,47 @@ class TiledExtractionService:
         return grid
 
     @classmethod
+    def _validate_axis_extent(
+        cls, grid: dict[str, float], dimension: float, axis: str
+    ) -> dict[str, float]:
+        """Validate and clamp an axis within the documented 1cm OCR tolerance."""
+
+        positions = tuple(grid.values())
+        origin = min(positions)
+        outer = max(positions)
+
+        def outside_tolerance(delta: float) -> bool:
+            return delta > CONTEXT_GRID_TOLERANCE_METRES and not math.isclose(
+                delta,
+                CONTEXT_GRID_TOLERANCE_METRES,
+                rel_tol=0.0,
+                abs_tol=1e-12,
+            )
+
+        if outside_tolerance(abs(origin)):
+            raise _ContextConflict(f"{axis}_grid_origin_not_zero")
+        if any(position < 0 or position > dimension for position in positions):
+            raise _ContextConflict(f"{axis}_grid_position_out_of_range")
+        if outside_tolerance(abs(outer - dimension)):
+            raise _ContextConflict(f"{axis}_grid_extent_mismatch")
+        if outside_tolerance(abs((outer - origin) - dimension)):
+            raise _ContextConflict(f"{axis}_grid_span_mismatch")
+
+        normalized: dict[str, float] = {}
+        for label, position in grid.items():
+            if math.isclose(
+                position, origin, rel_tol=0.0, abs_tol=GRID_POSITION_TOLERANCE
+            ):
+                normalized[label] = 0.0
+            elif math.isclose(
+                position, outer, rel_tol=0.0, abs_tol=GRID_POSITION_TOLERANCE
+            ):
+                normalized[label] = dimension
+            else:
+                normalized[label] = position
+        return normalized
+
+    @classmethod
     def _validate_context(cls, context: dict[str, Any]) -> _GridContext:
         if context.get("page_type") not in (None, "FLOOR_PLAN"):
             raise _ContextConflict("page_is_not_floor_plan")
@@ -355,10 +419,90 @@ class TiledExtractionService:
         depth = cls._finite_number(dimensions.get("depth"))
         if width is None or depth is None or width <= 0 or depth <= 0:
             raise _ContextConflict("nonpositive_building_dimensions")
+        x_grid = cls._validate_grid_table(dimensions.get("grid_labels_x"), "x")
+        y_grid = cls._validate_grid_table(dimensions.get("grid_labels_y"), "y")
         return _GridContext(
-            x=cls._validate_grid_table(dimensions.get("grid_labels_x"), "x"),
-            y=cls._validate_grid_table(dimensions.get("grid_labels_y"), "y"),
+            width=width,
+            depth=depth,
+            x=cls._validate_axis_extent(x_grid, width, "x"),
+            y=cls._validate_axis_extent(y_grid, depth, "y"),
         )
+
+    @staticmethod
+    def _anchor_label(grid: dict[str, float], position: float) -> str:
+        """Choose one normalized label deterministically when aliases coincide."""
+
+        return min(label for label, value in grid.items() if value == position)
+
+    @classmethod
+    def _build_tile_context(
+        cls, context: dict[str, Any], grids: _GridContext
+    ) -> dict[str, Any]:
+        """Build the primitive-only context object shared by every tile call."""
+
+        scale = context.get("scale_info")
+        sanitized_scale = None
+        if isinstance(scale, dict):
+            sanitized_scale = {
+                key: scale[key]
+                for key in ("unit", "scale")
+                if isinstance(scale.get(key), str)
+            }
+        eastmost = grids.eastmost
+        southmost = grids.southmost
+        return {
+            "page_type": (
+                context.get("page_type")
+                if isinstance(context.get("page_type"), str)
+                else None
+            ),
+            "building_dimensions": {
+                "width": grids.width,
+                "depth": grids.depth,
+                "grid_labels_x": [
+                    {"label": label, "position": position}
+                    for label, position in sorted(
+                        grids.x.items(), key=lambda item: (item[1], item[0])
+                    )
+                ],
+                "grid_labels_y": [
+                    {"label": label, "position": position}
+                    for label, position in sorted(
+                        grids.y.items(), key=lambda item: (item[1], item[0])
+                    )
+                ],
+            },
+            "scale_info": sanitized_scale,
+            "canonical_anchor": {
+                "grid_x": {
+                    "label": cls._anchor_label(grids.x, eastmost),
+                    "position": eastmost,
+                },
+                "grid_y": {
+                    "label": cls._anchor_label(grids.y, southmost),
+                    "position": southmost,
+                },
+            },
+        }
+
+    @classmethod
+    def _legacy_building_dimensions(
+        cls, context: dict[str, Any], tile_context: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Project sanitized dimensions while retaining valid legacy spacings."""
+
+        result = copy.deepcopy(tile_context["building_dimensions"])
+        source = context.get("building_dimensions")
+        if not isinstance(source, dict):
+            return result
+        for key in ("grid_spacings_x", "grid_spacings_y"):
+            raw_values = source.get(key)
+            if not isinstance(raw_values, list):
+                continue
+            values = [cls._finite_number(value) for value in raw_values]
+            if all(value is not None and value >= 0 for value in values):
+                result[key] = values
+        return result
 
     @staticmethod
     def _grid_location_pair(
@@ -701,7 +845,7 @@ class TiledExtractionService:
             choices = []
             for observation in cluster:
                 value = cls._field_value(observation.member, field_name)
-                if value is not None:
+                if value is not None or field_name in _CONTRACT_QUANTITY_FIELDS:
                     choices.append(
                         {
                             "tile_id": observation.tile.tile_id,

@@ -303,6 +303,9 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 - X方向・Y方向それぞれの全通り芯ラベルとグローバル位置(m)
   grid_labels_x / grid_labels_y は label と position の明示的な表にする
   Xは西を0として東へ、Yは南を0として北へ同じ座標系で増加させる
+  width / depth はそれぞれ最外X/Y通り間の距離にする
+- 後続タイルの正典アンカーは「最東のX通り × 最南のY通り」の交点とする
+  アンカー自体をAI応答に追加せず、通り芯表から後段が決定的に導出する
 - scale_info.unit / scale
 
 同じ正規化ラベルに矛盾する位置を作らないでください。
@@ -404,6 +407,11 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 
 厳守事項:
 - すべてのタイルで同じグローバル座標系と同じアンカーを使う。
+- global_context.canonical_anchor の正規化済みlabel/positionが全タイル共通の正典アンカーである。
+- 通り芯で座標を特定できない場合だけ、relative_x / relative_y をその
+  canonical_anchor からのm単位の距離（東・北を正）で返す。
+  relative_x = member_global_x - canonical_anchor.grid_x.position
+  relative_y = member_global_y - canonical_anchor.grid_y.position
 - 切り抜き境界は部材端ではない。境界で途切れて見えても、部材寸法をcrop寸法にしない。
 - 重複領域に見える部材も省略せず報告する。後段が決定論的に統合する。
 - このタイルに見えない部材を創作しない。
@@ -418,19 +426,14 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 出力は members だけにし、building_dimensionsや別タイルの部材は返さない。"""
         context_payload = {
             "page_type": global_context.get("page_type"),
-            "page_type_reason": global_context.get("page_type_reason"),
             "building_dimensions": global_context.get("building_dimensions"),
             "scale_info": global_context.get("scale_info"),
+            "canonical_anchor": global_context.get("canonical_anchor"),
         }
         metadata_payload = {
             key: tile_metadata.get(key)
             for key in ("tile_id", "row", "col", "page_size", "window_px", "core_px")
         }
-        user_prompt = (
-            "以下の全頁文脈とタイル位置を固定して、このcrop内に見える部材だけを抽出してください。\n"
-            f"global_context={json.dumps(context_payload, ensure_ascii=False, sort_keys=True)}\n"
-            f"tile_metadata={json.dumps(metadata_payload, ensure_ascii=False, sort_keys=True)}"
-        )
         member_properties = {
             "type": {"type": "STRING"},
             "name": {"type": "STRING"},
@@ -480,6 +483,17 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             "required": ["members"],
         }
         try:
+            context_json = json.dumps(
+                context_payload, ensure_ascii=False, sort_keys=True
+            )
+            metadata_json = json.dumps(
+                metadata_payload, ensure_ascii=False, sort_keys=True
+            )
+            user_prompt = (
+                "以下の全頁文脈とタイル位置を固定して、このcrop内に見える部材だけを抽出してください。\n"
+                f"global_context={context_json}\n"
+                f"tile_metadata={metadata_json}"
+            )
             return await self.gemini.analyze_with_prompt(
                 image_data=image_data,
                 system_prompt=system_prompt,

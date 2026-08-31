@@ -1,5 +1,6 @@
 """Structured Gemini contracts for tiled anchor extraction."""
 
+import json
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -28,7 +29,9 @@ async def test_context_call_has_no_member_enumeration_and_preserves_gemini_error
     assert "members" not in schema["properties"]
     dimensions = schema["properties"]["building_dimensions"]["properties"]
     assert {"grid_labels_x", "grid_labels_y"} <= dimensions.keys()
+    assert "canonical_anchor" not in schema["properties"]
     assert "部材を列挙" in kwargs["system_prompt"]
+    assert "最東のX通り × 最南のY通り" in kwargs["system_prompt"]
 
 
 @pytest.mark.asyncio
@@ -42,8 +45,18 @@ async def test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules():
         "building_dimensions": {
             "width": 10,
             "depth": 8,
-            "grid_labels_x": [{"label": "X1", "position": 0}],
-            "grid_labels_y": [{"label": "Y1", "position": 0}],
+            "grid_labels_x": [
+                {"label": "X1", "position": 0.0},
+                {"label": "X2", "position": 10.0},
+            ],
+            "grid_labels_y": [
+                {"label": "Y1", "position": 0.0},
+                {"label": "Y2", "position": 8.0},
+            ],
+        },
+        "canonical_anchor": {
+            "grid_x": {"label": "X2", "position": 10.0},
+            "grid_y": {"label": "Y1", "position": 0.0},
         },
     }
     metadata = {
@@ -68,6 +81,11 @@ async def test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules():
         "重複領域",
         "創作しない",
         "m単位",
+        "canonical_anchor",
+        "relative_x / relative_y",
+        "relative_x = member_global_x - canonical_anchor.grid_x.position",
+        "relative_y = member_global_y - canonical_anchor.grid_y.position",
+        "東・北を正",
         "grid_x と grid_y",
         "from_grid / to_grid",
     ):
@@ -96,6 +114,13 @@ async def test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules():
     item_schema = kwargs["response_schema"]["properties"]["members"]["items"]
     assert "bbox_2d" in item_schema["required"]
     assert member_fields["bbox_2d"].get("nullable") is not True
+    context_line = next(
+        line
+        for line in kwargs["user_prompt"].splitlines()
+        if line.startswith("global_context=")
+    )
+    prompt_context = json.loads(context_line.removeprefix("global_context="))
+    assert prompt_context["canonical_anchor"] == context["canonical_anchor"]
 
 
 @pytest.mark.asyncio
