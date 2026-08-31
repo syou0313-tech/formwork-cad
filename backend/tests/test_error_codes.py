@@ -39,6 +39,16 @@ class TestUserMessage:
         for template in ERROR_MESSAGES.values():
             assert "NoneType" not in template
 
+    def test_tiled_extraction_codes_have_actionable_japanese_messages(self):
+        for code in (
+            "E_TILE_INCOMPLETE",
+            "E_TILE_CONTEXT_CONFLICT",
+            "W_TILE_CONFLICT",
+        ):
+            message = user_message(code, tile_id=2, identity="COL:C1@X1/Y1", fields="width")
+            assert message != ERROR_MESSAGES["E_INTERNAL"]
+            assert any("぀" <= char <= "鿿" for char in message)
+
 
 class TestClassifyException:
     def test_rate_limit_by_429(self):
