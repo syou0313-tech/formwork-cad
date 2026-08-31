@@ -26,20 +26,20 @@ describe('CoordinateService', () => {
             expect(result.y).toBe(500)
         })
 
-        it('Z方向の正座標が上に移動する（Y反転）', () => {
-            const result = service.worldToScreen({ x: 0, y: 0, z: 1 })
+        it('Y方向の正座標が上に移動する（スクリーンY反転）', () => {
+            const result = service.worldToScreen({ x: 0, y: 1, z: 0 })
             expect(result.x).toBe(500)
             expect(result.y).toBe(450) // 500 - 1*50
         })
 
         it('Y座標（高さ）は無視される', () => {
-            const result = service.worldToScreen({ x: 0, y: 10, z: 0 })
+            const result = service.worldToScreen({ x: 0, y: 0, z: 10 })
             expect(result.x).toBe(500)
             expect(result.y).toBe(500)
         })
 
         it('複合座標が正しく変換される', () => {
-            const result = service.worldToScreen({ x: 2, y: 5, z: 3 })
+            const result = service.worldToScreen({ x: 2, y: 3, z: 5 })
             expect(result.x).toBe(600) // 500 + 2*50
             expect(result.y).toBe(350) // 500 - 3*50
         })
@@ -62,12 +62,12 @@ describe('CoordinateService', () => {
         it('上方向がZ正方向に変換される', () => {
             const result = service.screenToWorld({ x: 500, y: 450 })
             expect(result.x).toBe(0)
-            expect(result.z).toBe(1)
+            expect(result.y).toBe(1)
         })
 
         it('高さを指定できる', () => {
             const result = service.screenToWorld({ x: 500, y: 500 }, 5)
-            expect(result.y).toBe(5)
+            expect(result.z).toBe(5)
         })
     })
 
@@ -110,16 +110,16 @@ describe('CoordinateService', () => {
     })
 
     describe('worldToThree / threeToWorld', () => {
-        it('座標がそのまま渡される（同一座標系）', () => {
+        it('建築座標をThree.js座標へ軸変換する', () => {
             const point = { x: 1, y: 2, z: 3 }
             const threePoint = service.worldToThree(point)
-            expect(threePoint).toEqual(point)
+            expect(threePoint).toEqual({ x: 1, y: 3, z: -2 })
         })
 
-        it('Three.js座標がWorldに戻る', () => {
+        it('Three.js座標を建築座標へ戻す', () => {
             const point = { x: 5, y: 10, z: 15 }
             const worldPoint = service.threeToWorld(point)
-            expect(worldPoint).toEqual(point)
+            expect(worldPoint).toEqual({ x: 5, y: -15, z: 10 })
         })
     })
 })
