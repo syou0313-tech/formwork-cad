@@ -275,7 +275,10 @@ class ImageTilingService:
         for value in bbox:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError("bbox values must be finite numbers")
-            number = float(value)
+            try:
+                number = float(value)
+            except OverflowError as exc:
+                raise ValueError("bbox values must be finite numbers") from exc
             if not math.isfinite(number):
                 raise ValueError("bbox values must be finite numbers")
             values.append(number)

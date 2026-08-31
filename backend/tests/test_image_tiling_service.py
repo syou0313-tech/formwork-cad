@@ -297,6 +297,7 @@ def test_bbox_mapping_uses_actual_window_dimensions_including_edge_tile():
         [0, 0.7, 1, 0.2],
         [0, float("nan"), 1, 1],
         [0, True, 1, 1],
+        [0, 0, 10**400, 1],
     ],
 )
 def test_invalid_local_bbox_fails_explicitly(bbox):

@@ -310,9 +310,15 @@ async def test_context_ai_failure_is_masked_without_leaking_raw_content():
         },
         {"width": 20.0, "depth": 8.0, "grid_labels_x": [], "grid_labels_y": []},
         {"width": 20.0, "depth": 8.0},
+        {
+            "width": 10**400,
+            "depth": 8.0,
+            "grid_labels_x": [{"label": "X1", "position": 0.0}],
+            "grid_labels_y": [{"label": "Y1", "position": 0.0}],
+        },
     ],
 )
-async def test_nonpositive_dimensions_or_missing_grid_tables_fail_before_tiles(dimensions):
+async def test_invalid_dimensions_or_missing_grid_tables_fail_before_tiles(dimensions):
     service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
     ai = FakeAI(context=_context(building_dimensions=dimensions))
 
@@ -1009,6 +1015,7 @@ def test_mixed_located_and_unlocated_members_fail_instead_of_coercing_to_origin(
         ("properties.tread", float("inf")),
         ("properties.pitch_mm", "450"),
         ("properties.count", float("-inf")),
+        ("width", 10**400),
     ],
 )
 def test_invalid_nullable_member_numeric_is_rejected(field_name, invalid_value):
@@ -1027,6 +1034,20 @@ def test_invalid_nullable_member_numeric_is_rejected(field_name, invalid_value):
     assert result.success is False
     assert result.error_code == "E_TILE_CONTEXT_CONFLICT"
     assert result.findings[-1]["detail"]["reason"] == "invalid_tile_member_numeric"
+
+
+def test_huge_bbox_integer_is_a_structured_context_conflict():
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    tile = ImageTilingService(tile_size=400, overlap=100).plan((700, 700))[0]
+    member = _member(grid_x="X1", grid_y="Y1", bbox=[0, 0, 10**400, 1])
+
+    result = service.merge_tile_results(
+        _context(), [(tile, {"success": True, "members": [member]})]
+    )
+
+    assert result.success is False
+    assert result.error_code == "E_TILE_CONTEXT_CONFLICT"
+    assert result.findings[-1]["detail"]["reason"] == "invalid_tile_bbox"
 
 
 @pytest.mark.parametrize("properties", [[], "invalid", 1, True])
