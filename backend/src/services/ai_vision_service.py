@@ -33,6 +33,19 @@ class AIVisionService:
         # on_status は 429待機・モデル切替の実況を進捗カードへ流す口（2026-08-06 S5・素通し）
         self.gemini = GeminiService(api_key=api_key, model_pro=model_pro,
                                     model_flash=model_flash, on_status=on_status)
+        # タイル列は逐次処理する。同じ取込でpro→flashへ切り替わった後に
+        # 各タイルで再びpro失敗を待たない。単一画像経路は常に従来どおりpro開始。
+        self._tiled_use_pro = True
+
+    async def _analyze_tiled(self, **kwargs) -> dict[str, Any]:
+        use_pro = self._tiled_use_pro
+        result = await self.gemini.analyze_with_prompt(
+            **kwargs,
+            use_pro=use_pro,
+        )
+        if isinstance(result, dict) and result.get("model_fallback") is True:
+            self._tiled_use_pro = False
+        return result
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"
@@ -367,11 +380,10 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             "required": ["page_type", "building_dimensions"],
         }
         try:
-            return await self.gemini.analyze_with_prompt(
+            return await self._analyze_tiled(
                 image_data=image_data,
                 system_prompt=system_prompt,
                 user_prompt="全タイル共通の頁文脈だけを抽出してください。",
-                use_pro=True,
                 response_schema=response_schema,
                 mime_type=mime_type,
             )
@@ -494,11 +506,10 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                 f"global_context={context_json}\n"
                 f"tile_metadata={metadata_json}"
             )
-            return await self.gemini.analyze_with_prompt(
+            return await self._analyze_tiled(
                 image_data=image_data,
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
-                use_pro=True,
                 response_schema=response_schema,
                 mime_type=mime_type,
             )

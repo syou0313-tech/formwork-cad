@@ -93,9 +93,13 @@ class FakeAI:
 class ProgressSpy:
     def __init__(self):
         self.active_checks = 0
+        self.reports = []
 
     async def ensure_active(self):
         self.active_checks += 1
+
+    async def report(self, phase, progress, message, extra=None):
+        self.reports.append((phase, progress, message, extra))
 
 
 @pytest.mark.asyncio
@@ -118,7 +122,18 @@ async def test_context_once_all_tiles_once_sequential_and_summary_complete():
     assert result["success"] is True
     assert len(ai.context_calls) == 1
     assert [call[0] for call in ai.tile_calls] == [0, 1, 2, 3]
-    assert progress.active_checks == 5
+    assert progress.active_checks == 6
+    percentages = [report[1] for report in progress.reports]
+    assert percentages == sorted(percentages)
+    assert percentages[0] == 15
+    assert percentages[-1] == 44
+    assert "全体" in progress.reports[0][2]
+    assert [report[2] for report in progress.reports[1:]] == [
+        "タイル 1/4 を解析しています",
+        "タイル 2/4 を解析しています",
+        "タイル 3/4 を解析しています",
+        "タイル 4/4 を解析しています",
+    ]
     assert result["tiled_import"] == {
         "tile_count": 4,
         "raw_observation_count": 1,
@@ -172,11 +187,60 @@ async def test_invalid_budget_is_rejected_before_context_or_tile_ai_call():
     service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=3)
     ai = FakeAI()
 
-    with pytest.raises(ValueError, match="3"):
-        await service.extract(_png(), ai, uuid4())
+    result = await service.extract(_png(), ai, uuid4())
 
+    assert result["success"] is False
+    assert result["step"] == "TILE_PLAN"
+    assert result["error_code"] == "E_TILE_CONTEXT_CONFLICT"
     assert ai.context_calls == []
     assert ai.tile_calls == []
+
+
+@pytest.mark.asyncio
+async def test_invalid_png_and_overview_failure_are_structured_without_raw_detail(monkeypatch):
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    ai = FakeAI()
+
+    invalid = await service.extract(b"secret non-png payload", ai, uuid4())
+    assert invalid["success"] is False
+    assert invalid["step"] == "TILE_PLAN"
+    assert invalid["error_code"] == "E_TILE_CONTEXT_CONFLICT"
+    assert "secret non-png payload" not in json.dumps(invalid)
+
+    monkeypatch.setattr(
+        service.tiler,
+        "overview_png",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("raw secret")),
+    )
+    overview = await service.extract(_png(), ai, uuid4())
+    assert overview["success"] is False
+    assert overview["step"] == "TILE_PLAN"
+    assert "raw secret" not in json.dumps(overview)
+
+
+@pytest.mark.asyncio
+async def test_final_post_merge_cancellation_checkpoint_propagates():
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    ai = FakeAI(
+        tile_results={
+            0: {
+                "success": True,
+                "members": [_member(grid_x="X1", grid_y="Y1")],
+            }
+        }
+    )
+
+    class CancelAfterMerge(ProgressSpy):
+        async def ensure_active(self):
+            await super().ensure_active()
+            if self.active_checks == 6:
+                raise RuntimeError("cancelled after merge")
+
+    progress = CancelAfterMerge()
+    with pytest.raises(RuntimeError, match="cancelled after merge"):
+        await service.extract(_png(), ai, uuid4(), progress=progress)
+
+    assert progress.active_checks == 6
 
 
 @pytest.mark.asyncio

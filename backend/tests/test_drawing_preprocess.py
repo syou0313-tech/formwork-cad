@@ -16,7 +16,7 @@ import pytest
 from PIL import Image
 
 from src.services.drawing_preprocess_service import DrawingPreprocessService
-from src.services.jww_preprocess_service import JWW_MAGIC, JWW_MIME
+from src.services.jww_preprocess_service import JWW_MAGIC, JWW_MIME, JwwPreprocessService
 
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -265,6 +265,48 @@ class TestPrepareImage:
         assert meta["source"] == "jww"
         assert meta["source_mime"] == JWW_MIME
         assert meta["entity_count"] == 4
+
+    def test_large_jww_tiling_is_opt_in_and_propagates_render_metadata(self):
+        rendered_meta = {
+            "entity_count": 200_000,
+            "image_width": 8192,
+            "image_height": 4096,
+            "render_long_side": 8192,
+            "use_tiled_extraction": True,
+        }
+        raw = JWW_MAGIC + b"large-fixture"
+
+        with patch.object(
+            JwwPreprocessService, "render_png",
+            return_value=(make_image("PNG"), rendered_meta),
+        ) as render:
+            _data, mime, meta = DrawingPreprocessService.prepare_image(
+                raw, enable_large_jww_tiling=True,
+            )
+
+        assert mime == "image/png"
+        assert meta["use_tiled_extraction"] is True
+        assert meta["render_long_side"] == 8192
+        assert render.call_args.kwargs["enable_large_jww_tiling"] is True
+
+    def test_default_jww_prepare_does_not_enable_large_tiling(self):
+        rendered_meta = {
+            "entity_count": 200_000,
+            "image_width": 4096,
+            "image_height": 2048,
+            "render_long_side": 4096,
+            "use_tiled_extraction": False,
+        }
+        raw = JWW_MAGIC + b"large-fixture"
+
+        with patch(
+            "src.services.drawing_preprocess_service.JwwPreprocessService.render_png",
+            return_value=(make_image("PNG"), rendered_meta),
+        ) as render:
+            _data, _mime, meta = DrawingPreprocessService.prepare_image(raw)
+
+        assert meta["use_tiled_extraction"] is False
+        assert render.call_args.kwargs["enable_large_jww_tiling"] is False
 
     def test_corrupt_jww_raises_clear_error(self):
         with patch(

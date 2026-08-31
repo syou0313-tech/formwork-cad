@@ -67,6 +67,33 @@ class TestAiImportTaskCompletion:
         assert payload["snapshot_id"] == "snapshot-1"
         assert "再取込せず" in payload["warning"]
 
+    def test_tiled_diagnostics_are_preserved_in_completion_payload(self):
+        tiled_import = {"tile_count": 6, "duplicate_count": 12}
+        tile_findings = [{
+            "code": "W_TILE_CONFLICT",
+            "severity": "review",
+            "message": "重複タイルを確認してください",
+        }]
+
+        status, error, payload = build_ai_import_task_completion({
+            "status": "SUCCESS",
+            "data_committed": True,
+            "tiled_import": tiled_import,
+            "tile_findings": tile_findings,
+            "warnings": tile_findings,
+        })
+
+        assert status == TaskStatus.COMPLETED
+        assert error is None
+        assert payload["tiled_import"] == tiled_import
+        assert payload["tile_findings"] == tile_findings
+
+    def test_single_page_import_timeout_covers_large_jww_tiling(self):
+        from src.tasks.calculation_tasks import import_ai_layout_task
+
+        assert import_ai_layout_task.soft_time_limit == 3600
+        assert import_ai_layout_task.time_limit == 3660
+
     async def test_cancelled_terminal_row_wins_over_import_completion(
         self, async_db_session,
     ):

@@ -226,6 +226,7 @@ class DrawingPreprocessService:
         page: int = 1,
         dpi: int = DEFAULT_DPI,
         validated_page_count: int | None = None,
+        enable_large_jww_tiling: bool = False,
     ) -> tuple[bytes, str, dict]:
         """AI Vision へ渡す画像データを準備する
 
@@ -292,7 +293,11 @@ class DrawingPreprocessService:
             # PDFのdpi引数と同じ呼び出し契約を保ち、用途別に描画量を調整する。
             # AI既定200dpi相当=4096px、分類100=2048px、サムネイル40=1024px。
             long_side = max(1024, min(8192, round(DEFAULT_JWW_LONG_SIDE * dpi / DEFAULT_DPI)))
-            png, jww_meta = JwwPreprocessService.render_png(data, long_side=long_side)
+            png, jww_meta = JwwPreprocessService.render_png(
+                data,
+                long_side=long_side,
+                enable_large_jww_tiling=enable_large_jww_tiling,
+            )
             logger.info(
                 "JWW preprocess: %s entities → PNG %sx%s %s bytes",
                 jww_meta["entity_count"], jww_meta["image_width"],

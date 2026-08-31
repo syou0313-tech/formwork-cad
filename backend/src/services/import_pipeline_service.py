@@ -1,6 +1,7 @@
 
 import asyncio
 import logging
+import math
 import re
 import unicodedata
 from typing import Any, Dict
@@ -51,6 +52,192 @@ def _num(value, default: float) -> float:
         return float(value)
     except (TypeError, ValueError):
         return float(default)
+
+
+_TILE_CONFLICT_FIELDS = frozenset({
+    "width", "depth", "height", "pos_z",
+    "properties.count", "properties.step_count", "properties.pitch_mm",
+    "properties.riser", "properties.tread", "relative_x", "relative_y",
+    "grid_x", "grid_y", "grid_location", "direction", "endpoints",
+})
+_SAFE_DIAGNOSTIC_CODE = re.compile(r"^[EW]_[A-Z0-9_]{1,80}$")
+
+
+def _safe_diagnostic_value(value: Any, *, depth: int = 0) -> Any:
+    """タイル競合の値だけを有限なJSON互換値へ制限する。"""
+
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return None
+        return value if math.isfinite(number) else None
+    if isinstance(value, str):
+        return value[:200]
+    if depth >= 2:
+        return None
+    if isinstance(value, list):
+        return [
+            _safe_diagnostic_value(item, depth=depth + 1)
+            for item in value[:20]
+        ]
+    if isinstance(value, dict):
+        return {
+            str(key)[:80]: _safe_diagnostic_value(item, depth=depth + 1)
+            for key, item in list(value.items())[:20]
+            if isinstance(key, str)
+            and not any(token in key.lower() for token in ("raw", "prompt", "image"))
+        }
+    return None
+
+
+def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
+    """内部タイル実装の既知findingだけを再構成して業務結果へ渡す。"""
+
+    if not isinstance(raw_findings, list):
+        return []
+    from src.core.error_codes import user_message
+
+    safe: list[dict[str, Any]] = []
+    for raw in raw_findings[:100]:
+        if not isinstance(raw, dict):
+            continue
+        code = raw.get("code")
+        severity = raw.get("severity")
+        detail = raw.get("detail")
+        if not isinstance(detail, dict):
+            detail = {}
+
+        if code == "W_TILE_CONFLICT" and severity == "review":
+            identity = detail.get("identity")
+            conflicts = detail.get("conflicts")
+            if not isinstance(identity, str) or not isinstance(conflicts, list):
+                continue
+            clean_conflicts: list[dict[str, Any]] = []
+            for conflict in conflicts[:50]:
+                if not isinstance(conflict, dict):
+                    continue
+                field = conflict.get("field")
+                if field not in _TILE_CONFLICT_FIELDS:
+                    continue
+                tile_ids = [
+                    tile_id for tile_id in conflict.get("tile_ids", [])[:20]
+                    if isinstance(tile_id, int) and not isinstance(tile_id, bool)
+                    and tile_id >= 0
+                ] if isinstance(conflict.get("tile_ids"), list) else []
+                clean_choices = []
+                raw_choices = conflict.get("choices")
+                if isinstance(raw_choices, list):
+                    for choice in raw_choices[:20]:
+                        if not isinstance(choice, dict):
+                            continue
+                        tile_id = choice.get("tile_id")
+                        item_index = choice.get("item_index")
+                        if not all(
+                            isinstance(item, int) and not isinstance(item, bool) and item >= 0
+                            for item in (tile_id, item_index)
+                        ):
+                            continue
+                        clean_choices.append({
+                            "tile_id": tile_id,
+                            "item_index": item_index,
+                            "value": _safe_diagnostic_value(choice.get("value")),
+                        })
+                clean_conflicts.append({
+                    "field": field,
+                    "tile_ids": tile_ids,
+                    "chosen_value": _safe_diagnostic_value(
+                        conflict.get("chosen_value")
+                    ),
+                    "chosen_tile_id": conflict.get("chosen_tile_id")
+                    if isinstance(conflict.get("chosen_tile_id"), int) else None,
+                    "chosen_item_index": conflict.get("chosen_item_index")
+                    if isinstance(conflict.get("chosen_item_index"), int) else None,
+                    "choices": clean_choices,
+                })
+            if not clean_conflicts:
+                continue
+            page_tile_ids = [
+                tile_id for tile_id in detail.get("tile_ids", [])[:20]
+                if isinstance(tile_id, int) and not isinstance(tile_id, bool)
+                and tile_id >= 0
+            ] if isinstance(detail.get("tile_ids"), list) else []
+            fields = "・".join(item["field"] for item in clean_conflicts)
+            identity = identity[:240]
+            safe.append({
+                "code": code,
+                "severity": "review",
+                "message": user_message(code, identity=identity, fields=fields),
+                "detail": {
+                    "identity": identity,
+                    "tile_ids": page_tile_ids,
+                    "conflicts": clean_conflicts,
+                },
+            })
+        elif code == "E_TILE_INCOMPLETE" and severity == "reject":
+            tile_id = detail.get("tile_id")
+            if not isinstance(tile_id, int) or isinstance(tile_id, bool) or tile_id < 0:
+                continue
+            source_code = detail.get("source_error_code")
+            if not isinstance(source_code, str) or not _SAFE_DIAGNOSTIC_CODE.fullmatch(
+                source_code
+            ):
+                source_code = "E_INTERNAL"
+            safe.append({
+                "code": code,
+                "severity": "reject",
+                "message": user_message(code, tile_id=tile_id),
+                "detail": {
+                    "tile_id": tile_id,
+                    "row": detail.get("row") if isinstance(detail.get("row"), int) else None,
+                    "col": detail.get("col") if isinstance(detail.get("col"), int) else None,
+                    "source_error_code": source_code,
+                },
+            })
+        elif code == "E_TILE_CONTEXT_CONFLICT" and severity == "reject":
+            reason = detail.get("reason")
+            safe.append({
+                "code": code,
+                "severity": "reject",
+                "message": user_message(code),
+                "detail": {
+                    "reason": reason
+                    if isinstance(reason, str)
+                    and re.fullmatch(r"[a-z0-9_:-]{1,100}", reason)
+                    else "context_validation_failed"
+                },
+            })
+    return safe
+
+
+def _safe_tiled_import(
+    raw_summary: Any,
+    preprocess_meta: dict[str, Any],
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {"enabled": True}
+    if isinstance(raw_summary, dict):
+        for key in (
+            "tile_count", "raw_observation_count", "duplicate_count", "conflict_count",
+        ):
+            value = raw_summary.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                summary[key] = value
+        page_size = raw_summary.get("page_size")
+        if isinstance(page_size, dict):
+            width = page_size.get("width_px")
+            height = page_size.get("height_px")
+            if all(
+                isinstance(value, int) and not isinstance(value, bool) and value > 0
+                for value in (width, height)
+            ):
+                summary["page_size"] = {"width_px": width, "height_px": height}
+    for key in ("render_long_side", "entity_count"):
+        value = preprocess_meta.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            summary[key] = value
+    return summary
 
 
 class ImportPipelineService:
@@ -467,6 +654,8 @@ class ImportPipelineService:
                                      on_status=getattr(progress, "note", None))
 
         # 1. AI抽出
+        preprocess_meta: dict[str, Any] = {}
+        use_tiled_extraction = False
         if use_mock:
             logger.info("Using AI Vision Mock Data")
             extraction_result = ai_service.mock_extraction()
@@ -475,7 +664,12 @@ class ImportPipelineService:
             # （旧実装は PDF の生バイトを image/png として Gemini へ送り壊れていた）
             await progress.report("PREPROCESS", 5, "図面を画像化しています")
             try:
-                prepare_kwargs = {"page": page}
+                prepare_kwargs = {
+                    "page": page,
+                    # 正典取込だけが大判JWWの8K描画を要求する。分類・サムネイル等の
+                    # prepare_image呼出しは既定Falseのまま変わらない。
+                    "enable_large_jww_tiling": True,
+                }
                 if validated_page_count is not None:
                     prepare_kwargs["validated_page_count"] = validated_page_count
                 image_bytes, mime_type, meta = await asyncio.to_thread(
@@ -485,22 +679,79 @@ class ImportPipelineService:
                 from src.core.error_codes import user_message
                 return {"status": "FAILED", "step": "PREPROCESS",
                         "error": user_message("E_PREPROCESS", reason=str(e)),
-                        "error_code": "E_PREPROCESS", "error_detail": str(e)}
+                        "error_code": "E_PREPROCESS", "error_detail": str(e),
+                        "data_committed": False, "calculation_completed": False,
+                        "members_created": 0, "snapshot_id": None}
 
             logger.info(f"Calling Real AI Vision Service ({mime_type}, {meta})")
-            await progress.report(
-                "AI_EXTRACT", 15, "AIが図面を解析しています（数分かかることがあります）")
-            extraction_result = await ai_service.extract_anchor_layout(
-                image_bytes, project_id, mime_type=mime_type
+            preprocess_meta = meta if isinstance(meta, dict) else {}
+            use_tiled_extraction = bool(
+                preprocess_meta.get("source") == "jww"
+                and preprocess_meta.get("use_tiled_extraction") is True
             )
+            if use_tiled_extraction:
+                # 循環importを避け、従来の単一画像利用者がタイル依存を読み込まずに
+                # 済むよう本番分岐の中だけでロードする。
+                from src.services.tiled_extraction_service import TiledExtractionService
+
+                extraction_result = await TiledExtractionService().extract(
+                    image_bytes,
+                    ai_service,
+                    project_id,
+                    progress=progress,
+                )
+            else:
+                await progress.report(
+                    "AI_EXTRACT", 15,
+                    "AIが図面を解析しています（数分かかることがあります）",
+                )
+                extraction_result = await ai_service.extract_anchor_layout(
+                    image_bytes, project_id, mime_type=mime_type
+                )
 
         if not extraction_result.get("success"):
-            return {"status": "FAILED", "step": "AI_VISION",
-                    "error": extraction_result.get("error"),
-                    "error_code": extraction_result.get("error_code"),
-                    "error_detail": extraction_result.get("error_detail")}
+            failure = {
+                "status": "FAILED",
+                "step": extraction_result.get("step") or "AI_VISION",
+                "error": extraction_result.get("error"),
+                "error_code": extraction_result.get("error_code"),
+                "error_detail": extraction_result.get("error_detail"),
+                "data_committed": False,
+                "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
+            }
+            if use_tiled_extraction:
+                failure["tile_findings"] = _safe_tile_findings(
+                    extraction_result.get("tile_findings")
+                )
+                failure["tiled_import"] = _safe_tiled_import(
+                    extraction_result.get("tiled_import"), preprocess_meta,
+                )
+                # タイルcoreが返さない任意の詳細文字列は業務結果へ流さない。
+                detail = failure.get("error_detail")
+                if not (
+                    isinstance(detail, str)
+                    and re.fullmatch(r"[a-zA-Z0-9_:-]{1,120}", detail)
+                ):
+                    failure["error_detail"] = None
+            return failure
 
         await progress.report("VALIDATE", 45, "読み取り結果を検証しています")
+
+        tiled_import = (
+            _safe_tiled_import(extraction_result.get("tiled_import"), preprocess_meta)
+            if use_tiled_extraction else None
+        )
+        tile_findings = (
+            _safe_tile_findings(extraction_result.get("tile_findings"))
+            if use_tiled_extraction else []
+        )
+        tile_warnings = [
+            finding for finding in tile_findings
+            if finding["code"] == "W_TILE_CONFLICT"
+            and finding["severity"] == "review"
+        ]
 
         members_data = extraction_result.get("members") or []
         building_dims = extraction_result.get("building_dimensions") or {}
@@ -516,19 +767,34 @@ class ImportPipelineService:
             building_dims, conflicts=grid_label_conflicts)
         gate = ExtractionValidationService.validate(
             extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
+        gate_verdict = gate.verdict
+        if tile_warnings and gate_verdict in ("ACCEPT", "ACCEPT_WITH_WARNINGS"):
+            gate_verdict = "NEEDS_REVIEW"
         if gate.verdict == "REJECT":
             reject_codes = [f.code for f in gate.findings if f.severity == "reject"]
             logger.warning(f"取込却下（VALIDATION_GATE）: {reject_codes}")
             first = next(f for f in gate.findings if f.severity == "reject")
-            return {
+            rejected = {
                 "status": "REJECTED",
                 "step": "VALIDATION_GATE",
                 "error": first.message,
                 "error_code": first.code,
                 "errors": [f.as_dict() for f in gate.findings],
+                "warnings": tile_warnings,
+                "data_committed": False,
+                "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
             }
+            if use_tiled_extraction:
+                rejected["tiled_import"] = tiled_import
+                rejected["tile_findings"] = tile_findings
+            return rejected
         members_data = gate.members_data
-        warnings: list[dict] = [f.as_dict() for f in gate.findings]
+        warnings: list[dict] = [
+            *(f.as_dict() for f in gate.findings),
+            *tile_warnings,
+        ]
 
         # 同一通り芯ラベルに異なる座標（後勝ちの黙殺上書きの検出・2026-08-06）。
         # 取込警告に載せると readiness の「直近の取込に警告」チップで自動的に人へ届く
@@ -912,7 +1178,7 @@ class ImportPipelineService:
                 logger.info("Skipping Spatial Calculation (batch mode: run once at the end)")
                 calc_result = {"skipped": True}
 
-            return {
+            success = {
                 "status": "SUCCESS",
                 "data_committed": True,
                 "calculation_completed": bool(run_calculation),
@@ -924,27 +1190,33 @@ class ImportPipelineService:
                 "resolved_count": resolved_count,
                 "dimension_validation": validation,
                 "warnings": warnings,
-                "gate_verdict": gate.verdict,
+                "gate_verdict": gate_verdict,
                 "calculation_result": calc_result
             }
+            if use_tiled_extraction:
+                success["tiled_import"] = tiled_import
+                success["tile_findings"] = tile_findings
+            return success
 
         except Exception as e:
             logger.exception(f"Pipeline failed: {e}")
             await db.rollback()
             if data_committed:
-                return {
+                partial_warnings = [
+                    *warnings,
+                    {
+                        "code": "E_IMPORT_POST_COMMIT",
+                        "severity": "warning",
+                        "message": _POST_COMMIT_WARNING,
+                    },
+                ]
+                partial = {
                     "status": "PARTIAL",
                     "step": "POST_COMMIT",
                     "error": str(e),
                     "error_code": "E_IMPORT_POST_COMMIT",
                     "warning": _POST_COMMIT_WARNING,
-                    "warnings": [
-                        {
-                            "code": "E_IMPORT_POST_COMMIT",
-                            "severity": "warning",
-                            "message": _POST_COMMIT_WARNING,
-                        }
-                    ],
+                    "warnings": partial_warnings,
                     "data_committed": True,
                     "calculation_completed": False,
                     "members_created": len(new_members),
@@ -954,13 +1226,22 @@ class ImportPipelineService:
                     "resolved_count": resolved_count,
                     "dimension_validation": validation,
                 }
+                if use_tiled_extraction:
+                    partial["tiled_import"] = tiled_import
+                    partial["tile_findings"] = tile_findings
+                return partial
             # ensure_activeの専用例外はworkerまで伝播し、cancelled終端をgeneric FAILEDで
             # 上書きしない。型の直接importを避け、独自reporterの例外も同じ意味で伝える。
             if isinstance(e, TaskInactiveError):
                 raise
-            return {
+            failed = {
                 "status": "FAILED", "step": "PIPELINE_EXEC", "error": str(e),
                 "data_committed": False, "calculation_completed": False,
                 "members_created": 0,
                 "snapshot_id": None,
             }
+            if use_tiled_extraction:
+                failed["warnings"] = warnings
+                failed["tiled_import"] = tiled_import
+                failed["tile_findings"] = tile_findings
+            return failed

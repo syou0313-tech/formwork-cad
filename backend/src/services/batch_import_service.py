@@ -131,11 +131,24 @@ class BatchImportService:
                 result = await ImportPipelineService.run_import_pipeline(**pipeline_kwargs)
                 pipeline_status = str(result.get("status") or "").upper()
                 if pipeline_status == "REJECTED":
-                    entry.update(status="rejected", errors=result.get("errors"))
+                    entry.update(
+                        status="rejected",
+                        errors=result.get("errors"),
+                        step=result.get("step"),
+                        tiled_import=result.get("tiled_import"),
+                        tile_findings=result.get("tile_findings") or [],
+                    )
                 elif pipeline_status == "FAILED":
-                    entry.update(status="failed", errors=[{
-                        "code": result.get("error_code") or "E_INTERNAL",
-                        "message": result.get("error")}])
+                    entry.update(
+                        status="failed",
+                        errors=[{
+                            "code": result.get("error_code") or "E_INTERNAL",
+                            "message": result.get("error"),
+                        }],
+                        step=result.get("step"),
+                        tiled_import=result.get("tiled_import"),
+                        tile_findings=result.get("tile_findings") or [],
+                    )
                 else:
                     if page_mode == "replace":
                         replaced_floors.add(floor_id)
@@ -145,6 +158,8 @@ class BatchImportService:
                                      result.get("extracted_count", 0),
                                  ),
                                  schedule_matched=result.get("schedule_matched", 0))
+                    entry["tiled_import"] = result.get("tiled_import")
+                    entry["tile_findings"] = result.get("tile_findings") or []
                     if pipeline_status == "PARTIAL":
                         entry["partial"] = True
                     for w in (result.get("warnings") or []):

@@ -38,6 +38,10 @@ MAX_BLOCK_NESTING = 32
 DEFAULT_JWW_LONG_SIDE = 4096
 MIN_JWW_LONG_SIDE = 512
 MAX_JWW_LONG_SIDE = 8192
+# 大判JWWだけを高解像度で一度描画し、そのPNGを後段でタイル分割する。
+# 初期導入は実測済み約23万要素を含み、通常図面へ波及しない境界に固定する。
+TILED_JWW_ENTITY_THRESHOLD = 200_000
+TILED_JWW_LONG_SIDE = 8192
 
 _SUPPORTED_RENDER_TYPES = frozenset({"LINE", "POINT", "TEXT", "CIRCLE"})
 
@@ -392,10 +396,29 @@ class JwwPreprocessService:
         return next((path for path in _FONT_CANDIDATES if path.exists()), None)
 
     @staticmethod
+    def _select_render_long_side(
+        meta: dict[str, Any],
+        *,
+        requested_long_side: int,
+        enable_large_jww_tiling: bool,
+    ) -> tuple[int, bool]:
+        """展開後の実件数だけで描画サイズとタイル経路を決める。"""
+
+        use_tiled_extraction = bool(
+            enable_large_jww_tiling
+            and meta.get("entity_count", 0) >= TILED_JWW_ENTITY_THRESHOLD
+        )
+        return (
+            TILED_JWW_LONG_SIDE if use_tiled_extraction else requested_long_side,
+            use_tiled_extraction,
+        )
+
+    @staticmethod
     def render_png(
         data: bytes,
         *,
         long_side: int = DEFAULT_JWW_LONG_SIDE,
+        enable_large_jww_tiling: bool = False,
     ) -> tuple[bytes, dict[str, Any]]:
         """JWWを白地・黒線のPNGへ描画し、画像バイトと検証情報を返す。"""
         long_side = int(long_side)
@@ -406,6 +429,14 @@ class JwwPreprocessService:
 
         with JwwPreprocessService._open_drawing(data) as drawing:
             entities, bounds, meta = JwwPreprocessService._render_data(drawing)
+
+        # 判定のためにvalidate/_render_dataをもう一度呼ばない。展開済み実件数を
+        # そのまま使い、同じ entities を選択した解像度で一度だけ描画する。
+        long_side, use_tiled_extraction = JwwPreprocessService._select_render_long_side(
+            meta,
+            requested_long_side=long_side,
+            enable_large_jww_tiling=enable_large_jww_tiling,
+        )
 
         source_width = bounds["width"]
         source_height = bounds["height"]
@@ -513,5 +544,7 @@ class JwwPreprocessService:
             "image_width": canvas_width,
             "image_height": canvas_height,
             "scale_pixels_per_unit": scale,
+            "render_long_side": long_side,
+            "use_tiled_extraction": use_tiled_extraction,
         })
         return output.getvalue(), meta

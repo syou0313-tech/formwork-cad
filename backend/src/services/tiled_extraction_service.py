@@ -184,12 +184,29 @@ class TiledExtractionService:
             await result
 
     @staticmethod
+    async def _report(
+        progress: Any | None,
+        phase: str,
+        percentage: int,
+        message: str,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> None:
+        method = getattr(progress, "report", None)
+        if method is None:
+            return
+        result = method(phase, percentage, message, extra=extra)
+        if inspect.isawaitable(result):
+            await result
+
+    @staticmethod
     def _failure(
         *,
         code: str,
         step: str,
         message: str | None = None,
         findings: list[dict[str, Any]] | None = None,
+        error_detail: str | None = None,
     ) -> dict[str, Any]:
         return {
             "success": False,
@@ -197,6 +214,7 @@ class TiledExtractionService:
             "step": step,
             "error": message or user_message(code),
             "error_code": code,
+            "error_detail": error_detail,
             "tile_findings": findings or [],
         }
 
@@ -207,12 +225,30 @@ class TiledExtractionService:
             code="E_TILE_CONTEXT_CONFLICT",
             step="AI_CONTEXT",
             message=message,
+            error_detail=f"context_validation:{reason}",
             findings=[
                 {
                     "code": "E_TILE_CONTEXT_CONFLICT",
                     "severity": "reject",
                     "message": message,
                     "detail": {"reason": reason},
+                }
+            ],
+        )
+
+    @staticmethod
+    def _planning_failure() -> dict[str, Any]:
+        return TiledExtractionService._failure(
+            code="E_TILE_CONTEXT_CONFLICT",
+            step="TILE_PLAN",
+            message=user_message("E_TILE_CONTEXT_CONFLICT"),
+            error_detail="invalid_page_or_tile_plan",
+            findings=[
+                {
+                    "code": "E_TILE_CONTEXT_CONFLICT",
+                    "severity": "reject",
+                    "message": user_message("E_TILE_CONTEXT_CONFLICT"),
+                    "detail": {"reason": "invalid_page_or_tile_plan"},
                 }
             ],
         )
@@ -237,6 +273,7 @@ class TiledExtractionService:
             code="E_TILE_INCOMPLETE",
             step="AI_TILE",
             message=message,
+            error_detail=f"tile:{tile.tile_id}:{source_error_code or 'E_INTERNAL'}",
             findings=[finding],
         )
 
@@ -249,13 +286,23 @@ class TiledExtractionService:
     ) -> dict[str, Any]:
         """Extract one complete page without making any database mutation."""
 
-        page_size = self.tiler.png_size(page_png)
-        # Planning happens before overview/context creation, so invalid overlap or a
-        # tile-budget overflow cannot spend an AI request.
-        tiles = self.tiler.plan(page_size)
-        overview = self.tiler.overview_png(page_png)
+        try:
+            page_size = self.tiler.png_size(page_png)
+            # Planning happens before overview/context creation, so invalid overlap or a
+            # tile-budget overflow cannot spend an AI request.
+            tiles = self.tiler.plan(page_size)
+            overview = self.tiler.overview_png(page_png)
+        except ValueError:
+            return self._planning_failure()
 
         await self._ensure_active(progress)
+        await self._report(
+            progress,
+            "AI_CONTEXT",
+            15,
+            "図面全体の寸法と通り芯を解析しています",
+            extra={"tile_count": len(tiles)},
+        )
         try:
             context_result = await ai_service.extract_anchor_context(
                 overview, project_id, mime_type="image/png"
@@ -265,6 +312,7 @@ class TiledExtractionService:
                 code="E_INTERNAL",
                 step="AI_CONTEXT",
                 message=user_message("E_INTERNAL"),
+                error_detail="context_call_failed",
             )
         if not isinstance(context_result, dict) or not context_result.get("success"):
             source_code = (
@@ -276,7 +324,12 @@ class TiledExtractionService:
             # Gemini error bodies can contain raw model output.  The reusable core
             # exposes only the stable, actionable message and code.
             message = user_message(code)
-            return self._failure(code=code, step="AI_CONTEXT", message=message)
+            return self._failure(
+                code=code,
+                step="AI_CONTEXT",
+                message=message,
+                error_detail=f"context_error:{code}",
+            )
 
         try:
             grids = self._validate_context(context_result)
@@ -285,39 +338,58 @@ class TiledExtractionService:
         tile_context = self._build_tile_context(context_result, grids)
 
         tile_results: list[tuple[TileDescriptor, dict[str, Any]]] = []
-        with self.tiler.iter_crop_png(page_png, tiles) as crops:
-            for crop in crops:
-                tile = crop.tile
-                try:
-                    await self._ensure_active(progress)
+        try:
+            with self.tiler.iter_crop_png(page_png, tiles) as crops:
+                for tile_index, crop in enumerate(crops):
+                    tile = crop.tile
                     try:
-                        result = await ai_service.extract_anchor_tile(
-                            crop.image_data,
-                            tile_context,
-                            tile.as_metadata(),
-                            project_id,
-                            mime_type="image/png",
+                        await self._ensure_active(progress)
+                        percentage = (
+                            44
+                            if len(tiles) == 1
+                            else 16 + round(tile_index * 28 / (len(tiles) - 1))
                         )
-                    except Exception:
-                        return self._incomplete_tile_failure(tile, "E_INTERNAL")
-                    if (
-                        not isinstance(result, dict)
-                        or not result.get("success")
-                        or not isinstance(result.get("members"), list)
-                    ):
-                        source_code = (
-                            result.get("error_code")
-                            if isinstance(result, dict)
-                            else None
+                        await self._report(
+                            progress,
+                            "AI_TILE",
+                            percentage,
+                            f"タイル {tile_index + 1}/{len(tiles)} を解析しています",
+                            extra={
+                                "current_tile": tile_index + 1,
+                                "tile_count": len(tiles),
+                            },
                         )
-                        return self._incomplete_tile_failure(tile, source_code)
-                    tile_results.append((tile, result))
-                finally:
-                    # The result contains no image data.  Drop each encoded crop
-                    # before asking the iterator to create the next one.
-                    del crop
+                        try:
+                            result = await ai_service.extract_anchor_tile(
+                                crop.image_data,
+                                tile_context,
+                                tile.as_metadata(),
+                                project_id,
+                                mime_type="image/png",
+                            )
+                        except Exception:
+                            return self._incomplete_tile_failure(tile, "E_INTERNAL")
+                        if (
+                            not isinstance(result, dict)
+                            or not result.get("success")
+                            or not isinstance(result.get("members"), list)
+                        ):
+                            source_code = (
+                                result.get("error_code")
+                                if isinstance(result, dict)
+                                else None
+                            )
+                            return self._incomplete_tile_failure(tile, source_code)
+                        tile_results.append((tile, result))
+                    finally:
+                        # The result contains no image data.  Drop each encoded crop
+                        # before asking the iterator to create the next one.
+                        del crop
+        except ValueError:
+            return self._planning_failure()
 
         merged = self.merge_tile_results(tile_context, tile_results)
+        await self._ensure_active(progress)
         if not merged.success:
             message = merged.error or user_message("E_TILE_CONTEXT_CONFLICT")
             return self._failure(
@@ -325,6 +397,7 @@ class TiledExtractionService:
                 step="AI_TILE",
                 message=message,
                 findings=merged.findings,
+                error_detail="merge_validation_failed",
             )
 
         call_results = [context_result, *(result for _, result in tile_results)]

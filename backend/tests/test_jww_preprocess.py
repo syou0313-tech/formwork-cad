@@ -8,7 +8,13 @@ from unittest.mock import patch
 import pytest
 
 from src.core.exceptions import ServiceUnavailableError
-from src.services.jww_preprocess_service import JWW_MAGIC, JwwPreprocessService
+from src.services.jww_preprocess_service import (
+    DEFAULT_JWW_LONG_SIDE,
+    JWW_MAGIC,
+    TILED_JWW_ENTITY_THRESHOLD,
+    TILED_JWW_LONG_SIDE,
+    JwwPreprocessService,
+)
 
 
 class FakeDrawing:
@@ -230,3 +236,57 @@ def test_normal_nested_blocks_report_conservative_preflight_budget():
     assert meta["block_nesting_depth"] == 2
     assert meta["reachable_block_definition_count"] == 2
     assert drawing.to_dxf_calls == 1
+
+
+def test_tiled_jww_rollout_constants_are_explicit_code_configuration():
+    assert TILED_JWW_ENTITY_THRESHOLD == 200_000
+    assert TILED_JWW_LONG_SIDE == 8192
+
+
+@pytest.mark.parametrize(
+    ("entity_count", "upper_bound", "expected"),
+    [
+        (TILED_JWW_ENTITY_THRESHOLD - 1, TILED_JWW_ENTITY_THRESHOLD + 50_000,
+         DEFAULT_JWW_LONG_SIDE),
+        (TILED_JWW_ENTITY_THRESHOLD, TILED_JWW_ENTITY_THRESHOLD,
+         TILED_JWW_LONG_SIDE),
+    ],
+)
+def test_adaptive_render_size_uses_exact_expanded_count_not_preflight_upper_bound(
+    entity_count, upper_bound, expected,
+):
+    meta = {
+        "entity_count": entity_count,
+        "expansion_entity_upper_bound": upper_bound,
+    }
+
+    selected, tiled = JwwPreprocessService._select_render_long_side(
+        meta,
+        requested_long_side=DEFAULT_JWW_LONG_SIDE,
+        enable_large_jww_tiling=True,
+    )
+
+    assert selected == expected
+    assert tiled is (entity_count >= TILED_JWW_ENTITY_THRESHOLD)
+
+
+def test_adaptive_render_expands_and_renders_only_once(monkeypatch):
+    monkeypatch.setattr(
+        "src.services.jww_preprocess_service.TILED_JWW_ENTITY_THRESHOLD", 1,
+    )
+    monkeypatch.setattr(
+        "src.services.jww_preprocess_service.TILED_JWW_LONG_SIDE", 1024,
+    )
+    drawing = FakeDrawing()
+
+    with patch("src.services.jww_preprocess_service._read_jww", return_value=drawing):
+        _png, meta = JwwPreprocessService.render_png(
+            JWW_MAGIC + b"fixture",
+            long_side=512,
+            enable_large_jww_tiling=True,
+        )
+
+    assert drawing.to_dxf_calls == 1
+    assert meta["render_long_side"] == 1024
+    assert meta["image_width"] == 1024
+    assert meta["use_tiled_extraction"] is True

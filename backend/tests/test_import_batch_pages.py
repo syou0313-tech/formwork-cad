@@ -7,7 +7,7 @@
 - 立体計算は全頁登録後に1回だけ実行される
 """
 import io
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -395,6 +395,73 @@ class TestBatchOrdering:
         assert outcome["result"]["members_created"] == 5
         assert outcome["result"]["pages"][0]["status"] == "done"
         assert outcome["result"]["pages"][0]["partial"] is True
+
+    @pytest.mark.asyncio
+    async def test_page_entries_preserve_tiled_summary_and_failure_diagnostics(
+        self, monkeypatch,
+    ):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+        from src.services.task_progress import NullProgressReporter
+
+        tiled_import = {"tile_count": 6, "duplicate_count": 4}
+        finding = {
+            "code": "E_TILE_INCOMPLETE",
+            "severity": "reject",
+            "message": "タイル2の読取に失敗",
+            "detail": {"tile_id": 2},
+        }
+
+        async def pipeline(**kwargs):
+            if kwargs["page"] == 1:
+                return {
+                    "status": "SUCCESS",
+                    "members_created": 3,
+                    "schedule_matched": 0,
+                    "warnings": [],
+                    "tiled_import": tiled_import,
+                    "tile_findings": [],
+                }
+            return {
+                "status": "FAILED",
+                "step": "AI_TILE",
+                "error": "タイル読取失敗",
+                "error_code": "E_TILE_INCOMPLETE",
+                "tiled_import": {"enabled": True},
+                "tile_findings": [finding],
+            }
+
+        monkeypatch.setattr(
+            ImportPipelineService, "run_import_pipeline", staticmethod(pipeline),
+        )
+        monkeypatch.setattr(
+            SpatialCalculationServiceV2,
+            "run_full_pipeline",
+            staticmethod(AsyncMock(return_value={"status": "ok"})),
+        )
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai([]), content=b"jww",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(),
+            mode="replace",
+            pages_plan=[
+                {"page": 1, "role": "FLOOR_PLAN", "floor_id": self.F1},
+                {"page": 2, "role": "FLOOR_PLAN", "floor_id": self.F1},
+            ],
+            reporter=NullProgressReporter(),
+        )
+
+        success, failure = outcome["result"]["pages"]
+        assert success["tiled_import"] == tiled_import
+        assert success["tile_findings"] == []
+        assert failure["step"] == "AI_TILE"
+        assert failure["tiled_import"] == {"enabled": True}
+        assert failure["tile_findings"] == [finding]
 
     @pytest.mark.asyncio
     async def test_task_inactive_from_page_pipeline_is_not_recorded_as_page_failure(

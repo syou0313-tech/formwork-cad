@@ -152,3 +152,55 @@ async def test_tile_call_preserves_gemini_error_and_error_code():
     )
 
     assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_tiled_model_fallback_is_sticky_but_legacy_call_still_starts_with_pro():
+    service = AIVisionService(api_key=None)
+    service.gemini.analyze_with_prompt = AsyncMock(
+        side_effect=[
+            {
+                "success": True,
+                "page_type": "FLOOR_PLAN",
+                "building_dimensions": {
+                    "width": 1,
+                    "depth": 1,
+                    "grid_labels_x": [{"label": "X1", "position": 0}],
+                    "grid_labels_y": [{"label": "Y1", "position": 0}],
+                },
+                "model_used": "gemini-flash",
+                "model_fallback": True,
+            },
+            {"success": True, "members": [], "model_used": "gemini-flash"},
+            {
+                "success": True,
+                "members": [],
+                "building_dimensions": {"width": 0, "depth": 0},
+            },
+        ]
+    )
+
+    await service.extract_anchor_context(b"overview", uuid4())
+    await service.extract_anchor_tile(
+        b"tile",
+        {
+            "page_type": "FLOOR_PLAN",
+            "building_dimensions": {"width": 1, "depth": 1},
+            "canonical_anchor": {},
+        },
+        {
+            "tile_id": 0,
+            "row": 0,
+            "col": 0,
+            "page_size": [10, 10],
+            "window_px": [0, 0, 10, 10],
+            "core_px": [0, 0, 10, 10],
+        },
+        uuid4(),
+    )
+    await service.extract_anchor_layout(b"single", uuid4())
+
+    assert [
+        call.kwargs["use_pro"]
+        for call in service.gemini.analyze_with_prompt.await_args_list
+    ] == [True, False, True]

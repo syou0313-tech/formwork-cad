@@ -134,6 +134,8 @@ def build_ai_import_task_completion(result: dict) -> tuple[object, str | None, d
         "data_committed": bool(result.get("data_committed", False)),
         "calculation_completed": bool(result.get("calculation_completed", False)),
         "snapshot_id": result.get("snapshot_id"),
+        "tiled_import": result.get("tiled_import"),
+        "tile_findings": result.get("tile_findings") or [],
     }
     task_error = (
         result.get("error_detail") or result.get("error")
@@ -666,9 +668,9 @@ def export_project_excel(self, project_id: str, output_path: str):
         raise
 
 
-# AI単頁は画像化・推論・座標解決までで10分を超え得る。Celery全体のhard=600秒
-# のままだとsoft通知と同時に強制終了し、保存済み/未保存の境界を曖昧にする。
-@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=600, time_limit=660)
+# AI単頁は大判JWWでoverview＋最大12タイルを逐次解析する。通常図面にも同じtaskを
+# 使うため個別task上限を一括取込と同じ1時間へ揃え、保存境界直前の強制終了を避ける。
+@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=3600, time_limit=3660)
 def import_ai_layout_task(
     self,
     project_id: str,
