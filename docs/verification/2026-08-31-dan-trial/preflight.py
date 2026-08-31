@@ -544,7 +544,7 @@ def _count_statuses(checks: Sequence[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     repo_root = Path(__file__).resolve().parents[3]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -562,7 +562,7 @@ def main() -> int:
         type=Path,
         default=Path(__file__).resolve().parent / "preflight-result.json",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     result = _build_result(args, repo_root)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(
@@ -574,7 +574,7 @@ def main() -> int:
         f"preflight={result['overall_status']} pass={summary[PASS]} warn={summary[WARN]} "
         f"blocker={summary[BLOCKER]} not_run={summary[NOT_RUN]}"
     )
-    return 0
+    return 0 if result["overall_status"] in {"READY", "READY_WITH_WARNINGS"} else 1
 
 
 if __name__ == "__main__":

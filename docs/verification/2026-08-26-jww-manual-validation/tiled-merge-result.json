@@ -3,15 +3,22 @@
     "bbox_reconstruction_within_tolerance": true,
     "conflicts_and_findings_zero": true,
     "duplicate_count_exact": true,
+    "ground_truth_sha_exact": true,
     "member_type_counts_exact": true,
+    "merge_success": true,
     "merged_members_exact": true,
     "only_x12_y1_column_is_anchor": true,
     "pickup_order_is_1_through_364": true,
+    "projected_observation_count_exact": true,
     "quantity_tuples_exact": true,
     "raw_observations_exact": true,
+    "reversed_merge_success": true,
     "reversed_tile_and_observation_order_equal": true,
     "strong_identity_counter_exact": true,
-    "tile_loads_exact": true
+    "tile_count_exact": true,
+    "tile_loads_exact": true,
+    "truth_identities_unique": true,
+    "truth_member_count_exact": true
   },
   "inputs": {
     "ground_truth_sha256": "f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540",

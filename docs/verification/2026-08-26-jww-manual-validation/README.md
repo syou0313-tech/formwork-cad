@@ -179,6 +179,10 @@ cmp "$result_dir/tiled-merge-result-1.json" "$result_dir/tiled-merge-result-2.js
 `ImageTilingService`と`TiledExtractionService`のsource SHAも記録するため、実装変更後は
 再実行が必要です。
 
+verifierは全受入条件が成立した時だけ終了コード0を返します。ground-truth SHAを含む受入条件の
+不一致、または結果構築失敗ではfalseを含むJSONを書いて終了コード1、JSONを書けない場合は
+終了コード2です。Pythonの最適化実行（`python -O`）でも同じ契約です。
+
 この受入が証明するのは**bbox座標変換・重複統合・数量保持**です。Geminiが図面から
 364部材を認識できること、過去の単一要求504がlive環境で解消したこと、プロンプト精度、
 機密原本を使うlive全図取込は証明していません。

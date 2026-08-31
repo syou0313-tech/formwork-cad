@@ -17,6 +17,10 @@ python3 docs/verification/2026-08-31-dan-trial/preflight.py \
 unset account_hash
 ```
 
+結果JSONは判定にかかわらず先に保存します。終了コードは`READY`または
+`READY_WITH_WARNINGS`なら0、`BLOCKED`なら1です。したがって自動実行側は、終了コード1を
+script障害と決めつけず、保存された`overall_status`と各checkを確認してください。
+
 外部公開URLは既定ではアクセスしません。確認する時だけ`--public-url`を付けます。URL値は
 結果JSONへ保存しません。
 
@@ -51,6 +55,23 @@ BLOCKERを解消するまで、檀社長への実配布や金額の約束をし�
 
 したがって、`tiled_merge_verifier=PASS`でも「Geminiが実図から364件を認識した」とは言えません。
 検証対象は固定正解を入力した後の座標変換・重複統合です。
+
+## CLI契約の回帰テスト
+
+リポジトリをread-only mountしたbackend imageで、verifierのSHA不一致を`python -O`でも
+fail-closedにする契約と、preflightの終了コード契約を確認します。Docker、DB、外部APIを
+テスト内部から呼びません。
+
+```bash
+docker run --rm --entrypoint python \
+  -e PYTHONPATH=/workspace/backend \
+  -e PYTHONDONTWRITEBYTECODE=1 \
+  -v "$PWD:/workspace:ro" \
+  -w /workspace \
+  formwork-cad-backend:latest \
+  -m pytest -q -p no:cacheprovider \
+  /workspace/docs/verification/2026-08-31-dan-trial/test_verification_contracts.py
+```
 
 ## 現在の記録
 

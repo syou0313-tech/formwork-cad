@@ -12,9 +12,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from src.services.image_tiling_service import ImageTilingService, TileDescriptor
 from src.services.tiled_extraction_service import TiledExtractionService
@@ -209,98 +210,130 @@ def _quantity_tuple(member: dict[str, Any]) -> tuple[Any, ...]:
 
 def _expected_by_identity(
     truth_members: Iterable[tuple[dict[str, Any], list[float]]],
-) -> dict[tuple[str, ...], tuple[dict[str, Any], list[float]]]:
+) -> tuple[dict[tuple[str, ...], tuple[dict[str, Any], list[float]]], bool]:
     result: dict[tuple[str, ...], tuple[dict[str, Any], list[float]]] = {}
+    unique = True
     for member, bbox in truth_members:
         identity = _identity(member)
         if identity in result:
-            raise AssertionError(f"ground truth identity is not unique: {identity}")
+            unique = False
+            continue
         result[identity] = member, bbox
-    return result
+    return result, unique
 
 
-def _assert_merge(
+def _evaluate_merge(
     ground_truth: dict[str, Any],
     tiles: tuple[TileDescriptor, ...],
     tile_results: list[tuple[TileDescriptor, dict[str, Any]]],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     truth_members = _truth_members(ground_truth)
-    expected = _expected_by_identity(truth_members)
+    expected, identities_unique = _expected_by_identity(truth_members)
     context = _global_context(ground_truth)
     merged = TiledExtractionService.merge_tile_results(context, tile_results)
-    assert merged.success, merged.as_normalized_dict()
-    assert merged.raw_observation_count == EXPECTED_RAW_OBSERVATIONS
-    assert merged.duplicate_count == 78
-    assert len(merged.members) == 364
-    assert not merged.findings
-    assert merged.conflict_count == 0
-
-    actual_counts = Counter(member["type"] for member in merged.members)
-    assert actual_counts == Counter(EXPECTED_MEMBER_COUNTS)
+    members = merged.members if merged.success else []
+    actual_counts = Counter(member.get("type") for member in members)
     expected_identity_counts = Counter(expected.keys())
-    actual_identity_counts = Counter(_identity(member) for member in merged.members)
-    assert actual_identity_counts == expected_identity_counts, {
-        "missing": list((expected_identity_counts - actual_identity_counts).elements())[:10],
-        "unexpected": list((actual_identity_counts - expected_identity_counts).elements())[:10],
-    }
-    assert Counter(_quantity_tuple(member) for member in merged.members) == Counter(
+    identities_valid = True
+    try:
+        actual_identity_counts = Counter(_identity(member) for member in members)
+        actual_quantity_tuples = Counter(_quantity_tuple(member) for member in members)
+    except (KeyError, TypeError, ValueError):
+        identities_valid = False
+        actual_identity_counts = Counter()
+        actual_quantity_tuples = Counter()
+    expected_quantity_tuples = Counter(
         _quantity_tuple(member) for member, _ in expected.values()
     )
 
+    bbox_valid = identities_valid and len(members) == len(expected)
     max_bbox_error = 0.0
-    for member in merged.members:
-        expected_bbox = expected[_identity(member)][1]
-        errors = [
-            abs(float(actual) - float(wanted))
-            for actual, wanted in zip(member["bbox_2d"], expected_bbox, strict=True)
-        ]
-        max_bbox_error = max(max_bbox_error, *errors)
-    assert max_bbox_error <= BBOX_TOLERANCE
+    if bbox_valid:
+        for member in members:
+            try:
+                expected_bbox = expected[_identity(member)][1]
+                actual_bbox = member["bbox_2d"]
+                errors = [
+                    abs(float(actual) - float(wanted))
+                    for actual, wanted in zip(actual_bbox, expected_bbox, strict=True)
+                ]
+            except (KeyError, TypeError, ValueError):
+                bbox_valid = False
+                break
+            max_bbox_error = max(max_bbox_error, *errors)
 
-    anchors = [member for member in merged.members if member["is_anchor"]]
-    assert len(anchors) == 1
-    anchor = anchors[0]
-    assert (
-        anchor["type"],
-        anchor["grid_x"],
-        anchor["grid_y"],
-    ) == ("COL", "X12", "Y1")
-    assert [member["pickup_order"] for member in merged.members] == list(range(1, 365))
+    anchors = [member for member in members if member.get("is_anchor") is True]
+    anchor_identity = None
+    if len(anchors) == 1:
+        anchor_identity = (
+            anchors[0].get("type"),
+            anchors[0].get("grid_x"),
+            anchors[0].get("grid_y"),
+        )
+    pickup_values = [member.get("pickup_order") for member in members]
+    pickup_contiguous = pickup_values == list(range(1, 365))
 
     reversed_results = [
         (tile, {**result, "members": list(reversed(result["members"]))})
         for tile, result in reversed(tile_results)
     ]
     reversed_merged = TiledExtractionService.merge_tile_results(context, reversed_results)
-    assert reversed_merged.success
-    assert reversed_merged.as_normalized_dict() == merged.as_normalized_dict()
-
+    tile_loads = [len(result["members"]) for _, result in tile_results]
     assertions = {
-        "tile_loads_exact": True,
-        "raw_observations_exact": True,
-        "merged_members_exact": True,
-        "duplicate_count_exact": True,
-        "member_type_counts_exact": True,
-        "strong_identity_counter_exact": True,
-        "quantity_tuples_exact": True,
-        "conflicts_and_findings_zero": True,
-        "bbox_reconstruction_within_tolerance": True,
-        "only_x12_y1_column_is_anchor": True,
-        "pickup_order_is_1_through_364": True,
-        "reversed_tile_and_observation_order_equal": True,
+        "truth_member_count_exact": len(truth_members) == 364,
+        "truth_identities_unique": identities_unique and len(expected) == 364,
+        "tile_count_exact": len(tiles) == 6,
+        "tile_loads_exact": tile_loads == EXPECTED_TILE_LOADS,
+        "projected_observation_count_exact": sum(tile_loads)
+        == EXPECTED_RAW_OBSERVATIONS,
+        "merge_success": merged.success,
+        "raw_observations_exact": merged.raw_observation_count
+        == EXPECTED_RAW_OBSERVATIONS,
+        "merged_members_exact": len(members) == 364,
+        "duplicate_count_exact": merged.duplicate_count == 78,
+        "member_type_counts_exact": actual_counts == Counter(EXPECTED_MEMBER_COUNTS),
+        "strong_identity_counter_exact": identities_valid
+        and actual_identity_counts == expected_identity_counts,
+        "quantity_tuples_exact": identities_valid
+        and actual_quantity_tuples == expected_quantity_tuples,
+        "conflicts_and_findings_zero": not merged.findings
+        and merged.conflict_count == 0,
+        "bbox_reconstruction_within_tolerance": bbox_valid
+        and max_bbox_error <= BBOX_TOLERANCE,
+        "only_x12_y1_column_is_anchor": anchor_identity == ("COL", "X12", "Y1"),
+        "pickup_order_is_1_through_364": pickup_contiguous,
+        "reversed_merge_success": reversed_merged.success,
+        "reversed_tile_and_observation_order_equal": reversed_merged.success
+        and merged.success
+        and reversed_merged.as_normalized_dict() == merged.as_normalized_dict(),
     }
     metrics = {
         "tile_count": len(tiles),
-        "tile_loads": [len(result["members"]) for _, result in tile_results],
+        "tile_loads": tile_loads,
         "raw_observation_count": merged.raw_observation_count,
-        "merged_member_count": len(merged.members),
+        "merged_member_count": len(members),
         "duplicate_count": merged.duplicate_count,
-        "member_counts": dict(sorted(actual_counts.items())),
+        "member_counts": {
+            str(member_type): count
+            for member_type, count in sorted(actual_counts.items(), key=lambda item: str(item[0]))
+        },
         "conflict_count": merged.conflict_count,
         "finding_count": len(merged.findings),
-        "max_bbox_absolute_error": max_bbox_error,
-        "anchor": {"type": "COL", "grid_x": "X12", "grid_y": "Y1"},
-        "pickup_order": {"first": 1, "last": 364, "contiguous": True},
+        "max_bbox_absolute_error": max_bbox_error if bbox_valid else None,
+        "anchor": (
+            {
+                "type": anchor_identity[0],
+                "grid_x": anchor_identity[1],
+                "grid_y": anchor_identity[2],
+            }
+            if anchor_identity is not None
+            else None
+        ),
+        "pickup_order": {
+            "first": pickup_values[0] if pickup_values else None,
+            "last": pickup_values[-1] if pickup_values else None,
+            "contiguous": pickup_contiguous,
+        },
     }
     return metrics, assertions
 
@@ -308,19 +341,18 @@ def _assert_merge(
 def _build_result(ground_truth_path: Path) -> dict[str, Any]:
     repo_root = Path(__file__).resolve().parents[3]
     ground_truth_sha = _sha256(ground_truth_path)
-    assert ground_truth_sha == EXPECTED_GROUND_TRUTH_SHA256
     ground_truth = json.loads(ground_truth_path.read_text(encoding="utf-8"))
 
     tiler = ImageTilingService()
     tiles = tiler.plan(PAGE_SIZE)
     truth_members = _truth_members(ground_truth)
-    assert len(truth_members) == 364
     tile_results = _project_to_tiles(truth_members, tiles)
-    tile_loads = [len(result["members"]) for _, result in tile_results]
-    assert tile_loads == EXPECTED_TILE_LOADS
-    assert sum(tile_loads) == EXPECTED_RAW_OBSERVATIONS
-
-    metrics, assertions = _assert_merge(ground_truth, tiles, tile_results)
+    metrics, merge_assertions = _evaluate_merge(ground_truth, tiles, tile_results)
+    assertions = {
+        "ground_truth_sha_exact": ground_truth_sha
+        == EXPECTED_GROUND_TRUTH_SHA256,
+        **merge_assertions,
+    }
     image_tiling_path = repo_root / "backend/src/services/image_tiling_service.py"
     tiled_extraction_path = repo_root / "backend/src/services/tiled_extraction_service.py"
     return {
@@ -357,7 +389,33 @@ def _build_result(ground_truth_path: Path) -> dict[str, Any]:
     }
 
 
-def main() -> int:
+def _failure_result() -> dict[str, Any]:
+    """Return a stable fail-closed record without exposing exception content."""
+
+    return {
+        "schema_version": 1,
+        "passed": False,
+        "scope": {
+            "verified": "none; verifier could not build the normal result",
+            "not_verified": ["all tiled merge acceptance conditions"],
+            "source_access": "no successful verification result",
+        },
+        "inputs": {},
+        "merge": {},
+        "assertions": {"result_built": False},
+        "error_code": "E_VERIFIER_RESULT_BUILD",
+    }
+
+
+def _write_result(path: Path, result: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     directory = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -370,20 +428,24 @@ def main() -> int:
         type=Path,
         default=directory / "tiled-merge-result.json",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    result = _build_result(args.ground_truth.resolve())
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    try:
+        result = _build_result(args.ground_truth.resolve())
+    except Exception:
+        result = _failure_result()
+    try:
+        _write_result(args.output, result)
+    except Exception:
+        print("tiled merge verification: result_write_failed", file=sys.stderr)
+        return 2
+    merge = result.get("merge") if isinstance(result.get("merge"), dict) else {}
     print(
         "tiled merge verification: "
-        f"passed={result['passed']} raw={result['merge']['raw_observation_count']} "
-        f"merged={result['merge']['merged_member_count']}"
+        f"passed={result['passed']} raw={merge.get('raw_observation_count')} "
+        f"merged={merge.get('merged_member_count')}"
     )
-    return 0
+    return 0 if result["passed"] is True else 1
 
 
 if __name__ == "__main__":
