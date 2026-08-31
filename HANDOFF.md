@@ -16,14 +16,87 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-27（固定SHAの実JWWをCAD要素から直接読んだ364部材の積算検証、
-図面実体の完全decode/SHA検証migration、Celery取込の二重実行防止、10.525m梁のgeometry精度修正を完了）
+**最終更新**: 2026-08-31（大判JWWの重複タイル取込をproductionへ接続し、固定364部材の
+座標変換・重複統合受入、試用資料・read-only preflight、全backend回帰を完了）
 
-前回: 2026-08-26（図面ファイルの初期取込統一、JWW原本受付、DXF・追加画像形式対応）
+前回: 2026-08-27（固定SHA実JWW 364部材の決定論的積算検証）
 
 ---
 
 ## 現在の状態
+
+### 🟢/🟡 2026-08-31 大判JWWの自動タイル取込をproduction接続（統合後364件は合格、live Gemini全件認識は未検証）
+
+2026-08-27時点の主要未達だった「全図を一度のGemini応答で列挙して504になる」構造を、
+大判JWWだけの重複タイル抽出へ置き換えた。PDF・画像・20万展開要素未満のJWW・mock・
+サムネイル・頁分類・符号表読取は従来の単一画像経路のままである。
+
+**production経路**:
+
+- JWWを一度だけ展開し、正確な`entity_count >= 200_000`の場合だけ長辺8192pxで描画する。
+  閾値は`jww_preprocess_service.py`のコード定数で、env/DB設定やmigrationは追加していない
+- 8192px画像を既定3072px・overlap 320px・最大12タイルへrow-major分割する。
+  overviewで全頁のX/Y通り芯・寸法を一度確定し、全タイルが同じ正典anchorを使う
+- tile-local bboxをpage-globalへ戻し、点部材は種別・符号・X/Y通り芯、線形部材は種別・符号・
+  方向・順不同端点・直交通り芯をstrong identityとして統合する。重複領域の数量はowner-coreの
+  1観測を丸ごと採用し、locatorだけを独立投影するため、異なる観測値を混ぜた寸法chimeraを作らない
+- 数量矛盾は`W_TILE_CONFLICT`と`gate_verdict=NEEDS_REVIEW`で人へ渡す。全タイル完了、全頁で
+  一貫した通り芯、全部材の位置確定が成立しなければ、一部だけを確定せず構造化理由で停止する
+- タイル/context/計画失敗は既存`ExtractionValidationService`とsnapshot・anchor DELETE・member
+  DELETE/INSERT・operation logの前で終了する。実DB境界テストでも既存部材保持、snapshot 0、
+  operation log 0を確認した
+- 進捗はoverviewから`tile n/N`まで15〜44%、検証45%へ単調に進む。pro→flash fallback後は
+  同じ取込の残りタイルでpro待機を繰り返さない。単頁Celery上限はsoft 3600秒 / hard 3660秒
+- `tiled_import`（tile/raw/duplicate/conflict/page/entity）と既知findingはSUCCESS・REJECTED・
+  PARTIAL・BackgroundTask completion・batch頁結果まで保持する。秘密風値、非有限値、巨大整数は
+  診断境界で除外し、結果JSONB保存を壊さない
+
+**固定364部材を使う重複統合受入**:
+
+- 正典は`docs/verification/2026-08-26-jww-manual-validation/ground-truth.json`
+  （SHA-256 `f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540`）
+- 原本JWW・DB・Gemini APIを使わず、364部材の`source_bbox`を8192×5786pxへ投影。
+  6タイルの観測数`[90,119,63,56,75,39]`、raw 442件から重複78件を除き、
+  **FND 96 / COL 96 / FGB 172 = 364件**へ一致した
+- identity Counter、数量tuple、bbox（最大誤差`1.11e-16`）、X12-Y1のCOLだけをanchor、
+  pickup 1〜364、tile/観測逆順の同一性、conflict/finding 0を明示比較する
+- verifierはbare `assert`に依存せず、Python `-O`でもSHA/件数等の不一致を`passed=false`・
+  終了1へする。正常結果を2回生成してbyte一致（結果SHA-256
+  `184c7f55fe07dcf0875a7be22b859fcfa4926a9f36b0c1dd89c502d7617c7052`）
+- これは**座標変換・strong identity・重複統合・数量保持の受入**であり、Geminiが機密原本から
+  364件を認識した試験、過去の単一要求504のlive再試験、プロンプト精度試験ではない
+
+**檀社長試用の準備と現在のブロッカー**:
+
+- `trial-guide.html/pdf`をJWW・PDF・画像・DXFの現行導線へ更新し、大判JWWの自動分割、
+  安全停止、AIは下書き、元図照合、初回は見比べやすい代表図面を明記。PDFはA4・1頁
+- 操作マニュアルは手動でJWWを頁分割する旧案内を削除し、第4版A4・6頁へ再生成
+- `docs/trial-observation.md`はoperation logを全clickと扱わず、AI IMPORTの`user_id=NULL`、
+  `seq`順、組織/案件/利用者/JST範囲、background taskの実行者不明、Excel GETはログ無し、
+  実端末保存は本人確認が必要、という観測限界へ是正した
+- `docs/verification/2026-08-31-dan-trial/preflight.py`はログイン・Gemini呼出し・DB更新をせず、
+  secret/メール/UUID/URLを結果へ保存しない。現結果は**PASS 9 / WARN 1 / BLOCKER 2 /
+  NOT_RUN 5**。BLOCKED時はレポートを保存して終了1になる
+- BLOCKERは、(1) 正の単価0件のため金額を約束する配布不可（数量試用ならWARN）、
+  (2) 試用ガイドの担当・連絡先・配布URLが未記入、の2件。檀社長への送付・連絡は未実施
+- NOT_RUNは公開URL明示確認、live Gemini、認証browser smoke、実端末Excel保存、大判実JWWの
+  live AI精度。認証smokeは`last_login_at`等を変えるため勝手に実行していない
+
+**検証・反映**:
+
+- 正規backend全回帰: `docker exec formwork-backend-dev pytest -q tests` →
+  **1525 passed / 16 skipped / 0 failed**（14分16秒）
+- CLI fail-closed契約5件、タイル本番接続219件、診断安全境界80件、Task 1コア103件が合格。
+  仕様レビューPASS、production品質レビューAPPROVED、資料/preflight品質レビューAPPROVED
+- bare `pytest -q`は今回外の`dev_tools/test_coordinate_resolver.py`（`os` import欠落）と
+  `scripts/test_calc_service.py`（削除済み旧service参照）を収集して停止するため、正規suiteは
+  `pytest -q tests`。今回変更による失敗ではない
+- backend / celery-workerは確定コードで再build・再作成済み。backend healthy、Celery pong、
+  Alembic `20260827_active_calculation_task (head)`を確認した
+
+**次の実行順**: 翔さんが担当・連絡先・配布URLを確定し、数量だけの試用にするか金額用単価も
+整えるかを決める。その後preflightを再実行しBLOCKER 0を確認してから檀社長へ渡す。live大判JWWを
+Geminiへ送る検証は機密データの外部送信になるため、この作業では実施していない。
 
 ### 🟢/🟡 2026-08-27 実JWW 364部材の決定論的積算検証は合格（製品の全図自動AI抽出は継続未達）
 
@@ -84,15 +157,15 @@
   一様箱へ確定できない。4部材へ範囲と明示assumptionを残し、過小計上を避ける選択を投入
 - 幾何Bは製品の接触控除経路を通した暫定値。FGBの実施工clear length、底面型枠の要否、
   FND/COL接続部の施工net条件を図面単独で確定した値ではない
-- 製品UIのJWW経路は原本受付→内部PNG描画→Geminiであり、CAD要素から364部材を自動生成する
-  production経路ではない。8192px全図/4096px cropの単一Gemini要求は504のままで、
-  タイル分割・重複統合・一次証拠との全件照合は未実装
+- **2026-08-27時点では**製品UIのJWW経路は単一Gemini要求で、8192px全図/4096px cropは
+  504、タイル分割・重複統合は未実装だった。**この構造未達は2026-08-31の上記production接続で
+  解消済み**。ただし機密原本を使うlive Gemini全件認識は現在も未検証
 - DB commitとCelery publishを一体化するtransactional outboxは未実装。プロセスがその間で
   hard crashするとPENDINGが残り得る。画面の5分stall表示は監視表示であり、サーバ側で
   PENDING/RUNNINGを再queue・FAILED化するwatchdogではない。worker強制終了時の孤児タスク・
   一時ファイル回収も今後の耐障害課題
 
-### 🟡 2026-08-26 図面ファイルの初期取込を統一・JWW原本受付（AI大判図面は要分割）
+### 🟡 2026-08-26 図面ファイルの初期取込を統一・JWW原本受付（当時の状態。大判自動分割は2026-08-31実装済み）
 
 **きっかけ**: 「DXFやfileの取り込みが初期の取り込みの際にしにくい。出来ない場合がある。
 PDFだけではなく他の拡張子も読めるように」との指示。既存実装では、初回ガイドが開く
@@ -145,11 +218,11 @@ PDFだけではなく他の拡張子も読めるように」との指示。既�
 図中の柱脚符号は BP1=28 / BP2=8 / BP3=46 / BP4=2 / BP5=7 / BP6=5、
 機械集計96件が図中リスト「合計96台」と一致した。
 
-**継続未達（製品の全図自動Gemini抽出）**: 同じ全体図を現行の単一AIプロンプトで全件抽出すると、8192px全図と
+**2026-08-26時点の継続未達（方式は8/31に解消、live精度は未検証）**: 同じ全体図を当時の単一AIプロンプトで全件抽出すると、8192px全図と
 4096px主図cropはいずれもGemini 504でJSON未返却。JWW解析ではなく、一回答で全部材を
-列挙する方式の出力量/処理時間がボトルネック。上記のCAD要素直読による決定論的検証は合格したが、
-それを製品の自動取込経路へ統合したものではない。タイル分割・重複統合を実装し、96件等の
-一次証拠と一致するまで「全図自動積算が完了」と扱わない。
+列挙する方式の出力量/処理時間がボトルネックだった。8/31にタイル分割・重複統合はproductionへ
+接続し、固定正解を入力した統合後364件は合格した。実Geminiが原本から同じ364件を認識するlive
+検証は別であり、現在も「全図AI認識が実証済み」とは扱わない。
 
 ※ ユーザー依頼による割込み改修。CURRENT_PLANのactive/停止関係は変更していない。
 
@@ -547,10 +620,11 @@ https://www.mlit.go.jp/policy/shingikai/content/001855074.pdf （PDFを抽出し
 - **U2 用語の平易化**: terms.ts（採用値→提出する数量（採用値）等の併記形）＋マニュアル同時改訂
 - **U3 2層化**: 詳細な操作（1頁ずつ・官公庁・照合2種）を <details> へ・通り芯は既定折りたたみ＋
   パネル内スクロール＝**押し出し根治（積算ボタン常時可視）**
-- **U4 試用ループ準備**: 檀社長へ渡す3ステップ手順書（trial-guide.pdf・視覚検証9指摘反映）＋
-  観測手順（docs/trial-observation.md・既存記録だけで詰まりTop3を特定）
+- **U4 試用ループ準備**: 檀社長へ渡す3ステップ手順書＋観測手順。2026-08-31に大判JWW、
+  ログで実際に観測できる範囲、Excel保存の本人確認を反映し、read-only preflightも追加
 - 視覚検証ワーカー3回・指摘16件全是正・console 0・tsc新規0・frontend再ビルド反映済み
-- **次アクション（翔さん）**: trial-guide.pdf の footer 記入→檀社長へ渡す→試用後に観測手順で
+- **次アクション（翔さん）**: trial-guide.pdf の担当・連絡先・配布URLを確定し、数量試用か
+  金額試用かを決める。preflightのBLOCKER 0確認→檀社長へ渡す→試用後に観測手順で
   詰まりTop3を特定（以後このループが本丸）
 
 
@@ -1632,6 +1706,16 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 ---
 
 ## 次のエントリーポイント
+
+### 2026-08-31 現在の実行順
+
+1. `docs/customer-materials/trial-guide.pdf`の担当・連絡先・配布URLを実値で埋め、PDFを再生成
+2. 数量だけの試用に限定するか、金額まで扱うため正の単価を整備するかを翔さんが決定
+3. `docs/verification/2026-08-31-dan-trial/preflight.py`を再実行し、BLOCKER 0を確認
+4. 檀社長へ試用ガイドを渡し、本人の操作後に`docs/trial-observation.md`で到達段階を再構成
+5. 機密原本をGeminiへ送るlive 364精度検証を行う場合は、外部送信の明示判断後に別実施
+
+> 以下のSprint/MVQ項目は旧ロードマップの履歴。現在の直近入口は上記5項目。
 
 ### Sprint 1B + Sprint 2 完了。次のフェーズへ。
 
