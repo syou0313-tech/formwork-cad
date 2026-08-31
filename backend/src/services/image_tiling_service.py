@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import io
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Iterator, Sequence
 
 from PIL import Image
 
@@ -158,53 +159,109 @@ class ImageTilingService:
 
     @staticmethod
     def _open_png(page_png: bytes) -> Image.Image:
+        """Decode one owned page image without allocating a second full copy."""
+
+        stream = io.BytesIO(page_png)
+        image: Image.Image | None = None
         try:
-            with Image.open(io.BytesIO(page_png)) as source:
-                if source.format != "PNG":
-                    raise ValueError("page image must be an already-rendered PNG")
-                source.load()
-                return source.copy()
+            image = Image.open(stream)
+            if image.format != "PNG":
+                raise ValueError("page image must be an already-rendered PNG")
+            image.load()
+            # ``load`` materializes the pixels, so the compressed source can be
+            # released while the caller retains sole ownership of the image.
+            stream.close()
+            return image
         except ValueError:
+            if image is not None:
+                image.close()
+            stream.close()
             raise
         except (OSError, EOFError, SyntaxError) as exc:
+            if image is not None:
+                image.close()
+            stream.close()
             raise ValueError("page PNG could not be decoded") from exc
+
+    @staticmethod
+    def _validate_tile(page: Image.Image, tile: TileDescriptor) -> None:
+        if tile.page_size != page.size:
+            raise ValueError("tile page_size does not match the PNG")
+        left, top, right, bottom = tile.window_px
+        if not (0 <= left < right <= page.width and 0 <= top < bottom <= page.height):
+            raise ValueError("tile window is outside the page")
+
+    @staticmethod
+    def _encode_crop_png(crop: Image.Image) -> bytes:
+        output = io.BytesIO()
+        crop.save(output, format="PNG")
+        return output.getvalue()
+
+    def _crop_tile_png(
+        self, page: Image.Image, tile: TileDescriptor
+    ) -> TileCrop:
+        crop = page.crop(tile.window_px)
+        try:
+            return TileCrop(tile=tile, image_data=self._encode_crop_png(crop))
+        finally:
+            crop.close()
+
+    @contextmanager
+    def iter_crop_png(
+        self, page_png: bytes, tiles: Sequence[TileDescriptor]
+    ) -> Iterator[Iterator[TileCrop]]:
+        """Yield one encoded crop at a time while owning one decoded page image.
+
+        All descriptors are validated before the first crop is encoded.  Closing
+        the context closes both the iterator and page, including early AI failure
+        or cancellation paths.
+        """
+
+        page = self._open_png(page_png)
+        crops: Iterator[TileCrop] | None = None
+        try:
+            for tile in tiles:
+                self._validate_tile(page, tile)
+
+            def crop_iterator() -> Iterator[TileCrop]:
+                for tile in tiles:
+                    # Do not bind the encoded payload in the generator frame: once
+                    # the caller releases a TileCrop, no prior crop bytes remain
+                    # alive while the next one is encoded.
+                    yield self._crop_tile_png(page, tile)
+
+            crops = crop_iterator()
+            try:
+                yield crops
+            finally:
+                crops.close()
+        finally:
+            page.close()
 
     def crop_png(
         self, page_png: bytes, tiles: Sequence[TileDescriptor]
     ) -> tuple[TileCrop, ...]:
-        """Decode once and crop each declared source window exactly once."""
+        """Compatibility helper that eagerly consumes the lazy crop iterator."""
 
-        page = self._open_png(page_png)
-        try:
-            crops: list[TileCrop] = []
-            for tile in tiles:
-                if tile.page_size != page.size:
-                    raise ValueError("tile page_size does not match the PNG")
-                left, top, right, bottom = tile.window_px
-                if not (0 <= left < right <= page.width and 0 <= top < bottom <= page.height):
-                    raise ValueError("tile window is outside the page")
-                crop = page.crop(tile.window_px)
-                try:
-                    output = io.BytesIO()
-                    crop.save(output, format="PNG")
-                    crops.append(TileCrop(tile=tile, image_data=output.getvalue()))
-                finally:
-                    crop.close()
+        with self.iter_crop_png(page_png, tiles) as crops:
             return tuple(crops)
-        finally:
-            page.close()
 
     @staticmethod
     def png_size(page_png: bytes) -> tuple[int, int]:
-        """Validate an already-rendered PNG and return its positive dimensions."""
+        """Read PNG dimensions from metadata without decoding the pixel payload."""
 
-        image = ImageTilingService._open_png(page_png)
         try:
-            if image.width <= 0 or image.height <= 0:
-                raise ValueError("page dimensions must be positive")
-            return image.size
-        finally:
-            image.close()
+            with Image.open(io.BytesIO(page_png)) as image:
+                if image.format != "PNG":
+                    raise ValueError("page image must be an already-rendered PNG")
+                width, height = image.size
+                if width <= 0 or height <= 0:
+                    raise ValueError("page dimensions must be positive")
+                return width, height
+        except ValueError:
+            raise
+        except (OSError, EOFError, SyntaxError) as exc:
+            raise ValueError("page PNG header could not be read") from exc
 
     @staticmethod
     def map_bbox_to_page(

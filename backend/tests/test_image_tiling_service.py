@@ -1,9 +1,12 @@
 """Large drawing tile geometry and pixel mapping contracts."""
 
+import gc
 import io
+import weakref
+from unittest.mock import Mock
 
 import pytest
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from src.services.image_tiling_service import ImageTilingService, TileDescriptor
 
@@ -120,6 +123,123 @@ def test_edge_tiles_are_clipped_and_crops_preserve_exact_source_pixels():
         assert image.getpixel((image.width - 1, image.height - 1)) == source.getpixel(
             (x1 - 1, y1 - 1)
         )
+
+
+def test_png_size_reads_only_header_without_using_loaded_image_path(monkeypatch):
+    raw = _png(8, 5)
+
+    def fail_if_opened(_page_png):
+        raise AssertionError("png_size must not fully decode the image")
+
+    monkeypatch.setattr(
+        ImageTilingService, "_open_png", staticmethod(fail_if_opened)
+    )
+    monkeypatch.setattr(
+        PngImagePlugin.PngImageFile,
+        "load",
+        lambda _image: pytest.fail("png_size must not decode PNG pixel data"),
+    )
+
+    assert ImageTilingService.png_size(raw) == (8, 5)
+
+
+def test_open_png_returns_loaded_owned_image_without_copy(monkeypatch):
+    def fail_if_copied(_image):
+        raise AssertionError("decoded page must not be doubled with Image.copy")
+
+    monkeypatch.setattr(Image.Image, "copy", fail_if_copied)
+
+    image = ImageTilingService._open_png(_png(8, 5))
+    try:
+        assert image.size == (8, 5)
+        assert image.getpixel((7, 4)) == (7, 4, 11)
+    finally:
+        image.close()
+
+
+def test_iter_crop_png_encodes_only_when_each_crop_is_requested(monkeypatch):
+    tiler = ImageTilingService(tile_size=4, overlap=1, max_tiles=12)
+    raw = _png(8, 5)
+    tiles = tiler.plan((8, 5))
+    encoded_sizes = []
+    original_encode = tiler._encode_crop_png
+
+    def encode_spy(image):
+        encoded_sizes.append(image.size)
+        return original_encode(image)
+
+    monkeypatch.setattr(tiler, "_encode_crop_png", encode_spy)
+
+    with tiler.iter_crop_png(raw, tiles) as crops:
+        assert encoded_sizes == []
+        first = next(crops)
+        assert first.tile.tile_id == 0
+        assert encoded_sizes == [(4, 4)]
+        second = next(crops)
+        assert second.tile.tile_id == 1
+        assert encoded_sizes == [(4, 4), (4, 4)]
+
+
+def test_iter_crop_png_does_not_retain_consumed_payload(monkeypatch):
+    class Payload:
+        pass
+
+    tiler = ImageTilingService(tile_size=4, overlap=1, max_tiles=12)
+    payload_refs = []
+
+    def encode_payload(_image):
+        payload = Payload()
+        payload_refs.append(weakref.ref(payload))
+        return payload
+
+    monkeypatch.setattr(tiler, "_encode_crop_png", encode_payload)
+
+    with tiler.iter_crop_png(_png(8, 5), tiler.plan((8, 5))) as crops:
+        first = next(crops)
+        assert payload_refs[0]() is first.image_data
+        del first
+        gc.collect()
+        assert payload_refs[0]() is None
+
+
+def test_iter_crop_png_closes_page_when_consumer_exits_early(monkeypatch):
+    tiler = ImageTilingService(tile_size=4, overlap=1, max_tiles=12)
+    raw = _png(8, 5)
+    page = Image.open(io.BytesIO(raw))
+    page.load()
+    close_spy = Mock(wraps=page.close)
+    monkeypatch.setattr(page, "close", close_spy)
+    monkeypatch.setattr(tiler, "_open_png", lambda _page_png: page)
+
+    with tiler.iter_crop_png(raw, tiler.plan((8, 5))) as crops:
+        assert next(crops).tile.tile_id == 0
+        assert close_spy.call_count == 0
+
+    close_spy.assert_called_once_with()
+
+
+def test_iter_crop_png_closes_crop_and_page_when_encoding_fails(monkeypatch):
+    tiler = ImageTilingService(tile_size=4, overlap=1, max_tiles=12)
+    raw = _png(8, 5)
+    page = Image.open(io.BytesIO(raw))
+    page.load()
+    page_close_spy = Mock(wraps=page.close)
+    crop = Mock()
+    monkeypatch.setattr(page, "close", page_close_spy)
+    monkeypatch.setattr(page, "crop", lambda _window: crop)
+    monkeypatch.setattr(tiler, "_open_png", lambda _page_png: page)
+    monkeypatch.setattr(
+        tiler,
+        "_encode_crop_png",
+        lambda _crop: (_ for _ in ()).throw(RuntimeError("encode failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="encode failed"):
+        with tiler.iter_crop_png(raw, tiler.plan((8, 5))) as crops:
+            next(crops)
+
+    crop.close.assert_called_once_with()
+    page_close_spy.assert_called_once_with()
 
 
 @pytest.mark.parametrize(

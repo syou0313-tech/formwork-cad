@@ -57,6 +57,9 @@ _INTERNAL_MEMBER_KEYS = frozenset(
         "core_px", "ownership_core_px", "provenance",
     }
 )
+_LOCATOR_FIELDS = (
+    "direction", "from_grid", "to_grid", "grid_x", "grid_y", "grid_location",
+)
 _CONTRACT_QUANTITY_FIELDS = frozenset(
     {
         "width",
@@ -70,9 +73,19 @@ _CONTRACT_QUANTITY_FIELDS = frozenset(
         "properties.tread",
     }
 )
+_MEMBER_NUMERIC_FIELDS = (
+    "width", "depth", "height", "pos_z", "relative_x", "relative_y", "confidence",
+)
+_PROPERTY_NUMERIC_FIELDS = (
+    "step_count", "riser", "tread", "pitch_mm", "count",
+)
 
 
 class _ContextConflict(ValueError):
+    pass
+
+
+class _InvalidMemberNumeric(ValueError):
     pass
 
 
@@ -271,28 +284,38 @@ class TiledExtractionService:
             return self._context_failure(str(exc))
         tile_context = self._build_tile_context(context_result, grids)
 
-        crops = self.tiler.crop_png(page_png, tiles)
         tile_results: list[tuple[TileDescriptor, dict[str, Any]]] = []
-        for crop in crops:
-            await self._ensure_active(progress)
-            try:
-                result = await ai_service.extract_anchor_tile(
-                    crop.image_data,
-                    tile_context,
-                    crop.tile.as_metadata(),
-                    project_id,
-                    mime_type="image/png",
-                )
-            except Exception:
-                return self._incomplete_tile_failure(crop.tile, "E_INTERNAL")
-            if (
-                not isinstance(result, dict)
-                or not result.get("success")
-                or not isinstance(result.get("members"), list)
-            ):
-                source_code = result.get("error_code") if isinstance(result, dict) else None
-                return self._incomplete_tile_failure(crop.tile, source_code)
-            tile_results.append((crop.tile, result))
+        with self.tiler.iter_crop_png(page_png, tiles) as crops:
+            for crop in crops:
+                tile = crop.tile
+                try:
+                    await self._ensure_active(progress)
+                    try:
+                        result = await ai_service.extract_anchor_tile(
+                            crop.image_data,
+                            tile_context,
+                            tile.as_metadata(),
+                            project_id,
+                            mime_type="image/png",
+                        )
+                    except Exception:
+                        return self._incomplete_tile_failure(tile, "E_INTERNAL")
+                    if (
+                        not isinstance(result, dict)
+                        or not result.get("success")
+                        or not isinstance(result.get("members"), list)
+                    ):
+                        source_code = (
+                            result.get("error_code")
+                            if isinstance(result, dict)
+                            else None
+                        )
+                        return self._incomplete_tile_failure(tile, source_code)
+                    tile_results.append((tile, result))
+                finally:
+                    # The result contains no image data.  Drop each encoded crop
+                    # before asking the iterator to create the next one.
+                    del crop
 
         merged = self.merge_tile_results(tile_context, tile_results)
         if not merged.success:
@@ -304,19 +327,27 @@ class TiledExtractionService:
                 findings=merged.findings,
             )
 
-        model_used = context_result.get("model_used")
-        if not model_used:
-            model_used = next(
-                (
-                    result.get("model_used")
-                    for _, result in tile_results
-                    if result.get("model_used")
-                ),
-                None,
-            )
-        model_fallback = bool(context_result.get("model_fallback")) or any(
-            bool(result.get("model_fallback")) for _, result in tile_results
-        )
+        call_results = [context_result, *(result for _, result in tile_results)]
+        models_used: list[str] = []
+        fallback_models: list[str] = []
+        model_fallback = False
+        for call_result in call_results:
+            raw_model = call_result.get("model_used")
+            model = raw_model.strip() if isinstance(raw_model, str) else ""
+            if model and model not in models_used:
+                models_used.append(model)
+            used_fallback = call_result.get("model_fallback") is True
+            model_fallback = model_fallback or used_fallback
+            if used_fallback and model and model not in fallback_models:
+                fallback_models.append(model)
+        if fallback_models:
+            model_used = fallback_models[0]
+        elif model_fallback and models_used:
+            # A fallback flag without per-call model metadata is rare, but the
+            # last observed member model is a safer legacy value than context pro.
+            model_used = models_used[-1]
+        else:
+            model_used = models_used[0] if models_used else None
         legacy_dimensions = self._legacy_building_dimensions(
             context_result, tile_context
         )
@@ -328,6 +359,7 @@ class TiledExtractionService:
             "page_type_reason": context_result.get("page_type_reason"),
             "scale_info": copy.deepcopy(tile_context.get("scale_info")),
             "model_used": model_used,
+            "models_used": models_used,
             "model_fallback": model_fallback,
             "tiled_import": {
                 "tile_count": len(tiles),
@@ -348,6 +380,25 @@ class TiledExtractionService:
             return None
         number = float(value)
         return number if math.isfinite(number) else None
+
+    @classmethod
+    def _validate_member_numerics(cls, member: dict[str, Any]) -> None:
+        """Reject malformed nullable quantities before ranking can select them."""
+
+        for field_name in _MEMBER_NUMERIC_FIELDS:
+            value = member.get(field_name)
+            if value is not None and cls._finite_number(value) is None:
+                raise _InvalidMemberNumeric(field_name)
+
+        properties = member.get("properties")
+        if properties is None:
+            return
+        if not isinstance(properties, dict):
+            raise _InvalidMemberNumeric("properties")
+        for field_name in _PROPERTY_NUMERIC_FIELDS:
+            value = properties.get(field_name)
+            if value is not None and cls._finite_number(value) is None:
+                raise _InvalidMemberNumeric(f"properties.{field_name}")
 
     @classmethod
     def _validate_grid_table(cls, table: Any, axis: str) -> dict[str, float]:
@@ -582,6 +633,7 @@ class TiledExtractionService:
         member: dict[str, Any],
         grids: _GridContext,
     ) -> _Observation:
+        cls._validate_member_numerics(member)
         raw_bbox = member.get("bbox_2d")
         global_bbox = ImageTilingService.map_bbox_to_page(raw_bbox, tile)
         # Convert only after strict validation, so bool/NaN do not become ordinary
@@ -767,6 +819,54 @@ class TiledExtractionService:
         }
 
     @staticmethod
+    def _canonical_locator_source(
+        cluster: Sequence[_Observation],
+    ) -> tuple[tuple[str, ...], _Observation] | None:
+        """Return the sole strong locator and stable provenance in a cluster."""
+
+        identities = {
+            observation.strong_identity
+            for observation in cluster
+            if observation.strong_identity is not None
+        }
+        if len(identities) != 1:
+            return None
+        identity = next(iter(identities))
+        source = min(
+            (
+                observation
+                for observation in cluster
+                if observation.strong_identity == identity
+            ),
+            key=lambda observation: observation.stable_key,
+        )
+        return identity, source
+
+    @classmethod
+    def _apply_canonical_locator(
+        cls, member: dict[str, Any], cluster: Sequence[_Observation]
+    ) -> _Observation | None:
+        """Project only canonical locator fields onto the quantity winner."""
+
+        resolved = cls._canonical_locator_source(cluster)
+        if resolved is None:
+            return None
+        identity, source = resolved
+        for field_name in _LOCATOR_FIELDS:
+            member.pop(field_name, None)
+
+        if identity[0] == "POINT":
+            member["grid_x"] = identity[3]
+            member["grid_y"] = identity[4]
+        elif identity[0] == "LINEAR":
+            direction = identity[3]
+            member["direction"] = direction
+            member["from_grid"] = identity[4]
+            member["to_grid"] = identity[5]
+            member["grid_y" if direction == "X" else "grid_x"] = identity[6]
+        return source
+
+    @staticmethod
     def _identity_text(cluster: Sequence[_Observation]) -> str:
         strong = next(
             (observation.strong_identity for observation in cluster if observation.strong_identity),
@@ -824,6 +924,8 @@ class TiledExtractionService:
         cluster: Sequence[_Observation],
         winner: _Observation,
         grids: _GridContext,
+        resolved_member: dict[str, Any],
+        locator_source: _Observation | None,
     ) -> dict[str, Any] | None:
         field_names = (
             "width", "depth", "height", "pos_z",
@@ -834,8 +936,8 @@ class TiledExtractionService:
         )
         conflicts: list[dict[str, Any]] = []
         strong_grid_location = (
-            winner.strong_identity is not None
-            and cls._coordinates_from_grid(winner.member, grids) is not None
+            locator_source is not None
+            and cls._coordinates_from_grid(resolved_member, grids) is not None
         )
         for field_name in field_names:
             if strong_grid_location and field_name in {"relative_x", "relative_y"}:
@@ -857,16 +959,21 @@ class TiledExtractionService:
                 field_name, [choice["value"] for choice in choices]
             ):
                 continue
+            use_locator = locator_source is not None and (
+                field_name in _LOCATOR_FIELDS or field_name == "endpoints"
+            )
+            chosen_observation = locator_source if use_locator else winner
+            chosen_member = resolved_member if use_locator else winner.member
             conflicts.append(
                 {
                     "field": field_name,
                     "choices": choices,
                     "tile_ids": sorted({choice["tile_id"] for choice in choices}),
                     "chosen_value": copy.deepcopy(
-                        cls._field_value(winner.member, field_name)
+                        cls._field_value(chosen_member, field_name)
                     ),
-                    "chosen_tile_id": winner.tile.tile_id,
-                    "chosen_item_index": winner.item_index,
+                    "chosen_tile_id": chosen_observation.tile.tile_id,
+                    "chosen_item_index": chosen_observation.item_index,
                 }
             )
         if not conflicts:
@@ -1051,6 +1158,10 @@ class TiledExtractionService:
                     observations.append(
                         cls._observation(tile, item_index, member, grids)
                     )
+                except _InvalidMemberNumeric:
+                    return cls._merge_failure(
+                        "invalid_tile_member_numeric", len(observations) + 1
+                    )
                 except (TypeError, ValueError):
                     return cls._merge_failure("invalid_tile_bbox", len(observations) + 1)
 
@@ -1064,6 +1175,7 @@ class TiledExtractionService:
         for cluster in cls._clusters(observations):
             winner = cls._winner(cluster)
             member = cls._clean_member(winner.member)
+            locator_source = cls._apply_canonical_locator(member, cluster)
             member["bbox_2d"] = [
                 min(observation.global_bbox[0] for observation in cluster),
                 min(observation.global_bbox[1] for observation in cluster),
@@ -1071,7 +1183,9 @@ class TiledExtractionService:
                 max(observation.global_bbox[3] for observation in cluster),
             ]
             members.append(member)
-            finding = cls._conflict_finding(cluster, winner, grids)
+            finding = cls._conflict_finding(
+                cluster, winner, grids, member, locator_source
+            )
             if finding is not None:
                 findings.append(finding)
 

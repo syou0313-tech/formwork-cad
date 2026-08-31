@@ -4,12 +4,13 @@ import copy
 import io
 import json
 from collections import Counter
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
 from PIL import Image
 
-from src.services.image_tiling_service import ImageTilingService
+from src.services.image_tiling_service import ImageTilingService, TileCrop
 from src.services.tiled_extraction_service import TiledExtractionService
 
 
@@ -127,6 +128,43 @@ async def test_context_once_all_tiles_once_sequential_and_summary_complete():
     }
     assert result["page_type"] == "FLOOR_PLAN"
     assert result["scale_info"] == {"unit": "mm", "scale": "1/200"}
+    assert result["models_used"] == ["context-model"]
+
+
+@pytest.mark.asyncio
+async def test_mixed_fallback_models_report_actual_legacy_model_and_stable_unique_list():
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    context = _context(model_used="gemini-pro", model_fallback=False)
+    ai = FakeAI(
+        context=context,
+        tile_results={
+            0: {
+                "success": True,
+                "members": [_member(grid_x="X1", grid_y="Y1")],
+                "model_used": "gemini-pro",
+                "model_fallback": False,
+            },
+            1: {
+                "success": True,
+                "members": [],
+                "model_used": "gemini-flash",
+                "model_fallback": True,
+            },
+            2: {
+                "success": True,
+                "members": [],
+                "model_used": "gemini-flash",
+                "model_fallback": True,
+            },
+        },
+    )
+
+    result = await service.extract(_png(), ai, uuid4())
+
+    assert result["success"] is True
+    assert result["models_used"] == ["gemini-pro", "gemini-flash"]
+    assert result["model_fallback"] is True
+    assert result["model_used"] == "gemini-flash"
 
 
 @pytest.mark.asyncio
@@ -167,6 +205,40 @@ async def test_failed_tile_is_hard_failure_but_all_scheduled_tiles_are_checked()
     assert "confidential image content" not in encoded
     assert result["tile_findings"][0]["detail"]["tile_id"] == 1
     assert result["tile_findings"][0]["detail"]["source_error_code"] == "E_AI_PARSE"
+
+
+@pytest.mark.asyncio
+async def test_early_tile_failure_closes_lazy_crop_iterator(monkeypatch):
+    service = TiledExtractionService(tile_size=400, overlap=100, max_tiles=12)
+    tiles = service.tiler.plan((700, 700))
+    closed = []
+    produced = []
+
+    def crops():
+        for tile in tiles[:2]:
+            produced.append(tile.tile_id)
+            yield TileCrop(tile=tile, image_data=_png(400, 400))
+
+    @contextmanager
+    def lazy_crops(_page_png, _tiles):
+        try:
+            yield crops()
+        finally:
+            closed.append(True)
+
+    monkeypatch.setattr(service.tiler, "iter_crop_png", lazy_crops)
+    monkeypatch.setattr(
+        service.tiler,
+        "crop_png",
+        lambda *_args, **_kwargs: pytest.fail("orchestrator must crop lazily"),
+    )
+    ai = FakeAI(tile_results={0: {"success": False, "error_code": "E_AI_PARSE"}})
+
+    result = await service.extract(_png(), ai, uuid4())
+
+    assert result["error_code"] == "E_TILE_INCOMPLETE"
+    assert produced == [0]
+    assert closed == [True]
 
 
 @pytest.mark.asyncio
@@ -405,6 +477,47 @@ def test_overlap_duplicate_merges_and_owner_core_selects_whole_observation():
     )
     assert merged.raw_observation_count == 2
     assert merged.duplicate_count == 1
+
+
+def test_unique_strong_locator_is_applied_to_weak_owner_quantity_winner():
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    located_loser = _member(
+        width=0.9,
+        depth=0.9,
+        height=4.0,
+        grid_x="X2",
+        grid_y="Y1",
+        bbox=[0.825, 0.25, 0.925, 0.35],
+    )
+    owner_winner = _member(
+        width=0.6,
+        depth=0.6,
+        height=3.0,
+        direction="X",
+        from_grid="X1",
+        to_grid=None,
+        relative_x=None,
+        relative_y=None,
+        bbox=[0.0875, 0.25, 0.1875, 0.35],
+    )
+
+    merged = service.merge_tile_results(
+        _context(), _tile_results_for_overlap(located_loser, owner_winner)
+    )
+
+    assert merged.success is True
+    assert len(merged.members) == 1
+    member = merged.members[0]
+    assert (member["width"], member["depth"], member["height"]) == (0.6, 0.6, 3.0)
+    assert (member["grid_x"], member["grid_y"]) == ("X2", "Y1")
+    assert (member["relative_x"], member["relative_y"]) == (0.0, 0.0)
+    width_conflict = next(
+        conflict
+        for conflict in merged.findings[0]["detail"]["conflicts"]
+        if conflict["field"] == "width"
+    )
+    assert width_conflict["chosen_value"] == 0.6
+    assert width_conflict["chosen_tile_id"] == 1
 
 
 @pytest.mark.parametrize(
@@ -879,3 +992,90 @@ def test_mixed_located_and_unlocated_members_fail_instead_of_coercing_to_origin(
 
     assert result.success is False
     assert result.error_code == "E_TILE_CONTEXT_CONFLICT"
+
+
+@pytest.mark.parametrize(
+    ("field_name", "invalid_value"),
+    [
+        ("width", True),
+        ("depth", float("nan")),
+        ("height", float("inf")),
+        ("pos_z", float("-inf")),
+        ("relative_x", "0"),
+        ("relative_y", False),
+        ("confidence", float("nan")),
+        ("properties.step_count", True),
+        ("properties.riser", float("nan")),
+        ("properties.tread", float("inf")),
+        ("properties.pitch_mm", "450"),
+        ("properties.count", float("-inf")),
+    ],
+)
+def test_invalid_nullable_member_numeric_is_rejected(field_name, invalid_value):
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    tile = ImageTilingService(tile_size=400, overlap=100).plan((700, 700))[0]
+    member = _member(grid_x="X1", grid_y="Y1")
+    if field_name.startswith("properties."):
+        member["properties"] = {field_name.split(".", 1)[1]: invalid_value}
+    else:
+        member[field_name] = invalid_value
+
+    result = service.merge_tile_results(
+        _context(), [(tile, {"success": True, "members": [member]})]
+    )
+
+    assert result.success is False
+    assert result.error_code == "E_TILE_CONTEXT_CONFLICT"
+    assert result.findings[-1]["detail"]["reason"] == "invalid_tile_member_numeric"
+
+
+@pytest.mark.parametrize("properties", [[], "invalid", 1, True])
+def test_member_properties_must_be_dict_or_none(properties):
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    tile = ImageTilingService(tile_size=400, overlap=100).plan((700, 700))[0]
+    member = _member(grid_x="X1", grid_y="Y1", properties=properties)
+
+    result = service.merge_tile_results(
+        _context(), [(tile, {"success": True, "members": [member]})]
+    )
+
+    assert result.success is False
+    assert result.findings[-1]["detail"]["reason"] == "invalid_tile_member_numeric"
+
+
+def test_zero_and_finite_member_numerics_remain_valid():
+    service = TiledExtractionService(tile_size=400, overlap=100)
+    tile = ImageTilingService(tile_size=400, overlap=100).plan((700, 700))[0]
+    member = _member(
+        grid_x="X1",
+        grid_y="Y1",
+        width=0,
+        depth=1.25,
+        height=0,
+        pos_z=0,
+        relative_x=0,
+        relative_y=0,
+        confidence=0,
+        properties={
+            "step_count": 0,
+            "riser": 180.0,
+            "tread": 0,
+            "pitch_mm": 450.0,
+            "count": 0,
+        },
+    )
+
+    result = service.merge_tile_results(
+        _context(), [(tile, {"success": True, "members": [member]})]
+    )
+
+    assert result.success is True
+    merged = result.members[0]
+    assert (merged["width"], merged["depth"], merged["height"], merged["pos_z"]) == (
+        0,
+        1.25,
+        0,
+        0,
+    )
+    assert merged["confidence"] == 0
+    assert merged["properties"] == member["properties"]
