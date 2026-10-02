@@ -58,6 +58,8 @@ from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.estimation_service import build_summary
 from src.services.formwork_result import FormworkResult
+from src.services.bottom_formwork import BottomFormwork, bottom_formwork
+from pydantic import ValidationError
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -112,6 +114,16 @@ _REASONS_SQL = text("""
     ORDER BY created_at, id
 """).bindparams(bindparam("types", expanding=True))
 
+_BOTTOM_REASONS_SQL = text("""
+    SELECT DISTINCT ON (member_id, calculation_type)
+           member_id::text AS member_id, calculation_type,
+           input_values -> 'bottom_formwork' AS bottom_formwork
+    FROM calculation_reasons
+    WHERE project_id = :pid AND member_id IS NOT NULL
+      AND calculation_type IN ('formwork', 'formwork_b')
+    ORDER BY member_id, calculation_type, created_at DESC, id DESC
+""")
+
 
 def _enum_value(raw, default: str) -> str:
     """SQLAlchemy Enum / 文字列 / None の3ケースを文字列へ寄せる
@@ -156,6 +168,55 @@ def adopt(row) -> tuple[float | None, float, str]:
 
 class QuantityReadService:
     """保存値だけを読んで帳票の材料を組み立てる（DB を一切書き換えない）"""
+
+    @staticmethod
+    async def read_bottom_formwork(db: AsyncSession, project_id: UUID, *, stale: bool = False) -> dict:
+        rows = (await db.execute(_MEMBERS_SQL, {"pid": project_id})).fetchall()
+        reasons = (await db.execute(_BOTTOM_REASONS_SQL, {"pid": project_id})).fetchall()
+        saved: dict = {}
+        for reason in reasons:
+            # 最新の根拠に内訳がなければ旧版へ戻さない。
+            saved[(str(reason.member_id), reason.calculation_type)] = reason.bottom_formwork
+        result_rows = []
+        floors: dict = {}
+        for row in rows:
+            quantity, _, source = adopt(row)
+            family = "formwork_b" if source == "geometry_b" else "formwork"
+            raw = saved.get((str(row.id), family))
+            issue = 'MANUAL_LOCK' if source == 'locked' else 'NOT_CALCULATED' if quantity is None else None
+            try:
+                data = BottomFormwork.model_validate(raw).model_dump() if not issue else None
+                expected_source = 'geometry_b' if family == 'formwork_b' else 'formula_a'
+                if data is not None and data['source'] != expected_source:
+                    issue = 'INCOMPATIBLE_CALCULATION'
+            except ValidationError:
+                data = None
+                issue = 'BOTTOM_BREAKDOWN_MISSING'
+            if issue or data is None:
+                data = bottom_formwork('geometry_b' if family == 'formwork_b' else 'formula_a',
+                                       unavailable=issue or 'BOTTOM_BREAKDOWN_MISSING')
+                # 未計算の応答を計算時刻として見せない。
+                data['calculation_run'] = ''
+            item = {
+                'member_id': str(row.id), 'member_name': row.name or '',
+                'member_type': row.type, 'floor_id': str(row.floor_id),
+                'floor_name': row.floor_name or '', 'bottom_formwork': data,
+            }
+            result_rows.append(item)
+            group = floors.setdefault(str(row.floor_id), {
+                'floor_id': str(row.floor_id), 'floor_name': row.floor_name or '', 'rows': [],
+            })
+            group['rows'].append(item)
+
+        def summary(items: list) -> dict:
+            known = sum(item['bottom_formwork']['net_area_m2'] or 0 for item in items)
+            missing = sum(item['bottom_formwork']['net_area_m2'] is None for item in items)
+            return {'known_area_m2': known, 'total_area_m2': None if missing or stale else known,
+                    'unavailable_count': missing, 'member_count': len(items)}
+
+        return {'project_id': str(project_id), 'rows': result_rows, 'summary': summary(result_rows),
+                'by_floor': [{**summary(f['rows']), 'floor_id': f['floor_id'], 'floor_name': f['floor_name']}
+                             for f in floors.values()]}
 
     @staticmethod
     async def read_project_quantities(db: AsyncSession, project_id: UUID) -> dict:

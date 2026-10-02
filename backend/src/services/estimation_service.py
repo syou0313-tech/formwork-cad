@@ -47,6 +47,7 @@ from src.db.queries.spatial_queries import (
     SCHEDULE_GAP_REASON,
 )
 from src.services.formwork_result import FormworkResult
+from src.services.bottom_formwork import bottom_formwork
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
 from src.services.auxiliary_items_service import AuxiliaryItemsService
@@ -621,6 +622,16 @@ class EstimationService:
                 )
 
             # 型枠区分を結果に反映（S1-B 追加）
+            if r.bottom_formwork is not None and (w <= 0 or d <= 0):
+                r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
+            if r.bottom_formwork is None:
+                no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
+                r.bottom_formwork = bottom_formwork(
+                    'formula_a',
+                    reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
+                    unavailable=('CALCULATION_ERROR' if r.has_error else
+                                 'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
+                )
             # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
             ft = getattr(m, "formwork_type", None)
             lt = getattr(m, "location_type", None)
@@ -636,6 +647,9 @@ class EstimationService:
                 DELETE FROM calculation_reasons
                 WHERE project_id = :pid
                   AND calculation_type IN ('formwork', 'error')
+                  AND member_id IN (SELECT id FROM members WHERE
+                      COALESCE(is_locked, false) = false
+                      AND COALESCE(is_locked_by_approval, false) = false)
             """),
             {"pid": project_id},
         )
@@ -693,6 +707,16 @@ class EstimationService:
             member = member_by_id.get(r.member_id)
             if member is None:
                 continue
+            if bool(member.is_locked_by_approval):
+                continue
+            if bool(member.is_locked):
+                existing_reason = (await db.execute(text("""
+                    SELECT EXISTS (SELECT 1 FROM calculation_reasons
+                        WHERE project_id=:pid AND member_id=:mid
+                          AND calculation_type IN ('formwork', 'error'))
+                """), {"pid": project_id, "mid": member.id})).scalar()
+                if existing_reason:
+                    continue
             input_values = {
                 "width": float(member.width or 0),
                 "depth": float(member.depth or 0),
@@ -700,6 +724,8 @@ class EstimationService:
                 "gross_area": jis_round(r.gross_area, 2),
                 "deduction": jis_round(r.deduction, 2),
                 "net_area": jis_round(r.net_area, 2),
+                "bottom_formwork": r.bottom_formwork or bottom_formwork(
+                    'formula_a', unavailable='CALCULATION_ERROR'),
             }
             for reason_text in r.reasons:
                 await OpeningProcessingService.log_calculation_reason(
@@ -924,6 +950,7 @@ class EstimationService:
             concrete_vol = beam_width * h * span
 
             deduction = 0.0
+            bottom_intervals = []
             reasons = [
                 f"梁型枠 = 底面({beam_width:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2)",
                 f"  = {jis_round(bottom, 2)} + {jis_round(sides, 2)} = {jis_round(gross, 2)} m²",
@@ -1023,6 +1050,7 @@ class EstimationService:
 
                 if _exceeds_connection_threshold(contact_area):
                     deduction += contact_area
+                    bottom_intervals.append((max(run0, col_run0), min(run1, col_run1)))
                     reasons.append(
                         f"柱({adj.name})接続 貫入{penetration:.3f}×断面周長"
                         f"({beam_width:.3f}+{h:.3f}×2) = {jis_round(contact_area, 2)} m²"
@@ -1035,6 +1063,12 @@ class EstimationService:
                         f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
                     )
 
+            bottom_length = 0.0
+            end = float('-inf')
+            for start, stop in sorted(bottom_intervals):
+                bottom_length += max(stop - max(start, end), 0.0)
+                end = max(end, stop)
+            bottom_deduction = beam_width * bottom_length
             net = max(gross - deduction, 0.0)
             # 控除前と控除後を必ず並べて残す（どちらか一方だけだと、
             # 控除が効いたのか式が変わったのかを後から追えない）
@@ -1046,6 +1080,7 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type=m.type,
                 gross_area=gross, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork('formula_a', bottom, contact=bottom_deduction),
             )
         except Exception as e:
             return FormworkResult(
@@ -1129,6 +1164,7 @@ class EstimationService:
                     member_id=str(m.id), member_name=m.name, member_type='SLB',
                     gross_area=0, deduction=0, net_area=0,
                     concrete_volume=concrete_vol,
+                    bottom_formwork=bottom_formwork('formula_a', excluded=area, reason='BOTTOM_FACE_EXCLUDED'),
                     reasons=[
                         f"耐圧盤指定: 底面型枠不要（捨てコン直打ち）。"
                         f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない"
@@ -1160,6 +1196,7 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type='SLB',
                 gross_area=area, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork('formula_a', area, opening=deduction),
             )
         except Exception as e:
             return FormworkResult(
@@ -1205,6 +1242,7 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type='FGB',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork('formula_a', bottom),
             )
         except Exception as e:
             return FormworkResult(
@@ -1326,6 +1364,8 @@ class EstimationService:
             import math
             slope_length = math.sqrt(d ** 2 + h ** 2)
             soffit = w * slope_length
+            bottom_area = soffit
+            bottom_issue = 'LANDING_DIMENSIONS_MISSING'
             gross = soffit
             reasons = [
                 f"底板斜面 = 幅{w:.3f} × 斜長{slope_length:.3f}"
@@ -1390,6 +1430,8 @@ class EstimationService:
                 else:
                     landing_area = landing_w * landing_d
                     gross += landing_area
+                    bottom_area += landing_area
+                    bottom_issue = None
                     reasons.append(
                         f"踊り場（底面のみ・側面は未計上） = {landing_w:.3f} × {landing_d:.3f} "
                         f"= {jis_round(landing_area, 2)} m²"
@@ -1421,6 +1463,9 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type='STR',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork(
+                    'formula_a', bottom_area,
+                    unavailable='DIMENSIONS_MISSING' if w <= 0 or d <= 0 or h <= 0 else bottom_issue),
             )
         except Exception as e:
             return FormworkResult(
@@ -1474,6 +1519,7 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type='PIT',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork('formula_a', bottom),
             )
         except Exception as e:
             return FormworkResult(
@@ -1497,6 +1543,7 @@ class EstimationService:
                 member_id=str(m.id), member_name=m.name, member_type='EVE',
                 gross_area=area, deduction=0, net_area=area,
                 concrete_volume=concrete_vol, reasons=reasons,
+                bottom_formwork=bottom_formwork('formula_a', area),
             )
         except Exception as e:
             return FormworkResult(

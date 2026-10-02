@@ -15,6 +15,7 @@ import math
 import logging
 
 from src.services.formwork_result import FormworkResult
+from src.services.bottom_formwork import bottom_formwork
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class SpecialFormworkService:
                 member_id=str(m.id), member_name=m.name, member_type='MIZ',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol,
+                bottom_formwork=bottom_formwork('formula_a', w * d, unavailable='DIMENSIONS_MISSING' if w <= 0 or d <= 0 else None),
                 reasons=[f"溝型枠: ({w:.3f}+{h:.3f}×2)×{d:.3f} = {jis_round(gross, 2)} m²"],
             )
         except Exception as e:
@@ -67,6 +69,7 @@ class SpecialFormworkService:
                 member_id=str(m.id), member_name=m.name, member_type='KMB',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol,
+                bottom_formwork=bottom_formwork('formula_a', bottom, unavailable='DIMENSIONS_MISSING' if w <= 0 or d <= 0 else None),
                 reasons=[f"釜場型枠: 側面({w:.3f}×2+{d:.3f}×2)×{h:.3f} + 底面{w:.3f}×{d:.3f} = {jis_round(gross, 2)} m²"],
             )
         except Exception as e:

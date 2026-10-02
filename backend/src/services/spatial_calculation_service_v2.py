@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
 from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
+from src.services.bottom_formwork import bottom_formwork
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
     resolve_slope_n,
@@ -39,6 +40,7 @@ from src.services.calculation_constants import (
     SMALL_OPENING_THRESHOLD,
     resolve_small_opening_threshold,
     CONNECTION_THRESHOLD,
+    HYBRID_B_TYPES,
     FINISH_TOLERANCE,
     NORMAL_THRESHOLD_VERTICAL,
     NORMAL_THRESHOLD_HORIZONTAL,
@@ -677,6 +679,7 @@ class SpatialCalculationServiceV2:
 
         # 部材ごとに補正層を適用
         raw = {}
+        bottom_raw = {}
         for (mid, _idx), f in faces.items():
             acc = raw.setdefault(mid, {
                 "gross": 0.0, "deduction": 0.0, "faces": 0,
@@ -733,6 +736,11 @@ class SpatialCalculationServiceV2:
                 acc["clamped_amount"] = (acc.get("clamped_amount", 0.0)
                                          + face_ded - f["face_area"])
             acc["deduction"] += min(face_ded, f["face_area"])
+            if f["face_kind"] == "bottom":
+                bottom_acc = bottom_raw.setdefault(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                bottom_acc["gross"] += f["face_area"]
+                bottom_acc["contact"] += min(face_ded, f["face_area"])
+                bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
 
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
         opn_map = {}
@@ -750,6 +758,7 @@ class SpatialCalculationServiceV2:
         # スラブ開口の算術控除（幾何側はスラブ開口を減算していないため、
         # 閾値超の開口のみ底面1面分を控除する。NET モードは threshold=0 で全控除）
         slab_opn_map = {}
+        slab_openings_available = True
         try:
             slab_opn_rows = (await db.execute(sq.SELECT_SLAB_OPENINGS, {
                 "project_id": str(project_id),
@@ -759,6 +768,7 @@ class SpatialCalculationServiceV2:
         except Exception as e:
             logger.warning(f"スラブ開口控除をスキップ: {e}")
             slab_opn_map = {}
+            slab_openings_available = False
 
         # 底面除外で面が1つも残らなかった部材（例: 底面exclude＋小口も案件設定でexclude の
         # 耐圧盤）も B=0 を明示的に書く。raw に居ないと area_map から落ち、
@@ -845,6 +855,20 @@ class SpatialCalculationServiceV2:
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                 }
+                bottom_acc = bottom_raw.get(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                bottom_issue = (
+                    "UNDETERMINED_CONTACT" if bottom_acc["unknown"] else
+                    "OPENING_CALCULATION_FAILED" if not slab_openings_available and member_types.get(mid) in ('SLB', 'SLA') else None)
+                breakdown[str(mid)]["bottom_formwork"] = bottom_formwork(
+                    'geometry_b', bottom_acc["gross"], contact=bottom_acc["contact"],
+                    opening=slab_opn_map.get(str(mid), 0.0),
+                    excluded=bottom_excluded_members.get(mid, 0.0),
+                    reason=('BOTTOM_FACE_EXCLUDED' if mid in bottom_excluded_members else
+                            'NO_BOTTOM_IN_GEOMETRY' if member_types.get(mid) not in ('GIR', 'BEM', 'SLA', 'SLB', 'FGB') else None),
+                    unavailable=bottom_issue,
+                )
+                if slab_opn > breakdown[str(mid)]["bottom_formwork"]["opening_deduction_m2"] + 1e-8:
+                    breakdown[str(mid)]["bottom_formwork"]["reason_codes"].append('OPENING_EXCEEDS_BOTTOM')
                 # 人が「底面型枠不要」を選んだ部材は、除外した面積を根拠に残す。
                 # 残さないと「面合計 0」だけが出て、人が検算するとき
                 # 「なぜ0なのか」を図面と突き合わせられない
@@ -895,6 +919,9 @@ class SpatialCalculationServiceV2:
                     DELETE FROM calculation_reasons
                     WHERE project_id = CAST(:pid AS uuid)
                       AND calculation_type = 'formwork_b'
+                      AND member_id IN (SELECT id FROM members WHERE
+                          COALESCE(is_locked, false) = false
+                          AND COALESCE(is_locked_by_approval, false) = false)
                 """), {"pid": str(project_id)})
             except Exception:
                 pass
@@ -942,15 +969,38 @@ class SpatialCalculationServiceV2:
                             INSERT INTO calculation_reasons
                             (id, project_id, member_id, calculation_type, rule_applied,
                              input_values, output_value, reasoning)
-                            VALUES
-                            (gen_random_uuid(), CAST(:project_id AS uuid), CAST(:member_id AS uuid),
+                            SELECT gen_random_uuid(), CAST(:project_id AS uuid), CAST(:member_id AS uuid),
                              :calculation_type, :rule_applied, CAST(:input_values AS jsonb),
-                             :output_value, :reasoning)
+                             :output_value, :reasoning
+                            FROM members m JOIN floors f ON m.floor_id = f.id
+                            WHERE m.id = CAST(:member_id AS uuid)
+                              AND f.project_id = CAST(:project_id AS uuid)
+                              AND COALESCE(m.is_locked, false) = false
+                              AND COALESCE(m.is_locked_by_approval, false) = false
                         """), row)
                     except Exception:
                         pass  # ログ書込み失敗は計算結果に影響させない
 
             # 1b. 完全消滅部材（減算で体積ゼロ＝空ジオメトリ）の型枠を 0 に確定する。
+            await db.execute(text(f"""
+                INSERT INTO calculation_reasons
+                    (id, project_id, member_id, calculation_type, rule_applied,
+                     input_values, output_value, reasoning)
+                SELECT gen_random_uuid(), f.project_id, m.id, 'formwork_b',
+                       '上位部材による完全消滅',
+                       jsonb_build_object('member_type', m.type, 'face_count', 0,
+                           'gross_faces_area', 0, 'contact_deduction', 0,
+                           'bottom_formwork', CAST(:bottom AS jsonb)),
+                       0, '上位部材に完全に含まれるため型枠面積0㎡'
+                FROM members m JOIN floors f ON m.floor_id = f.id
+                WHERE f.project_id = CAST(:pid AS uuid)
+                  AND {sq.MEMBER_WRITABLE_PREDICATE_M}
+                  AND COALESCE(m.is_deleted, false) = false
+                  AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
+            """), {"pid": str(project_id), "bottom": json.dumps(
+                bottom_formwork('geometry_b', reason='FULLY_CONSUMED'), ensure_ascii=False)})
+
+            # 空ジオメトリの下面も、未計算と区別できる0の根拠を残す。
             # 面が出ないため area_map に載らず、旧値が無言残置されて採用され続ける
             # （2026-07-31 敵対レビュー確定）。0 は「上位部材に完全に食われた」正当な値
             await db.execute(text(f"""
@@ -1644,6 +1694,29 @@ class SpatialCalculationServiceV2:
             logger.info(
                 f"{project_id}: 要再計算の印が立っているためキャッシュを使わず全計算する")
             force_recalc = True
+
+        if not force_recalc:
+            # 幾何ハッシュが一致しても、旧計算には下面内訳がない。
+            # 再計算の明示操作で新形式へ移す。承認・手動ロックは対象にしない。
+            missing_bottom = (await db.execute(text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM members m JOIN floors f ON m.floor_id = f.id
+                    WHERE f.project_id = CAST(:pid AS uuid)
+                      AND COALESCE(m.is_deleted, false) = false
+                      AND COALESCE(m.is_locked, false) = false
+                      AND COALESCE(m.is_locked_by_approval, false) = false
+                      AND m.type = ANY(:types)
+                      AND m.formwork_area_sfcgal IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM calculation_reasons r
+                          WHERE r.member_id = m.id AND r.project_id = f.project_id
+                            AND r.calculation_type = 'formwork_b'
+                            AND r.input_values -> 'bottom_formwork' ->> 'version' = '1'
+                      )
+                )
+            """), {"pid": str(project_id), "types": list(HYBRID_B_TYPES)})).scalar()
+            if missing_bottom:
+                force_recalc = True
 
         if not force_recalc:
             if task_id:

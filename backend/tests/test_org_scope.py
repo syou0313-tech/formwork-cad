@@ -1039,11 +1039,6 @@ class TestRawSqlWritesAreScoped:
             "WHERE の無い UPSERT。:oid は api/admin.py が admin.organization_id "
             "（＝ログイン中の利用者自身の組織）を渡す。"
             "ON CONFLICT (organization_id, key) なので他組織の行には触れない",
-        "src/services/spatial_calculation_service_v2.py::"
-        "calculate_formwork_areas::2938919bbe":
-            "WHERE の無い INSERT（計算根拠ログ）。:project_id は同関数の引数で、"
-            ":member_id は『JOIN floors f ... WHERE f.project_id = :project_id』で"
-            "引いた部材のみ（reason_rows は同ループ内で作られる）",
         "src/services/jww_preprocess_service.py":
             "SQLではなくPillow ImageDrawの draw.text()/text_draw.text()。"
             "画像キャンバスへJWW文字を描画するだけでDB行を読み書きしない",
@@ -1585,6 +1580,8 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/auxiliary-items", DENIED),
         ("GET /api/projects/{project_id}/calculation",
          f"/api/projects/{p}/calculation", DENIED),
+        ("GET /api/projects/{project_id}/quantities/bottom-formwork",
+         f"/api/projects/{p}/quantities/bottom-formwork", DENIED),
         # S10: 走行中タスク一覧（result に案件名・警告文が入るため読み取りも他社に見せない）
         ("GET /api/projects/{project_id}/tasks/active",
          f"/api/projects/{p}/tasks/active", DENIED),

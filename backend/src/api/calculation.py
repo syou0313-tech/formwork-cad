@@ -22,6 +22,9 @@ from src.api.deps import (
 )
 from src.db.models import BackgroundTask, Project, TaskStatus, User
 from src.services.calculation_service import CalculationService
+from src.services.bottom_formwork import BottomFormworkResponse
+from src.services.quantity_read_service import QuantityReadService
+from src.services.calculation_staleness import stale_export_warning
 
 logger = logging.getLogger(__name__)
 
@@ -337,6 +340,20 @@ async def list_active_tasks(
             "updated_at": t.updated_at,
         } for t in rows],
     }
+
+
+@router.get("/projects/{project_id}/quantities/bottom-formwork", response_model=BottomFormworkResponse)
+async def get_bottom_formwork(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    project = await verify_project_access(db, project_id, org_id)
+    warning = stale_export_warning(project)
+    result = await QuantityReadService.read_bottom_formwork(db, project_id, stale=bool(warning))
+    result['stale_warning'] = warning
+    return result
 
 
 @router.get("/projects/{project_id}/calculation")
