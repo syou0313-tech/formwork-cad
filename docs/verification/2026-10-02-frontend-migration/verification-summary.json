@@ -1,0 +1,60 @@
+{
+  "date": "2026-10-02",
+  "versions": {
+    "next": "15.5.27",
+    "react": "19.3.0",
+    "react_dom": "19.3.0",
+    "fabric": "7.4.0",
+    "postcss": "8.5.28",
+    "node_runtime": "v22.23.3"
+  },
+  "frontend_tests": {
+    "passed": 145,
+    "skipped": 5,
+    "failed": 0,
+    "seconds": 37.36
+  },
+  "typegen_clean_checkout": true,
+  "typecheck": true,
+  "targeted_lint_files": 4,
+  "local_build": true,
+  "docker_build": true,
+  "candidate_canvas_checks": 11,
+  "deployed_canvas_checks": 11,
+  "deployed_bottom_checks": 6,
+  "initial_geometry_comparison_tolerance_px": 0.0001,
+  "api_mutations_in_browser": "synthetic responses only (one move PUT and one draw POST)",
+  "health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "production_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 0,
+    "high": 0,
+    "critical": 0,
+    "total": 0
+  },
+  "all_audit": {
+    "info": 0,
+    "low": 0,
+    "moderate": 2,
+    "high": 0,
+    "critical": 0,
+    "total": 2
+  },
+  "remaining_dev_packages": [
+    "exceljs",
+    "uuid"
+  ],
+  "deployment": "development frontend only",
+  "rollback_image": "formwork-cad-frontend:before-major-20261002",
+  "not_claimed": [
+    "production deployment",
+    "live customer CAD validation",
+    "saved quantity recalculation",
+    "bottom formwork quantity certification",
+    "full backend rerun in this migration"
+  ]
+}

@@ -1,3 +1,21 @@
+# 2026-10-02 承認済みfrontendメジャー移行
+
+Next 15.5.27・React 19.3.0・Fabric 7.4.0へ移行し、frontendを開発環境へ反映。
+非同期paramsとFabricの原点/マウス設定を修正。Nextの子PostCSSを8.5.28へ限定して差し替え、
+本番依存の脆弱性通知は6件から0件（critical/high/moderate 0）となった。
+開発依存にはExcelJS→uuidのmoderate 2件が残る。
+
+検証はfrontend 145 passed / 5 skipped、型生成と型検査終了0、対象lint・ローカル/Dockerビルド成功。
+候補イメージと反映後のCAD操作11チェック、底受け表示6チェックが合格。
+矩形・ポリゴン・開口の初期座標はFabric 6時点と0.0001px許容差で一致。
+既存ハンドラが未通知で無効だった中央ボタンパンも有効化して検証した。
+
+稼働Node v22.23.3、Next 15.5.27 / React 19.3.0 / PostCSS 8.5.28、backend health正常。
+CIへnext typegenと本番依存監査を追加。手順・合成結果は`docs/verification/2026-10-02-frontend-migration/`。
+実案件のstale・底受け未確定は前回の状態を維持。今回の作業で数量再計算やDB migrationを行わない。
+
+---
+
 # 2026-10-02 堅牢化・実データ照合
 
 AI受信イベントの形式検証と通信途中終了の拒否を追加し、外部ネットワークなしで26件合格。

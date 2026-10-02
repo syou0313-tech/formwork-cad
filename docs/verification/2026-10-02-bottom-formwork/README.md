@@ -1,5 +1,7 @@
 # 底受け面積の実装検証（2026-10-02）
 
+続報：承認済みのNext 15・React 19・Fabric 7移行を実施。本番依存監査0件、CAD操作・底受け表示を確認。最新のfrontend検証は[移行記録](../2026-10-02-frontend-migration/README.md)を参照。以下は移行前の履歴と保存数量の照合記録。
+
 ## 堅牢化・実データの読取照合
 
 `read_saved_quantities.py`はPostgreSQLのREAD ONLYトランザクションで、

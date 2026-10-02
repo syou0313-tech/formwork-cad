@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { use, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Canvas2D } from '@/components/Canvas2D';
@@ -27,16 +27,17 @@ import { useCalculation } from '@/hooks/useCalculation';
 import { membersApi, spatialCalcApi } from '@/services/api';
 
 interface ProjectPageProps {
-    params: { id: string };
+    params: Promise<{ id: string }>;
 }
 
 export default function ProjectPage({ params }: ProjectPageProps) {
+    const { id: projectId } = use(params);
     const [isHydrated, setIsHydrated] = useState(false);
     useEffect(() => { setIsHydrated(true); }, []);
 
     // WS-C: リロード後もAI取込タスクの追跡を復帰する。
     // S10: sessionStorage が空でも（別タブ・別ブラウザ）サーバの走行中タスクから復帰
-    useEffect(() => { void importTaskWatcher.resume(params.id); }, [params.id]);
+    useEffect(() => { void importTaskWatcher.resume(projectId); }, [projectId]);
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const isTableFocused = useProjectStore(s => s.isTableFocused);
 
@@ -68,7 +69,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const { logout, user } = useAuthStore();
 
     // データ読み込み（プロジェクト + 部材）
-    useProjectLoading({ projectId: params.id });
+    useProjectLoading({ projectId });
     // キーボードショートカット (Ctrl+Z/Y)
     useUndoRedo();
     // 積算ロジック（SSE + フォールバック）

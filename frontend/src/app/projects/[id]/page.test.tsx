@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -89,14 +89,16 @@ describe('ProjectPage 積算buttonの多重起動防止', () => {
         mocks.isCalculating = false;
     });
 
-    it('積算中はdisabledと文言で示し、clickしても再起動しない', () => {
+    it('積算中はdisabledと文言で示し、clickしても再起動しない', async () => {
         mocks.isCalculating = true;
-        render(<ProjectPage params={{ id: 'project-1' }} />);
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
 
         const button = screen.getByRole('button', { name: '積算中' });
         expect(button).toBeDisabled();
         expect(button).toHaveAttribute('aria-disabled', 'true');
         fireEvent.click(button);
         expect(mocks.handleCalculate).not.toHaveBeenCalled();
+        expect(mocks.resume).toHaveBeenCalledWith('project-1');
     });
 });

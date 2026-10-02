@@ -1,5 +1,15 @@
 # formwork-cad ハンドオフ
 
+## 2026-10-02 frontendメジャー移行（承認済・開発環境反映）
+
+- ユーザーがNext 15・React 19・Fabric 7移行案を承認。lock解決版はNext 15.5.27 / React 19.3.0 / Fabric 7.4.0。
+- 非同期params、Fabric左上原点、マウス設定、frontend限定tracing root、Next子PostCSS 8.5.28 overrideを適用。
+- 最終ローカルビルド成功、全体145 passed / 5 skipped、新規checkout相当のnext typegen→tsc終了0、対象lint合格。
+- 本番依存通知0件。開発依存にmoderate 2件（ExcelJS→uuid）が残る。
+- 移行前の合成ブラウザ10チェック合格。最終Dockerビルド成功。候補イメージ・反映後のCAD 11チェック、底受け6チェックが合格。初期の形状座標はFabric 6時点と0.0001px許容差で一致。
+- frontendだけ開発環境へ反映。Node v22.23.3 / Next 15.5.27 / React 19.3.0 / PostCSS 8.5.28、backend health healthy/db connectedを確認。復旧タグ`before-major-20261002`を保持。
+- 詳細：`docs/verification/2026-10-02-frontend-migration/README.md`。今回の作業で実案件の数量再計算・DB migrationを行わない。
+
 ## 2026-10-02 堅牢化・保存数量照合
 
 - AIの不正なstreamイベント／delta／textを境界で拒否。完了前の切断を成功扱いしない。外部ネットワークなしのAnthropic単体検証は**26 passed**。
