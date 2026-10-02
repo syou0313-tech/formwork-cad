@@ -735,8 +735,8 @@ class ImportPipelineService:
                 {"pid": str(project_id)},
             )).first()
             if org_row:
-                api_key = await SettingsService.get_gemini_api_key(db, org_row[0])
-                model_pro, model_flash = await SettingsService.get_gemini_models(db, org_row[0])
+                api_key = await SettingsService.get_ai_api_key(db, org_row[0])
+                model_pro, model_flash = await SettingsService.get_ai_models(db, org_row[0])
 
         # on_status: 429待機・モデル切替の実況を進捗へ（単頁経路・2026-08-06 S5。
         # progress は既定 NullProgressReporter＝note() も無害な no-op。

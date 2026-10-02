@@ -49,7 +49,7 @@ export default function PrivacyPage() {
                         <h3 className="font-semibold text-base mb-2">4. 外部サービス</h3>
                         <p>本サービスは以下の外部サービスを利用する場合があります:</p>
                         <ul className="list-disc pl-5 mt-2 space-y-1">
-                            <li>Google Gemini API（AI図面解析。入力データは解析にのみ使用）</li>
+                            <li>Anthropic Claude / Google Gemini API（設定された提供元でAI図面解析）</li>
                             <li>Amazon Web Services（インフラ。日本リージョン）</li>
                         </ul>
                     </div>

@@ -150,10 +150,12 @@ async def import_schedule(
         text("SELECT organization_id FROM projects WHERE id = :pid"),
         {"pid": str(project_id)},
     )).first()
-    api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
+    api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+    model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
+                              if org_row else (None, None))
 
     from src.services.ai_vision_service import AIVisionService
-    ai = AIVisionService(api_key=api_key)
+    ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
     result = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
     if not result.get("success"):
         raise HTTPException(status_code=502,

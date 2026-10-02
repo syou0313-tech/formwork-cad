@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.crypto import decrypt_secret, encrypt_secret
+from src.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,21 @@ GEMINI_MODEL_FLASH = "gemini_model_flash"
 
 
 class SettingsService:
+    @staticmethod
+    def ai_setting_keys() -> tuple[str, str, str]:
+        prefix = "anthropic" if settings.AI_PROVIDER == "anthropic" else "gemini"
+        return f"{prefix}_api_key", f"{prefix}_model_pro", f"{prefix}_model_flash"
+
+    @staticmethod
+    async def get_ai_api_key(db: AsyncSession, organization_id: UUID) -> str | None:
+        return await SettingsService.get_secret(db, organization_id, SettingsService.ai_setting_keys()[0])
+
+    @staticmethod
+    async def get_ai_models(db: AsyncSession, organization_id: UUID) -> tuple[str | None, str | None]:
+        _, pro, flash = SettingsService.ai_setting_keys()
+        return (await SettingsService.get_secret(db, organization_id, pro),
+                await SettingsService.get_secret(db, organization_id, flash))
+
     @staticmethod
     async def get_secret(db: AsyncSession, organization_id: UUID, key: str) -> str | None:
         """組織の暗号化済み設定値を復号して返す（未設定・復号不能は None）"""

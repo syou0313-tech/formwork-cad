@@ -729,7 +729,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
             <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
                 <span>Phase 6: Vision Integration</span>
-                <span>Gemini 1.5 Pro</span>
+                <span>高精度AI図面解析</span>
             </div>
         </div>
     );

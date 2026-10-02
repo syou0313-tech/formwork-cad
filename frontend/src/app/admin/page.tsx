@@ -32,6 +32,8 @@ interface SystemSettings {
 
 interface AiConfigStatus {
     configured: boolean;
+    provider?: string;
+    expires_at?: string | null;
     source: string;          // "organization" | "environment" | "none"
     masked: string | null;
     // S11: 組織別モデル名上書き（null=未設定＝既定へフォールバック）
@@ -631,10 +633,14 @@ export default function AdminPage() {
                             </div>
 
                             <p className="text-sm text-gray-300 leading-relaxed">
-                                図面（PDF）をAIで自動読み取りするには、Google「Gemini」のAPIキー（合鍵）が必要です。
-                                取得方法は配布の「AI図面読み取りのご利用準備」ガイドをご覧ください。
+                                図面をAIで自動読み取りするには、{aiConfig?.provider === 'anthropic' ? 'Anthropic「Claude」' : 'Google「Gemini」'}のAPIキーが必要です。
                                 ここに貼り付けて保存すると、すぐにご利用いただけます。
                             </p>
+                            {aiConfig?.expires_at && (
+                                <p className="text-sm text-amber-300">
+                                    システム既定キーの期限: {new Date(aiConfig.expires_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} JST
+                                </p>
+                            )}
 
                             {aiConfig?.configured && (
                                 <div className="text-sm bg-gray-700/60 border border-gray-600 rounded px-4 py-2">
@@ -647,14 +653,14 @@ export default function AdminPage() {
 
                             <div>
                                 <label className="block text-sm font-medium mb-2">
-                                    APIキーを貼り付け（「AIza」または「AQ.」で始まる文字列）
+                                    APIキーを貼り付け（{aiConfig?.provider === 'anthropic' ? '「sk-ant-」' : '「AIza」または「AQ.」'}で始まる文字列）
                                 </label>
                                 <input
                                     type="password"
                                     value={apiKeyInput}
                                     onChange={(e) => setApiKeyInput(e.target.value)}
                                     autoComplete="off"
-                                    placeholder="AIza•••••••••••••••• / AQ.••••••••••••••••"
+                                    placeholder={aiConfig?.provider === 'anthropic' ? 'sk-ant-••••••••' : 'AIza•••••••• / AQ.••••••••'}
                                     className="w-full px-4 py-3 bg-gray-700 rounded border border-gray-600 font-mono text-sm tracking-wide"
                                 />
                             </div>
@@ -700,7 +706,7 @@ export default function AdminPage() {
                             <ol className="text-sm text-gray-300 space-y-3 list-none">
                                 <li className="flex gap-2">
                                     <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">1</span>
-                                    <span>Google AI Studio で合鍵（APIキー）を発行（ガイド参照・無料）</span>
+                                    <span>{aiConfig?.provider === 'anthropic' ? 'Anthropic Console でAPIキーを発行' : 'Google AI Studio でAPIキーを発行'}</span>
                                 </li>
                                 <li className="flex gap-2">
                                     <span className="flex-none w-6 h-6 rounded-full bg-amber-600 text-white flex items-center justify-center text-xs font-bold">2</span>
@@ -720,12 +726,11 @@ export default function AdminPage() {
                             「無料枠の上限日は pro を外して flash 固定」をデプロイ無しで行う */}
                         <details className="lg:col-span-3 bg-gray-800 rounded-lg p-6">
                             <summary className="cursor-pointer text-sm text-gray-400">
-                                AIモデル設定（上級者向け・利用上限日の切替レバー）
+                                AIモデル設定（上級者向け）
                             </summary>
                             <div className="mt-4 space-y-3">
                                 <p className="text-sm text-gray-300">
-                                    通常は空欄のまま（既定モデル）で使います。無料枠の利用上限に達した日だけ、
-                                    高精度モデル欄に標準モデル名を入れると「上限待ちの2分停止」を避けられます。
+                                    通常は空欄のまま使います。部材・寸法抽出には高精度モデル、ページ分類には標準モデルを使います。
                                     空欄に戻して保存すると既定へ戻ります。
                                 </p>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

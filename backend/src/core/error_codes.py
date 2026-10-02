@@ -29,6 +29,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "E_AI_BLOCKED": "AIが応答を返しませんでした。時間をおいて再実行してください。",
     "E_AI_RATE_LIMIT": "AIの利用上限に達しました。1〜2分待ってから再実行してください。",
     "E_AI_PARSE": "AIの応答を解釈できませんでした。もう一度実行してください。",
+    "E_AI_AUTH": "AIのAPIキーが無効または期限切れです。管理画面でキーを更新してください。",
     "E_PREPROCESS": "図面ファイルを処理できませんでした（{reason}）。",
     "E_TILE_INCOMPLETE": "図面タイル（{tile_id}）の読み取りが完了しなかったため、このページ全体の取り込みを中止しました。時間をおいてページを再実行してください。",
     "E_TILE_CONTEXT_CONFLICT": (

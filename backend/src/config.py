@@ -8,7 +8,7 @@
 """
 import sys
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Literal
 
 from pydantic import ValidationError, model_validator
 from pydantic_settings import BaseSettings
@@ -58,6 +58,12 @@ class Settings(BaseSettings):
 
     # AI (Phase 6)
     GEMINI_API_KEY: str = ""
+    AI_PROVIDER: Literal["gemini", "anthropic"] = "gemini"
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_MODEL_PRO: str = "claude-fable-5-1"
+    ANTHROPIC_MODEL_FLASH: str = "claude-sonnet-5-5"
+    ANTHROPIC_MAX_OUTPUT_TOKENS: int = 65536
+    ANTHROPIC_API_KEY_EXPIRES_AT: str = ""
 
     # AI モデル（解決順: DB(organization_settings) > env > この既定値。
     # 固定版 2.0/2.5 は新規キーで quota 0 / 404 の実測（2026-07）があるため

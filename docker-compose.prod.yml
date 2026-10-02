@@ -62,6 +62,11 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY が未設定です。openssl rand -hex 32 の出力を設定してください}
       # 任意（未設定なら AI 取込は組織ごとに管理画面から登録した鍵を使う）
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AI_PROVIDER=${AI_PROVIDER:-gemini}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL_PRO=${ANTHROPIC_MODEL_PRO:-claude-fable-5-1}
+      - ANTHROPIC_MODEL_FLASH=${ANTHROPIC_MODEL_FLASH:-claude-sonnet-5-5}
+      - ANTHROPIC_API_KEY_EXPIRES_AT=${ANTHROPIC_API_KEY_EXPIRES_AT:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       # Origin ヘッダの付かない呼び出し（curl・サーバー間）で使う招待リンクの基点。
       # 未設定だと localhost:3000 の開けないリンクをエラー無しで返す
@@ -104,6 +109,11 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:?CORS_ORIGINS が未設定です}
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:?JWT_SECRET_KEY が未設定です}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - AI_PROVIDER=${AI_PROVIDER:-gemini}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL_PRO=${ANTHROPIC_MODEL_PRO:-claude-fable-5-1}
+      - ANTHROPIC_MODEL_FLASH=${ANTHROPIC_MODEL_FLASH:-claude-sonnet-5-5}
+      - ANTHROPIC_API_KEY_EXPIRES_AT=${ANTHROPIC_API_KEY_EXPIRES_AT:-}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       # Origin ヘッダの付かない呼び出し（curl・サーバー間）で使う招待リンクの基点。
       # 未設定だと localhost:3000 の開けないリンクをエラー無しで返す

@@ -5,6 +5,8 @@ from typing import Any
 from uuid import UUID
 
 from src.services.gemini_service import GeminiService
+from src.config import settings
+from src.services.anthropic_service import AnthropicService
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +33,8 @@ class AIVisionService:
         # api_key・モデル名は管理画面で登録した組織別値
         # （未指定時は GeminiService が env → ハードコード既定へフォールバック）
         # on_status は 429待機・モデル切替の実況を進捗カードへ流す口（2026-08-06 S5・素通し）
-        self.gemini = GeminiService(api_key=api_key, model_pro=model_pro,
+        provider_class = AnthropicService if settings.AI_PROVIDER == "anthropic" else GeminiService
+        self.gemini = provider_class(api_key=api_key, model_pro=model_pro,
                                     model_flash=model_flash, on_status=on_status)
         # タイル列は逐次処理する。同じ取込でpro→flashへ切り替わった後に
         # 各タイルで再びpro失敗を待たない。単一画像経路は常に従来どおりpro開始。
