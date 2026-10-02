@@ -287,7 +287,7 @@ export const useProjectStore = create<ProjectState>()(
             // キャンバスからの選択は「置き換え」（クリックのたびに増える追加式は
             // 2026-07-28 監査で選択破綻の一因と確定。リスト側の追加選択は selectMember を継続使用）
             setSelection: (memberIds) =>
-                set({ selectedMemberIds: [...new Set(memberIds)] }),
+                set({ selectedMemberIds: Array.from(new Set(memberIds)) }),
             selectMember: (memberId) =>
                 set((state) => ({
                     selectedMemberIds: [...state.selectedMemberIds, memberId],

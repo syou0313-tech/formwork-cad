@@ -1,12 +1,69 @@
 # formwork-cad ハンドオフ
 
+## 2026-10-02 堅牢化・保存数量照合
+
+- AIの不正なstreamイベント／delta／textを境界で拒否。完了前の切断を成功扱いしない。外部ネットワークなしのAnthropic単体検証は**26 passed**。
+- frontendの`ignoreBuildErrors`を撤去し、CIへ全体テスト・本番ビルドを追加。ビルド内の型検査・独立`tsc`終了0、更新後の全体**142 passed / 5 skipped**、ローカル本番ビルド成功。
+- npm 10の依存解決内部エラーを切り分け、npm 11で既存指定範囲のロックを再生成。axios 1.20.0 / PostCSS 8.5.28 / Vitest 4.1.11へ互換更新、`npm ci`成功。
+- Node 20のサポート終了を公式で確認し、DockerとCIをNode 22 LTSへ統一。Alpineでのcanvasソースビルド用依存をbuilderに追加。standalone runtimeにはcanvasが含まれないことを確認し、不要なnativeライブラリは含めない。
+- 本番依存監査は**12→6件（critical 2 / high 4）**。開発依存込み11件。Next.js 14 / React 18 / Fabric.js 6は維持。メジャー更新の具体案と互換検証項目を検証READMEへ記録。
+- 実JWW由来の専用検証案件をPostgreSQL READ ONLYで照合。364部材集合、手計算Aの部材別数量、二つの採用値読取が一致（A 11,607.07㎡ / B採用 11,462.59㎡ / 体積5,967.848㎥）。
+- **実案件の底受け確定は未達**：階高変更のstale、根拠欠損363件と手動ロック1件を確認。総合照合は`passed=false`、下面合計null。再計算・ロック解除・保存数量更新はしていない。
+- backend全体の分離検証初回は1606 passed / 10 failed（1051.28秒）。9件はreadonly upload先、1件は実データbaselineにtest DBを指定した環境問題。`/app/uploads`をtmpfsにし、baseline読取はdev・fixtureはtest DBへ分離して訂正後の全件再実行は**1622 passed / 0 failed / 0 skipped**、1118.91秒。既存google.generativeaiの非推奨警告1件。
+- 最終Dockerビルド成功・frontendを開発環境へ反映。稼働Node v22.23.3、合成案件の底受け表示・絞込・選択・ページ例外なし・API更新なしを確認。backend/Celeryはactive 0件で再起動し、health healthy/db connectedとpong。
+- Anthropic切替と底受けはそれぞれ`7159cff`・`c9cc956`へローカルcommit。堅牢化・検証記録も同ブランチへcommitし、pushは行わない。
+- 詳細・再現script・匿名化JSON：`docs/verification/2026-10-02-bottom-formwork/`。原本外部送信・共有正典変更・本番配備・pushは行わない。
+
+## 2026-10-02 通信中断後の再開検証・型検査の修復
+
+- 未コミットのAnthropic切替・底受け表示を引き継ぎ、実装・稼働環境・全体検査を照合。
+- frontendの全体型検査を修復：E2Eが参照する`@playwright/test`・`exceljs`・`csv-parse`をdevDependenciesへ追加し、Undo/Redoを既存のMember/Project型へ統一、Map/Set列挙と内訳パネルのテスト引数を是正。`npx tsc --noEmit --pretty false`が終了0。
+- frontend全体は**142 passed / 5 skipped**。ローカル・Dockerビルド成功。Dockerは依存のNode要求に合わせCI同様のNode 20と`npm ci`へ変更。frontendだけ開発環境へ反映し、Node **v20.20.2**を確認。
+- backend全体の初回実行は**1595 passed / 5 failed / 16 skipped**（1185.33秒）。失敗5件はいずれもGemini前提のAI設定テストが稼働devのAnthropic設定を継承したもの。
+- AI設定テスト内で提供元・ダミーキーを明示し、偽キーの接続失敗を外部API呼出しに依存しない形へ変更。修正後のAI設定・Anthropic・底受けは**84 passed / 16 skipped**。さらにリポジトリを`/repo:ro`で見せた別コンテナで同じ3ファイルを実行し、構成検証16件を含め**100 passed / 0 skipped**。全体スイートを修正後に再度一括実行した結果ではなく、初回全体検査と修正対象の再検証を組み合わせた結果。
+- 反映後の合成案件ブラウザー検証はタブ・部分小計・階絞込・部材選択・ページ例外なし・API更新なしが合格。稼働APIのhealthはhealthy/db connected、底受けルート登録を確認。実案件のログイン・数量更新・原本の外部送信は今回行っていない。
+- 稼働devのAI提供元は引き続きAnthropic。キー・DB migration・本番環境の変更なし。コミット・pushは未実施。
+- 残る別課題：`npm audit --omit=dev`が既存の本番依存に**12件（critical 2 / high 9 / moderate 1）**を報告。直接の本番依存13件はHEADと同じ版。Next/Fabricを含む大幅更新は今回実施していない。詳細は`docs/verification/2026-10-02-bottom-formwork/README.md`末尾。
+
+## 2026-10-02 底受け型枠面積の表示を実装（ユーザー指示）
+
+- CAD下部に「底受け」タブを追加。型枠下面だけの面積（㎡）を部材別・階別・案件全体で表示し、階・種別絞込と符号からの部材選択に対応。
+- 幾何Bは面別接触集計から下面を分離し、積算Aは梁・スラブ・地中梁・階段・庇・ピット・溝・釜場の下面成分を保存。既存の総量・金額・Excelへ加算しない。
+- `calculation_reasons.input_values.bottom_formwork` に保存。追加依存・DB migrationなし。
+  API=`GET /api/projects/{project_id}/quantities/bottom-formwork` は案件・組織権限を確認し、GETで再計算・DB更新をしない。
+- 未計算・根拠欠損・階段踊り場寸法不足・接触判定不能・分離不能な特殊部材はnull/要確認。既知分小計と未確定件数を区別。底面除外・完全消滅の根拠ある0を保存。
+- 手動ロックは下面を総量から逆算しない。承認済みは係数適用前の保存根拠を読み、A/B根拠を計算時に置き換えない。旧承認で根拠がなければ要確認。
+- 旧計算の未承認・未ロック部材は、明示再計算時に下面内訳欠損を検出して幾何キャッシュを迂回。スナップショット復元による根拠欠損を保存総量から補完しない。
+- backend関連回帰 **350 passed**、frontend関連 **27 passed**。ローカル/Docker frontendビルド成功。
+  全体型検査は未変更のE2E依存不足、既存BreakdownPanelテスト、UndoRedo/storeの診断で未通過。今回変更ファイルの型診断は出ていない。
+- 合成案件の実ブラウザーでタブ・部分小計・階絞込・部材選択、ページ例外なし・API更新なしを確認。実案件のログイン・数量更新は行っていない。
+- backend・Celeryへ反映し、稼働APIに新ルート登録とhealthを確認。frontendは最終Dockerビルドを反映。
+- 操作・制約：`docs/bottom-formwork-area.md`。計画：`docs/plans/2026-10-01-bottom-formwork-area-plan.md`。
+
+## 2026-09-30 AI提供元をAnthropicへ切替（ユーザー指示）
+
+- 稼働devスタックの`AI_PROVIDER=anthropic`。部材・寸法・通り芯抽出は
+  `claude-fable-5-1`（high effort）、頁分類は`claude-sonnet-5-5`（medium effort）。
+  `claude-opus-5`の初回疎通はHTTP 200。モデル一覧と合成図面による実API呼出しで上記モデルを確認。
+- 指定キーはGit対象外・権限600の`backend/.env.anthropic`。値を文書・ソースへ記録しない。
+  期限=`2026-10-30 15:43 JST`。管理画面に期限表示し、期限以降はキー更新を促して解析を停止する。
+- 管理画面・組織別暗号化キー・単頁/タイル/一括取込・頁分類・寸法表読取が同じ提供元を解決する。
+  Geminiの旧組織設定をAnthropicへ流用しない。DB migrationと新規依存追加は不要。
+- 合成図面による実API検証: 分類=FLOOR_PLAN、寸法表=C1 600×600mm、部材=4柱、すべて成功。
+  実案件の機密原本を使った精度・全364部材のlive検証は今回行っていない。
+- 関連回帰189 passed / 16 skipped。追加の設定/境界検証57 passed / 16 skipped。
+  skippedはコンテナからリポジトリ根が見えない既存構成検証。frontendローカル/Docker build成功。
+  全体`tsc`は今回未変更のE2E依存不足・UndoRedo等の型エラーで未通過。
+- 運用・更新手順: `docs/anthropic-ai-configuration.md`。
+
 **パス**: `/home/syou/Projects/formwork-cad`
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10 承認→**同日 U1〜U3 実装完了・U4 準備完了**。以後は檀社長試用→観測→是正の継続ループ＝ループ中は active 維持。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
-- **併走の宣言（2026-08-10 更新・plans-diagnose 呼称分裂警告は本宣言で解消）**: formwork-cad×product の active 3本のうち、実装が動くのは ui-simplification のみ。100ten/import-trust は判断待ち残のみで停止中・supersede しない（2026-08-07 宣言の維持）
+- completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
+- active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10承認・U1〜U3実装完了・U4準備完了。試用→観測→是正ループとして継続。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
+- **併走の宣言（2026-10-02更新）**: 底受け面積計画は実装完了、ui-simplificationは試用観測を継続。100ten/import-trustは判断待ちで停止中。目的が異なるため既存計画をsupersedeしない。共有plan原本は変更しない。
 - 提案→実装済み（2026-08-12）: docs/proposals/2026-08-12-productivity-labor-cost.md（**歩掛による労務費**。制度が基本とする「労務単価×歩掛×作業量」へ。器は完成・実値は檀社長ヒアリング待ち）
 - 提案→一部実装済み（2026-08-10）: docs/proposals/2026-08-10-dual-quantity-basis.md（**設計図拾い／施工図拾いの2系統**。**P0=基準ラベル＋現場紐付け＋帳票明示は翔さん承認「着手して下さい」で同日実装完了**。P1=案件複製APIは檀社長ヒアリング追問4件の回答待ち・P2=差分レポートは P1 後）
 - 完了済み前プラン: /home/syou/.claude/plans/plan-joyful-reddy.md（実案件教訓対応 S1〜S11・2026-08-07全完了）／ docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
@@ -16,8 +73,7 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-31（大判JWWの重複タイル取込をproductionへ接続し、固定364部材の
-座標変換・重複統合受入、試用資料・read-only preflight、全backend回帰を完了）
+**最終更新**: 2026-10-02（堅牢化・Node 22 LTS・互換依存更新・読取数量照合・開発環境反映）
 
 前回: 2026-08-27（固定SHA実JWW 364部材の決定論的積算検証）
 

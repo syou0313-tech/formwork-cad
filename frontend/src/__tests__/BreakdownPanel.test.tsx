@@ -485,7 +485,7 @@ describe('BreakdownPanel の歩掛表示', () => {
 
     it('歩掛で出した行は延べ人工と歩掛を金額に添える', async () => {
         rowsMock.mockResolvedValue(productivityResponse(productivityRow()));
-        render(<BreakdownPanel />);
+        render(<BreakdownPanel onInspectMembers={vi.fn()} />);
 
         expect(await screen.findByText('600,000')).toBeInTheDocument();
         expect(screen.getByText(/25 人日（歩掛 0\.25）/)).toBeInTheDocument();
@@ -502,7 +502,7 @@ describe('BreakdownPanel の歩掛表示', () => {
                 legal_welfare_blocked: true,
             },
         ));
-        render(<BreakdownPanel />);
+        render(<BreakdownPanel onInspectMembers={vi.fn()} />);
 
         // 行のセル（0 円と書かない）
         expect(await screen.findByText('労務単価未設定')).toBeInTheDocument();

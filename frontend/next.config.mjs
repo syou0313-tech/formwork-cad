@@ -5,10 +5,6 @@ const nextConfig = {
         // 警告があってもビルドを続行（Fabric.js v6の型定義問題対応）
         ignoreDuringBuilds: true,
     },
-    typescript: {
-        // 型エラーがあってもビルドを続行
-        ignoreBuildErrors: true,
-    },
     async rewrites() {
         // Docker環境: backend コンテナの内部ホスト名を使用
         // NEXT_PUBLIC_API_URL が設定されていればそれを使い、なければ Docker 内部通信
@@ -26,4 +22,3 @@ const nextConfig = {
 };
 
 export default nextConfig;
-
