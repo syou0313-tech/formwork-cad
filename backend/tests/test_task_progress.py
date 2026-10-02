@@ -6,8 +6,10 @@
 - パイプラインは各段で report を呼び、progress が単調増加する
 - レポーター未指定（None）でも従来どおり動く（同期経路・後方互換）
 """
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import text
 
 from src.db.models import BackgroundTask, TaskStatus
@@ -21,6 +23,9 @@ class _RecordingReporter:
 
     async def report(self, phase, progress, message, extra=None):
         self.calls.append((phase, progress, message))
+
+    async def ensure_active(self):
+        return None
 
 
 class TestTaskProgressReporter:
@@ -42,6 +47,77 @@ class TestTaskProgressReporter:
         assert got[1]["phase"] == "AI_EXTRACT"
         assert "解析" in got[1]["message"]
 
+    async def test_report_merges_without_losing_dispatch_metadata(
+        self, async_db_session, async_session_factory,
+    ):
+        row = BackgroundTask(
+            id=uuid4(), name="ai-import-batch-test", status=TaskStatus.PENDING,
+            result={
+                "progress": 0,
+                "celery_task_id": "celery-123",
+                "total_pages": 8,
+            },
+        )
+        async_db_session.add(row)
+        await async_db_session.commit()
+
+        reporter = TaskProgressReporter(async_session_factory, row.id)
+        await reporter.report(
+            "PAGE_IMPORT", 25, "2頁目を処理中",
+            extra={"current_page": 2},
+        )
+
+        got = (await async_db_session.execute(text(
+            "SELECT status, result FROM background_tasks WHERE id = :i"
+        ), {"i": str(row.id)})).first()
+        assert got[0] == "RUNNING"
+        assert got[1]["celery_task_id"] == "celery-123"
+        assert got[1]["total_pages"] == 8
+        assert got[1]["current_page"] == 2
+
+    async def test_report_and_note_do_not_overwrite_terminal_task(
+        self, async_db_session, async_session_factory,
+    ):
+        task_id = uuid4()
+        terminal = {
+            "progress": 100,
+            "status": "cancelled",
+            "message": "中止済み",
+            "celery_task_id": "celery-123",
+        }
+        async_db_session.add(BackgroundTask(
+            id=task_id, name="ai-import-test", status=TaskStatus.FAILED,
+            result=terminal,
+        ))
+        await async_db_session.commit()
+
+        reporter = TaskProgressReporter(async_session_factory, task_id)
+        await reporter.report("REGISTER", 60, "部材を登録しています")
+        await reporter.note("AI再試行中")
+
+        got = (await async_db_session.execute(text(
+            "SELECT status, result FROM background_tasks WHERE id = :i"
+        ), {"i": str(task_id)})).first()
+        assert got[0] == "FAILED"
+        assert got[1] == terminal
+
+    async def test_ensure_active_raises_for_cancelled_task(
+        self, async_db_session, async_session_factory,
+    ):
+        from src.services.task_progress import TaskInactiveError
+
+        task_id = uuid4()
+        async_db_session.add(BackgroundTask(
+            id=task_id, name="ai-import-test", status=TaskStatus.FAILED,
+            result={"status": "cancelled"},
+        ))
+        await async_db_session.commit()
+
+        reporter = TaskProgressReporter(async_session_factory, task_id)
+        with pytest.raises(TaskInactiveError) as exc_info:
+            await reporter.ensure_active()
+        assert exc_info.value.cancelled is True
+
     async def test_report_failure_does_not_raise(self):
         """進捗書込の失敗で本処理を殺さない（セッション工場が壊れていても report は静かに戻る）"""
         def broken_factory():
@@ -52,9 +128,18 @@ class TestTaskProgressReporter:
 
 class TestPipelineProgress:
     async def test_mock_pipeline_reports_monotonic_phases(
-        self, async_db_session, test_organization, test_user,
+        self, async_db_session, test_organization, test_user, monkeypatch,
     ):
         from src.db.models import Floor, Project
+        from src.services.spatial_calculation_service_v2 import (
+            SpatialCalculationServiceV2,
+        )
+
+        monkeypatch.setattr(
+            SpatialCalculationServiceV2,
+            "run_full_pipeline",
+            AsyncMock(return_value={"status": "ok"}),
+        )
         project = Project(id=uuid4(), organization_id=test_organization.id,
                           name="進捗テスト", created_by=test_user.id)
         floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)

@@ -38,11 +38,24 @@ function stopTimer() {
 async function finish(task: any, ctx: StartCtx) {
     const r = task.result ?? {};
     const store = useProjectStore.getState();
+    const resultStatus = String(r.status ?? '').toLowerCase();
+    const savedWithWarning = (
+        task.status === 'COMPLETED'
+        && (resultStatus === 'partial' || resultStatus === 'warning')
+    );
 
     if (task.status === 'COMPLETED') {
         // 取込結果を画面へ反映（現在同じプロジェクトを開いている場合のみ）
+        let refreshSucceeded = true;
         if (store.currentProject?.id === ctx.projectId) {
-            try { await store.fetchProject(ctx.projectId); } catch { /* 表示更新失敗は致命的でない */ }
+            try {
+                refreshSucceeded = await store.fetchProject(
+                    ctx.projectId,
+                    { onlyIfCurrent: true },
+                );
+            } catch {
+                refreshSucceeded = false;
+            }
         }
         const extracted = r.members_created ?? 0;
         const matched = r.schedule_matched ?? 0;
@@ -57,7 +70,23 @@ async function finish(task: any, ctx: StartCtx) {
             return conf < threshold;
         }).length ?? 0;
 
-        if (lowConfidenceCount > 0) {
+        if (savedWithWarning) {
+            const detail = r.warning || r.message;
+            toast.warning(
+                '取込データは保存済みです。'
+                + (detail ? `${detail} ` : '')
+                + '同じ図面を再取込せず、案件を再読み込みして再計算または取込前スナップショットから復元してください。',
+                { id: ctx.toastId, duration: 15000 },
+            );
+        } else if (!refreshSucceeded) {
+            // バックエンドの取込自体は完了済み。失敗扱いで再送を促すと二重登録に
+            // なるため、保存済みであることと再読込だけが必要なことを明示する。
+            toast.warning(
+                '取込データの保存は完了しましたが、画面を更新できませんでした。'
+                + '同じ図面を再取込せず、ページを再読み込みしてください。',
+                { id: ctx.toastId, duration: 12000 },
+            );
+        } else if (lowConfidenceCount > 0) {
             toast.success(
                 `インポート完了: ${extracted} 部材（確信度 < ${threshold.toFixed(1)} が ${lowConfidenceCount} 件）`,
                 {
@@ -75,18 +104,29 @@ async function finish(task: any, ctx: StartCtx) {
 
         // 検証ゲートの警告（WS-B）: 完了と同じ顔をさせない
         const warnings: Array<{ code: string; message: string }> = r.warnings ?? [];
-        if (warnings.length > 0) {
+        if (!savedWithWarning && warnings.length > 0) {
             toast.warning(
                 `確認が必要な点が ${warnings.length} 件あります: ${warnings[0].message}`,
                 { duration: 15000 },
             );
-        } else if (r.warning) {
+        } else if (!savedWithWarning && r.warning) {
             toast.warning(`寸法検証の注意: ${r.warning}`, { duration: 10000 });
         }
     } else {
         // FAILED 系: rejected（受け入れゲート却下）/ cancelled / failed
         const msg = r.message || task.error || 'AI解析に失敗しました';
-        if (r.status === 'cancelled') {
+        if (r.status === 'cancelled' && r.data_may_be_partial) {
+            if (store.currentProject?.id === ctx.projectId) {
+                try {
+                    await store.fetchProject(ctx.projectId, { onlyIfCurrent: true });
+                } catch { /* 保存済み警告を優先し、再取得失敗を再取込誘導にしない */ }
+            }
+            toast.warning(
+                '取込を中止しましたが、取込データが保存済みの可能性があります。'
+                + '同じ図面を再取込せず、案件を再読み込みして再計算または取込前スナップショットから復元してください。',
+                { id: ctx.toastId, duration: 15000 },
+            );
+        } else if (r.status === 'cancelled') {
             toast.info('取込を中止しました', { id: ctx.toastId });
         } else {
             toast.error(msg, { id: ctx.toastId, duration: 15000 });

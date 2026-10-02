@@ -1,0 +1,34 @@
+{
+  "passed": false,
+  "db_transaction": "read_only_repeatable_read",
+  "ground_truth_sha256": "f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540",
+  "member_count": 364,
+  "types": {
+    "COL": 96,
+    "FGB": 172,
+    "FND": 96
+  },
+  "reference_member_set_matches": true,
+  "reference_metadata_matches": true,
+  "formula_a_mismatch_count": 0,
+  "formula_a_area_m2": 11607.07,
+  "concrete_volume_m3": 5967.848,
+  "adopted_area_m2": 11462.59,
+  "independent_read_paths_match": true,
+  "stale": true,
+  "bottom_summary": {
+    "known_area_m2": 0,
+    "total_area_m2": null,
+    "unavailable_count": 364,
+    "member_count": 364
+  },
+  "bottom_reason_counts": {
+    "BOTTOM_BREAKDOWN_MISSING": 363,
+    "MANUAL_LOCK": 1
+  },
+  "not_claimed": [
+    "actual_construction_net",
+    "bottom_area_accuracy_without_saved_breakdown",
+    "live_ai_extraction_accuracy"
+  ]
+}

@@ -17,3 +17,4 @@ class FormworkResult:
     # 型枠区分（S1-B 追加・檀社長社内フォーマット用）
     formwork_type: str = "NORMAL"      # NORMAL / EXPOSED
     location_type: str = "ABOVE_GROUND"  # FOUNDATION / ABOVE_GROUND / EQUIPMENT_FOUNDATION
+    bottom_formwork: dict | None = None

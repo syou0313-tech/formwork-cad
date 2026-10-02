@@ -8,10 +8,22 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
-import { projectsApi } from '@/services/api';
+import { drawingsApi, projectsApi, schedulesApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import { formatApiError } from '@/constants/errorMessages';
+import {
+    AI_DRAWING_FILE_ACCEPT,
+    AI_DRAWING_FORMATS_LABEL,
+    DRAWING_FILE_ACCEPT,
+    DRAWING_FORMATS_LABEL,
+    drawingFileKind,
+    drawingFileValidationError,
+    dxfEmptyImportMessage,
+    dxfImportUnitWarning,
+    DXF_REFRESH_FAILED_MESSAGE,
+} from '@/lib/drawing-file-formats';
 
 interface AIVisionImportPanelProps {
     onClose: () => void;
@@ -21,16 +33,19 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
 
-    const { currentProject, currentFloorId } = useProjectStore();
+    const { currentProject, currentFloorId, fetchProject } = useProjectStore();
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [useMock, setUseMock] = useState(false);
     // 取込モード: replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記
     const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
-    // 多ページPDF対応: inspect API でページ数を取得し、解析ページを選択する
+    // 複数ページ形式対応: inspect API でページ数を取得し、解析ページを選択する
     const [pageCount, setPageCount] = useState<number | null>(null);
     const [page, setPage] = useState(1);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const scheduleInputRef = useRef<HTMLInputElement>(null);
+    const fileSelectionVersion = useRef(0);
+    const [draggingFile, setDraggingFile] = useState(false);
     // WS-C: ポーリングは importTaskWatcher（コンポーネント外シングルトン）が担う。
     // パネルを閉じても追跡が続くため、旧 cancelledRef 方式は廃止
     const activeImportTask = useProjectStore(s => s.activeImportTask);
@@ -68,7 +83,6 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         }
         setSchedulePasteBusy(true);
         try {
-            const { schedulesApi } = await import('@/services/api');
             const scope = scheduleFloorScope.trim();
             const res = await schedulesApi.bulkCreateManual(
                 currentProject.id,
@@ -89,7 +103,6 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const refreshSchedules = async () => {
         if (!currentProject) return;
         try {
-            const { schedulesApi } = await import('@/services/api');
             const data = await schedulesApi.list(currentProject.id);
             setScheduleTotal(data.total ?? 0);
             // 全件を出す（表示だけ枠内スクロール）。階を間違えて読ませた行は
@@ -105,7 +118,6 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         const scope = row.floor_scope ?? '共通';
         if (!window.confirm(`断面リスト（符号表）から「階 ${scope} / ${row.symbol}」を削除します。よろしいですか？`)) return;
         try {
-            const { schedulesApi } = await import('@/services/api');
             await schedulesApi.remove(currentProject.id, row.id);
             toast.success(`削除しました: 階 ${scope} / ${row.symbol}`);
             await refreshSchedules();
@@ -122,10 +134,21 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [storingDrawing, setStoringDrawing] = useState(false);
     const selectedDrawing = drawings.find(d => d.id === selectedDrawingId) ?? null;
 
+    // サーバー保存後に画面再取得だけが失敗した場合、同じ入力を残すと利用者が
+    // 「失敗した」と誤解して再送し、保存済み部材を二重登録できてしまう。
+    // 保存済みであることを警告した上で、再送可能な選択状態だけを破棄する。
+    const clearImportSource = () => {
+        fileSelectionVersion.current += 1;
+        setSelectedDrawingId(null);
+        setFile(null);
+        setPageCount(null);
+        setPage(1);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+    };
+
     const refreshDrawings = async () => {
         if (!currentProject) return;
         try {
-            const { drawingsApi } = await import('@/services/api');
             const data = await drawingsApi.list(currentProject.id);
             setDrawings(data.drawings ?? []);
         } catch { /* 一覧取得失敗は致命的でない */ }
@@ -133,16 +156,28 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     useEffect(() => { refreshDrawings(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleStoreDrawing = async () => {
-        if (!currentProject || !file) return;
+        if (!currentProject) {
+            toast.error('プロジェクトが選択されていません');
+            return;
+        }
+        if (!file) {
+            toast.error('保管する図面を選択してください');
+            return;
+        }
+        if (drawingFileKind(file.name) !== 'ai') {
+            toast.error('DXFは保管せず、現在の階へ直接取り込みます');
+            return;
+        }
         setStoringDrawing(true);
         const toastId = toast.loading(`図面を保管中…（${(file.size / 1024 / 1024).toFixed(1)}MB）`);
         try {
-            const { drawingsApi } = await import('@/services/api');
             const res = await drawingsApi.upload(currentProject.id, file);
             await refreshDrawings();
             setSelectedDrawingId(res.id);
             setFile(null);
+            setPageCount(null);
             setPage(1);
+            if (fileInputRef.current) fileInputRef.current.value = '';
             toast.success(res.message, { id: toastId });
         } catch (e: any) {
             toast.error(e.response?.data?.detail || '図面の保管に失敗しました', { id: toastId });
@@ -152,11 +187,17 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
 
     const handleImportSchedule = async () => {
-        if (!currentProject || !scheduleFile) return;
+        if (!currentProject) {
+            toast.error('プロジェクトが選択されていません');
+            return;
+        }
+        if (!scheduleFile) {
+            toast.error('読み取る寸法表ファイルを選択してください');
+            return;
+        }
         setScheduleBusy(true);
         const toastId = toast.loading('寸法表を読み取り中…（数十秒かかります）');
         try {
-            const { schedulesApi } = await import('@/services/api');
             const res = await schedulesApi.importSchedule(
                 currentProject.id, scheduleFile, schedulePage, scheduleFloorScope || null);
             setScheduleTotal(res.total ?? 0);
@@ -165,32 +206,67 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             toast.success(
                 `寸法表を読み取りました: ${res.saved} 件 / 階 ${res.floor_scope ?? '共通'}${skipped}`,
                 { id: toastId });
+            setScheduleFile(null);
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '寸法表の読み取りに失敗しました', { id: toastId });
+            toast.error(formatApiError(e), { id: toastId });
         } finally {
             setScheduleBusy(false);
+            if (scheduleInputRef.current) scheduleInputRef.current.value = '';
         }
     };
 
-    const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        if (e.target.files && e.target.files[0]) {
-            const selected = e.target.files[0];
-            setFile(selected);
-            setPage(1);
-            setPageCount(null);
+    const handleScheduleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const selected = e.currentTarget.files?.[0];
+        if (!selected) return;
+        const validationError = drawingFileValidationError(selected, { allowDxf: false });
+        if (validationError) {
+            setScheduleFile(null);
+            e.currentTarget.value = '';
+            toast.error(validationError);
+            return;
+        }
+        setScheduleFile(selected);
+    };
 
-            // PDF ならページ数を取得（失敗しても取込自体は可能なので黙ってスキップ）
-            if (currentProject && currentFloorId && selected.name.toLowerCase().endsWith('.pdf')) {
-                try {
-                    const info = await projectsApi.inspectImportFile(
-                        currentProject.id, currentFloorId, selected
-                    );
-                    if (info.is_pdf) setPageCount(info.page_count);
-                } catch {
-                    // inspect 失敗は致命的でない（page=1 のまま取込可能）
+    const selectLocalFile = async (selected: File) => {
+        const version = ++fileSelectionVersion.current;
+        // ローカルファイルと保管済み図面は必ず排他にする。両方残るとAPIは
+        // drawing_idを優先し、画面に見えている新しいファイルではなく古い図面を解析してしまう。
+        setSelectedDrawingId(null);
+        setFile(null);
+        setPage(1);
+        setPageCount(null);
+
+        const validationError = drawingFileValidationError(selected);
+        if (validationError) {
+            toast.error(validationError);
+            return;
+        }
+
+        setFile(selected);
+        if (drawingFileKind(selected.name) !== 'ai') return;
+
+        // PDF・複数フレーム画像のページ数を取得する。検査失敗時も本取込時に
+        // サーバーが実体を再検証するため、ここでは1ページのまま選択を維持する。
+        if (currentProject && currentFloorId) {
+            try {
+                const info = await projectsApi.inspectImportFile(
+                    currentProject.id, currentFloorId, selected,
+                );
+                if (fileSelectionVersion.current === version && info.page_count > 1) {
+                    setPageCount(info.page_count);
                 }
+            } catch {
+                // 取込前検査はページ選択を補助するだけで、本取込の可否は決めない
             }
         }
+    };
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const selected = e.currentTarget.files?.[0];
+        // 成否にかかわらず同じファイルを選び直せるよう、Fileを退避してinputを空にする。
+        e.currentTarget.value = '';
+        if (selected) void selectLocalFile(selected);
     };
 
     const handleImport = async () => {
@@ -204,9 +280,35 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         }
 
         setLoading(true);
-        const toastId = toast.loading('AI解析を実行中... (これには時間がかかります)');
+        const isDxf = file !== null && drawingFileKind(file.name) === 'dxf';
+        const toastId = toast.loading(isDxf
+            ? 'DXFを取り込み中…'
+            : 'AI解析を実行中…（数十秒かかることがあります）');
 
         try {
+            if (file && isDxf) {
+                const result = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
+                const count = Number(result.count ?? 0);
+                if (count === 0) {
+                    toast.error(dxfEmptyImportMessage(result), { id: toastId });
+                    return;
+                }
+                const unitWarning = dxfImportUnitWarning(result);
+                if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+                const refreshed = await fetchProject(
+                    currentProject.id,
+                    { onlyIfCurrent: true },
+                );
+                if (!refreshed) {
+                    clearImportSource();
+                    toast.warning(DXF_REFRESH_FAILED_MESSAGE, { id: toastId, duration: 12000 });
+                    return;
+                }
+                toast.success(`DXFから${count}部材を追加しました`, { id: toastId });
+                onClose();
+                return;
+            }
+
             // Mock mode doesn't strictly need a file, but API expects one.
             // If useMock is true and no file, create a dummy file.
             let uploadFile = file;
@@ -242,15 +344,27 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 });
                 onClose();
             } else {
-                // 同期フォールバック経路（celery なし）: 即時結果が返る
-                await useProjectStore.getState().fetchProject(currentProject.id);
+                // 旧サーバー互換の即時結果経路（現行サーバーは常にtask_idを返す）
+                const refreshed = await fetchProject(
+                    currentProject.id,
+                    { onlyIfCurrent: true },
+                );
+                if (!refreshed) {
+                    clearImportSource();
+                    toast.warning(
+                        '取込データの保存は完了しましたが、画面を更新できませんでした。'
+                        + '同じ図面を再取込せず、ページを再読み込みしてください。',
+                        { id: toastId, duration: 12000 },
+                    );
+                    return;
+                }
                 toast.success(`インポート完了: ${result.extracted_count ?? 0} 部材`, { id: toastId });
                 onClose();
             }
 
         } catch (error: any) {
             console.error(error);
-            toast.error(`インポート失敗: ${error.response?.data?.detail || error.message}`, { id: toastId });
+            toast.error(`インポート失敗: ${formatApiError(error)}`, { id: toastId });
         } finally {
             setLoading(false);
         }
@@ -262,7 +376,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             <div className="flex justify-between items-center mb-5">
                 <div className="flex items-center gap-2">
                     <span className="text-2xl">👁️</span>
-                    <h2 className="text-lg font-bold">AI Vision Import</h2>
+                    <h2 className="text-lg font-bold">図面取込（AI / DXF）</h2>
                 </div>
                 <button
                     onClick={onClose}
@@ -291,9 +405,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     </div>
                     <div className="flex gap-2 items-center">
                         <input
+                            ref={scheduleInputRef}
                             type="file"
-                            accept=".pdf,.png,.jpg,.jpeg"
-                            onChange={(e) => setScheduleFile(e.target.files?.[0] ?? null)}
+                            accept={AI_DRAWING_FILE_ACCEPT}
+                            onChange={handleScheduleFileChange}
                             className="text-xs text-gray-300 flex-1 min-w-0"
                         />
                         {/* この断面リストが「どの階の断面か」。柱リストは階ごとに断面が違う */}
@@ -322,6 +437,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         >
                             {scheduleBusy ? '読取中…' : '読み込む'}
                         </button>
+                    </div>
+                    <div className="text-[10px] text-gray-500">
+                        対応形式: {AI_DRAWING_FORMATS_LABEL}
+                        {scheduleFile && <span className="block text-amber-200">選択中: {scheduleFile.name}</span>}
                     </div>
                     {schedulePreview.length > 0 && (
                         // 階の列を出す（同じ符号が複数階ぶん並ぶため、階が見えないと読めない）
@@ -400,7 +519,15 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     <div className="p-2 rounded border border-gray-700 bg-gray-800/60 space-y-2">
                         <select
                             value={selectedDrawingId ?? ''}
-                            onChange={(e) => { setSelectedDrawingId(e.target.value || null); setPage(1); }}
+                            onChange={(e) => {
+                                const drawingId = e.target.value || null;
+                                fileSelectionVersion.current += 1;
+                                setSelectedDrawingId(drawingId);
+                                setFile(null);
+                                setPageCount(null);
+                                setPage(1);
+                                if (fileInputRef.current) fileInputRef.current.value = '';
+                            }}
                             className="w-full px-2 py-1.5 text-xs bg-gray-800 border border-gray-600 rounded"
                         >
                             <option value="">（都度ファイルをアップロードする）</option>
@@ -445,16 +572,36 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 <div
                     className={`
                         border-2 border-dashed rounded-lg p-6 text-center cursor-pointer transition-colors
-                        ${file ? 'border-emerald-500 bg-emerald-900/10' : 'border-gray-600 hover:border-indigo-400 hover:bg-gray-800'}
+                        ${draggingFile
+                            ? 'border-indigo-400 bg-indigo-900/30'
+                            : file
+                                ? 'border-emerald-500 bg-emerald-900/10'
+                                : 'border-gray-600 hover:border-indigo-400 hover:bg-gray-800'}
                     `}
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={() => {
+                        if (!loading && !storingDrawing) fileInputRef.current?.click();
+                    }}
+                    onDragEnter={(e) => { e.preventDefault(); setDraggingFile(true); }}
+                    onDragOver={(e) => { e.preventDefault(); setDraggingFile(true); }}
+                    onDragLeave={(e) => {
+                        e.preventDefault();
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDraggingFile(false);
+                    }}
+                    onDrop={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDraggingFile(false);
+                        const dropped = e.dataTransfer.files[0];
+                        if (dropped && !loading && !storingDrawing) void selectLocalFile(dropped);
+                    }}
                 >
                     <input
                         type="file"
                         ref={fileInputRef}
                         onChange={handleFileChange}
+                        disabled={loading || storingDrawing}
                         className="hidden"
-                        accept=".pdf,.png,.jpg,.jpeg"
+                        accept={DRAWING_FILE_ACCEPT}
                     />
                     {file ? (
                         <div>
@@ -467,14 +614,14 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     ) : (
                         <div>
                             <div className="text-2xl mb-2">📤</div>
-                            <div className="text-sm font-medium">クリックしてファイルを選択</div>
-                            <div className="text-xs text-gray-500 mt-1">PDF, PNG, JPG（最大300MB・大きな図面は下の「保管」推奨）</div>
-                            <div className="text-xs text-gray-500">※ドラッグ&ドロップは未対応</div>
+                            <div className="text-sm font-medium">クリックまたはドラッグ＆ドロップ</div>
+                            <div className="text-xs text-gray-500 mt-1">{DRAWING_FORMATS_LABEL}（最大300MB）</div>
+                            <div className="text-xs text-gray-500">JWWは原本のままAI読取。DXFは現在の階へ直接取込</div>
                         </div>
                     )}
                 </div>
 
-                {/* PDF ページ選択（多ページ PDF のみ表示・202頁級も指定ページだけ解析） */}
+                {/* 複数ページ形式のページ選択（大容量図面も指定ページだけ解析） */}
                 {pageCount !== null && pageCount > 1 && (
                     <div className="flex items-center gap-2 p-2 bg-gray-800 rounded border border-gray-700">
                         <label htmlFor="pdfPage" className="text-sm text-gray-300 select-none">
@@ -546,13 +693,13 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 </div>
 
                 {/* Action Buttons */}
-                {file && !selectedDrawingId && (
+                {file && drawingFileKind(file.name) === 'ai' && (
                     <button
                         onClick={handleStoreDrawing}
                         disabled={storingDrawing}
                         className="w-full px-3 py-1.5 text-xs rounded border border-dashed border-gray-500 text-gray-300 hover:bg-gray-800 disabled:opacity-40"
                     >
-                        {storingDrawing ? '保管中…' : '☁ この図面を保管して再利用する（202頁級のPDFはこちら）'}
+                        {storingDrawing ? '保管中…' : '☁ この図面を保管して再利用する（大容量・複数ページはこちら）'}
                     </button>
                 )}
 
@@ -569,12 +716,12 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                     {loading ? (
                         <>
                             <span className="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
-                            <span>解析中...</span>
+                            <span>{file && drawingFileKind(file.name) === 'dxf' ? 'DXF取込中…' : '解析中…'}</span>
                         </>
                     ) : (
                         <>
                             <span>🚀</span>
-                            <span>解析開始 (Run Pipeline)</span>
+                            <span>{file && drawingFileKind(file.name) === 'dxf' ? 'DXFを現在の階へ取り込む' : 'AI解析を開始'}</span>
                         </>
                     )}
                 </button>
@@ -582,7 +729,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
             <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">
                 <span>Phase 6: Vision Integration</span>
-                <span>Gemini 1.5 Pro</span>
+                <span>高精度AI図面解析</span>
             </div>
         </div>
     );

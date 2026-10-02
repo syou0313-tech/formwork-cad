@@ -1,14 +1,12 @@
 """
 スナップショット API (認証・IDOR対策済み)
 """
-from uuid import UUID
 from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from geoalchemy2 import WKTElement
 from pydantic import BaseModel
-from shapely.geometry import box
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +17,7 @@ from src.api.deps import (
     require_snapshot_project_editable,
 )
 from src.core.permissions import Role, has_permission
-from src.db.models import Project, Snapshot, Floor, Member, User
+from src.db.models import Floor, Member, Project, Snapshot, User
 from src.services.calculation_staleness import mark_stale
 from src.services.operation_log_service import build_entry, log_operations
 
@@ -220,7 +218,11 @@ async def restore_snapshot(
 
         # 完全復元（通り芯・開口・型枠区分・確信度・needs_review を含む。
         # 旧実装の「Y境界に pos_z を使う軸バグ」も SnapshotService 側で解消済み）
-        stats = await SnapshotService.restore_project_data(db, project_id, data)
+        # restore本体ではcommitせず、stale印・RESTORE監査とlog_operationsの
+        # 1回のcommitで確定する。監査失敗時に復元だけ残る状態を作らない。
+        stats = await SnapshotService.restore_project_data(
+            db, project_id, data, commit=False,
+        )
 
         # 復元は部材集合を丸ごと入れ替える（2026-08-03 段階4-6）。
         # スナップショットは寸法と計算値を対で持つので「一致した組」ではあるが、
@@ -259,11 +261,20 @@ async def restore_snapshot(
         # 復元で未設定に戻るため、再計算すると数量が変わり得る。
         # 「戻したのに数字が違う」を黙って起こさないよう、メッセージで先に伝える
         message = "復元しました"
-        if stats.get("legacy_missing_columns"):
+        if stats.get("legacy_missing_columns") and stats.get("legacy_missing_anchors"):
+            message = (
+                "復元しました（この記録は古い形式のため、耐圧盤の底面型枠の扱い・"
+                "階段の詳細・図面の出所・基準寸法線は含まれていません。"
+                "基準寸法線は現在値を保持しました。必要なら入力を確認してから積算してください）")
+        elif stats.get("legacy_missing_columns"):
             message = (
                 "復元しました（この記録は古い形式のため、耐圧盤の底面型枠の扱い・"
                 "階段の詳細・図面の出所は含まれていません。必要なら入力し直してから"
                 "積算してください）")
+        elif stats.get("legacy_missing_anchors"):
+            message = (
+                "復元しました（この記録には基準寸法線が含まれていないため、"
+                "現在の基準寸法線を保持しました。図面と一致するか確認してください）")
         return {
             "message": message,
             "snapshot_id": str(snapshot.id),

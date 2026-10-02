@@ -66,12 +66,12 @@ describe('パフォーマンステスト', () => {
 
         for (let i = 0; i < 10000; i++) {
             const screen = service.worldToScreen(original)
-            const world = service.screenToWorld(screen, original.y)
+            const world = service.screenToWorld(screen, original.z)
 
             // 最終回のみ精度確認
             if (i === 9999) {
                 expect(world.x).toBeCloseTo(original.x, 10)
-                expect(world.z).toBeCloseTo(original.z, 10)
+                expect(world.y).toBeCloseTo(original.y, 10)
             }
         }
     })

@@ -175,8 +175,12 @@ interface ProjectState {
     calculationMode: 'standard' | 'net' | 'diff';
     calculationResult: CalculationResult | null;
     setCalculationMode: (mode: 'standard' | 'net' | 'diff') => void;
-    fetchCalculation: () => Promise<void>;
-    fetchProject: (projectId: string) => Promise<void>;
+    fetchCalculation: (projectId?: string) => Promise<void>;
+    /** 再取得できたかを返す。更新API成功後の表示同期失敗を成功扱いしないために使う。 */
+    fetchProject: (
+        projectId: string,
+        options?: { onlyIfCurrent?: boolean },
+    ) => Promise<boolean>;
 
     // AI Preview State
     isAiPreviewMode: boolean;
@@ -272,9 +276,9 @@ export const useProjectStore = create<ProjectState>()(
                 set({ currentProject: project });
                 // Reset calculation state when project changes
                 if (project) {
-                    get().fetchCalculation();
+                    void get().fetchCalculation(project.id);
                 } else {
-                    set({ calculationResult: null });
+                    set({ calculationResult: null, isLoading: false });
                 }
             },
 
@@ -283,7 +287,7 @@ export const useProjectStore = create<ProjectState>()(
             // キャンバスからの選択は「置き換え」（クリックのたびに増える追加式は
             // 2026-07-28 監査で選択破綻の一因と確定。リスト側の追加選択は selectMember を継続使用）
             setSelection: (memberIds) =>
-                set({ selectedMemberIds: [...new Set(memberIds)] }),
+                set({ selectedMemberIds: Array.from(new Set(memberIds)) }),
             selectMember: (memberId) =>
                 set((state) => ({
                     selectedMemberIds: [...state.selectedMemberIds, memberId],
@@ -339,36 +343,58 @@ export const useProjectStore = create<ProjectState>()(
 
             setCalculationMode: (mode) => {
                 set({ calculationMode: mode });
-                get().fetchCalculation();
+                void get().fetchCalculation();
             },
 
-            fetchCalculation: async () => {
+            fetchCalculation: async (projectId) => {
                 const state = get();
-                if (!state.currentProject) return;
+                const requestedProjectId = projectId ?? state.currentProject?.id;
+                if (!requestedProjectId) return;
+                const requestedMode = state.calculationMode;
+                const isCurrentRequestScope = () => {
+                    const current = get();
+                    return current.currentProject?.id === requestedProjectId
+                        && current.calculationMode === requestedMode;
+                };
 
                 try {
                     set({ isLoading: true });
-                    const res = await calculationApi.get(state.currentProject.id, state.calculationMode);
+                    const res = await calculationApi.get(requestedProjectId, requestedMode);
+                    // 案件移動または積算モード変更後に戻った古い応答で、現在の表示を上書きしない。
+                    if (!isCurrentRequestScope()) return;
                     set({ calculationResult: res.data });
                 } catch {
-                    toast.error("計算データの取得に失敗しました");
+                    if (isCurrentRequestScope()) {
+                        toast.error("計算データの取得に失敗しました");
+                    }
                     // Don't set global error to avoid blocking UI, just log it or show partial data notification
                 } finally {
-                    set({ isLoading: false });
+                    // 新しい案件・モードの通信中表示を、古い要求の完了で消さない。
+                    if (isCurrentRequestScope()) set({ isLoading: false });
                 }
             },
 
-            fetchProject: async (projectId: string) => {
+            fetchProject: async (projectId, options) => {
+                const onlyIfCurrent = options?.onlyIfCurrent === true;
+                const isCurrentProject = () => get().currentProject?.id === projectId;
+                if (onlyIfCurrent && !isCurrentProject()) return false;
+
                 try {
                     set({ isLoading: true });
                     const res = await projectsApi.get(projectId);
-                    set({ currentProject: res.data });
+                    // 取込中に案件AからBへ移動した場合、遅れて戻ったAの応答を適用しない。
+                    if (onlyIfCurrent && !isCurrentProject()) return false;
+                    set({ currentProject: res.data, error: null });
                     // Also refresh calculation
-                    get().fetchCalculation();
+                    void get().fetchCalculation(projectId);
+                    return true;
                 } catch {
-                    set({ error: "プロジェクトデータの再読み込みに失敗しました。ページを再読み込みしてください。" });
+                    if (!onlyIfCurrent || isCurrentProject()) {
+                        set({ error: "プロジェクトデータの再読み込みに失敗しました。ページを再読み込みしてください。" });
+                    }
+                    return false;
                 } finally {
-                    set({ isLoading: false });
+                    if (!onlyIfCurrent || isCurrentProject()) set({ isLoading: false });
                 }
             },
 

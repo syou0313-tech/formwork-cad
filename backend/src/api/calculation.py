@@ -1,32 +1,41 @@
 """
 積算 API (認証・IDOR対策済み)
 """
-from uuid import UUID
-import uuid
 import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import case, select, update
+from sqlalchemy import delete as sa_delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
-    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
+    require_member_role,
     require_project_editable,
 )
-from src.db.models import Project, User, BackgroundTask, TaskStatus
-from src.db.session import async_session_maker
+from src.db.models import BackgroundTask, Project, TaskStatus, User
 from src.services.calculation_service import CalculationService
+from src.services.bottom_formwork import BottomFormworkResponse
+from src.services.quantity_read_service import QuantityReadService
+from src.services.calculation_staleness import stale_export_warning
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-# グローバルなタスク追跡セット（asyncio.create_taskの参照を保持しGCを防ぐ）
-_background_tasks: set = set()
+# DBへPENDINGをcommitした直後にAPIが停止すると、brokerへpublishされない行を永久に
+# 再利用してしまう。15分は通常のbroker handoff（秒単位）より十分長く、混雑時の
+# 誤失効を抑えつつ人が再試行できる上限。遅れて届いた旧messageはFAILED行をclaim
+# できないため、business処理は新旧どちらか一方だけになる。
+PENDING_CALCULATION_DISPATCH_TTL = timedelta(minutes=15)
+STALE_DISPATCH_ERROR_CODE = "E_TASK_DISPATCH_STALE"
 
 
 class CalculationDetailItem(BaseModel):
@@ -54,8 +63,192 @@ class CalculationResult(BaseModel):
 class RecalcResponse(BaseModel):
     message: str
     task_id: str
-    celery_task_id: str
+    celery_task_id: str | None
     status: str
+
+
+async def _find_active_calculation_task(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    task_name: str,
+) -> BackgroundTask | None:
+    """同じ組織・案件で受付済みの積算taskを完全名一致で返す。"""
+    return (await db.execute(
+        select(BackgroundTask)
+        .where(BackgroundTask.organization_id == organization_id)
+        .where(BackgroundTask.name == task_name)
+        .where(BackgroundTask.status.in_([TaskStatus.PENDING, TaskStatus.RUNNING]))
+        .order_by(
+            case((BackgroundTask.status == TaskStatus.RUNNING, 0), else_=1),
+            BackgroundTask.created_at,
+            BackgroundTask.id,
+        )
+        .limit(1)
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+
+
+def _active_calculation_response(task: BackgroundTask) -> dict:
+    result = task.result if isinstance(task.result, dict) else {}
+    celery_task_id = result.get("celery_task_id")
+    return {
+        "message": "受付済みの再計算タスクを監視します",
+        "task_id": str(task.id),
+        "celery_task_id": (
+            str(celery_task_id) if celery_task_id is not None else None
+        ),
+        "status": task.status.value,
+    }
+
+
+async def _reusable_active_calculation_task(
+    db: AsyncSession,
+    *,
+    organization_id: UUID,
+    task_name: str,
+    now: datetime | None = None,
+) -> BackgroundTask | None:
+    """RUNNING/fresh PENDINGを再利用し、期限切れPENDINGをCASで終端する。"""
+    active_task = await _find_active_calculation_task(
+        db,
+        organization_id=organization_id,
+        task_name=task_name,
+    )
+    if active_task is None or active_task.status == TaskStatus.RUNNING:
+        return active_task
+
+    cutoff = (now or datetime.now(timezone.utc)) - PENDING_CALCULATION_DISPATCH_TTL
+    if active_task.created_at is None or active_task.created_at > cutoff:
+        return active_task
+
+    stale_message = (
+        "積算タスクが受付後15分を超えてもworkerに取得されませんでした。"
+        "publish結果が不明なため古い受付を終了し、再受付してください"
+    )
+    previous_result = (
+        dict(active_task.result) if isinstance(active_task.result, dict) else {}
+    )
+    try:
+        stale_id = (await db.execute(
+            update(BackgroundTask)
+            .where(BackgroundTask.id == active_task.id)
+            .where(BackgroundTask.organization_id == organization_id)
+            .where(BackgroundTask.status == TaskStatus.PENDING)
+            .where(BackgroundTask.created_at <= cutoff)
+            .values(
+                status=TaskStatus.FAILED,
+                error=stale_message,
+                result={
+                    **previous_result,
+                    "progress": 0,
+                    "status": "failed",
+                    "message": stale_message,
+                    "error_code": STALE_DISPATCH_ERROR_CODE,
+                },
+            )
+            .returning(BackgroundTask.id)
+            .execution_options(synchronize_session=False)
+        )).scalar_one_or_none()
+        await db.commit()
+    except Exception as cas_error:
+        # REPEATABLE READでは初回SELECT後にworkerがclaimすると、0-rowではなく
+        # serialization failureになる。aborted snapshotを捨てて現在状態を読む。
+        await db.rollback()
+        current = await _find_active_calculation_task(
+            db,
+            organization_id=organization_id,
+            task_name=task_name,
+        )
+        current_cutoff = (
+            (now or datetime.now(timezone.utc))
+            - PENDING_CALCULATION_DISPATCH_TTL
+        )
+        if (
+            current is None
+            or current.status == TaskStatus.RUNNING
+            or current.created_at is None
+            or current.created_at > current_cutoff
+        ):
+            return current
+        # 同じexpired PENDINGのままならDB障害を「再利用成功」へ丸めない。
+        raise cas_error
+    if stale_id is not None:
+        return None
+
+    # worker claimまたは別requestの失効CASが先行した。fresh transactionで勝者を返す。
+    return await _find_active_calculation_task(
+        db,
+        organization_id=organization_id,
+        task_name=task_name,
+    )
+
+
+async def _resolve_calculation_dispatch_failure(
+    db: AsyncSession,
+    *,
+    task_id: UUID,
+    organization_id: UUID,
+    celery_task_id: str,
+    exc: Exception,
+) -> tuple[bool, TaskStatus | None]:
+    """publish例外時、未取得の自組織タスクだけをFAILEDへ終端する。
+
+    brokerがメッセージを受理した後に応答だけ失われる場合がある。workerが既に
+    RUNNING/COMPLETEDへ進めた行は上書きせず、現在状態を呼び出し元へ返す。
+    """
+    try:
+        failed_id = (await db.execute(
+            update(BackgroundTask)
+            .where(BackgroundTask.id == task_id)
+            .where(BackgroundTask.organization_id == organization_id)
+            .where(BackgroundTask.status == TaskStatus.PENDING)
+            .values(
+                status=TaskStatus.FAILED,
+                error=str(exc),
+                result={
+                    "progress": 0,
+                    "status": "failed",
+                    "message": (
+                        "積算タスクをキューへ投入できませんでした。"
+                        "時間を置いて再実行してください"
+                    ),
+                    "error_code": "E_TASK_DISPATCH",
+                    "celery_task_id": celery_task_id,
+                },
+            )
+            .returning(BackgroundTask.id)
+            .execution_options(synchronize_session=False)
+        )).scalar_one_or_none()
+        await db.commit()
+        if failed_id is not None:
+            return True, TaskStatus.FAILED
+    except Exception:
+        # workerのclaimと同時ならREPEATABLE READのserialization failureも起こり得る。
+        # transactionを張り直して、下で確定済みの現在状態を読み直す。
+        logger.warning(
+            "積算タスクのpublish失敗CASを確定できませんでした。状態を再確認します",
+            exc_info=True,
+        )
+        try:
+            await db.rollback()
+        except Exception:
+            logger.warning("積算タスク状態確認前のrollbackに失敗しました", exc_info=True)
+
+    try:
+        current_status = (await db.execute(
+            select(BackgroundTask.status)
+            .where(BackgroundTask.id == task_id)
+            .where(BackgroundTask.organization_id == organization_id)
+        )).scalar_one_or_none()
+    except Exception:
+        logger.warning("積算タスクの現在状態を確認できませんでした", exc_info=True)
+        try:
+            await db.rollback()
+        except Exception:
+            logger.warning("積算タスク状態確認後のrollbackに失敗しました", exc_info=True)
+        return False, None
+    return False, current_status
 
 
 async def verify_project_access(
@@ -72,7 +265,10 @@ async def verify_project_access(
     project = result.scalar_one_or_none()
 
     if not project:
-        logger.warning("project access denied", extra={"project_id": str(project_id), "org_id": str(org_id)})
+        logger.warning(
+            "project access denied",
+            extra={"project_id": str(project_id), "org_id": str(org_id)},
+        )
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
 
     return project
@@ -146,6 +342,20 @@ async def list_active_tasks(
     }
 
 
+@router.get("/projects/{project_id}/quantities/bottom-formwork", response_model=BottomFormworkResponse)
+async def get_bottom_formwork(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    project = await verify_project_access(db, project_id, org_id)
+    warning = stale_export_warning(project)
+    result = await QuantityReadService.read_bottom_formwork(db, project_id, stale=bool(warning))
+    result['stale_warning'] = warning
+    return result
+
+
 @router.get("/projects/{project_id}/calculation")
 async def get_calculation(
     project_id: UUID,
@@ -172,10 +382,13 @@ async def get_calculation(
     return result
 
 
-@router.post("/projects/{project_id}/calculation/recalc", response_model=RecalcResponse)
+@router.post(
+    "/projects/{project_id}/calculation/recalc",
+    response_model=RecalcResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def recalculate(
     project_id: UUID,
-    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -184,13 +397,23 @@ async def recalculate(
     # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
     _role=Depends(require_member_role)
 ):
-    """再計算を実行 (非同期: BackgroundTasks + SSE notifications)"""
-    
+    """再計算をCeleryへ投入し、追跡用IDを返す。"""
+
     # IDOR対策
     await verify_project_access(db, project_id, org_id)
 
-    # タスクを作成
     task_name = f"Calculate Quantities for Project {project_id}"
+    active_task = await _reusable_active_calculation_task(
+        db,
+        organization_id=org_id,
+        task_name=task_name,
+    )
+    if active_task is not None:
+        return _active_calculation_response(active_task)
+
+    # Celery IDはpublish前に採番してDBへ保存する。publish成功後に書き戻す設計だと、
+    # APIプロセス停止・応答喪失時に「動いているが追跡IDがない」行が残る。
+    celery_task_id = str(uuid.uuid4())
     task_record = BackgroundTask(
         id=uuid.uuid4(),
         # 進捗行にも組織を刻む（2026-08-03 段階5）。無いと照会・中止が
@@ -198,11 +421,37 @@ async def recalculate(
         organization_id=org_id,
         name=task_name,
         status=TaskStatus.PENDING,
-        result={"progress": 0, "message": "Starting calculation..."},
+        result={
+            "progress": 0,
+            "message": "キュー投入待ち",
+            "celery_task_id": celery_task_id,
+        },
     )
+    # rollbackはORMインスタンスをexpireするため、best-effort snapshot失敗後も
+    # DBアクセスなしで使えるよう不変IDを先に退避する。
+    task_record_id = task_record.id
     db.add(task_record)
-    await db.commit()
-    await db.refresh(task_record)
+    try:
+        await db.commit()
+    except IntegrityError as insert_error:
+        # 並行requestがprecheckを同時に通ってもpartial unique indexが1行だけを
+        # 勝者にする。loserはaborted transactionを戻し、勝者の既知IDへ合流する。
+        await db.rollback()
+        active_task = await _find_active_calculation_task(
+            db,
+            organization_id=org_id,
+            task_name=task_name,
+        )
+        if active_task is not None:
+            return _active_calculation_response(active_task)
+        logger.error(
+            "積算taskの一意制約競合後に勝者を確認できませんでした",
+            exc_info=True,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="受付済み積算タスクの状態を確認できません。再度確認してください",
+        ) from insert_error
 
     # S2-7: 計算前にスナップショットを自動保存（完全版・SnapshotService 一元管理）
     try:
@@ -217,7 +466,7 @@ async def recalculate(
             data=snapshot_data,
         )
         db.add(auto_snapshot)
-        await db.commit()
+        await db.flush()
 
         # 自動保存の世代上限: 同名の古い自動保存を5世代だけ残して削除
         # （無限蓄積で人間が付けた復元ポイントが探せなくなるのを防ぐ）
@@ -232,33 +481,62 @@ async def recalculate(
             .offset(AUTO_SNAPSHOT_KEEP)
         )).scalars().all()
         if old_autos:
-            from sqlalchemy import delete as sa_delete
             await db.execute(sa_delete(Snapshot).where(Snapshot.id.in_(old_autos)))
-            await db.commit()
+        # SELECTだけでもREPEATABLE READのtransactionが始まる。publish前に必ず閉じ、
+        # 応答喪失時のworker状態を新しいtransactionから読み直せるようにする。
+        await db.commit()
     except Exception as snap_err:
-        logger.warning(f"自動スナップショット保存に失敗（計算は継続）: {snap_err}")
+        try:
+            await db.rollback()
+        except Exception:
+            logger.warning("自動スナップショット失敗後のrollbackに失敗しました", exc_info=True)
+        logger.warning(
+            "自動スナップショット保存に失敗（計算は継続）: %s",
+            snap_err,
+        )
 
     # Phase 9: Use Celery for reliable background execution
     # asyncio.create_task はリクエスト完了後にキャンセルされるため、Celeryを使用
     from src.tasks.calculation_tasks import calculate_project_geometries
 
-    # タスクレコードのIDをCeleryタスクに渡す（完了時にステータス更新するため）
-    # task_record_id を渡して更新対象を ID で厳密化（旧 name-LIKE は別系統タスクと相互汚染）
-    celery_task = calculate_project_geometries.delay(
-        str(project_id), task_record_id=str(task_record.id)
-    )
-    
-    # Celery タスクIDを結果に保存（進捗追跡用）
-    task_record.result = {
-        "progress": 0, 
-        "message": "Celery タスク開始中...",
-        "celery_task_id": celery_task.id
-    }
-    await db.commit()
+    try:
+        # task_record_id を渡して更新対象を ID で厳密化する。
+        # 既知のCelery IDを使うため、publish成功後のDB書き戻しは不要。
+        calculate_project_geometries.apply_async(
+            args=(str(project_id),),
+            kwargs={"task_record_id": str(task_record_id)},
+            task_id=celery_task_id,
+        )
+    except Exception as exc:
+        failed_by_api, current_status = await _resolve_calculation_dispatch_failure(
+            db,
+            task_id=task_record_id,
+            organization_id=org_id,
+            celery_task_id=celery_task_id,
+            exc=exc,
+        )
+        if failed_by_api:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="積算キューを利用できません。時間を置いて再実行してください",
+            ) from exc
+
+        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
+            return {
+                "message": "再計算タスクをバックグラウンドで開始しました",
+                "task_id": str(task_record_id),
+                "celery_task_id": celery_task_id,
+                "status": current_status.value,
+            }
+
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="積算キューの状態を確認できません。タスク履歴を確認してください",
+        ) from exc
 
     return {
         "message": "再計算タスクを受け付けました",
-        "task_id": str(task_record.id),
-        "celery_task_id": celery_task.id,
-        "status": "ACCEPTED"
+        "task_id": str(task_record_id),
+        "celery_task_id": celery_task_id,
+        "status": "ACCEPTED",
     }

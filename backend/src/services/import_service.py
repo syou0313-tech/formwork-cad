@@ -1,145 +1,246 @@
+"""DXF図形を部材の下書きへ変換するサービス。"""
+from __future__ import annotations
+
 import io
-from typing import Any, Dict, List
+import logging
+from collections.abc import Iterable, Iterator
+from typing import Any
 from uuid import UUID, uuid4
 
-import ezdxf
+from ezdxf import recover, units
 from shapely.geometry import Polygon
 
-
-import logging
 logger = logging.getLogger(__name__)
+
+_DEFAULT_UNIT_TO_METERS = 0.001
+_POLYLINE_TYPES = frozenset({"LWPOLYLINE", "POLYLINE"})
+_SKIPPED_LAYERS = frozenset({"0", "TEXT", "DIM", "DIMS", "DEFPOINTS"})
+_MAX_INSERT_DEPTH = 8
+
+
+def _member_type_for_layer(layer: str) -> str:
+    """既存のレイヤー規約を正典の短形式部材型へ対応付ける。"""
+    if "COLUMN" in layer or "COL" in layer or layer == "C":
+        return "COL"
+    if "BEAM" in layer or "GIR" in layer or layer == "G":
+        return "GIR"
+    if "SLAB" in layer or "SLB" in layer or layer == "S":
+        return "SLB"
+    if "WALL" in layer or "WAL" in layer or layer == "W":
+        return "WAL"
+    # 従来互換: 名前を認識できないレイヤーの閉ポリラインは壁の下書きにする。
+    return "WAL"
+
+
+def _effective_entities(
+    entities: Iterable[Any],
+    diagnostics: dict[str, Any],
+    inherited_layer: str | None = None,
+    depth: int = 0,
+) -> Iterator[tuple[Any, str]]:
+    """INSERTを展開し、ブロック内layer 0へINSERT側レイヤーを継承する。"""
+    for entity in entities:
+        raw_layer = str(entity.dxf.get("layer", "0"))
+        layer = inherited_layer if raw_layer == "0" and inherited_layer else raw_layer
+
+        if entity.dxftype() != "INSERT":
+            yield entity, layer
+            continue
+
+        diagnostics["insert_count"] += 1
+        if depth >= _MAX_INSERT_DEPTH:
+            diagnostics["insert_errors"] += 1
+            logger.warning("DXF INSERTの入れ子が深すぎるためスキップ: layer=%s", layer)
+            continue
+        try:
+            yield from _effective_entities(
+                entity.virtual_entities(),
+                diagnostics,
+                inherited_layer=layer,
+                depth=depth + 1,
+            )
+        except Exception as exc:
+            diagnostics["insert_errors"] += 1
+            logger.warning("DXF INSERTの展開に失敗: layer=%s error=%s", layer, exc)
+
+
+def _polyline_points(entity: Any) -> tuple[list[tuple[float, float]], bool]:
+    """新旧ポリラインからXY点列と閉鎖状態を返す。"""
+    if entity.dxftype() == "LWPOLYLINE":
+        points = [(float(p[0]), float(p[1])) for p in entity.get_points("xy")]
+        is_closed = bool(entity.closed)
+    else:
+        points = [
+            (float(vertex.dxf.location.x), float(vertex.dxf.location.y))
+            for vertex in entity.vertices
+        ]
+        is_closed = bool(entity.is_closed)
+
+    if points and points[0] == points[-1]:
+        is_closed = True
+    elif points and is_closed:
+        points.append(points[0])
+    return points, is_closed
+
+
+def _unit_scale_to_meters(doc: Any) -> tuple[float, str, str | None]:
+    """$INSUNITSをm換算係数へ変換。未設定は従来互換でmmとみなす。"""
+    unit_code = int(doc.units or 0)
+    if unit_code == 0:
+        return (
+            _DEFAULT_UNIT_TO_METERS,
+            "unitless (assumed millimeters)",
+            "DXFに単位設定がないため、従来互換でmmとして読み込みました",
+        )
+    try:
+        scale = float(units.conversion_factor(unit_code, units.M))
+        unit_name = units.InsertUnits(unit_code).name
+        return scale, unit_name, None
+    except (IndexError, TypeError, ValueError) as exc:
+        logger.warning("未認識のDXF単位をmmとして扱う: code=%s error=%s", unit_code, exc)
+        return (
+            _DEFAULT_UNIT_TO_METERS,
+            f"unknown ({unit_code}, assumed millimeters)",
+            f"DXFの単位設定（{unit_code}）を認識できないため、mmとして読み込みました",
+        )
+
+
+def _empty_import_message(diagnostics: dict[str, Any]) -> str:
+    """0件時に、人がCAD側で直せる具体的な案内を組み立てる。"""
+    if diagnostics["open_polylines"] > 0 and diagnostics["closed_polylines"] == 0:
+        cause = "ポリラインはありますが、閉じていないため部材輪郭にできませんでした。"
+    elif diagnostics["skipped_layer_zero"] > 0:
+        cause = "閉じた形状がレイヤー0にあり、部材種別を判定できませんでした。"
+    elif diagnostics["invalid_polygons"] > 0:
+        cause = "閉じたポリラインを面へ変換できませんでした（交差・面積0など）。"
+    else:
+        cause = "取り込める閉じたLWPOLYLINE/POLYLINEが見つかりませんでした。"
+    return (
+        cause
+        + " CAD側で部材輪郭を閉じたポリラインにし、"
+        "COL/COLUMN・GIR/BEAM・WAL/WALL・SLB/SLAB等のレイヤーへ分けて"
+        "DXF保存してください。LINE・HATCHだけの図面は直接取込の対象外です。"
+    )
+
 
 class ImportService:
     @staticmethod
     def parse_dxf(
         file_content: bytes,
         project_id: UUID,
-        floor_id: UUID
-    ) -> List[Dict[str, Any]]:
+        floor_id: UUID,
+    ) -> list[dict[str, Any]]:
+        """DXFをパースし、Memberモデル作成用の辞書を返す。"""
+        members, _diagnostics = ImportService.parse_dxf_with_diagnostics(
+            file_content, project_id, floor_id,
+        )
+        return members
+
+    @staticmethod
+    def parse_dxf_with_diagnostics(
+        file_content: bytes,
+        project_id: UUID,
+        floor_id: UUID,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """DXFを回復読込し、部材候補と0件理由を返す。
+
+        対応図形は閉じたLWPOLYLINE/POLYLINE。INSERT内の図形は座標変換後に
+        展開し、ブロック内layer 0はINSERTのレイヤーを継承する。
         """
-        DXFファイル(bytes)をパースし、Memberモデルの作成用辞書リストを返す。
-        
-        Args:
-            file_content: DXFファイルのバイナリデータ
-            project_id: プロジェクトID
-            floor_id: 階ID
-            
-        Returns:
-            List[Dict]: Memberモデル作成用の辞書リスト
-        """
-        # Load DXF
-        # ezdxf handles string/bytes automatically if we use correct loader,
-        # but load_from_stream needs text stream for DXF usually, or use loading from bytes if supported.
-        # ezdxf.load() takes a filename. ezdxf.read() takes a stream.
-        # For bytes, we might need to decode or use BytesIO.
-        # DXF is typically text-based (ASCII).
+        if not file_content:
+            raise ValueError("DXFファイルが空です")
 
         try:
-            # Try loading as text string (assuming UTF-8 or CP932/Shift-JIS for JWW)
-            try:
-                text_content = file_content.decode('utf-8')
-            except UnicodeDecodeError:
-                text_content = file_content.decode('cp932')  # Common for Jw_cad
+            doc, auditor = recover.read(io.BytesIO(file_content))
+            modelspace = doc.modelspace()
+        except Exception as exc:
+            raise ValueError(f"DXFを読み込めませんでした: {exc}") from exc
 
-            doc = ezdxf.read(io.StringIO(text_content))
-            msp = doc.modelspace()
-        except Exception as e:
-            raise ValueError(f"Failed to load DXF: {str(e)}")
+        unit_scale, unit_name, unit_warning = _unit_scale_to_meters(doc)
+        diagnostics: dict[str, Any] = {
+            "unit": unit_name,
+            "unit_scale_to_meters": unit_scale,
+            "unit_warning": unit_warning,
+            "recover_errors": len(auditor.errors),
+            "recover_fixes": len(auditor.fixes),
+            "source_entities": len(modelspace),
+            "expanded_entities": 0,
+            "insert_count": 0,
+            "insert_errors": 0,
+            "closed_polylines": 0,
+            "open_polylines": 0,
+            "unsupported_entities": 0,
+            "skipped_layers": 0,
+            "skipped_layer_zero": 0,
+            "invalid_polygons": 0,
+        }
+        members: list[dict[str, Any]] = []
 
-        members_data = []
-
-        # Jw_cad default layers or standard ones
-        # We look for: WALL, COLUMN, BEAM, SLAB, or any layer.
-        # Map Layer -> Type
-
-        for entity in msp:
+        for entity, effective_layer in _effective_entities(modelspace, diagnostics):
+            diagnostics["expanded_entities"] += 1
             dxftype = entity.dxftype()
-            layer = entity.dxf.layer.upper()
+            layer = effective_layer.strip().upper()
 
-            # Determine Member Type
-            # 正典の短形式部材型コード（COL/GIR/WAL/SLB）で書き込む。
-            # 旧実装の長形式（'COLUMN'等）は積算エンジンの分岐に一致せず、
-            # 全部材が汎用式（周長×高さ）で誤計算されていた（2026-06-11 監査で是正）
-            member_type = "WAL"  # Default
-            if "COLUMN" in layer or "COL" in layer or layer == "C":
-                member_type = "COL"
-            elif "BEAM" in layer or "GIR" in layer or layer == "G":
-                member_type = "GIR"
-            elif "SLAB" in layer or "SLB" in layer or layer == "S":
-                member_type = "SLB"
-            elif "WALL" in layer or "WAL" in layer or layer == "W":
-                member_type = "WAL"
-            else:
-                # Skip unknown layers? Or import as WALL?
-                # For now, import everything that looks like a shape as WALL if unsure,
-                # but maybe skip 'TEXT', 'DIM', etc.
-                if layer in ['TEXT', 'DIM', 'DIMS', 'Defpoints', '0']:
-                    continue
+            if dxftype not in _POLYLINE_TYPES:
+                diagnostics["unsupported_entities"] += 1
+                continue
+            if layer in _SKIPPED_LAYERS:
+                diagnostics["skipped_layers"] += 1
+                if layer == "0":
+                    diagnostics["skipped_layer_zero"] += 1
+                continue
 
-            points = []
-            if dxftype in ('LWPOLYLINE', 'POLYLINE'):
-                # Extract points
-                # .get_points() returns list of (x, y, [start_width, [end_width, [bulge]]])
-                # We just need x, y.
-                # For POLYLINE (old), need to iterate vertices.
-                if dxftype == 'LWPOLYLINE':
-                    with entity.points("xy") as p:
-                        points = list(p)
-                else:
-                    # POLYLINE (2D or 3D)
-                    points = [v.dxf.location[:2] for v in entity.vertices]
+            points, is_closed = _polyline_points(entity)
+            if not is_closed:
+                diagnostics["open_polylines"] += 1
+                continue
+            diagnostics["closed_polylines"] += 1
 
-            # Check closed?
-            if dxftype == 'LWPOLYLINE':
-                is_closed = entity.closed
-            elif dxftype == 'POLYLINE':
-                is_closed = entity.is_closed
-            else:
-                is_closed = False
+            unique = set(points[:-1] if points and points[0] == points[-1] else points)
+            if len(unique) < 3:
+                diagnostics["invalid_polygons"] += 1
+                continue
 
-            # If not closed, but first==last, treat as closed
-            if points and points[0] != points[-1] and is_closed:
-                points.append(points[0])
-            elif points and points[0] == points[-1]:
-                is_closed = True
+            polygon = Polygon([(x * unit_scale, y * unit_scale) for x, y in points])
+            if not polygon.is_valid:
+                polygon = polygon.buffer(0)
+            if polygon.is_empty or polygon.geom_type != "Polygon" or polygon.area <= 0:
+                diagnostics["invalid_polygons"] += 1
+                continue
 
-            if is_closed and len(points) >= 3:
-                # Convert mm -> m
-                poly_points_m = [(p[0] / 1000.0, p[1] / 1000.0) for p in points]
+            min_x, min_y, max_x, max_y = polygon.bounds
+            width = max_x - min_x
+            depth = max_y - min_y
+            if width <= 0 or depth <= 0:
+                diagnostics["invalid_polygons"] += 1
+                continue
 
-                try:
-                    shapely_poly = Polygon(poly_points_m)
-                    if not shapely_poly.is_valid:
-                        shapely_poly = shapely_poly.buffer(0) # Fix self-intersection etc
+            member_type = _member_type_for_layer(layer)
+            members.append({
+                "id": uuid4(),
+                # Member自身はproject_idを持たない。API側が保存直前に除く既存契約を維持する。
+                "project_id": project_id,
+                "floor_id": floor_id,
+                "type": member_type,
+                "name": f"Imp-{layer}-{len(members) + 1}",
+                "width": width,
+                "height": 3.0,
+                "depth": depth,
+                # アプリ共通規約: posは部材中心、底面をFL(0)に置く。
+                "pos_x": (min_x + max_x) / 2.0,
+                "pos_y": (min_y + max_y) / 2.0,
+                "pos_z": 1.5,
+                "geometry": polygon.wkt,
+                "is_confirmed": False,
+                "is_locked": False,
+            })
 
-                    wkt = shapely_poly.wkt
-                    bounds = shapely_poly.bounds # (minx, miny, maxx, maxy)
-
-                    width = bounds[2] - bounds[0]
-                    depth = bounds[3] - bounds[1]
-                    # pos_x/pos_y/pos_z は部材「中心」（全アプリ共通規約）。
-                    # 旧実装は最小角を入れており、ジオメトリ再生成時に部材が w/2,d/2 ずれた
-                    pos_x = (bounds[0] + bounds[2]) / 2.0
-                    pos_y = (bounds[1] + bounds[3]) / 2.0
-
-                    members_data.append({
-                        "id": uuid4(),
-                        "project_id": project_id, # Actually Member doesn't have project_id, only floor_id
-                        "floor_id": floor_id,
-                        "type": member_type,
-                        "name": f"Imp-{layer}-{len(members_data)+1}",
-                        "width": width,
-                        "height": 3.0, # Default height
-                        "depth": depth,
-                        "pos_x": pos_x,
-                        "pos_y": pos_y,
-                        # pos_z=中心: 底面を FL(0) に置く → 高さの半分
-                        "pos_z": 1.5,
-                        "geometry": wkt,
-                        "is_confirmed": False,
-                        "is_locked": False
-                    })
-                except Exception:
-                    continue # Skip invalid polygons
-
-        return members_data
+        diagnostics["members"] = len(members)
+        diagnostics["message"] = _empty_import_message(diagnostics) if not members else None
+        if auditor.errors or auditor.fixes:
+            logger.info(
+                "DXF recovery audit: errors=%s fixes=%s",
+                len(auditor.errors),
+                len(auditor.fixes),
+            )
+        return members, diagnostics

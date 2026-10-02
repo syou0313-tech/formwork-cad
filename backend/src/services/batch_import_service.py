@@ -5,12 +5,18 @@ celery タスク（import_ai_batch_task）から呼ばれる。celery 殻から�
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
+
+_FINAL_CALC_WARNING = (
+    "取り込んだ頁の部材は保存済みです。同じ図面を再取込しないでください。"
+    "再計算を実行するか、必要なら取込前スナップショットから復元してください"
+)
 
 
 class BatchImportService:
@@ -26,6 +32,7 @@ class BatchImportService:
         mode: str,
         pages_plan: list[dict],
         reporter,                 # TaskProgressReporter / NullProgressReporter
+        validated_page_count: int | None = None,
     ) -> dict:
         """実行計画を処理し、background_tasks へ書くべき結果を返す。
 
@@ -36,6 +43,7 @@ class BatchImportService:
         from src.services.import_pipeline_service import ImportPipelineService
         from src.services.member_schedule_service import MemberScheduleService
         from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+        from src.services.task_progress import TaskInactiveError
 
         schedule_pages = [p for p in pages_plan if p.get("role") == "SCHEDULE"]
         plan_pages = [p for p in pages_plan if p.get("role") == "FLOOR_PLAN"]
@@ -63,19 +71,27 @@ class BatchImportService:
                         db, UUID(str(sched_floor_id)))
                     if sched_floor_id else None
                 )
-                image_bytes, image_mime, _ = DrawingPreprocessService.prepare_image(
-                    content, page=page_no)
+                prepare_kwargs = {"page": page_no}
+                if validated_page_count is not None:
+                    prepare_kwargs["validated_page_count"] = validated_page_count
+                image_bytes, image_mime, _ = await asyncio.to_thread(
+                    DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
+                )
                 res = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
                 if not res.get("success"):
                     entry.update(status="failed", errors=[{
                         "code": res.get("error_code") or "E_AI_PARSE",
                         "message": res.get("error")}])
                 else:
+                    await reporter.ensure_active()
                     stats = await MemberScheduleService.save_extracted(
                         db, project_id, res.get("schedules", []), source_page=page_no,
                         floor_scope=floor_scope)
                     entry.update(status="done", saved=stats["saved"],
                                  floor_scope=floor_scope or FLOOR_SCOPE_COMMON)
+            except TaskInactiveError:
+                await db.rollback()
+                raise
             except Exception as e:
                 logger.exception(f"符号表頁 {page_no} の処理に失敗")
                 entry.update(status="failed",
@@ -98,26 +114,59 @@ class BatchImportService:
             page_mode = ("append" if (mode == "append" or floor_id in replaced_floors)
                          else "replace")
             try:
-                result = await ImportPipelineService.run_import_pipeline(
-                    db=db, project_id=project_id, image_data=content,
-                    floor_id=UUID(floor_id), use_mock=False, page=page_no,
-                    mode=page_mode, drawing_id=drawing_id,
-                    run_calculation=False,
-                )
-                if result.get("status") == "REJECTED":
-                    entry.update(status="rejected", errors=result.get("errors"))
-                elif result.get("status") == "FAILED":
-                    entry.update(status="failed", errors=[{
-                        "code": result.get("error_code") or "E_INTERNAL",
-                        "message": result.get("error")}])
+                pipeline_kwargs = {
+                    "db": db,
+                    "project_id": project_id,
+                    "image_data": content,
+                    "floor_id": UUID(floor_id),
+                    "use_mock": False,
+                    "page": page_no,
+                    "mode": page_mode,
+                    "drawing_id": drawing_id,
+                    "progress": reporter,
+                    "run_calculation": False,
+                }
+                if validated_page_count is not None:
+                    pipeline_kwargs["validated_page_count"] = validated_page_count
+                result = await ImportPipelineService.run_import_pipeline(**pipeline_kwargs)
+                pipeline_status = str(result.get("status") or "").upper()
+                if pipeline_status == "REJECTED":
+                    entry.update(
+                        status="rejected",
+                        errors=result.get("errors"),
+                        step=result.get("step"),
+                        tiled_import=result.get("tiled_import"),
+                        tile_findings=result.get("tile_findings") or [],
+                    )
+                elif pipeline_status == "FAILED":
+                    entry.update(
+                        status="failed",
+                        errors=[{
+                            "code": result.get("error_code") or "E_INTERNAL",
+                            "message": result.get("error"),
+                        }],
+                        step=result.get("step"),
+                        tiled_import=result.get("tiled_import"),
+                        tile_findings=result.get("tile_findings") or [],
+                    )
                 else:
                     if page_mode == "replace":
                         replaced_floors.add(floor_id)
                     entry.update(status="done",
-                                 members_created=result.get("extracted_count", 0),
+                                 members_created=result.get(
+                                     "members_created",
+                                     result.get("extracted_count", 0),
+                                 ),
                                  schedule_matched=result.get("schedule_matched", 0))
+                    entry["tiled_import"] = result.get("tiled_import")
+                    entry["tile_findings"] = result.get("tile_findings") or []
+                    if pipeline_status == "PARTIAL":
+                        entry["partial"] = True
                     for w in (result.get("warnings") or []):
                         all_warnings.append({**w, "page": page_no})
+            except TaskInactiveError:
+                await db.rollback()
+                raise
             except Exception as e:
                 logger.exception(f"伏図頁 {page_no} の取込に失敗")
                 await db.rollback()
@@ -130,11 +179,28 @@ class BatchImportService:
         imported_ok = [r for r in page_results
                        if r["role"] == "FLOOR_PLAN" and r["status"] == "done"]
         calc_result = None
+        calc_error: Exception | None = None
         if imported_ok:
+            await reporter.ensure_active()
             await reporter.report(
                 "CALC", 80, "立体計算を実行しています（最も時間がかかる工程です）",
                 extra={"total_pages": total, "pages": page_results})
-            calc_result = await SpatialCalculationServiceV2.run_full_pipeline(db, project_id)
+            try:
+                calc_result = await SpatialCalculationServiceV2.run_full_pipeline(
+                    db, project_id,
+                )
+            except Exception as exc:
+                # 頁ごとのcommit済み成果は消せないし、消すべきでもない。
+                # 最終計算だけをpartialとして申告し、同じ図面の再取込を促さない。
+                logger.exception("一括取込の最終計算に失敗（頁成果は保存済み）")
+                await db.rollback()
+                calc_error = exc
+                all_warnings.append({
+                    "code": "E_BATCH_FINAL_CALC",
+                    "severity": "warning",
+                    "message": _FINAL_CALC_WARNING,
+                    "detail": str(exc),
+                })
 
         # --- 最終ステータス（沈黙させない: 部分失敗・警告は success と別の顔にする） ---
         ok_count = len([r for r in page_results if r["status"] == "done"])
@@ -142,6 +208,10 @@ class BatchImportService:
             task_status = "FAILED"
             result_status = "failed"
             message = "すべての頁の取り込みに失敗しました"
+        elif calc_error is not None or any(r.get("partial") for r in page_results):
+            task_status = "COMPLETED"
+            result_status = "partial"
+            message = _FINAL_CALC_WARNING
         elif ok_count < len(page_results) or all_warnings:
             task_status = "COMPLETED"
             result_status = "warning"
@@ -166,8 +236,14 @@ class BatchImportService:
                 "warnings": all_warnings,
                 "members_created": sum(r.get("members_created", 0) for r in page_results),
                 "schedule_matched": sum(r.get("schedule_matched", 0) for r in page_results),
+                "data_committed": ok_count > 0,
+                "calculation_completed": bool(imported_ok) and calc_error is None,
                 "calculation": (calc_result or {}).get("status")
                 if isinstance(calc_result, dict) else None,
-                "warning": all_warnings[0]["message"] if all_warnings else None,
+                "warning": (
+                    _FINAL_CALC_WARNING if result_status == "partial"
+                    else (all_warnings[0]["message"] if all_warnings else None)
+                ),
+                "error_code": "E_BATCH_FINAL_CALC" if calc_error else None,
             },
         }

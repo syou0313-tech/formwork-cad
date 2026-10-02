@@ -345,6 +345,51 @@ export interface BreakdownSection {
     man_days_subtotal?: number | null;
 }
 
+export interface BottomFormwork {
+    version: 1;
+    source: 'geometry_b' | 'formula_a';
+    basis: 'physical_before_safety_factor';
+    gross_area_m2: number;
+    contact_deduction_m2: number;
+    opening_deduction_m2: number;
+    excluded_area_m2: number;
+    net_area_m2: number | null;
+    status: 'complete' | 'excluded' | 'unavailable';
+    reason_codes: string[];
+    calculation_run: string;
+}
+
+export interface BottomFormworkRow {
+    member_id: string;
+    member_name: string;
+    member_type: string;
+    floor_id: string;
+    floor_name: string;
+    bottom_formwork: BottomFormwork;
+}
+
+export interface BottomFormworkSummary {
+    known_area_m2: number;
+    total_area_m2: number | null;
+    unavailable_count: number;
+    member_count: number;
+}
+
+export interface BottomFormworkResponse {
+    project_id: string;
+    rows: BottomFormworkRow[];
+    summary: BottomFormworkSummary;
+    by_floor: (BottomFormworkSummary & { floor_id: string; floor_name: string })[];
+    stale_warning: { message_ja?: string; reason_ja?: string } | null;
+}
+
+export const bottomFormworkApi = {
+    get: async (projectId: string): Promise<BottomFormworkResponse> => {
+        const res = await api.get<BottomFormworkResponse>(`/api/projects/${projectId}/quantities/bottom-formwork`);
+        return res.data;
+    },
+};
+
 export const breakdownApi = {
     rows: async (projectId: string) => {
         const res = await api.get(`/api/projects/${projectId}/export/internal-breakdown/rows`);
@@ -612,9 +657,7 @@ export const calculationApi = {
 export const spatialCalcApi = {
     // Start calculation - returns 202 with task_id
     startCalculation: async (projectId: string) => {
-        const res = await api.post(`/api/spatial-calc/calculate/quantities`, null, {
-            params: { project_id: projectId } // Use Query Param as per FastAPI definition
-        });
+        const res = await api.post(`/api/projects/${projectId}/calculation/recalc`);
         return res.data; // { task_id: '...', message: '...' }
     },
     // Poll task status（AI取込・頁分類・積算タスク共通）

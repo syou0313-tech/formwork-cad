@@ -1,0 +1,104 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    handleCalculate: vi.fn(),
+    isCalculating: false,
+    resume: vi.fn(),
+}));
+
+vi.mock('next/link', () => ({
+    default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+        <a {...props}>{children}</a>
+    ),
+}));
+vi.mock('sonner', () => ({
+    toast: {
+        dismiss: vi.fn(),
+        error: vi.fn(),
+        loading: vi.fn(),
+        success: vi.fn(),
+        warning: vi.fn(),
+    },
+}));
+
+vi.mock('@/components/Canvas2D', () => ({ Canvas2D: () => null }));
+vi.mock('@/components/Canvas3D', () => ({ Canvas3D: () => null }));
+vi.mock('@/components/PropertyPanel', () => ({ PropertyPanel: () => null }));
+vi.mock('@/components/SpreadsheetPanel', () => ({ SpreadsheetPanel: () => null }));
+vi.mock('@/components/MLITExportPanel', () => ({ MLITExportPanel: () => null }));
+vi.mock('@/components/ErrorModal', () => ({ ErrorModal: () => null }));
+vi.mock('@/components/HistoryControl', () => ({ HistoryControl: () => null }));
+vi.mock('@/components/ImportProgressCard', () => ({ ImportProgressCard: () => null }));
+vi.mock('@/components/Sidebar', () => ({ default: () => null }));
+vi.mock('@/components/CalculationModal', () => ({ CalculationModal: () => null }));
+vi.mock('@/features/readiness/ReadinessChips', () => ({ ReadinessChips: () => null }));
+vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
+vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: vi.fn() }));
+vi.mock('@/services/importTaskWatcher', () => ({
+    importTaskWatcher: { resume: mocks.resume },
+}));
+vi.mock('@/services/api', () => ({
+    membersApi: { list: vi.fn() },
+    projectsApi: {},
+    spatialCalcApi: { applyNudge: vi.fn(), validate: vi.fn() },
+}));
+vi.mock('@/store/useAuthStore', () => ({
+    useAuthStore: () => ({ logout: vi.fn(), user: { full_name: 'Test User' } }),
+}));
+
+const projectState = {
+    activeImportTask: null,
+    isTableFocused: false,
+    currentProject: {
+        id: 'project-1',
+        name: '案件1',
+        quantity_basis: 'design',
+    },
+    currentFloorId: null,
+    viewMode: '2d',
+    isMeasurementMode: false,
+    drawMode: null,
+    setDrawMode: vi.fn(),
+    toggleViewMode: vi.fn(),
+    setMeasurementMode: vi.fn(),
+    setFloorMembers: vi.fn(),
+};
+
+vi.mock('@/store/useProjectStore', () => ({
+    useProjectStore: (selector?: (state: typeof projectState) => unknown) => (
+        selector ? selector(projectState) : projectState
+    ),
+}));
+vi.mock('@/hooks/useCalculation', () => ({
+    useCalculation: () => ({
+        isCalculating: mocks.isCalculating,
+        calculationResult: null,
+        calculationProgress: null,
+        calculationMode: 'standard',
+        handleCalculate: mocks.handleCalculate,
+        handleModeChange: vi.fn(),
+    }),
+}));
+
+import ProjectPage from './page';
+
+describe('ProjectPage 積算buttonの多重起動防止', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.isCalculating = false;
+    });
+
+    it('積算中はdisabledと文言で示し、clickしても再起動しない', async () => {
+        mocks.isCalculating = true;
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+
+        const button = screen.getByRole('button', { name: '積算中' });
+        expect(button).toBeDisabled();
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(button);
+        expect(mocks.handleCalculate).not.toHaveBeenCalled();
+        expect(mocks.resume).toHaveBeenCalledWith('project-1');
+    });
+});

@@ -1,0 +1,80 @@
+{
+  "assertions": {
+    "bbox_reconstruction_within_tolerance": true,
+    "conflicts_and_findings_zero": true,
+    "duplicate_count_exact": true,
+    "ground_truth_sha_exact": true,
+    "member_type_counts_exact": true,
+    "merge_success": true,
+    "merged_members_exact": true,
+    "only_x12_y1_column_is_anchor": true,
+    "pickup_order_is_1_through_364": true,
+    "projected_observation_count_exact": true,
+    "quantity_tuples_exact": true,
+    "raw_observations_exact": true,
+    "reversed_merge_success": true,
+    "reversed_tile_and_observation_order_equal": true,
+    "strong_identity_counter_exact": true,
+    "tile_count_exact": true,
+    "tile_loads_exact": true,
+    "truth_identities_unique": true,
+    "truth_member_count_exact": true
+  },
+  "inputs": {
+    "ground_truth_sha256": "f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540",
+    "image_tiling_service_sha256": "b285ee0fd2cfed20d6e65a49dd5e853c23cd3566806cc5dc689b240a255f32fc",
+    "max_tiles": 12,
+    "overlap_px": 320,
+    "page_size_px": [
+      8192,
+      5786
+    ],
+    "tile_size_px": 3072,
+    "tiled_extraction_service_sha256": "8eab3ff315f3f9e640c0625780e1c2efc76a701179d64a759cd655a73340b6fe"
+  },
+  "merge": {
+    "anchor": {
+      "grid_x": "X12",
+      "grid_y": "Y1",
+      "type": "COL"
+    },
+    "conflict_count": 0,
+    "duplicate_count": 78,
+    "finding_count": 0,
+    "max_bbox_absolute_error": 1.1102230246251565e-16,
+    "member_counts": {
+      "COL": 96,
+      "FGB": 172,
+      "FND": 96
+    },
+    "merged_member_count": 364,
+    "pickup_order": {
+      "contiguous": true,
+      "first": 1,
+      "last": 364
+    },
+    "raw_observation_count": 442,
+    "tile_count": 6,
+    "tile_loads": [
+      90,
+      119,
+      63,
+      56,
+      75,
+      39
+    ]
+  },
+  "passed": true,
+  "schema_version": 1,
+  "scope": {
+    "ground_beam_bbox_note": "FGB source_bbox is the label evidence region; physical identity is verified by symbol plus direction, unordered endpoints, and perpendicular grid",
+    "not_verified": [
+      "Gemini recognition",
+      "the historical single-request 504 response",
+      "AI prompt accuracy",
+      "a live 364-member AI import"
+    ],
+    "source_access": "ground-truth.json only; no JWW, API, or database access",
+    "verified": "fixed ground-truth bbox coordinate projection, overlap deduplication, strong-locator identity, quantity preservation, anchor and order"
+  }
+}

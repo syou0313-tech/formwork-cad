@@ -1,0 +1,196 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+    importAI: vi.fn(),
+    importDxf: vi.fn(),
+    inspectImportFile: vi.fn(),
+    fetchProject: vi.fn(),
+    onClose: vi.fn(),
+    drawingsList: vi.fn(),
+    drawingsUpload: vi.fn(),
+    schedulesList: vi.fn(),
+    toastLoading: vi.fn(() => 'toast-id'),
+    toastSuccess: vi.fn(),
+    toastError: vi.fn(),
+    toastWarning: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({
+    toast: {
+        loading: mocks.toastLoading,
+        success: mocks.toastSuccess,
+        error: mocks.toastError,
+        warning: mocks.toastWarning,
+        info: vi.fn(),
+    },
+}));
+
+vi.mock('@/services/api', () => ({
+    projectsApi: {
+        importAI: mocks.importAI,
+        importDxf: mocks.importDxf,
+        inspectImportFile: mocks.inspectImportFile,
+    },
+    drawingsApi: {
+        list: mocks.drawingsList,
+        upload: mocks.drawingsUpload,
+    },
+    schedulesApi: {
+        list: mocks.schedulesList,
+        importSchedule: vi.fn(),
+        bulkCreateManual: vi.fn(),
+        remove: vi.fn(),
+    },
+}));
+
+const storeState = {
+    currentProject: {
+        id: 'project-1',
+        floors: [{ id: 'floor-1', name: '1F', members: [] }],
+    },
+    currentFloorId: 'floor-1',
+    activeImportTask: null,
+    fetchProject: mocks.fetchProject,
+};
+
+vi.mock('@/store/useProjectStore', () => {
+    const useProjectStore = (selector?: (state: typeof storeState) => unknown) => (
+        selector ? selector(storeState) : storeState
+    );
+    useProjectStore.getState = () => storeState;
+    return { useProjectStore };
+});
+
+vi.mock('@/services/importTaskWatcher', () => ({
+    importTaskWatcher: { start: vi.fn() },
+}));
+vi.mock('@/components/ImportProgressCard', () => ({ ImportProgressCard: () => null }));
+vi.mock('@/hooks/useEscapeToClose', () => ({ useEscapeToClose: vi.fn() }));
+
+import { AIVisionImportPanel } from './AIVisionImportPanel';
+
+function localDrawingInput(container: HTMLElement): HTMLInputElement {
+    const input = container.querySelector<HTMLInputElement>('input[type="file"][accept*=".dxf"]');
+    if (!input) throw new Error('図面ファイルinputが見つかりません');
+    return input;
+}
+
+beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.drawingsList.mockResolvedValue({
+        drawings: [{ id: 'drawing-1', filename: 'stored.pdf', page_count: 2, size_bytes: 1000 }],
+    });
+    mocks.schedulesList.mockResolvedValue({ total: 0, schedules: [] });
+    mocks.inspectImportFile.mockResolvedValue({ mime: 'application/pdf', is_pdf: true, page_count: 1 });
+    mocks.importAI.mockResolvedValue({ task_id: 'task-1' });
+    mocks.importDxf.mockResolvedValue({ count: 3 });
+    mocks.fetchProject.mockResolvedValue(true);
+});
+
+describe('AIVisionImportPanelの取込元', () => {
+    it('新しいローカル図面を選ぶと、以前の保管済みdrawing_idを送らない', async () => {
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+
+        const storedOption = await screen.findByRole('option', { name: /stored\.pdf/ });
+        fireEvent.change(storedOption.parentElement!, { target: { value: 'drawing-1' } });
+
+        const localPdf = new File(['pdf'], 'new-plan.pdf', { type: 'application/pdf' });
+        fireEvent.change(localDrawingInput(container), { target: { files: [localPdf] } });
+        await screen.findByText('new-plan.pdf');
+        fireEvent.click(screen.getByRole('button', { name: /AI解析を開始/ }));
+
+        await waitFor(() => expect(mocks.importAI).toHaveBeenCalledOnce());
+        expect(mocks.importAI).toHaveBeenCalledWith(
+            'project-1', 'floor-1', localPdf, false, 1, 'replace', null,
+        );
+    });
+
+    it('ローカル図面の後で保管済み図面を選ぶと、fileを送らずdrawing_idを送る', async () => {
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const localPdf = new File(['pdf'], 'new-plan.pdf', { type: 'application/pdf' });
+        fireEvent.change(localDrawingInput(container), { target: { files: [localPdf] } });
+        await screen.findByText('new-plan.pdf');
+
+        const storedOption = await screen.findByRole('option', { name: /stored\.pdf/ });
+        fireEvent.change(storedOption.parentElement!, { target: { value: 'drawing-1' } });
+        expect(screen.queryByText('new-plan.pdf')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: /AI解析を開始/ }));
+
+        await waitFor(() => expect(mocks.importAI).toHaveBeenCalledOnce());
+        expect(mocks.importAI).toHaveBeenCalledWith(
+            'project-1', 'floor-1', null, false, 1, 'replace', 'drawing-1',
+        );
+    });
+
+    it('DXFはAI APIではなくCAD直接取込APIへ送る', async () => {
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const dxf = new File(['dxf'], 'frame.dxf', { type: 'application/dxf' });
+        fireEvent.change(localDrawingInput(container), { target: { files: [dxf] } });
+        await screen.findByText('frame.dxf');
+        fireEvent.click(screen.getByRole('button', { name: /DXFを現在の階へ取り込む/ }));
+
+        await waitFor(() => expect(mocks.importDxf).toHaveBeenCalledWith(
+            'project-1', 'floor-1', dxf,
+        ));
+        expect(mocks.importAI).not.toHaveBeenCalled();
+        expect(mocks.fetchProject).toHaveBeenCalledWith(
+            'project-1',
+            { onlyIfCurrent: true },
+        );
+        await waitFor(() => expect(mocks.onClose).toHaveBeenCalledOnce());
+    });
+
+    it('DXF保存後の画面再取得に失敗した場合は成功表示せず再送元を破棄する', async () => {
+        mocks.fetchProject.mockResolvedValueOnce(false);
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const dxf = new File(['dxf'], 'frame.dxf', { type: 'application/dxf' });
+
+        fireEvent.change(localDrawingInput(container), { target: { files: [dxf] } });
+        await screen.findByText('frame.dxf');
+        fireEvent.click(screen.getByRole('button', { name: /DXFを現在の階へ取り込む/ }));
+
+        await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith(
+            expect.stringContaining('保存は完了しましたが、画面を更新できませんでした'),
+            expect.objectContaining({ id: 'toast-id' }),
+        ));
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.onClose).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText('frame.dxf')).toBeNull());
+    });
+
+    it('同期AI取込後の画面再取得失敗でも成功表示せず再送元を破棄する', async () => {
+        mocks.importAI.mockResolvedValueOnce({ extracted_count: 4 });
+        mocks.fetchProject.mockResolvedValueOnce(false);
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const pdf = new File(['pdf'], 'frame.pdf', { type: 'application/pdf' });
+
+        fireEvent.change(localDrawingInput(container), { target: { files: [pdf] } });
+        await screen.findByText('frame.pdf');
+        fireEvent.click(screen.getByRole('button', { name: /AI解析を開始/ }));
+
+        await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith(
+            expect.stringContaining('保存は完了しましたが、画面を更新できませんでした'),
+            expect.objectContaining({ id: 'toast-id' }),
+        ));
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.onClose).not.toHaveBeenCalled();
+        await waitFor(() => expect(screen.queryByText('frame.pdf')).toBeNull());
+    });
+
+    it('JWW原本は変換せずAI APIへ送る', async () => {
+        const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const jww = new File(['JwwData.fixture'], '基礎伏図.jww', {
+            type: 'application/x-jww',
+        });
+        fireEvent.change(localDrawingInput(container), { target: { files: [jww] } });
+        await screen.findByText('基礎伏図.jww');
+        fireEvent.click(screen.getByRole('button', { name: /AI解析を開始/ }));
+
+        await waitFor(() => expect(mocks.importAI).toHaveBeenCalledWith(
+            'project-1', 'floor-1', jww, false, 1, 'replace', null,
+        ));
+        expect(mocks.importDxf).not.toHaveBeenCalled();
+    });
+});

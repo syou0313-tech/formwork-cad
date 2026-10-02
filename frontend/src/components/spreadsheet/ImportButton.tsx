@@ -4,6 +4,15 @@ import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { projectsApi } from '@/services/api';
+import { formatApiError } from '@/constants/errorMessages';
+import {
+    DXF_FILE_ACCEPT,
+    drawingFileKind,
+    drawingFileValidationError,
+    dxfEmptyImportMessage,
+    dxfImportUnitWarning,
+    DXF_REFRESH_FAILED_MESSAGE,
+} from '@/lib/drawing-file-formats';
 
 type ImportStage = 'idle' | 'uploading' | 'parsing' | 'saving' | 'done';
 
@@ -33,7 +42,22 @@ export const ImportButton = () => {
 
     const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
-        if (!file || !currentProject || !currentFloorId) return;
+        // 同じファイルを失敗後すぐ選び直せるよう、参照を退避してinputを空にする。
+        event.currentTarget.value = '';
+        if (!file) return;
+        if (!currentProject || !currentFloorId) {
+            toast.error('プロジェクトまたはDXFの取込先となる階を選択してください');
+            return;
+        }
+        const validationError = drawingFileValidationError(file);
+        if (validationError) {
+            toast.error(validationError);
+            return;
+        }
+        if (drawingFileKind(file.name) !== 'dxf') {
+            toast.error('このボタンではDXFファイルを選択してください');
+            return;
+        }
 
         setFileName(file.name);
         setStage('uploading');
@@ -41,13 +65,25 @@ export const ImportButton = () => {
         try {
             setStage('parsing');
             const res = await projectsApi.importDxf(currentProject.id, currentFloorId, file);
+            if (Number(res.count ?? 0) === 0) {
+                toast.error(dxfEmptyImportMessage(res));
+                return;
+            }
             setStage('saving');
-            await fetchProject(currentProject.id);
+            const unitWarning = dxfImportUnitWarning(res);
+            if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+            const refreshed = await fetchProject(
+                currentProject.id,
+                { onlyIfCurrent: true },
+            );
+            if (!refreshed) {
+                toast.warning(DXF_REFRESH_FAILED_MESSAGE, { duration: 12000 });
+                return;
+            }
             setStage('done');
             toast.success(`インポート完了: ${res.count} 部材を追加しました`);
         } catch (error: unknown) {
-            const message = error instanceof Error ? error.message : '不明なエラー';
-            toast.error(`インポート失敗: ${message}`);
+            toast.error(`インポート失敗: ${formatApiError(error)}`);
         } finally {
             setTimeout(() => {
                 setStage('idle');
@@ -64,7 +100,7 @@ export const ImportButton = () => {
                 type="file"
                 ref={fileInputRef}
                 onChange={handleFileChange}
-                accept=".dxf"
+                accept={DXF_FILE_ACCEPT}
                 title="DXFファイルを選択"
                 className="hidden"
             />
@@ -73,7 +109,7 @@ export const ImportButton = () => {
                 disabled={isUploading}
                 aria-label="DXFファイルをインポート"
                 className="bg-blue-900/50 hover:bg-blue-900 text-blue-200 px-2 py-1 rounded text-xs no-underline flex items-center gap-1 disabled:opacity-50"
-                title="JWW/DXFインポート"
+                title="DXFインポート（JWWのAI読取は「図面ファイル取込」から選択）"
             >
                 {isUploading ? (
                     <span className="flex items-center gap-1">

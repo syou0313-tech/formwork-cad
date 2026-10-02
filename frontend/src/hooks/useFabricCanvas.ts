@@ -21,6 +21,10 @@ import {
     ZOOM_MAX,
 } from '@/components/canvas/constants';
 
+// 部材・通り芯・背景の座標は左上原点を前提とする。Fabric 7の既定変更でずらさない。
+FabricObject.ownDefaults.originX = 'left';
+FabricObject.ownDefaults.originY = 'top';
+
 interface CustomFabricObject extends FabricObject {
     memberId?: string;
     memberType?: string;
@@ -177,6 +181,9 @@ export function useFabricCanvas({
             backgroundColor: CANVAS_BACKGROUND_COLOR,
             selection: true,
             preserveObjectStacking: true,
+            fireMiddleClick: true,
+            fireRightClick: false,
+            stopContextMenu: false,
         });
 
         fabricRef.current = canvas;

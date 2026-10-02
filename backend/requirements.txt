@@ -25,6 +25,7 @@ pillow==10.2.0
 tenacity==8.2.3
 pdf2image==1.17.0
 ezdxf==1.1.4
+ezjww==0.2.12
 reportlab==4.0.9
 sse-starlette==2.0.0
 email-validator==2.1.0

@@ -14,19 +14,21 @@ Spatial Calculation Service v2.0 - Sho Theory Implementation
 - JIS Z 8401: 五捨五超入による端数処理
 """
 
-import hashlib
 import json
 import logging
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
 from ..db.queries import spatial_queries as sq
 from src.utils.jis_round import jis_round
+from src.services.bottom_formwork import bottom_formwork
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
     resolve_slope_n,
@@ -38,6 +40,7 @@ from src.services.calculation_constants import (
     SMALL_OPENING_THRESHOLD,
     resolve_small_opening_threshold,
     CONNECTION_THRESHOLD,
+    HYBRID_B_TYPES,
     FINISH_TOLERANCE,
     NORMAL_THRESHOLD_VERTICAL,
     NORMAL_THRESHOLD_HORIZONTAL,
@@ -52,7 +55,11 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
 )
-from src.services.calculation_staleness import is_stale
+from src.services.calculation_staleness import (
+    clear_stale,
+    is_stale,
+    mark_stale_if_clear,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +71,14 @@ class SpatialCalculationServiceV2:
 
     @staticmethod
     def compute_geometry_hash(
-        width: float,
-        height: float,
-        depth: float,
-        pos_x: float,
-        pos_y: float,
-        pos_z: float,
-        member_type: str,
-        floor_elevation: float = 0.0,
+        width: float | None,
+        height: float | None,
+        depth: float | None,
+        pos_x: float | None,
+        pos_y: float | None,
+        pos_z: float | None,
+        member_type: str | None,
+        floor_elevation: float | None = 0.0,
     ) -> str:
         """
         部材のジオメトリパラメータからSHA256ハッシュを計算
@@ -82,13 +89,16 @@ class SpatialCalculationServiceV2:
         pos_z + floor_elevation。階の登録高さもハッシュの材料に含める
         （SQL 側 FIND_CHANGED_MEMBERS / CHECK_CACHE_HIT / UPDATE_GEOMETRY_HASHES と同じ材料・同じ順序）。
         """
-        # 精度を3桁に丸めて浮動小数点誤差を吸収
-        canonical = f"{round(width or 0, 3)}:{round(height or 0, 3)}:" \
-                    f"{round(depth or 0, 3)}:{round(pos_x or 0, 3)}:" \
-                    f"{round(pos_y or 0, 3)}:{round(pos_z or 0, 3)}:" \
-                    f"{round(floor_elevation or 0, 3)}:" \
-                    f"{member_type or 'OTH'}"
-        return hashlib.sha256(canonical.encode()).hexdigest()
+        return _compute_geometry_hash(
+            width=width,
+            height=height,
+            depth=depth,
+            pos_x=pos_x,
+            pos_y=pos_y,
+            pos_z=pos_z,
+            floor_elevation=floor_elevation,
+            member_type=member_type,
+        )
 
     @staticmethod
     async def ensure_indexes(db: AsyncSession) -> None:
@@ -315,6 +325,21 @@ class SpatialCalculationServiceV2:
         """2Dポリゴンから3Dソリッドを生成"""
         result = await db.execute(sq.GENERATE_SOLIDS, {"project_id": project_id})
         await db.commit()
+        return result.rowcount
+
+    @staticmethod
+    async def refresh_derived_polygons_for_algorithm(
+        db: AsyncSession,
+        project_id: UUID,
+    ) -> int:
+        """旧generator由来と安全に推定できる2D形状だけを現algorithmへ移行する。"""
+        result = await db.execute(
+            sq.REFRESH_DERIVED_POLYGONS_FOR_ALGORITHM,
+            {"project_id": project_id},
+        )
+        # 直後のGENERATE_SOLIDSと同じtransactionに置く。ここでcommitすると、
+        # solid生成失敗時に2Dだけ新しくなりrollback不能になる。
+        await db.flush()
         return result.rowcount
 
     @staticmethod
@@ -654,6 +679,7 @@ class SpatialCalculationServiceV2:
 
         # 部材ごとに補正層を適用
         raw = {}
+        bottom_raw = {}
         for (mid, _idx), f in faces.items():
             acc = raw.setdefault(mid, {
                 "gross": 0.0, "deduction": 0.0, "faces": 0,
@@ -710,6 +736,11 @@ class SpatialCalculationServiceV2:
                 acc["clamped_amount"] = (acc.get("clamped_amount", 0.0)
                                          + face_ded - f["face_area"])
             acc["deduction"] += min(face_ded, f["face_area"])
+            if f["face_kind"] == "bottom":
+                bottom_acc = bottom_raw.setdefault(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                bottom_acc["gross"] += f["face_area"]
+                bottom_acc["contact"] += min(face_ded, f["face_area"])
+                bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
 
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
         opn_map = {}
@@ -727,6 +758,7 @@ class SpatialCalculationServiceV2:
         # スラブ開口の算術控除（幾何側はスラブ開口を減算していないため、
         # 閾値超の開口のみ底面1面分を控除する。NET モードは threshold=0 で全控除）
         slab_opn_map = {}
+        slab_openings_available = True
         try:
             slab_opn_rows = (await db.execute(sq.SELECT_SLAB_OPENINGS, {
                 "project_id": str(project_id),
@@ -736,6 +768,7 @@ class SpatialCalculationServiceV2:
         except Exception as e:
             logger.warning(f"スラブ開口控除をスキップ: {e}")
             slab_opn_map = {}
+            slab_openings_available = False
 
         # 底面除外で面が1つも残らなかった部材（例: 底面exclude＋小口も案件設定でexclude の
         # 耐圧盤）も B=0 を明示的に書く。raw に居ないと area_map から落ち、
@@ -822,6 +855,20 @@ class SpatialCalculationServiceV2:
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                 }
+                bottom_acc = bottom_raw.get(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                bottom_issue = (
+                    "UNDETERMINED_CONTACT" if bottom_acc["unknown"] else
+                    "OPENING_CALCULATION_FAILED" if not slab_openings_available and member_types.get(mid) in ('SLB', 'SLA') else None)
+                breakdown[str(mid)]["bottom_formwork"] = bottom_formwork(
+                    'geometry_b', bottom_acc["gross"], contact=bottom_acc["contact"],
+                    opening=slab_opn_map.get(str(mid), 0.0),
+                    excluded=bottom_excluded_members.get(mid, 0.0),
+                    reason=('BOTTOM_FACE_EXCLUDED' if mid in bottom_excluded_members else
+                            'NO_BOTTOM_IN_GEOMETRY' if member_types.get(mid) not in ('GIR', 'BEM', 'SLA', 'SLB', 'FGB') else None),
+                    unavailable=bottom_issue,
+                )
+                if slab_opn > breakdown[str(mid)]["bottom_formwork"]["opening_deduction_m2"] + 1e-8:
+                    breakdown[str(mid)]["bottom_formwork"]["reason_codes"].append('OPENING_EXCEEDS_BOTTOM')
                 # 人が「底面型枠不要」を選んだ部材は、除外した面積を根拠に残す。
                 # 残さないと「面合計 0」だけが出て、人が検算するとき
                 # 「なぜ0なのか」を図面と突き合わせられない
@@ -872,6 +919,9 @@ class SpatialCalculationServiceV2:
                     DELETE FROM calculation_reasons
                     WHERE project_id = CAST(:pid AS uuid)
                       AND calculation_type = 'formwork_b'
+                      AND member_id IN (SELECT id FROM members WHERE
+                          COALESCE(is_locked, false) = false
+                          AND COALESCE(is_locked_by_approval, false) = false)
                 """), {"pid": str(project_id)})
             except Exception:
                 pass
@@ -919,15 +969,38 @@ class SpatialCalculationServiceV2:
                             INSERT INTO calculation_reasons
                             (id, project_id, member_id, calculation_type, rule_applied,
                              input_values, output_value, reasoning)
-                            VALUES
-                            (gen_random_uuid(), CAST(:project_id AS uuid), CAST(:member_id AS uuid),
+                            SELECT gen_random_uuid(), CAST(:project_id AS uuid), CAST(:member_id AS uuid),
                              :calculation_type, :rule_applied, CAST(:input_values AS jsonb),
-                             :output_value, :reasoning)
+                             :output_value, :reasoning
+                            FROM members m JOIN floors f ON m.floor_id = f.id
+                            WHERE m.id = CAST(:member_id AS uuid)
+                              AND f.project_id = CAST(:project_id AS uuid)
+                              AND COALESCE(m.is_locked, false) = false
+                              AND COALESCE(m.is_locked_by_approval, false) = false
                         """), row)
                     except Exception:
                         pass  # ログ書込み失敗は計算結果に影響させない
 
             # 1b. 完全消滅部材（減算で体積ゼロ＝空ジオメトリ）の型枠を 0 に確定する。
+            await db.execute(text(f"""
+                INSERT INTO calculation_reasons
+                    (id, project_id, member_id, calculation_type, rule_applied,
+                     input_values, output_value, reasoning)
+                SELECT gen_random_uuid(), f.project_id, m.id, 'formwork_b',
+                       '上位部材による完全消滅',
+                       jsonb_build_object('member_type', m.type, 'face_count', 0,
+                           'gross_faces_area', 0, 'contact_deduction', 0,
+                           'bottom_formwork', CAST(:bottom AS jsonb)),
+                       0, '上位部材に完全に含まれるため型枠面積0㎡'
+                FROM members m JOIN floors f ON m.floor_id = f.id
+                WHERE f.project_id = CAST(:pid AS uuid)
+                  AND {sq.MEMBER_WRITABLE_PREDICATE_M}
+                  AND COALESCE(m.is_deleted, false) = false
+                  AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
+            """), {"pid": str(project_id), "bottom": json.dumps(
+                bottom_formwork('geometry_b', reason='FULLY_CONSUMED'), ensure_ascii=False)})
+
+            # 空ジオメトリの下面も、未計算と区別できる0の根拠を残す。
             # 面が出ないため area_map に載らず、旧値が無言残置されて採用され続ける
             # （2026-07-31 敵対レビュー確定）。0 は「上位部材に完全に食われた」正当な値
             await db.execute(text(f"""
@@ -1105,7 +1178,7 @@ class SpatialCalculationServiceV2:
 
         # Audit Caching: 計算完了後にハッシュを更新
         # 次回計算時にハッシュ比較でスキップ可能にする。
-        # ハッシュの材料は spatial_queries.UPDATE_GEOMETRY_HASHES に一本化する
+        # ハッシュのversion・材料・順序は src.db.geometry_hash に一本化する
         # （同じ式をここに複製すると、材料を足した時に片方だけ古くなって
         #   「更新した材料で判定 / 別の材料で保存」というズレが静かに起きる）
         await db.execute(sq.UPDATE_GEOMETRY_HASHES, {"project_id": str(project_id)})
@@ -1570,7 +1643,9 @@ class SpatialCalculationServiceV2:
         db: AsyncSession,
         project_id: UUID,
         task_id: str | None = None,
-        force_recalc: bool = False
+        force_recalc: bool = False,
+        calculation_started_at: datetime | None = None,
+        defer_stale_clear: bool = False,
     ) -> dict:
         """
         [最適化版] 完全計算パイプライン
@@ -1586,6 +1661,16 @@ class SpatialCalculationServiceV2:
             project_id: プロジェクトID
             task_id: 進捗追跡用タスクID
             force_recalc: キャッシュを無視して強制再計算
+            calculation_started_at: 統合taskの開始時刻。taskの既存clear条件と揃える。
+            defer_stale_clear: Trueならpipelineが立てたmarkerを成功時も残し、
+                A/B統合callerが全処理成功後に ``clear_stale`` する。
+
+        Transaction / stale contract:
+            pipelineは複数の既存commit境界を持つため、cache miss/forceで元々cleanな
+            案件には最初のsolid commitと同時にstale markerを確定する。後続失敗時は
+            markerを残す。direct caller（既定）はB系統の成功時に自身のmarkerだけを
+            下ろす。Celery等A/B統合callerは ``defer_stale_clear=True`` を指定し、
+            両系統成功後に既存の ``clear_stale`` 契約で下ろす責任を持つ。
 
         Returns:
             dict: 計算結果
@@ -1593,6 +1678,8 @@ class SpatialCalculationServiceV2:
         from .progress_service import ProgressService
 
         start_time = time.time()
+        pipeline_started_at = calculation_started_at or datetime.utcnow()
+        force_recalc_requested = force_recalc
         logger.info(f"Starting optimized pipeline for {project_id}")
 
         # === Step 0: キャッシュチェック ===
@@ -1602,10 +1689,34 @@ class SpatialCalculationServiceV2:
         #    数量が1 m² も動かないまま「計算完了」と返っていた（2026-08-03 段階4-6 実測）。
         #    要再計算の印が立っている案件はキャッシュを使わない。
         #    ＝人が入力を変えたと分かっている時だけ全計算に落ちるので、常時 force とは違う。
-        if not force_recalc and await is_stale(db, project_id):
+        project_was_stale = await is_stale(db, project_id)
+        if not force_recalc and project_was_stale:
             logger.info(
                 f"{project_id}: 要再計算の印が立っているためキャッシュを使わず全計算する")
             force_recalc = True
+
+        if not force_recalc:
+            # 幾何ハッシュが一致しても、旧計算には下面内訳がない。
+            # 再計算の明示操作で新形式へ移す。承認・手動ロックは対象にしない。
+            missing_bottom = (await db.execute(text("""
+                SELECT EXISTS (
+                    SELECT 1 FROM members m JOIN floors f ON m.floor_id = f.id
+                    WHERE f.project_id = CAST(:pid AS uuid)
+                      AND COALESCE(m.is_deleted, false) = false
+                      AND COALESCE(m.is_locked, false) = false
+                      AND COALESCE(m.is_locked_by_approval, false) = false
+                      AND m.type = ANY(:types)
+                      AND m.formwork_area_sfcgal IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM calculation_reasons r
+                          WHERE r.member_id = m.id AND r.project_id = f.project_id
+                            AND r.calculation_type = 'formwork_b'
+                            AND r.input_values -> 'bottom_formwork' ->> 'version' = '1'
+                      )
+                )
+            """), {"pid": str(project_id), "types": list(HYBRID_B_TYPES)})).scalar()
+            if missing_bottom:
+                force_recalc = True
 
         if not force_recalc:
             if task_id:
@@ -1629,14 +1740,34 @@ class SpatialCalculationServiceV2:
                     "mode": "skipped"
                 }
 
-        # === Step 0.5: 3Dソリッドを格納パラメータから再生成 ===
+        # この後は既存method内のcommitにより部分結果が外から見える。元々cleanな案件だけへ
+        # 再計算中markerを置き、最初のsolid commitと同時に確定させる。条件付きUPDATEなので
+        # 既存の入力変更理由・時刻や、並行して立ったmarkerは上書きしない。
+        stale_reason = (
+            "強制再計算の開始"
+            if force_recalc_requested
+            else "形状計算アルゴリズム・入力差分の再計算開始"
+        )
+        stale_marked_at = await mark_stale_if_clear(
+            db,
+            project_id,
+            stale_reason,
+            marked_at=pipeline_started_at,
+        )
+        pipeline_owns_stale_marker = stale_marked_at is not None
+
+        # === Step 0.5: 導出2D形状の安全な移行 → 3Dソリッド再生成 ===
         # pos_z（階内相対）と floors.elevation から絶対Zのソリッドを作り直す。
         # 再計算のたびに必ず通す理由（2026-08-02 段階2）:
         #   このパイプラインは solid_geometry を「既にあるもの」として使うため、
         #   ここを通さないと Z 規約を直しても既存案件のソリッドは古い高さのまま残り、
         #   再計算しても数量が変わらない＝直したつもりで直っていない沈黙になる。
-        #   ソリッドは常にパラメータからの導出値（書き手は本SQLと部材単体編集のみ）なので
-        #   作り直しは冪等。2Dフットプリント(geometry)は取込・部材編集の担当なので触らない。
+        #   ソリッドは常に2D geometryからの導出値なので作り直しは冪等。
+        #   2DはNULLまたは寸法一致の軸平行矩形をcurrent posの0.5mm版へ移行する。
+        #   非矩形DXF等はposとの差だけ平行移動し、輪郭を保ったまま3Dを再生成する。
+        await SpatialCalculationServiceV2.refresh_derived_polygons_for_algorithm(
+            db, project_id,
+        )
         await SpatialCalculationServiceV2.generate_solids(db, project_id)
 
         # === Step 1: バッチ差分計算 ===
@@ -1687,7 +1818,27 @@ class SpatialCalculationServiceV2:
 
         # === Step 4: ハッシュ更新（次回キャッシュ用） ===
         await db.execute(sq.UPDATE_GEOMETRY_HASHES, {"project_id": str(project_id)})
+        cache_ineligible_count = (await db.execute(
+            sq.COUNT_GEOMETRY_HASH_INELIGIBLE,
+            {"project_id": str(project_id)},
+        )).scalar_one()
         await db.commit()
+
+        # direct callerではB系統完了までをpipeline自身が所有する。統合taskはA系統完了まで
+        # markerを残す。不整合形状がありhashを保存できなかった場合も、cache missの事実を
+        # 人から隠さないためmarkerを残す。
+        stale_cleared_by_pipeline = False
+        if (
+            pipeline_owns_stale_marker
+            and not defer_stale_clear
+            and cache_ineligible_count == 0
+        ):
+            stale_cleared_by_pipeline = await clear_stale(
+                db,
+                project_id,
+                pipeline_started_at,
+            )
+            await db.commit()
 
         # === Step 5: 完了 ===
         execution_time = (time.time() - start_time) * 1000
@@ -1705,7 +1856,7 @@ class SpatialCalculationServiceV2:
             "formwork_updated": f_count,
             "verification": v_res if isinstance(v_res, dict) else v_res.__dict__,
             "execution_time_ms": int(execution_time),
-            "mode": "optimized_batch"
+            "mode": "optimized_batch",
+            "cache_ineligible_count": cache_ineligible_count,
+            "pipeline_stale_cleared": stale_cleared_by_pipeline,
         }
-
-

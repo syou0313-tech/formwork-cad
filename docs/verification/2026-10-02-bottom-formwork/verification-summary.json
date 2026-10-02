@@ -1,0 +1,26 @@
+{
+  "backend": {
+    "passed": 1622,
+    "failed": 0,
+    "skipped": 0,
+    "warnings": 1,
+    "duration_seconds": 1118.91
+  },
+  "frontend": {
+    "passed": 142,
+    "skipped": 5,
+    "duration_seconds": 19.71
+  },
+  "typecheck_exit_code": 0,
+  "local_build": "passed",
+  "docker_build": "passed",
+  "runtime_node": "v22.23.3",
+  "browser_checks": "browser-result.json",
+  "quantity_comparison": "saved-quantities-result.json",
+  "dependency_audit": "dependency-audit.json",
+  "production_dependency_audit": {
+    "critical": 2,
+    "high": 4,
+    "total": 6
+  }
+}

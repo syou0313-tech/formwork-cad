@@ -4,91 +4,88 @@
 <meta charset="UTF-8">
 <title>型枠積算CAD 試用手順（3ステップ）</title>
 <style>
-  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #222222; --line: #d9d9d9; --bg-soft: #f5f7fa; --warn: #b91c1c; }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --navy: #1e3a5f; --accent: #c8a45a; --ink: #222; --line: #d9d9d9; --soft: #f5f7fa; --warn: #9f1239; }
+  * { box-sizing: border-box; }
+  @page { size: A4; margin: 10mm 11mm; }
+  html, body { margin: 0; padding: 0; }
   body {
     font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
-    color: var(--ink); line-height: 1.9; font-size: 15px;
-    max-width: 860px; margin: 0 auto; padding: 24px;
+    color: var(--ink); line-height: 1.48; font-size: 10.4pt;
   }
-  header { border-bottom: 4px solid var(--navy); padding-bottom: 14px; margin-bottom: 24px; }
-  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 2px; font-size: 12px; }
-  h1 { color: var(--navy); font-size: 24px; margin-top: 4px; }
-  .lead { font-size: 13.5px; color: #555; margin-top: 6px; }
-  .steps { counter-reset: step; margin: 12px 0; }
+  header { border-bottom: 3px solid var(--navy); padding-bottom: 6px; margin-bottom: 8px; }
+  .doc-type { color: var(--accent); font-weight: bold; letter-spacing: 1.5px; font-size: 8pt; }
+  h1 { color: var(--navy); font-size: 18pt; margin: 1px 0 3px; }
+  .lead { color: #444; font-size: 9.4pt; }
+  .steps { counter-reset: step; }
   .step {
-    position: relative; border: 1px solid var(--line); background: #fff;
-    padding: 16px 18px 16px 70px; margin-bottom: 12px; min-height: 72px;
+    position: relative; border: 1px solid var(--line); padding: 8px 10px 8px 42px;
+    margin-bottom: 6px; break-inside: avoid;
   }
   .step::before {
-    counter-increment: step; content: counter(step);
-    position: absolute; left: 14px; top: 16px;
-    width: 40px; height: 40px; border-radius: 50%;
-    background: var(--navy); color: #fff; font-weight: bold; font-size: 20px;
-    display: flex; align-items: center; justify-content: center;
+    counter-increment: step; content: counter(step); position: absolute; left: 9px; top: 9px;
+    width: 25px; height: 25px; border-radius: 50%; background: var(--navy); color: white;
+    display: flex; align-items: center; justify-content: center; font-weight: bold;
   }
-  .step b { color: var(--navy); }
-  .btn {
-    display: inline-block; font-weight: bold; background: var(--bg-soft);
-    border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; font-size: 13px;
-    white-space: nowrap;
-  }
-  .guide-btn { margin-right: 2px;
-    display: inline-block; font-weight: bold; background: #2563eb; color: #fff;
-    border-radius: 4px; padding: 2px 10px; font-size: 13px; white-space: nowrap;
-  }
-  .callout { background: var(--bg-soft); border-left: 4px solid var(--accent); padding: 12px 14px; margin: 14px 0; }
-  .warn { border: 2px solid var(--warn); background: #fef2f2; padding: 12px 14px; margin: 12px 0; }
+  .step b, .callout b { color: var(--navy); }
+  .btn { display: inline-block; border: 1px solid #bbb; background: var(--soft); border-radius: 3px; padding: 0 5px; font-weight: bold; white-space: nowrap; }
+  .guide-btn { display: inline-block; background: #2563eb; color: white; border-radius: 3px; padding: 0 6px; font-weight: bold; white-space: nowrap; }
+  .callout { background: var(--soft); border-left: 4px solid var(--accent); padding: 7px 9px; margin: 6px 0; break-inside: avoid; }
+  .warn { border: 1.5px solid var(--warn); background: #fff1f2; padding: 7px 9px; margin: 6px 0; break-inside: avoid; }
   .warn b { color: var(--warn); }
-  footer { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; color: #555; }
+  footer { margin-top: 7px; border-top: 1px solid var(--line); padding-top: 5px; font-size: 8.6pt; }
+  .template-blocker { color: var(--warn); font-weight: bold; }
 </style>
 </head>
 <body>
 <header>
   <div class="doc-type">TRIAL GUIDE</div>
-  <h1>型枠積算CAD 試用手順（この1枚だけで大丈夫です）</h1>
+  <h1>型枠積算CAD 試用手順</h1>
   <div class="lead">
-    図面（PDF）を1件、内訳書（Excel）にして出すまでの手順です。所要 15〜30 分。
-    詳しい説明は別紙の操作マニュアルにありますが、まずはこの3ステップだけお試しください。
+    JWW・PDF・画像（PNG/JPEG等）・DXFから、数量を確認して内訳書（Excel）を出す手順です。
+    <b>15〜30分は小規模な代表図面の目安</b>です。初回は、手拾い結果と見比べやすい1枚をおすすめします。
   </div>
 </header>
 
 <div class="steps">
   <div class="step">
     <b>開いて、現場を作る</b><br>
-    下欄のシステムURLを開き、お渡ししたメールアドレスとパスワードでログインします。<br>
-    現場一覧の画面で現場名を入れて <span class="btn">作成して開始</span> を押してください。<br>
-    現場名のとなりにある選択欄は「<b>設計図から拾う（組への見積用）</b>」のままで大丈夫です。
+    下欄のシステムURLを開き、お渡ししたアカウントでログインします。現場名を入れて
+    <span class="btn">作成して開始</span> を押します。拾いの基準は、まず
+    「<b>設計図から拾う（組への見積用）</b>」のままで構いません。
   </div>
   <div class="step">
-    <b>左上の青いボタン「🧭 次にすること」に従う</b><br>
-    画面左上に、いま何をすべきかが<b>1つだけ</b>出ます（例:
-    <span class="guide-btn">図面を保管する ▶</span>）。
-    <b>押す → 出てきた画面の指示どおりに進む、この繰り返し</b>です。<br>
-    図面の保管 → 断面リスト（符号表）の読み取り → 伏図の取り込み → 積算の実行、まで
-    ぜんぶこの繰り返しで進みます。
+    <b>青い「🧭 次にすること」に従う</b><br>
+    左上に表示される <span class="guide-btn">図面を保管する ▶</span> などを押し、画面の指示どおり進めます。
+    <span class="btn">図面ファイル取込（JWW・PDF・画像・DXF）</span> から図面を選び、断面リスト、伏図、積算の順に進みます。
+    JWW/PDF/画像はAI読取、DXFの閉じた部材ポリラインは直接取込です。
   </div>
   <div class="step">
-    <b>内訳書を出す</b><br>
-    「準備完了：内訳書を出力できます」と出たら、画面下の型枠総面積の右にある
-    「出力:」の並びの <span class="btn">📑 内訳書</span> を押してください。<br>
-    Excel がパソコンに保存されます（画面の下か右上に出るダウンロード表示から開けます）。
+    <b>元図と照合して、内訳書を出す</b><br>
+    AI結果は<b>確定値ではなく下書き</b>です。寸法・符号・配置を元図と見比べ、必要箇所を修正してから積算します。
+    「準備完了」と出たら、型枠総面積の右にある <span class="btn">📑 内訳書</span> を押します。
+    Excelが保存されたことを、ダウンロード表示と保存先で確認してください。
   </div>
 </div>
 
 <div class="callout">
-  <b>困ったら:</b> そのまま中断して構いません。<b>どの画面で・何をしようとして・どうなったか</b>を
-  一言（LINE で「取り込みの画面で止まった」程度）お知らせください。操作の記録はシステムに残っているので、
-  それだけで原因を調べられます。
+  <b>大判JWWについて:</b> 大きな全体図は内部で重なりのある領域へ自動分割し、同じ部材を統合します。
+  小規模図面より時間がかかります。領域の読取失敗や位置の矛盾がある場合は、一部を確定せず理由を表示します。
+  理由を確認し、元図との照合を省略しないでください。
+</div>
+
+<div class="callout">
+  <b>困ったら:</b> その画面で中断して構いません。「どの画面で・何を押し・何と表示されたか」をお知らせください。
+  可能なら画面写真も添えてください。システムに残るのは<b>数量に影響する一部操作と処理結果</b>で、全クリックやExcel保存までは分かりません。
 </div>
 
 <div class="warn">
-  <b>ご注意:</b> <span class="btn">承認して確定</span> は元請へ出す数字を確定させるボタンです。
-  試用中は押さなくて大丈夫です（押しても取り消せます）。
+  <b>試用中の注意:</b> 「承認して確定」は提出候補の数字を固定する操作です。元図照合が終わるまで押さなくて構いません。
+  単価が未登録の場合、数量は確認できますが金額は試用結果として約束できません。
 </div>
 
 <footer>
-  担当: ＿＿＿＿＿＿　連絡先: ＿＿＿＿＿＿　システムURL: ＿＿＿＿＿＿（試用開始時に記入）
+  <span class="template-blocker">【配布前の記入必須／未記入のまま配布不可】</span><br>
+  担当: ＿＿＿＿＿＿　連絡先: ＿＿＿＿＿＿　システムURL: ＿＿＿＿＿＿
 </footer>
 </body>
 </html>

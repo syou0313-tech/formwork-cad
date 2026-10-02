@@ -4,7 +4,7 @@
  */
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { use, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { Canvas2D } from '@/components/Canvas2D';
@@ -24,19 +24,20 @@ import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useCalculation } from '@/hooks/useCalculation';
-import { projectsApi, membersApi, spatialCalcApi } from '@/services/api';
+import { membersApi, spatialCalcApi } from '@/services/api';
 
 interface ProjectPageProps {
-    params: { id: string };
+    params: Promise<{ id: string }>;
 }
 
 export default function ProjectPage({ params }: ProjectPageProps) {
+    const { id: projectId } = use(params);
     const [isHydrated, setIsHydrated] = useState(false);
     useEffect(() => { setIsHydrated(true); }, []);
 
     // WS-C: リロード後もAI取込タスクの追跡を復帰する。
     // S10: sessionStorage が空でも（別タブ・別ブラウザ）サーバの走行中タスクから復帰
-    useEffect(() => { void importTaskWatcher.resume(params.id); }, [params.id]);
+    useEffect(() => { void importTaskWatcher.resume(projectId); }, [projectId]);
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const isTableFocused = useProjectStore(s => s.isTableFocused);
 
@@ -68,7 +69,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const { logout, user } = useAuthStore();
 
     // データ読み込み（プロジェクト + 部材）
-    useProjectLoading({ projectId: params.id });
+    useProjectLoading({ projectId });
     // キーボードショートカット (Ctrl+Z/Y)
     useUndoRedo();
     // 積算ロジック（SSE + フォールバック）
@@ -78,6 +79,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     } = useCalculation({ projectId: currentProject?.id });
 
     const onCalculateClick = async () => {
+        if (isCalculating) return;
         setCalculationModalOpen(true);
         await handleCalculate();
     };
@@ -170,13 +172,17 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         （2D/3D 切替・官公庁様式・ログアウト）は「その他」へ畳む。
                         **機能は1つも削っていない**（誤操作ガードも不変） */}
 
-                    <button onClick={onCalculateClick} disabled={!currentProject}
-                        title="公共建築数量積算基準に基づく型枠積算を実行"
-                        aria-label="積算を実行"
-                        aria-disabled={!currentProject}
+                    <button onClick={onCalculateClick} disabled={!currentProject || isCalculating}
+                        title={isCalculating
+                            ? '積算を実行中です'
+                            : '公共建築数量積算基準に基づく型枠積算を実行'}
+                        aria-label={isCalculating ? '積算中' : '積算を実行'}
+                        aria-disabled={!currentProject || isCalculating}
                         className={`px-4 py-1.5 text-sm font-medium rounded shadow-sm flex items-center gap-2 transition-all active:scale-95
-                            ${!currentProject ? 'bg-gray-400 cursor-not-allowed opacity-50' : 'bg-green-600 hover:bg-green-500 text-white'}`}>
-                        <span aria-hidden="true">📊</span> 積算実行
+                            ${!currentProject || isCalculating
+                                ? 'bg-gray-400 cursor-not-allowed opacity-50'
+                                : 'bg-green-600 hover:bg-green-500 text-white'}`}>
+                        <span aria-hidden="true">📊</span> {isCalculating ? '積算中' : '積算実行'}
                     </button>
 
                     <button onClick={() => setExportPanelOpen(true)} title="国交省様式エクスポート（JACIC対応）"

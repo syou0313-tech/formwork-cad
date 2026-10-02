@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from src.db.models import Floor, Grid, IntegrityStatus, Member, Opening, Project
+from src.db.models import Anchor, Floor, Grid, IntegrityStatus, Member, Opening, Project
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,11 @@ class SnapshotService:
         )
         proj = proj_result.scalar_one_or_none()
         if proj is None:
-            return {"floors": []}
+            return {"floors": [], "anchors": [], "schema_version": 3}
+
+        anchors = (await db.execute(
+            select(Anchor).where(Anchor.project_id == project_id)
+        )).scalars().all()
 
         floors = []
         for f in proj.floors:
@@ -109,11 +113,14 @@ class SnapshotService:
                         #     B式(is_excluded_bottom)の両方が読む。実案件で 204.43 m² の差が出る列
                         #   properties … 階段の段数・蹴上・側板等。無いと _calc_stairs が
                         #     「段数未入力のため蹴上を計上していない」に落ちて過小になる
-                        #   source_* / ai_extracted … 図面の出所（フェーズ3-3 の視覚トレーサビリティ）。
+                        #   source_* / ai_extracted … 図面の出所
+                        #     （フェーズ3-3 の視覚トレーサビリティ）。
                         #     数量は動かないが「どの図面のどこから読んだか」を辿る手段が消える
                         "bottom_face_policy": m.bottom_face_policy,
                         "properties": m.properties,
-                        "source_drawing_id": str(m.source_drawing_id) if m.source_drawing_id else None,
+                        "source_drawing_id": (
+                            str(m.source_drawing_id) if m.source_drawing_id else None
+                        ),
                         "source_page": m.source_page,
                         "source_bbox": m.source_bbox,
                         "ai_extracted": m.ai_extracted,
@@ -142,10 +149,33 @@ class SnapshotService:
                     for m in f.members
                 ],
             })
-        return {"floors": floors, "schema_version": 2}
+        return {
+            "floors": floors,
+            "anchors": [
+                {
+                    "id": str(a.id),
+                    "type": a.type,
+                    "start_x": a.start_x,
+                    "start_y": a.start_y,
+                    "end_x": a.end_x,
+                    "end_y": a.end_y,
+                    "length": a.length,
+                    "original_length": a.original_length,
+                    "confidence": a.confidence,
+                }
+                for a in anchors
+            ],
+            "schema_version": 3,
+        }
 
     @staticmethod
-    async def restore_project_data(db: AsyncSession, project_id: UUID, data: dict) -> dict:
+    async def restore_project_data(
+        db: AsyncSession,
+        project_id: UUID,
+        data: dict,
+        *,
+        commit: bool = True,
+    ) -> dict:
         """スナップショット dict からプロジェクト状態を復元する。
 
         - geometry は pos_x/pos_y（正しい軸）で再構築
@@ -166,6 +196,26 @@ class SnapshotService:
         await db.execute(delete(Member).where(Member.floor_id.in_(floor_ids)))
         await db.execute(delete(Grid).where(Grid.floor_id.in_(floor_ids)))
         await db.execute(delete(Floor).where(Floor.project_id == project_id))
+
+        # schema v3以降はAI申告の全体寸法（anchors）も復元する。
+        # 旧snapshotにキーが無い場合は現行anchorsを保持する（欠落を空として
+        # 解釈すると、旧記録の復元だけで寸法根拠が消えるため）。
+        legacy_missing_anchors = "anchors" not in data
+        if not legacy_missing_anchors:
+            await db.execute(delete(Anchor).where(Anchor.project_id == project_id))
+            for a_data in data.get("anchors") or []:
+                db.add(Anchor(
+                    id=UUID(a_data["id"]) if a_data.get("id") else uuid4(),
+                    project_id=project_id,
+                    type=a_data["type"],
+                    start_x=a_data.get("start_x", 0.0),
+                    start_y=a_data.get("start_y", 0.0),
+                    end_x=a_data.get("end_x", 0.0),
+                    end_y=a_data.get("end_y", 0.0),
+                    length=a_data.get("length", 0.0),
+                    original_length=a_data.get("original_length"),
+                    confidence=a_data.get("confidence", 1.0),
+                ))
         await db.flush()
 
         floors_restored = 0
@@ -243,7 +293,11 @@ class SnapshotService:
 
                 integrity = m_data.get("integrity_status")
                 try:
-                    integrity_enum = IntegrityStatus(integrity) if integrity else IntegrityStatus.VALID
+                    integrity_enum = (
+                        IntegrityStatus(integrity)
+                        if integrity
+                        else IntegrityStatus.VALID
+                    )
                 except ValueError:
                     integrity_enum = IntegrityStatus.VALID
 
@@ -330,7 +384,10 @@ class SnapshotService:
                 if parent_id in member_objs:
                     member_objs[child_id].parent_member_id = UUID(parent_id)
 
-        await db.commit()
+        if commit:
+            await db.commit()
+        else:
+            await db.flush()
         if dropped_grid_refs:
             logger.warning(
                 "復元対象外の通り芯を指す参照を %d 件落としました "
@@ -344,7 +401,14 @@ class SnapshotService:
                 "復元後は未設定に戻ります。再計算すると数量が変わる可能性があります",
                 project_id,
             )
+        if legacy_missing_anchors:
+            logger.warning(
+                "旧形式のスナップショットには基準寸法線が含まれないため、"
+                "現在のanchorsを保持しました (project_id=%s)",
+                project_id,
+            )
         return {"floors": floors_restored, "members": members_restored,
                 "dropped_grid_refs": dropped_grid_refs,
                 # 旧形式から戻した事実。API はこれを人へ伝える（黙って欠けさせない）
-                "legacy_missing_columns": legacy_missing_columns}
+                "legacy_missing_columns": legacy_missing_columns,
+                "legacy_missing_anchors": legacy_missing_anchors}

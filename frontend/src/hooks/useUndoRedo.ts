@@ -12,6 +12,7 @@
 
 import { useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import type { Member, Project } from '@/store/useProjectStore';
 import { toast } from 'sonner';
 
 // 同期対象のフィールド（サーバの PUT /members が受ける業務フィールド）
@@ -21,10 +22,8 @@ const SYNC_FIELDS = [
     'formwork_type', 'location_type',
 ] as const;
 
-type AnyMember = Record<string, unknown> & { id: string };
-
-function collectMembers(project: { floors?: Array<{ members?: AnyMember[] }> } | null | undefined): Map<string, AnyMember> {
-    const map = new Map<string, AnyMember>();
+function collectMembers(project: Project | null | undefined): Map<string, Member> {
+    const map = new Map<string, Member>();
     for (const f of project?.floors ?? []) {
         for (const m of f.members ?? []) map.set(m.id, m);
     }
@@ -48,8 +47,8 @@ export async function applyHistoryAndSync(apply: () => void, label: string) {
     // 部材の追加・削除を含む履歴 → サーバ再現不能。サーバ状態へ再読込して整合を守る
     const structural =
         before.size !== after.size ||
-        [...after.keys()].some(id => !before.has(id)) ||
-        [...before.keys()].some(id => !after.has(id));
+        Array.from(after.keys()).some(id => !before.has(id)) ||
+        Array.from(before.keys()).some(id => !after.has(id));
     if (structural) {
         toast.warning('部材の追加・削除を含む操作は取り消しを保存に反映できません。保存済みの状態を再読込しました', { duration: 6000 });
         await afterState.fetchProject(projectId);
@@ -58,7 +57,7 @@ export async function applyHistoryAndSync(apply: () => void, label: string) {
 
     // フィールド差分の収集
     const changed: Array<[string, Record<string, unknown>]> = [];
-    for (const [id, am] of after) {
+    for (const [id, am] of Array.from(after.entries())) {
         const bm = before.get(id);
         if (!bm) continue;
         const diff: Record<string, unknown> = {};

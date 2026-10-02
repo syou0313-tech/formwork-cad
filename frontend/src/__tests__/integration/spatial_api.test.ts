@@ -1,11 +1,21 @@
 import { describe, it, expect } from 'vitest';
 
-const API_BASE_URL = 'http://127.0.0.1:8000/api';
-// Use the credentials from create_admin.py
-const EMAIL = 'admin@example.com';
-const PASSWORD = 'password123';
+// Integration tests create and mutate data in a running backend. They must be
+// explicitly enabled so the default unit-test command remains hermetic.
+const RUN_INTEGRATION = process.env.FORMWORK_RUN_INTEGRATION === '1';
+const API_BASE_URL = process.env.FORMWORK_TEST_API_BASE_URL ?? 'http://127.0.0.1:8800/api';
+const EMAIL = process.env.FORMWORK_TEST_EMAIL ?? '';
+const PASSWORD = process.env.FORMWORK_TEST_PASSWORD ?? '';
 
-describe('Spatial Calculation API Integration', () => {
+if (RUN_INTEGRATION && (!EMAIL || !PASSWORD)) {
+    throw new Error(
+        'FORMWORK_RUN_INTEGRATION=1 requires FORMWORK_TEST_EMAIL and FORMWORK_TEST_PASSWORD'
+    );
+}
+
+const integrationDescribe = RUN_INTEGRATION ? describe : describe.skip;
+
+integrationDescribe('Spatial Calculation API Integration', () => {
     let cookie = '';
     let projectId = '';
     let orgId = '';

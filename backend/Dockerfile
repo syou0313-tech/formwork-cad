@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     gcc \
     poppler-utils \
+    fonts-noto-cjk \
     && rm -rf /var/lib/apt/lists/*
 
 # Install dependencies via pip

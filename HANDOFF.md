@@ -1,12 +1,89 @@
 # formwork-cad ハンドオフ
 
+## 2026-10-02 GitHub反映とCIのDB分離
+
+- ユーザーの「反映とCI確認」指示で`feat/jww-tiled-import`をoriginへpush。main向けドラフトPR #1を作成：https://github.com/syou0313-tech/formwork-cad/pull/1 。mainへのmergeは行わない。
+- 初回CI（36963229407）はfrontendの型検査・本番依存監査・lint・テスト・ビルドが成功。backendは6件合格後、fixture teardownでmigration-onlyのsubscriptions/usage_logsからorganizationsへの外部キーに衝突した。
+- CIのmigration DBをformwork_ci、conftest用DBをformwork_test_ciへ分離。PostGISイメージも開発環境と同じ17-3.5へ揃える。migration検査は維持し、テストを除外して回避しない。
+- ローカルの使い捨てDBでmigrationと関連テストを実行し8 passed / 1 skipped（1.31秒）。skipは実案件データを持たない環境でのbaseline照合仕様。開発DBへmigration・数量再計算を行わない。
+- DB分離後のCI（36963656067）は374件合格まで進み、Poppler未導入でPDF検査が失敗。Dockerと同じpoppler-utils / fonts-noto-cjkをCIへ追加。ネットワークなしのDockerでPDF分割・ページ変換・範囲外検査3件が合格。
+- frontendのジョブ成功表示だけではlint成功を証明できなかった（旧continue-on-error）。全体lintのmodule変数名エラー1件をloadedModuleへ修正し、失敗許容を撤去。ローカル全体lintは終了0、エラー0・既存警告61件。今後はlintエラーでもCIが失敗する。
+- 修正後のGitHub CI結果はPR #1のChecksを正典として確認する。今回のDB分離はCI設定のみで、backendの製品コードは変更しない。
+
+## 2026-10-02 frontendメジャー移行（承認済・開発環境反映）
+
+- ユーザーがNext 15・React 19・Fabric 7移行案を承認。lock解決版はNext 15.5.27 / React 19.3.0 / Fabric 7.4.0。
+- 非同期params、Fabric左上原点、マウス設定、frontend限定tracing root、Next子PostCSS 8.5.28 overrideを適用。
+- 最終ローカルビルド成功、全体145 passed / 5 skipped、新規checkout相当のnext typegen→tsc終了0、対象lint合格。
+- 本番依存通知0件。開発依存にmoderate 2件（ExcelJS→uuid）が残る。
+- 移行前の合成ブラウザ10チェック合格。最終Dockerビルド成功。候補イメージ・反映後のCAD 11チェック、底受け6チェックが合格。初期の形状座標はFabric 6時点と0.0001px許容差で一致。
+- frontendだけ開発環境へ反映。Node v22.23.3 / Next 15.5.27 / React 19.3.0 / PostCSS 8.5.28、backend health healthy/db connectedを確認。復旧タグ`before-major-20261002`を保持。
+- 詳細：`docs/verification/2026-10-02-frontend-migration/README.md`。今回の作業で実案件の数量再計算・DB migrationを行わない。
+
+## 2026-10-02 堅牢化・保存数量照合
+
+- AIの不正なstreamイベント／delta／textを境界で拒否。完了前の切断を成功扱いしない。外部ネットワークなしのAnthropic単体検証は**26 passed**。
+- frontendの`ignoreBuildErrors`を撤去し、CIへ全体テスト・本番ビルドを追加。ビルド内の型検査・独立`tsc`終了0、更新後の全体**142 passed / 5 skipped**、ローカル本番ビルド成功。
+- npm 10の依存解決内部エラーを切り分け、npm 11で既存指定範囲のロックを再生成。axios 1.20.0 / PostCSS 8.5.28 / Vitest 4.1.11へ互換更新、`npm ci`成功。
+- Node 20のサポート終了を公式で確認し、DockerとCIをNode 22 LTSへ統一。Alpineでのcanvasソースビルド用依存をbuilderに追加。standalone runtimeにはcanvasが含まれないことを確認し、不要なnativeライブラリは含めない。
+- 本番依存監査は**12→6件（critical 2 / high 4）**。開発依存込み11件。Next.js 14 / React 18 / Fabric.js 6は維持。メジャー更新の具体案と互換検証項目を検証READMEへ記録。
+- 実JWW由来の専用検証案件をPostgreSQL READ ONLYで照合。364部材集合、手計算Aの部材別数量、二つの採用値読取が一致（A 11,607.07㎡ / B採用 11,462.59㎡ / 体積5,967.848㎥）。
+- **実案件の底受け確定は未達**：階高変更のstale、根拠欠損363件と手動ロック1件を確認。総合照合は`passed=false`、下面合計null。再計算・ロック解除・保存数量更新はしていない。
+- backend全体の分離検証初回は1606 passed / 10 failed（1051.28秒）。9件はreadonly upload先、1件は実データbaselineにtest DBを指定した環境問題。`/app/uploads`をtmpfsにし、baseline読取はdev・fixtureはtest DBへ分離して訂正後の全件再実行は**1622 passed / 0 failed / 0 skipped**、1118.91秒。既存google.generativeaiの非推奨警告1件。
+- 最終Dockerビルド成功・frontendを開発環境へ反映。稼働Node v22.23.3、合成案件の底受け表示・絞込・選択・ページ例外なし・API更新なしを確認。backend/Celeryはactive 0件で再起動し、health healthy/db connectedとpong。
+- Anthropic切替と底受けはそれぞれ`7159cff`・`c9cc956`へローカルcommit。堅牢化・検証記録も同ブランチへcommitし、pushは行わない。
+- 詳細・再現script・匿名化JSON：`docs/verification/2026-10-02-bottom-formwork/`。原本外部送信・共有正典変更・本番配備・pushは行わない。
+
+## 2026-10-02 通信中断後の再開検証・型検査の修復
+
+- 未コミットのAnthropic切替・底受け表示を引き継ぎ、実装・稼働環境・全体検査を照合。
+- frontendの全体型検査を修復：E2Eが参照する`@playwright/test`・`exceljs`・`csv-parse`をdevDependenciesへ追加し、Undo/Redoを既存のMember/Project型へ統一、Map/Set列挙と内訳パネルのテスト引数を是正。`npx tsc --noEmit --pretty false`が終了0。
+- frontend全体は**142 passed / 5 skipped**。ローカル・Dockerビルド成功。Dockerは依存のNode要求に合わせCI同様のNode 20と`npm ci`へ変更。frontendだけ開発環境へ反映し、Node **v20.20.2**を確認。
+- backend全体の初回実行は**1595 passed / 5 failed / 16 skipped**（1185.33秒）。失敗5件はいずれもGemini前提のAI設定テストが稼働devのAnthropic設定を継承したもの。
+- AI設定テスト内で提供元・ダミーキーを明示し、偽キーの接続失敗を外部API呼出しに依存しない形へ変更。修正後のAI設定・Anthropic・底受けは**84 passed / 16 skipped**。さらにリポジトリを`/repo:ro`で見せた別コンテナで同じ3ファイルを実行し、構成検証16件を含め**100 passed / 0 skipped**。全体スイートを修正後に再度一括実行した結果ではなく、初回全体検査と修正対象の再検証を組み合わせた結果。
+- 反映後の合成案件ブラウザー検証はタブ・部分小計・階絞込・部材選択・ページ例外なし・API更新なしが合格。稼働APIのhealthはhealthy/db connected、底受けルート登録を確認。実案件のログイン・数量更新・原本の外部送信は今回行っていない。
+- 稼働devのAI提供元は引き続きAnthropic。キー・DB migration・本番環境の変更なし。コミット・pushは未実施。
+- 残る別課題：`npm audit --omit=dev`が既存の本番依存に**12件（critical 2 / high 9 / moderate 1）**を報告。直接の本番依存13件はHEADと同じ版。Next/Fabricを含む大幅更新は今回実施していない。詳細は`docs/verification/2026-10-02-bottom-formwork/README.md`末尾。
+
+## 2026-10-02 底受け型枠面積の表示を実装（ユーザー指示）
+
+- CAD下部に「底受け」タブを追加。型枠下面だけの面積（㎡）を部材別・階別・案件全体で表示し、階・種別絞込と符号からの部材選択に対応。
+- 幾何Bは面別接触集計から下面を分離し、積算Aは梁・スラブ・地中梁・階段・庇・ピット・溝・釜場の下面成分を保存。既存の総量・金額・Excelへ加算しない。
+- `calculation_reasons.input_values.bottom_formwork` に保存。追加依存・DB migrationなし。
+  API=`GET /api/projects/{project_id}/quantities/bottom-formwork` は案件・組織権限を確認し、GETで再計算・DB更新をしない。
+- 未計算・根拠欠損・階段踊り場寸法不足・接触判定不能・分離不能な特殊部材はnull/要確認。既知分小計と未確定件数を区別。底面除外・完全消滅の根拠ある0を保存。
+- 手動ロックは下面を総量から逆算しない。承認済みは係数適用前の保存根拠を読み、A/B根拠を計算時に置き換えない。旧承認で根拠がなければ要確認。
+- 旧計算の未承認・未ロック部材は、明示再計算時に下面内訳欠損を検出して幾何キャッシュを迂回。スナップショット復元による根拠欠損を保存総量から補完しない。
+- backend関連回帰 **350 passed**、frontend関連 **27 passed**。ローカル/Docker frontendビルド成功。
+  全体型検査は未変更のE2E依存不足、既存BreakdownPanelテスト、UndoRedo/storeの診断で未通過。今回変更ファイルの型診断は出ていない。
+- 合成案件の実ブラウザーでタブ・部分小計・階絞込・部材選択、ページ例外なし・API更新なしを確認。実案件のログイン・数量更新は行っていない。
+- backend・Celeryへ反映し、稼働APIに新ルート登録とhealthを確認。frontendは最終Dockerビルドを反映。
+- 操作・制約：`docs/bottom-formwork-area.md`。計画：`docs/plans/2026-10-01-bottom-formwork-area-plan.md`。
+
+## 2026-09-30 AI提供元をAnthropicへ切替（ユーザー指示）
+
+- 稼働devスタックの`AI_PROVIDER=anthropic`。部材・寸法・通り芯抽出は
+  `claude-fable-5-1`（high effort）、頁分類は`claude-sonnet-5-5`（medium effort）。
+  `claude-opus-5`の初回疎通はHTTP 200。モデル一覧と合成図面による実API呼出しで上記モデルを確認。
+- 指定キーはGit対象外・権限600の`backend/.env.anthropic`。値を文書・ソースへ記録しない。
+  期限=`2026-10-30 15:43 JST`。管理画面に期限表示し、期限以降はキー更新を促して解析を停止する。
+- 管理画面・組織別暗号化キー・単頁/タイル/一括取込・頁分類・寸法表読取が同じ提供元を解決する。
+  Geminiの旧組織設定をAnthropicへ流用しない。DB migrationと新規依存追加は不要。
+- 合成図面による実API検証: 分類=FLOOR_PLAN、寸法表=C1 600×600mm、部材=4柱、すべて成功。
+  実案件の機密原本を使った精度・全364部材のlive検証は今回行っていない。
+- 関連回帰189 passed / 16 skipped。追加の設定/境界検証57 passed / 16 skipped。
+  skippedはコンテナからリポジトリ根が見えない既存構成検証。frontendローカル/Docker build成功。
+  全体`tsc`は今回未変更のE2E依存不足・UndoRedo等の型エラーで未通過。
+- 運用・更新手順: `docs/anthropic-ai-configuration.md`。
+
 **パス**: `/home/syou/Projects/formwork-cad`
 **種別**: 自社開発製品（株式会社 Three-Piece の製品）
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10 承認→**同日 U1〜U3 実装完了・U4 準備完了**。以後は檀社長試用→観測→是正の継続ループ＝ループ中は active 維持。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
-- **併走の宣言（2026-08-10 更新・plans-diagnose 呼称分裂警告は本宣言で解消）**: formwork-cad×product の active 3本のうち、実装が動くのは ui-simplification のみ。100ten/import-trust は判断待ち残のみで停止中・supersede しない（2026-08-07 宣言の維持）
+- completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
+- active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10承認・U1〜U3実装完了・U4準備完了。試用→観測→是正ループとして継続。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
+- **併走の宣言（2026-10-02更新）**: 底受け面積計画は実装完了、ui-simplificationは試用観測を継続。100ten/import-trustは判断待ちで停止中。目的が異なるため既存計画をsupersedeしない。共有plan原本は変更しない。
 - 提案→実装済み（2026-08-12）: docs/proposals/2026-08-12-productivity-labor-cost.md（**歩掛による労務費**。制度が基本とする「労務単価×歩掛×作業量」へ。器は完成・実値は檀社長ヒアリング待ち）
 - 提案→一部実装済み（2026-08-10）: docs/proposals/2026-08-10-dual-quantity-basis.md（**設計図拾い／施工図拾いの2系統**。**P0=基準ラベル＋現場紐付け＋帳票明示は翔さん承認「着手して下さい」で同日実装完了**。P1=案件複製APIは檀社長ヒアリング追問4件の回答待ち・P2=差分レポートは P1 後）
 - 完了済み前プラン: /home/syou/.claude/plans/plan-joyful-reddy.md（実案件教訓対応 S1〜S11・2026-08-07全完了）／ docs/2026-07-31-product-audit.md（製品監査6段階・2026-08-04全完了）
@@ -16,17 +93,214 @@
 - archived: 上記以外のすべての plans/*.md は archived 扱い（plan-plan-silly-whisper.md は import-trust の旧一時名＝superseded・2026-07-30。旧参照 a1-3-ux-pro-vivid-simon.md は実在しない幽霊参照だったため 100ten で正式置換・2026-07-28）
 <!-- CURRENT_PLAN_END -->
 
-**最終更新**: 2026-08-16（**檀社長への公開URLの無人化**＝固定URL・全コンテナ自動復帰・
-Windows ログオン時 WSL 起動・「外から見えているか」の見張りへ作り替え。
-併せて ngrok 経由の Cookie `Secure` 欠落とログアウト無効の2件を修正）
+**最終更新**: 2026-10-02（堅牢化・Node 22 LTS・互換依存更新・読取数量照合・開発環境反映）
 
-前回: 2026-08-12（**第三者目線の競合評価**＝`docs/2026-08-12-competitive-assessment.md` →
-別途計上の自由行・安全衛生経費・傾斜上面の型枠・**歩掛による労務費**を実装。
-制度要件は一次情報で3点訂正済み）
+前回: 2026-08-27（固定SHA実JWW 364部材の決定論的積算検証）
 
 ---
 
 ## 現在の状態
+
+### 🟢/🟡 2026-08-31 大判JWWの自動タイル取込をproduction接続（統合後364件は合格、live Gemini全件認識は未検証）
+
+2026-08-27時点の主要未達だった「全図を一度のGemini応答で列挙して504になる」構造を、
+大判JWWだけの重複タイル抽出へ置き換えた。PDF・画像・20万展開要素未満のJWW・mock・
+サムネイル・頁分類・符号表読取は従来の単一画像経路のままである。
+
+**production経路**:
+
+- JWWを一度だけ展開し、正確な`entity_count >= 200_000`の場合だけ長辺8192pxで描画する。
+  閾値は`jww_preprocess_service.py`のコード定数で、env/DB設定やmigrationは追加していない
+- 8192px画像を既定3072px・overlap 320px・最大12タイルへrow-major分割する。
+  overviewで全頁のX/Y通り芯・寸法を一度確定し、全タイルが同じ正典anchorを使う
+- tile-local bboxをpage-globalへ戻し、点部材は種別・符号・X/Y通り芯、線形部材は種別・符号・
+  方向・順不同端点・直交通り芯をstrong identityとして統合する。重複領域の数量はowner-coreの
+  1観測を丸ごと採用し、locatorだけを独立投影するため、異なる観測値を混ぜた寸法chimeraを作らない
+- 数量矛盾は`W_TILE_CONFLICT`と`gate_verdict=NEEDS_REVIEW`で人へ渡す。全タイル完了、全頁で
+  一貫した通り芯、全部材の位置確定が成立しなければ、一部だけを確定せず構造化理由で停止する
+- タイル/context/計画失敗は既存`ExtractionValidationService`とsnapshot・anchor DELETE・member
+  DELETE/INSERT・operation logの前で終了する。実DB境界テストでも既存部材保持、snapshot 0、
+  operation log 0を確認した
+- 進捗はoverviewから`tile n/N`まで15〜44%、検証45%へ単調に進む。pro→flash fallback後は
+  同じ取込の残りタイルでpro待機を繰り返さない。単頁Celery上限はsoft 3600秒 / hard 3660秒
+- `tiled_import`（tile/raw/duplicate/conflict/page/entity）と既知findingはSUCCESS・REJECTED・
+  PARTIAL・BackgroundTask completion・batch頁結果まで保持する。秘密風値、非有限値、巨大整数は
+  診断境界で除外し、結果JSONB保存を壊さない
+
+**固定364部材を使う重複統合受入**:
+
+- 正典は`docs/verification/2026-08-26-jww-manual-validation/ground-truth.json`
+  （SHA-256 `f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540`）
+- 原本JWW・DB・Gemini APIを使わず、364部材の`source_bbox`を8192×5786pxへ投影。
+  6タイルの観測数`[90,119,63,56,75,39]`、raw 442件から重複78件を除き、
+  **FND 96 / COL 96 / FGB 172 = 364件**へ一致した
+- identity Counter、数量tuple、bbox（最大誤差`1.11e-16`）、X12-Y1のCOLだけをanchor、
+  pickup 1〜364、tile/観測逆順の同一性、conflict/finding 0を明示比較する
+- verifierはbare `assert`に依存せず、Python `-O`でもSHA/件数等の不一致を`passed=false`・
+  終了1へする。正常結果を2回生成してbyte一致（結果SHA-256
+  `184c7f55fe07dcf0875a7be22b859fcfa4926a9f36b0c1dd89c502d7617c7052`）
+- これは**座標変換・strong identity・重複統合・数量保持の受入**であり、Geminiが機密原本から
+  364件を認識した試験、過去の単一要求504のlive再試験、プロンプト精度試験ではない
+
+**檀社長試用の準備と現在のブロッカー**:
+
+- `trial-guide.html/pdf`をJWW・PDF・画像・DXFの現行導線へ更新し、大判JWWの自動分割、
+  安全停止、AIは下書き、元図照合、初回は見比べやすい代表図面を明記。PDFはA4・1頁
+- 操作マニュアルは手動でJWWを頁分割する旧案内を削除し、第4版A4・6頁へ再生成
+- `docs/trial-observation.md`はoperation logを全clickと扱わず、AI IMPORTの`user_id=NULL`、
+  `seq`順、組織/案件/利用者/JST範囲、background taskの実行者不明、Excel GETはログ無し、
+  実端末保存は本人確認が必要、という観測限界へ是正した
+- `docs/verification/2026-08-31-dan-trial/preflight.py`はログイン・Gemini呼出し・DB更新をせず、
+  secret/メール/UUID/URLを結果へ保存しない。現結果は**PASS 9 / WARN 1 / BLOCKER 2 /
+  NOT_RUN 5**。BLOCKED時はレポートを保存して終了1になる
+- BLOCKERは、(1) 正の単価0件のため金額を約束する配布不可（数量試用ならWARN）、
+  (2) 試用ガイドの担当・連絡先・配布URLが未記入、の2件。檀社長への送付・連絡は未実施
+- NOT_RUNは公開URL明示確認、live Gemini、認証browser smoke、実端末Excel保存、大判実JWWの
+  live AI精度。認証smokeは`last_login_at`等を変えるため勝手に実行していない
+
+**検証・反映**:
+
+- 正規backend全回帰: `docker exec formwork-backend-dev pytest -q tests` →
+  **1525 passed / 16 skipped / 0 failed**（14分16秒）
+- CLI fail-closed契約5件、タイル本番接続219件、診断安全境界80件、Task 1コア103件が合格。
+  仕様レビューPASS、production品質レビューAPPROVED、資料/preflight品質レビューAPPROVED
+- bare `pytest -q`は今回外の`dev_tools/test_coordinate_resolver.py`（`os` import欠落）と
+  `scripts/test_calc_service.py`（削除済み旧service参照）を収集して停止するため、正規suiteは
+  `pytest -q tests`。今回変更による失敗ではない
+- backend / celery-workerは確定コードで再build・再作成済み。backend healthy、Celery pong、
+  Alembic `20260827_active_calculation_task (head)`を確認した
+
+**次の実行順**: 翔さんが担当・連絡先・配布URLを確定し、数量だけの試用にするか金額用単価も
+整えるかを決める。その後preflightを再実行しBLOCKER 0を確認してから檀社長へ渡す。live大判JWWを
+Geminiへ送る検証は機密データの外部送信になるため、この作業では実施していない。
+
+### 🟢/🟡 2026-08-27 実JWW 364部材の決定論的積算検証は合格（製品の全図自動AI抽出は継続未達）
+
+固定した実原本 `251024_基礎伏図_全体図-200.jww`（SHA-256
+`0ce692259a9acc189b06c5129fea32afc6f9fbf96f917ce25d5103b0d6c5de20`）をread-onlyで
+`ezjww` 展開し、CAD内の文字・レイヤー・座標・線形状を直接照合した。これはAIが返した値を
+正解扱いしたものではない。再生成可能な抽出器・正解JSON・隔離投入器・結果は
+`docs/verification/2026-08-26-jww-manual-validation/` に保存した。
+
+**確定した検証範囲**:
+
+- 通り芯20本、独立基礎FND 96基、基礎柱COL 96本、全格子辺の地中梁FGB 172本、計364部材
+- FGBは23符号、中心線総延長1,874,600mm。符号、方向、始終点、長さ、施工外形幅・高さ、
+  上下端と根拠文字を部材ごとに保存
+- 基礎レベルは `h=基礎下端`、`d=基礎高さ`、天端=`h+d` と確定。
+  FND中心Z=`(h+(h+d))/2`、COL下端=`h+d`。旧検証の `h=天端` は破棄
+- 基礎構造外形は閉じた四辺・連結性・一意性まで96箇所で検査し、施工外形は各側+10mmを照合
+- FGB断面は手転記定数だけを自己検算せず、各符号に直属する回転文字を原本から機械照合
+
+**数量結果**（部材ごとにJIS丸め後合算）:
+
+| 部位 | A式・控除前型枠 (m²) | コンクリート (m³) |
+|---|---:|---:|
+| FND 96 | 2,337.00 | 2,792.292 |
+| COL 96 | 554.28 | 191.020 |
+| FGB 172 | 8,715.79 | 2,984.536 |
+| 合計364 | **11,607.07** | **5,967.848** |
+
+- 製品の幾何B採用値は **11,462.59m² / 5,967.848m³**。全364件がB経路で、
+  A→Bの変化は42件・型枠差は-144.48m²
+- 非丸め入力体積と3Dソリッド体積は全364件で一致し、双方 **5,967.845144m³**。
+  帳票値との差+0.002856m³は部材ごと0.001m³へ丸めてから合算する契約だけで説明できる
+- 初回に10.525mのY方向梁12本が10.526mへ膨らむ1mm snap誤差を検出。
+  形状境界を0.5mmグリッドへ統一し、batch生成・単体再生成の回帰テストで固定した
+- `ground-truth.json` は原本から再生成してbyte一致（JSON SHA-256
+  `f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540`）。
+  injectorも再実行で `reused_exact_364`、追加0・更新0、同一数量となった
+
+**隔離・基盤・非同期処理**:
+
+- `JWW積算検証 2026-08-26` 専用案件・専用1Fだけへ投入。`quantity_basis="shop"`、
+  A/B比較条件として `edge_face_policy="exclude"`。既存の「日東」「日東三和倉庫」を含む
+  顧客案件に検証metadata・部材変更は無く、global member triggerも追加していない
+- X/Yは単一anchor＋`relative_x/relative_y`を製品の`CoordinateResolverService`で解決。
+  Zは現製品に`offset_z` resolverがないため、既存import/API契約と同じ直接設定
+- migration `20260826_drawing_validation` を適用済み（Alembic head）。drawingsへnullableの
+  `content_sha256` / `content_validation_version`を追加し、旧行は初回利用時までNULLのまま。
+  完全decodeと実体SHAが揃った図面だけを検証済みとして再利用する
+- AI取込・頁分類・一括取込はBackgroundTaskのPENDING行を原子的に1配送だけRUNNINGへclaim。
+  broker publish例外時の同期fallbackを廃止し、二重取込を避ける。入力はタスク固有名へ
+  atomic writeし、例外をFAILEDへ終端、異常経路でも一時ファイルとDB engineを回収する
+- focused backend統合テストは **262 passed / 0 failed**。最終コンテナは再build・再作成済み、
+  backend healthy、Celery ready、migration headを確認
+
+**未確定・過大主張しない境界**:
+
+- FG2・FG13・FG13Aの上面/高さ2条件の適用区間と、FG3Aの端部/中央Z差は一次平面だけで
+  一様箱へ確定できない。4部材へ範囲と明示assumptionを残し、過小計上を避ける選択を投入
+- 幾何Bは製品の接触控除経路を通した暫定値。FGBの実施工clear length、底面型枠の要否、
+  FND/COL接続部の施工net条件を図面単独で確定した値ではない
+- **2026-08-27時点では**製品UIのJWW経路は単一Gemini要求で、8192px全図/4096px cropは
+  504、タイル分割・重複統合は未実装だった。**この構造未達は2026-08-31の上記production接続で
+  解消済み**。ただし機密原本を使うlive Gemini全件認識は現在も未検証
+- DB commitとCelery publishを一体化するtransactional outboxは未実装。プロセスがその間で
+  hard crashするとPENDINGが残り得る。画面の5分stall表示は監視表示であり、サーバ側で
+  PENDING/RUNNINGを再queue・FAILED化するwatchdogではない。worker強制終了時の孤児タスク・
+  一時ファイル回収も今後の耐障害課題
+
+### 🟡 2026-08-26 図面ファイルの初期取込を統一・JWW原本受付（当時の状態。大判自動分割は2026-08-31実装済み）
+
+**きっかけ**: 「DXFやfileの取り込みが初期の取り込みの際にしにくい。出来ない場合がある。
+PDFだけではなく他の拡張子も読めるように」との指示。既存実装では、初回ガイドが開く
+`ImportWizard` は PDF/PNG/JPEG のみで、DXFは部材表上の別ボタンに分離されていた。
+
+**対応形式（実体検証が正典）**:
+
+- AI読取・保管: JWW / PDF / PNG / JPEG（JPG/JFIF）/ WebP / BMP / TIFF（TIF）
+- CAD直接取込: DXF（現在選択中の階へ追加）
+- JWW: 原本を `.jww` のまま保管し、`ezjww` で実体監査後、内部だけでPNGへ描画して既存AIへ投入
+- DWG: 未対応。CADからDXFまたはPDFへの書き出しを案内
+- WebP/BMP/TIFFはPillowで検証後にRGB PNGへ正規化。複数ページTIFFはページ数・
+  サムネイル・AI分類・符号表読取・一括取込の全経路で指定ページを扱う
+
+**初期導線・失敗時の是正**:
+
+- Sidebar主導線を「図面ファイル取込（JWW・PDF・画像・DXF）」へ変更し、同じpickerからDXFを分岐
+- 選択/ドラッグ＆ドロップ、同じファイルの再選択、空/300MB超/未知拡張子の事前案内を追加
+- AIVisionの「新しいローカルファイルを見せながら古いdrawing_idを送る」状態競合を解消
+- 画像はマジックバイトだけで通さず実デコード。破損画像を保管後/ワーカー内まで持ち越さない
+- DXFは`ezdxf.recover.read`へ移し、`$INSUNITS`（mm/m/inch等）をmへ換算。
+  単位未設定は従来互換のmm仮定を画面警告。INSERT内の閉ポリラインとlayer 0継承も対応
+- DXF 0件を成功顔にせず、開ポリライン/レイヤー0/不正面を区別し、CAD側の直し方を返す
+- DXF保存後の画面再取得失敗を「取込成功」と表示して閉じない。保存済みであることと
+  再読み込みが必要なことを分けて案内し、3つのDXF入口で同じ扱いにした
+- LINE/HATCHから輪郭を推測して誤部材を作ることはしていない。閉じた
+  LWPOLYLINE/POLYLINEが直接取込の契約
+- 顧客向け操作マニュアルを現行の4ステップウィザードへ合わせ、HTMLとPDFを同時更新。
+  1頁ずつの従来方式は「詳細な操作」の別経路として分離した
+
+**検証**:
+
+- backend取込関連 `101 passed`（追加画像・破損実体・複数ページTIFF・DXF単位/INSERT/診断・
+  符号表・一括取込）
+- frontend集中テスト `33 passed`、`npm run build` 成功。操作マニュアルPDFはA4・6頁で再生成し、
+  抽出本文も現行文言を確認。リポジトリ全体の`npm run lint`は今回外の旧画面に残る
+  未使用変数等で未達（今回のproduction build・集中テストとは分けて扱う）
+- 2026-08-27の最終統合でbackend / celery-worker / frontendを再build・再作成。
+  backend healthy、Celery Redis接続/ready、health API 200
+- frontendのproduction buildとコンテナ反映は完了。既存デモアカウントを変更しない方針のため、
+  認証を伴う実ブラウザsmokeは未実施
+- 実ブラウザのログイン確認は、既存デモアカウントが401または無効状態で入れず未実施。
+  検証用アカウントの新規作成や既存アカウント変更は行っていない
+- migration `20260826_drawing_validation` を追加・適用済み。既存行を一括で検証済みにせず、
+  nullableのSHA/検証versionを初回完全検証時に埋める。Compose `version`警告は本変更外
+
+**JWW実データ確認**: `251024_基礎伏図_全体図-200.jww`（5,165,162 bytes）を
+`ezjww 0.2.12` で監査し、230,820展開要素・未対応/文字化け/未解決ブロック0件、
+4096×2893 PNGへの内部描画成功を確認。原本SHA-256は処理前後で不変。
+図中の柱脚符号は BP1=28 / BP2=8 / BP3=46 / BP4=2 / BP5=7 / BP6=5、
+機械集計96件が図中リスト「合計96台」と一致した。
+
+**2026-08-26時点の継続未達（方式は8/31に解消、live精度は未検証）**: 同じ全体図を当時の単一AIプロンプトで全件抽出すると、8192px全図と
+4096px主図cropはいずれもGemini 504でJSON未返却。JWW解析ではなく、一回答で全部材を
+列挙する方式の出力量/処理時間がボトルネックだった。8/31にタイル分割・重複統合はproductionへ
+接続し、固定正解を入力した統合後364件は合格した。実Geminiが原本から同じ364件を認識するlive
+検証は別であり、現在も「全図AI認識が実証済み」とは扱わない。
+
+※ ユーザー依頼による割込み改修。CURRENT_PLANのactive/停止関係は変更していない。
 
 ### 🟢 2026-08-16 檀社長への公開URLを「翔さんが操作しなくても生きている」状態にした
 
@@ -422,10 +696,11 @@ https://www.mlit.go.jp/policy/shingikai/content/001855074.pdf （PDFを抽出し
 - **U2 用語の平易化**: terms.ts（採用値→提出する数量（採用値）等の併記形）＋マニュアル同時改訂
 - **U3 2層化**: 詳細な操作（1頁ずつ・官公庁・照合2種）を <details> へ・通り芯は既定折りたたみ＋
   パネル内スクロール＝**押し出し根治（積算ボタン常時可視）**
-- **U4 試用ループ準備**: 檀社長へ渡す3ステップ手順書（trial-guide.pdf・視覚検証9指摘反映）＋
-  観測手順（docs/trial-observation.md・既存記録だけで詰まりTop3を特定）
+- **U4 試用ループ準備**: 檀社長へ渡す3ステップ手順書＋観測手順。2026-08-31に大判JWW、
+  ログで実際に観測できる範囲、Excel保存の本人確認を反映し、read-only preflightも追加
 - 視覚検証ワーカー3回・指摘16件全是正・console 0・tsc新規0・frontend再ビルド反映済み
-- **次アクション（翔さん）**: trial-guide.pdf の footer 記入→檀社長へ渡す→試用後に観測手順で
+- **次アクション（翔さん）**: trial-guide.pdf の担当・連絡先・配布URLを確定し、数量試用か
+  金額試用かを決める。preflightのBLOCKER 0確認→檀社長へ渡す→試用後に観測手順で
   詰まりTop3を特定（以後このループが本丸）
 
 
@@ -1507,6 +1782,16 @@ S1-G の API レベル動作確認（curl で `/export/internal-breakdown` を�
 ---
 
 ## 次のエントリーポイント
+
+### 2026-08-31 現在の実行順
+
+1. `docs/customer-materials/trial-guide.pdf`の担当・連絡先・配布URLを実値で埋め、PDFを再生成
+2. 数量だけの試用に限定するか、金額まで扱うため正の単価を整備するかを翔さんが決定
+3. `docs/verification/2026-08-31-dan-trial/preflight.py`を再実行し、BLOCKER 0を確認
+4. 檀社長へ試用ガイドを渡し、本人の操作後に`docs/trial-observation.md`で到達段階を再構成
+5. 機密原本をGeminiへ送るlive 364精度検証を行う場合は、外部送信の明示判断後に別実施
+
+> 以下のSprint/MVQ項目は旧ロードマップの履歴。現在の直近入口は上記5項目。
 
 ### Sprint 1B + Sprint 2 完了。次のフェーズへ。
 

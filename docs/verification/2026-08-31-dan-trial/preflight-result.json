@@ -1,0 +1,144 @@
+{
+  "checks": [
+    {
+      "facts": {
+        "service_count": 6
+      },
+      "id": "compose_services",
+      "status": "PASS",
+      "summary": "必要な6サービスは稼働し、healthcheck対象はhealthyです"
+    },
+    {
+      "id": "backend_health",
+      "status": "PASS",
+      "summary": "ローカルbackend healthはHTTP 200です"
+    },
+    {
+      "id": "celery_ping",
+      "status": "PASS",
+      "summary": "Celery workerのpongを確認しました"
+    },
+    {
+      "id": "alembic_head",
+      "status": "PASS",
+      "summary": "適用migrationはAlembic headです"
+    },
+    {
+      "facts": {
+        "account_active": true,
+        "account_count": 1,
+        "organization_active": true,
+        "roles": [
+          "admin"
+        ]
+      },
+      "id": "trial_account",
+      "status": "PASS",
+      "summary": "対象アカウントは一意・有効で、試用操作可能なroleです"
+    },
+    {
+      "facts": {
+        "encrypted_setting_present": true
+      },
+      "id": "gemini_key_configured",
+      "status": "PASS",
+      "summary": "対象組織に暗号化Gemini設定が1件あります（値・接続は未確認）"
+    },
+    {
+      "facts": {
+        "positive_price_count": 0,
+        "unit_price_row_count": 2
+      },
+      "id": "unit_prices",
+      "status": "WARN",
+      "summary": "正の単価がありません。数量だけの試用として扱ってください"
+    },
+    {
+      "id": "money_handover",
+      "status": "BLOCKER",
+      "summary": "金額を約束する試用・配布は不可です。数量確認に限定してください"
+    },
+    {
+      "facts": {
+        "documents": {
+          "operation-manual": {
+            "a4": true,
+            "fresh": true,
+            "pages": 6,
+            "required_text_present": true,
+            "size_bytes": 1305963
+          },
+          "trial-guide": {
+            "a4": true,
+            "fresh": true,
+            "pages": 1,
+            "required_text_present": true,
+            "size_bytes": 549738
+          }
+        },
+        "failed_documents": []
+      },
+      "id": "customer_pdfs",
+      "status": "PASS",
+      "summary": "試用ガイドと操作マニュアルのPDFはA4・本文・鮮度条件を満たします"
+    },
+    {
+      "id": "trial_guide_contact_and_url",
+      "status": "BLOCKER",
+      "summary": "担当・連絡先・配布URLがテンプレートのままです。実値を確認してPDFを再生成してください"
+    },
+    {
+      "facts": {
+        "passed_count": 212
+      },
+      "id": "focused_tests",
+      "status": "PASS",
+      "summary": "大判JWW集中テストが合格しました"
+    },
+    {
+      "facts": {
+        "duplicate_count": 78,
+        "merged_member_count": 364,
+        "raw_observation_count": 442
+      },
+      "id": "tiled_merge_verifier",
+      "status": "PASS",
+      "summary": "固定正解の座標投影・重複統合は442観測から364部材へ一致しました"
+    },
+    {
+      "id": "public_url",
+      "status": "NOT_RUN",
+      "summary": "--public-url未指定のため外部URLを確認していません（URL値は結果へ保存しません）"
+    },
+    {
+      "id": "live_gemini",
+      "status": "NOT_RUN",
+      "summary": "外部Gemini呼び出しは行っていません"
+    },
+    {
+      "id": "authenticated_browser_smoke",
+      "status": "NOT_RUN",
+      "summary": "last_login等を変えるため認証ブラウザsmokeは行っていません"
+    },
+    {
+      "id": "actual_device_excel_save",
+      "status": "NOT_RUN",
+      "summary": "実端末でのExcel保存・開封は本人確認が必要です"
+    },
+    {
+      "id": "large_jww_live_ai_accuracy",
+      "status": "NOT_RUN",
+      "summary": "機密JWWを使うlive AI精度検証は行っていません"
+    }
+  ],
+  "overall_status": "BLOCKED",
+  "read_only_scope": "no login, no Gemini call, no database mutation; external URL only when explicitly supplied",
+  "redaction": "no email, account UUID, organization UUID, URL, API key, or encrypted value",
+  "schema_version": 1,
+  "summary": {
+    "BLOCKER": 2,
+    "NOT_RUN": 5,
+    "PASS": 9,
+    "WARN": 1
+  }
+}

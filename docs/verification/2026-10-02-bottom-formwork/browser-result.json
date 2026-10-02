@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "checks": [
+    "tab",
+    "partial-total",
+    "floor-filter",
+    "member-selection",
+    "no-page-errors",
+    "no-API-mutations"
+  ],
+  "screenshot": "bottom-formwork.png"
+}

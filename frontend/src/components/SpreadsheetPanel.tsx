@@ -24,6 +24,7 @@ import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
 import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 import { BulkEditModal } from './spreadsheet/BulkEditModal';
 import { BreakdownPanel } from './spreadsheet/BreakdownPanel';
+import { BottomFormworkPanel } from './spreadsheet/BottomFormworkPanel';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
@@ -118,7 +119,7 @@ export const SpreadsheetPanel = () => {
     const [filterFormworkType, setFilterFormworkType] = React.useState<string>('');
     const [filterLocationType, setFilterLocationType] = React.useState<string>('');
     // 3-3 視覚トレーサビリティ: 内訳書タブと、内訳書の行から辿ってきた絞り込み
-    const [activeTab, setActiveTab] = React.useState<'members' | 'breakdown'>('members');
+    const [activeTab, setActiveTab] = React.useState<'members' | 'breakdown' | 'bottom'>('members');
     const [showSelectedOnly, setShowSelectedOnly] = React.useState(false);
     const [breakdownMemberIds, setBreakdownMemberIds] = React.useState<string[]>([]);
     // S8: 表の行数を超えた貼り付け行を「新しい部材」として追加する確認待ち
@@ -871,6 +872,12 @@ export const SpreadsheetPanel = () => {
                                 どちらを押すか決められなかった。用途で言い切る */}
                             📑 内訳書を見る
                         </button>
+                        <button role="tab" aria-selected={activeTab === 'bottom'}
+                            onClick={() => setActiveTab('bottom')}
+                            className={`px-3 py-1 rounded text-xs transition-colors ${activeTab === 'bottom'
+                                ? 'bg-accent text-white font-bold' : 'text-zinc-400 hover:text-zinc-200'}`}>
+                            底受け
+                        </button>
                     </div>
                     {/* 表を画面いっぱいに広げる（2026-08-12 UX検査）。
                         実案件は 49〜785 部材あり、下部の帯では3〜4行しか見えず
@@ -901,7 +908,7 @@ export const SpreadsheetPanel = () => {
                         </button>
                     )}
                 </div>
-                <div className={`flex items-center gap-3 ${activeTab === 'breakdown' ? 'hidden' : ''}`}>
+                <div className={`flex items-center gap-3 ${activeTab !== 'members' ? 'hidden' : ''}`}>
                     {/* フィルタ検索 */}
                     <input
                         type="text"
@@ -1096,6 +1103,8 @@ export const SpreadsheetPanel = () => {
                     selectMember={selectMember}
                     isGroupMode={isGroupMode}
                 />
+            ) : activeTab === 'bottom' ? (
+                <BottomFormworkPanel />
             ) : (
                 <BreakdownPanel
                     onInspectMembers={(memberIds) => {

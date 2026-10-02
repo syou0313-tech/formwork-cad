@@ -37,6 +37,48 @@ from src.services.settings_service import GEMINI_API_KEY, SettingsService
 FAKE_KEY = "AIzaTEST_dummy_key_for_unit_test_000001"
 
 
+@pytest.fixture(autouse=True)
+def isolated_ai_settings(monkeypatch):
+    """AI設定の検証へ開発環境の提供元・実キーを持ち込まない。
+
+    Anthropicの検証は各テストで提供元とダミーキーを明示する。
+    """
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "AI_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+    monkeypatch.setattr(settings, "ANTHROPIC_API_KEY_EXPIRES_AT", "")
+
+
+class TestAnthropicConfigApi:
+    async def test_provider_environment_and_organization(self, client, admin_user, monkeypatch):
+        from src.config import settings
+        monkeypatch.setattr(settings, "AI_PROVIDER", "anthropic")
+        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-ant-dummy-environment-key-for-test")
+        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY_EXPIRES_AT", "2026-10-30T15:43:00+09:00")
+        client.cookies.update(_cookies(admin_user))
+        status = (await client.get("/api/admin/ai-config")).json()
+        assert status["provider"] == "anthropic" and status["source"] == "environment"
+        assert status["expires_at"] == "2026-10-30T15:43:00+09:00"
+        assert status["default_model_pro"] == settings.ANTHROPIC_MODEL_PRO
+        wrong = await client.put("/api/admin/ai-config", json={"api_key": FAKE_KEY})
+        assert wrong.status_code == 400
+        key = "sk-ant-dummy-organization-key-for-test"
+        saved = await client.put("/api/admin/ai-config", json={"api_key": key})
+        assert saved.status_code == 200 and key not in saved.text
+        status = (await client.get("/api/admin/ai-config")).json()
+        assert status["source"] == "organization" and status["expires_at"] is None
+        assert key not in str(status)
+        models = await client.put("/api/admin/ai-config/models", json={"model_pro": "claude-opus-5-5", "model_flash": "claude-sonnet-5-5"})
+        assert models.status_code == 200
+        status = (await client.get("/api/admin/ai-config")).json()
+        assert status["model_pro"] == "claude-opus-5-5"
+        deleted = await client.delete("/api/admin/ai-config")
+        assert deleted.status_code == 200
+        assert (await client.get("/api/admin/ai-config")).json()["source"] == "environment"
+
+
 def _cookies(user: User) -> dict:
     return {"access_token": create_access_token(
         user_id=user.id, organization_id=user.organization_id, role=user.role,
@@ -180,9 +222,18 @@ class TestAiConfigApi:
         assert await SettingsService.get_gemini_api_key(async_db_session, admin_user.organization_id) is None
 
     async def test_connection_test_with_fake_key_fails_gracefully(
-        self, client: AsyncClient, async_db_session, admin_user: User,
+        self, client: AsyncClient, async_db_session, admin_user: User, monkeypatch,
     ):
         """偽キーでの接続テストは success=False を構造的に返す（500にしない）"""
+        import google.generativeai as genai
+
+        configured_keys = []
+        monkeypatch.setattr(genai, "configure", lambda **kwargs: configured_keys.append(kwargs["api_key"]))
+
+        def reject_test_key():
+            raise RuntimeError("invalid test key")
+
+        monkeypatch.setattr(genai, "list_models", reject_test_key)
         await SettingsService.set_secret(
             async_db_session, admin_user.organization_id, GEMINI_API_KEY, FAKE_KEY, admin_user.id)
         await async_db_session.commit()
@@ -190,6 +241,7 @@ class TestAiConfigApi:
         r = await client.post("/api/admin/ai-config/test")
         assert r.status_code == 200
         assert r.json()["success"] is False  # 偽キーは認証エラー
+        assert configured_keys == [FAKE_KEY]
 
 
 # ============================================================

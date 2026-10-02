@@ -1,3 +1,4 @@
+import logging
 import os
 import tempfile
 import uuid
@@ -5,23 +6,71 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from src.api.deps import (
-    require_member_role,
     get_current_org_id,
     get_current_user,
     get_db,
+    require_member_role,
     require_project_editable,
 )
 from src.db.models import BackgroundTask, Floor, Member, MemberSchedule, Project, TaskStatus, User
-from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.calculation_staleness import mark_stale
+from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.drawing_service import MAX_DRAWING_BYTES
 from src.services.import_service import ImportService
-from src.services.import_pipeline_service import ImportPipelineService
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+async def _resolve_dispatch_failure(
+    db: AsyncSession,
+    *,
+    task_id: UUID,
+    organization_id: UUID,
+    celery_task_id: str,
+    exc: Exception,
+    message: str,
+    result_extra: dict | None = None,
+) -> tuple[bool, TaskStatus | None]:
+    """publish例外時、未取得の自組織タスクだけをFAILEDへ終端する。
+
+    Celeryへの送信成功後に応答だけ失われる場合があるため、workerが既に
+    RUNNINGへclaimした行は上書きしない。戻り値のboolはAPIがFAILED化したかを表す。
+    """
+    failed_id = (await db.execute(
+        update(BackgroundTask)
+        .where(BackgroundTask.id == task_id)
+        .where(BackgroundTask.organization_id == organization_id)
+        .where(BackgroundTask.status == TaskStatus.PENDING)
+        .values(
+            status=TaskStatus.FAILED,
+            error=str(exc),
+            result={
+                "progress": 0,
+                "status": "failed",
+                "message": message,
+                "error_code": "E_TASK_DISPATCH",
+                "celery_task_id": celery_task_id,
+                **(result_extra or {}),
+            },
+        )
+        .returning(BackgroundTask.id)
+    )).scalar_one_or_none()
+    await db.commit()
+    if failed_id is not None:
+        return True, TaskStatus.FAILED
+
+    current_status = (await db.execute(
+        select(BackgroundTask.status)
+        .where(BackgroundTask.id == task_id)
+        .where(BackgroundTask.organization_id == organization_id)
+    )).scalar_one_or_none()
+    return False, current_status
 
 
 async def _verify_project_and_floor(
@@ -61,20 +110,41 @@ async def import_dxf_file(
     # 1. Access Check
     await _verify_project_and_floor(db, project_id, floor_id, org_id)
 
-    # 2. Read File
+    # 2. Read File（上限+1バイトで打ち切り、巨大入力を全量メモリ化しない）
     try:
-        content = await file.read()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Failed to read file")
+        content = await file.read(MAX_DRAWING_BYTES + 1)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="DXFファイルを読み取れませんでした") from exc
+    if not content:
+        raise HTTPException(status_code=400, detail="DXFファイルが空です")
+    if len(content) > MAX_DRAWING_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"DXFファイルが大きすぎます（上限 "
+                f"{MAX_DRAWING_BYTES // (1024 * 1024)}MB）"
+            ),
+        )
 
     # 3. Parse DXF
     try:
-        members_data = ImportService.parse_dxf(content, project_id, floor_id)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Invalid DXF: {str(e)}")
+        members_data, diagnostics = ImportService.parse_dxf_with_diagnostics(
+            content, project_id, floor_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if not members_data:
-        return {"message": "No valid geometry found in DXF", "count": 0}
+        return {
+            # 既存クライアント向けのキーを維持し、warningへ具体的な直し方を足す。
+            "message": "No valid geometry found in DXF",
+            "count": 0,
+            "warning": {
+                "code": "W_DXF_NO_GEOMETRY",
+                "message": diagnostics["message"],
+            },
+            "diagnostics": diagnostics,
+        }
 
     # 4. Save to DB
     # Bulk insert is more efficient but Member has defaults/relationships.
@@ -98,7 +168,11 @@ async def import_dxf_file(
         await mark_stale(db, project_id, f"DXFの取込（部材{len(new_members)}件）")
     await db.commit()
 
-    return {"message": "Import successful", "count": len(new_members)}
+    return {
+        "message": "Import successful",
+        "count": len(new_members),
+        "diagnostics": diagnostics,
+    }
 
 
 @router.post("/projects/{project_id}/floors/{floor_id}/import/ai/inspect")
@@ -114,31 +188,33 @@ async def inspect_ai_import_file(
     # 取込・積算・undo・座標補正・タスク中止を実行できる状態だった
     _role=Depends(require_member_role)
 ):
-    """取込前のファイル検査（実体 MIME・PDF のページ数）
+    """取込前のファイル検査（実体 MIME・ページ数）
 
-    202頁級の大型 PDF でも全頁変換せず pdfinfo のみで応答する。
-    UI はこの結果でページ選択を出し、/import/ai に page を渡す
+    202頁級の大型 PDF は全頁を画像展開せずに応答する。複数ページ画像は
+    後半フレームの破損も見逃さないよう全フレームを検証する。
+    UI はこの結果でページ選択を出し、/import/ai に page を渡す。
     """
     await _verify_project_and_floor(db, project_id, floor_id, org_id)
 
     try:
-        content = await file.read()
+        content = await file.read(MAX_DRAWING_BYTES + 1)
     except Exception:
         raise HTTPException(status_code=400, detail="Failed to read file")
 
-    mime = DrawingPreprocessService.detect_mime(content)
-    if mime is None:
+    if len(content) > MAX_DRAWING_BYTES:
         raise HTTPException(
             status_code=400,
-            detail="対応していないファイル形式です（PDF/PNG/JPEG の実体のみ受け付けます）",
+            detail=(
+                f"ファイルが大きすぎます（上限 "
+                f"{MAX_DRAWING_BYTES // (1024 * 1024)}MB）"
+            ),
         )
 
-    page_count = 1
-    if mime == "application/pdf":
-        try:
-            page_count = DrawingPreprocessService.pdf_page_count(content)
-        except Exception:
-            raise HTTPException(status_code=400, detail="PDF を読み取れませんでした（破損の可能性）")
+    try:
+        page_count = await run_in_threadpool(DrawingPreprocessService.page_count, content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    mime = DrawingPreprocessService.detect_mime(content)
 
     return {"mime": mime, "is_pdf": mime == "application/pdf", "page_count": page_count}
 
@@ -150,7 +226,10 @@ async def import_ai_layout(
     file: UploadFile | None = File(None),
     drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照。再送不要）"),
     use_mock: bool = False,
-    page: int = Query(1, ge=1, description="PDF の場合に解析するページ番号（1始まり）"),
+    page: int = Query(
+        1, ge=1,
+        description="PDF・複数ページTIFFで解析するページ番号（JWWは1固定）",
+    ),
     mode: str = Query("replace", pattern="^(replace|append)$",
                       description="replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記"),
     db: AsyncSession = Depends(get_db),
@@ -162,9 +241,9 @@ async def import_ai_layout(
     _role=Depends(require_member_role)
 ):
     """
-    PDF/画像をAI解析し、部材レイアウトをインポートする (Phase 6)
+    JWW/PDF/画像をAI解析し、部材レイアウトをインポートする (Phase 6)
 
-    PDF は指定ページ（既定1ページ目）だけを画像化して解析する。
+    JWWは原本を内部描画し、PDF・複数ページTIFFは指定ページだけを画像化して解析する。
     入力は file（都度アップロード）か drawing_id（保管済み図面の参照）のどちらか。
     """
     # 1. Access Check
@@ -172,18 +251,23 @@ async def import_ai_layout(
 
     # 2. 入力の解決: 保管済み図面（大容量PDFの再送回避）を優先
     stored_drawing = None
+    validated_page_count = None
     if drawing_id is not None:
         from src.services.drawing_service import DrawingService
         stored_drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
         if stored_drawing is None:
             raise HTTPException(status_code=404, detail="指定の図面が見つかりません")
         try:
-            content = DrawingService.read_bytes(stored_drawing)
+            content, validated_page_count = await DrawingService.validated_content(
+                db, stored_drawing,
+            )
         except FileNotFoundError as e:
             raise HTTPException(status_code=410, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     elif file is not None:
         try:
-            content = await file.read()
+            content = await file.read(MAX_DRAWING_BYTES + 1)
         except Exception:
             raise HTTPException(status_code=400, detail="Failed to read file")
     elif use_mock:
@@ -195,24 +279,30 @@ async def import_ai_layout(
     # モックモードは画像データを一切使わない（mock_extraction 直行・前処理もスキップ）ため
     # 検証もスキップする（UI はファイル未選択時に "dummy" ダミーファイルを送る）
     if not use_mock:
-        mime = DrawingPreprocessService.detect_mime(content)
-        if mime is None:
+        if len(content) > MAX_DRAWING_BYTES:
             raise HTTPException(
                 status_code=400,
-                detail="対応していないファイル形式です（PDF/PNG/JPEG の実体のみ受け付けます）",
+                detail=(
+                    f"ファイルが大きすぎます（上限 "
+                    f"{MAX_DRAWING_BYTES // (1024 * 1024)}MB）"
+                ),
             )
 
-        # PDF のページ番号を入口で検証（ワーカーに渡る前に 400 で返す）
-        if mime == "application/pdf":
+        # JWW/PDF/画像の実体・ページ番号を、ワーカーへ渡す前に検証する。
+        if validated_page_count is None:
             try:
-                page_count = DrawingPreprocessService.pdf_page_count(content)
-            except Exception:
-                raise HTTPException(status_code=400, detail="PDF を読み取れませんでした（破損の可能性）")
-            if page > page_count:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"ページ番号が範囲外です: {page}（全{page_count}ページ）",
+                page_count = await run_in_threadpool(
+                    DrawingPreprocessService.page_count, content,
                 )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            page_count = validated_page_count
+        if page > page_count:
+            raise HTTPException(
+                status_code=400,
+                detail=f"ページ番号が範囲外です: {page}（全{page_count}ページ）",
+            )
 
     # 4b. 符号表ファースト案内（P10・ブロックしない）: 表が空のまま伏図を取り込むと
     # 寸法がAI目視読みだけで決まる。202 応答に警告を添え、UIが導線トーストを出す
@@ -229,82 +319,107 @@ async def import_ai_layout(
                 "message": user_message("W_SCHEDULE_EMPTY"),
             }
 
-    # 5. 非同期実行を試みる（Redis/Celeryが利用可能な場合）
+    # 5. 非同期実行。publish の成否が曖昧な例外で同期fallbackすると、同じ入力を
+    # workerとAPIの双方が実行し得る。DB行を一度だけclaimするワーカーへ任せ、
+    # publish例外時はまだPENDINGの行だけをFAILEDへ終端する。
+    celery_task_id = str(uuid.uuid4())
+    task_record = BackgroundTask(
+        organization_id=org_id,
+        name=f"ai-import-{project_id}",
+        status=TaskStatus.PENDING,
+        result={"progress": 0, "message": "キュー投入待ち",
+                "celery_task_id": celery_task_id},
+    )
+    db.add(task_record)
+    await db.commit()
+    await db.refresh(task_record)
+
+    task_path: str | None = None
+    preserve_file = stored_drawing is not None
     try:
-        from src.celery_app import celery_app
-
-        # BackgroundTask レコードを先に作成し、その id で一時ファイル名を一意化する
-        # （旧実装の project+floor 固定名は連続取込で「先行タスクの os.remove が
-        #   後続の入力を消す」「後発 POST が先行の入力を上書きする」競合を起こした）
-        # celery タスクIDを先に採番して行に保存する（キャンセルAPIが revoke に使う。
-        # delay 後の後書きだとワーカーの進捗更新と競合する）
-        celery_task_id = str(uuid.uuid4())
-        task_record = BackgroundTask(
-            # 進捗行にも組織を刻む（2026-08-03 段階5・照会と中止のテナント境界）
-            organization_id=org_id,
-            name=f"ai-import-{project_id}",
-            status=TaskStatus.PENDING,
-            result={"progress": 0, "message": "キュー投入済み",
-                    "celery_task_id": celery_task_id},
-        )
-        db.add(task_record)
-        await db.commit()
-        await db.refresh(task_record)
-
         if stored_drawing is not None:
             # 保管済み図面は実体を直接参照（129MB級のコピーを作らない・削除もしない）
             task_path = stored_drawing.path
-            preserve_file = True
         else:
             upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
-            os.makedirs(upload_dir, exist_ok=True)
+            await run_in_threadpool(os.makedirs, upload_dir, exist_ok=True)
             task_path = os.path.join(upload_dir, f"import_{task_record.id}.tmp")
-            with open(task_path, "wb") as f:
-                f.write(content)
-            preserve_file = False
 
-        # Celery タスク発行（task_record.id を渡し、完了時の結果書込先を一意特定する）
+            def _write_task_input() -> None:
+                with open(task_path, "xb") as stream:
+                    stream.write(content)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+
+            await run_in_threadpool(_write_task_input)
+
         from src.tasks.calculation_tasks import import_ai_layout_task
         import_ai_layout_task.apply_async(
             args=(
                 str(project_id), str(floor_id), task_path, use_mock, page,
                 str(task_record.id), mode, preserve_file,
-                # 保管済み図面から取り込んだ場合のみ出所を辿れる（3-3 視覚トレーサビリティ）
                 str(drawing_id) if stored_drawing is not None else None,
             ),
             task_id=celery_task_id,
         )
-
-        return JSONResponse(
-            status_code=202,
-            content={
-                "task_id": str(task_record.id),
-                "status": "PENDING",
-                "page": page,
-                "message": "AI解析をバックグラウンドで開始しました",
-                "warning": schedule_warning,
-            },
-        )
-    except Exception:
-        # Celery/Redis が利用不可の場合は同期実行（フォールバック）
-        pipeline_result = await ImportPipelineService.run_import_pipeline(
-            db=db,
-            project_id=project_id,
-            image_data=content,
-            floor_id=floor_id,
-            use_mock=use_mock,
-            page=page,
-            mode=mode,
-            drawing_id=drawing_id if stored_drawing is not None else None,
+    except Exception as exc:
+        # workerがまだclaimしていないPENDINGだけを失敗にできる。publishは成功したが
+        # 応答だけ失われworkerが先にRUNNINGへclaimした場合は、ここで上書きしない。
+        failed_by_api, current_status = await _resolve_dispatch_failure(
+            db,
+            task_id=task_record.id,
+            organization_id=org_id,
+            celery_task_id=celery_task_id,
+            exc=exc,
+            message="AI解析をキューへ投入できませんでした。時間を置いて再実行してください",
         )
 
-        if pipeline_result.get("status") == "REJECTED":
-            # 受け入れ検証ゲート却下: 入力起因（AI応答の破綻）＝422・日本語文言
-            raise HTTPException(status_code=422, detail=pipeline_result.get("error"))
-        if pipeline_result.get("status") == "FAILED":
-            raise HTTPException(status_code=500, detail=f"AI Import Failed: {pipeline_result.get('error')}")
+        if failed_by_api:
+            if task_path is not None and not preserve_file:
+                try:
+                    await run_in_threadpool(os.unlink, task_path)
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    # cleanup失敗で本来のbroker障害503を500へすり替えない。
+                    logger.warning(
+                        "AI取込の一時入力を回収できませんでした: %s",
+                        task_path,
+                        exc_info=True,
+                    )
+            raise HTTPException(
+                status_code=503,
+                detail="AI解析キューを利用できません。時間を置いて再実行してください",
+            ) from exc
 
-        return pipeline_result
+        # workerが原子的にclaim済みなら、publish応答が失われただけで処理は開始済み。
+        # 一時原本はworkerのfinallyが回収するので、API側から削除しない。
+        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "task_id": str(task_record.id),
+                    "status": current_status.value,
+                    "page": page,
+                    "message": "AI解析をバックグラウンドで開始しました",
+                    "warning": schedule_warning,
+                },
+            )
+        raise HTTPException(
+            status_code=503,
+            detail="AI解析キューの状態を確認できません。タスク履歴を確認してください",
+        ) from exc
+
+    return JSONResponse(
+        status_code=202,
+        content={
+            "task_id": str(task_record.id),
+            "status": "PENDING",
+            "page": page,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": schedule_warning,
+        },
+    )
 
 
 # ============================================================
@@ -350,7 +465,6 @@ async def classify_drawing_pages(
     if not result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="Project not found")
 
-    from src.db.models import Drawing
     from src.services.drawing_service import DrawingService
     drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
     if drawing is None:
@@ -369,11 +483,37 @@ async def classify_drawing_pages(
     await db.commit()
     await db.refresh(task_record)
 
-    from src.tasks.calculation_tasks import classify_drawing_pages_task
-    classify_drawing_pages_task.apply_async(
-        args=(str(project_id), str(drawing_id), str(task_record.id)),
-        task_id=celery_task_id,
-    )
+    try:
+        from src.tasks.calculation_tasks import classify_drawing_pages_task
+        classify_drawing_pages_task.apply_async(
+            args=(str(project_id), str(drawing_id), str(task_record.id)),
+            task_id=celery_task_id,
+        )
+    except Exception as exc:
+        failed_by_api, current_status = await _resolve_dispatch_failure(
+            db,
+            task_id=task_record.id,
+            organization_id=org_id,
+            celery_task_id=celery_task_id,
+            exc=exc,
+            message="頁の種類判定をキューへ投入できませんでした。時間を置いて再実行してください",
+        )
+        if failed_by_api:
+            raise HTTPException(
+                status_code=503,
+                detail="頁の種類判定キューを利用できません。時間を置いて再実行してください",
+            ) from exc
+        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
+            return JSONResponse(status_code=202, content={
+                "task_id": str(task_record.id),
+                "status": current_status.value,
+                "message": "頁の種類判定を開始しました",
+                "cached_page_roles": drawing.page_roles,
+            })
+        raise HTTPException(
+            status_code=503,
+            detail="頁の種類判定キューの状態を確認できません。タスク履歴を確認してください",
+        ) from exc
     return JSONResponse(status_code=202, content={
         "task_id": str(task_record.id),
         "status": "PENDING",
@@ -408,12 +548,28 @@ async def import_ai_batch(
     if drawing is None:
         raise HTTPException(status_code=404, detail="指定の図面が見つかりません")
 
+    try:
+        validated_content, validated_page_count = await DrawingService.validated_content(
+            db, drawing,
+        )
+        # batch workerは共有原本を改めて読む。入口では検証済み頁数だけを保持し、
+        # 300MB級のbytesをキュー投入完了まで二重保持しない。
+        del validated_content
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     # 頁番号の範囲・階の帰属を入口で検証（ワーカーに渡る前に 400 で返す）
     for entry in body.pages:
-        if entry.page > drawing.page_count:
+        if entry.page > validated_page_count:
             raise HTTPException(
                 status_code=400,
-                detail=f"ページ番号が範囲外です: {entry.page}（全{drawing.page_count}ページ）")
+                detail=(
+                    f"ページ番号が範囲外です: {entry.page}"
+                    f"（全{validated_page_count}ページ）"
+                ),
+            )
         if entry.floor_id is not None:
             floor_check = await db.execute(
                 select(Floor).where(Floor.id == entry.floor_id)
@@ -437,17 +593,43 @@ async def import_ai_batch(
     await db.commit()
     await db.refresh(task_record)
 
-    from src.tasks.calculation_tasks import import_ai_batch_task
-    import_ai_batch_task.apply_async(
-        args=(
-            str(project_id), str(floor_id), str(body.drawing_id), body.mode,
-            [{"page": e.page, "role": e.role,
-              "floor_id": str(e.floor_id) if e.floor_id else None}
-             for e in body.pages],
-            str(task_record.id),
-        ),
-        task_id=celery_task_id,
-    )
+    try:
+        from src.tasks.calculation_tasks import import_ai_batch_task
+        import_ai_batch_task.apply_async(
+            args=(
+                str(project_id), str(floor_id), str(body.drawing_id), body.mode,
+                [{"page": e.page, "role": e.role,
+                  "floor_id": str(e.floor_id) if e.floor_id else None}
+                 for e in body.pages],
+                str(task_record.id),
+            ),
+            task_id=celery_task_id,
+        )
+    except Exception as exc:
+        failed_by_api, current_status = await _resolve_dispatch_failure(
+            db,
+            task_id=task_record.id,
+            organization_id=org_id,
+            celery_task_id=celery_task_id,
+            exc=exc,
+            message="一括取込をキューへ投入できませんでした。時間を置いて再実行してください",
+            result_extra={"total_pages": len(body.pages)},
+        )
+        if failed_by_api:
+            raise HTTPException(
+                status_code=503,
+                detail="一括取込キューを利用できません。時間を置いて再実行してください",
+            ) from exc
+        if current_status in (TaskStatus.RUNNING, TaskStatus.COMPLETED):
+            return JSONResponse(status_code=202, content={
+                "task_id": str(task_record.id),
+                "status": current_status.value,
+                "message": f"一括取込を開始しました（全{len(body.pages)}頁）",
+            })
+        raise HTTPException(
+            status_code=503,
+            detail="一括取込キューの状態を確認できません。タスク履歴を確認してください",
+        ) from exc
     return JSONResponse(status_code=202, content={
         "task_id": str(task_record.id),
         "status": "PENDING",

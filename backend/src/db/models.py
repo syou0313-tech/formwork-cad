@@ -11,6 +11,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Enum,
@@ -38,12 +39,50 @@ class Base(DeclarativeBase):
 # 伏図取込では「その階の断面が無いときのフォールバック」として使われる。
 FLOOR_SCOPE_COMMON = "共通"
 
+# AI取込で柱を用途別に区別する固定語彙。DB enumにはせず、既存行をNULLのまま
+# 保てる文字列列 + CHECK制約で固定する。
+COLUMN_ROLE_FOUNDATION = "FOUNDATION_COLUMN"
+COLUMN_ROLE_STOREY = "STOREY_COLUMN"
+COLUMN_ROLE_TOP = "TOP_COLUMN"
+COLUMN_ROLE_UNKNOWN = "UNKNOWN"
+COLUMN_ROLE_VALUES = (
+    COLUMN_ROLE_FOUNDATION,
+    COLUMN_ROLE_STOREY,
+    COLUMN_ROLE_TOP,
+    COLUMN_ROLE_UNKNOWN,
+)
+ALLOWED_COLUMN_ROLES = frozenset(COLUMN_ROLE_VALUES)
+
+IMPORT_SESSION_STATUSES = frozenset({
+    "PENDING",
+    "EXTRACTING",
+    "INCOMPLETE",
+    "REVIEW_READY",
+    "READY",
+    "COMMITTING",
+    "APPLIED",
+    "FAILED",
+    "CANCELLED",
+    "EXPIRED",
+})
+IMPORT_SESSION_MODES = frozenset({"replace", "append"})
+IMPORT_TILE_CHECKPOINT_STATUSES = frozenset({"PENDING", "COMPLETED", "FAILED"})
+
 
 class TaskStatus(str, enum.Enum):
     PENDING = "PENDING"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+
+
+ACTIVE_CALCULATION_TASK_INDEX_NAME = (
+    "uq_background_tasks_active_calculation_per_org_name"
+)
+ACTIVE_CALCULATION_TASK_INDEX_PREDICATE = (
+    "status IN ('PENDING', 'RUNNING') "
+    "AND name LIKE 'Calculate Quantities for Project %'"
+)
 
 
 class BackgroundTask(Base):
@@ -62,6 +101,15 @@ class BackgroundTask(Base):
     NULL の行は照会も中止もできない（見せない側に倒す）。
     """
     __tablename__ = "background_tasks"
+    __table_args__ = (
+        Index(
+            ACTIVE_CALCULATION_TASK_INDEX_NAME,
+            "organization_id",
+            "name",
+            unique=True,
+            postgresql_where=text(ACTIVE_CALCULATION_TASK_INDEX_PREDICATE),
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organization_id = Column(
@@ -75,7 +123,12 @@ class BackgroundTask(Base):
     result = Column(JSONB, nullable=True)
     error = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now(), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        onupdate=func.now(),
+        server_default=func.now(),
+        nullable=False,
+    )
 
 
 # ============================================================
@@ -361,7 +414,8 @@ class Grid(Base):
 
     axis_type = Column(String(10), nullable=False) # X or Y
     label = Column(String(50), nullable=False) # X1, Y1, 1, A, etc.
-    coordinate = Column(Float, nullable=False) # X coordinate for Vertical(X) grid, Y for Horizontal(Y)
+    # X coordinate for Vertical(X) grid, Y for Horizontal(Y)
+    coordinate = Column(Float, nullable=False)
 
     # Optional: Line Geometry for visual verification
     geometry = Column(Geometry('LINESTRING', srid=0), nullable=True)
@@ -419,6 +473,20 @@ class Member(Base):
         Index("ix_members_floor_id", "floor_id"),
         Index("ix_members_type", "type"),
         Index("ix_members_floor_id_is_deleted", "floor_id", "is_deleted"),
+        CheckConstraint(
+            "column_role IS NULL OR column_role IN "
+            "('FOUNDATION_COLUMN', 'STOREY_COLUMN', 'TOP_COLUMN', 'UNKNOWN')",
+            name="ck_members_column_role",
+        ),
+        CheckConstraint(
+            "(bottom_elevation IS NULL AND top_elevation IS NULL) OR "
+            "(bottom_elevation IS NOT NULL AND top_elevation IS NOT NULL)",
+            name="ck_members_column_elevation_bounds_paired",
+        ),
+        CheckConstraint(
+            "bottom_elevation IS NULL OR top_elevation > bottom_elevation",
+            name="ck_members_column_elevation_bounds_ordered",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
@@ -428,7 +496,7 @@ class Member(Base):
     # Parametric Positioning (Source of Truth)
     grid_id_x = Column(UUID(as_uuid=True), ForeignKey("grids.id"), nullable=True)
     grid_id_y = Column(UUID(as_uuid=True), ForeignKey("grids.id"), nullable=True)
-    
+
     # Relative offsets from the Grid intersection (or Origin if no grid)
     offset_x = Column(Float, nullable=False, default=0.0)
     offset_y = Column(Float, nullable=False, default=0.0)
@@ -446,6 +514,12 @@ class Member(Base):
     width = Column(Float, nullable=True)
     height = Column(Float, nullable=True)
     depth = Column(Float, nullable=True)
+
+    # 柱の用途と上下端（対象階FL基準・m）。既存行は判定不能なのでNULLのまま保つ。
+    column_role = Column(String(32), nullable=True)
+    bottom_elevation = Column(Float, nullable=True)
+    top_elevation = Column(Float, nullable=True)
+    elevation_reference = Column(String(64), nullable=True)
 
     # Safety & Workflow flags
     is_confirmed = Column(Boolean, default=False)
@@ -534,7 +608,7 @@ class Member(Base):
     # Parent-Child Relationship
     parent_member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"),
                               nullable=True)
-    
+
     # Offsets from Parent (If attached to parent)
     offset_from_parent_x = Column(Float, nullable=True)
     offset_from_parent_y = Column(Float, nullable=True)
@@ -573,6 +647,280 @@ class Member(Base):
                             cascade="all, delete-orphan")
     parent = relationship("Member", remote_side=[id], foreign_keys=[parent_member_id],
                           backref="children")
+
+
+class ImportSession(Base):
+    """AI図面取込を、再読取せず保留・再開するための作業単位。"""
+
+    __tablename__ = "import_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'EXTRACTING', 'INCOMPLETE', 'REVIEW_READY', "
+            "'READY', 'COMMITTING', 'APPLIED', 'FAILED', 'CANCELLED', 'EXPIRED')",
+            name="ck_import_sessions_status",
+        ),
+        CheckConstraint(
+            "mode IN ('replace', 'append')",
+            name="ck_import_sessions_mode",
+        ),
+        CheckConstraint("page > 0", name="ck_import_sessions_page_positive"),
+        CheckConstraint("version > 0", name="ck_import_sessions_version_positive"),
+        Index(
+            "ix_import_sessions_organization_status",
+            "organization_id",
+            "status",
+        ),
+        Index(
+            "ix_import_sessions_project_created_at",
+            "project_id",
+            "created_at",
+        ),
+        Index("ix_import_sessions_floor_status", "floor_id", "status"),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=func.gen_random_uuid(),
+    )
+    organization_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "organizations.id",
+            name="fk_import_sessions_organization_id_organizations",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    project_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "projects.id",
+            name="fk_import_sessions_project_id_projects",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    floor_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "floors.id",
+            name="fk_import_sessions_floor_id_floors",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    drawing_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "drawings.id",
+            name="fk_import_sessions_drawing_id_drawings",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    extraction_task_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "background_tasks.id",
+            name="fk_import_sessions_extraction_task_id_background_tasks",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    commit_task_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "background_tasks.id",
+            name="fk_import_sessions_commit_task_id_background_tasks",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    created_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            name="fk_import_sessions_created_by_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    status = Column(String(32), nullable=False, default="PENDING", server_default="PENDING")
+    mode = Column(String(16), nullable=False, default="replace", server_default="replace")
+    page = Column(Integer, nullable=False, default=1, server_default="1")
+    source_sha256 = Column(String(64), nullable=False)
+    rendered_sha256 = Column(String(64), nullable=True)
+    source_path = Column(Text, nullable=True)
+    owns_source = Column(Boolean, nullable=False, default=False, server_default="false")
+    input_fingerprint = Column(String(64), nullable=True)
+    extraction_summary = Column(JSONB, nullable=True)
+    warnings = Column(JSONB, nullable=True)
+    building_dimensions = Column(JSONB, nullable=True)
+    tile_plan = Column(JSONB, nullable=True)
+    extraction_metadata = Column(JSONB, nullable=True)
+    version = Column(Integer, nullable=False, default=1, server_default="1")
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ImportCandidate(Base):
+    """AI抽出後、正式な部材へ反映する前に確認する候補。"""
+
+    __tablename__ = "import_candidates"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "ordinal",
+            name="uq_import_candidates_session_ordinal",
+        ),
+        CheckConstraint(
+            "column_role IS NULL OR column_role IN "
+            "('FOUNDATION_COLUMN', 'STOREY_COLUMN', 'TOP_COLUMN', 'UNKNOWN')",
+            name="ck_import_candidates_column_role",
+        ),
+        CheckConstraint(
+            "(bottom_elevation IS NULL AND top_elevation IS NULL) OR "
+            "(bottom_elevation IS NOT NULL AND top_elevation IS NOT NULL)",
+            name="ck_import_candidates_elevation_bounds_paired",
+        ),
+        CheckConstraint(
+            "bottom_elevation IS NULL OR top_elevation > bottom_elevation",
+            name="ck_import_candidates_elevation_bounds_ordered",
+        ),
+        CheckConstraint("version > 0", name="ck_import_candidates_version_positive"),
+        Index(
+            "ix_import_candidates_session_review",
+            "session_id",
+            "requires_review",
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=func.gen_random_uuid(),
+    )
+    session_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "import_sessions.id",
+            name="fk_import_candidates_session_id_import_sessions",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    ordinal = Column(Integer, nullable=False)
+    member_type = Column(String(16), nullable=False)
+    name = Column(String(255), nullable=False)
+    original_payload = Column(JSONB, nullable=False)
+    candidate_payload = Column(JSONB, nullable=False)
+    column_role = Column(String(32), nullable=True)
+    bottom_elevation = Column(Float, nullable=True)
+    top_elevation = Column(Float, nullable=True)
+    height = Column(Float, nullable=True)
+    pos_z = Column(Float, nullable=True)
+    elevation_reference = Column(String(64), nullable=True)
+    requires_review = Column(Boolean, nullable=False, default=False, server_default="false")
+    review_reasons = Column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    human_corrected = Column(Boolean, nullable=False, default=False, server_default="false")
+    version = Column(Integer, nullable=False, default=1, server_default="1")
+    reviewed_by = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            name="fk_import_candidates_reviewed_by_users",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+    )
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ImportTileCheckpoint(Base):
+    """タイル単位の再開点。画像やAIの生応答は保存しない。"""
+
+    __tablename__ = "import_tile_checkpoints"
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id",
+            "page",
+            "tile_id",
+            name="uq_import_tile_checkpoints_session_page_tile",
+        ),
+        CheckConstraint("page > 0", name="ck_import_tile_checkpoints_page_positive"),
+        CheckConstraint(
+            "tile_id >= 0",
+            name="ck_import_tile_checkpoints_tile_id_nonnegative",
+        ),
+        CheckConstraint("row >= 0", name="ck_import_tile_checkpoints_row_nonnegative"),
+        CheckConstraint("col >= 0", name="ck_import_tile_checkpoints_col_nonnegative"),
+        CheckConstraint(
+            "status IN ('PENDING', 'COMPLETED', 'FAILED')",
+            name="ck_import_tile_checkpoints_status",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_import_tile_checkpoints_attempt_count_nonnegative",
+        ),
+        Index(
+            "ix_import_tile_checkpoints_session_status",
+            "session_id",
+            "status",
+        ),
+    )
+
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid4,
+        server_default=func.gen_random_uuid(),
+    )
+    session_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "import_sessions.id",
+            name="fk_import_tile_checkpoints_session_id_import_sessions",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    page = Column(Integer, nullable=False)
+    tile_id = Column(Integer, nullable=False)
+    row = Column(Integer, nullable=False)
+    col = Column(Integer, nullable=False)
+    tile_metadata = Column(JSONB, nullable=False)
+    normalized_result = Column(JSONB, nullable=True)
+    result_sha256 = Column(String(64), nullable=True)
+    status = Column(String(16), nullable=False, default="PENDING", server_default="PENDING")
+    attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
+    error_code = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at = Column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
 
 
 class CalculationHistory(Base):
@@ -802,10 +1150,16 @@ class Drawing(Base):
     project_id = Column(UUID(as_uuid=True),
                         ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     filename = Column(String(255), nullable=False)   # 元のファイル名（表示用）
-    mime = Column(String(64), nullable=False)        # application/pdf | image/png | image/jpeg
+    # JWW・PDF と Pillow で検証/PNG正規化できる画像形式
+    mime = Column(String(64), nullable=False)
     size_bytes = Column(Integer, nullable=False)
     page_count = Column(Integer, nullable=False, default=1)
     path = Column(String(512), nullable=False)       # サーバ内の実体パス
+    # 旧保管データと、現行の「全画像フレームを完全decode」検証済みデータを
+    # 区別する。version が現行かつ sha256 が実体と一致する場合だけ、頁ごとの
+    # 再処理で全フレーム検証を省略してよい（旧行は NULL → 初回利用時に再検証）。
+    content_sha256 = Column(String(64), nullable=True)
+    content_validation_version = Column(String(64), nullable=True)
     # AI頁役割分類の保存（WS-E・2026-07-31）。分類は既定値であって固定でない
     # （一括取込ウィザードで人間が上書きした値が実行計画になる）
     page_roles = Column(JSONB, nullable=True)
@@ -817,7 +1171,8 @@ class UnitPrice(Base):
 
     内訳書の単価列を自動で埋めるための組織別マスタ。
     item_key の体系:
-        CORE:{型枠種別}:{部位区分}                             ← 部位を問わない既定（旧キー・廃止しない）
+        CORE:{型枠種別}:{部位区分}
+            ← 部位を問わない既定（旧キー・廃止しない）
         CORE:{型枠種別}:{部位区分}:{部位グループ}              ← 部位別（2026-08-03 段階3-1）
         CORE:{型枠種別}:{部位区分}:{部位グループ}:{階高区分}   ← 支保工の階高別（段階3-2）
         SPECIAL:{型} / AUX:{名称} / HW:{名称}

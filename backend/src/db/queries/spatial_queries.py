@@ -41,7 +41,12 @@ Separated from SpatialCalculationServiceV2 for better maintainability and readab
 
 from sqlalchemy import text
 
+from src.db.geometry_hash import (
+    explicit_geometry_hash_sql_expression,
+    geometry_hash_sql_expression,
+)
 from src.services.calculation_constants import PRIORITY_MAP
+from src.services.special_formwork_service import SPECIAL_TYPES
 
 # === Index Creation ===
 CREATE_INDEX_SOLID_GIST = text("""
@@ -251,15 +256,119 @@ SNAP_TO_GRID_Y = text("""
 """)
 
 # === Geometry Generation ===
+# 寸法入力は1mm単位でも、中心座標は奇数mm寸法の半分（0.5mm）になり得る。
+# 旧版は中心を先に1mmへ丸め、さらに1mmグリッドへsnapしていたため、例えば
+# 10.525mの梁が10.526mへ膨らんだ。境界を0.5mmグリッドへ直接snapすれば、
+# mm単位の寸法とその半分の中心座標を同時に正確に表現できる。
+# ⚠ 全2D geometryを矩形へ置換するため、AI取込等「パラメータ由来と確定した」経路専用。
+# 通常再計算は下のREFRESH_DERIVED_POLYGONS_FOR_ALGORITHMを使う。
 GENERATE_POLYGONS = text("""
 UPDATE members m SET geometry = ST_SnapToGrid(ST_MakeEnvelope(
-        ROUND(m.pos_x::numeric, 3)::float - ROUND(m.width::numeric, 3)::float/2, 
-        ROUND(m.pos_y::numeric, 3)::float - ROUND(m.depth::numeric, 3)::float/2,
-        ROUND(m.pos_x::numeric, 3)::float + ROUND(m.width::numeric, 3)::float/2, 
-        ROUND(m.pos_y::numeric, 3)::float + ROUND(m.depth::numeric, 3)::float/2, 0
-    ), 0.001)
+        m.pos_x - ROUND(m.width::numeric, 3)::float/2,
+        m.pos_y - ROUND(m.depth::numeric, 3)::float/2,
+        m.pos_x + ROUND(m.width::numeric, 3)::float/2,
+        m.pos_y + ROUND(m.depth::numeric, 3)::float/2, 0
+    ), 0.0005)
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id
   AND m.width IS NOT NULL AND m.depth IS NOT NULL;
+""")
+
+# 通常再計算で使う形状分類の共通SQL。
+# schemaにprovenance列がないため、軸平行5点矩形かどうかと宣言寸法との一致を使う。
+# 中心差だけを分類条件にすると、cascade_grid_move等でposだけ10mm動いた導出矩形を
+# 見失い、古い位置の形状へ新hashを保存してしまう。旧snap誤差内の中心一致、または
+# grid紐付きという明示provenanceがあり、寸法も一致する矩形をcurrent posへ再生成する。
+_CURRENT_PARAMETER_ENVELOPE_SQL = """
+ST_SnapToGrid(ST_MakeEnvelope(
+    m.pos_x - ROUND(m.width::numeric, 3)::float/2,
+    m.pos_y - ROUND(m.depth::numeric, 3)::float/2,
+    m.pos_x + ROUND(m.width::numeric, 3)::float/2,
+    m.pos_y + ROUND(m.depth::numeric, 3)::float/2, 0
+), 0.0005)
+""".strip()
+
+_AXIS_ALIGNED_RECTANGLE_SQL = """
+m.geometry IS NOT NULL
+AND NOT ST_IsEmpty(m.geometry)
+AND ST_IsValid(m.geometry)
+AND ST_NPoints(m.geometry) = 5
+AND ST_Equals(m.geometry, ST_Envelope(m.geometry))
+""".strip()
+
+# 形状中心が旧snap誤差内なら直前までparameterと整合していたと判断できる。
+# それを超える移動は、実運用でposを直接cascadeするgrid紐付き行だけを同期対象にする。
+# これにより、posを原点のまま絶対座標WKTを持つ明示矩形を誤って再中心化しない。
+_POSITION_SYNC_PROVENANCE_SQL = """
+m.grid_id_x IS NOT NULL
+OR m.grid_id_y IS NOT NULL
+OR (
+    ABS(m.pos_x - (ST_XMin(m.geometry) + ST_XMax(m.geometry)) / 2) <= 0.001
+    AND ABS(m.pos_y - (ST_YMin(m.geometry) + ST_YMax(m.geometry)) / 2) <= 0.001
+)
+""".strip()
+
+_DERIVED_RECTANGLE_DIMENSIONS_MATCH_SQL = f"""
+({_AXIS_ALIGNED_RECTANGLE_SQL})
+AND m.width IS NOT NULL
+AND m.depth IS NOT NULL
+AND ABS(
+    ROUND((ST_XMax(m.geometry) - ST_XMin(m.geometry))::numeric, 3)
+    - ROUND(m.width::numeric, 3)
+) <= 0.001
+AND ABS(
+    ROUND((ST_YMax(m.geometry) - ST_YMin(m.geometry))::numeric, 3)
+    - ROUND(m.depth::numeric, 3)
+) <= 0.001
+AND ({_POSITION_SYNC_PROVENANCE_SQL})
+""".strip()
+
+_VALID_NON_RECTANGLE_SQL = f"""
+m.geometry IS NOT NULL
+AND NOT ST_IsEmpty(m.geometry)
+AND ST_IsValid(m.geometry)
+AND NOT ({_AXIS_ALIGNED_RECTANGLE_SQL})
+""".strip()
+
+# 通常再計算用の安全な2D geometry同期。
+# - NULL / provenanceと寸法が一致する軸平行矩形: current parameter envelopeへ再生成
+# - provenanceを確認できる非矩形DXF等: bbox中心からposへの差だけ平行移動し輪郭保持
+# - 寸法不一致の軸平行矩形: 明示形状の可能性があるため触らない
+# 同位置の非矩形はUPDATE対象にしないので、algorithm version移行だけならEWKBも不変。
+REFRESH_DERIVED_POLYGONS_FOR_ALGORITHM = text(f"""
+UPDATE members m
+SET geometry = CASE
+        WHEN m.geometry IS NULL
+          OR ({_DERIVED_RECTANGLE_DIMENSIONS_MATCH_SQL})
+        THEN {_CURRENT_PARAMETER_ENVELOPE_SQL}
+        ELSE ST_Translate(
+            m.geometry,
+            m.pos_x - (ST_XMin(m.geometry) + ST_XMax(m.geometry)) / 2,
+            m.pos_y - (ST_YMin(m.geometry) + ST_YMax(m.geometry)) / 2
+        )
+    END
+FROM floors f
+WHERE m.floor_id = f.id
+  AND f.project_id = :project_id
+  AND (
+      (
+          m.geometry IS NULL
+          AND m.width IS NOT NULL
+          AND m.depth IS NOT NULL
+      )
+      OR ({_DERIVED_RECTANGLE_DIMENSIONS_MATCH_SQL})
+      OR (
+          ({_VALID_NON_RECTANGLE_SQL})
+          AND m.pos_x IS NOT NULL
+          AND m.pos_y IS NOT NULL
+          AND ({_POSITION_SYNC_PROVENANCE_SQL})
+          AND (
+              ABS(m.pos_x - (ST_XMin(m.geometry) + ST_XMax(m.geometry)) / 2)
+                  > 0.000000001
+              OR ABS(m.pos_y - (ST_YMin(m.geometry) + ST_YMax(m.geometry)) / 2)
+                  > 0.000000001
+          )
+      )
+  );
 """)
 
 GENERATE_SOLIDS = text("""
@@ -276,12 +385,15 @@ GENERATE_SOLIDS = text("""
 -- Z なし立体を返し、Z 型の solid_geometry 列が拒否して UPDATE 全体（=取込・積算）が
 -- 死ぬため対象から外す（特殊型枠は A式専用で立体不要・2026-07-28 実測で根治）
 UPDATE members m SET solid_geometry = ST_Translate(ST_Extrude(
-        ST_Force3D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001))), 0, 0,
+        ST_Force3D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005))), 0, 0,
         GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
-    ), 0, 0, ROUND((COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)
-                    - COALESCE(m.height, 3.0) / 2.0)::numeric, 3)::float)
+    ), 0, 0, (
+        ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
+        + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
+        - GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001) / 2.0
+    )::float)
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
-  AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.001)));
+  AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005)));
 """)
 
 # === Formwork Calculation (v4.0) ===
@@ -568,19 +680,19 @@ DIFF_CLUSTER_MEMBER = text("""
 
 # 人が1部材を直した直後の再生成。GENERATE_SOLIDS と同じ Z 規約でなければならない
 # （ここだけ elevation を足し忘れると、編集した部材だけが 1F の高さへ落ちる）。
-UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
+UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""
     UPDATE members m SET
-        geometry = ST_SnapToGrid(ST_MakeEnvelope(
-            m.pos_x - m.width/2, m.pos_y - m.depth/2,
-            m.pos_x + m.width/2, m.pos_y + m.depth/2, 0
-        ), 0.001),
+        geometry = {_CURRENT_PARAMETER_ENVELOPE_SQL},
         solid_geometry = ST_Translate(ST_Extrude(
-            ST_MakeValid(ST_SnapToGrid(ST_MakeEnvelope(
-                m.pos_x - m.width/2, m.pos_y - m.depth/2,
-                m.pos_x + m.width/2, m.pos_y + m.depth/2, 0
-            ), 0.001)), 0, 0, GREATEST(COALESCE(m.height, 3.0), 0.001)
-        ), 0, 0, COALESCE(m.pos_z, 0) + COALESCE(f.elevation, 0)
-                 - COALESCE(m.height, 3.0) / 2.0)
+            ST_Force3D(ST_MakeValid({_CURRENT_PARAMETER_ENVELOPE_SQL})), 0, 0,
+            GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
+        ), 0, 0, (
+            ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
+            + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
+            - GREATEST(
+                ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001
+            ) / 2.0
+        )::float)
     FROM floors f
     WHERE m.floor_id = f.id AND m.id = :mid
 """)
@@ -590,51 +702,71 @@ UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text("""
 # Phase 1: キャッシュ戦略 - 変更検出クエリ
 # =============================================================================
 
-# ジオメトリハッシュの材料（2026-08-02 段階2で floors.elevation を追加）:
-#   width, height, depth, pos_x, pos_y, pos_z, floors.elevation, type
+# ジオメトリハッシュの材料:
+#   algorithm version, width, height, depth, pos_x, pos_y, pos_z,
+#   floors.elevation, type
 # pos_z は階内相対なので世界座標は pos_z + elevation で決まる。elevation を材料に
 # 入れないと「階の高さを直す → 再計算 → キャッシュヒットで丸ごとスキップ」となり、
 # 古い高さのまま『計算済み』表示になる（新しい沈黙を作らないための必須条件）。
-# 材料を1つ増やしたので、この変更後の初回だけ全部材が「変更あり」と判定され再計算される。
-#
-# ⚠ 下の COMPUTE_GEOMETRY_HASH は floors を参照できない断片で、かつ現在どこからも
-#   使われていない（実際に使われるのは FIND_CHANGED_MEMBERS / CHECK_CACHE_HIT /
-#   UPDATE_GEOMETRY_HASHES の3つ）。使う時は floors 結合を前提に作り直すこと。
-COMPUTE_GEOMETRY_HASH = text("""
-    encode(
-        sha256(
-            (ROUND(COALESCE(width, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(height, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(depth, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
-             COALESCE(type, 'OTH'))::bytea
-        ), 'hex'
+# versionと材料順は src.db.geometry_hash がPython/SQL双方の唯一の正典。
+_GEOMETRY_HASH_SQL = geometry_hash_sql_expression("m", "f")
+_EXPLICIT_GEOMETRY_HASH_SQL = explicit_geometry_hash_sql_expression("m", "f")
+
+# cacheがB系統の完了を要求する母集団。soft-delete済み行は数量対象外であり、正式な
+# 特殊型枠7種は形状が正当に縮退し得るA専用型なので、2D/solid/hashを要求しない。
+# CHECK / changed検出 / ineligible count / hash保存の全てが必ずこのscopeを共有する。
+_SPECIAL_TYPES_SQL = ", ".join(
+    f"'{member_type}'" for member_type in SPECIAL_TYPES
+)
+_GEOMETRY_CACHE_MEMBER_SCOPE_SQL = f"""
+COALESCE(m.is_deleted, false) = false
+AND COALESCE(m.type, '') NOT IN ({_SPECIAL_TYPES_SQL})
+""".strip()
+
+# hashを保存してよい形状の条件。形状とparameterが食い違うhash済み矩形へcurrent hashを
+# 保存すると、次回はcache hitして旧位置・旧寸法が恒久化する。実体が存在し、current
+# envelopeと一致する導出矩形だけを標準parameter hashのeligibleとする。
+# NULL/EMPTYおよび全非矩形は標準hashへ入れない（非矩形はEWKB入りnamespaceを使う）。
+_GEOMETRY_CACHE_ELIGIBLE_SQL = f"""
+m.geometry IS NOT NULL
+AND NOT ST_IsEmpty(m.geometry)
+AND ST_IsValid(m.geometry)
+AND ({_AXIS_ALIGNED_RECTANGLE_SQL})
+AND m.width IS NOT NULL
+AND m.depth IS NOT NULL
+AND ST_Equals(m.geometry, {_CURRENT_PARAMETER_ENVELOPE_SQL})
+""".strip()
+
+# parameter由来の軸平行矩形でないと形状から安全に判別できる、有効な明示geometry。
+# 標準hashとは別namespaceに入れ、実形状EWKBもhash材料にする。寸法欠損・位置不整合の
+# 軸平行矩形は由来を判別できないため、explicitへ昇格させずcache missを維持する。
+_EXPLICIT_GEOMETRY_CACHE_ELIGIBLE_SQL = _VALID_NON_RECTANGLE_SQL
+
+# CHECK / changed検出 / ineligible countが必ず共有するcache-valid契約。
+# hash文字列だけでなく、2D eligibilityと導出solidの存在も同時に満たす必要がある。
+# PolyhedralSurfaceへST_IsValidは使えないため、solidは非NULLだけを確認する。
+_GEOMETRY_CACHE_VALID_SQL = f"""
+m.solid_geometry IS NOT NULL
+AND (
+    (
+        m.geometry_hash = {_GEOMETRY_HASH_SQL}
+        AND ({_GEOMETRY_CACHE_ELIGIBLE_SQL})
     )
-""")
+    OR (
+        m.geometry_hash = {_EXPLICIT_GEOMETRY_HASH_SQL}
+        AND ({_EXPLICIT_GEOMETRY_CACHE_ELIGIBLE_SQL})
+    )
+)
+""".strip()
 
 # 変更された部材を特定（ハッシュ比較）
-FIND_CHANGED_MEMBERS = text("""
+FIND_CHANGED_MEMBERS = text(f"""
     SELECT m.id, m.type, m.name
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
-      AND (
-          m.geometry_hash IS NULL
-          OR m.geometry_hash != encode(
-              sha256(
-                  (ROUND(COALESCE(m.width, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(m.height, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(m.depth, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(m.pos_x, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(m.pos_y, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(m.pos_z, 0)::numeric, 3)::text || ':' ||
-                   ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
-                   COALESCE(m.type, 'OTH'))::bytea
-              ), 'hex'
-          )
-      )
+      AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+      AND NOT COALESCE(({_GEOMETRY_CACHE_VALID_SQL}), FALSE)
 """)
 
 # 変更部材に影響を受ける「被害者」部材を特定
@@ -655,22 +787,27 @@ FIND_VICTIM_MEMBERS_BY_CHANGED = text("""
 """)
 
 # ハッシュを一括更新
-UPDATE_GEOMETRY_HASHES = text("""
+UPDATE_GEOMETRY_HASHES = text(f"""
     UPDATE members m
-    SET geometry_hash = encode(
-        sha256(
-            (ROUND(COALESCE(width, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(height, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(depth, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
-             ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
-             COALESCE(type, 'OTH'))::bytea
-        ), 'hex'
-    )
+    SET geometry_hash = CASE
+        WHEN ({_GEOMETRY_CACHE_ELIGIBLE_SQL}) THEN {_GEOMETRY_HASH_SQL}
+        WHEN ({_EXPLICIT_GEOMETRY_CACHE_ELIGIBLE_SQL})
+        THEN {_EXPLICIT_GEOMETRY_HASH_SQL}
+        ELSE m.geometry_hash
+    END
     FROM floors f
-    WHERE m.floor_id = f.id AND f.project_id = :project_id
+    WHERE m.floor_id = f.id
+      AND f.project_id = :project_id
+      AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+""")
+
+COUNT_GEOMETRY_HASH_INELIGIBLE = text(f"""
+    SELECT COUNT(*)
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :project_id
+      AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+      AND NOT COALESCE(({_GEOMETRY_CACHE_VALID_SQL}), FALSE)
 """)
 
 
@@ -782,27 +919,17 @@ GET_TOTAL_MEMBER_COUNT = text("""
 """)
 
 # 計算スキップ可能かチェック（キャッシュヒット判定）
-CHECK_CACHE_HIT = text("""
+CHECK_CACHE_HIT = text(f"""
     SELECT 
         COUNT(*) as total,
         SUM(CASE WHEN geometry_hash IS NOT NULL THEN 1 ELSE 0 END) as with_hash,
         SUM(CASE 
-            WHEN geometry_hash = encode(
-                sha256(
-                    (ROUND(COALESCE(width, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(height, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(depth, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_x, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_y, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(pos_z, 0)::numeric, 3)::text || ':' ||
-                     ROUND(COALESCE(f.elevation, 0)::numeric, 3)::text || ':' ||
-                     COALESCE(type, 'OTH'))::bytea
-                ), 'hex'
-            ) THEN 1 ELSE 0
+            WHEN COALESCE(({_GEOMETRY_CACHE_VALID_SQL}), FALSE) THEN 1 ELSE 0
         END) as cache_hit
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
+      AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
 """)
 
 

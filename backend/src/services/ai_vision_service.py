@@ -1,9 +1,12 @@
 
+import json
 import logging
 from typing import Any
 from uuid import UUID
 
 from src.services.gemini_service import GeminiService
+from src.config import settings
+from src.services.anthropic_service import AnthropicService
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +33,22 @@ class AIVisionService:
         # api_key・モデル名は管理画面で登録した組織別値
         # （未指定時は GeminiService が env → ハードコード既定へフォールバック）
         # on_status は 429待機・モデル切替の実況を進捗カードへ流す口（2026-08-06 S5・素通し）
-        self.gemini = GeminiService(api_key=api_key, model_pro=model_pro,
+        provider_class = AnthropicService if settings.AI_PROVIDER == "anthropic" else GeminiService
+        self.gemini = provider_class(api_key=api_key, model_pro=model_pro,
                                     model_flash=model_flash, on_status=on_status)
+        # タイル列は逐次処理する。同じ取込でpro→flashへ切り替わった後に
+        # 各タイルで再びpro失敗を待たない。単一画像経路は常に従来どおりpro開始。
+        self._tiled_use_pro = True
+
+    async def _analyze_tiled(self, **kwargs) -> dict[str, Any]:
+        use_pro = self._tiled_use_pro
+        result = await self.gemini.analyze_with_prompt(
+            **kwargs,
+            use_pro=use_pro,
+        )
+        if isinstance(result, dict) and result.get("model_fallback") is True:
+            self._tiled_use_pro = False
+        return result
 
     async def extract_anchor_layout(
         self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"
@@ -281,6 +298,235 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         except Exception as e:
             logger.exception(f"Unexpected error in AIVisionService: {e}")
             return {"success": False, "error": str(e)}
+
+    async def extract_anchor_context(
+        self, image_data: bytes, project_id: UUID, mime_type: str = "image/png"
+    ) -> dict[str, Any]:
+        """Extract one page-wide coordinate/grid context from a small overview.
+
+        The response deliberately excludes ``members``.  Enumerating members on the
+        overview would recreate the large-output failure that tiling is intended to
+        remove and could disagree with the detailed tile observations.
+        """
+
+        logger.info("Starting tiled anchor context extraction for project %s", project_id)
+        system_prompt = """あなたは型枠積算用の建築構造図面を読む専門家です。
+この画像は、後続の複数タイルが共通利用する全頁overviewです。
+
+次の全体文脈だけを読み取ってください。部材を列挙しないでください。
+- page_type と page_type_reason（伏図なら FLOOR_PLAN）
+- building_dimensions.width / depth（m）
+- X方向・Y方向それぞれの全通り芯ラベルとグローバル位置(m)
+  grid_labels_x / grid_labels_y は label と position の明示的な表にする
+  Xは西を0として東へ、Yは南を0として北へ同じ座標系で増加させる
+  width / depth はそれぞれ最外X/Y通り間の距離にする
+- 後続タイルの正典アンカーは「最東のX通り × 最南のY通り」の交点とする
+  アンカー自体をAI応答に追加せず、通り芯表から後段が決定的に導出する
+- scale_info.unit / scale
+
+同じ正規化ラベルに矛盾する位置を作らないでください。
+読めない値を推測で埋めず、見えている全頁情報だけを返してください。"""
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "page_type": {"type": "STRING"},
+                "page_type_reason": {"type": "STRING", "nullable": True},
+                "building_dimensions": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "width": {"type": "NUMBER"},
+                        "depth": {"type": "NUMBER"},
+                        "grid_spacings_x": {
+                            "type": "ARRAY",
+                            "items": {"type": "NUMBER"},
+                            "nullable": True,
+                        },
+                        "grid_spacings_y": {
+                            "type": "ARRAY",
+                            "items": {"type": "NUMBER"},
+                            "nullable": True,
+                        },
+                        "grid_labels_x": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING"},
+                                    "position": {"type": "NUMBER"},
+                                },
+                                "required": ["label", "position"],
+                            },
+                        },
+                        "grid_labels_y": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "label": {"type": "STRING"},
+                                    "position": {"type": "NUMBER"},
+                                },
+                                "required": ["label", "position"],
+                            },
+                        },
+                    },
+                    "required": ["width", "depth", "grid_labels_x", "grid_labels_y"],
+                },
+                "scale_info": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "unit": {"type": "STRING"},
+                        "scale": {"type": "STRING"},
+                    },
+                    "nullable": True,
+                },
+            },
+            "required": ["page_type", "building_dimensions"],
+        }
+        try:
+            return await self._analyze_tiled(
+                image_data=image_data,
+                system_prompt=system_prompt,
+                user_prompt="全タイル共通の頁文脈だけを抽出してください。",
+                response_schema=response_schema,
+                mime_type=mime_type,
+            )
+        except Exception as exc:
+            logger.exception("Unexpected error in extract_anchor_context: %s", exc)
+            from src.core.error_codes import classify_exception, user_message
+
+            code = classify_exception(exc)
+            return {
+                "success": False,
+                "error": user_message(code) if code != "E_INTERNAL" else str(exc),
+                "error_code": code,
+                "error_detail": str(exc),
+            }
+
+    async def extract_anchor_tile(
+        self,
+        image_data: bytes,
+        global_context: dict[str, Any],
+        tile_metadata: dict[str, Any],
+        project_id: UUID,
+        mime_type: str = "image/png",
+    ) -> dict[str, Any]:
+        """Extract member observations from one crop using a shared page context."""
+
+        logger.info(
+            "Starting anchor tile extraction for project %s tile %s",
+            project_id,
+            tile_metadata.get("tile_id"),
+        )
+        system_prompt = """あなたは型枠積算用の構造伏図を読む専門家です。
+この画像は全頁の一部を切り抜いたタイルです。
+
+厳守事項:
+- すべてのタイルで同じグローバル座標系と同じアンカーを使う。
+- global_context.canonical_anchor の正規化済みlabel/positionが全タイル共通の正典アンカーである。
+- 通り芯で座標を特定できない場合だけ、relative_x / relative_y をその
+  canonical_anchor からのm単位の距離（東・北を正）で返す。
+  relative_x = member_global_x - canonical_anchor.grid_x.position
+  relative_y = member_global_y - canonical_anchor.grid_y.position
+- 切り抜き境界は部材端ではない。境界で途切れて見えても、部材寸法をcrop寸法にしない。
+- 重複領域に見える部材も省略せず報告する。後段が決定論的に統合する。
+- このタイルに見えない部材を創作しない。
+- 点部材（COL/FND等）は grid_x と grid_y を必ず報告する。
+- X方向の線形部材は from_grid / to_grid にX通り、grid_yに直交するY通りを書く。
+- Y方向の線形部材は from_grid / to_grid にY通り、grid_xに直交するX通りを書く。
+- 通り芯を特定できなければnullとし、推測でラベルを作らない。
+- width / depth / height / pos_z / relative_x / relative_y はm単位で返す。
+  properties 内の riser / tread / pitch_mm はmm単位で返す。
+- bbox_2d はこのタイル左上=(0,0)、右下=(1,1)のtile-local座標で返す。
+
+出力は members だけにし、building_dimensionsや別タイルの部材は返さない。"""
+        context_payload = {
+            "page_type": global_context.get("page_type"),
+            "building_dimensions": global_context.get("building_dimensions"),
+            "scale_info": global_context.get("scale_info"),
+            "canonical_anchor": global_context.get("canonical_anchor"),
+        }
+        metadata_payload = {
+            key: tile_metadata.get(key)
+            for key in ("tile_id", "row", "col", "page_size", "window_px", "core_px")
+        }
+        member_properties = {
+            "type": {"type": "STRING"},
+            "name": {"type": "STRING"},
+            "width": {"type": "NUMBER", "nullable": True},
+            "depth": {"type": "NUMBER", "nullable": True},
+            "height": {"type": "NUMBER", "nullable": True},
+            "pos_z": {"type": "NUMBER", "nullable": True},
+            "is_anchor": {"type": "BOOLEAN", "nullable": True},
+            "relative_x": {"type": "NUMBER", "nullable": True},
+            "relative_y": {"type": "NUMBER", "nullable": True},
+            "pickup_order": {"type": "INTEGER", "nullable": True},
+            "confidence": {"type": "NUMBER", "nullable": True},
+            "grid_x": {"type": "STRING", "nullable": True},
+            "grid_y": {"type": "STRING", "nullable": True},
+            "grid_location": {"type": "STRING", "nullable": True},
+            "from_grid": {"type": "STRING", "nullable": True},
+            "to_grid": {"type": "STRING", "nullable": True},
+            "direction": {"type": "STRING", "nullable": True},
+            "bbox_2d": {
+                "type": "ARRAY",
+                "items": {"type": "NUMBER"},
+            },
+            "properties": {
+                "type": "OBJECT",
+                "properties": {
+                    "step_count": {"type": "NUMBER", "nullable": True},
+                    "riser": {"type": "NUMBER", "nullable": True},
+                    "tread": {"type": "NUMBER", "nullable": True},
+                    "pitch_mm": {"type": "NUMBER", "nullable": True},
+                    "count": {"type": "INTEGER", "nullable": True},
+                },
+                "nullable": True,
+            },
+        }
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "members": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": member_properties,
+                        "required": ["type", "name", "bbox_2d"],
+                    },
+                }
+            },
+            "required": ["members"],
+        }
+        try:
+            context_json = json.dumps(
+                context_payload, ensure_ascii=False, sort_keys=True
+            )
+            metadata_json = json.dumps(
+                metadata_payload, ensure_ascii=False, sort_keys=True
+            )
+            user_prompt = (
+                "以下の全頁文脈とタイル位置を固定して、このcrop内に見える部材だけを抽出してください。\n"
+                f"global_context={context_json}\n"
+                f"tile_metadata={metadata_json}"
+            )
+            return await self._analyze_tiled(
+                image_data=image_data,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                response_schema=response_schema,
+                mime_type=mime_type,
+            )
+        except Exception as exc:
+            logger.exception("Unexpected error in extract_anchor_tile: %s", exc)
+            from src.core.error_codes import classify_exception, user_message
+
+            code = classify_exception(exc)
+            return {
+                "success": False,
+                "error": user_message(code) if code != "E_INTERNAL" else str(exc),
+                "error_code": code,
+                "error_detail": str(exc),
+            }
 
     async def classify_page(
         self, image_data: bytes, mime_type: str = "image/png"

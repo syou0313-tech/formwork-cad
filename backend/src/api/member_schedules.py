@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from src.api.deps import (
     get_current_org_id,
@@ -23,8 +24,11 @@ from src.api.deps import (
 from src.core.permissions import Role, has_permission
 from src.db.models import MemberSchedule, Project, User
 from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.drawing_service import MAX_DRAWING_BYTES
 from src.services.member_schedule_service import (
-    MemberScheduleService, normalize_floor_scope, normalize_symbol,
+    MemberScheduleService,
+    normalize_floor_scope,
+    normalize_symbol,
 )
 
 logger = logging.getLogger(__name__)
@@ -84,7 +88,10 @@ async def import_schedule(
     project_id: UUID,
     file: UploadFile | None = File(None),
     drawing_id: UUID | None = Query(None, description="保管済み図面のID（file の代わりに参照）"),
-    page: int = Query(1, ge=1, description="PDF の場合に読み取るページ番号（1始まり）"),
+    page: int = Query(
+        1, ge=1,
+        description="PDF・複数ページTIFFで読み取るページ番号（JWWは1固定）",
+    ),
     floor_scope: str | None = Query(
         None, max_length=16,
         description="この断面リストが適用される階（'2F' 等）。未指定は '共通'（全階のフォールバック）"),
@@ -97,25 +104,43 @@ async def import_schedule(
     _require_member(current_user)
     await _verify_project(db, project_id, org_id)
 
+    validated_page_count = None
     if drawing_id is not None:
         from src.services.drawing_service import DrawingService
         drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
         if drawing is None:
             raise HTTPException(status_code=404, detail="指定の図面が見つかりません")
         try:
-            content = DrawingService.read_bytes(drawing)
+            content, validated_page_count = await DrawingService.validated_content(db, drawing)
         except FileNotFoundError as e:
             raise HTTPException(status_code=410, detail=str(e))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
     elif file is not None:
-        content = await file.read()
+        content = await file.read(MAX_DRAWING_BYTES + 1)
     else:
         raise HTTPException(status_code=400, detail="file か drawing_id のどちらかを指定してください")
+    if len(content) > MAX_DRAWING_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"ファイルが大きすぎます（上限 "
+                f"{MAX_DRAWING_BYTES // (1024 * 1024)}MB）"
+            ),
+        )
     mime = DrawingPreprocessService.detect_mime(content)
     if mime is None:
-        raise HTTPException(status_code=400,
-                            detail="対応していないファイル形式です（PDF/PNG/JPEG のみ）")
+        raise HTTPException(
+            status_code=400,
+            detail=DrawingPreprocessService.unsupported_format_message(),
+        )
     try:
-        image_bytes, image_mime, _meta = DrawingPreprocessService.prepare_image(content, page=page)
+        prepare_kwargs = {"page": page}
+        if validated_page_count is not None:
+            prepare_kwargs["validated_page_count"] = validated_page_count
+        image_bytes, image_mime, _meta = await run_in_threadpool(
+            DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -125,10 +150,12 @@ async def import_schedule(
         text("SELECT organization_id FROM projects WHERE id = :pid"),
         {"pid": str(project_id)},
     )).first()
-    api_key = await SettingsService.get_gemini_api_key(db, org_row[0]) if org_row else None
+    api_key = await SettingsService.get_ai_api_key(db, org_row[0]) if org_row else None
+    model_pro, model_flash = (await SettingsService.get_ai_models(db, org_row[0])
+                              if org_row else (None, None))
 
     from src.services.ai_vision_service import AIVisionService
-    ai = AIVisionService(api_key=api_key)
+    ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
     result = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
     if not result.get("success"):
         raise HTTPException(status_code=502,

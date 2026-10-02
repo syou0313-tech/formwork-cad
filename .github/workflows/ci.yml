@@ -13,9 +13,9 @@ jobs:
 
     services:
       postgres:
-        image: postgis/postgis:15-3.4
+        image: postgis/postgis:17-3.5
         env:
-          POSTGRES_DB: formwork_test
+          POSTGRES_DB: formwork_ci
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
@@ -44,6 +44,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
+      - name: Install drawing system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils fonts-noto-cjk
+
       - name: Install dependencies
         working-directory: backend
         run: pip install -r requirements.txt
@@ -51,22 +56,40 @@ jobs:
       - name: Run migrations
         working-directory: backend
         env:
-          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/formwork_test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/formwork_ci
           JWT_SECRET_KEY: test-secret-key-for-ci-only
           DEBUG: "true"
         run: alembic upgrade head
 
+      - name: Create isolated fixture database
+        working-directory: backend
+        # conftest creates/drops model tables; migration-only tables stay in formwork_ci.
+        run: |
+          python - <<'PY'
+          import psycopg2
+
+          connection = psycopg2.connect(
+              host="localhost", user="postgres", password="postgres", dbname="formwork_ci"
+          )
+          try:
+              connection.autocommit = True
+              with connection.cursor() as cursor:
+                  cursor.execute("CREATE DATABASE formwork_test_ci")
+          finally:
+              connection.close()
+          PY
+
       - name: Run tests
         working-directory: backend
         env:
-          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/formwork_test
+          DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/formwork_ci
           JWT_SECRET_KEY: test-secret-key-for-ci-only
           DEBUG: "true"
           GEMINI_API_KEY: ""
         run: pytest tests/ -v --tb=short -x
 
   frontend-quality:
-    name: Frontend Type Check & Lint
+    name: Frontend Quality Checks
     runs-on: ubuntu-latest
 
     steps:
@@ -74,7 +97,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -84,9 +107,22 @@ jobs:
 
       - name: Type check
         working-directory: frontend
-        run: npx tsc --noEmit
+        run: |
+          npx next typegen
+          npx tsc --noEmit
+
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=moderate
 
       - name: Lint
         working-directory: frontend
         run: npm run lint
-        continue-on-error: true
+
+      - name: Run tests
+        working-directory: frontend
+        run: npm test -- --run
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build

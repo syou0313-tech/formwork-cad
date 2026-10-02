@@ -1,13 +1,13 @@
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: 'standalone',
+    outputFileTracingRoot: dirname(fileURLToPath(import.meta.url)),
     eslint: {
-        // 警告があってもビルドを続行（Fabric.js v6の型定義問題対応）
+        // 既存のlint負債は別途検査し、型検査はビルドで必須とする。
         ignoreDuringBuilds: true,
-    },
-    typescript: {
-        // 型エラーがあってもビルドを続行
-        ignoreBuildErrors: true,
     },
     async rewrites() {
         // Docker環境: backend コンテナの内部ホスト名を使用
@@ -26,4 +26,3 @@ const nextConfig = {
 };
 
 export default nextConfig;
-

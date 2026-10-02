@@ -322,6 +322,8 @@ class GeminiKeyUpdate(BaseModel):
 class GeminiKeyStatus(BaseModel):
     """Gemini APIキーの設定状態（鍵そのものは含めない）"""
     configured: bool
+    provider: str = "gemini"
+    expires_at: str | None = None
     source: str            # "organization" | "environment" | "none"
     masked: str | None     # 例: "AIza••••••••1a2b"（末尾のみ）
     # S11（2026-08-07）: 組織別モデル名上書き。None=未設定＝既定へフォールバック。
@@ -345,28 +347,38 @@ def _mask_key(key: str) -> str:
     return f"{key[:4]}••••••••{key[-4:]}"
 
 
+def _ai_environment() -> tuple[str, str, str]:
+    if settings.AI_PROVIDER == "anthropic":
+        return settings.ANTHROPIC_API_KEY, settings.ANTHROPIC_MODEL_PRO, settings.ANTHROPIC_MODEL_FLASH
+    return settings.GEMINI_API_KEY, settings.GEMINI_MODEL_PRO, settings.GEMINI_MODEL_FLASH
+
+
 @router.get("/ai-config", response_model=GeminiKeyStatus)
 async def get_ai_config(
     db: AsyncSession = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     """自組織の Gemini APIキー設定状態を取得（鍵本体は返さない）"""
-    org_key = await SettingsService.get_gemini_api_key(db, admin.organization_id)
+    org_key = await SettingsService.get_ai_api_key(db, admin.organization_id)
+    env_key, default_pro, default_flash = _ai_environment()
     # S11: モデル名上書きの現在値（未設定は None＝既定へフォールバック）
-    model_pro, model_flash = await SettingsService.get_gemini_models(
+    model_pro, model_flash = await SettingsService.get_ai_models(
         db, admin.organization_id)
     model_fields = dict(
         model_pro=model_pro, model_flash=model_flash,
-        default_model_pro=settings.GEMINI_MODEL_PRO,
-        default_model_flash=settings.GEMINI_MODEL_FLASH,
+        default_model_pro=default_pro,
+        default_model_flash=default_flash,
+        provider=settings.AI_PROVIDER,
+        expires_at=(settings.ANTHROPIC_API_KEY_EXPIRES_AT or None)
+                   if settings.AI_PROVIDER == "anthropic" and not org_key else None,
     )
     if org_key:
         return GeminiKeyStatus(configured=True, source="organization",
                                masked=_mask_key(org_key), **model_fields)
-    if settings.GEMINI_API_KEY:
+    if env_key:
         return GeminiKeyStatus(
             configured=True, source="environment",
-            masked=_mask_key(settings.GEMINI_API_KEY), **model_fields
+            masked=_mask_key(env_key), **model_fields
         )
     return GeminiKeyStatus(configured=False, source="none", masked=None,
                            **model_fields)
@@ -383,12 +395,13 @@ async def update_ai_config(
     if not key:
         raise HTTPException(status_code=400, detail="APIキーを入力してください")
     # 形式の軽い検証（Google のキーは旧形式 "AIza"（39文字程度）と新形式 "AQ."（可変長）の2系統）
-    if not (key.startswith("AIza") or key.startswith("AQ.")) or len(key) < 30:
+    valid_prefix = key.startswith("sk-ant-") if settings.AI_PROVIDER == "anthropic" else (key.startswith("AIza") or key.startswith("AQ."))
+    if not valid_prefix or len(key) < 30:
         raise HTTPException(
             status_code=400,
-            detail="APIキーの形式が正しくないようです（「AIza」または「AQ.」で始まる文字列をご確認ください）",
+            detail="選択中のAI提供元のAPIキー形式をご確認ください",
         )
-    await SettingsService.set_secret(db, admin.organization_id, GEMINI_API_KEY, key, admin.id)
+    await SettingsService.set_secret(db, admin.organization_id, SettingsService.ai_setting_keys()[0], key, admin.id)
     await db.commit()
     return {"message": "APIキーを保存しました", "masked": _mask_key(key)}
 
@@ -399,7 +412,7 @@ async def delete_ai_config(
     admin: User = Depends(require_admin),
 ):
     """自組織の Gemini APIキーを削除（環境変数フォールバックへ戻る）"""
-    await SettingsService.delete_secret(db, admin.organization_id, GEMINI_API_KEY)
+    await SettingsService.delete_secret(db, admin.organization_id, SettingsService.ai_setting_keys()[0])
     await db.commit()
     return {"message": "APIキーを削除しました"}
 
@@ -434,14 +447,15 @@ async def update_ai_models(
             db, admin.organization_id, key, value, admin.id)
         return value
 
-    pro = await _apply(GEMINI_MODEL_PRO, body.model_pro)
-    flash = await _apply(GEMINI_MODEL_FLASH, body.model_flash)
+    _, pro_key, flash_key = SettingsService.ai_setting_keys()
+    pro = await _apply(pro_key, body.model_pro)
+    flash = await _apply(flash_key, body.model_flash)
     await db.commit()
     return {
         "message": "モデル設定を保存しました",
         "model_pro": pro, "model_flash": flash,
-        "default_model_pro": settings.GEMINI_MODEL_PRO,
-        "default_model_flash": settings.GEMINI_MODEL_FLASH,
+        "default_model_pro": _ai_environment()[1],
+        "default_model_flash": _ai_environment()[2],
     }
 
 
@@ -454,10 +468,21 @@ async def test_ai_config(
 
     管理者本人が自組織のキーで実行する想定。鍵が無効なら success=False を返す。
     """
-    org_key = await SettingsService.get_gemini_api_key(db, admin.organization_id)
-    resolved = org_key or settings.GEMINI_API_KEY
+    org_key = await SettingsService.get_ai_api_key(db, admin.organization_id)
+    resolved = org_key or _ai_environment()[0]
     if not resolved:
         return {"success": False, "message": "APIキーが設定されていません。先に保存してください。"}
+
+    if settings.AI_PROVIDER == "anthropic":
+        import httpx
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.get("https://api.anthropic.com/v1/models",
+                    headers={"x-api-key": resolved, "anthropic-version": "2023-06-01"})
+                response.raise_for_status()
+            return {"success": True, "message": "Anthropic に接続できました。"}
+        except httpx.HTTPError:
+            return {"success": False, "message": "Anthropic に接続できませんでした。キーの有効期限と利用権限をご確認ください。"}
 
     # 最小コストの疎通確認（モデル一覧の取得。無効キーは認証エラーで即失敗）
     import google.generativeai as genai

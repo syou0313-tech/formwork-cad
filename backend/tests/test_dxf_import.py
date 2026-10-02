@@ -10,12 +10,16 @@ ImportService.parse_dxf の E2E パスを検証する。
   - SLB レイヤー: スラブ1枚（7000x4000mm）
   - TEXT レイヤー: テキスト1個（スキップ対象）
 """
+import io
 import os
-import pytest
 from uuid import uuid4
 
-from src.services.import_service import ImportService
+import ezdxf
+import pytest
+from ezdxf import units
 
+from src.db.models import Floor, Organization, Project, User
+from src.services.import_service import ImportService
 
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), 'fixtures', 'test_simple.dxf')
 
@@ -24,7 +28,16 @@ FIXTURE_PATH = os.path.join(os.path.dirname(__file__), 'fixtures', 'test_simple.
 def dxf_content():
     """テスト用DXFファイルのバイナリ"""
     with open(FIXTURE_PATH, 'rb') as f:
-        return f.read()
+        content = f.read()
+    # この旧fixtureは座標をmmで作った一方、$INSUNITSだけm(6)になっている。
+    # 単位対応の回帰テストが実データの意味どおりになるよう、読込時だけmm(4)へ正す。
+    return content.replace(b"$INSUNITS\n 70\n6\n", b"$INSUNITS\n 70\n4\n", 1)
+
+
+def _doc_bytes(doc) -> bytes:
+    stream = io.StringIO()
+    doc.write(stream)
+    return stream.getvalue().encode(doc.encoding or "utf-8")
 
 
 @pytest.fixture
@@ -138,16 +151,168 @@ class TestDxfErrorHandling:
 
     def test_invalid_dxf_raises_valueerror(self, project_id, floor_id):
         """不正なバイナリ → ValueError"""
-        with pytest.raises(ValueError, match="Failed to load DXF"):
+        with pytest.raises(ValueError, match="DXFを読み込めません"):
             ImportService.parse_dxf(b"not a dxf file", project_id, floor_id)
 
     def test_empty_dxf(self, project_id, floor_id):
         """空のDXF（エンティティなし）→ 空リスト"""
-        import ezdxf
-        import io
         doc = ezdxf.new('R2010')
-        stream = io.StringIO()
-        doc.write(stream)
-        content = stream.getvalue().encode('utf-8')
-        result = ImportService.parse_dxf(content, project_id, floor_id)
+        result = ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)
         assert result == []
+
+
+class TestDxfCompatibility:
+    """実案件で差が出る単位・ブロック配置・0件診断を固定する。"""
+
+    @pytest.mark.parametrize(
+        ("unit_code", "width_in_source", "expected_width"),
+        [
+            (units.MM, 600.0, 0.6),
+            (units.M, 0.6, 0.6),
+            (units.IN, 24.0, 0.6096),
+        ],
+    )
+    def test_insunits_are_converted_to_meters(
+        self, project_id, floor_id, unit_code, width_in_source, expected_width,
+    ):
+        doc = ezdxf.new("R2010", units=unit_code)
+        doc.layers.add("COL")
+        doc.modelspace().add_lwpolyline(
+            [
+                (0, 0),
+                (width_in_source, 0),
+                (width_in_source, width_in_source),
+                (0, width_in_source),
+            ],
+            close=True,
+            dxfattribs={"layer": "COL"},
+        )
+
+        member = ImportService.parse_dxf(_doc_bytes(doc), project_id, floor_id)[0]
+        assert member["width"] == pytest.approx(expected_width)
+        assert member["depth"] == pytest.approx(expected_width)
+
+    def test_unitless_dxf_keeps_legacy_millimeter_assumption(
+        self, project_id, floor_id,
+    ):
+        doc = ezdxf.new("R2010", units=0)
+        doc.layers.add("COL")
+        doc.modelspace().add_lwpolyline(
+            [(0, 0), (600, 0), (600, 600), (0, 600)],
+            close=True,
+            dxfattribs={"layer": "COL"},
+        )
+
+        members, diagnostics = ImportService.parse_dxf_with_diagnostics(
+            _doc_bytes(doc), project_id, floor_id,
+        )
+        assert members[0]["width"] == pytest.approx(0.6)
+        assert "mm" in diagnostics["unit_warning"]
+
+    def test_insert_expands_block_and_inherits_insert_layer(
+        self, project_id, floor_id,
+    ):
+        doc = ezdxf.new("R2010", units=units.MM)
+        doc.layers.add("COL")
+        block = doc.blocks.new("COLUMN_BLOCK")
+        block.add_lwpolyline(
+            [(0, 0), (600, 0), (600, 600), (0, 600)],
+            close=True,
+            dxfattribs={"layer": "0"},
+        )
+        doc.modelspace().add_blockref(
+            "COLUMN_BLOCK", (1000, 2000), dxfattribs={"layer": "COL"},
+        )
+
+        members, diagnostics = ImportService.parse_dxf_with_diagnostics(
+            _doc_bytes(doc), project_id, floor_id,
+        )
+        assert len(members) == 1
+        assert members[0]["type"] == "COL"
+        assert members[0]["pos_x"] == pytest.approx(1.3)
+        assert members[0]["pos_y"] == pytest.approx(2.3)
+        assert diagnostics["insert_count"] == 1
+
+    def test_open_polyline_returns_actionable_zero_geometry_reason(
+        self, project_id, floor_id,
+    ):
+        doc = ezdxf.new("R2010", units=units.MM)
+        doc.layers.add("WALL")
+        doc.modelspace().add_lwpolyline(
+            [(0, 0), (1000, 0), (1000, 200)],
+            close=False,
+            dxfattribs={"layer": "WALL"},
+        )
+
+        members, diagnostics = ImportService.parse_dxf_with_diagnostics(
+            _doc_bytes(doc), project_id, floor_id,
+        )
+        assert members == []
+        assert diagnostics["open_polylines"] == 1
+        assert "閉じていない" in diagnostics["message"]
+        assert "DXF保存" in diagnostics["message"]
+
+
+class TestDxfApiDiagnostics:
+    async def test_zero_geometry_response_explains_how_to_fix_file(
+        self, client, async_db_session, test_user: User,
+        test_organization: Organization, auth_cookies,
+    ):
+        project = Project(
+            id=uuid4(), name="DXF診断", description="",
+            organization_id=test_organization.id, created_by=test_user.id,
+        )
+        async_db_session.add(project)
+        await async_db_session.commit()
+        floor = Floor(
+            id=uuid4(), project_id=project.id, name="1F", elevation=0.0,
+        )
+        async_db_session.add(floor)
+        await async_db_session.commit()
+
+        doc = ezdxf.new("R2010", units=units.MM)
+        doc.layers.add("WALL")
+        doc.modelspace().add_lwpolyline(
+            [(0, 0), (1000, 0), (1000, 200)],
+            close=False,
+            dxfattribs={"layer": "WALL"},
+        )
+        client.cookies.update(auth_cookies)
+        response = await client.post(
+            f"/api/projects/{project.id}/floors/{floor.id}/import/dxf",
+            files={"file": ("open.dxf", _doc_bytes(doc), "application/dxf")},
+        )
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["count"] == 0
+        assert body["warning"]["code"] == "W_DXF_NO_GEOMETRY"
+        assert "閉じていない" in body["warning"]["message"]
+        assert body["diagnostics"]["open_polylines"] == 1
+
+    async def test_empty_file_is_rejected_before_parser(
+        self, client, async_db_session, test_user: User,
+        test_organization: Organization, auth_cookies,
+    ):
+        project = Project(
+            id=uuid4(), name="空DXF", description="",
+            organization_id=test_organization.id, created_by=test_user.id,
+        )
+        async_db_session.add(project)
+        await async_db_session.commit()
+        floor = Floor(
+            id=uuid4(), project_id=project.id, name="1F", elevation=0.0,
+        )
+        async_db_session.add(floor)
+        await async_db_session.commit()
+
+        client.cookies.update(auth_cookies)
+        response = await client.post(
+            f"/api/projects/{project.id}/floors/{floor.id}/import/dxf",
+            files={"file": ("empty.dxf", b"", "application/dxf")},
+        )
+
+        assert response.status_code == 400
+        body = response.json()
+        message = body.get("detail") or body.get("error", {}).get("message", "")
+        assert "空" in message

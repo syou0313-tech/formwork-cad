@@ -1,0 +1,109 @@
+import React from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { BottomFormworkPanel } from '@/components/spreadsheet/BottomFormworkPanel';
+import type { BottomFormworkResponse, BottomFormworkRow } from '@/services/api';
+
+const mocks = vi.hoisted(() => ({ get: vi.fn(), select: vi.fn(), floor: vi.fn(),
+    state: { currentProject: { id: 'p1', calculation_stale_at: null as string | null },
+        calculationResult: null, selectedMemberIds: [] as string[] } }));
+vi.mock('@/services/api', () => ({ bottomFormworkApi: { get: mocks.get } }));
+vi.mock('@/store/useProjectStore', () => ({ useProjectStore: () => ({ ...mocks.state,
+    setSelection: mocks.select, setCurrentFloor: mocks.floor }) }));
+
+const row = (id: string, floor: string, value: number | null): BottomFormworkRow => ({
+    member_id: id, member_name: id, member_type: 'GIR', floor_id: floor, floor_name: floor,
+    bottom_formwork: { version: 1, source: 'geometry_b', basis: 'physical_before_safety_factor',
+        gross_area_m2: value ?? 0, contact_deduction_m2: 0, opening_deduction_m2: 0,
+        excluded_area_m2: 0, net_area_m2: value, status: value === null ? 'unavailable' : 'complete',
+        reason_codes: value === null ? ['BOTTOM_BREAKDOWN_MISSING'] : [], calculation_run: '' },
+});
+
+const response = (): BottomFormworkResponse => ({
+    project_id: 'p1', rows: [row('B1', '1F', 1.2), row('B2', '2F', 0), row('B3', '2F', null)],
+    summary: { known_area_m2: 1.2, total_area_m2: null, unavailable_count: 1, member_count: 3 },
+    by_floor: [
+        { floor_id: '1F', floor_name: '1F', known_area_m2: 1.2, total_area_m2: 1.2, unavailable_count: 0, member_count: 1 },
+        { floor_id: '2F', floor_name: '2F', known_area_m2: 0, total_area_m2: null, unavailable_count: 1, member_count: 2 },
+    ], stale_warning: null,
+});
+
+describe('底受けの保存値表示', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.state.currentProject = { id: 'p1', calculation_stale_at: null };
+        mocks.get.mockResolvedValue(response());
+    });
+
+    it('既知分の小計と未確定件数、計算済み0と未計算を区別する', async () => {
+        render(<BottomFormworkPanel />);
+        const beam = await screen.findByRole('button', { name: 'B2' });
+        expect(within(beam.closest('tr')!).getByText('0.00')).toBeInTheDocument();
+        const unknown = screen.getByRole('button', { name: 'B3' });
+        expect(within(unknown.closest('tr')!).getByText('—')).toBeInTheDocument();
+        expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent('未確定 1件');
+    });
+
+    it('階の絞込だけで対象合計が変わり、案件小計は変わらない', async () => {
+        render(<BottomFormworkPanel />);
+        await screen.findByRole('button', { name: 'B1' });
+        fireEvent.change(screen.getByLabelText('底受けの階で絞込'), { target: { value: '1F' } });
+        expect(screen.queryByRole('button', { name: 'B3' })).toBeNull();
+        expect(screen.getByText(/絞込合計/)).toHaveTextContent('1.20 ㎡');
+        expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent('未確定 1件');
+    });
+
+    it('部材ボタンで階を切り替えて図面の部材を選択する', async () => {
+        render(<BottomFormworkPanel />);
+        fireEvent.click(await screen.findByRole('button', { name: 'B2' }));
+        expect(mocks.floor).toHaveBeenCalledWith('2F');
+        expect(mocks.select).toHaveBeenCalledWith(['B2']);
+    });
+
+    it('古い計算を確定最新値と表示しない', async () => {
+        mocks.state.currentProject = { id: 'p1', calculation_stale_at: '2026-10-01' };
+        render(<BottomFormworkPanel />);
+        expect(await screen.findByRole('alert')).toHaveTextContent('旧計算の参考値');
+        expect(screen.getAllByText('旧計算')).toHaveLength(2);
+    });
+
+    it('表示丸めは五捨五超入で、根拠欠損の内訳を0㎡としない', async () => {
+        const data = response();
+        data.rows[0] = row('B1', '1F', 1.205);
+        mocks.get.mockResolvedValue(data);
+        render(<BottomFormworkPanel />);
+        const beam = await screen.findByRole('button', { name: 'B1' });
+        expect(within(beam.closest('tr')!).getByRole('cell', { name: '1.20' })).toBeInTheDocument();
+        const unknown = screen.getByRole('button', { name: 'B3' });
+        expect(within(unknown.closest('tr')!).getByText('下面の計算根拠が未保存です。')).toBeInTheDocument();
+        expect(within(unknown.closest('tr')!).queryByText(/控除前下面/)).toBeNull();
+    });
+
+    it('失敗した読取を再試行できる', async () => {
+        mocks.get.mockRejectedValueOnce(new Error('connection failed'));
+        render(<BottomFormworkPanel />);
+        await screen.findByRole('alert');
+        fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
+        expect(await screen.findByRole('button', { name: 'B1' })).toBeInTheDocument();
+        expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('案件切替後に旧案件の遅い応答を表示しない', async () => {
+        let resolveOld: (data: BottomFormworkResponse) => void = () => {};
+        mocks.get.mockReturnValueOnce(new Promise<BottomFormworkResponse>(resolve => { resolveOld = resolve; }));
+        const view = render(<BottomFormworkPanel />);
+        mocks.state.currentProject = { id: 'p2', calculation_stale_at: null };
+        mocks.get.mockResolvedValue({ ...response(), project_id: 'p2', rows: [row('NEW', '1F', 2)] });
+        view.rerender(<BottomFormworkPanel />);
+        await screen.findByRole('button', { name: 'NEW' });
+        resolveOld(response());
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'B1' })).toBeNull());
+    });
+
+    it('空案件は部材登録の案内を表示する', async () => {
+        mocks.get.mockResolvedValue({ ...response(), rows: [], by_floor: [],
+            summary: { known_area_m2: 0, total_area_m2: 0, unavailable_count: 0, member_count: 0 } });
+        render(<BottomFormworkPanel />);
+        expect(await screen.findByText(/部材がありません/)).toBeInTheDocument();
+    });
+});

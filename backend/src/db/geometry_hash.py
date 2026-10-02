@@ -1,0 +1,172 @@
+"""Geometry cache hashのPython/SQL共通定義。
+
+versionは導出geometryのalgorithm契約を表す。入力値が同じでも導出規則を変えた時は
+ここだけを更新すれば、保存済みhashが全てcache missになり通常再計算へ流れる。
+"""
+
+import hashlib
+from decimal import ROUND_HALF_UP, Decimal
+
+GEOMETRY_ALGORITHM_VERSION = (
+    "geometry-v3-xy-z-boundary-snap-0.5mm-height-default-3m-cache-eligibility"
+)
+GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
+# 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに
+# 「parameter由来ではなく明示geometryをhashした」provenanceを衝突なく保持できる。
+EXPLICIT_GEOMETRY_HASH_PREFIX = "x"
+_MILLIMETRE = Decimal("0.001")
+_HALF_MILLIMETRE = Decimal("0.0005")
+_ZERO = Decimal("0")
+_DEFAULT_HEIGHT = Decimal("3.0")
+GEOMETRY_HASH_FIELD_QUANTA = (
+    ("width", _MILLIMETRE),
+    ("height", _MILLIMETRE),
+    ("depth", _MILLIMETRE),
+    ("pos_x", _HALF_MILLIMETRE),
+    ("pos_y", _HALF_MILLIMETRE),
+    ("pos_z", _HALF_MILLIMETRE),
+    ("floor_elevation", _MILLIMETRE),
+)
+GEOMETRY_HASH_FIELD_DEFAULTS = {
+    "width": _ZERO,
+    "height": _DEFAULT_HEIGHT,
+    "depth": _ZERO,
+    "pos_x": _ZERO,
+    "pos_y": _ZERO,
+    "pos_z": _ZERO,
+    "floor_elevation": _ZERO,
+}
+GEOMETRY_HASH_NUMERIC_FIELDS = tuple(
+    field for field, _quantum in GEOMETRY_HASH_FIELD_QUANTA
+)
+
+
+def _canonical_numeric(
+    value: float | Decimal | None,
+    quantum: Decimal,
+    default: Decimal,
+) -> str:
+    """指定gridへ丸め、PostgreSQL側と同じ固定小数文字列にする。"""
+    raw = default if value is None else Decimal(str(value))
+    units = (raw / quantum).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    number = units * quantum
+    # Decimalは負のゼロを保持するため、SQLと同じ符号なしゼロへ正規化する。
+    if number == 0:
+        number = Decimal(0)
+    decimal_places = max(0, -quantum.as_tuple().exponent)
+    return format(number, f".{decimal_places}f")
+
+
+def geometry_hash_canonical(
+    *,
+    width: float | Decimal | None,
+    height: float | Decimal | None,
+    depth: float | Decimal | None,
+    pos_x: float | Decimal | None,
+    pos_y: float | Decimal | None,
+    pos_z: float | Decimal | None,
+    floor_elevation: float | Decimal | None,
+    member_type: str | None,
+) -> str:
+    """SQLと同じ順序・精度でcache hashの入力文字列を作る。"""
+    values = {
+        "width": width,
+        "height": height,
+        "depth": depth,
+        "pos_x": pos_x,
+        "pos_y": pos_y,
+        "pos_z": pos_z,
+        "floor_elevation": floor_elevation,
+    }
+    parts = [GEOMETRY_ALGORITHM_VERSION]
+    parts.extend(
+        _canonical_numeric(
+            values[field], quantum, GEOMETRY_HASH_FIELD_DEFAULTS[field],
+        )
+        for field, quantum in GEOMETRY_HASH_FIELD_QUANTA
+    )
+    parts.append(member_type or GEOMETRY_HASH_DEFAULT_MEMBER_TYPE)
+    return ":".join(parts)
+
+
+def compute_geometry_hash(
+    *,
+    width: float | Decimal | None,
+    height: float | Decimal | None,
+    depth: float | Decimal | None,
+    pos_x: float | Decimal | None,
+    pos_y: float | Decimal | None,
+    pos_z: float | Decimal | None,
+    floor_elevation: float | Decimal | None,
+    member_type: str | None,
+) -> str:
+    """Python側の監査・診断用hashを計算する。"""
+    canonical = geometry_hash_canonical(
+        width=width,
+        height=height,
+        depth=depth,
+        pos_x=pos_x,
+        pos_y=pos_y,
+        pos_z=pos_z,
+        floor_elevation=floor_elevation,
+        member_type=member_type,
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def geometry_hash_sql_expression(
+    member_alias: str = "m",
+    floor_alias: str = "f",
+) -> str:
+    """``geometry_hash_canonical`` と同じ材料を作るPostgreSQL式を返す。"""
+    def column_for(field: str) -> str:
+        if field == "floor_elevation":
+            return f"{floor_alias}.elevation"
+        return f"{member_alias}.{field}"
+
+    def numeric_expression(field: str, quantum: Decimal) -> str:
+        column = column_for(field)
+        default_sql = format(GEOMETRY_HASH_FIELD_DEFAULTS[field], "f")
+        if quantum == _MILLIMETRE:
+            return (
+                f"ROUND(COALESCE({column}, {default_sql})::numeric, 3)::text"
+            )
+        quantum_sql = format(quantum, "f")
+        return (
+            f"(ROUND(COALESCE({column}, {default_sql})::numeric "
+            f"/ {quantum_sql}, 0) "
+            f"* {quantum_sql})::text"
+        )
+
+    numeric_expressions = tuple(
+        numeric_expression(field, quantum)
+        for field, quantum in GEOMETRY_HASH_FIELD_QUANTA
+    )
+    version = GEOMETRY_ALGORITHM_VERSION.replace("'", "''")
+    default_member_type = GEOMETRY_HASH_DEFAULT_MEMBER_TYPE.replace("'", "''")
+    canonical_parts = (f"'{version}'", *numeric_expressions,
+                       f"COALESCE(NULLIF({member_alias}.type, ''), "
+                       f"'{default_member_type}')")
+    canonical_sql = " || ':' || ".join(canonical_parts)
+    return f"encode(sha256(({canonical_sql})::bytea), 'hex')"
+
+
+def explicit_geometry_hash_sql_expression(
+    member_alias: str = "m",
+    floor_alias: str = "f",
+) -> str:
+    """明示geometry用の64文字hash式を返す。
+
+    parameter hashとEWKBの両方を材料にし、先頭を非hex markerへ置換する。呼び出し側は
+    標準hashが誤付与された不整合矩形を自動昇格させず、形状から安全に判別できる
+    非矩形だけをこのnamespaceへ進める。
+    """
+    parameter_hash = geometry_hash_sql_expression(member_alias, floor_alias)
+    prefix = EXPLICIT_GEOMETRY_HASH_PREFIX.replace("'", "''")
+    digest = (
+        "encode(sha256(("
+        f"{parameter_hash} || ':' || "
+        f"encode(ST_AsEWKB({member_alias}.geometry), 'hex')"
+        ")::bytea), 'hex')"
+    )
+    return f"'{prefix}' || SUBSTRING({digest} FROM 2 FOR 63)"
