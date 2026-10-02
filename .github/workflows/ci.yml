@@ -44,6 +44,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
+      - name: Install drawing system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils fonts-noto-cjk
+
       - name: Install dependencies
         working-directory: backend
         run: pip install -r requirements.txt
