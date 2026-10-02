@@ -1,5 +1,13 @@
 # formwork-cad ハンドオフ
 
+## 2026-10-02 GitHub反映とCIのDB分離
+
+- ユーザーの「反映とCI確認」指示で`feat/jww-tiled-import`をoriginへpush。main向けドラフトPR #1を作成：https://github.com/syou0313-tech/formwork-cad/pull/1 。mainへのmergeは行わない。
+- 初回CI（36963229407）はfrontendの型検査・本番依存監査・lint・テスト・ビルドが成功。backendは6件合格後、fixture teardownでmigration-onlyのsubscriptions/usage_logsからorganizationsへの外部キーに衝突した。
+- CIのmigration DBをformwork_ci、conftest用DBをformwork_test_ciへ分離。PostGISイメージも開発環境と同じ17-3.5へ揃える。migration検査は維持し、テストを除外して回避しない。
+- ローカルの使い捨てDBでmigrationと関連テストを実行し8 passed / 1 skipped（1.31秒）。skipは実案件データを持たない環境でのbaseline照合仕様。開発DBへmigration・数量再計算を行わない。
+- 修正後のGitHub CI結果はPR #1のChecksを正典として確認する。今回のDB分離はCI設定のみで、backendの製品コードは変更しない。
+
 ## 2026-10-02 frontendメジャー移行（承認済・開発環境反映）
 
 - ユーザーがNext 15・React 19・Fabric 7移行案を承認。lock解決版はNext 15.5.27 / React 19.3.0 / Fabric 7.4.0。
