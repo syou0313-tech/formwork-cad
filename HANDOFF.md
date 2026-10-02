@@ -7,6 +7,7 @@
 - CIのmigration DBをformwork_ci、conftest用DBをformwork_test_ciへ分離。PostGISイメージも開発環境と同じ17-3.5へ揃える。migration検査は維持し、テストを除外して回避しない。
 - ローカルの使い捨てDBでmigrationと関連テストを実行し8 passed / 1 skipped（1.31秒）。skipは実案件データを持たない環境でのbaseline照合仕様。開発DBへmigration・数量再計算を行わない。
 - DB分離後のCI（36963656067）は374件合格まで進み、Poppler未導入でPDF検査が失敗。Dockerと同じpoppler-utils / fonts-noto-cjkをCIへ追加。ネットワークなしのDockerでPDF分割・ページ変換・範囲外検査3件が合格。
+- frontendのジョブ成功表示だけではlint成功を証明できなかった（旧continue-on-error）。全体lintのmodule変数名エラー1件をloadedModuleへ修正し、失敗許容を撤去。ローカル全体lintは終了0、エラー0・既存警告61件。今後はlintエラーでもCIが失敗する。
 - 修正後のGitHub CI結果はPR #1のChecksを正典として確認する。今回のDB分離はCI設定のみで、backendの製品コードは変更しない。
 
 ## 2026-10-02 frontendメジャー移行（承認済・開発環境反映）

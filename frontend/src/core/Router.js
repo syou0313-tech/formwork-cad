@@ -63,13 +63,13 @@ export const Router = {
         try {
             // 4. Load New Module
             // Note: Dynamic import path relative to this file
-            const module = await import(route.modulePath);
+            const loadedModule = await import(route.modulePath);
 
             // 5. Mount
             container.innerHTML = ''; // Clear loader
 
-            if (module.default && module.default.mount) {
-                this.currentModule = module.default;
+            if (loadedModule.default && loadedModule.default.mount) {
+                this.currentModule = loadedModule.default;
                 await this.currentModule.mount(container, params);
             } else {
                 container.innerHTML = `<div class="text-red-500">Error: Module ${routeKey} has no default export or mount method.</div>`;
