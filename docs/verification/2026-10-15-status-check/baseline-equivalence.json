@@ -1,0 +1,15 @@
+{
+  "all_client_assets_equal": true,
+  "client_asset_count": 45,
+  "server_noncache_file_count": 88,
+  "server_differences_after_generated_metadata_normalization": [],
+  "normalizations": [
+    "random Next build ID, including HTML-safe variant",
+    "generated preview/server-action keys"
+  ],
+  "excluded": [
+    "runtime route-cache entries"
+  ],
+  "server_js_exact_count": 45,
+  "source_files_match_previous_fingerprints": 142
+}

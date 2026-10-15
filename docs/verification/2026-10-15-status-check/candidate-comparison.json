@@ -1,0 +1,37 @@
+{
+  "old_build_id": "IHpwqnhleV-jIPWCq_3A7",
+  "new_build_id": "cEuw9kvw_v9E1tllMjITF",
+  "old_page_chunk": "page-de187f570a0b0548.js",
+  "new_page_chunk": "page-eea2f9045f23f6f0.js",
+  "compared_files": 148,
+  "unexplained_differences": [],
+  "only_requested_copy_changes": true,
+  "normalizations_for_comparison_only": [
+    "build ID including HTML-safe form",
+    "generated framework keys",
+    "new project chunk filename",
+    "three changed string literals at two source locations",
+    "object-key ordering in generated JSON manifests"
+  ],
+  "application_bundles_modified_directly": false,
+  "candidate_http": {
+    "login": 200,
+    "project_bundle": 200,
+    "strings": {
+      "国土交通省の数量表を参考にしたExcelファイルを出力します。": {
+        "new": 1,
+        "old": 0
+      },
+      "提出前に、数量の確認状態と提出先の指定様式を照合してください。": {
+        "new": 1,
+        "old": 0
+      },
+      "数量表をExcelで出力（総括・符号別・階別）": {
+        "new": 1,
+        "old": 0
+      }
+    },
+    "network": "none",
+    "published_ports": []
+  }
+}

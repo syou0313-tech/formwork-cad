@@ -1,0 +1,61 @@
+{
+  "old_image": "sha256:2abf6ad322c2f7f81668041e40d41bd837f955f420d030a2d647348fdede4adf",
+  "new_image": "sha256:fa13b930f2e5c1fa5e0e1ef9af313d0702036aff26c242c08c7481120af3176b",
+  "rollback_tag": "formwork-cad-frontend:before-copy-fix-20261015",
+  "command": [
+    "docker",
+    "compose",
+    "--project-name",
+    "formwork-cad",
+    "-f",
+    "/home/syou/Projects/formwork-cad/docker-compose.dev.yml",
+    "up",
+    "-d",
+    "--no-deps",
+    "--no-build",
+    "frontend"
+  ],
+  "only_frontend_targeted": true,
+  "status": "PASS",
+  "new_build_id": "cEuw9kvw_v9E1tllMjITF",
+  "http_login": 200,
+  "http_project_bundle": 200,
+  "served_bundle_matches_candidate": true,
+  "copy_occurrences": {
+    "国土交通省の数量表を参考にしたExcelファイルを出力します。": {
+      "new": 1,
+      "old": 0
+    },
+    "提出前に、数量の確認状態と提出先の指定様式を照合してください。": {
+      "new": 1,
+      "old": 0
+    },
+    "数量表をExcelで出力（総括・符号別・階別）": {
+      "new": 1,
+      "old": 0
+    }
+  },
+  "other_running_containers_unchanged": true,
+  "git_status_unchanged": true,
+  "dirty_entries": 154,
+  "backend_health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "visual_screen_check": false,
+  "bundle_direct_modification": false,
+  "windows_postcheck": {
+    "login_http": 200,
+    "bundle_http": 200,
+    "api_http": 200,
+    "api_health": {
+      "status": "healthy",
+      "db": "connected"
+    },
+    "new_title_present": true,
+    "new_submission_guidance_present": true,
+    "old_jacic_claim_present": false,
+    "old_submission_guarantee_present": false,
+    "visual_screen_check": false
+  }
+}

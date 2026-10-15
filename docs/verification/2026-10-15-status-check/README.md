@@ -1,3 +1,5 @@
+> 更新: 表示修正の稼働反映は完了しました。[反映・復旧手順](runtime-reflection.md)と`runtime-deployment.json`を最新の状態として参照してください。以下は最初の確認時点の記録です。
+
 # 型枠積算 CAD 現状確認（2026-10-15 UTC）
 
 対象は WSL Ubuntu の `/home/syou/Projects/formwork-cad`。Windows の既存開発フォルダを限定確認したところ、同名資料フォルダは配布PDFのみでした。`liquidform` はCRMで別案件です。
