@@ -85,8 +85,8 @@ export const MLITExportPanel: React.FC<MLITExportPanelProps> = ({ onClose }) => 
             {/* 説明 */}
             <div className="mb-4 p-3 bg-blue-900/30 border border-blue-500 rounded">
                 <div className="text-sm text-blue-200">
-                    国土交通省指定様式に準拠したExcelファイルを出力します。
-                    公共工事の提出書類としてそのまま使用できます。
+                    国土交通省の数量表を参考にしたExcelファイルを出力します。
+                    提出前に、数量の確認状態と提出先の指定様式を照合してください。
                 </div>
             </div>
 

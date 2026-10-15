@@ -1,0 +1,52 @@
+{
+  "purpose": "Synthetic inputs only; no customer data and no external AI",
+  "checks": [
+    {
+      "step": "two-page synthetic PDF stored and both page thumbnails rendered",
+      "pages": 2
+    },
+    {
+      "step": "synthetic PNG stored",
+      "pages": 1
+    },
+    {
+      "step": "DXF real import: one 600 mm square column converted to 0.6 m, unconfirmed",
+      "count": 1
+    },
+    {
+      "step": "explicit dimensions saved separately from human confirmation",
+      "confirmed": true
+    },
+    {
+      "step": "normal HTTP -> Celery -> quantity API",
+      "area_formula": "4 * 0.6 * 3 = 7.20 m2",
+      "expected_area_m2": 7.2,
+      "actual_area_m2": 7.2,
+      "volume_formula": "0.6 * 0.6 * 3 = 1.080 m3",
+      "expected_volume_m3": 1.08,
+      "actual_volume_m3": 1.08,
+      "task_status": "COMPLETED",
+      "progress": null
+    },
+    {
+      "step": "csv export HTTP 200 and file structure checked",
+      "bytes": 630
+    },
+    {
+      "step": "excel export HTTP 200 and file structure checked",
+      "bytes": 6421
+    },
+    {
+      "step": "pdf export HTTP 200 and file structure checked",
+      "bytes": 2832
+    },
+    {
+      "step": "MLIT summary xlsx generated and parsed; submission acceptance unverified",
+      "sheets": [
+        "数量集計表（総括）"
+      ]
+    }
+  ],
+  "project_id": "a52c4097-8b60-434a-881e-aaf30b9a76e2",
+  "status": "PASS"
+}

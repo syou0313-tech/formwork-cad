@@ -1,0 +1,35 @@
+{
+  "backend_source_files": 591,
+  "backend_source_unchanged": true,
+  "csv_quantity_check": {
+    "area_m2": 7.2,
+    "volume_m3": 1.08
+  },
+  "dedicated_containers_stopped": [
+    "cad-status-20261015-db",
+    "cad-status-20261015-redis",
+    "cad-status-20261015-api",
+    "cad-status-20261015-worker"
+  ],
+  "dedicated_containers_and_db_retained": true,
+  "customer_data_changes": false,
+  "existing_cad_health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "existing_frontend_http": 200,
+  "existing_cad_runtime": "/formwork-backend-dev|2026-10-15T08:15:24.173707165Z|running\n/formwork-celery-dev|2026-10-15T08:15:26.015373971Z|running\n/formwork-frontend-dev|2026-10-15T08:15:07.447591049Z|running\n",
+  "focused_eslint": {
+    "files": [
+      "MLITExportPanel.tsx",
+      "projects/[id]/page.tsx"
+    ],
+    "exit_code": 0
+  },
+  "windows_localhost_http": {
+    "frontend": 200,
+    "api": 200
+  },
+  "browser_visual_check": "Not run: CUA launcher failed (required Windows platform directory unavailable)",
+  "copy_change_deployed": false
+}

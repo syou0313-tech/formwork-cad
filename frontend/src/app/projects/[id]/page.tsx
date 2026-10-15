@@ -185,7 +185,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                         <span aria-hidden="true">📊</span> {isCalculating ? '積算中' : '積算実行'}
                     </button>
 
-                    <button onClick={() => setExportPanelOpen(true)} title="国交省様式エクスポート（JACIC対応）"
+                    <button onClick={() => setExportPanelOpen(true)} title="数量表をExcelで出力（総括・符号別・階別）"
                         aria-label="官公庁様式で出力"
                         className="px-3 py-1.5 text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white rounded shadow-sm flex items-center gap-1.5 transition-all active:scale-95">
                         <span aria-hidden="true">🏛️</span> 出力
