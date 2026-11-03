@@ -1,32 +1,53 @@
-# formwork-cad
+# formwork-cad（型枠積算CAD）
 
-型枠数量の積算を行う自社製品。FastAPI/PostGIS/CeleryとNext.js/Three.js/Fabric.jsを使用する。他案件のコードや顧客データを混ぜない。
+株式会社 Three-Piece の自社製品。公共建築数量積算基準（R5）を参照し、図面（JWW/PDF/画像/DXF）から AI が部材候補を抽出→人が原図と照合して確認→式で型枠面積・コンクリート体積を計算し、計算根拠を保存する SaaS。試用顧客は檀社長（型枠工事業）。Backend: FastAPI + SQLAlchemy 2.0 async + Alembic + Celery/Redis + PostgreSQL 17/PostGIS 3.5。Frontend: Next.js 15 + React 19 + TypeScript + Three.js + Fabric.js 7 + Zustand。AI: Anthropic（dev 稼働中。設定既定は Gemini）。他案件のコードや顧客データを混ぜない。
+
+## 必要な知識の入口
+
+| 作業 | 参照先 |
+|---|---|
+| 継続・現在の状態 | `HANDOFF.md` 先頭の最新項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
+| 数量計算・丸め・控除（仕様正典） | `docs/formwork_calculation_explanation.md`、`docs/bottom-formwork-area.md`、対象 service（`backend/src/services/estimation_service.py` 等）と test |
+| 2D/3D の位置・選択・通り芯 | `docs/anchor-system-design.md`、`frontend/src/store/useProjectStore.ts`、FabricCanvas / ThreeCanvas |
+| AI 提供元・キー解決 | `docs/anthropic-ai-configuration.md`、`backend/src/config.py` |
+| 本番構成・公開（ngrok）・バックアップ復旧 | `docs/production-deploy.md`、`docs/backup-restore.md`、`scripts/db_backup.sh` |
+| 受領資料・顧客向け成果物 | 配布物は `docs/customer-materials/`。則武2図面等の原本・監査データは repo 外の Windows `output/` 配下（HANDOFF 該当項目に経路） |
+| 必須検証（CI 正典） | `.github/workflows/ci.yml` |
+
+## 起動と環境
+
+- 起動はリポジトリ直下で `docker compose -f docker-compose.dev.yml up -d`（WSL ネイティブ docker-ce。Docker Desktop 不使用）。`-f` を省くと SQLite 時代の legacy `docker-compose.yml` を拾う。
+- サービス/port: db 5434（`formwork_dev`、test は `formwork_test_dev`）、redis 6379、backend 8800（`/api/health`・`/docs`）、frontend 3800（CAD 画面 `/projects/<id>`）、ngrok 4041。container 名は `formwork-{db,redis,backend,celery,frontend,ngrok}-dev`。
+- .env: `backend/.env.anthropic`（AI キー。backend と celery-worker だけが読む・権限600）、`backend/.env`（ngrok の env_file）、`.env.prod`（本番。雛形 `.env.prod.example`）。値はどこにも書かない。
+- ホットリロード無し: backend/celery-worker は `./backend` を bind mount するが uvicorn に `--reload` が無い。コード反映は `docker compose -f docker-compose.dev.yml restart backend celery-worker`（worker を忘れると取込・積算だけ旧コードで動く。restart は entrypoint で `alembic upgrade head` も走る）。env 変更は `up -d --no-deps backend celery-worker`。frontend は image に COPY（mount 無し）→ `up -d --build frontend`。
+- この dev スタックは ngrok 固定ドメインで檀社長の試用 URL として公開中（全サービス `restart: unless-stopped`）。`stop`/`down` は公開 URL を落とし、`down -v` は DB と図面原本（`backend/uploads`）を消す。cron: `scripts/db_backup.sh`（@reboot と毎日12:00・`~/backups/formwork-cad/`・14世代）、`scripts/ngrok_url_check.sh`（15分毎・自動復旧しない）。
 
 ## この案件で守ること
 
-- 積算式・単位・丸め・控除条件を変更する時は、計算根拠と独立した期待値を照合する。AI抽出候補、人が確認した入力、式による計算結果を区別する。
-- 未確認・不足・対象外を数量ゼロや確定済みに置き換えない。集計や帳票でもその状態を保持する。
-- 計算根拠の監査記録を保持する。スキーマ変更はAlembic、API→service→DBの既存構造、フロントは既存APIクライアントとstoreを使う。
-- DB由来の座標や計算値を直接上書きする前に、モデルとトリガの更新経路を確認する。
-- DockerはWSLのdocker-ceを使う。稼働環境へ反映する場合、backendとCelery workerのコード版が揃っていることを確認する。単なるファイル編集ごとの再起動は不要。
-- 未コミット作業がある場合、HEADが現在の実装を表すとは限らない。別worktreeで続きを始める前に必要な差分の所在を確認する。
+- 積算式・単位・丸め（面積 0.01㎡・体積 0.001m³、部材単位で丸めてから合算）・控除条件（開口 0.5㎡超、梁床等の先側接続控除）を変える時は、製品コードを使わない独立期待値を先に作り部材別に照合する。総量の相殺一致や旧 ±3% で容認しない。
+- AI 抽出候補／人が確認した入力／式の計算結果を区別し、未確認・不足・対象外・計算失敗を 0 や確定済みに置き換えない。集計・帳票でもその状態を保持し、推定値で補完しない。
+- 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
+- 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
+- 顧客図面原本を外部 AI へ送る前に明示判断を得る。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
+- HEAD は現在の実装を表さない（`codex/cad-preflight-bottom-audit` に 10/11 までの大量の未コミット差分と古い stash）。別 worktree で始める前に差分の所在を確認する。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
+- ルートに `*.py` を置かない（`backend/scripts/` へ）。検証の証跡は `docs/verification/<日付>-<件名>/README.md` に残す。
 
-## 必要な時だけ読む資料
+## 検証の入口（＝完了条件）
 
-| 作業 | 入口 |
-|---|---|
-| 継続・現在の状態 | `HANDOFF.md` の先頭の最新項目、必要なら `CURRENT_PLAN` と対象の検証記録 |
-| 数量計算の意味 | `docs/formwork_calculation_explanation.md` と対象service・test |
-| 底受けの扱い | `docs/bottom-formwork-area.md` |
-| 2D/3Dの位置・選択 | `docs/anchor-system-design.md` とstore・対象canvas |
-| 開発環境 | `docker-compose.dev.yml`、`DOCKER_GUIDE.md` |
-| 必須CIチェック | `.github/workflows/ci.yml` |
+- Backend: `docker compose -f docker-compose.dev.yml exec backend pytest tests/<対象>`（ホストに venv 無し）。conftest は DATABASE_URL の `formwork`→`formwork_test` を使い関数ごとに create_all/drop_all、advisory lock で同時1プロセス。中断した pytest が lock を残すと次が無言で待つ（最大30分）。全件は約20分（直近記録 2,202 passed / 1 skipped）。
+- Frontend（`frontend/` で・Node 22）: `npm test -- --run <対象>`、型検査 `npx next typegen && npx tsc --noEmit`、`npm run lint`、`npm run build`。CI と同順。
+- 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
+- UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
+- Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
+- 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。
 
-`CLAUDE.md`、過去Sprint、全履歴を一律に読む必要はない。現行の要件と実コードが食い違えば、根拠を確認してから変更する。
+## 引き継ぎ
 
-## 検証の入口
+- `HANDOFF.md` 先頭に「日時・branch/commit・やったこと・検証と結果・未確認・次の一手」を追記（新しい順）。
+- `.company` への報告は案件直下 `REPORT.md` 先頭に追記（直接 `.company` を更新してもよい）。
+- 証跡 JSON・再現 script は `docs/verification/` に置き、顧客原本は repo に入れない。
 
-- Frontend: `frontend/` で `npm test -- --run <対象>`。型検査はCIの手順を参照する。
-- Backend: `backend/` で `pytest tests/<対象>`。事前に `tests/conftest.py` とテストDBの接続先・初期化動作を確認し、利用者DBで走らせない。
-- コンテナを使う場合は該当checkoutがマウントされているか確認する。既存container名・port・DBを並行worktree間で共有しない。
-- 数量変更は独立期待値、取込・再計算はworker経路、画面変更は対象状態と保存後の表示を検証する。無関係な全件実行や100%カバレッジは一律の完了条件にしない。
+## 読まなくていいもの
+
+- `DOCKER_GUIDE.md`、ルートの `docker-compose.yml`/`Dockerfile`/`requirements.txt`/`alembic/`/`tests/`/`scripts/*.py`（2025-12 SQLite PoC 期の legacy）、`docs/archive/`、`.agent/`（存在しない project_state.md を参照）。
+- `HANDOFF.md` の「現在の状態」以降（Sprint 0〜2 の履歴）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、共有 Architect OS 全文。

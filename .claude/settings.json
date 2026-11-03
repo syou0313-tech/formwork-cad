@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker compose -f docker-compose.dev.yml ps*)",
+      "Bash(docker compose -f docker-compose.dev.yml logs*)",
+      "Bash(docker compose -f docker-compose.dev.yml exec backend pytest*)",
+      "Bash(docker compose -f docker-compose.dev.yml exec -T backend pytest*)",
+      "Bash(npm test*)",
+      "Bash(npx vitest*)",
+      "Bash(npx next typegen*)",
+      "Bash(npx tsc --noEmit*)",
+      "Bash(npm run lint*)",
+      "Bash(npm run build*)",
+      "Bash(curl -s http://localhost:8800/api/health*)",
+      "Bash(git status*)",
+      "Bash(git diff*)",
+      "Bash(git log*)"
+    ]
+  }
+}
