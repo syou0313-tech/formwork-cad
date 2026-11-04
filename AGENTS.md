@@ -50,4 +50,4 @@
 ## 読まなくていいもの
 
 - `DOCKER_GUIDE.md`、ルートの `docker-compose.yml`/`Dockerfile`/`requirements.txt`/`alembic/`/`tests/`/`scripts/*.py`（2025-12 SQLite PoC 期の legacy）、`docs/archive/`、`.agent/`（存在しない project_state.md を参照）。
-- `HANDOFF.md` の「現在の状態」以降（Sprint 0〜2 の履歴）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、共有 Architect OS 全文。
+- `HANDOFF.md` の「現在の状態」以降（Sprint 0〜2 の履歴）、`REPORT.md` 全文、`docs/2026-07-31-product-audit.md`、旧 Architect OS（`~/.claude/docs/architect-os-reference.md`）全文。
