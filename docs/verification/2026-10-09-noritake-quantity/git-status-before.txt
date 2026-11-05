@@ -1,0 +1,143 @@
+## codex/cad-preflight-bottom-audit...origin/main
+ M HANDOFF.md
+ M README.md
+ M REPORT.md
+ M backend/src/api/calculation.py
+ M backend/src/api/export.py
+ M backend/src/api/members.py
+ M backend/src/api/openings.py
+ M backend/src/api/projects.py
+ M backend/src/api/readiness.py
+ M backend/src/core/error_codes.py
+ M backend/src/db/geometry_hash.py
+ M backend/src/db/queries/spatial_queries.py
+ M backend/src/services/ai_vision_service.py
+ M backend/src/services/audit_service.py
+ M backend/src/services/calculation_constants.py
+ M backend/src/services/calculation_service.py
+ M backend/src/services/calculation_staleness.py
+ M backend/src/services/coordinate_resolver_service.py
+ M backend/src/services/estimation_service.py
+ M backend/src/services/export_service.py
+ M backend/src/services/extraction_validation_service.py
+ M backend/src/services/import_pipeline_service.py
+ M backend/src/services/internal_breakdown_export_service.py
+ M backend/src/services/member_schedule_service.py
+ M backend/src/services/mlit_export_service.py
+ M backend/src/services/opening_service.py
+ M backend/src/services/operation_log_service.py
+ M backend/src/services/quantity_read_service.py
+ M backend/src/services/slope_formwork.py
+ M backend/src/services/spatial_calculation_service_v2.py
+ M backend/src/services/tiled_extraction_service.py
+ M backend/src/tasks/calculation_tasks.py
+ M backend/tests/test_beam_section_contract.py
+ M backend/tests/test_bottom_formwork.py
+ M backend/tests/test_calculation.py
+ M backend/tests/test_estimation_integration.py
+ M backend/tests/test_estimation_precision.py
+ M backend/tests/test_estimation_service.py
+ M backend/tests/test_fast_contact_area.py
+ M backend/tests/test_formwork_classification.py
+ M backend/tests/test_golden_uacj_2f.py
+ M backend/tests/test_import_modes.py
+ M backend/tests/test_internal_breakdown_export.py
+ M backend/tests/test_member_schedules.py
+ M backend/tests/test_members_api.py
+ M backend/tests/test_operation_log.py
+ M backend/tests/test_org_scope.py
+ M backend/tests/test_projects.py
+ M backend/tests/test_spatial_calculation.py
+ M docs/bottom-formwork-area.md
+ M docs/formwork_calculation_explanation.md
+ M docs/verification/2026-08-31-dan-trial/README.md
+ M docs/verification/2026-08-31-dan-trial/preflight.py
+ M frontend/src/__tests__/BottomFormworkPanel.test.tsx
+ M frontend/src/app/admin/page.tsx
+ M frontend/src/app/projects/[id]/page.tsx
+ M frontend/src/components/AIVisionImportPanel.test.tsx
+ M frontend/src/components/AIVisionImportPanel.tsx
+ M frontend/src/components/ApprovalModal.tsx
+ M frontend/src/components/CalculationDetailPanel.tsx
+ M frontend/src/components/CalculationModal.tsx
+ M frontend/src/components/DrawingTraceModal.tsx
+ M frontend/src/components/FabricCanvas.tsx
+ M frontend/src/components/ImportProgressCard.tsx
+ M frontend/src/components/MemberEditor.tsx
+ M frontend/src/components/OpeningEditor.tsx
+ M frontend/src/components/PropertyPanel.tsx
+ M frontend/src/components/SpreadsheetPanel.tsx
+ M frontend/src/components/properties/DimensionSection.tsx
+ M frontend/src/components/properties/DrawingTraceSection.tsx
+ M frontend/src/components/properties/PositionSection.tsx
+ M frontend/src/components/spreadsheet/BottomFormworkPanel.tsx
+ M frontend/src/components/spreadsheet/CalculationSummaryPanel.tsx
+ M frontend/src/components/spreadsheet/SpreadsheetTable.tsx
+ M frontend/src/features/import-wizard/ImportWizard.test.tsx
+ M frontend/src/features/import-wizard/ImportWizard.tsx
+ M frontend/src/services/api.ts
+ M frontend/src/services/importTaskWatcher.test.ts
+ M frontend/src/services/importTaskWatcher.ts
+ M frontend/src/store/useProjectStore.ts
+ M frontend/src/types/index.ts
+ M frontend/tsconfig.tsbuildinfo
+?? backend/scripts/probe_opening_prism.py
+?? backend/scripts/profile_opening_performance.py
+?? backend/scripts/verify_human_input_workflow.py
+?? backend/src/services/calculation_scope_review.py
+?? backend/src/services/drawing_coverage_review.py
+?? backend/src/services/export_notice.py
+?? backend/src/services/member_input_requirements.py
+?? backend/src/services/member_input_review.py
+?? backend/src/services/opening_input_review.py
+?? backend/tests/test_calculation_contract.py
+?? backend/tests/test_calculation_input_completion.py
+?? backend/tests/test_calculation_scope_contract.py
+?? backend/tests/test_contact_threshold_rounding.py
+?? backend/tests/test_coplanar_overlap_area.py
+?? backend/tests/test_explicit_shape_confirmation.py
+?? backend/tests/test_human_input_review.py
+?? backend/tests/test_import_coordinate_scope.py
+?? backend/tests/test_import_dimension_lineage.py
+?? backend/tests/test_import_input_evidence.py
+?? backend/tests/test_import_task_event_loop.py
+?? backend/tests/test_incomplete_spatial_inputs.py
+?? backend/tests/test_member_input_requirements.py
+?? backend/tests/test_mlit_contacts.py
+?? backend/tests/test_opening_input_contract.py
+?? backend/tests/test_opening_prism_performance.py
+?? backend/tests/test_opening_reveal_acceptance.py
+?? backend/tests/test_precision_settings.py
+?? backend/tests/test_product_acceptance_exports.py
+?? backend/tests/test_report_input_status_exports.py
+?? backend/tests/test_report_preview_rendering.py
+?? backend/tests/test_rule_acceptance.py
+?? backend/tests/test_wall_contact_units.py
+?? backend/tests/test_wall_opening_failure.py
+?? backend/tests/test_wall_planar_quantity.py
+?? docs/verification/2026-08-31-dan-trial/test_preflight_ai.py
+?? docs/verification/2026-10-04-preflight-bottom-audit/
+?? docs/verification/2026-10-04-product-readiness/
+?? docs/verification/2026-10-06-precision-contract/
+?? docs/verification/2026-10-06-product-completion/
+?? docs/verification/2026-10-06-product-refinement/
+?? docs/verification/2026-10-08-human-input-review/
+?? docs/verification/2026-10-08-import-worker-loop/
+?? docs/verification/2026-10-08-input-review/
+?? docs/verification/2026-10-09-noritake-quantity/
+?? frontend/src/components/ApprovalModal.test.tsx
+?? frontend/src/components/DrawingCoverageReview.test.tsx
+?? frontend/src/components/DrawingCoverageReview.tsx
+?? frontend/src/components/DrawingTraceModal.test.tsx
+?? frontend/src/components/ImportProgressCard.test.tsx
+?? frontend/src/components/MemberInputEvidence.test.tsx
+?? frontend/src/components/MemberInputEvidence.tsx
+?? frontend/src/components/MemberInputReviewForm.test.tsx
+?? frontend/src/components/MemberInputReviewForm.tsx
+?? frontend/src/components/OpeningEditor.test.tsx
+?? frontend/src/components/spreadsheet/SpreadsheetTable.module.css
+?? frontend/src/components/spreadsheet/SpreadsheetToolbar.module.css
+?? frontend/src/services/api.test.ts
+?? frontend/src/store/memberInputReview.test.ts
+?? frontend/src/types/inputReview.ts
+?? frontend/src/utils/memberInputStatus.ts

@@ -1,0 +1,8 @@
+{
+  "updated_at_utc": "2026-10-08T16:52:57.671040+00:00",
+  "completed_calls": 2203,
+  "failure_reports": 0,
+  "last_nodeid": "tests/test_write_role_coverage.py::TestWriteRoutesHaveRoleCheck::test_exempt_entries_have_reasons",
+  "phase": "call",
+  "outcome": "passed"
+}

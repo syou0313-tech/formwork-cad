@@ -1,0 +1,15 @@
+{
+  "passed": false,
+  "synthetic_api": true,
+  "real_login": false,
+  "human_acceptance": false,
+  "real_drawing_accuracy": false,
+  "build_id": "V4ErCz-KW_sw_J3sC87Nb",
+  "cases": [],
+  "errors": [
+    "Cannot read properties of undefined (reading 'length')"
+  ],
+  "unexpected_requests": [],
+  "generated_at": "2026-10-08T09:36:28.770Z",
+  "failure": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('button', { name: '🔍 原図と照合・入力を修正', exact: true })\u001b[22m\n\n    at /home/syou/Projects/formwork-cad/docs/verification/2026-10-08-human-input-review/input-review-browser.cjs:88:85"
+}

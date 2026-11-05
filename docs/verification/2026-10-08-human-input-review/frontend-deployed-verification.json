@@ -1,0 +1,60 @@
+{
+  "status": "PASSED",
+  "generated_at_utc": "2026-10-08T10:56:18.3248605Z",
+  "base_url": "http://localhost:3800",
+  "build_id": "vkn_TbXA8t-MqW8HqyT8y",
+  "build_manifest_checks": [
+    {
+      "width": 1366,
+      "path": "/_next/static/vkn_TbXA8t-MqW8HqyT8y/_buildManifest.js",
+      "status": 200
+    },
+    {
+      "width": 1440,
+      "path": "/_next/static/vkn_TbXA8t-MqW8HqyT8y/_buildManifest.js",
+      "status": 200
+    }
+  ],
+  "node_version": "v22.22.2",
+  "node_path": "/home/syou/.nvm/versions/node/v22.22.2/bin/node",
+  "assertions": 26,
+  "viewports": [
+    "1366x900",
+    "1440x900"
+  ],
+  "result": "deployed-human-input-final/browser-result.json",
+  "log": "browser-deployed-human-input-final.log",
+  "page_errors": 0,
+  "unexpected_requests": 0,
+  "mock_mutations_per_viewport": [
+    5,
+    5
+  ],
+  "live_api_mutation_policy": "All /api/* fulfilled inside browser context; unknown mutations aborted; non-API methods other than GET/HEAD aborted; external origins aborted; service workers blocked",
+  "real_login": false,
+  "real_drawing_accuracy": false,
+  "human_acceptance": false,
+  "calculation_engine_validation": false,
+  "frontend_source_check": {
+    "checked": 27,
+    "changed": []
+  },
+  "visual_checked": [
+    "deployed-human-input-final/input-evidence-1366.png",
+    "deployed-human-input-final/input-reviewed-1440.png",
+    "deployed-human-input-final/drawing-coverage-1366.png"
+  ],
+  "screenshots_written": 10,
+  "cleanup": {
+    "node_exit_code": 0,
+    "owned_background_server_started": false,
+    "browser_close_awaited_before_result_write": true
+  },
+  "initial_attempt": {
+    "log": "browser-deployed-human-input-node18-not-run.log",
+    "dependencies_or_user_path_changed": false,
+    "cause": "Default Node18 rejected by Playwright before browser launch",
+    "status": "NOT_RUN"
+  },
+  "scope": "Verification artifacts only; product source unchanged"
+}

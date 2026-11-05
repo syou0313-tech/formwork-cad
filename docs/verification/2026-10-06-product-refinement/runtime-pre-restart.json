@@ -1,0 +1,31 @@
+{
+  "workers": {
+    "active": 0,
+    "reserved": 0,
+    "scheduled": 0,
+    "responding_workers": 1
+  },
+  "services": {
+    "formwork-backend-dev": {
+      "status": "running",
+      "started_at": "2026-10-05T17:42:35.029740802Z",
+      "health": "healthy"
+    },
+    "formwork-celery-dev": {
+      "status": "running",
+      "started_at": "2026-10-05T17:42:34.884990596Z",
+      "health": null
+    },
+    "formwork-frontend-dev": {
+      "status": "running",
+      "started_at": "2026-10-05T18:40:06.6213891Z",
+      "health": null
+    }
+  },
+  "health": {
+    "http_status": 200,
+    "status": "healthy",
+    "database": "connected"
+  },
+  "worker_idle": true
+}

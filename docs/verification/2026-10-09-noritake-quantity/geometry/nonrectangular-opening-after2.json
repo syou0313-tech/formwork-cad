@@ -1,0 +1,419 @@
+{
+  "started_at_utc": "2026-10-08T16:30:40.022326+00:00",
+  "synthetic_only": true,
+  "database": "formwork_test_rounding",
+  "source_before": {
+    "backend/src/services/estimation_service.py": "9011a2f3c2f1166736ad02afbb019ca7e25b1943c3b6d7e1a455952c23463149",
+    "backend/src/services/calculation_service.py": "74cfc0106b21c7c63bda7f504d2452a3b0335b85beeba77f7c72c758472f823c",
+    "backend/src/services/quantity_read_service.py": "aec3903229a86878f4cfc251f376f3ca1f4c80e8ad5c98a77ee0602e96348a54",
+    "backend/src/services/spatial_calculation_service_v2.py": "83cc30c5cb934496464c9c37efac3a4672d68d302d2a7dd849c69889491d79cc",
+    "backend/src/db/queries/spatial_queries.py": "97c524370334a9bdb7577e25f92e5ecf69166179c74c4d945ec6311f38999321",
+    "backend/src/db/geometry_hash.py": "3704d77858151b2b86b9aad19de2164da5261128cf324bb2b0e1503a900b3db5"
+  },
+  "cases": [
+    {
+      "case": "trapezoid-wall-large-opening",
+      "input": {
+        "name": "trapezoid-wall-large-opening",
+        "kind": "WAL",
+        "w": 4,
+        "d": 0.4,
+        "h": 3,
+        "x": 2,
+        "y": 0.2,
+        "z": 1.5,
+        "plan": "POLYGON((0 0,4 0,3 .4,1 .4,0 0))",
+        "ow": 1,
+        "oh": 1,
+        "ox": 0.25,
+        "oz": 1,
+        "expected_excluded": true,
+        "gross": "3.6",
+        "void": "0.2875",
+        "net": "3.3125",
+        "formula": "((4+2)/2*.4)*3 - (.4/2*(1**2-.25**2)+.25*.4)*1"
+      },
+      "independent_volume_m3": "3.3125",
+      "pipeline": {
+        "status": "success",
+        "net_updated": 2,
+        "formwork_updated": {
+          "calculated": 1,
+          "needs_review": 0,
+          "total": 1
+        },
+        "verification": {
+          "is_valid": true,
+          "total_solid_volume": 3.6000000000000005,
+          "total_net_volume": 3.312500000000001,
+          "volume_difference": 0.28749999999999964,
+          "invalid_geometry_count": 0,
+          "messages": []
+        },
+        "execution_time_ms": 2001,
+        "mode": "optimized_batch",
+        "cache_ineligible_count": 0,
+        "pipeline_stale_cleared": true
+      },
+      "geometry": {
+        "gross_m3": 3.6000000000000005,
+        "net_m3": 3.312500000000001,
+        "plan_wkt": "POLYGON((0 0,4 0,3 0.4,1 0.4,0 0))",
+        "opening_wkt": "POLYHEDRALSURFACE Z (((1.25 -0.7 1,0.25 -0.7 1,0.25 0.7 1,1.25 0.7 1,1.25 -0.7 1)),((1.25 -0.7 2,1.25 0.7 2,0.25 0.7 2,0.25 -0.7 2,1.25 -0.7 2)),((1.25 -0.7 1,1.25 0.7 1,1.25 0.7 2,1.25 -0.7 2,1.25 -0.7 1)),((1.25 0.7 1,0.25 0.7 1,0.25 0.7 2,1.25 0.7 2,1.25 0.7 1)),((0.25 -0.7 1,0.25 -0.7 2,0.25 0.7 2,0.25 0.7 1,0.25 -0.7 1)),((0.25 -0.7 1,1.25 -0.7 1,1.25 -0.7 2,0.25 -0.7 2,0.25 -0.7 1)))"
+      },
+      "estimation": {
+        "member_id": "a4b93783-506d-43eb-bd59-276c31ee53a2",
+        "member_name": "trapezoid-wall-large-opening",
+        "member_type": "WAL",
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 24.0,
+        "deduction": 2.0,
+        "net_area": 22.0,
+        "adopted_area": 0.0,
+        "area_source": "excluded",
+        "concrete_volume": 0.0,
+        "reasons": [
+          "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²",
+          "開口(synthetic opening) 1.0×1.0=1.0 m² > 0.5m² → 両面控除 2.0 m²",
+          "コンクリート開口控除 = 1.0 m² × 壁厚0.400 m = 0.4 m³（第4編第2章第2節1(1)4）",
+          "コンクリート計算エラー: 矩形でない輪郭と開口の体積控除が併存しています。開口位置の厚さや輪郭との重なりを確認し、重ならない部材へ分割して再計算してください"
+        ],
+        "has_error": true,
+        "calculation_status": "excluded",
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "saved": {
+        "concrete_volume": 0.0,
+        "needs_review": true,
+        "review_reason": "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²; 開口(synthetic opening) 1.0×1.0=1.0 m² > 0.5m² → 両面控除 2.0 m²; コンクリート開口控除 = 1.0 m² × 壁厚0.400 m = 0.4 m³（第4編第2章第2節1(1)4）; コンクリート計算エラー: 矩形でない輪郭と開口の体積控除が併存しています。開口位置の厚さや輪郭との重なりを確認し、重ならない部材へ分割して再計算してください",
+        "formwork_area_sfcgal": null
+      },
+      "report": {
+        "member_id": "a4b93783-506d-43eb-bd59-276c31ee53a2",
+        "member_name": "trapezoid-wall-large-opening",
+        "member_type": "WAL",
+        "floor_id": "c5de0aaf-5151-4d2c-b7fb-b63de0c23271",
+        "floor_name": "1F",
+        "width": 4.0,
+        "depth": 0.4,
+        "height": 3.0,
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 0.0,
+        "deduction": 0.0,
+        "net_area": 0.0,
+        "adopted_area": 0.0,
+        "area_source": "excluded",
+        "concrete_volume": 0.0,
+        "reasons": [
+          "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²"
+        ],
+        "has_error": true,
+        "calculation_status": "excluded",
+        "calculation_errors": [
+          "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²"
+        ],
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "L-slab-partly-outside-opening",
+      "input": {
+        "name": "L-slab-partly-outside-opening",
+        "kind": "SLB",
+        "w": 3,
+        "d": 3,
+        "h": 0.2,
+        "x": 1.5,
+        "y": 1.5,
+        "z": 0.1,
+        "plan": "POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))",
+        "ow": 1,
+        "oh": 1,
+        "ox": 0.5,
+        "oz": 1.5,
+        "expected_excluded": true,
+        "gross": "1.0",
+        "void": "0.1",
+        "net": "0.9",
+        "formula": "(3*1+1*2)*.2 - .5*1*.2; opening plan x=.5..1.5, y=1.5..2.5"
+      },
+      "independent_volume_m3": "0.9",
+      "pipeline": {
+        "status": "success",
+        "net_updated": 1,
+        "formwork_updated": {
+          "calculated": 1,
+          "needs_review": 0,
+          "total": 1
+        },
+        "verification": {
+          "is_valid": true,
+          "total_solid_volume": 1.0000000000000004,
+          "total_net_volume": 1.0000000000000004,
+          "volume_difference": 0.0,
+          "invalid_geometry_count": 0,
+          "messages": []
+        },
+        "execution_time_ms": 489,
+        "mode": "optimized_batch",
+        "cache_ineligible_count": 0,
+        "pipeline_stale_cleared": true
+      },
+      "geometry": {
+        "gross_m3": 1.0000000000000004,
+        "net_m3": 1.0000000000000004,
+        "plan_wkt": "POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))",
+        "opening_wkt": "POLYHEDRALSURFACE Z (((5 1.5 1.5,5 0.5 1.5,1 0.5 1.5,1 1.5 1.5,5 1.5 1.5)),((5 1.5 2.5,1 1.5 2.5,1 0.5 2.5,5 0.5 2.5,5 1.5 2.5)),((5 1.5 1.5,1 1.5 1.5,1 1.5 2.5,5 1.5 2.5,5 1.5 1.5)),((1 1.5 1.5,1 0.5 1.5,1 0.5 2.5,1 1.5 2.5,1 1.5 1.5)),((5 0.5 1.5,5 0.5 2.5,1 0.5 2.5,1 0.5 1.5,5 0.5 1.5)),((5 0.5 1.5,5 1.5 1.5,5 1.5 2.5,5 0.5 2.5,5 0.5 1.5)))"
+      },
+      "estimation": {
+        "member_id": "be8c8cce-b048-4008-8d0e-aa0b9ad2be11",
+        "member_name": "L-slab-partly-outside-opening",
+        "member_type": "SLB",
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 9.0,
+        "deduction": 1.0,
+        "net_area": 8.0,
+        "adopted_area": 0.0,
+        "area_source": "excluded",
+        "concrete_volume": 0.0,
+        "reasons": [
+          "コンクリート開口控除 = 1.0 m² × 板厚0.200 m = 0.2 m³（1箇所0.5m²超・第4編第2章第2節1(1)4）",
+          "スラブ型枠 = 底面のみ = 3.000 × 3.000 = 9.0 m²",
+          "開口(synthetic opening) 1.0×1.0=1.0 m² > 0.5m² → 底面控除",
+          "傾斜上面型枠: 勾配の入力（slope_rise／slope_run）が無いため計上していません",
+          "コンクリート計算エラー: 矩形でない輪郭と開口の体積控除が併存しています。開口位置の厚さや輪郭との重なりを確認し、重ならない部材へ分割して再計算してください"
+        ],
+        "has_error": true,
+        "calculation_status": "excluded",
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "saved": {
+        "concrete_volume": 0.0,
+        "needs_review": true,
+        "review_reason": "コンクリート開口控除 = 1.0 m² × 板厚0.200 m = 0.2 m³（1箇所0.5m²超・第4編第2章第2節1(1)4）; スラブ型枠 = 底面のみ = 3.000 × 3.000 = 9.0 m²; 開口(synthetic opening) 1.0×1.0=1.0 m² > 0.5m² → 底面控除; 傾斜上面型枠: 勾配の入力（slope_rise／slope_run）が無いため計上していません; コンクリート計算エラー: 矩形でない輪郭と開口の体積控除が併存しています。開口位置の厚さや",
+        "formwork_area_sfcgal": null
+      },
+      "report": {
+        "member_id": "be8c8cce-b048-4008-8d0e-aa0b9ad2be11",
+        "member_name": "L-slab-partly-outside-opening",
+        "member_type": "SLB",
+        "floor_id": "322dc0d9-1cd9-44f4-b08c-02e0b429b7bf",
+        "floor_name": "1F",
+        "width": 3.0,
+        "depth": 3.0,
+        "height": 0.2,
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 0.0,
+        "deduction": 0.0,
+        "net_area": 0.0,
+        "adopted_area": 0.0,
+        "area_source": "excluded",
+        "concrete_volume": 0.0,
+        "reasons": [
+          "傾斜上面型枠: 勾配の入力（slope_rise／slope_run）が無いため計上していません"
+        ],
+        "has_error": true,
+        "calculation_status": "excluded",
+        "calculation_errors": [
+          "傾斜上面型枠: 勾配の入力（slope_rise／slope_run）が無いため計上していません"
+        ],
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "passed": false
+    },
+    {
+      "case": "trapezoid-wall-small-opening",
+      "input": {
+        "name": "trapezoid-wall-small-opening",
+        "kind": "WAL",
+        "w": 4,
+        "d": 0.4,
+        "h": 3,
+        "x": 2,
+        "y": 0.2,
+        "z": 1.5,
+        "plan": "POLYGON((0 0,4 0,3 .4,1 .4,0 0))",
+        "ow": 0.5,
+        "oh": 0.5,
+        "ox": 1.5,
+        "oz": 1,
+        "expected_excluded": false,
+        "gross": "3.6",
+        "void": "0",
+        "net": "3.6",
+        "formula": "((4+2)/2*.4)*3; single opening .25 m2 <= .5, standard volume deduction zero"
+      },
+      "independent_volume_m3": "3.6",
+      "pipeline": {
+        "status": "success",
+        "net_updated": 2,
+        "formwork_updated": {
+          "calculated": 1,
+          "needs_review": 0,
+          "total": 1
+        },
+        "verification": {
+          "is_valid": true,
+          "total_solid_volume": 3.6000000000000005,
+          "total_net_volume": 3.5000000000000018,
+          "volume_difference": 0.09999999999999876,
+          "invalid_geometry_count": 0,
+          "messages": []
+        },
+        "execution_time_ms": 1379,
+        "mode": "optimized_batch",
+        "cache_ineligible_count": 0,
+        "pipeline_stale_cleared": true
+      },
+      "geometry": {
+        "gross_m3": 3.6000000000000005,
+        "net_m3": 3.5000000000000018,
+        "plan_wkt": "POLYGON((0 0,4 0,3 0.4,1 0.4,0 0))",
+        "opening_wkt": "POLYHEDRALSURFACE Z (((2 -0.7 1,1.5 -0.7 1,1.5 0.7 1,2 0.7 1,2 -0.7 1)),((2 -0.7 1.5,2 0.7 1.5,1.5 0.7 1.5,1.5 -0.7 1.5,2 -0.7 1.5)),((2 -0.7 1,2 0.7 1,2 0.7 1.5,2 -0.7 1.5,2 -0.7 1)),((2 0.7 1,1.5 0.7 1,1.5 0.7 1.5,2 0.7 1.5,2 0.7 1)),((1.5 -0.7 1,1.5 -0.7 1.5,1.5 0.7 1.5,1.5 0.7 1,1.5 -0.7 1)),((1.5 -0.7 1,2 -0.7 1,2 -0.7 1.5,1.5 -0.7 1.5,1.5 -0.7 1)))"
+      },
+      "estimation": {
+        "member_id": "c8f4e7dc-1c0c-4d55-a623-1734e5f89122",
+        "member_name": "trapezoid-wall-small-opening",
+        "member_type": "WAL",
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 24.0,
+        "deduction": 0.0,
+        "net_area": 24.0,
+        "adopted_area": 24.46,
+        "area_source": "geometry_b",
+        "concrete_volume": 3.6,
+        "reasons": [
+          "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²",
+          "開口(synthetic opening) 0.5×0.5=0.25 m² ≤ 0.5m² → 控除なし",
+          "コンクリート = 実輪郭体積3.600000 − 部材重複0.000000 − 基準上の開口0.000000 = 3.600000 m³（小開口の体積は基準設定に従う）"
+        ],
+        "has_error": false,
+        "calculation_status": "calculated",
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "saved": {
+        "concrete_volume": 3.6,
+        "needs_review": false,
+        "review_reason": null,
+        "formwork_area_sfcgal": 24.46
+      },
+      "report": {
+        "member_id": "c8f4e7dc-1c0c-4d55-a623-1734e5f89122",
+        "member_name": "trapezoid-wall-small-opening",
+        "member_type": "WAL",
+        "floor_id": "6d977bc8-bd95-4f23-ba53-13c64440c43e",
+        "floor_name": "1F",
+        "width": 4.0,
+        "depth": 0.4,
+        "height": 3.0,
+        "formwork_type": "NORMAL",
+        "location_type": "ABOVE_GROUND",
+        "gross_area": 24.0,
+        "deduction": 0.0,
+        "net_area": 24.0,
+        "adopted_area": 24.46,
+        "area_source": "geometry_b",
+        "concrete_volume": 3.6,
+        "reasons": [
+          "コンクリート = 実輪郭体積3.600000 − 部材重複0.000000 − 基準上の開口0.000000 = 3.600000 m³（小開口の体積は基準設定に従う）",
+          "壁型枠 = 長さ4.000 × 高さ3.000 × 2面 = 24.0 m²",
+          "開口(synthetic opening) 0.5×0.5=0.25 m² ≤ 0.5m² → 控除なし"
+        ],
+        "has_error": false,
+        "calculation_status": "calculated",
+        "calculation_errors": [],
+        "missing_fields": [],
+        "input_status": {
+          "required_fields": [
+            "width",
+            "depth",
+            "height"
+          ],
+          "missing_fields": [],
+          "issues": [],
+          "confirmation_required": false,
+          "can_confirm": true,
+          "is_confirmed": false
+        }
+      },
+      "passed": true
+    }
+  ],
+  "source_after": {
+    "backend/src/services/estimation_service.py": "9011a2f3c2f1166736ad02afbb019ca7e25b1943c3b6d7e1a455952c23463149",
+    "backend/src/services/calculation_service.py": "74cfc0106b21c7c63bda7f504d2452a3b0335b85beeba77f7c72c758472f823c",
+    "backend/src/services/quantity_read_service.py": "aec3903229a86878f4cfc251f376f3ca1f4c80e8ad5c98a77ee0602e96348a54",
+    "backend/src/services/spatial_calculation_service_v2.py": "83cc30c5cb934496464c9c37efac3a4672d68d302d2a7dd849c69889491d79cc",
+    "backend/src/db/queries/spatial_queries.py": "97c524370334a9bdb7577e25f92e5ecf69166179c74c4d945ec6311f38999321",
+    "backend/src/db/geometry_hash.py": "3704d77858151b2b86b9aad19de2164da5261128cf324bb2b0e1503a900b3db5"
+  },
+  "source_unchanged": true,
+  "duration_seconds": 5.808516902001429,
+  "passed": false
+}

@@ -1,0 +1,18 @@
+{
+  "observed_at_utc": "2026-10-04T09:55:24.558694+00:00",
+  "observation_scope": "fresh_settings_load_in_containers",
+  "organization_settings_checked": false,
+  "live_ai_called": false,
+  "services": {
+    "backend": {
+      "provider": "anthropic",
+      "environment_key_present": true,
+      "environment_expiry_state": "valid"
+    },
+    "celery-worker": {
+      "provider": "anthropic",
+      "environment_key_present": true,
+      "environment_expiry_state": "valid"
+    }
+  }
+}

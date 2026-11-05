@@ -1,0 +1,190 @@
+{
+  "target": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.01748562899956596
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 1.8496,
+          "zero_faces": 0,
+          "area": 13.708800000000004
+        }
+      ],
+      "seconds": 0.014705082001455594
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.3143654859995877
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.019633740997960558
+    }
+  },
+  "saved_net": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.020933021998644108
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 1.8496,
+          "zero_faces": 0,
+          "area": 13.708800000000004
+        }
+      ],
+      "seconds": 0.003986245999840321
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.1401511660005781
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.017700197000522166
+    }
+  },
+  "cut": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 29.92
+        }
+      ],
+      "seconds": 0.014971413998864591
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 2.72,
+          "zero_faces": 0,
+          "area": 79.36
+        }
+      ],
+      "seconds": 0.003552645997842774
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.13371140000162995
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 29.92
+        }
+      ],
+      "seconds": 0.014005453998834128
+    }
+  },
+  "difference": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 1.8311040000000005
+        }
+      ],
+      "seconds": 0.30185073699976783
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 34,
+          "min_area": 0.004349849802371542,
+          "zero_faces": 0,
+          "area": 11.3968
+        }
+      ],
+      "seconds": 0.01180821700108936
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.13413606899848673
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 1.8311040000000005
+        }
+      ],
+      "seconds": 0.2872567960002925
+    }
+  },
+  "net_difference": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 1.8311040000000007
+        }
+      ],
+      "seconds": 0.28970402300183196
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 34,
+          "min_area": 0.004349849802371542,
+          "zero_faces": 0,
+          "area": 11.396800000000002
+        }
+      ],
+      "seconds": 0.016356968000764027
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.16573403000074904
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 1.8311040000000007
+        }
+      ],
+      "seconds": 0.30550823099838453
+    }
+  },
+  "sequence": [
+    {
+      "name": "FND-F1C@X1-Y1",
+      "volume": 3.403264
+    },
+    {
+      "name": "FGB-FG1@X1-Y1:X1-Y2",
+      "volume": 2.1779040000000007
+    },
+    {
+      "name": "FGB-FG11@X1-Y1:X2-Y1",
+      "error": "Solid is invalid : PolyhedralSurface (shell) 0 is invalid: Polygon 40 is invalid: ring 0 self intersects : SOLID((((6124895493223875/9007199254740992 -1341908921697231/2251799813685248 -2/1,6124895493223875/9007199254740992 -6124895493223875/9007199254740992 -2/1,6124895493223875/9007199254740992 -6124895493223875/9007199254740992 -4818851601286431/2251799813685248,6124895493223875/9007199254740992 -1341908921697231/2251799813685248 -2/1)),((6124895493223875/9007199254740992 -6124895493223875/90",
+      "degenerate_faces": [
+        {
+          "face": "POLYGON Z ((0 -0.68 -2,0 0 -1,0 0 -1,0 -0.68 -2))"
+        },
+        {
+          "face": "POLYGON Z ((0 0 -1,-0.371 0 -0.30000000000000004,0 0 -1,0 0 -1))"
+        }
+      ],
+      "repaired_volume": 1.2184240000000002
+    }
+  ]
+}

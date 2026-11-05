@@ -1,0 +1,91 @@
+{
+  "completed_at_utc": "2026-10-08T17:01:08.600846+00:00",
+  "status": "PASS_FOR_VERIFIED_SCOPE",
+  "full_backend": {
+    "passed": 2202,
+    "skipped": 1,
+    "warnings": 1,
+    "exit_code": 0,
+    "source_file_count": 507,
+    "source_unchanged": true,
+    "pytest_seconds": 827.26,
+    "skip_reason": "No real-project baseline in the isolated empty database",
+    "warning": "Existing google.generativeai deprecation warning",
+    "evidence": "backend-verification-final/backend-full-result.json"
+  },
+  "drawing_api": {
+    "comparisons": 194,
+    "all_passed": true,
+    "separate_bases": [
+      "design",
+      "shop"
+    ],
+    "ordinary_api_and_worker": true,
+    "source_unchanged": true,
+    "customer_report": "C:\\Users\\syou\\OneDrive\\画像\\ドキュメント\\ChatGPT\\claude環境で作業\\output\\noritake-20261009\\quantity-audit.html",
+    "original_pdf_hashes_unchanged": true
+  },
+  "unresolved_slab": {
+    "status": "PASS",
+    "callouts_per_basis": 12,
+    "confirmed": 0,
+    "calculated": 0,
+    "excluded_per_basis": 12,
+    "confirmation_http_status": 422,
+    "approval_http_status": 422,
+    "zero_subtotal_is_not_physical_zero": true
+  },
+  "fixed364": {
+    "saved_volume_mismatches": 0,
+    "exact_volume_mismatches": 0,
+    "formwork_b_mismatches": 0,
+    "formwork_detail_comparisons": 728,
+    "formwork_detail_mismatches": 0,
+    "concrete_m3": "5830.639",
+    "formwork_b_m2": "11532.40",
+    "two_pipeline_total_seconds": 419.774,
+    "legacy_probe_checks_passed": 9,
+    "legacy_probe_checks_total": 11,
+    "legacy_expectations_unchanged": true,
+    "independent_evidence": [
+      "geometry/fixed-volume-comparison.json",
+      "fixed-364-formwork-oracle.json",
+      "fixed-364-formwork-oracle-validation.json"
+    ]
+  },
+  "runtime": {
+    "local_applied": true,
+    "version": "geometry-v9-connected-solid-components",
+    "backend_worker_healthy": true,
+    "schema_unchanged": true,
+    "frontend_unchanged": true,
+    "tested_source_matches": true,
+    "after_cleanup": "runtime/after-cleanup.json"
+  },
+  "cleanup": {
+    "remove_container": 17,
+    "remove_volume": 3,
+    "remove_network": 1,
+    "completed": true,
+    "evidence": "runtime/cleanup-apply-20261008T165805961920Z.json",
+    "inputs_outputs_logs_preserved": true
+  },
+  "whole_drawing_quantities_final": false,
+  "human_practitioner_acceptance": false,
+  "original_user_project_changed": false,
+  "external_ai_called": false,
+  "commit_push_production_deployment": false,
+  "remaining_information": [
+    "First-floor structural drawing and wall boundaries",
+    "Variable-depth beam height intervals",
+    "Slab boundaries, slopes and cut-outs",
+    "Column heights, pit and sump geometry and construction scope"
+  ],
+  "limitations": [
+    "The four quantity cases overlap and must not be summed",
+    "Structural and construction main-beam cases contain different numbers of beams",
+    "Artificial partition formwork totals were not accepted",
+    "Same-priority overlaps require separate review",
+    "Unsupported cavity and opening/overlap combinations fail closed"
+  ]
+}

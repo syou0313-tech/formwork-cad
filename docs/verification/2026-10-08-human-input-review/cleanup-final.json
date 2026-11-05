@@ -1,0 +1,24 @@
+{
+  "checked_at_utc": "2026-10-08T11:00:22.553899+00:00",
+  "owned_containers_removed": [
+    "formwork-input-review-full-tests-final-v2",
+    "formwork-input-review-fixed-oracle",
+    "formwork-input-review-full-tests-final",
+    "formwork-input-review-full-tests",
+    "formwork-input-review-worker",
+    "formwork-input-review-api",
+    "formwork-input-review-redis",
+    "formwork-input-review-db"
+  ],
+  "owned_networks_removed": [
+    "formwork-input-review-test",
+    "formwork-input-review-full-internal"
+  ],
+  "owned_database_volume_removed": "774aa0e5d2b276e50bf4f7a8cdfcd8d390947ffb0137f42723560035eef3241b",
+  "remaining_owned_containers": [],
+  "remaining_owned_networks": [],
+  "owned_volume_present": false,
+  "main_services_preserved": true,
+  "runtime_evidence": "runtime-final.json",
+  "passed": true
+}

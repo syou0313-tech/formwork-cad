@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="1" tests="40" time="11.722" timestamp="2026-10-11T07:43:36.855283+00:00" hostname="c09a7ecbc876"><testcase classname="tests.test_calculation_progress_delivery" name="test_geometry_progress_is_visible_before_a_and_never_finishes_early" time="0.485" /><testcase classname="tests.test_calculation_progress_delivery" name="test_redis_progress_survives_separate_worker_event_loops" time="0.029" /><testcase classname="tests.test_task_progress.TestTaskProgressReporter" name="test_writes_running_row" time="0.248" /><testcase classname="tests.test_task_progress.TestTaskProgressReporter" name="test_report_merges_without_losing_dispatch_metadata" time="0.251" /><testcase classname="tests.test_task_progress.TestTaskProgressReporter" name="test_report_and_note_do_not_overwrite_terminal_task" time="0.293" /><testcase classname="tests.test_task_progress.TestTaskProgressReporter" name="test_ensure_active_raises_for_cancelled_task" time="0.245" /><testcase classname="tests.test_task_progress.TestTaskProgressReporter" name="test_report_failure_does_not_raise" time="0.002" /><testcase classname="tests.test_task_progress.TestPipelineProgress" name="test_mock_pipeline_reports_monotonic_phases" time="0.546" /><testcase classname="tests.test_task_progress.TestPipelineProgress" name="test_run_calculation_false_skips_calc" time="0.709" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_partial_mapping_preserves_saved_result_contract" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_tiled_diagnostics_are_preserved_in_completion_payload" time="0.000" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_single_page_import_timeout_covers_large_jww_tiling" time="0.001" /><testcase classname="tests.test_calculation_task_lifecycle.TestAiImportTaskCompletion" name="test_cancelled_terminal_row_wins_over_import_completion" time="0.255" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_pending_task_can_be_claimed_only_once_concurrently" time="0.325" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[duplicate-RUNNING-result0]" time="0.283" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[completed-COMPLETED-result1]" time="0.542" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[failed-FAILED-result2]" time="0.297" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_non_pending_delivery_stops_before_business_work[cancelled-FAILED-result3]" time="0.292" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_missing_task_record_stops_before_business_work" time="0.271" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_completion_and_failure_cas_preserve_terminal_rows[COMPLETED]" time="0.324" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskStateCas" name="test_completion_and_failure_cas_preserve_terminal_rows[FAILED]" time="0.316" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_main_completion_is_preserved" time="0.434" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_fallback_completion_is_preserved" time="0.610" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskCancellationRaces" name="test_cancel_during_failure_is_preserved" time="0.868" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_legacy_delivery_runs_without_touching_unrelated_task" time="0.387" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_main_a_failure_is_completed_warning_with_detail" time="0.347" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_clean_cache_hit_a_failure_persists_stale_marker_and_warning" time="0.654" /><testcase classname="tests.test_calculation_task_lifecycle.TestCalculationTaskResultTruth" name="test_fallback_a_failure_is_completed_warning_with_detail" time="0.487" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[success]" time="0.439"><failure message="assert 2 == 1&#10; +  where 2 = len([&lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170cbbff00&gt;, &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170ca08d80&gt;])">async_db_session = &lt;sqlalchemy.ext.asyncio.session.AsyncSession object at 0x76170cb02f10&gt;
+async_db_engine = &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170dfbd8c0&gt;
+outcome = 'success'
+
+    @pytest.mark.parametrize("outcome", ["success", "ignored", "failure"])
+    async def test_worker_disposes_its_engine_on_every_exit(
+        async_db_session,
+        async_db_engine,
+        outcome,
+    ):
+        initial = TaskStatus.COMPLETED if outcome == "ignored" else TaskStatus.PENDING
+        row = _task(initial)
+        async_db_session.add(row)
+        await async_db_session.commit()
+        disposed = []
+        original_dispose = AsyncEngine.dispose
+    
+        async def tracked_dispose(engine, *args, **kwargs):
+            disposed.append(engine)
+            return await original_dispose(engine, *args, **kwargs)
+    
+        pipeline = (
+            AsyncMock(side_effect=RuntimeError("optimized failed"))
+            if outcome == "failure"
+            else AsyncMock(return_value=_optimized_result())
+        )
+        fallback = AsyncMock(side_effect=RuntimeError("fallback failed"))
+    
+        with (
+            patch.object(AsyncEngine, "dispose", tracked_dispose),
+            patch(
+                "src.services.spatial_calculation_service_v2."
+                "SpatialCalculationServiceV2.run_optimized_pipeline",
+                pipeline,
+            ),
+            patch(
+                "src.services.estimation_service.EstimationService.calculate_project",
+                AsyncMock(return_value=_estimation_result()),
+            ),
+            patch(
+                "src.tasks.calculation_tasks.run_legacy_geometry_fallback",
+                fallback,
+            ),
+        ):
+            if outcome == "failure":
+                with pytest.raises(RuntimeError, match="optimized failed"):
+                    await _run_worker(
+                        uuid4(), row.id, _test_db_url(async_db_engine),
+                    )
+            else:
+                await _run_worker(uuid4(), row.id, _test_db_url(async_db_engine))
+    
+&gt;       assert len(disposed) == 1
+E       assert 2 == 1
+E        +  where 2 = len([&lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170cbbff00&gt;, &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170ca08d80&gt;])
+
+tests/test_calculation_task_lifecycle.py:594: AssertionError</failure></testcase><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[ignored]" time="0.294" /><testcase classname="tests.test_calculation_task_lifecycle" name="test_worker_disposes_its_engine_on_every_exit[failure]" time="0.333"><failure message="assert 2 == 1&#10; +  where 2 = len([&lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170caf1b00&gt;, &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170caf07c0&gt;])">async_db_session = &lt;sqlalchemy.ext.asyncio.session.AsyncSession object at 0x76170ef5e390&gt;
+async_db_engine = &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170dfcc9c0&gt;
+outcome = 'failure'
+
+    @pytest.mark.parametrize("outcome", ["success", "ignored", "failure"])
+    async def test_worker_disposes_its_engine_on_every_exit(
+        async_db_session,
+        async_db_engine,
+        outcome,
+    ):
+        initial = TaskStatus.COMPLETED if outcome == "ignored" else TaskStatus.PENDING
+        row = _task(initial)
+        async_db_session.add(row)
+        await async_db_session.commit()
+        disposed = []
+        original_dispose = AsyncEngine.dispose
+    
+        async def tracked_dispose(engine, *args, **kwargs):
+            disposed.append(engine)
+            return await original_dispose(engine, *args, **kwargs)
+    
+        pipeline = (
+            AsyncMock(side_effect=RuntimeError("optimized failed"))
+            if outcome == "failure"
+            else AsyncMock(return_value=_optimized_result())
+        )
+        fallback = AsyncMock(side_effect=RuntimeError("fallback failed"))
+    
+        with (
+            patch.object(AsyncEngine, "dispose", tracked_dispose),
+            patch(
+                "src.services.spatial_calculation_service_v2."
+                "SpatialCalculationServiceV2.run_optimized_pipeline",
+                pipeline,
+            ),
+            patch(
+                "src.services.estimation_service.EstimationService.calculate_project",
+                AsyncMock(return_value=_estimation_result()),
+            ),
+            patch(
+                "src.tasks.calculation_tasks.run_legacy_geometry_fallback",
+                fallback,
+            ),
+        ):
+            if outcome == "failure":
+                with pytest.raises(RuntimeError, match="optimized failed"):
+                    await _run_worker(
+                        uuid4(), row.id, _test_db_url(async_db_engine),
+                    )
+            else:
+                await _run_worker(uuid4(), row.id, _test_db_url(async_db_engine))
+    
+&gt;       assert len(disposed) == 1
+E       assert 2 == 1
+E        +  where 2 = len([&lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170caf1b00&gt;, &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x76170caf07c0&gt;])
+
+tests/test_calculation_task_lifecycle.py:594: AssertionError</failure></testcase><testcase classname="tests.test_import_task_event_loop" name="test_claim_pipeline_progress_and_disposal_share_loop[False]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_claim_pipeline_progress_and_disposal_share_loop[True]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_duplicate_delivery_keeps_input_and_disposes_on_claim_loop" time="0.001" /><testcase classname="tests.test_import_task_event_loop" name="test_pipeline_failure_keeps_original_error_and_cleans_every_pool" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_missing_input_after_claim_uses_same_loop_for_failure_cleanup" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_cleanup_error_does_not_replace_business_outcome[False]" time="0.003" /><testcase classname="tests.test_import_task_event_loop" name="test_cleanup_error_does_not_replace_business_outcome[True]" time="0.004" /><testcase classname="tests.test_import_task_event_loop" name="test_legacy_delivery_without_task_record_still_closes_business_pool" time="0.002" /><testcase classname="tests.test_import_task_event_loop" name="test_real_asyncpg_pool_survives_claim_then_pipeline" time="0.004"><skipped type="pytest.skip" message="dedicated disposable import-loop database not configured">/app/tests/test_import_task_event_loop.py:201: dedicated disposable import-loop database not configured</skipped></testcase></testsuite></testsuites>

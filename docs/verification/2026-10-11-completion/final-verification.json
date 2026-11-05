@@ -1,0 +1,106 @@
+{
+  "status": "passed",
+  "exit_code": 0,
+  "source_unchanged": true,
+  "finished_at_utc": "2026-10-11T08:24:02.720672+00:00",
+  "algorithm": "geometry-v10-shared-net-beam-slab-contacts",
+  "targeted_suites": [
+    {
+      "label": "focused-final",
+      "passed": 89,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "label": "export-final",
+      "passed": 200,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "label": "beam-slab-final",
+      "passed": 45,
+      "skipped": 0,
+      "failed": 0
+    },
+    {
+      "label": "geometry-regression",
+      "passed": 244,
+      "skipped": 0,
+      "failed": 0
+    }
+  ],
+  "unique_targeted_test_count": 562,
+  "whole_backend_suite_rerun": false,
+  "source_file_count": 591,
+  "changed_source_files_this_turn": [
+    "backend/src/api/calculation.py",
+    "backend/src/db/geometry_hash.py",
+    "backend/src/db/queries/spatial_queries.py",
+    "backend/src/services/audit_report_service.py",
+    "backend/src/services/calculation_scope_review.py",
+    "backend/src/services/calculation_service.py",
+    "backend/src/services/export_notice.py",
+    "backend/src/services/internal_breakdown_export_service.py",
+    "backend/src/services/mlit_export_service.py",
+    "backend/src/services/progress_service.py",
+    "backend/src/services/quantity_read_service.py",
+    "backend/src/tasks/calculation_tasks.py",
+    "backend/tests/test_calculation_scope_contract.py",
+    "backend/tests/test_calculation_task_lifecycle.py",
+    "backend/tests/test_mlit_contacts.py",
+    "backend/tests/test_report_input_status_exports.py",
+    "backend/src/services/quantity_validation.py",
+    "backend/tests/test_calculation_progress_delivery.py"
+  ],
+  "real_project_clone": {
+    "members": 157,
+    "input_preserved": true,
+    "independent_comparisons": 628,
+    "mismatches": 0,
+    "formwork_m2": 3207.98,
+    "concrete_m3": 527.421,
+    "repeat_path": "geometry cache plus normal formula calculation",
+    "original_project_modified": false
+  },
+  "noritake_additional_cases": [
+    {
+      "file": "tc-design-final-api.json",
+      "comparisons": 3,
+      "passed": true
+    },
+    {
+      "file": "tc-shop-final-api.json",
+      "comparisons": 3,
+      "passed": true
+    },
+    {
+      "file": "fs1-design-final-api.json",
+      "comparisons": 2,
+      "passed": true
+    },
+    {
+      "file": "fs1-shop-final-api.json",
+      "comparisons": 2,
+      "passed": true
+    }
+  ],
+  "actual_export_count": 7,
+  "pdf_visual_review_count": 2,
+  "whole_noritake_quantities_final": false,
+  "practitioner_acceptance": false,
+  "html_browser_preview": "blocked by file URL browser policy; no workaround",
+  "runtime_result": "../2026-10-09-noritake-quantity/runtime/runs/v10-completion-20261011/result.json",
+  "cleanup_result": "cleanup-result.json",
+  "private_evidence_directory": "/mnt/c/Users/syou/OneDrive/画像/ドキュメント/ChatGPT/claude環境で作業/output/completion-20261011",
+  "local_runtime_applied": true,
+  "cleanup_completed": true,
+  "original_project_after_runtime_unchanged": true,
+  "final_source_unchanged": true,
+  "final_health": {
+    "http_status": 200,
+    "status": "healthy",
+    "database": "connected"
+  },
+  "completed_at_utc": "2026-10-11T08:28:35.241141+00:00"
+}

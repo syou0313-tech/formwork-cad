@@ -1,0 +1,49 @@
+{
+  "candidate_passed": true,
+  "deployed_passed": true,
+  "deployed_build_id": "o74fX0MXYGp9DpFStnS2G",
+  "case_count": 21,
+  "page_error_count": 0,
+  "mutation_count": 0,
+  "hashes": [
+    {
+      "file": "frontend/src/components/SpreadsheetPanel.tsx",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/components/spreadsheet/CalculationSummaryPanel.tsx",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/components/spreadsheet/SpreadsheetTable.tsx",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/components/spreadsheet/SpreadsheetTable.module.css",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/app/projects/[id]/page.tsx",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/components/spreadsheet/SpreadsheetToolbar.module.css",
+      "matches": true
+    },
+    {
+      "file": "frontend/src/services/api.ts",
+      "matches": true
+    }
+  ],
+  "checks": [
+    "1366:bottom-tab-clickable",
+    "1366:selection-ai-focus-and-return-clickable",
+    "1366:2d-3d-return",
+    "1440:bottom-tab-clickable",
+    "1440:selection-ai-focus-and-return-clickable",
+    "1440:2d-3d-return",
+    "1920:bottom-tab-clickable",
+    "1920:selection-ai-focus-and-return-clickable",
+    "1920:2d-3d-return"
+  ]
+}

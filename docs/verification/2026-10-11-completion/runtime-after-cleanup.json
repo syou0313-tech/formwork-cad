@@ -1,0 +1,70 @@
+{
+  "checked_at_utc": "2026-10-11T08:28:34.691534+00:00",
+  "read_only": true,
+  "workers": {
+    "active": 0,
+    "reserved": 0,
+    "scheduled": 0,
+    "responding_workers": 1,
+    "response_sets_consistent": true,
+    "broker": {
+      "configured_or_subscribed_queue_count": 1,
+      "priority_steps": [
+        0,
+        3,
+        6,
+        9
+      ],
+      "priority_bucket_count": 4,
+      "ready_count_all_registered_priorities": 0,
+      "nonempty_registered_priority_buckets": 0,
+      "all_redis_list_key_count": 0,
+      "all_redis_list_message_count": 0,
+      "unacked_hash_count": 0,
+      "unacked_index_count": 0
+    }
+  },
+  "services": {
+    "formwork-backend-dev": {
+      "status": "running",
+      "started_at": "2026-10-11T08:24:12.905539973Z",
+      "health": "healthy",
+      "image_id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849"
+    },
+    "formwork-celery-dev": {
+      "status": "running",
+      "started_at": "2026-10-11T08:24:52.87566161Z",
+      "health": null,
+      "image_id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849"
+    },
+    "formwork-frontend-dev": {
+      "status": "running",
+      "started_at": "2026-10-08T10:52:49.860607447Z",
+      "health": null,
+      "image_id": "sha256:2abf6ad322c2f7f81668041e40d41bd837f955f420d030a2d647348fdede4adf"
+    }
+  },
+  "health": {
+    "http_status": 200,
+    "status": "healthy",
+    "database": "connected"
+  },
+  "schema": {
+    "current": [
+      "20260831_staged_import_sessions"
+    ],
+    "heads": [
+      "20260831_staged_import_sessions"
+    ],
+    "matches_head": true
+  },
+  "worker_idle": true,
+  "restart_performed": false,
+  "project_data_read_or_changed": false,
+  "limitations": [
+    "Aggregate snapshot only; new work can arrive immediately afterward.",
+    "This does not prove the versions already imported by running processes."
+  ],
+  "tested_source_matches": true,
+  "task_containers_remaining": 0
+}

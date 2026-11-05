@@ -1,0 +1,81 @@
+{
+  "review_status": "independent_mathematical_oracle_verified",
+  "live_product_comparison_status": "pending_geometry_agent_run",
+  "database_used_by_this_review": false,
+  "legacy_fixture_modified": false,
+  "legacy_expected_values_modified": false,
+  "product_source_modified": false,
+  "legacy_contract": {
+    "description_ja": "固定した施工外形寸法に基づく控除前A式。体積は各部材のwidth×depth×heightを0.001m³へ丸めた和。実施工netを保証していない。",
+    "volume_m3": "5967.848",
+    "formula_a_area_m2": "11607.07",
+    "geometry_b_area_legacy_baseline_m2": "11462.59",
+    "geometry_b_is_independent_physical_oracle": false,
+    "source_refs": [
+      "docs/verification/2026-10-04-product-readiness/probe_fixed_364.py:3",
+      "docs/verification/2026-10-04-product-readiness/probe_fixed_364.py:68",
+      "docs/verification/2026-10-04-product-readiness/probe_fixed_364.py:98",
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:9",
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:121",
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:558"
+    ]
+  },
+  "shape_contract": {
+    "FND": {"count": 96, "shape": "axis_aligned_rectangular_prism"},
+    "COL": {"count": 96, "shape": "axis_aligned_rectangular_prism"},
+    "FGB": {"count": 172, "shape": "axis_aligned_rectangular_prism"},
+    "frustum": 0,
+    "PIT": 0,
+    "explicit_nonrectangular": 0,
+    "opening_records": 0,
+    "source_refs": [
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:252",
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:294",
+      "docs/verification/2026-08-26-jww-manual-validation/inject_and_validate.py:345",
+      "backend/src/db/queries/spatial_queries.py:GENERATE_POLYGONS",
+      "backend/src/db/queries/spatial_queries.py:GENERATE_SOLIDS"
+    ]
+  },
+  "current_contract_oracle": {
+    "formula_ja": "COLごとに、FND/FGBとの正体積交差の和集合を差し引く。FND/FGBは同順位なので相互・同型の体積控除なし。開口なし。",
+    "remaining_exact_m3": "5830.63378",
+    "member_rounded_sum_m3": "5830.639",
+    "difference_from_legacy_rounded_m3": "-137.209",
+    "changed_members": "COL 96件",
+    "column_old_rounded_m3": "191.020",
+    "column_new_rounded_m3": "53.811",
+    "source_refs": [
+      "backend/src/services/calculation_constants.py:88",
+      "backend/src/db/queries/spatial_queries.py:BATCH_DIFF_BY_TYPE_SAFE",
+      "backend/src/services/spatial_calculation_service_v2.py:509",
+      "backend/src/services/estimation_service.py:95"
+    ]
+  },
+  "separate_global_union_diagnostic": {
+    "union_m3": "5223.738274",
+    "residual_equal_priority_overlap_m3": "606.895506",
+    "fnd_fgb_intersection_m3": "519.604102",
+    "fgb_self_union_duplicate_m3": "87.291404",
+    "not_replacement_for_product_rule": true,
+    "construction_net_acceptance": false
+  },
+  "independent_validation": {
+    "oracle": "fixed-364-volume-oracle.json",
+    "validation": "fixed-364-volume-oracle-validation.json",
+    "all_364_input_names_and_bounds_match_original": true,
+    "analytic_union_cases": 6,
+    "columns_cross_checked_with_inclusion_exclusion": 96
+  },
+  "required_product_comparison": [
+    "現行製品の各364部材の保存採用体積をnameで対応し、current_contract_rounded_m3と照合する。",
+    "保存根拠の丸め前adopted_volume_m3をremaining_exact_m3と照合する。体積合計だけの一致では足りない。",
+    "旧probeは変更せず、旧A体積契約の不一致96件と新契約oracleの一致を別の検証結果として保存する。",
+    "型枠Bの変更があれば、この体積oracleで正しいと結論しない。面選別・接触・閾値の独立検算が別途必要。"
+  ],
+  "limits_ja": [
+    "元の4件の梁断面・Z適用仮定を維持した固定入力の数学検証。原図の不明条件を解消したものではない。",
+    "5830.639m³は現行優先順位の計算契約であり、全体の重複なし体積や実施工netではない。",
+    "5223.738274m³は固定箱の幾何union診断であり、施工・部材区分の規範を勝手に置き換える値ではない。",
+    "PIT、台形・錐台、非矩形輪郭、開口、勾配面の正しさを、この364件の合格から主張しない。"
+  ]
+}

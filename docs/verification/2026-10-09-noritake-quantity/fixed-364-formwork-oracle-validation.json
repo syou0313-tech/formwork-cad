@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "members": 364,
+  "gross_and_contact_subtotal_comparisons": 728,
+  "subtotal_mismatch_count": 0,
+  "subtotal_mismatches": [],
+  "undetermined_actual_contacts": 0,
+  "original_fixture_unchanged": true,
+  "oracle_contact_groups": 691,
+  "oracle_qualified_contact_groups": 24,
+  "measured_faces_by_type": {
+    "FND": "Four vertical outer faces; no top or bottom.",
+    "FGB": "Two long side faces plus bottom; long-axis end faces excluded.",
+    "COL": "All external vertical boundary after higher-priority difference; no top or bottom."
+  },
+  "interpretation": "New B is independently matched to the stated fixed-box contract. Old B lacks per-member/face evidence, so the exact historical error mechanism is not claimed."
+}

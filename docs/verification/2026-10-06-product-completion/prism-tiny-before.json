@@ -1,0 +1,64 @@
+{
+  "diameter": 0.06,
+  "wall": [
+    5,
+    3,
+    0.2
+  ],
+  "variants": {
+    "reference_3d": {
+      "difference_seconds": 26.176,
+      "modes": {
+        "standard": {
+          "area": 31.2,
+          "gross": 31.19,
+          "small_opening_addback": 0.01,
+          "reveal": 0.0,
+          "face_count": 522,
+          "bottom": 0.0
+        },
+        "net": {
+          "area": 31.19,
+          "gross": 31.19,
+          "small_opening_addback": 0.0,
+          "reveal": 0.0,
+          "face_count": 522,
+          "bottom": 0.0
+        }
+      },
+      "face_filter": {
+        "all_faces": 1040,
+        "ignored_faces": 514,
+        "ignored_area": 0.037864968654003565,
+        "all_area": 33.23204273092811
+      }
+    },
+    "prism_2d": {
+      "difference_seconds": 0.272,
+      "modes": {
+        "standard": {
+          "area": 31.2,
+          "gross": 31.19,
+          "small_opening_addback": 0.01,
+          "reveal": 0.03,
+          "face_count": 268,
+          "bottom": 0.0
+        },
+        "net": {
+          "area": 31.22,
+          "gross": 31.22,
+          "small_opening_addback": 0.0,
+          "reveal": 0.0,
+          "face_count": 452,
+          "bottom": 0.0
+        }
+      },
+      "face_filter": {
+        "all_faces": 528,
+        "ignored_faces": 0,
+        "ignored_area": null,
+        "all_area": 33.23204273092901
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "read_only": true,
+  "restart_performed": false,
+  "preflight_passed": true,
+  "note": "Proposal only; --apply was not supplied"
+}

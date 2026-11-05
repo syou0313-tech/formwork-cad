@@ -1,0 +1,116 @@
+{
+  "status": "EXACT_CLONE",
+  "database": "formwork_uacj_clone",
+  "tables": {
+    "projects": {
+      "count": 1,
+      "sha256": "514005d6f345164aa9656c6d70692dc585adf25af10d278e13fa88baf3fca073"
+    },
+    "floors": {
+      "count": 3,
+      "sha256": "c1a087e105d74801ad64b9fde0375686da346c4f1ae0a9e1fa0f1012284fb9c7"
+    },
+    "grids": {
+      "count": 14,
+      "sha256": "8678100e2c58e34b7eeca8335b09f13cf1149a8d5a0eb46a4c904535f920505b"
+    },
+    "drawings": {
+      "count": 1,
+      "sha256": "0d9ad39665fcbe9e0e7a0b863ec36582ec49fee52934d47b81f1f62849e1bb6f"
+    },
+    "members": {
+      "count": 157,
+      "sha256": "797d393c3976c26506ddb7bce48c199f9b99672c0d2d88a9502e2f622f2fa8ff"
+    },
+    "openings": {
+      "count": 0,
+      "sha256": "6ecbacd3ee391d18e2eadb567377fd714f06f50bef227d3b504073a0b2a4ee68"
+    },
+    "anchors": {
+      "count": 0,
+      "sha256": "6da53b188b20434c946fe7c9e3455d7662fac85c7cff7ed76baece5182844d5b"
+    },
+    "member_schedules": {
+      "count": 0,
+      "sha256": "4297bffcb80c6a5f349c001579d19f5ec76b8c0308ac6a28e3712985f87e524b"
+    },
+    "calculation_reasons": {
+      "count": 818,
+      "sha256": "9a55b38525d6821b186ee22803d4236c51d629120c2c0faa8ae2c64a76c5e65d"
+    }
+  },
+  "trigger_definitions_equal": true,
+  "trigger_count": 0,
+  "foreign_keys": [
+    {
+      "constraint": "anchors_project_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "calculation_reasons_member_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "calculation_reasons_project_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "drawings_project_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "fk_members_source_drawing_id",
+      "missing_references": 0
+    },
+    {
+      "constraint": "floors_project_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "grids_floor_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "member_schedules_project_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "members_floor_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "members_grid_id_x_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "members_grid_id_y_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "members_parent_member_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "openings_member_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "projects_created_by_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "projects_organization_id_fkey",
+      "missing_references": 0
+    },
+    {
+      "constraint": "projects_related_project_id_fkey",
+      "missing_references": 0
+    }
+  ],
+  "source_accounts_copied": false,
+  "source_credentials_copied": false,
+  "geometry_and_input_csvs_identical": true,
+  "schema_revisions": [
+    "20260831_staged_import_sessions"
+  ]
+}

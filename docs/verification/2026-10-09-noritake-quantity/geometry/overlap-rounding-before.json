@@ -1,0 +1,214 @@
+{
+  "started_at_utc": "2026-10-08T16:01:54.202131+00:00",
+  "synthetic_only": true,
+  "database": "formwork_test_rounding",
+  "expected": {
+    "formula": ".51 * 1 * .35",
+    "exact_m3": "0.1785",
+    "display_m3": "0.179"
+  },
+  "source_before": {
+    "backend/src/services/estimation_service.py": "ec23168ee391c7d93c2ba88f053721189f1783efb74f5c18179afab428212dff",
+    "backend/src/services/calculation_service.py": "74cfc0106b21c7c63bda7f504d2452a3b0335b85beeba77f7c72c758472f823c",
+    "backend/src/services/quantity_read_service.py": "aec3903229a86878f4cfc251f376f3ca1f4c80e8ad5c98a77ee0602e96348a54",
+    "backend/src/services/spatial_calculation_service_v2.py": "35a0234d1946d8a3b36848c32d36066ceb2d25aedec392451cec04de17978d6c",
+    "backend/src/db/queries/spatial_queries.py": "3a6bf6c90f01c378bd18ccd32b68dcfcaf4f8834f973f4dd91c6f7384eeaaa6e",
+    "backend/src/db/geometry_hash.py": "3704d77858151b2b86b9aad19de2164da5261128cf324bb2b0e1503a900b3db5"
+  },
+  "pipeline": {
+    "status": "success",
+    "net_updated": 2,
+    "formwork_updated": {
+      "calculated": 2,
+      "needs_review": 0,
+      "total": 2
+    },
+    "verification": {
+      "is_valid": true,
+      "total_solid_volume": 0.8784999999999994,
+      "total_net_volume": 0.5284999999999995,
+      "volume_difference": 0.34999999999999987,
+      "invalid_geometry_count": 0,
+      "messages": []
+    },
+    "execution_time_ms": 1050,
+    "mode": "optimized_batch",
+    "cache_ineligible_count": 0,
+    "pipeline_stale_cleared": true
+  },
+  "after_geometry": {
+    "gross_volume_m3": 0.5284999999999993,
+    "net_volume_m3": 0.1784999999999994,
+    "plan_wkt": "POLYGON((18.19 0,18.19 1,19.7 1,19.7 0,18.19 0))",
+    "net_bounds": [
+      19.19,
+      0.0,
+      0.0,
+      19.7,
+      1.0,
+      0.35
+    ]
+  },
+  "estimation": {
+    "member_id": "c6c2a53e-579b-4276-9ed8-d0774e419eb3",
+    "member_name": "rounding wall",
+    "member_type": "WAL",
+    "formwork_type": "NORMAL",
+    "location_type": "ABOVE_GROUND",
+    "gross_area": 1.06,
+    "deduction": 0.0,
+    "net_area": 1.06,
+    "adopted_area": 0.36,
+    "area_source": "geometry_b",
+    "concrete_volume": 0.178,
+    "reasons": [
+      "壁型枠 = 長さ1.510 × 高さ0.350 × 2面 = 1.06 m²",
+      "コンクリート = 実輪郭体積0.528500 − 部材重複0.350000 − 基準上の開口0.000000 = 0.178500 m³（小開口の体積は基準設定に従う）"
+    ],
+    "has_error": false,
+    "calculation_status": "calculated",
+    "missing_fields": [],
+    "input_status": {
+      "required_fields": [
+        "width",
+        "depth",
+        "height"
+      ],
+      "missing_fields": [],
+      "issues": [],
+      "confirmation_required": false,
+      "can_confirm": true,
+      "is_confirmed": false
+    }
+  },
+  "saved_volume_m3": 0.178,
+  "report_volume_m3": 0.178,
+  "reasons": [
+    {
+      "calculation_type": "formwork",
+      "input_values": {
+        "depth": 1.0,
+        "width": 1.51,
+        "height": 0.35,
+        "net_area": 1.06,
+        "deduction": 0.0,
+        "gross_area": 1.06,
+        "bottom_formwork": {
+          "basis": "physical_before_safety_factor",
+          "source": "formula_a",
+          "status": "excluded",
+          "version": 1,
+          "net_area_m2": 0.0,
+          "reason_codes": [
+            "NO_BOTTOM_IN_FORMULA"
+          ],
+          "gross_area_m2": 0.0,
+          "calculation_run": "2026-10-08T16:01:56.115247+00:00",
+          "excluded_area_m2": 0.0,
+          "contact_deduction_m2": 0.0,
+          "opening_deduction_m2": 0.0
+        },
+        "concrete_volume": 0.178,
+        "concrete_volume_basis": {
+          "source": "geometry_before_openings",
+          "gross_volume_m3": 0.5284999999999993,
+          "adopted_volume_m3": 0.1784999999999994,
+          "member_overlap_deduction_m3": 0.34999999999999987,
+          "standard_opening_deduction_m3": 0.0
+        }
+      }
+    },
+    {
+      "calculation_type": "formwork",
+      "input_values": {
+        "depth": 1.0,
+        "width": 1.51,
+        "height": 0.35,
+        "net_area": 1.06,
+        "deduction": 0.0,
+        "gross_area": 1.06,
+        "bottom_formwork": {
+          "basis": "physical_before_safety_factor",
+          "source": "formula_a",
+          "status": "excluded",
+          "version": 1,
+          "net_area_m2": 0.0,
+          "reason_codes": [
+            "NO_BOTTOM_IN_FORMULA"
+          ],
+          "gross_area_m2": 0.0,
+          "calculation_run": "2026-10-08T16:01:56.115247+00:00",
+          "excluded_area_m2": 0.0,
+          "contact_deduction_m2": 0.0,
+          "opening_deduction_m2": 0.0
+        },
+        "concrete_volume": 0.178,
+        "concrete_volume_basis": {
+          "source": "geometry_before_openings",
+          "gross_volume_m3": 0.5284999999999993,
+          "adopted_volume_m3": 0.1784999999999994,
+          "member_overlap_deduction_m3": 0.34999999999999987,
+          "standard_opening_deduction_m3": 0.0
+        }
+      }
+    },
+    {
+      "calculation_type": "formwork_b",
+      "input_values": {
+        "mode": "standard",
+        "contacts": [],
+        "face_count": 6,
+        "member_type": "WAL",
+        "clamped_faces": 0,
+        "clamped_amount": 0.0,
+        "bottom_formwork": {
+          "basis": "physical_before_safety_factor",
+          "source": "geometry_b",
+          "status": "excluded",
+          "version": 1,
+          "net_area_m2": 0.0,
+          "reason_codes": [
+            "NO_BOTTOM_IN_GEOMETRY"
+          ],
+          "gross_area_m2": 0.0,
+          "calculation_run": "2026-10-08T16:01:55.971944+00:00",
+          "excluded_area_m2": 0.0,
+          "contact_deduction_m2": 0.0,
+          "opening_deduction_m2": 0.0
+        },
+        "face_measurement": "mesh_faces",
+        "gross_faces_area": 0.36,
+        "contact_deduction": 0.0,
+        "contact_threshold": 1.0,
+        "slope_top_addition": 0.0,
+        "gross_solid_volume_m3": 0.5284999999999993,
+        "small_opening_addback": 0.0,
+        "undetermined_contacts": 0,
+        "overlap_removed_amount": 0.0,
+        "slab_opening_deduction": 0.0,
+        "opening_reveal_excluded_area": 0.0,
+        "member_overlap_removed_volume_m3": 0.34999999999999987,
+        "remaining_volume_before_openings_m3": 0.1784999999999994
+      }
+    },
+    {
+      "calculation_type": "geometry_volume_before_openings",
+      "input_values": {
+        "gross_solid_volume_m3": 0.5284999999999993,
+        "member_overlap_removed_volume_m3": 0.34999999999999987,
+        "remaining_volume_before_openings_m3": 0.1784999999999994
+      }
+    }
+  ],
+  "passed": false,
+  "source_after": {
+    "backend/src/services/estimation_service.py": "ec23168ee391c7d93c2ba88f053721189f1783efb74f5c18179afab428212dff",
+    "backend/src/services/calculation_service.py": "74cfc0106b21c7c63bda7f504d2452a3b0335b85beeba77f7c72c758472f823c",
+    "backend/src/services/quantity_read_service.py": "aec3903229a86878f4cfc251f376f3ca1f4c80e8ad5c98a77ee0602e96348a54",
+    "backend/src/services/spatial_calculation_service_v2.py": "35a0234d1946d8a3b36848c32d36066ceb2d25aedec392451cec04de17978d6c",
+    "backend/src/db/queries/spatial_queries.py": "3a6bf6c90f01c378bd18ccd32b68dcfcaf4f8834f973f4dd91c6f7384eeaaa6e",
+    "backend/src/db/geometry_hash.py": "3704d77858151b2b86b9aad19de2164da5261128cf324bb2b0e1503a900b3db5"
+  },
+  "source_unchanged": true,
+  "duration_seconds": 1.9755377479996241
+}

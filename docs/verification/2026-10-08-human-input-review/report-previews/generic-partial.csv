@@ -1,0 +1,3 @@
+id,name,type,floor_name,formwork_area,concrete_volume,width,depth,calculation_status,input_status,帳票状態,注意,計算状態・理由,geometry_wkt,missing_fields,calculation_errors
+normal,確認済み梁,GIR,1F,12.34,1.234,4.0,0.3,calculated,"{'confirmation_required': True, 'is_confirmed': True}",未確定／計算済み小計,未計算 1件／未確認 1件／再計算待ち（表示数量は変更前の保存値です）,計算済み,,,
+missing,高さ未読の土間,DOM,1F,,,,,excluded,"{'confirmation_required': True, 'is_confirmed': False}",未確定／計算済み小計,未計算 1件／未確認 1件／再計算待ち（表示数量は変更前の保存値です）,未計算（小計対象外）／不足: 高さ・厚さ／原図の厚さを確認してください。断面図に記載がないため、追加資料と照合して厚さを入力してください。本行は未計算で、小計には含まれていません。／入力未確認,invalid,['height'],['原図の厚さを確認してください。断面図に記載がないため、追加資料と照合して厚さを入力してください。本行は未計算で、小計には含まれていません。']

@@ -1,0 +1,24 @@
+{
+  "removed": [],
+  "added": [],
+  "changed": [],
+  "total_before": 3460.96,
+  "total_after": 3460.96,
+  "tolerance": 0.0,
+  "status": "PASS",
+  "has_diff": false,
+  "total_delta_m2": 0.0,
+  "member_count": 157,
+  "recalculated": false,
+  "baseline_updated": false,
+  "comparison_body_unchanged": true,
+  "network": "none",
+  "source_hashes": {
+    "backend/tests/test_baseline_snapshot.py": "2c610fbeb60d0bb83ffbad6f89cf3b95a50e125d96c0118fb1c427f79a9fd3ab",
+    "backend/scripts/quantity_snapshot.py": "f32dd2a598f910590bcbd98ea997e9fef44690bc17d75408386326b579d36ceb",
+    "backend/scripts/quantity_diff.py": "ec2b96ab81c834a091f218d7c8ba4ebf70b277eb4d75e472a5093da0e465d6f5",
+    "backend/tests/golden/baseline_uacj_2f_snapshot.csv": "a1d6bdd7ee286e3ec271f516269141c6eb3209bf4ef51320585dff8ddd64028e"
+  },
+  "snapshot_sha256": "fdbb26d01b6a1be6b80a535936e57f3945c699a3fc541e391f0ffe90badf9876",
+  "export_finished_at_utc": "2026-10-11T07:15:25.186421+00:00"
+}

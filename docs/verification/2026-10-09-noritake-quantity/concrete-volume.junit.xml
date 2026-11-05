@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="9" time="3.992" timestamp="2026-10-08T15:39:55.714734+00:00" hostname="71d9b0ceff30"><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-2.4-0-2.4-False]" time="0.021" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-3-0.2-2.8-False]" time="0.001" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-3-0-3-False]" time="0.001" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-2.4-0.2-None-True]" time="0.001" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-4-0-None-True]" time="0.001" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_volume_and_opening_contract[3-nan-0-None-True]" time="0.001" /><testcase classname="tests.test_concrete_geometry_adoption" name="test_actual_geometry_volume_reaches_saved_api_and_report[L]" time="1.036"><failure message="assert 1.8 == 1.0 ± 1.0e-06&#10;  &#10;  comparison failed&#10;  Obtained: 1.8&#10;  Expected: 1.0 ± 1.0e-06">/repo/backend/tests/test_concrete_geometry_adoption.py:58: in test_actual_geometry_volume_reaches_saved_api_and_report
+    assert actual['concrete_volume'] == pytest.approx(expected)
+E   assert 1.8 == 1.0 ± 1.0e-06
+E     
+E     comparison failed
+E     Obtained: 1.8
+E     Expected: 1.0 ± 1.0e-06</failure></testcase><testcase classname="tests.test_concrete_geometry_adoption" name="test_actual_geometry_volume_reaches_saved_api_and_report[split]" time="2.686"><failure message="KeyError: 'results'">/repo/backend/tests/test_concrete_geometry_adoption.py:66: in test_actual_geometry_volume_reaches_saved_api_and_report
+    assert next(r for r in response.json()['results'] if r['member_id'] == str(mid))['concrete_volume'] == pytest.approx(expected)
+E   KeyError: 'results'</failure></testcase><testcase classname="tests.test_concrete_geometry_adoption" name="test_failed_geometry_blocks_stale_quantity_and_approval" time="0.541"><failure message="sqlalchemy.exc.IntegrityError: (sqlalchemy.dialects.postgresql.asyncpg.IntegrityError) &lt;class 'asyncpg.exceptions.ForeignKeyViolationError'&gt;: insert or update on table &quot;calculation_reasons&quot; violates foreign key constraint &quot;calculation_reasons_project_id_fkey&quot;&#10;DETAIL:  Key (project_id)=(9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9) is not present in table &quot;projects&quot;.&#10;[SQL: INSERT INTO calculation_reasons (id, project_id, member_id, calculation_type, rule_applied, input_values, output_value, reasoning) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::VARCHAR, $5::VARCHAR, $6::JSONB, $7::FLOAT, $8::VARCHAR) RETURNING calculation_reasons.created_at]&#10;[parameters: (UUID('fbdf6698-f344-4241-9c8e-14ae322d9fd3'), UUID('9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9'), UUID('16eb9c23-81dd-484e-9432-284c8cb15bca'), 'formwork_b_error', 'failure test', '{}', 0, '立体計算エラー: unsupported inner shell')]&#10;(Background on this error at: https://sqlalche.me/e/20/gkpj)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.ForeignKeyViolationError: insert or update on table "calculation_reasons" violates foreign key constraint "calculation_reasons_project_id_fkey"
+E   DETAIL:  Key (project_id)=(9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9) is not present in table "projects".
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.IntegrityError: &lt;class 'asyncpg.exceptions.ForeignKeyViolationError'&gt;: insert or update on table "calculation_reasons" violates foreign key constraint "calculation_reasons_project_id_fkey"
+E   DETAIL:  Key (project_id)=(9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9) is not present in table "projects".
+
+The above exception was the direct cause of the following exception:
+/repo/backend/tests/test_concrete_geometry_adoption.py:83: in test_failed_geometry_blocks_stale_quantity_and_approval
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.IntegrityError: (sqlalchemy.dialects.postgresql.asyncpg.IntegrityError) &lt;class 'asyncpg.exceptions.ForeignKeyViolationError'&gt;: insert or update on table "calculation_reasons" violates foreign key constraint "calculation_reasons_project_id_fkey"
+E   DETAIL:  Key (project_id)=(9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9) is not present in table "projects".
+E   [SQL: INSERT INTO calculation_reasons (id, project_id, member_id, calculation_type, rule_applied, input_values, output_value, reasoning) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::VARCHAR, $5::VARCHAR, $6::JSONB, $7::FLOAT, $8::VARCHAR) RETURNING calculation_reasons.created_at]
+E   [parameters: (UUID('fbdf6698-f344-4241-9c8e-14ae322d9fd3'), UUID('9f034b13-8e1a-4c1c-a6c3-a5bd1b182fd9'), UUID('16eb9c23-81dd-484e-9432-284c8cb15bca'), 'formwork_b_error', 'failure test', '{}', 0, '立体計算エラー: unsupported inner shell')]
+E   (Background on this error at: https://sqlalche.me/e/20/gkpj)</failure></testcase></testsuite></testsuites>

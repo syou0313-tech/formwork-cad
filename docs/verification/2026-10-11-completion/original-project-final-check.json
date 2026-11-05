@@ -1,0 +1,52 @@
+{
+  "source_unchanged": true,
+  "tables": {
+    "projects": {
+      "count": 1,
+      "same_sha256": true
+    },
+    "floors": {
+      "count": 3,
+      "same_sha256": true
+    },
+    "grids": {
+      "count": 14,
+      "same_sha256": true
+    },
+    "drawings": {
+      "count": 1,
+      "same_sha256": true
+    },
+    "members": {
+      "count": 157,
+      "same_sha256": true
+    },
+    "openings": {
+      "count": 0,
+      "same_sha256": true
+    },
+    "anchors": {
+      "count": 0,
+      "same_sha256": true
+    },
+    "member_schedules": {
+      "count": 0,
+      "same_sha256": true
+    },
+    "calculation_reasons": {
+      "count": 818,
+      "same_sha256": true
+    }
+  },
+  "read_only_transactions": [
+    {
+      "read_only": "on",
+      "isolation": "repeatable read"
+    },
+    {
+      "read_only": "on",
+      "isolation": "repeatable read"
+    }
+  ],
+  "finished_at_utc": "2026-10-11T08:16:22.434875+00:00"
+}

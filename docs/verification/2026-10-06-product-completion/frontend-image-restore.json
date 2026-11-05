@@ -1,0 +1,12 @@
+{
+  "image": "formwork-cad-frontend:verified-refinement-20261006",
+  "image_id": "sha256:1f43f0f45d82176094cac5ddb0ab36b050193119b3bc15685637106cc6886f97",
+  "build_id": "o74fX0MXYGp9DpFStnS2G",
+  "network": "none",
+  "http": {
+    "status": 200,
+    "html": true
+  },
+  "development_replaced": false,
+  "backend_database_access": false
+}

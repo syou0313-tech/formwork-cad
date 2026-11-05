@@ -1,0 +1,20 @@
+{
+  "network": "formwork-completion-1011-internal",
+  "containers": [
+    "formwork-completion-1011-clone-api",
+    "formwork-completion-1011-clone-worker",
+    "formwork-completion-1011-db",
+    "formwork-completion-1011-noritake-api",
+    "formwork-completion-1011-noritake-worker",
+    "formwork-completion-1011-redis"
+  ],
+  "volumes": [
+    "07ca17e275efd283e7c9c0efcde5d663d725070ba07031685f3b6cb11ef019f1",
+    "75cf330e0155a2c06faee51b3f7eea4f38074a3798259403da1966bed833b6f3"
+  ],
+  "host_files_preserved": true,
+  "images_preserved": true,
+  "started_at_utc": "2026-10-11T08:26:49.776360+00:00",
+  "completed": true,
+  "finished_at_utc": "2026-10-11T08:27:01.557602+00:00"
+}

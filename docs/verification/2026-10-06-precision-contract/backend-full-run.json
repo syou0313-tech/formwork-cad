@@ -1,0 +1,12 @@
+{
+  "started_at_utc": "2026-10-06T06:09:19.669098+00:00",
+  "source_file_count": 254,
+  "primary_database": "formwork_precision_final",
+  "fixture_database": "formwork_test_precision_final",
+  "network": "cad-precision-20261006",
+  "actual_project_database_used": false,
+  "finished_at_utc": "2026-10-06T06:29:06.988151+00:00",
+  "shell_exit_code": 0,
+  "source_unchanged": true,
+  "changed_source_paths": []
+}

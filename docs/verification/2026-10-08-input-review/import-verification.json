@@ -1,0 +1,49 @@
+{
+  "at_utc": "2026-10-08T09:41:58.317001+00:00",
+  "status": "source_frozen",
+  "final_verification": {
+    "passed": 191,
+    "failed": 0,
+    "warning": 1,
+    "seconds": 27.08,
+    "log": "import-final.log",
+    "coverage": "new input evidence contract; prior dimension lineage, beam section, tile orchestration/import, visual traceability; updated provenance integration"
+  },
+  "prior_runs": [
+    {
+      "log": "import-before.log",
+      "failed": 17,
+      "purpose": "red proof before evidence contract"
+    },
+    {
+      "log": "import-related-first.log",
+      "passed": 176,
+      "failed": 8,
+      "seconds": 254.82,
+      "purpose": "existing review and fallback expectations identified and subsequently updated; not a final all-pass run"
+    }
+  ],
+  "source_hash_file": "import-source.json",
+  "owned_files_unchanged_during_final_check": true,
+  "database": "formwork_test_import",
+  "network": "formwork-input-review-test",
+  "real_project_data_changed": false,
+  "external_ai_called": false,
+  "runtime_restarted": false,
+  "commit_created": false,
+  "contract": {
+    "evidence": "ai_extracted.input_evidence version 1; design/shop/unknown candidates; top/bottom/center/unknown with floor/global/unknown datum",
+    "level": "only unambiguous floor-relative level and matching height derive center; unknown/global/conflicting/variable produce placeholder 0 with unresolved evidence",
+    "height": "unread is 0/missing; floor derivation and section-depth derivation retain source; variable remains 0/unresolved",
+    "review": "all new AI members have is_confirmed=false, needs_review=true, persistent input_review_reason; raw plan_read and derived preserved",
+    "human_protection": "replace SELECT and DELETE exclude properties.human_modified=true; AI properties cannot set human_modified or input_review",
+    "pdf": "existing pdftotext, selected page, 8-second timeout, 2 MB intermediate cap, up to 2000 words/24000 text characters; normalized bbox; at most40 words within member bbox saved as optional candidates",
+    "tile": "different semantic observations retained in input_evidence_alternatives up to8; unresolved tile.input_evidence prevents silent top/center selection"
+  },
+  "limitations": [
+    "No new real-drawing AI evaluation and no correction of past imported members.",
+    "PDF embedded text is optional and not proof of member association or OCR correctness. Scanned/no-text/timeout cases retain image-only path.",
+    "New candidates are not human-adopted values. Members API/UI and confirmed-input calculation guards are owned and verified by other agents.",
+    "One legacy SDK warning remains; this is a focused suite, not the final whole-backend run."
+  ]
+}

@@ -1,0 +1,167 @@
+{
+  "target": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.01872336499945959
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 1.8496,
+          "zero_faces": 0,
+          "area": 13.708800000000004
+        }
+      ],
+      "seconds": 0.017042922001564875
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.34252696899784496
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.02065163099905476
+    }
+  },
+  "saved_net": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.020331980002083583
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 1.8496,
+          "zero_faces": 0,
+          "area": 13.708800000000004
+        }
+      ],
+      "seconds": 0.003702095000335248
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.14583223699810333
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 3.403264
+        }
+      ],
+      "seconds": 0.022550873000000138
+    }
+  },
+  "cut": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 29.92
+        }
+      ],
+      "seconds": 0.013983444001496537
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 6,
+          "min_area": 2.72,
+          "zero_faces": 0,
+          "area": 79.36
+        }
+      ],
+      "seconds": 0.0031223920013871975
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.14138418799848296
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 29.92
+        }
+      ],
+      "seconds": 0.015061381996929413
+    }
+  },
+  "difference": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 1.8311040000000003
+        }
+      ],
+      "seconds": 0.28736754399869824
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 34,
+          "min_area": 0.004349849802371542,
+          "zero_faces": 0,
+          "area": 11.3968
+        }
+      ],
+      "seconds": 0.013894930001697503
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.1378382920011063
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 1.8311040000000003
+        }
+      ],
+      "seconds": 0.2860926749999635
+    }
+  },
+  "net_difference": {
+    "volume": {
+      "rows": [
+        {
+          "volume": 1.8311040000000007
+        }
+      ],
+      "seconds": 0.2944350839970866
+    },
+    "area_stats": {
+      "rows": [
+        {
+          "faces": 34,
+          "min_area": 0.004349849802371542,
+          "zero_faces": 0,
+          "area": 11.3968
+        }
+      ],
+      "seconds": 0.013792110999929719
+    },
+    "duplicate_faces": {
+      "rows": [],
+      "seconds": 0.13120804100253736
+    },
+    "remove_exact_degenerate": {
+      "rows": [
+        {
+          "volume": 1.8311040000000007
+        }
+      ],
+      "seconds": 0.3039897589987959
+    }
+  }
+}

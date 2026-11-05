@@ -1,0 +1,9 @@
+{
+  "source_files_checked": 466,
+  "changed_since_full_run": [
+    "backend/tests/test_org_scope.py"
+  ],
+  "product_source_unchanged": true,
+  "latest_validation": "test_org_scope.py: 34 passed; static SQL review ledger only",
+  "full_suite_repeated_after_ledger_change": false
+}

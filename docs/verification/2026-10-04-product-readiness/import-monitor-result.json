@@ -1,0 +1,50 @@
+{
+  "passed": true,
+  "synthetic": true,
+  "real_database_access": false,
+  "real_login": false,
+  "checks": [
+    "offline-visible-without-declaring-task-failed",
+    "do-not-reimport-warning",
+    "no-global-polling-error-toast",
+    "wizard-reopen-resumes-existing-task-without-upload",
+    "legacy-reimport-disabled-during-unavailable-task",
+    "same-task-recovers-without-reimport",
+    "single-poll-request-despite-slow-response",
+    "hung-status-request-times-out-and-keeps-last-progress",
+    "status-poll-retries-after-timeout-and-recovers",
+    "completed-task-clears-tracking-bookmark",
+    "no-API-mutation",
+    "no-page-errors",
+    "all-API-mocked-and-external-origins-blocked"
+  ],
+  "page_errors": [],
+  "unexpected_mutations": [],
+  "task_reads": 5,
+  "hanging_request_failures": [
+    {
+      "error": "net::ERR_ABORTED",
+      "elapsed_ms": 16452
+    }
+  ],
+  "maximum_concurrent_task_reads": 1,
+  "screenshots": [
+    "import-monitor-offline.png",
+    "import-monitor-wizard-resumed.png",
+    "import-monitor-duplicate-blocked.png",
+    "import-monitor-recovered.png",
+    "import-monitor-timeout.png",
+    "import-monitor-completed.png"
+  ],
+  "build_id": "JjLwufN1FPQ3Wr5uxKaMC",
+  "source_sha256": {
+    "frontend/src/services/importTaskWatcher.ts": "8a54a8bb57159a88d619229c2208a8992b457c1ff4d4b6c17342f2eb5c96fef6",
+    "frontend/src/services/api.ts": "d5a5159ddd25ab5a20cc325c18e23efc321c87d974ac94e49b5755d379d3d426",
+    "frontend/src/components/ImportProgressCard.tsx": "a2452c26a85a9b6c22670b56ca9e131a1fba75368d5c240edf35079769a13403",
+    "frontend/src/components/AIVisionImportPanel.tsx": "1ef9a79cc92ec5ed65746bcdc46d5a6e9e43fc6cd43986c53f08c7c9407777c5",
+    "frontend/src/features/import-wizard/ImportWizard.tsx": "1f5f78bc89be7666919d194b8cb251541a0a183fd092fbd6b51e60066ef62c12",
+    "frontend/src/store/useProjectStore.ts": "fe361f31262b56758e0d6169969966624daad6f5fce305512b505644a09d2a9d",
+    "frontend/src/components/CalculationModal.tsx": "4642fca7e6a591ae6f6f3377579306839405a3936f9f0af51c17e00d7351fbf8",
+    "frontend/src/components/spreadsheet/BottomFormworkPanel.tsx": "a18b4bab18cebb217a938090159b59ce62025e73462bc941cd7e52c51df32c32"
+  }
+}

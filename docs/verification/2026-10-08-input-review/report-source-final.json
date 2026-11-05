@@ -1,0 +1,14 @@
+{
+  "files": {
+    "backend/src/api/export.py": "397d0d1fb13dd5db02c1410584859d555560d55cbcde10262d2136aa4c54491c",
+    "backend/src/services/quantity_read_service.py": "aec3903229a86878f4cfc251f376f3ca1f4c80e8ad5c98a77ee0602e96348a54",
+    "backend/src/services/export_service.py": "0a815b01d31e9550504fd3b573f7332e0a0ad22caff528a224379c0a92b70bf2",
+    "backend/tests/test_product_acceptance_exports.py": "3a8a2b42f05e5c34d18eed15145de10bbc131207341ade775fec216b14b743da",
+    "backend/src/services/internal_breakdown_export_service.py": "4fd7580cf5d918dfb6d1ee203b2b13392d4ba46e88bee01b8b5d387ced7c57c7",
+    "backend/src/services/export_notice.py": "9b80d599a942b223c74ff6aac98873764d07a1cafd97be12d876cddf63430c5f",
+    "backend/tests/test_report_preview_rendering.py": "37494188a184be9410973358820dbe2c3d06bc4959d9f443410db32780f761ef",
+    "backend/src/services/mlit_export_service.py": "789a4e2b2fa18768e48561087563fa46c8ba84f5761bb926532537d3cf794ccf",
+    "backend/tests/test_report_input_status_exports.py": "23ead42d87ab4f64cdd05bc7126fa50bc0aabb08b279e735d1d28bb6bca803ed"
+  },
+  "observed_at_utc": "2026-10-08T10:21:44.8822524Z"
+}

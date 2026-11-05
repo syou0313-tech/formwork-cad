@@ -1,0 +1,93 @@
+{
+  "diagnosis_completed": true,
+  "observed_at_utc": "2026-10-04T09:54:42.207300+00:00",
+  "transaction": {
+    "read_only": "on",
+    "isolation": "repeatable read"
+  },
+  "project": {
+    "approved": false,
+    "stale": true,
+    "stale_at_utc": "2026-08-31 10:56:09.815433",
+    "stale_reason": "floor_height_changed"
+  },
+  "members": {
+    "count": 364,
+    "manual_locked": 1,
+    "approval_locked": 0,
+    "missing_formula_a": 0,
+    "missing_geometry_b": 0,
+    "formula_a_area_m2": 11607.070000000003,
+    "concrete_volume_m3": 5967.848000000009
+  },
+  "types": {
+    "COL": 96,
+    "FGB": 172,
+    "FND": 96
+  },
+  "bottom_summary": {
+    "known_area_m2": 0,
+    "total_area_m2": null,
+    "unavailable_count": 364,
+    "member_count": 364
+  },
+  "issues_by_type": [
+    {
+      "type": "COL",
+      "reason": "BOTTOM_BREAKDOWN_MISSING",
+      "count": 96
+    },
+    {
+      "type": "FGB",
+      "reason": "BOTTOM_BREAKDOWN_MISSING",
+      "count": 172
+    },
+    {
+      "type": "FND",
+      "reason": "BOTTOM_BREAKDOWN_MISSING",
+      "count": 95
+    },
+    {
+      "type": "FND",
+      "reason": "MANUAL_LOCK",
+      "count": 1
+    }
+  ],
+  "all_saved_reasons": [
+    {
+      "calculation_type": "formwork",
+      "reason_count": 536,
+      "with_bottom": 0,
+      "first_at_utc": "2026-08-26 16:03:38.510658",
+      "last_at_utc": "2026-08-26 16:03:38.510658"
+    },
+    {
+      "calculation_type": "formwork_b",
+      "reason_count": 364,
+      "with_bottom": 0,
+      "first_at_utc": "2026-08-26 16:03:36.599558",
+      "last_at_utc": "2026-08-26 16:03:36.599558"
+    }
+  ],
+  "latest_saved_reasons": [
+    {
+      "calculation_type": "formwork",
+      "member_count": 364,
+      "missing_bottom": 364,
+      "first_at_utc": "2026-08-26 16:03:38.510658",
+      "last_at_utc": "2026-08-26 16:03:38.510658"
+    },
+    {
+      "calculation_type": "formwork_b",
+      "member_count": 364,
+      "missing_bottom": 364,
+      "first_at_utc": "2026-08-26 16:03:36.599558",
+      "last_at_utc": "2026-08-26 16:03:36.599558"
+    }
+  ],
+  "calculation_history": {
+    "count": 8,
+    "last_at_utc": "2026-08-26 16:03:44.771325"
+  },
+  "mutations_performed": false
+}

@@ -1,0 +1,237 @@
+{
+  "diagnostic_only": true,
+  "filter_floor": 1E-10,
+  "product_micro_guard_unchanged": true,
+  "results": [
+    {
+      "diameter": 0.06,
+      "prism_seconds": 0.2920985689997906,
+      "source_pid": 2445,
+      "oracle_128": {
+        "opening_area": 0.0028262980412592778,
+        "perimeter": 0.18847663505596637,
+        "full_reveal_NET": 31.232042730928672,
+        "existing_orientation_NET": 31.221440920206774,
+        "selected_reveal_sides": 92
+      },
+      "modes": {
+        "net_proof_True": {
+          "area": 31.22,
+          "gross": 31.22,
+          "face_count": 452,
+          "reveal": 0.0,
+          "raw_face_area": 31.221440920207026
+        },
+        "standard_proof_True": {
+          "area": 31.2,
+          "gross": 31.19,
+          "face_count": 268,
+          "reveal": 0.03
+        },
+        "net_proof_False": {
+          "area": 31.22,
+          "gross": 31.22,
+          "face_count": 452,
+          "reveal": 0.0,
+          "raw_face_area": 31.221440920207026
+        },
+        "standard_proof_False": {
+          "area": 31.2,
+          "gross": 31.19,
+          "face_count": 268,
+          "reveal": 0.03
+        }
+      },
+      "proof_present": 1,
+      "proof_absent": 0,
+      "faces": {
+        "face_count": 528,
+        "small_count": 0,
+        "small_area": null,
+        "zero_normal_count": 0,
+        "horizontalish_area": 2.010601810721898,
+        "min_area": 0.00014724737113736626
+      }
+    },
+    {
+      "diameter": 0.03,
+      "prism_seconds": 0.21166389800055185,
+      "source_pid": 2445,
+      "oracle_128": {
+        "opening_area": 0.0007065745103148194,
+        "perimeter": 0.09423831752798319,
+        "full_reveal_NET": 31.217434514484967,
+        "existing_orientation_NET": 31.21213360912402,
+        "selected_reveal_sides": 92
+      },
+      "modes": {
+        "net_proof_True": {
+          "area": 31.21,
+          "gross": 31.21,
+          "face_count": 452,
+          "reveal": 0.0,
+          "raw_face_area": 31.212133609124113
+        },
+        "standard_proof_True": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 268,
+          "reveal": 0.01
+        },
+        "net_proof_False": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 268,
+          "reveal": 0.0,
+          "raw_face_area": 31.198586850979343
+        },
+        "standard_proof_False": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 268,
+          "reveal": 0.0
+        }
+      },
+      "proof_present": 1,
+      "proof_absent": 0,
+      "faces": {
+        "face_count": 528,
+        "small_count": 256,
+        "small_area": 0.018847663505596562,
+        "zero_normal_count": 0,
+        "horizontalish_area": 2.0053009053609436,
+        "min_area": 7.3623685568621E-05
+      }
+    },
+    {
+      "diameter": 0.01,
+      "prism_seconds": 0.21450237899989588,
+      "source_pid": 2445,
+      "oracle_128": {
+        "opening_area": 7.850827892386883E-05,
+        "perimeter": 0.03141277250932773,
+        "full_reveal_NET": 31.20612553794402,
+        "existing_orientation_NET": 31.20435856949037,
+        "selected_reveal_sides": 92
+      },
+      "modes": {
+        "net_proof_True": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 452,
+          "reveal": 0.0,
+          "raw_face_area": 31.204358569490424
+        },
+        "standard_proof_True": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 268,
+          "reveal": 0.0
+        },
+        "net_proof_False": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 266,
+          "reveal": 0.0,
+          "raw_face_area": 31.199662341556987
+        },
+        "standard_proof_False": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 266,
+          "reveal": 0.0
+        }
+      },
+      "proof_present": 1,
+      "proof_absent": 0,
+      "faces": {
+        "face_count": 528,
+        "small_count": 258,
+        "small_area": 0.006463196387042808,
+        "zero_normal_count": 0,
+        "horizontalish_area": 2.0017669684536497,
+        "min_area": 2.4541228522778074E-05
+      }
+    },
+    {
+      "diameter": 0.001,
+      "prism_seconds": 0.19705509999766946,
+      "source_pid": 2445,
+      "oracle_128": {
+        "opening_area": 7.850827892386882E-07,
+        "perimeter": 0.003141277250932773,
+        "full_reveal_NET": 31.200626685284607,
+        "existing_orientation_NET": 31.200449988439242,
+        "selected_reveal_sides": 92
+      },
+      "modes": {
+        "net_proof_True": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 452,
+          "reveal": 0.0,
+          "raw_face_area": 31.200449988439434
+        },
+        "standard_proof_True": {
+          "area": 31.2,
+          "gross": 31.2,
+          "face_count": 268,
+          "reveal": 0.0
+        },
+        "net_proof_False": {
+          "area": 31.19,
+          "gross": 31.19,
+          "face_count": 12,
+          "reveal": 0.0,
+          "raw_face_area": 31.1922259409701
+        },
+        "standard_proof_False": {
+          "area": 31.19,
+          "gross": 31.19,
+          "face_count": 12,
+          "reveal": 0.0
+        }
+      },
+      "proof_present": 1,
+      "proof_absent": 0,
+      "faces": {
+        "face_count": 528,
+        "small_count": 512,
+        "small_area": 0.008400744314513698,
+        "zero_normal_count": 0,
+        "horizontalish_area": 2.0001766968453722,
+        "min_area": 2.454122852156627E-06
+      }
+    }
+  ],
+  "fresh_connection": [
+    {
+      "diameter": 0.06,
+      "target_pid": 2469,
+      "proof_table_initially_absent": true,
+      "area": 31.22,
+      "raw_face_area": 31.221440920207026
+    },
+    {
+      "diameter": 0.03,
+      "target_pid": 2469,
+      "proof_table_initially_absent": true,
+      "area": 31.2,
+      "raw_face_area": 31.198586850979343
+    },
+    {
+      "diameter": 0.01,
+      "target_pid": 2469,
+      "proof_table_initially_absent": true,
+      "area": 31.2,
+      "raw_face_area": 31.199662341556987
+    },
+    {
+      "diameter": 0.001,
+      "target_pid": 2469,
+      "proof_table_initially_absent": true,
+      "area": 31.19,
+      "raw_face_area": 31.1922259409701
+    }
+  ]
+}

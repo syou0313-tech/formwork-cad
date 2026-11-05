@@ -1,0 +1,7 @@
+{
+  "removed_container": "cad-refinement-db-20261006",
+  "removed_network": "cad-refinement-20261006",
+  "target_was_disposable_tmpfs": true,
+  "actual_dev_services_targeted": false,
+  "status": "completed"
+}

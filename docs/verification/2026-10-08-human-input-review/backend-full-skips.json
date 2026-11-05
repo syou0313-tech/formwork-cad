@@ -1,0 +1,8 @@
+[
+  {
+    "class": "tests.test_baseline_snapshot.TestCurrentQuantitiesMatchBaseline",
+    "name": "test_no_unintended_quantity_drift",
+    "reason": "ベースライン対象プロジェクト 45e3180f-0de0-46a4-9c49-8ee8b5026b5d が formwork_full にありません。この回帰は実プロジェクトが入っている開発機でのみ成立します",
+    "location": "/repo/backend/tests/test_baseline_snapshot.py:467: ベースライン対象プロジェクト 45e3180f-0de0-46a4-9c49-8ee8b5026b5d が formwork_full にありません。この回帰は実プロジェクトが入っている開発機でのみ成立します"
+  }
+]

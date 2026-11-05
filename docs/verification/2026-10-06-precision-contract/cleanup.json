@@ -1,0 +1,11 @@
+{
+  "completed_at_utc": "2026-10-06T06:31:03.756927+00:00",
+  "removed_containers": [
+    "cad-precision-ui-20261006",
+    "cad-precision-db-20261006"
+  ],
+  "removed_network": "cad-precision-20261006",
+  "actual_project_database_removed": false,
+  "evidence_files_retained": true,
+  "passed": true
+}

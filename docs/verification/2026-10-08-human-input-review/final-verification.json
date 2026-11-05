@@ -1,0 +1,21 @@
+{
+  "checked_at_utc": "2026-10-08T11:00:22.555639+00:00",
+  "backend_source_file_count": 466,
+  "backend_changed_paths": [],
+  "runtime_apply": "runtime-apply.json",
+  "runtime_final": "runtime-final.json",
+  "post_apply_browser": {
+    "evidence": "frontend-deployed-verification.json",
+    "status": "PASSED",
+    "assertions": 26
+  },
+  "post_freeze_http_worker": {
+    "evidence": "http-worker-post-freeze-result.json",
+    "status": "PASS",
+    "checks": 5
+  },
+  "cleanup": "cleanup-final.json",
+  "real_project_whole_drawing_acceptance": false,
+  "production_deployment": false,
+  "passed": true
+}

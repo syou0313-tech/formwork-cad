@@ -1,0 +1,12 @@
+{
+  "created_at_utc": "2026-10-08T15:14:16.630230+00:00",
+  "network": "formwork-noritake-1009-internal",
+  "network_internal": true,
+  "database_container": "formwork-noritake-1009-db",
+  "database_image": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+  "backend_image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "published_ports": [],
+  "actual_project_database_used": false,
+  "source_before_count": 604,
+  "setup_note": "First readiness probe observed temporary init server; TCP readiness now required; remaining databases created after final startup"
+}

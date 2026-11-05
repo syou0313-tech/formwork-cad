@@ -1,0 +1,46 @@
+{
+  "source_frozen_at": "2026-10-08T10:20:24Z",
+  "source_sha256": {
+    "backend/src/services/export_notice.py": "9b80d599a942b223c74ff6aac98873764d07a1cafd97be12d876cddf63430c5f",
+    "backend/src/services/export_service.py": "0a815b01d31e9550504fd3b573f7332e0a0ad22caff528a224379c0a92b70bf2",
+    "backend/src/services/internal_breakdown_export_service.py": "4fd7580cf5d918dfb6d1ee203b2b13392d4ba46e88bee01b8b5d387ced7c57c7",
+    "backend/tests/test_report_preview_rendering.py": "37494188a184be9410973358820dbe2c3d06bc4959d9f443410db32780f761ef",
+    "backend/tests/test_internal_breakdown_export.py": "6a59d2eaeec7751000f6b666a345c0a1c4a486802d84895ce2d8317d0b5c0e73",
+    "backend/tests/test_product_acceptance_exports.py": "3a8a2b42f05e5c34d18eed15145de10bbc131207341ade775fec216b14b743da"
+  },
+  "scope": "Generic CSV/Excel/PDF/DXF and internal Excel/rows rendering only",
+  "fixture": "Synthetic quantities and mocked QuantityReadService; no DB/API/AI",
+  "rendering_test": {
+    "failed": 0,
+    "log": "report-rendering-final.log",
+    "isolation": "Docker --network none --read-only, backend source read-only, entrypoint sh, /tmp tmpfs",
+    "passed": 129
+  },
+  "integration_test": {
+    "owner": "audit_cad_verification",
+    "passed": 251,
+    "caveat": "Before final internal Excel total-note shortening/wrap only; final rendering 129 passed after it"
+  },
+  "visual_checks": {
+    "engines": "Product reportlab + Poppler; product pandas/openpyxl XLSX + Artifact Tool import/render",
+    "result": "Visible incomplete subtotal, excluded/unconfirmed counts, stale old-saved-value warning, long exclusion reason",
+    "excel": [
+      "report-previews/generic-summary.png",
+      "report-previews/generic-reasons.png",
+      "report-previews/internal-summary.png",
+      "report-previews/internal-excluded.png"
+    ],
+    "pdf": "report-previews/generic-partial.png"
+  },
+  "unchanged": [
+    "Healthy quantities and units",
+    "Rounding and pricing logic",
+    "Internal workbook row numbers and formula references"
+  ],
+  "limitations": [
+    "Synthetic rendering is not real-drawing accuracy or human acceptance",
+    "Native Excel application printing/recalculation was not exercised",
+    "Pre-existing narrow internal K/L headings remain outside this change"
+  ],
+  "deployment": "No service restart, runtime replacement, or commit by this agent"
+}

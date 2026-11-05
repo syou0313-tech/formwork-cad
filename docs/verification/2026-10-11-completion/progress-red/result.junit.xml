@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="1.050" timestamp="2026-10-11T07:42:37.253972+00:00" hostname="77c8a0d4f1b4"><testcase classname="tests.test_calculation_progress_delivery" name="test_geometry_progress_is_visible_before_a_and_never_finishes_early" time="0.670"><failure message="assert [0, 0, 0] == [40, 95, 97]&#10;  &#10;  At index 0 diff: 0 != 40&#10;  Use -v to get more diff">async_db_session = &lt;sqlalchemy.ext.asyncio.session.AsyncSession object at 0x746862563f10&gt;
+async_db_engine = &lt;sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x7468623f03c0&gt;
+
+    async def test_geometry_progress_is_visible_before_a_and_never_finishes_early(async_db_session,async_db_engine):
+        pid,tid=uuid4(),uuid4()
+        async_db_session.add_all([Project(id=pid,name='progress verification'),
+            BackgroundTask(id=tid,name='calculation',status=TaskStatus.PENDING,result={'progress':0,'celery_task_id':'keep-me'})])
+        await async_db_session.commit()
+        url=async_db_engine.url.render_as_string(hide_password=False)
+        observed=[]
+        async def inspect():
+            engine=create_async_engine(url)
+            try:
+                async with async_sessionmaker(engine)() as db:
+                    row=(await db.execute(select(BackgroundTask.status,BackgroundTask.result).where(BackgroundTask.id==tid))).one()
+                    observed.append((row.status,dict(row.result)))
+            finally:await engine.dispose()
+        async def geometry(*args,**kwargs):
+            await ProgressService.update_progress(kwargs['task_id'],percent=40,phase='DIFF',message='geometry in progress')
+            await inspect()
+            await ProgressService.complete_task(kwargs['task_id'])
+            await inspect()
+            return {'skipped':True,'mode':'optimized','execution_time_ms':1,'cache_ineligible_count':0}
+        async def estimation(*args,**kwargs):
+            await inspect()
+            return {'summary':{'total_formwork':0},'results':[]}
+        with (patch.object(settings,'DATABASE_URL',url),
+              patch.object(calculate_project_geometries,'update_state'),
+              patch.object(ProgressService,'_get_redis',AsyncMock(return_value=None)),
+              patch('src.services.spatial_calculation_service_v2.SpatialCalculationServiceV2.run_optimized_pipeline',side_effect=geometry),
+              patch('src.services.estimation_service.EstimationService.calculate_project',side_effect=estimation)):
+            await asyncio.to_thread(calculate_project_geometries.run,str(pid),False,str(tid))
+&gt;       assert [item[1]['progress'] for item in observed]==[40,95,97]
+E       assert [0, 0, 0] == [40, 95, 97]
+E         
+E         At index 0 diff: 0 != 40
+E         Use -v to get more diff
+
+tests/test_calculation_progress_delivery.py:42: AssertionError</failure></testcase><testcase classname="tests.test_calculation_progress_delivery" name="test_redis_progress_survives_separate_worker_event_loops" time="0.052"><failure message="assert 0 == 37&#10; +  where 0 = &lt;src.services.progress_service.ProgressData object at 0x7468613b7a10&gt;.percent">monkeypatch = &lt;_pytest.monkeypatch.MonkeyPatch object at 0x746862403b10&gt;
+
+    def test_redis_progress_survives_separate_worker_event_loops(monkeypatch):
+        import redis.asyncio as redis
+        import src.services.progress_service as module
+        # The same worker starts a fresh asyncio loop for each task.
+        store={}; clients=[]
+        class LoopOwnedRedis:
+            def __init__(self):self.loop=None;self.closed=False;clients.append(self)
+            async def ping(self):self.loop=asyncio.get_running_loop()
+            def check(self):assert self.loop is asyncio.get_running_loop(),'client used from another loop'
+            async def get(self,key):self.check();return store.get(key)
+            async def set(self,key,value,**kwargs):self.check();store[key]=value
+            async def delete(self,key):self.check();store.pop(key,None)
+            async def aclose(self):self.check();self.closed=True
+        monkeypatch.setattr(redis,'from_url',lambda *a,**k:LoopOwnedRedis())
+        if hasattr(module,'_redis_client'):monkeypatch.setattr(module,'_redis_client',None)
+        monkeypatch.setattr(ProgressService,'_memory_store',{})
+        async def write():await ProgressService.update_progress('two-loops',percent=37,phase='DIFF')
+        async def read():assert (await ProgressService.get_progress('two-loops')).percent==37
+&gt;       asyncio.run(write());asyncio.run(read())
+
+tests/test_calculation_progress_delivery.py:67: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/runners.py:190: in run
+    return runner.run(main)
+/usr/local/lib/python3.11/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+&gt;   async def read():assert (await ProgressService.get_progress('two-loops')).percent==37
+E   assert 0 == 37
+E    +  where 0 = &lt;src.services.progress_service.ProgressData object at 0x7468613b7a10&gt;.percent
+
+tests/test_calculation_progress_delivery.py:66: AssertionError</failure></testcase></testsuite></testsuites>

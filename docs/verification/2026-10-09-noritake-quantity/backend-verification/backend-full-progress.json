@@ -1,0 +1,8 @@
+{
+  "updated_at_utc": "2026-10-08T15:57:31.154263+00:00",
+  "completed_calls": 903,
+  "failure_reports": 0,
+  "last_nodeid": "tests/test_formwork_classification.py::TestBulkClassificationUpdate::test_bulk_update_rejects_unknown_value",
+  "phase": "call",
+  "outcome": "passed"
+}

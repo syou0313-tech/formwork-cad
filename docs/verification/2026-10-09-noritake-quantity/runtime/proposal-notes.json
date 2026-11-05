@@ -1,0 +1,38 @@
+{
+  "status": "prepared_not_applied",
+  "read_only_result": "read-only-preflight.json",
+  "checker": "read_dev_runtime.py",
+  "restart_proposal": "apply_backend_worker_proposal.py",
+  "validation": {
+    "checker_executed_successfully": true,
+    "proposal_syntax_and_help_passed": true,
+    "proposal_restart_execution": "NOT_RUN",
+    "product_source_changed": false,
+    "frontend_changed": false,
+    "database_schema_or_project_data_changed": false
+  },
+  "dry_run_command_template": "python3 docs/verification/2026-10-09-noritake-quantity/runtime/apply_backend_worker_proposal.py --tested-source-manifest FINAL_SOURCE_AFTER_JSON --test-result FINAL_BACKEND_RESULT_JSON --tested-image-id sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849 --run-label final-preflight",
+  "apply_command_change": "With the final regression evidence and manifest, use a fresh --run-label and add --apply. Existing user authorization covers the local restart; no additional human-confirmation flag is required.",
+  "evidence_contract": {
+    "source_manifest": "Mapping from backend/*.py relative paths to SHA256; all current backend/src and backend/alembic/versions Python files must be included. Existing backend tests/scripts entries are also verified if present.",
+    "test_result": "status=passed or passed=true; exit_code omitted or 0; source_unchanged must not be false. Root must choose the final full-regression evidence corresponding to this manifest and exact image."
+  },
+  "restart_scope": ["formwork-backend-dev", "formwork-celery-dev"],
+  "guards": [
+    "Default is read-only; restart needs explicit --apply.",
+    "Checks current/head, health, all worker response sets and active/reserved/scheduled counts.",
+    "Checks configured/subscribed priority buckets plus every Redis list length and unacked counts without message bodies.",
+    "Rejects runtime image/source mismatches; no image retagging or compose recreation.",
+    "Rechecks idleness immediately before backend restart and before worker restart.",
+    "Worker restart uses normal SIGTERM warm shutdown with a 660-second grace period, exceeding the configured 600-second task hard limit.",
+    "Verifies fresh process start times, source mounts, image identity, unchanged frontend and schema afterward.",
+    "Preserves each run in a new evidence folder; no overwrite or automatic rollback."
+  ],
+  "limitations": [
+    "No aggregate snapshot prevents a concurrent user from submitting work. A fresh check and normal Celery graceful shutdown mitigate this timing window; they do not make the snapshot atomic.",
+    "An image ID does not restore earlier bind-mounted source. This proposal does not claim a complete code rollback point.",
+    "If the second idle check fails, backend may already have restarted while worker remains untouched; inspect evidence and do not purge/cancel jobs.",
+    "The proposal has only syntax/help validation and has not performed a restart.",
+    "Process/health verification is not real-drawing quantity acceptance."
+  ]
+}

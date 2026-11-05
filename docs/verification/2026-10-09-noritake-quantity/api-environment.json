@@ -1,0 +1,15 @@
+{
+  "created_at_utc": "2026-10-08T15:19:23.418170+00:00",
+  "containers": [
+    "formwork-noritake-1009-api",
+    "formwork-noritake-1009-worker",
+    "formwork-noritake-1009-redis"
+  ],
+  "network": "formwork-noritake-1009-internal",
+  "published_ports": [],
+  "upload_volume": "formwork-noritake-1009-uploads",
+  "backend_image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "database": "formwork_test_noritake_e2e",
+  "real_project_database_used": false,
+  "external_ai_requests": false
+}

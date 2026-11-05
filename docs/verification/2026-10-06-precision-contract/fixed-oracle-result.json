@@ -1,0 +1,38 @@
+{
+  "checked_at": "2026-10-06T06:10:15.236646+00:00",
+  "fixture_sha256": "f4c0f604be69087d451fa757508847279172cb3056e5f60d326af9ce3d6d3540",
+  "scope": "Fixed dimensions rebuilt in disposable DB; not live AI, actual dev copy, or construction net guarantee",
+  "member_count": 364,
+  "formula_mismatches": 0,
+  "totals": {
+    "formula_a_m2": 11607.07,
+    "geometry_b_m2": 11462.59,
+    "concrete_m3": 5967.848
+  },
+  "bottom_before": {
+    "known_area_m2": 1546.525999999997,
+    "total_area_m2": 1546.525999999997,
+    "unavailable_count": 0,
+    "member_count": 364
+  },
+  "bottom_after_legacy_repair": {
+    "known_area_m2": 1546.525999999997,
+    "total_area_m2": null,
+    "unavailable_count": 1,
+    "member_count": 364
+  },
+  "checks": {
+    "pipeline_success": true,
+    "fixed_member_count": true,
+    "member_formula_and_volume_match": true,
+    "fixed_totals_match": true,
+    "all_initial_bottom_available": true,
+    "legacy_fixture_all_unavailable": true,
+    "explicit_recalculation_not_skipped": true,
+    "manual_lock_preserved": true,
+    "only_manual_bottom_unavailable": true,
+    "uncertain_total_remains_null": true,
+    "saved_quantities_unchanged_by_repair": true
+  },
+  "passed": true
+}

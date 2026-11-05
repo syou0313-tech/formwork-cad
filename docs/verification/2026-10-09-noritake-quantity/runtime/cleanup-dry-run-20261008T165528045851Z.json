@@ -1,0 +1,152 @@
+{
+  "checked_at_utc": "2026-10-08T16:55:34.206625+00:00",
+  "apply_requested": false,
+  "plan": {
+    "network": {
+      "id": "fb3eb4ba9c10d61bc71228aabfb67dcbf87de1d7f8e678323449b46ff36a829e",
+      "name": "formwork-noritake-1009-internal",
+      "internal": true
+    },
+    "containers": [
+      {
+        "id": "1417165a039ac8337941b9c5f14a295920d5604a34d3f64f5320d07c4eef1037",
+        "name": "formwork-noritake-1009-volume2",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "1d1dbb7e5665ad47afb80ba81406b9edfc51d1c87cbb7cbe587fd2582168e58f",
+        "name": "formwork-noritake-1009-rounding-probe",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 1
+      },
+      {
+        "id": "22e9f7e7cde50bdc73e8706ae718d2e6bcd80a3b5405dbcaaf63d96f91d466e6",
+        "name": "formwork-noritake-1009-volume4",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "2769fe6cec98e30b2833fc8917907ff791bd5b31978c551528a0d7e5be086786",
+        "name": "formwork-noritake-1009-volume5",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "6d7479f496350d55e7ba1c852f19ba3d99a53304514b642a7d4b234c3627b1e1",
+        "name": "formwork-noritake-1009-db",
+        "status": "running",
+        "image": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+        "bind_mounts_preserved_count": 0
+      },
+      {
+        "id": "71d9b0ceff3092c18b2f60cd4f468a0aa012dfe0ee734328b2d697ea9aa82b70",
+        "name": "formwork-noritake-1009-volume",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "8748b506636ca9baf39b63a4e2819c5fac2a55cba2eba7cb210c5cc335285396",
+        "name": "formwork-noritake-1009-redis",
+        "status": "running",
+        "image": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99",
+        "bind_mounts_preserved_count": 0
+      },
+      {
+        "id": "8dabbe9f38a204748de1059d13fbb86e3165378b5ca135c033a034f6352331c2",
+        "name": "formwork-noritake-1009-nonrect-opening-probe-3",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 1
+      },
+      {
+        "id": "a511cd24d25e4c45c86d6d5a37f62983de9e21125dbce5c7b863ea323d164423",
+        "name": "formwork-noritake-1009-nonrect-opening-probe",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 1
+      },
+      {
+        "id": "ac537c391f858402c38403830cafac672421cd81250c1f89db731a68cf23f98a",
+        "name": "formwork-noritake-1009-worker",
+        "status": "running",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "ad0d19487591f1630cae58b9c427400dc62b307fb0055fe57771a91f24d0c542",
+        "name": "formwork-noritake-1009-volume6",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "b59d80e167a5c9df4b3c1a9a98d435e36d5cb5c51f9939c0b1853163914950da",
+        "name": "formwork-noritake-1009-api",
+        "status": "running",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "bb99ecfdddb29648e4a30cd3f1b1a82a3024d9bcb13f5db6fbe59f2302bda42c",
+        "name": "formwork-noritake-1009-memberapi-grid",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "c56cc1ab0e1f00fdfe6e4df35cabb18c8497730b4633310b20a8448ada9910bd",
+        "name": "formwork-noritake-1009-nonrect-opening-probe-2",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 1
+      },
+      {
+        "id": "d53b56f33c0dd9df4aeaaf8271473173957d789dfe4dc7eacd28da3ffdf01e6e",
+        "name": "formwork-noritake-1009-memberapi",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "edecd8b7ccd96750b30fcb0dbb5ae4b71ac52a5b20e918a1e2a32f6ee6185d75",
+        "name": "formwork-noritake-1009-volume3",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      },
+      {
+        "id": "ee3ee7c2106ae658f08a65c25d8a0aa85a69fc05d5f7ac8a31ac8fab73e66db6",
+        "name": "formwork-noritake-1009-exact-consumer",
+        "status": "exited",
+        "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+        "bind_mounts_preserved_count": 2
+      }
+    ],
+    "volumes": [
+      {
+        "name": "62a7d0a7e0ef0f7a46bf83ac1b9169182d9be60ed11a90aa795bc79befa5c665",
+        "consumer_count": 1
+      },
+      {
+        "name": "9283bee425d8715cf1e8c37e0b099e649690169f8b569b64d8943308ad360a53",
+        "consumer_count": 1
+      },
+      {
+        "name": "formwork-noritake-1009-uploads",
+        "consumer_count": 2
+      }
+    ],
+    "host_files_preserved": true,
+    "images_preserved": true
+  },
+  "actions": [],
+  "completed": true,
+  "exit_logs_preservation": "Root verifies all test/process exit evidence is saved before --apply.",
+  "resource_changes": false
+}

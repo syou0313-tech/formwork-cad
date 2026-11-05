@@ -1,0 +1,13 @@
+{
+  "at_utc": "2026-10-08T09:41:07.409339+00:00",
+  "sha256": {
+    "backend/src/services/ai_vision_service.py": "d9d2fc435e9157a7fff742de83fdc15e4e1a0e80b8aaa3322c95a1ae35275ef9",
+    "backend/src/services/import_pipeline_service.py": "1a28c85daec8c1c6af51985cdb1eb1898edef1d1be979717fc80f1f50682250a",
+    "backend/src/services/extraction_validation_service.py": "194fa57ee22c4b1dd7f36bc75486ed82d34fc1c1227e3d8c100bab883cf378a5",
+    "backend/src/services/tiled_extraction_service.py": "2a54a91b3eeb54b907ff799555e14139c3de9d0b3423f3ef43e9b675e090a762",
+    "backend/tests/test_import_input_evidence.py": "8cc5c6b247936337f700d03e0b1006f6b2ac79fd247e8fd75735cf8f2d7dc4fd",
+    "backend/tests/test_import_dimension_lineage.py": "ea9f5f6692c39608cf8c4db2d6b7ca248f52b17024e76f0623070f139502badc",
+    "backend/tests/test_beam_section_contract.py": "77879d9614974e4845066fe634c46b0fe93f317e721f2e40cdc928af661f29f5",
+    "backend/tests/test_import_modes.py": "2789f6111a46af9c10f8a1f75efa2155b6d32570fadd9287c21b3b21451b4a17"
+  }
+}

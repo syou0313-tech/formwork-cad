@@ -1,0 +1,8 @@
+{
+  "since_utc": "2026-10-08T16:39:00Z",
+  "until_utc": "2026-10-08T16:53:03Z",
+  "container": "formwork-noritake-1009-db",
+  "scan_pattern": "terminated by signal|PANIC|reinitializing|segmentation fault|server process.*exited",
+  "event_count": 0,
+  "events": []
+}

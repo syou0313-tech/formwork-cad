@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Read-only preflight for the Dan trial handover and observation loop.
 
-The script does not log in, call Gemini, change database rows, or reveal an API
+The script does not log in, call an AI provider, change database rows, or reveal an API
 key/account address.  It writes only this redacted readiness report.
 """
 
@@ -24,6 +24,36 @@ WARN = "WARN"
 BLOCKER = "BLOCKER"
 NOT_RUN = "NOT_RUN"
 VALID_TRIAL_ROLES = {"owner", "admin", "member"}
+AI_PROVIDERS = {"anthropic", "gemini"}
+AI_EXPIRY_STATES = {"not_applicable", "not_set", "valid", "expired", "invalid"}
+
+# Keep secret values inside the existing settings loader. Do not decrypt organization
+# settings, print masked key fragments, or instantiate a provider client.
+AI_RUNTIME_PROBE = """
+import json
+from datetime import datetime, timezone
+from src.config import settings
+
+provider = settings.AI_PROVIDER
+if provider not in {"anthropic", "gemini"}:
+    print(json.dumps({"provider": "unsupported"}))
+else:
+    present = bool(getattr(settings, provider.upper() + "_API_KEY"))
+    state = "not_applicable"
+    if provider == "anthropic":
+        expiry_text = settings.ANTHROPIC_API_KEY_EXPIRES_AT
+        state = "not_set"
+        if expiry_text:
+            try:
+                expiry = datetime.fromisoformat(expiry_text)
+                if expiry.tzinfo is None:
+                    raise ValueError("Timezone required")
+                state = "expired" if datetime.now(timezone.utc) >= expiry else "valid"
+            except (TypeError, ValueError):
+                state = "invalid"
+    print(json.dumps({"provider": provider, "environment_key_present": present,
+                      "environment_expiry_state": state}))
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +175,90 @@ def _alembic_head(compose: list[str]) -> dict[str, Any]:
     return _check("alembic_head", PASS, "適用migrationはAlembic headです")
 
 
+def _ai_runtime(compose: list[str], service: str) -> dict[str, Any] | None:
+    result = _run(
+        [*compose, "exec", "-T", "-e", "PYTHONDONTWRITEBYTECODE=1",
+         service, "python", "-c", AI_RUNTIME_PROBE],
+        timeout=30,
+    )
+    try:
+        facts = json.loads(result.stdout) if result.returncode == 0 else None
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(facts, dict):
+        return None
+    provider = facts.get("provider")
+    present = facts.get("environment_key_present")
+    expiry = facts.get("environment_expiry_state")
+    if (
+        not isinstance(provider, str) or provider not in AI_PROVIDERS
+        or type(present) is not bool
+        or not isinstance(expiry, str) or expiry not in AI_EXPIRY_STATES
+        or (provider == "gemini" and expiry != "not_applicable")
+        or (provider == "anthropic" and expiry == "not_applicable")
+    ):
+        return None
+    # Never copy arbitrary subprocess output into the report.
+    return {
+        "provider": provider,
+        "environment_key_present": present,
+        "environment_expiry_state": expiry,
+    }
+
+
+def _ai_configuration(
+    compose: list[str], provider_key_counts: dict[str, int], *, account_ok: bool
+) -> dict[str, Any]:
+    if not account_ok:
+        return _check("ai_configuration", BLOCKER, "有効な試用アカウント・組織を特定できません")
+    environments = {
+        service: _ai_runtime(compose, service)
+        for service in ("backend", "celery-worker")
+    }
+    if any(value is None for value in environments.values()):
+        return _check("ai_configuration", BLOCKER, "backend/workerのAI設定を安全に確認できません")
+    providers = {value["provider"] for value in environments.values() if value is not None}
+    if len(providers) != 1:
+        return _check("ai_configuration", BLOCKER, "backendとworkerのAI提供元が一致しません")
+    provider = providers.pop()
+    count = provider_key_counts.get(provider)
+    if type(count) is not int or count < 0 or count > 1:
+        return _check("ai_configuration", BLOCKER, "選択中のAI提供元の組織設定件数が不正・曖昧です")
+    facts = {"provider": provider, "environments": environments,
+             "organization_encrypted_setting_present": count == 1,
+             "observation_scope": "fresh_settings_load_in_containers"}
+    if count == 1:
+        return _check(
+            "ai_configuration", WARN,
+            "選択中のAI提供元の組織設定があります。復号は行わないため、組織キーの使用可否と環境へのfallbackは未確認です",
+            source="organization_unverified", **facts,
+        )
+    if any(not value["environment_key_present"] for value in environments.values() if value is not None):
+        return _check(
+            "ai_configuration", BLOCKER,
+            "組織設定がなく、backend/workerの環境設定の少なくとも一方にAIキーがありません",
+            source="environment", **facts,
+        )
+    expiry_states = {value["environment_expiry_state"] for value in environments.values() if value is not None}
+    if expiry_states & {"expired", "invalid"}:
+        return _check(
+            "ai_configuration", BLOCKER,
+            "環境のAnthropicキーの期限が切れているか、期限形式が不正です",
+            source="environment", **facts,
+        )
+    if "not_set" in expiry_states:
+        return _check(
+            "ai_configuration", WARN,
+            "両コンテナに環境のAnthropic設定がありますが、有効期限は未設定です。接続は未確認です",
+            source="environment", **facts,
+        )
+    return _check(
+        "ai_configuration", PASS,
+        "選択中のAI提供元の環境設定は両コンテナにあり、設定上の期限条件を満たします（接続・稼働プロセスの保持値は未確認）",
+        source="environment", **facts,
+    )
+
+
 def _organization_facts(
     compose: list[str], account_email_sha256: str | None
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
@@ -156,7 +270,7 @@ def _organization_facts(
         )
         return (
             missing,
-            _check("gemini_key_configured", BLOCKER, "対象組織を特定できません"),
+            _check("ai_configuration", BLOCKER, "対象組織を特定できません"),
             _check("unit_prices", WARN, "対象組織の単価を確認できません"),
             _check("money_handover", BLOCKER, "金額を含む試用の準備を確認できません"),
         )
@@ -164,12 +278,13 @@ def _organization_facts(
         invalid = _check("trial_account", BLOCKER, "アカウントSHA-256の形式が不正です")
         return (
             invalid,
-            _check("gemini_key_configured", BLOCKER, "対象組織を特定できません"),
+            _check("ai_configuration", BLOCKER, "対象組織を特定できません"),
             _check("unit_prices", WARN, "対象組織の単価を確認できません"),
             _check("money_handover", BLOCKER, "金額を含む試用の準備を確認できません"),
         )
 
     sql = f"""
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 WITH target AS (
   SELECT u.organization_id, u.is_active, lower(u.role) AS role,
          o.is_active AS organization_active
@@ -189,6 +304,12 @@ SELECT json_build_object(
       AND s.key = 'gemini_api_key'
       AND NULLIF(btrim(s.value_encrypted), '') IS NOT NULL
   ),
+  'anthropic_key_count', (
+    SELECT count(*) FROM organization_settings AS s
+    WHERE s.organization_id IN (SELECT organization_id FROM target)
+      AND s.key = 'anthropic_api_key'
+      AND NULLIF(btrim(s.value_encrypted), '') IS NOT NULL
+  ),
   'unit_price_count', (
     SELECT count(*) FROM unit_prices AS up
     WHERE up.organization_id IN (SELECT organization_id FROM target)
@@ -199,6 +320,7 @@ SELECT json_build_object(
       AND up.price > 0
   )
 );
+COMMIT;
 """
     command = [
         *compose,
@@ -210,7 +332,10 @@ SELECT json_build_object(
         "postgres",
         "-d",
         "formwork_dev",
-        "-At",
+        "-X",
+        "-qAt",
+        "-v",
+        "ON_ERROR_STOP=1",
         "-c",
         sql,
     ]
@@ -223,7 +348,7 @@ SELECT json_build_object(
         unavailable = _check("trial_account", BLOCKER, "対象アカウント状態を取得できません")
         return (
             unavailable,
-            _check("gemini_key_configured", BLOCKER, "組織設定を確認できません"),
+            _check("ai_configuration", BLOCKER, "組織設定を確認できません"),
             _check("unit_prices", WARN, "単価設定を確認できません"),
             _check("money_handover", BLOCKER, "金額を含む試用の準備を確認できません"),
         )
@@ -250,16 +375,10 @@ SELECT json_build_object(
         roles=roles,
     )
 
-    key_count = int(facts.get("gemini_key_count") or 0)
-    gemini = _check(
-        "gemini_key_configured",
-        PASS if key_count == 1 else BLOCKER,
-        (
-            "対象組織に暗号化Gemini設定が1件あります（値・接続は未確認）"
-            if key_count == 1
-            else "対象組織の暗号化Gemini設定が一意に存在しません"
-        ),
-        encrypted_setting_present=key_count == 1,
+    ai_configuration = _ai_configuration(
+        compose,
+        {provider: facts.get(f"{provider}_key_count") for provider in AI_PROVIDERS},
+        account_ok=account_ok,
     )
 
     price_count = int(facts.get("unit_price_count") or 0)
@@ -284,7 +403,7 @@ SELECT json_build_object(
             else "金額を約束する試用・配布は不可です。数量確認に限定してください"
         ),
     )
-    return account, gemini, prices, money
+    return account, ai_configuration, prices, money
 
 
 def _pdf_info(path: Path) -> dict[str, str] | None:
@@ -482,7 +601,7 @@ def _public_url(public_url: str | None) -> dict[str, Any]:
 
 def _manual_not_run() -> list[dict[str, Any]]:
     return [
-        _check("live_gemini", NOT_RUN, "外部Gemini呼び出しは行っていません"),
+        _check("live_ai", NOT_RUN, "外部AI提供元への呼び出しは行っていません"),
         _check(
             "authenticated_browser_smoke",
             NOT_RUN,
@@ -524,9 +643,9 @@ def _build_result(args: argparse.Namespace, repo_root: Path) -> dict[str, Any]:
     else:
         overall = "READY"
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "read_only_scope": (
-            "no login, no Gemini call, no database mutation; external URL only when explicitly supplied"
+            "no login, no AI call, no database mutation, no organization key decryption; external URL only when explicitly supplied"
         ),
         "redaction": "no email, account UUID, organization UUID, URL, API key, or encrypted value",
         "overall_status": overall,
@@ -560,7 +679,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path(__file__).resolve().parent / "preflight-result.json",
+        default=Path(__file__).resolve().parent / "preflight-latest.json",
     )
     args = parser.parse_args(argv)
     result = _build_result(args, repo_root)

@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "database_used": false,
+  "product_code_imported": false,
+  "pure_fixture_input_builder_only": true,
+  "member_names_and_bounds_match_original": 364,
+  "analytic_union_examples": 6,
+  "independent_inclusion_exclusion_column_checks": 96,
+  "maximum_positive_volume_cutters_per_column": 4,
+  "original_fixture_and_expected_values_modified": false
+}

@@ -1,0 +1,1408 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="7" failures="7" skipped="0" tests="7" time="10.949" timestamp="2026-10-08T15:41:19.373103+00:00" hostname="e3783b10b681"><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.5-False]" time="0.498"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('862eabbb-fa8e-4e8d-95d6-c0a32762b73f'), UUID('4a67e097-6443-40b0-a647-831b2f193c82'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:253: in test_confirmation_repairs_legacy_outline_position_mismatch
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('862eabbb-fa8e-4e8d-95d6-c0a32762b73f'), UUID('4a67e097-6443-40b0-a647-831b2f193c82'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.5-False]" time="0.062"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.5-True]" time="0.320"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('5dafa5e2-3d66-4345-8bbb-360324c49177'), UUID('ee180745-ff0b-4141-a214-713b5b4f3345'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:253: in test_confirmation_repairs_legacy_outline_position_mismatch
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('5dafa5e2-3d66-4345-8bbb-360324c49177'), UUID('ee180745-ff0b-4141-a214-713b5b4f3345'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.5-True]" time="0.082"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.6-False]" time="0.456"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('03e58f99-dda2-4d65-9b3c-05e327265355'), UUID('39279cf6-b293-43a4-9443-223021ec4625'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:253: in test_confirmation_repairs_legacy_outline_position_mismatch
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('03e58f99-dda2-4d65-9b3c-05e327265355'), UUID('39279cf6-b293-43a4-9443-223021ec4625'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.6-False]" time="0.077"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.6-True]" time="0.366"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('71e91161-a290-49f4-b825-8eaf048277e9'), UUID('dfe90e57-d216-483c-863e-211a73c997ec'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:253: in test_confirmation_repairs_legacy_outline_position_mismatch
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('71e91161-a290-49f4-b825-8eaf048277e9'), UUID('dfe90e57-d216-483c-863e-211a73c997ec'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_confirmation_repairs_legacy_outline_position_mismatch[1.6-True]" time="0.059"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_mismatch_uses_resolved_grid_position[False]" time="0.313"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('61be1dcd-f403-4374-86af-55287b88e8c0'), UUID('40b47b1a-f1e0-414c-90d0-e5b2d8a3f18b'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:281: in test_legacy_outline_mismatch_uses_resolved_grid_position
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('61be1dcd-f403-4374-86af-55287b88e8c0'), UUID('40b47b1a-f1e0-414c-90d0-e5b2d8a3f18b'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_mismatch_uses_resolved_grid_position[False]" time="0.065"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_mismatch_uses_resolved_grid_position[True]" time="0.313"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('0e03918a-6342-43ce-a82d-6ea3efc82afa'), UUID('4cd52fc8-df49-47da-965e-73bfb18f8d83'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:281: in test_legacy_outline_mismatch_uses_resolved_grid_position
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('0e03918a-6342-43ce-a82d-6ea3efc82afa'), UUID('4cd52fc8-df49-47da-965e-73bfb18f8d83'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_mismatch_uses_resolved_grid_position[True]" time="0.055"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_position_can_be_saved_with_missing_dimension" time="0.307"><failure message="sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column &quot;column_role&quot; of relation &quot;members&quot; does not exist&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]&#10;[parameters: (UUID('5c80d398-3425-40b7-b909-d7822a3560e3'), UUID('bf7930c3-b7c3-4133-899f-71ebd5cbe920'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{&quot;input_evidence&quot;: {}}', '{&quot;input_review&quot;: {&quot;basis&quot;: &quot;shop&quot;, &quot;note&quot;: &quot;fixed explicit outline&quot;, &quot;dimensions_checked&quot;: true, &quot;position_checked&quot;: true, &quot;level_reference&quot;: &quot;bottom&quot;, &quot;level_datum&quot;: &quot;floor&quot;, &quot;level_value_m&quot;: 0}}')]&#10;(Background on this error at: https://sqlalche.me/e/20/f405)">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:522: in _prepare_and_execute
+    prepared_stmt, attributes = await adapt_connection._prepare(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:773: in _prepare
+    prepared_stmt = await self._connection.prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:636: in prepare
+    return await self._prepare(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:654: in _prepare
+    stmt = await self._get_statement(
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:433: in _get_statement
+    statement = await self._protocol.prepare(
+asyncpg/protocol/protocol.pyx:166: in prepare
+    ???
+E   asyncpg.exceptions.UndefinedColumnError: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.ProgrammingError: &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+
+The above exception was the direct cause of the following exception:
+tests/test_explicit_shape_confirmation.py:315: in test_legacy_outline_position_can_be_saved_with_missing_dimension
+    _, member = await seed(db, test_organization, test_user, name, wkt, width, center)
+tests/test_explicit_shape_confirmation.py:134: in seed
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1227: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.ProgrammingError: (sqlalchemy.dialects.postgresql.asyncpg.ProgrammingError) &lt;class 'asyncpg.exceptions.UndefinedColumnError'&gt;: column "column_role" of relation "members" does not exist
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_approval, is_deleted, is_snapped, confidence_score, review_source, bottom_face_policy, integrity_status, integrity_message, rebar_size, formwork_type, location_type, geometry, solid_geometry, net_geometry, concrete_volume, solid_volume, formwork_area, formwork_area_sfcgal, effective_area, pre_approval_formwork_area, pre_approval_formwork_area_sfcgal, needs_review, review_reason, geometry_hash, parent_member_id, offset_from_parent_x, offset_from_parent_y, offset_from_parent_z, is_anchor, relative_x, relative_y, pickup_order, source_drawing_id, source_page, ai_extracted, properties) VALUES ($1::UUID, $2::UUID, $3::UUID, $4::UUID, $5::FLOAT, $6::FLOAT, $7::FLOAT, $8::FLOAT, $9::FLOAT, $10::FLOAT, $11::VARCHAR, $12::VARCHAR, $13::FLOAT, $14::FLOAT, $15::FLOAT, $16::VARCHAR, $17::FLOAT, $18::FLOAT, $19::VARCHAR, $20::BOOLEAN, $21::BOOLEAN, $22::BOOLEAN, $23::BOOLEAN, $24::BOOLEAN, $25::FLOAT, $26::VARCHAR, $27::VARCHAR, $28::integritystatus, $29::VARCHAR, $30::VARCHAR, $31::formworktype, $32::locationtype, ST_GeomFromEWKT($33), ST_GeomFromEWKT($34), ST_GeomFromEWKT($35), $36::FLOAT, $37::FLOAT, $38::FLOAT, $39::FLOAT, $40::FLOAT, $41::FLOAT, $42::FLOAT, $43::BOOLEAN, $44::VARCHAR, $45::VARCHAR, $46::UUID, $47::FLOAT, $48::FLOAT, $49::FLOAT, $50::BOOLEAN, $51::FLOAT, $52::FLOAT, $53::INTEGER, $54::UUID, $55::INTEGER, $56::JSONB, $57::JSONB)]
+E   [parameters: (UUID('5c80d398-3425-40b7-b909-d7822a3560e3'), UUID('bf7930c3-b7c3-4133-899f-71ebd5cbe920'), None, None, 0.0, 0.0, 0.0, 1.5, 1.5, 1.5, 'COL', 'L', 3, 3, 3, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', 'POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', None, None, 0, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None, '{"input_evidence": {}}', '{"input_review": {"basis": "shop", "note": "fixed explicit outline", "dimensions_checked": true, "position_checked": true, "level_reference": "bottom", "level_datum": "floor", "level_value_m": 0}}')]
+E   (Background on this error at: https://sqlalche.me/e/20/f405)</failure></testcase><testcase classname="tests.test_explicit_shape_confirmation" name="test_legacy_outline_position_can_be_saved_with_missing_dimension" time="0.064"><error message="failed on teardown with &quot;sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it&#10;DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations&#10;constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations&#10;HINT:  Use DROP ... CASCADE to drop the dependent objects too.&#10;[SQL: &#10;DROP TABLE organizations]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)&quot;">/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:207: in bind_execute
+    ???
+E   asyncpg.exceptions.DependentObjectsStillExistError: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:341: in finalizer
+    event_loop.run_until_complete(async_finalizer())
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:333: in async_finalizer
+    await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:219: in async_db_engine
+    await conn.run_sync(Base.metadata.drop_all)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:891: in run_sync
+    return await greenlet_spawn(fn, self._proxied, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/schema.py:5860: in drop_all
+    bind._run_ddl_visitor(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2448: in _run_ddl_visitor
+    visitorcallable(self.dialect, self, **kwargs).traverse_single(element)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1075: in visit_metadata
+    self.traverse_single(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/visitors.py:671: in traverse_single
+    return meth(obj, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:1142: in visit_table
+    DropTable(table)._invoke_with(self.connection)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:315: in _invoke_with
+    return bind.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/ddl.py:181: in _execute_on_connection
+    return connection._execute_ddl(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1528: in _execute_ddl
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DependentObjectsStillExistError'&gt;: cannot drop table organizations because other objects depend on it
+E   DETAIL:  constraint subscriptions_organization_id_fkey on table subscriptions depends on table organizations
+E   constraint usage_logs_organization_id_fkey on table usage_logs depends on table organizations
+E   HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+E   [SQL: 
+E   DROP TABLE organizations]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</error></testcase></testsuite></testsuites>

@@ -1,0 +1,53 @@
+{
+  "created_at_utc": "2026-10-08T16:54:05.9189763Z",
+  "status": "PASS_FOR_EXPLICIT_FIXED_CONTRACT",
+  "source_frozen": true,
+  "full": {
+    "passed": 2202,
+    "result": "../backend-verification-final/backend-full-result.json",
+    "exit_code": 0,
+    "warnings": 1,
+    "pytest_seconds": 827.26,
+    "skipped": 1,
+    "skip_reason": "The isolated empty database has no actual-project baseline",
+    "source_file_count": 507,
+    "source_unchanged": true,
+    "runner_seconds": 859.689,
+    "warning": "Existing google.generativeai FutureWarning: support has ended"
+  },
+  "focused": {
+    "passed": 129,
+    "log": "axis-final-focused.log",
+    "seconds": 88.07
+  },
+  "fixed364": {
+    "independent_volume_saved_mismatches": 0,
+    "original_probe_passed": false,
+    "formwork_evidence": "../fixed-364-formwork-oracle.json",
+    "formula_a_m2": 11607.07,
+    "two_pipeline_total_seconds": 419.774,
+    "original_checks_total": 11,
+    "legacy_quantity_checks": "Two legacy expectation checks remain false; current-contract independent oracles are separate and unchanged",
+    "within_600_seconds": true,
+    "geometry_b_m2": "11532.40",
+    "original_checks_passed": 9,
+    "independent_volume_exact_mismatches": 0,
+    "concrete_m3": "5830.639",
+    "source_unchanged": true,
+    "volume_evidence": "fixed-volume-comparison.json",
+    "independent_formwork_b_mismatches": 0,
+    "original_probe_preserved": true
+  },
+  "database_native_event_count": 0,
+  "own_test_containers_removed": true,
+  "test_databases_retained": true,
+  "runtime_modified_by_this_agent": false,
+  "actual_project_database_used": false,
+  "limits": [
+    "Fixed assumed boxes verify the stated software policies, not all source-drawing or construction quantities",
+    "Same-priority overlaps remain outside automatic priority subtraction and require explicit review",
+    "Inner shells and unsupported opening/overlap volume combinations fail closed",
+    "NET retains the existing directional face-selection contract",
+    "The old B total alone cannot identify its exact per-face error mechanism"
+  ]
+}

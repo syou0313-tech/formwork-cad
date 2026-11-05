@@ -1,0 +1,43 @@
+{
+  "passed": true,
+  "source_freeze_recorded_at_utc": "2026-10-08T15:48:13.7791824+00:00",
+  "scope": "Only update_member outline translation/final bounds validation and regression additions; existing root changes preserved",
+  "change": "Translate the retained explicit outline from its actual bbox center to the adopted, DB-resolved position; check final bounds when both planar dimensions are positive; allow missing zero dimensions to be saved",
+  "regression_cases": [
+    "Legacy mismatch, adopted original bbox center or saved position, with and without geometry echo",
+    "Legacy mismatch with actual grid trigger resolution and geometry echo variants",
+    "Missing width zero remains unconfirmed while actual outline follows adopted position"
+  ],
+  "red": {
+    "tests": 7,
+    "log": "outline-position-red.log",
+    "errors": 0,
+    "failures": 7
+  },
+  "green": {
+    "elapsed_seconds": 24.7,
+    "tests": 34,
+    "log": "outline-position-green.log",
+    "errors": 0,
+    "failures": 0
+  },
+  "isolation": {
+    "database": "formwork_test_memberapi",
+    "entrypoint": "python",
+    "source_backend_mount": "read-only /repo/backend",
+    "external_ai_used": false,
+    "main_database_used": false,
+    "network": "formwork-noritake-1009-internal",
+    "working_directory": "/tmp"
+  },
+  "infrastructure_failures_preserved": [
+    "outline-position-environment-failure.log",
+    "outline-position-environment-failure.junit.xml",
+    "outline-position-entrypoint-failure.log"
+  ],
+  "source_sha256": {
+    "backend/tests/test_explicit_shape_confirmation.py": "9bbbf4bd9180b1010164d6155e532f3a6b991334f59476ff7495a8eb7be59d05",
+    "backend/src/api/members.py": "15de3fa4491ece5bbf275a680f7a3ab2a9c01e54f4af4f5c63ce20e77aa72714"
+  },
+  "related_independent_review": "C:/Users/syou/OneDrive/画像/ドキュメント/ChatGPT/claude環境で作業/output/noritake-20261009/partition-independent-review.json"
+}

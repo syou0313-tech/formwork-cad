@@ -1,0 +1,19 @@
+{
+  "method": "保存済みの未補正AI候補を現在の入力確認判定へ渡す読取専用回帰。数量の再計算ではない",
+  "projects": {
+    "foundation": {
+      "member_count": 43,
+      "unconfirmed_count": 43,
+      "missing_dimension_count": 0,
+      "high_confidence_still_unconfirmed": 9,
+      "legacy_height_fallback_count": 8
+    },
+    "slab": {
+      "member_count": 41,
+      "unconfirmed_count": 41,
+      "missing_dimension_count": 25,
+      "high_confidence_still_unconfirmed": 0,
+      "legacy_height_fallback_count": 33
+    }
+  }
+}

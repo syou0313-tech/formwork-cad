@@ -1,0 +1,10 @@
+{
+  "branch": "codex/cad-preflight-bottom-audit",
+  "head": "85f26ee",
+  "diff_check_exit_code": 0,
+  "committed_this_turn": false,
+  "pushed_this_turn": false,
+  "development_frontend_reflected": true,
+  "development_backend_worker_reflected": true,
+  "isolated_test_environment_removed": true
+}

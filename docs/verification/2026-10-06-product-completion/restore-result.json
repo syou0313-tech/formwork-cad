@@ -1,0 +1,44 @@
+{
+  "passed": true,
+  "synthetic_only": true,
+  "network": "cad-completion-20261006",
+  "internal_network": true,
+  "source_database": "formwork_restore_source_20261006",
+  "target_database": "formwork_restore_target_20261006",
+  "development_database_access": false,
+  "tables_equal": [
+    "alembic_version",
+    "calculation_reasons",
+    "drawings",
+    "floors",
+    "grids",
+    "members",
+    "operation_logs",
+    "projects",
+    "snapshots"
+  ],
+  "members": 3,
+  "approved_snapshots": 1,
+  "calculation_reasons": 3,
+  "original_files": 2,
+  "regenerated_page_images": 3,
+  "missing_files_rejected": true,
+  "populated_database_restore_rejected": true,
+  "failed_restore_left_target_unchanged": true,
+  "cache_files_excluded": true,
+  "database_backup_sha256": "ee2ab23b1bdf19c755c8a353592c9cad0b5be30dd5e898e32c2d3e1821b142d0",
+  "uploads_backup_sha256": "c9417bdcef49c97662464ad4e75c21a84943e5aec92d9f275b79b32d70368b16",
+  "frontend_image": {
+    "image": "formwork-cad-frontend:verified-refinement-20261006",
+    "image_id": "sha256:1f43f0f45d82176094cac5ddb0ab36b050193119b3bc15685637106cc6886f97",
+    "build_id": "o74fX0MXYGp9DpFStnS2G",
+    "network": "none",
+    "http": {
+      "status": 200,
+      "html": true
+    },
+    "development_replaced": false,
+    "backend_database_access": false
+  },
+  "elapsed_seconds": 23.12
+}

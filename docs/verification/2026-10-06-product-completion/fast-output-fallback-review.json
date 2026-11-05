@@ -1,0 +1,28 @@
+{
+  "passed": true,
+  "synthetic_only": true,
+  "database": "formwork_test_performance_checks_20261006",
+  "public_business_tables_accessed": false,
+  "saved_fixture_table": "review_fastproof_20261006.saved_geometry",
+  "run_id": "ea57f9ba-42ad-4ad1-8f66-e853aaf8b02f",
+  "source_pid": 1401,
+  "target_pid": 1402,
+  "different_connection": true,
+  "proof_table_absent_before": true,
+  "proof_count_after": 0,
+  "source_fast_output": {
+    "volume": 2.600000000000001,
+    "geometry_hash": "7fd08e3becfcec21f211cba4dc40148f",
+    "proof_count": 1
+  },
+  "method_source_sha256": "f6b9481e897204600af134ce228dd96b2d1db91944848206cb27545203541655",
+  "sql_source_sha256": "ca95e0f5fca9dbb926755aa94b6c7927387dd662d0f3fe54d140956a3b4c21cb",
+  "result": {
+    "is_valid": true,
+    "total_solid_volume": 3.000000000000001,
+    "total_net_volume": 2.600000000000001,
+    "volume_difference": 0.3999999999999999,
+    "invalid_geometry_count": 0,
+    "messages": []
+  }
+}

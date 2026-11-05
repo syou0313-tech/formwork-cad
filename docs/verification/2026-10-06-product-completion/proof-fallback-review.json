@@ -1,0 +1,18 @@
+{
+  "passed": true,
+  "database": "formwork_test_performance_checks_20261006",
+  "synthetic_only": true,
+  "public_business_tables_accessed": false,
+  "fresh_session": true,
+  "proof_table_absent_before": true,
+  "proof_count_after": 0,
+  "method_source_sha256": "f6b9481e897204600af134ce228dd96b2d1db91944848206cb27545203541655",
+  "result": {
+    "is_valid": true,
+    "total_solid_volume": 3.000000000000001,
+    "total_net_volume": 2.4000000000000004,
+    "volume_difference": 0.6000000000000005,
+    "invalid_geometry_count": 0,
+    "messages": []
+  }
+}

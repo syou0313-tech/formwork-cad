@@ -1,0 +1,13 @@
+{
+  "source_frozen_at_utc": "2026-10-06T06:00:36.4537947Z",
+  "files": {
+    "backend/src/services/calculation_scope_review.py": "805a707021f907e5125f752232a4e506dd9bebc15d7416c62a6ddd006ec679a0",
+    "backend/src/api/readiness.py": "2e0d295479620b3606e132ab9b85b7222bab0f29faae1bef9653f38e1bc1e354",
+    "backend/src/api/projects.py": "da525dd29b5ad58ce2582f6cb8a05f810123a81e1c51045234c834a67465ca84",
+    "backend/tests/test_calculation_scope_contract.py": "be8a80617763c0c1f0b9b55902c6c707d0f3d93b53ece336ff0fa8d759ad3256",
+    "backend/tests/test_projects.py": "37ff7628a6d2e965a1a285e53e34be37d6ba2ecf2a6dee68215083910c5227c2",
+    "backend/tests/test_org_scope.py": "ef52230ba2e427121d000f73ae48dee184bc1146d8292c228b1a7b2a88b37bfa"
+  },
+  "database_tests_stopped": true,
+  "pending_database_regression": "confirmed human note is not a calculation error (one added case; latest source awaits full DB rerun)"
+}

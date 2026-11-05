@@ -1,0 +1,58 @@
+{
+  "observed_at": "2026-10-08T09:46:04.3179523Z",
+  "algorithm": "geometry-v8-incomplete-input-exclusion",
+  "files": [
+    {
+      "path": "backend/src/db/geometry_hash.py",
+      "sha256": "2750bb7719b388bced3de9b58bd674409a2e82613dfd21228edf94fac030fc88"
+    },
+    {
+      "path": "backend/src/db/queries/spatial_queries.py",
+      "sha256": "d0459235a3788e230f1eac4fca6a80e78ea3697532d9e96745b2ba6690ed4300"
+    },
+    {
+      "path": "backend/src/services/estimation_service.py",
+      "sha256": "b5972e2c24f4417f2485d74dccb323194aa1ef621ff09cab1140575a8fa7276d"
+    },
+    {
+      "path": "backend/src/services/calculation_scope_review.py",
+      "sha256": "cc7697d66672bbde3c3fba45c81b81717a8b62684b650307f0f435059fa00bab"
+    },
+    {
+      "path": "backend/src/services/calculation_service.py",
+      "sha256": "97d3acfb75b865bacd608dbaba564d659e7f62cb4669acc847e5640e4a22b32a"
+    },
+    {
+      "path": "backend/src/services/member_input_requirements.py",
+      "sha256": "081c063fb2fbcecb941193e0bbbf0a523074449be04763f7e989a95aa6bcea67"
+    },
+    {
+      "path": "backend/src/services/spatial_calculation_service_v2.py",
+      "sha256": "376f586283963eb33f0f6a03155ccda08b0af5726d091803dfea64a4288248a9"
+    },
+    {
+      "path": "backend/src/api/calculation.py",
+      "sha256": "a9c6dbfcf7c83944e44692922a8a882f4f3b9b1bbad519ec7ea05aac9aea3552"
+    },
+    {
+      "path": "backend/tests/test_incomplete_spatial_inputs.py",
+      "sha256": "b7d70cbb78457490e009f632bed24d490972a6e92f138eec35c5d01f155653cf"
+    },
+    {
+      "path": "backend/tests/test_calculation_input_completion.py",
+      "sha256": "eaa6c7278ef95dae072921d8f1e4c82b37158bc7fd4c210bbc110375eeb48ec3"
+    },
+    {
+      "path": "backend/tests/test_member_input_requirements.py",
+      "sha256": "405931608b6a741df80d2f320498e647457683977b263ae7fc3559e8659c1f2a"
+    },
+    {
+      "path": "backend/tests/test_org_scope.py",
+      "sha256": "553a93a096eb8a3469f0f1b9891818fd17abff4f42f9b11af3ed8868fb35984a"
+    },
+    {
+      "path": "backend/tests/test_calculation.py",
+      "sha256": "011c9844f3cf1a0a9d21d11a7267dc6403e7298b74acbdc062bf5b8972521888"
+    }
+  ]
+}

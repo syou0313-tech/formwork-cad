@@ -1,0 +1,15 @@
+{
+  "completed_at_utc": "2026-10-05T23:43:17.875691+00:00",
+  "previous_frontend_image": "sha256:1f43f0f45d82176094cac5ddb0ab36b050193119b3bc15685637106cc6886f97",
+  "frontend_image": "sha256:d1188938f96d4c74dfeb405a82a7753fe9677449601299fe7fed296fdd81440c",
+  "frontend_build_id": "3M5kaaF_uA8MhyIr_MiSK",
+  "backend_versions": {
+    "formwork-backend-dev": "geometry-v6-input-contact-contract",
+    "formwork-celery-dev": "geometry-v6-input-contact-contract"
+  },
+  "backend_tested_source_unchanged": true,
+  "real_project_recalculation": false,
+  "human_acceptance": false,
+  "real_login": false,
+  "passed": true
+}

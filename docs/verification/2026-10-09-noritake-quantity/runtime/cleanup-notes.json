@@ -1,0 +1,52 @@
+{
+  "status": "prepared_not_executed",
+  "script": "cleanup_task_environment.py",
+  "default": "dry-run only",
+  "apply": "Root invokes --apply after final results and process-exit logs have been preserved.",
+  "network_name": "formwork-noritake-1009-internal",
+  "network_id": "fb3eb4ba9c10d61bc71228aabfb67dcbf87de1d7f8e678323449b46ff36a829e",
+  "creation_references": [
+    "../setup_environment.py",
+    "../environment.json",
+    "../start_api_environment.py",
+    "../api-environment.json",
+    "../run_member_outline_review.py",
+    "../run_nonrect_opening_guard.py",
+    "../backend-verification-final/run_backend_full.py"
+  ],
+  "live_metadata_observed": {
+    "network_internal": true,
+    "network_attached_running_core_services": [
+      "formwork-noritake-1009-api",
+      "formwork-noritake-1009-worker",
+      "formwork-noritake-1009-db",
+      "formwork-noritake-1009-redis"
+    ],
+    "all_network_container_names_count": 17,
+    "database_volume": "62a7d0a7e0ef0f7a46bf83ac1b9169182d9be60ed11a90aa795bc79befa5c665",
+    "redis_volume": "9283bee425d8715cf1e8c37e0b099e649690169f8b569b64d8943308ad360a53",
+    "uploads_volume": "formwork-noritake-1009-uploads"
+  },
+  "checks_on_invocation": [
+    "Exact network name/ID/internal flag must match creation evidence and the observed network.",
+    "Only explicitly listed task container names are accepted; every target must belong exclusively to this one network.",
+    "Any active test container aborts cleanup. Only audit API/worker/DB/Redis may be running.",
+    "DB/Redis anonymous volume names and destinations must match; API/worker uploads must use the exact named volume.",
+    "Volume consumers across all containers must be confined to the selected task container IDs.",
+    "A second preflight precedes stopping; a new test/container discovered afterward stops removal.",
+    "Container removal uses exact IDs, no force and no -v. Each of the three approved volumes is removed separately only after a fresh zero-consumer check.",
+    "The exact task network is removed last and only if it has no containers."
+  ],
+  "preserved": [
+    "All host files, including input PDFs, crops, JSON results and verification logs",
+    "Production source and helper source",
+    "Original dev containers, other networks and their containers/volumes",
+    "Docker images and tags"
+  ],
+  "limits": [
+    "The script itself has not been executed, including dry-run; only preparation and syntax validation were performed.",
+    "Resource changes or new consumers cause a stop; cleanup is not an atomic Docker transaction.",
+    "If resources change during cleanup, already completed stops/removals remain recorded; the script does not force recovery or broaden its targets.",
+    "This is task-environment removal after evidence preservation, not application deployment or a main-DB operation."
+  ]
+}

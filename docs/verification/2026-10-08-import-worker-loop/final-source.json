@@ -1,0 +1,19 @@
+{
+  "at_utc": "2026-10-08T08:17:52.485496+00:00",
+  "source_sha256": {
+    "backend/src/tasks/calculation_tasks.py": "eabc06bc957fe85ed720f9f76c6ac812278a357f4e31b23af97c033480226039",
+    "backend/tests/test_import_task_event_loop.py": "016f751973b6cc0e39414f63165255fbd8f3a5aed1b8b9636d34ec1ac39c321a"
+  },
+  "production_files_changed": [
+    "backend/src/tasks/calculation_tasks.py"
+  ],
+  "tests": {
+    "passed": 14,
+    "deselected": 1,
+    "warnings": 1,
+    "seconds": 0.69
+  },
+  "actual_database_used": false,
+  "external_ai_called": false,
+  "runtime_restart_by_this_agent": false
+}

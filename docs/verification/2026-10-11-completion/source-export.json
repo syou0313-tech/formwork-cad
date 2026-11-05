@@ -1,0 +1,221 @@
+{
+  "project_id": "45e3180f-0de0-46a4-9c49-8ee8b5026b5d",
+  "started_at_utc": "2026-10-11T07:38:32.837249+00:00",
+  "source_database": "formwork_dev",
+  "schema_revisions": [
+    "20260831_staged_import_sessions"
+  ],
+  "status": "READ_OK",
+  "transactions": [
+    {
+      "read_only": "on",
+      "isolation": "repeatable read"
+    },
+    {
+      "read_only": "on",
+      "isolation": "repeatable read"
+    }
+  ],
+  "source_tables_unchanged": true,
+  "finished_at_utc": "2026-10-11T07:38:33.051489+00:00",
+  "tables": {
+    "projects": {
+      "columns": [
+        "id",
+        "name",
+        "description",
+        "created_at",
+        "organization_id",
+        "created_by",
+        "settings",
+        "calculation_stale_at",
+        "calculation_stale_reason",
+        "quantity_basis",
+        "related_project_id"
+      ],
+      "count": 1,
+      "sha256": "514005d6f345164aa9656c6d70692dc585adf25af10d278e13fa88baf3fca073"
+    },
+    "floors": {
+      "columns": [
+        "id",
+        "project_id",
+        "name",
+        "elevation",
+        "story_height"
+      ],
+      "count": 3,
+      "sha256": "c1a087e105d74801ad64b9fde0375686da346c4f1ae0a9e1fa0f1012284fb9c7"
+    },
+    "grids": {
+      "columns": [
+        "id",
+        "floor_id",
+        "axis_type",
+        "label",
+        "coordinate",
+        "geometry"
+      ],
+      "count": 14,
+      "sha256": "8678100e2c58e34b7eeca8335b09f13cf1149a8d5a0eb46a4c904535f920505b"
+    },
+    "drawings": {
+      "columns": [
+        "id",
+        "project_id",
+        "filename",
+        "mime",
+        "size_bytes",
+        "page_count",
+        "path",
+        "created_at",
+        "page_roles",
+        "content_sha256",
+        "content_validation_version"
+      ],
+      "count": 1,
+      "sha256": "0d9ad39665fcbe9e0e7a0b863ec36582ec49fee52934d47b81f1f62849e1bb6f"
+    },
+    "members": {
+      "columns": [
+        "id",
+        "floor_id",
+        "grid_id_x",
+        "grid_id_y",
+        "offset_x",
+        "offset_y",
+        "offset_z",
+        "pos_x",
+        "pos_y",
+        "pos_z",
+        "type",
+        "name",
+        "width",
+        "height",
+        "depth",
+        "is_confirmed",
+        "is_locked",
+        "is_deleted",
+        "is_snapped",
+        "confidence_score",
+        "integrity_status",
+        "integrity_message",
+        "rebar_size",
+        "geometry",
+        "solid_geometry",
+        "net_geometry",
+        "concrete_volume",
+        "solid_volume",
+        "formwork_area",
+        "formwork_area_sfcgal",
+        "effective_area",
+        "needs_review",
+        "review_reason",
+        "geometry_hash",
+        "parent_member_id",
+        "offset_from_parent_x",
+        "offset_from_parent_y",
+        "offset_from_parent_z",
+        "is_anchor",
+        "relative_x",
+        "relative_y",
+        "pickup_order",
+        "formwork_type",
+        "location_type",
+        "source_drawing_id",
+        "source_page",
+        "source_bbox",
+        "ai_extracted",
+        "properties",
+        "is_locked_by_approval",
+        "pre_approval_formwork_area",
+        "pre_approval_formwork_area_sfcgal",
+        "review_source",
+        "bottom_face_policy",
+        "column_role",
+        "bottom_elevation",
+        "top_elevation",
+        "elevation_reference"
+      ],
+      "count": 157,
+      "sha256": "797d393c3976c26506ddb7bce48c199f9b99672c0d2d88a9502e2f622f2fa8ff"
+    },
+    "openings": {
+      "columns": [
+        "id",
+        "member_id",
+        "type",
+        "name",
+        "width",
+        "height",
+        "offset_x",
+        "offset_z",
+        "area",
+        "is_deducted",
+        "edge_area",
+        "geometry",
+        "geometry_2d",
+        "created_at",
+        "shape",
+        "diameter"
+      ],
+      "count": 0,
+      "sha256": "6ecbacd3ee391d18e2eadb567377fd714f06f50bef227d3b504073a0b2a4ee68"
+    },
+    "anchors": {
+      "columns": [
+        "id",
+        "project_id",
+        "type",
+        "start_x",
+        "start_y",
+        "end_x",
+        "end_y",
+        "length",
+        "original_length",
+        "confidence",
+        "created_at",
+        "updated_at"
+      ],
+      "count": 0,
+      "sha256": "6da53b188b20434c946fe7c9e3455d7662fac85c7cff7ed76baece5182844d5b"
+    },
+    "member_schedules": {
+      "columns": [
+        "id",
+        "project_id",
+        "symbol",
+        "member_type",
+        "width",
+        "depth",
+        "height",
+        "remarks",
+        "source_page",
+        "confidence",
+        "is_manual",
+        "created_at",
+        "updated_at",
+        "floor_scope"
+      ],
+      "count": 0,
+      "sha256": "4297bffcb80c6a5f349c001579d19f5ec76b8c0308ac6a28e3712985f87e524b"
+    },
+    "calculation_reasons": {
+      "columns": [
+        "id",
+        "project_id",
+        "member_id",
+        "calculation_type",
+        "rule_applied",
+        "input_values",
+        "output_value",
+        "reasoning",
+        "created_at"
+      ],
+      "count": 818,
+      "sha256": "9a55b38525d6821b186ee22803d4236c51d629120c2c0faa8ae2c64a76c5e65d"
+    }
+  },
+  "private_export_path": "/mnt/c/Users/syou/OneDrive/\u753b\u50cf/\u30c9\u30ad\u30e5\u30e1\u30f3\u30c8/ChatGPT/claude\u74b0\u5883\u3067\u4f5c\u696d/output/completion-20261011/uacj-source.json",
+  "snapshot_sha256": "f026d4f44c255ab7160f2ad1853ef40495dcad2bf59410304202c83a62b932c6"
+}

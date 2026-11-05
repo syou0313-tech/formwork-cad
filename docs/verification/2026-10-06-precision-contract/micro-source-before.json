@@ -1,0 +1,10 @@
+[
+  {
+    "Hash": "CA95E0F5FCA9DBB926755AA94B6C7927387DD662D0F3FE54D140956A3B4C21CB",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\db\\queries\\spatial_queries.py"
+  },
+  {
+    "Hash": "F6B9481E897204600AF134CE228DD96B2D1DB91944848206CB27545203541655",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\spatial_calculation_service_v2.py"
+  }
+]

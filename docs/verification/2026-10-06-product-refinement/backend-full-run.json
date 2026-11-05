@@ -1,0 +1,27 @@
+{
+  "started_at_utc": "2026-10-05T18:47:16.540575+00:00",
+  "source_file_count": 466,
+  "primary_database": "formwork_acceptance_20261006",
+  "fixture_database": "formwork_test_acceptance_20261006",
+  "network": "cad-refinement-20261006",
+  "image": "formwork-cad-backend:latest",
+  "pytest": "/repo/backend/tests -q -o asyncio_mode=auto -p no:cacheprovider --tb=short --show-capture=no --disable-warnings --durations=20",
+  "actual_project_database_used": false,
+  "finished_at_utc": "2026-10-05T19:03:45.551315+00:00",
+  "status": "completed_with_test_failures",
+  "shell_exit_code": 1,
+  "pytest_result": {
+    "passed": 1732,
+    "failed": 2,
+    "skipped": 1,
+    "warnings": 1,
+    "seconds": 938.58
+  },
+  "changed_source_paths": [],
+  "source_unchanged": true,
+  "warning_details": "Suppressed by --disable-warnings; pytest.ini also ignores DeprecationWarning and UserWarning",
+  "failures": [
+    "test_org_scope.py::TestRawSqlWritesAreScoped::test_unscoped_raw_writes_have_a_written_reason",
+    "test_org_scope.py::TestRawSqlWritesAreScoped::test_reviewed_entries_are_not_stale"
+  ]
+}

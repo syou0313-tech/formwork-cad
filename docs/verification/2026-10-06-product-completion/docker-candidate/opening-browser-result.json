@@ -1,0 +1,206 @@
+{
+  "passed": true,
+  "synthetic_api": true,
+  "real_login": false,
+  "human_acceptance": false,
+  "base_url": "http://127.0.0.1:3917",
+  "run_label": "docker-candidate",
+  "build_id": "ct8qz3UDD9nJzIJlw8Dma",
+  "cases": [
+    {
+      "width": 1366,
+      "checks": [
+        "threshold",
+        "saved-status",
+        "edit-payload",
+        "warning-cleared",
+        "zero-rejected",
+        "controls-fit",
+        "load-failure-distinct",
+        "retry-recovers"
+      ],
+      "mutations": [
+        {
+          "method": "PUT",
+          "payload": {
+            "type": "WINDOW",
+            "name": "W2",
+            "shape": "rect",
+            "width": 0.7,
+            "height": 0.7,
+            "offset_x": 2.5,
+            "offset_z": 0.5
+          }
+        }
+      ],
+      "layout": {
+        "panel_right": 1366,
+        "viewport": 1366,
+        "controls": [
+          {
+            "label": "_r_0_-type",
+            "left": 1072,
+            "right": 1202.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-name",
+            "left": 1210.5,
+            "right": 1341,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-shape",
+            "left": 1072,
+            "right": 1202.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-count",
+            "left": 1210.5,
+            "right": 1341,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-width",
+            "left": 1072,
+            "right": 1202.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-height",
+            "left": 1210.5,
+            "right": 1341,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-offset_x",
+            "left": 1072,
+            "right": 1202.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-offset_z",
+            "left": 1210.5,
+            "right": 1341,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "開口を追加",
+            "left": 1072,
+            "right": 1341,
+            "visible_width": 269,
+            "inside": true
+          }
+        ]
+      }
+    },
+    {
+      "width": 1920,
+      "checks": [
+        "threshold",
+        "saved-status",
+        "edit-payload",
+        "warning-cleared",
+        "zero-rejected",
+        "controls-fit",
+        "load-failure-distinct",
+        "retry-recovers"
+      ],
+      "mutations": [
+        {
+          "method": "PUT",
+          "payload": {
+            "type": "WINDOW",
+            "name": "W2",
+            "shape": "rect",
+            "width": 0.7,
+            "height": 0.7,
+            "offset_x": 2.5,
+            "offset_z": 0.5
+          }
+        }
+      ],
+      "layout": {
+        "panel_right": 1920,
+        "viewport": 1920,
+        "controls": [
+          {
+            "label": "_r_0_-type",
+            "left": 1626,
+            "right": 1756.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-name",
+            "left": 1764.5,
+            "right": 1895,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-shape",
+            "left": 1626,
+            "right": 1756.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-count",
+            "left": 1764.5,
+            "right": 1895,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-width",
+            "left": 1626,
+            "right": 1756.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-height",
+            "left": 1764.5,
+            "right": 1895,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-offset_x",
+            "left": 1626,
+            "right": 1756.5,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "_r_0_-offset_z",
+            "left": 1764.5,
+            "right": 1895,
+            "visible_width": 130.5,
+            "inside": true
+          },
+          {
+            "label": "開口を追加",
+            "left": 1626,
+            "right": 1895,
+            "visible_width": 269,
+            "inside": true
+          }
+        ]
+      }
+    }
+  ],
+  "errors": [],
+  "unexpected_requests": [],
+  "generated_at": "2026-10-05T22:59:28.782Z"
+}

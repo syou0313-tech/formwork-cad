@@ -1,0 +1,18 @@
+[
+  {
+    "Hash": "CA95E0F5FCA9DBB926755AA94B6C7927387DD662D0F3FE54D140956A3B4C21CB",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\db\\queries\\spatial_queries.py"
+  },
+  {
+    "Hash": "F6B9481E897204600AF134CE228DD96B2D1DB91944848206CB27545203541655",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\spatial_calculation_service_v2.py"
+  },
+  {
+    "Hash": "108EC27F8934F71987FFDB86F8C2A67CD8085A5DAB290C5AF103FAA35D6D00E9",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\opening_service.py"
+  },
+  {
+    "Hash": "B2D2F5D95EF8FAE5335BFADB488927F1FDB9077D86B51562AC22A725F38E08EA",
+    "Path": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\scripts\\profile_opening_performance.py"
+  }
+]

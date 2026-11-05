@@ -1,0 +1,26 @@
+{
+  "tests": "micro-planar-native-fix.log: 24 passed / 63.60s",
+  "files": [
+    {
+      "sha256": "c83af425c6fc8d5328dac718253ad8b48172a9d346e5c2eb699637ee9405fb38",
+      "path": "backend/src/db/queries/spatial_queries.py"
+    },
+    {
+      "sha256": "774a90adef0448444fa0cf32a67c178bd62f8d4fc855dc14ecb369b04f4051fa",
+      "path": "backend/src/services/spatial_calculation_service_v2.py"
+    },
+    {
+      "sha256": "0a9cdd589e0e2e12a4fd37a98748997efbbc6be9e844cb0c658ac9c57393d7ec",
+      "path": "backend/tests/test_wall_planar_quantity.py"
+    },
+    {
+      "sha256": "d1c945e75a608d16026f927926a6fc6fcb7cdbc0914422d2ea4e083f5004f14a",
+      "path": "backend/tests/test_opening_prism_performance.py"
+    },
+    {
+      "sha256": "735d97bc5bbf2e41b55276378166f9058fa7d4133b03da1b43bdd614b9ced1e8",
+      "path": "backend/tests/test_fast_contact_area.py"
+    }
+  ],
+  "recorded_at_utc": "2026-10-06T06:04:18.5943948Z"
+}

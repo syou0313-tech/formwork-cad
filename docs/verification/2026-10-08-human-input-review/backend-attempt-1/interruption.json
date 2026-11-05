@@ -1,0 +1,13 @@
+{
+  "observed_progress": 1055,
+  "reason": "Dedicated baseline reader shared the fixture database and queried tables dropped by fixture teardown. Parent authorized interruption and restart with separate empty primary and fixture databases.",
+  "exit_code": 137,
+  "failure_nodes": [
+    "tests/test_baseline_snapshot.py::TestCurrentQuantitiesMatchBaseline::test_no_unintended_quantity_drift",
+    "tests/test_formwork_classification.py::TestBulkClassificationUpdate::test_bulk_update_marks_members_confirmed"
+  ],
+  "collected": 2090,
+  "source_count": 463,
+  "source_unchanged": true,
+  "status": "interrupted"
+}

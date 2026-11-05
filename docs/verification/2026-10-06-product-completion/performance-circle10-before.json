@@ -1,0 +1,192 @@
+{
+  "shape": "circle",
+  "wall_count": 10,
+  "reference_3d": true,
+  "circle_segments": 128,
+  "seconds_by_phase": {
+    "polygons": 0.0025981830003729556,
+    "solids": 0.021355464999942342,
+    "opening_shapes": 0.13222226099969703,
+    "net_geometry": 389.3572119019991,
+    "standard_area": 11.30252280899731,
+    "net_area": 3.9880034339985286
+  },
+  "sql": {
+    "setup:SELECT": {
+      "seconds": 0.02337835399521282,
+      "calls": 29
+    },
+    "setup:SET": {
+      "seconds": 0.000931893999222666,
+      "calls": 1
+    },
+    "setup:INSERT": {
+      "seconds": 0.05040208100399468,
+      "calls": 23
+    },
+    "polygons:UPDATE": {
+      "seconds": 0.0018617880014062393,
+      "calls": 1
+    },
+    "solids:--": {
+      "seconds": 0.02048276999994414,
+      "calls": 1
+    },
+    "opening_shapes:SELECT": {
+      "seconds": 0.0017624889987928327,
+      "calls": 1
+    },
+    "opening_shapes:circle_solid_generation": {
+      "seconds": 0.09615059099451173,
+      "calls": 10
+    },
+    "opening_shapes:UPDATE": {
+      "seconds": 0.018143282006349182,
+      "calls": 10
+    },
+    "net_geometry:CREATE": {
+      "seconds": 0.004169073003140511,
+      "calls": 3
+    },
+    "net_geometry:UPDATE": {
+      "seconds": 0.001314791999902809,
+      "calls": 1
+    },
+    "net_geometry:member_difference": {
+      "seconds": 0.016951789992162958,
+      "calls": 13
+    },
+    "net_geometry:SELECT": {
+      "seconds": 0.011258028000156628,
+      "calls": 2
+    },
+    "net_geometry:SAVEPOINT": {
+      "seconds": 0.009891685003822204,
+      "calls": 10
+    },
+    "net_geometry:wall_opening_difference": {
+      "seconds": 389.2576686480097,
+      "calls": 10
+    },
+    "net_geometry:RELEASE": {
+      "seconds": 0.010618781001539901,
+      "calls": 10
+    },
+    "standard_area:SELECT": {
+      "seconds": 0.021699444001569645,
+      "calls": 6
+    },
+    "standard_area:CREATE": {
+      "seconds": 0.012903351009299513,
+      "calls": 8
+    },
+    "standard_area:face_contacts": {
+      "seconds": 10.998819251002715,
+      "calls": 1
+    },
+    "net_area:CREATE": {
+      "seconds": 0.022777346999646397,
+      "calls": 8
+    },
+    "net_area:SELECT": {
+      "seconds": 0.01858670100045856,
+      "calls": 4
+    },
+    "net_area:face_contacts": {
+      "seconds": 3.7719148760006647,
+      "calls": 1
+    },
+    "shape_verification:SELECT": {
+      "seconds": 0.03345302600064315,
+      "calls": 1
+    }
+  },
+  "areas": {
+    "standard_area": [
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94,
+      28.94
+    ],
+    "net_area": [
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48,
+      29.48
+    ]
+  },
+  "geometry": [
+    {
+      "wall": "W00",
+      "net_sha256": "c865c2d91b565181b26773d82ae019cff2a6839e4b9774de75bb3010ca924ef2",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W01",
+      "net_sha256": "0530f3d56c3b360e1f140a314d8cfb6e4a3d3c6b44138bc68aeb20dedec7312f",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W02",
+      "net_sha256": "191892a69c51ccde6b0363baf7553a023f00504188acbdcdc41e5c7c1d11fe50",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W03",
+      "net_sha256": "d5505009acf2232d9c61a38f48a944dfdd7c3a1b34fd11f4ba7df8181545051b",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W04",
+      "net_sha256": "105c8fbf3f9c7b6b8b53141c99e279a6a906f4ae152e0383ee81fa19e5db6cb0",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W05",
+      "net_sha256": "c542416f6f8f323f004ec13c1cb7617dbcee46517f88e0059c85aefa5e16c798",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W06",
+      "net_sha256": "6a4c5f742c3f42ad3291728879dc6584ae63251516414e510608a7d1695e294f",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W07",
+      "net_sha256": "7eef34c83e464ffd026cd1dec27218553340735dd3a0fec7ac10e6f3993aaac1",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W08",
+      "net_sha256": "29586ccd4a502253eee10f53513a3bb8c2d9dccc65f3ae96242931413e06c62d",
+      "net_points": 4176,
+      "opening_faces": 130
+    },
+    {
+      "wall": "W09",
+      "net_sha256": "96997bf121be36ae435508f8c8b5618bbe209190ae0784d221b969fd6174a69d",
+      "net_points": 4176,
+      "opening_faces": 130
+    }
+  ]
+}

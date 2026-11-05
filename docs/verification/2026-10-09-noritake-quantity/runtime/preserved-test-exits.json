@@ -1,0 +1,96 @@
+{
+  "test_exits": [
+    {
+      "name": "formwork-noritake-1009-volume2",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:40:38.352271215Z"
+    },
+    {
+      "name": "formwork-noritake-1009-rounding-probe",
+      "status": "exited",
+      "exit_code": 1,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:01:56.386735928Z"
+    },
+    {
+      "name": "formwork-noritake-1009-volume4",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:47:45.242235421Z"
+    },
+    {
+      "name": "formwork-noritake-1009-volume5",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:51:40.072211273Z"
+    },
+    {
+      "name": "formwork-noritake-1009-volume",
+      "status": "exited",
+      "exit_code": 1,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:40:00.239573462Z"
+    },
+    {
+      "name": "formwork-noritake-1009-nonrect-opening-probe-3",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:31:38.156479182Z"
+    },
+    {
+      "name": "formwork-noritake-1009-nonrect-opening-probe",
+      "status": "exited",
+      "exit_code": 1,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:30:00.592548157Z"
+    },
+    {
+      "name": "formwork-noritake-1009-volume6",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:03:05.931061719Z"
+    },
+    {
+      "name": "formwork-noritake-1009-memberapi-grid",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:20:43.921462494Z"
+    },
+    {
+      "name": "formwork-noritake-1009-nonrect-opening-probe-2",
+      "status": "exited",
+      "exit_code": 1,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:30:46.115789704Z"
+    },
+    {
+      "name": "formwork-noritake-1009-memberapi",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:19:08.63451476Z"
+    },
+    {
+      "name": "formwork-noritake-1009-volume3",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T15:42:49.19360955Z"
+    },
+    {
+      "name": "formwork-noritake-1009-exact-consumer",
+      "status": "exited",
+      "exit_code": 0,
+      "oom_killed": false,
+      "finished_at": "2026-10-08T16:06:43.670888488Z"
+    }
+  ],
+  "detailed_assertions_retained_in_junit_and_logs": true
+}

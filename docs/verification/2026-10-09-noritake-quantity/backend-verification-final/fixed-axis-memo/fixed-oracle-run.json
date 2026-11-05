@@ -1,0 +1,30 @@
+{
+  "started_at_utc": "2026-10-08T16:37:25.563545+00:00",
+  "database": "formwork_test_quantity_oracle",
+  "network": "formwork-noritake-1009-internal",
+  "source_file_count": 511,
+  "probe_modified": false,
+  "actual_project_database_used": false,
+  "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "container_state_before_cleanup": {
+    "Status": "exited",
+    "Running": false,
+    "Paused": false,
+    "Restarting": false,
+    "OOMKilled": false,
+    "Dead": false,
+    "Pid": 0,
+    "ExitCode": 1,
+    "Error": "",
+    "StartedAt": "2026-10-08T16:37:26.604547415Z",
+    "FinishedAt": "2026-10-08T16:44:15.794566356Z"
+  },
+  "own_container_removed": true,
+  "finished_at_utc": "2026-10-08T16:44:16.864817+00:00",
+  "duration_seconds": 419.774,
+  "shell_exit_code": 1,
+  "source_unchanged": true,
+  "changed_source_paths": [],
+  "oracle_passed": false,
+  "check_count": 11
+}

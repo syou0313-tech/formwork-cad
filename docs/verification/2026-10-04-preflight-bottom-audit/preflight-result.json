@@ -1,0 +1,126 @@
+{
+  "checks": [
+    {
+      "facts": {
+        "missing_services": [],
+        "unhealthy_services": [
+          "backend",
+          "db",
+          "redis"
+        ]
+      },
+      "id": "compose_services",
+      "status": "BLOCKER",
+      "summary": "必要サービスが稼働・healthy条件を満たしていません"
+    },
+    {
+      "id": "backend_health",
+      "status": "BLOCKER",
+      "summary": "ローカルbackend healthへ接続できません"
+    },
+    {
+      "id": "celery_ping",
+      "status": "BLOCKER",
+      "summary": "Celery workerからpongを確認できません"
+    },
+    {
+      "id": "alembic_head",
+      "status": "PASS",
+      "summary": "適用migrationはAlembic headです"
+    },
+    {
+      "id": "trial_account",
+      "status": "BLOCKER",
+      "summary": "対象アカウントのSHA-256指定が無く、一意性・状態・roleを確認できません"
+    },
+    {
+      "id": "ai_configuration",
+      "status": "BLOCKER",
+      "summary": "対象組織を特定できません"
+    },
+    {
+      "id": "unit_prices",
+      "status": "WARN",
+      "summary": "対象組織の単価を確認できません"
+    },
+    {
+      "id": "money_handover",
+      "status": "BLOCKER",
+      "summary": "金額を含む試用の準備を確認できません"
+    },
+    {
+      "facts": {
+        "documents": {
+          "operation-manual": {
+            "a4": true,
+            "fresh": true,
+            "pages": 6,
+            "required_text_present": true,
+            "size_bytes": 1305963
+          },
+          "trial-guide": {
+            "a4": true,
+            "fresh": true,
+            "pages": 1,
+            "required_text_present": true,
+            "size_bytes": 549738
+          }
+        },
+        "failed_documents": []
+      },
+      "id": "customer_pdfs",
+      "status": "PASS",
+      "summary": "試用ガイドと操作マニュアルのPDFはA4・本文・鮮度条件を満たします"
+    },
+    {
+      "id": "trial_guide_contact_and_url",
+      "status": "BLOCKER",
+      "summary": "担当・連絡先・配布URLがテンプレートのままです。実値を確認してPDFを再生成してください"
+    },
+    {
+      "id": "focused_tests",
+      "status": "NOT_RUN",
+      "summary": "--run-focused-tests未指定のため実行していません"
+    },
+    {
+      "id": "tiled_merge_verifier",
+      "status": "NOT_RUN",
+      "summary": "--run-verifier未指定のため実行していません"
+    },
+    {
+      "id": "public_url",
+      "status": "NOT_RUN",
+      "summary": "--public-url未指定のため外部URLを確認していません（URL値は結果へ保存しません）"
+    },
+    {
+      "id": "live_ai",
+      "status": "NOT_RUN",
+      "summary": "外部AI提供元への呼び出しは行っていません"
+    },
+    {
+      "id": "authenticated_browser_smoke",
+      "status": "NOT_RUN",
+      "summary": "last_login等を変えるため認証ブラウザsmokeは行っていません"
+    },
+    {
+      "id": "actual_device_excel_save",
+      "status": "NOT_RUN",
+      "summary": "実端末でのExcel保存・開封は本人確認が必要です"
+    },
+    {
+      "id": "large_jww_live_ai_accuracy",
+      "status": "NOT_RUN",
+      "summary": "機密JWWを使うlive AI精度検証は行っていません"
+    }
+  ],
+  "overall_status": "BLOCKED",
+  "read_only_scope": "no login, no AI call, no database mutation, no organization key decryption; external URL only when explicitly supplied",
+  "redaction": "no email, account UUID, organization UUID, URL, API key, or encrypted value",
+  "schema_version": 2,
+  "summary": {
+    "BLOCKER": 7,
+    "NOT_RUN": 7,
+    "PASS": 2,
+    "WARN": 1
+  }
+}

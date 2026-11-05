@@ -1,0 +1,155 @@
+{
+  "status": "FRONTEND_FROZEN",
+  "generated_at_utc": "2026-10-08T09:44:59.2109117Z",
+  "build_id": "I84Vwn3RoHLifvYH-wBe5",
+  "tests": {
+    "files_skipped": 1,
+    "passed": 211,
+    "log": "frontend-tests-final.log",
+    "files_passed": 27,
+    "skipped": 5
+  },
+  "typecheck": {
+    "log": "frontend-typecheck.log",
+    "exit_code": 0
+  },
+  "build": {
+    "log": "frontend-build-verified.log",
+    "exit_code": 0
+  },
+  "lint": {
+    "warnings": "Existing warnings remain; no errors",
+    "log": "frontend-lint-final.log",
+    "exit_code": 0
+  },
+  "browser": {
+    "viewports": [
+      "1366x900",
+      "1440x900"
+    ],
+    "real_login": false,
+    "result": "candidate-final/browser-result.json",
+    "real_drawing_accuracy": false,
+    "calculation_engine_validation": false,
+    "passed": true,
+    "limits": "Mock HTTP responses validate UI requests and display only. Root owns independent real HTTP/Celery contract verification.",
+    "synthetic_api_only": true,
+    "human_acceptance": false
+  },
+  "earlier_attempts": {
+    "causes": [
+      "Fixture generic member route shadowed openings list",
+      "Floating point strict-equality assertion replaced with 1e-12 tolerance"
+    ],
+    "directories": [
+      "attempt-1",
+      "attempt-2",
+      "candidate"
+    ],
+    "status": "Preserved failed harness attempts"
+  },
+  "product_api_or_database_changes": "No live API calls, real DB mutations, real drawings or AI requests from frontend test harness",
+  "commit_created": false,
+  "source": [
+    {
+      "path": "frontend/src/types/inputReview.ts",
+      "sha256": "0cfb8bed07d524e3c50ce948ebbd32568e52c57e8592c45031a54145715387cb"
+    },
+    {
+      "path": "frontend/src/types/index.ts",
+      "sha256": "14053317930401af35078bbe15c3ac144b9e0db65acef543f5f79c12efc0ce43"
+    },
+    {
+      "path": "frontend/src/utils/memberInputStatus.ts",
+      "sha256": "665851ed67202805cff8dbe222d4c1a83ff00aff93fa3ca767e9ec25f25fe319"
+    },
+    {
+      "path": "frontend/src/store/useProjectStore.ts",
+      "sha256": "cd5ae78e70a99b55beaa35e1a4d96e462631b78bdeeb6e1668d1ca1df18a7415"
+    },
+    {
+      "path": "frontend/src/store/memberInputReview.test.ts",
+      "sha256": "37f2a3a6cbeb07fb6169a2efc18ff9d3f5098b1fe68bb56ca53c3171fc8e4c62"
+    },
+    {
+      "path": "frontend/src/services/api.ts",
+      "sha256": "4748299e2470cb5ffeee12d230a4155cfa863a387aea1e0927c227a0c7f3e2ad"
+    },
+    {
+      "path": "frontend/src/components/MemberInputReviewForm.tsx",
+      "sha256": "07a105f79a08f1d7c7fa2f215c540ee9fe18994cdeab1bd5556b2995b9a1a768"
+    },
+    {
+      "path": "frontend/src/components/MemberInputReviewForm.test.tsx",
+      "sha256": "de99d63a63698492a7b5d977dc35ed7180d86c02bec8bc682469c6f5edc08ee8"
+    },
+    {
+      "path": "frontend/src/components/DrawingCoverageReview.tsx",
+      "sha256": "b8df114bc9ce506b995db7d912d39139460329098f8c168aae2b2fd9967d2658"
+    },
+    {
+      "path": "frontend/src/components/DrawingCoverageReview.test.tsx",
+      "sha256": "6cadafb92c4ab2b93aa6669036421b98a3e26ba9b9f9d60d9588d7b765eaa510"
+    },
+    {
+      "path": "frontend/src/components/DrawingTraceModal.tsx",
+      "sha256": "0cc9233fa42fe3f349cd1da6ab134d3ee8ce6c1a6aacf9784a2c74077f4557fb"
+    },
+    {
+      "path": "frontend/src/components/DrawingTraceModal.test.tsx",
+      "sha256": "832e194b7fb778e2af1471ab5209f96d860121cc1683fb926b6983e8a7a09493"
+    },
+    {
+      "path": "frontend/src/components/properties/DrawingTraceSection.tsx",
+      "sha256": "be40d3f6727fe13b713c646a95e97b29473b871d9ae6db97ddceba1da80ff456"
+    },
+    {
+      "path": "frontend/src/components/properties/DimensionSection.tsx",
+      "sha256": "dc250dbdb464e7eb5bcec49c49e646a5c9347c7c3d4611b9b7385e32bd4c0929"
+    },
+    {
+      "path": "frontend/src/components/properties/PositionSection.tsx",
+      "sha256": "c4937d2df1eb6ed92c981e3d7cf2dbd7fed878e1ca9aefbb84889164750982c0"
+    },
+    {
+      "path": "frontend/src/components/MemberEditor.tsx",
+      "sha256": "f528c7d2faee975c507a49b0f31b5ccd05bf3498b96db2df652cc699e87bc208"
+    },
+    {
+      "path": "frontend/src/components/FabricCanvas.tsx",
+      "sha256": "257b14d2331bff0d08a4ad4f9c355865316aaddea284f3c7c8f81a5d6873b42a"
+    },
+    {
+      "path": "frontend/src/components/PropertyPanel.tsx",
+      "sha256": "755c8898811a1f186012ae7e20a9056c3b4d57d1dec1e95bd1fe6501cfbf73ec"
+    },
+    {
+      "path": "frontend/src/components/SpreadsheetPanel.tsx",
+      "sha256": "6f43783c8bbda0e1ba5494b45fccf8163f2e5bb4f73decb69b41e5097e989946"
+    },
+    {
+      "path": "frontend/src/components/spreadsheet/SpreadsheetTable.tsx",
+      "sha256": "85010171bfd7536042fa9972517038e6274a6763c6f7c98217a7a140bdbf3414"
+    },
+    {
+      "path": "frontend/src/components/spreadsheet/CalculationSummaryPanel.tsx",
+      "sha256": "a2c123f547ed28b5696683dd7a4a536bab27dc372e8515732c61a120a096a3bb"
+    },
+    {
+      "path": "frontend/src/components/ApprovalModal.tsx",
+      "sha256": "5add308c3fb599bede1e4bbd9d168e82222c0e556afe93867bc10eaadd622ffb"
+    },
+    {
+      "path": "frontend/src/components/ApprovalModal.test.tsx",
+      "sha256": "20cd57675077a1811b20a6a251b0573481ea4bc41138bd5a603cc972c1228730"
+    },
+    {
+      "path": "frontend/src/components/AIVisionImportPanel.tsx",
+      "sha256": "d4da5fd5c955f6dfd5d2a3d6969d31f351237ae32f31738a7ac2a2f4e62e6e9a"
+    },
+    {
+      "path": "frontend/src/components/CalculationModal.tsx",
+      "sha256": "529b1c709bd2f0863aa314fb51599630c855867912aeb491eaa21cf5d5642937"
+    }
+  ]
+}

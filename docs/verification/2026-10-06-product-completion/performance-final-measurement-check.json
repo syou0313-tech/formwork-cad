@@ -1,0 +1,38 @@
+{
+  "source_unchanged": true,
+  "source_file_count": 4,
+  "final_source_includes": [
+    "ST_MakeSolid fast output",
+    "micro facet fallback guard"
+  ],
+  "preserved_files": [
+    "performance-circle-before-final-solid.json",
+    "performance-circle10-before-final-solid.json",
+    "performance-circle-before-final-solid.stderr.log",
+    "performance-circle10-before-final-solid.stderr.log"
+  ],
+  "measurements": [
+    {
+      "file": "performance-circle-final.json",
+      "completed_utc": "2026-10-05T23:24:46.0353015Z",
+      "wall_count": 1,
+      "stderr_bytes": 0,
+      "net_geometry_seconds": 0.3269128140018438,
+      "opening_sql_seconds": 0.2835613410024962,
+      "verification_seconds": 0.017163065997010563,
+      "standard_seconds": 0.23858850300166523,
+      "net_seconds": 0.14199120400007814
+    },
+    {
+      "file": "performance-circle10-final.json",
+      "completed_utc": "2026-10-05T23:25:09.3632912Z",
+      "wall_count": 10,
+      "stderr_bytes": 0,
+      "net_geometry_seconds": 2.314211894001346,
+      "opening_sql_seconds": 2.239854850991833,
+      "verification_seconds": 0.13882089699836797,
+      "standard_seconds": 2.977143378000619,
+      "net_seconds": 5.002413783997326
+    }
+  ]
+}

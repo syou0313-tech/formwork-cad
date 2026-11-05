@@ -1,0 +1,119 @@
+{
+  "shape": "circle",
+  "wall_count": 1,
+  "circle_segments": 128,
+  "seconds_by_phase": {
+    "polygons": 0.0032704990007914603,
+    "solids": 0.0201631929994619,
+    "opening_shapes": 0.0172842940010014,
+    "net_geometry": 26.57153972300148,
+    "standard_area": 0.37787415300044813,
+    "net_area": 0.19665506099772756
+  },
+  "sql": {
+    "setup:SELECT": {
+      "seconds": 0.011485195991554065,
+      "calls": 29
+    },
+    "setup:CREATE": {
+      "seconds": 0.09351626699935878,
+      "calls": 60
+    },
+    "setup:INSERT": {
+      "seconds": 0.01728359199842089,
+      "calls": 5
+    },
+    "polygons:UPDATE": {
+      "seconds": 0.0022738990010111593,
+      "calls": 1
+    },
+    "solids:--": {
+      "seconds": 0.019253792997915298,
+      "calls": 1
+    },
+    "opening_shapes:SELECT": {
+      "seconds": 0.0017543989997648168,
+      "calls": 1
+    },
+    "opening_shapes:circle_solid_generation": {
+      "seconds": 0.009121197002968984,
+      "calls": 1
+    },
+    "opening_shapes:UPDATE": {
+      "seconds": 0.0022037990020180587,
+      "calls": 1
+    },
+    "net_geometry:CREATE": {
+      "seconds": 0.0019463989992800634,
+      "calls": 2
+    },
+    "net_geometry:UPDATE": {
+      "seconds": 0.0010171989997616038,
+      "calls": 1
+    },
+    "net_geometry:member_difference": {
+      "seconds": 0.011811898002633825,
+      "calls": 13
+    },
+    "net_geometry:SELECT": {
+      "seconds": 0.009749095999723068,
+      "calls": 2
+    },
+    "net_geometry:SAVEPOINT": {
+      "seconds": 0.0005058999995526392,
+      "calls": 1
+    },
+    "net_geometry:wall_opening_difference": {
+      "seconds": 26.533846438000182,
+      "calls": 1
+    },
+    "net_geometry:RELEASE": {
+      "seconds": 0.0008387990019400604,
+      "calls": 1
+    },
+    "standard_area:SELECT": {
+      "seconds": 0.008432490998529829,
+      "calls": 6
+    },
+    "standard_area:CREATE": {
+      "seconds": 0.008577388001867803,
+      "calls": 8
+    },
+    "standard_area:face_contacts": {
+      "seconds": 0.34934058700309834,
+      "calls": 1
+    },
+    "net_area:CREATE": {
+      "seconds": 0.004499294991546776,
+      "calls": 8
+    },
+    "net_area:SELECT": {
+      "seconds": 0.00237689699861221,
+      "calls": 4
+    },
+    "net_area:face_contacts": {
+      "seconds": 0.15278771399971447,
+      "calls": 1
+    },
+    "shape_verification:SELECT": {
+      "seconds": 0.0020674979969044216,
+      "calls": 1
+    }
+  },
+  "areas": {
+    "standard_area": [
+      28.94
+    ],
+    "net_area": [
+      29.48
+    ]
+  },
+  "geometry": [
+    {
+      "wall": "W00",
+      "net_sha256": "ac0ce132574946c37b78eb049a3f35d7384c76b61c3d318c4a5eaa4e3edd7fc4",
+      "net_points": 4176,
+      "opening_faces": 130
+    }
+  ]
+}

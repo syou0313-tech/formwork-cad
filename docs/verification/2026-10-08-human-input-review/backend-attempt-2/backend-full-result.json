@@ -1,0 +1,112 @@
+{
+  "started_at_utc": "2026-10-08T10:21:37.938107+00:00",
+  "status": "failed",
+  "database": "formwork_full",
+  "fixture_database": "formwork_test_full",
+  "network": "formwork-input-review-full-internal",
+  "network_internal": true,
+  "container": "formwork-input-review-full-tests-final",
+  "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "source_file_count": 466,
+  "command": [
+    "docker",
+    "run",
+    "--name",
+    "formwork-input-review-full-tests-final",
+    "--network",
+    "formwork-input-review-full-internal",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,nosuid,nodev,size=512m",
+    "--tmpfs",
+    "/app/uploads:rw,nosuid,nodev,size=64m",
+    "--entrypoint",
+    "python",
+    "-w",
+    "/tmp",
+    "-e",
+    "PYTHONPATH=/repo/backend:/evidence",
+    "-e",
+    "PYTHONPYCACHEPREFIX=/tmp/pycache",
+    "-e",
+    "PYTHONUNBUFFERED=1",
+    "-e",
+    "AI_PROVIDER=gemini",
+    "-e",
+    "GEMINI_API_KEY=",
+    "-e",
+    "ANTHROPIC_API_KEY=",
+    "-e",
+    "REDIS_URL=redis://127.0.0.1:1/15",
+    "-e",
+    "DATABASE_URL=postgresql+asyncpg://postgres@auditdb:5432/formwork_full",
+    "-v",
+    "/home/syou/Projects/formwork-cad:/repo:ro",
+    "-v",
+    "/home/syou/Projects/formwork-cad/docs/verification/2026-10-08-human-input-review:/evidence:rw",
+    "formwork-cad-backend",
+    "-m",
+    "pytest",
+    "/repo/backend/tests",
+    "-q",
+    "--tb=short",
+    "--durations=20",
+    "-p",
+    "no:cacheprovider",
+    "-p",
+    "full_progress",
+    "--junitxml=/evidence/backend-full.junit.xml"
+  ],
+  "actual_project_database_used": false,
+  "external_ai_keys_empty": true,
+  "redis_is_intentionally_unreachable": true,
+  "exit_code": 1,
+  "finished_at_utc": "2026-10-08T10:34:34.144258+00:00",
+  "elapsed_seconds": 795.594,
+  "source_unchanged": true,
+  "changed_source_paths": [],
+  "junit_counts": {
+    "tests": 2115,
+    "failures": 6,
+    "errors": 0,
+    "skipped": 2
+  },
+  "failed_tests": [
+    {
+      "class": "tests.test_member_schedules.TestFloorScopedImport",
+      "name": "test_import_uses_this_floor_section",
+      "type": "failure",
+      "message": "assert not True\n +  where True = <src.db.models.Member object at 0x7a676aa00750>.needs_review"
+    },
+    {
+      "class": "tests.test_member_schedules.TestScheduleGapSurvivesCalculation",
+      "name": "test_confirmed_member_stops_being_flagged",
+      "type": "failure",
+      "message": "AssertionError: 人が確認済みにしても警告が消えない（閉じられないフラグになっている）\nassert True is False\n +  where True = <src.db.models.Member object at 0x7a675aea6790>.needs_review"
+    },
+    {
+      "class": "tests.test_spatial_calculation.TestSpatialCalculationService",
+      "name": "test_generate_solids",
+      "type": "failure",
+      "message": "AssertionError: 1つの部材が更新されるべき\nassert 0 == 1"
+    },
+    {
+      "class": "tests.test_spatial_calculation.TestSpatialCalculationService",
+      "name": "test_boolean_subtraction_girder_column",
+      "type": "failure",
+      "message": "TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'"
+    },
+    {
+      "class": "tests.test_spatial_calculation.TestSpatialCalculationService",
+      "name": "test_priority_clash_wall_parapet",
+      "type": "failure",
+      "message": "TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'"
+    },
+    {
+      "class": "tests.test_spatial_calculation.TestSpatialCalculationService",
+      "name": "test_z_axis_stacking",
+      "type": "failure",
+      "message": "TypeError: unsupported operand type(s) for -: 'NoneType' and 'float'"
+    }
+  ]
+}

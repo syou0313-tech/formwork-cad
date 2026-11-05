@@ -1,0 +1,14 @@
+{
+  "container": "formwork-input-review-db",
+  "since_utc": "2026-10-08T10:38:18.791214+00:00",
+  "until_utc": "2026-10-08T10:50:56.603923+00:00",
+  "examined_log_lines": 155,
+  "counts": {
+    "native_signal_termination_lines": 0,
+    "panic_lines": 0,
+    "segfault_lines": 0,
+    "reinitializing_after_crash_lines": 0
+  },
+  "sql_or_environment_values_recorded": false,
+  "unique_matching_lines": 0
+}

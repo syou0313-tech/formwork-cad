@@ -1,0 +1,36 @@
+{
+  "workers": {
+    "active": null,
+    "reserved": 0,
+    "scheduled": 0,
+    "responding_workers": 1
+  },
+  "services": {
+    "formwork-backend-dev": {
+      "status": "running",
+      "started_at": "2026-10-06T06:34:06.689686003Z",
+      "health": "healthy"
+    },
+    "formwork-celery-dev": {
+      "status": "running",
+      "started_at": "2026-10-06T06:34:06.390027294Z",
+      "health": null
+    },
+    "formwork-frontend-dev": {
+      "status": "running",
+      "started_at": "2026-10-06T06:33:58.218818351Z",
+      "health": null
+    }
+  },
+  "health": {
+    "http_status": 200,
+    "status": "healthy",
+    "database": "connected"
+  },
+  "worker_idle": false,
+  "frontend_image": "sha256:73fbc33a78ef792f4d248341369d02f7efb5fa5492bbbdf8c84e77806089afc3",
+  "versions": {
+    "formwork-backend-dev": "geometry-v7-stable-faces-reviewed-input",
+    "formwork-celery-dev": "geometry-v7-stable-faces-reviewed-input"
+  }
+}

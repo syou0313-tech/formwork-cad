@@ -1,0 +1,14 @@
+{
+  "started_at_utc": "2026-10-05T18:45:19.654291+00:00",
+  "source_file_count": 465,
+  "primary_database": "formwork_acceptance_20261006",
+  "fixture_database": "formwork_test_acceptance_20261006",
+  "network": "cad-refinement-20261006",
+  "image": "formwork-cad-backend:latest",
+  "pytest": "/repo/backend/tests -q -o asyncio_mode=auto -p no:cacheprovider --tb=short --show-capture=no --disable-warnings",
+  "actual_project_database_used": false,
+  "status": "aborted",
+  "stopped_at_utc": "2026-10-05T18:46:17.082667+00:00",
+  "reason": "Final opening failure propagation edits and regression tests arrived during startup; not used as final validation",
+  "shell_exit_code": 1
+}

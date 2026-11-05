@@ -1,0 +1,10 @@
+{
+  "status": "SUPERSEDED_DO_NOT_DEPLOY",
+  "reason": "Subsequent independent review required original input evidence display and blank-position rejection",
+  "tag": "formwork-cad-frontend:human-input-review-20261008",
+  "image_id": "sha256:fcf8720515b61c7c261f6d2a20fcfbd1d99408e11552396923f13a5735cf64a2",
+  "build_id": "hg2iLQzIgGlRuZONThGmi",
+  "build_exit_code": 0,
+  "log": "frontend-docker-build.log",
+  "live_containers_changed": false
+}

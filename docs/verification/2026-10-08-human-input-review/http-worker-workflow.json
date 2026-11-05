@@ -1,0 +1,48 @@
+{
+  "purpose": "実図面の一部寸法を用いた修正経路の隔離検証。全図面の積算結果ではない",
+  "checks": [
+    {
+      "step": "背景計算との409競合を検出、入力不変を読み直して明示確認を再試行",
+      "attempt": 1
+    },
+    {
+      "step": "訂正と明示確認",
+      "top_m": -0.35,
+      "height_m": 2.4,
+      "center_m": -1.5499999999999998
+    },
+    {
+      "step": "欠損梁は44.4㎡を出さず除外",
+      "completion": {
+        "status": "partial",
+        "calculated_count": 1,
+        "excluded_count": 1,
+        "unconfirmed_count": 1
+      },
+      "area_m2": 24.0
+    },
+    {
+      "step": "通常の積算workerで独立期待量と照合",
+      "expected_area_m2": 24,
+      "actual_area_m2": 24.0,
+      "expected_volume_m3": 14.904,
+      "actual_volume_m3": 14.904,
+      "completion": {
+        "status": "complete",
+        "calculated_count": 1,
+        "excluded_count": 0,
+        "unconfirmed_count": 0
+      },
+      "scope": {
+        "blockers": 0,
+        "reviews": 0,
+        "can_approve": true,
+        "requires_scope_review": false
+      }
+    },
+    {
+      "step": "確認・再計算・全図面の対象範囲記録後だけ承認可能、承認後編集は409"
+    }
+  ],
+  "project_id": "12d82b05-4e5c-4641-88be-6cceb1072b55"
+}

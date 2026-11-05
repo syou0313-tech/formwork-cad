@@ -1,0 +1,13 @@
+{
+  "tag": "formwork-cad-frontend:human-input-review-20261008",
+  "image_id": "sha256:2abf6ad322c2f7f81668041e40d41bd837f955f420d030a2d647348fdede4adf",
+  "manifest_digest": "sha256:f17e3471b275a7ac971e5fc30f3fbc9627a82387a2d75faa72fe0909641ae520",
+  "config_digest": "sha256:48b7ba51311769b4d1258c7af4430fef1c07690b812ec1a95bf2a5f8523b8d1a",
+  "build_id": "vkn_TbXA8t-MqW8HqyT8y",
+  "build_exit_code": 0,
+  "log": "frontend-docker-build-evidence-final.log",
+  "build_id_readback": "Disposable container, network none, cat /app/.next/BUILD_ID only",
+  "live_containers_changed": false,
+  "live_health_checked": false,
+  "test_fixture_note": "Only missing required Member properties in a test fixture were added after Docker build; production source did not change."
+}

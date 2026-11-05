@@ -1,0 +1,62 @@
+{
+  "checked_at": "2026-10-04T10:07:55.984370+00:00",
+  "synthetic": true,
+  "source": "https://www.mlit.go.jp/common/001178206.pdf",
+  "source_printed_page": 12,
+  "source_clause": "4/2/2/1(2)2",
+  "scope": "Three axis-aligned adjoining solids; not an AI accuracy benchmark",
+  "cases": [
+    {
+      "case": "beam_slab_small_contact",
+      "mode": "standard",
+      "edge_face_policy": "exclude",
+      "gross_first_m2": 3.0,
+      "connection_m2": 0.4,
+      "expected_first_m2": 2.6,
+      "formula_a_first_m2": 3.0,
+      "geometry_b_first_m2": 3.0,
+      "expected_second_m2": 2.0,
+      "geometry_b_second_m2": 2.0,
+      "expected_total_m2": 4.6,
+      "geometry_b_total_m2": 5.0,
+      "formula_a_has_error": false,
+      "recorded_first_contact_count": 0,
+      "passed": false
+    },
+    {
+      "case": "beam_slab_large_contact",
+      "mode": "standard",
+      "edge_face_policy": "exclude",
+      "gross_first_m2": 4.6,
+      "connection_m2": 1.2,
+      "expected_first_m2": 3.4,
+      "formula_a_first_m2": 3.4,
+      "geometry_b_first_m2": 4.6,
+      "expected_second_m2": 2.0,
+      "geometry_b_second_m2": 2.0,
+      "expected_total_m2": 5.4,
+      "geometry_b_total_m2": 6.6,
+      "formula_a_has_error": false,
+      "recorded_first_contact_count": 0,
+      "passed": false
+    },
+    {
+      "case": "equal_width_column_beam",
+      "mode": "standard",
+      "edge_face_policy": "exclude",
+      "gross_first_m2": 3.6,
+      "connection_m2": 0.18,
+      "expected_first_m2": 3.42,
+      "formula_a_first_m2": 3.6,
+      "geometry_b_first_m2": 3.6,
+      "expected_second_m2": 3.0,
+      "geometry_b_second_m2": 3.0,
+      "expected_total_m2": 6.42,
+      "geometry_b_total_m2": 6.6,
+      "formula_a_has_error": false,
+      "recorded_first_contact_count": 0,
+      "passed": false
+    }
+  ],
+  "passed": false
+}

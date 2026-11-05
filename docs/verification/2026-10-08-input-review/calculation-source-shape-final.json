@@ -1,0 +1,26 @@
+{
+  "observed_at": "2026-10-08T09:53:29.3628235Z",
+  "algorithm": "geometry-v8-incomplete-input-exclusion",
+  "files": [
+    {
+      "path": "backend/src/db/geometry_hash.py",
+      "sha256": "2750bb7719b388bced3de9b58bd674409a2e82613dfd21228edf94fac030fc88"
+    },
+    {
+      "path": "backend/src/db/queries/spatial_queries.py",
+      "sha256": "508cabc45d1aaaa0733bffcbf5905cc06deb47078fab192178e7787fadb74cad"
+    },
+    {
+      "path": "backend/src/services/spatial_calculation_service_v2.py",
+      "sha256": "b9282c3e16e494771edfe2782c6b45afbe6143a4241fd4e3889dc4c75f715097"
+    },
+    {
+      "path": "backend/tests/test_explicit_shape_confirmation.py",
+      "sha256": "11889448e4ec1b86904026bc6a6652ae9d810ceeca1df646c16fbb6fe667f52e"
+    },
+    {
+      "path": "backend/src/api/members.py",
+      "sha256": "2ea3552e2f2b74120148a7b2c3514538921484066d0892953f6c29d671df7884"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "restart_performed": true,
+  "completed_at_utc": "2026-10-08T16:57:08.096061+00:00",
+  "backend_worker_image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "source_matches_tested_manifest": true,
+  "schema_unchanged": true,
+  "frontend_unchanged": true,
+  "real_project_recalculation": false,
+  "real_project_input_changes": false,
+  "scope": "Process restart, source, queue and health checks; not a real-project acceptance test."
+}

@@ -1,0 +1,12 @@
+{
+  "started_at_utc": "2026-10-05T23:18:53.314323+00:00",
+  "source_file_count": 248,
+  "primary_database": "formwork_completion_20261006",
+  "fixture_database": "formwork_test_completion_20261006",
+  "network": "cad-completion-20261006",
+  "actual_project_database_used": false,
+  "finished_at_utc": "2026-10-05T23:23:09.532709+00:00",
+  "shell_exit_code": 137,
+  "source_unchanged": true,
+  "changed_source_paths": []
+}

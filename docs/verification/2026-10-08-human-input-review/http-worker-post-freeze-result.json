@@ -1,0 +1,16 @@
+{
+  "checked_at_utc": "2026-10-08T10:54:52.747353+00:00",
+  "result": "PASS",
+  "checks": 5,
+  "source_file_count": 466,
+  "source_unchanged": true,
+  "changed_source_paths": [],
+  "only_restarted_containers": [
+    "formwork-input-review-api",
+    "formwork-input-review-worker"
+  ],
+  "project_database": "formwork_test_e2e",
+  "logged_out": true,
+  "initial_startup_attempt": "ModuleNotFoundError before any database or HTTP work; supplied process-local PYTHONPATH=/app and ran the workflow once",
+  "runtime_cleanup_performed": false
+}

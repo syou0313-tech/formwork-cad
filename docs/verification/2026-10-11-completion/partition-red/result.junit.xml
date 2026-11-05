@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="2" time="1.704" timestamp="2026-10-11T07:46:44.097466+00:00" hostname="531db33122e7"><testcase classname="tests.test_calculation_scope_contract" name="test_volume_validation_does_not_silently_approve_formwork[audit_artificial_partition]" time="0.730"><failure message="AssertionError: assert 'PARTITION_FORMWORK_REVIEW' in {'GENERIC_FORMULA'}">client = &lt;httpx.AsyncClient object at 0x722359469850&gt;
+async_db_session = &lt;sqlalchemy.ext.asyncio.session.AsyncSession object at 0x72235374c490&gt;
+test_organization = &lt;src.db.models.Organization object at 0x72235920dc50&gt;
+test_user = &lt;src.db.models.User object at 0x722353aa9190&gt;
+auth_cookies = {'access_token': '<token>'}
+flag = 'audit_artificial_partition'
+
+    @pytest.mark.parametrize("flag", ["audit_artificial_partition", "audit_volume_validation_only"])
+    async def test_volume_validation_does_not_silently_approve_formwork(
+        client, async_db_session, test_organization, test_user, auth_cookies, flag,
+    ):
+        from src.services.quantity_read_service import QuantityReadService
+        from src.services.export_notice import row_review_note
+        project, member = await seed(async_db_session, test_organization, test_user,
+                                     properties={flag: True})
+        report = await scope(client, project.id, auth_cookies)
+&gt;       assert "PARTITION_FORMWORK_REVIEW" in {i["code"] for i in report["issues"]}
+E       AssertionError: assert 'PARTITION_FORMWORK_REVIEW' in {'GENERIC_FORMULA'}
+
+tests/test_calculation_scope_contract.py:301: AssertionError</failure></testcase><testcase classname="tests.test_calculation_scope_contract" name="test_volume_validation_does_not_silently_approve_formwork[audit_volume_validation_only]" time="0.801"><failure message="AssertionError: assert 'PARTITION_FORMWORK_REVIEW' in {'GENERIC_FORMULA'}">client = &lt;httpx.AsyncClient object at 0x72235378b9d0&gt;
+async_db_session = &lt;sqlalchemy.ext.asyncio.session.AsyncSession object at 0x7223537129d0&gt;
+test_organization = &lt;src.db.models.Organization object at 0x722352bfd190&gt;
+test_user = &lt;src.db.models.User object at 0x722352f94c10&gt;
+auth_cookies = {'access_token': '<token>'}
+flag = 'audit_volume_validation_only'
+
+    @pytest.mark.parametrize("flag", ["audit_artificial_partition", "audit_volume_validation_only"])
+    async def test_volume_validation_does_not_silently_approve_formwork(
+        client, async_db_session, test_organization, test_user, auth_cookies, flag,
+    ):
+        from src.services.quantity_read_service import QuantityReadService
+        from src.services.export_notice import row_review_note
+        project, member = await seed(async_db_session, test_organization, test_user,
+                                     properties={flag: True})
+        report = await scope(client, project.id, auth_cookies)
+&gt;       assert "PARTITION_FORMWORK_REVIEW" in {i["code"] for i in report["issues"]}
+E       AssertionError: assert 'PARTITION_FORMWORK_REVIEW' in {'GENERIC_FORMULA'}
+
+tests/test_calculation_scope_contract.py:301: AssertionError</failure></testcase></testsuite></testsuites>

@@ -1,0 +1,78 @@
+{
+  "passed": true,
+  "synthetic_only": true,
+  "business_tables_touched": false,
+  "database": "formwork_test_performance_checks_20261006",
+  "source_sha256": "ca95e0f5fca9dbb926755aa94b6c7927387dd662d0f3fe54d140956a3b4c21cb",
+  "cases": [
+    {
+      "fixture": "valid",
+      "result_status": "returned",
+      "proof_count": 1,
+      "proof_volume": 2.8000000000000003,
+      "result_is_empty": false
+    },
+    {
+      "fixture": "one_reversed_face",
+      "result_status": "rejected:XX000",
+      "proof_count": 0,
+      "proof_volume": null,
+      "result_is_empty": null
+    },
+    {
+      "fixture": "bowtie_face",
+      "result_status": "rejected:XX000",
+      "proof_count": 0,
+      "proof_volume": null,
+      "result_is_empty": null
+    },
+    {
+      "fixture": "all_faces_reversed",
+      "result_status": "returned",
+      "proof_count": 0,
+      "proof_volume": null,
+      "result_is_empty": false
+    },
+    {
+      "fixture": "missing_face",
+      "result_status": "rejected:XX000",
+      "proof_count": 0,
+      "proof_volume": null,
+      "result_is_empty": null
+    },
+    {
+      "fixture": "empty_result",
+      "result_status": "returned",
+      "proof_count": 1,
+      "proof_volume": 0,
+      "result_is_empty": true
+    },
+    {
+      "fixture": "split_result",
+      "result_status": "returned",
+      "proof_count": 1,
+      "proof_volume": 2.4000000000000004,
+      "result_is_empty": false
+    },
+    {
+      "fixture": "partial_depth",
+      "result_status": "returned",
+      "proof_count": 0,
+      "proof_volume": null,
+      "result_is_empty": false
+    },
+    {
+      "fixture": "y_axis_wall",
+      "result_status": "returned",
+      "proof_count": 1,
+      "proof_volume": 2.8000000000000003,
+      "result_is_empty": false
+    },
+    {
+      "fixture": "exact_ewkb",
+      "original_matches": true,
+      "changed_matches": false,
+      "forced_same_hash_matches": false
+    }
+  ]
+}

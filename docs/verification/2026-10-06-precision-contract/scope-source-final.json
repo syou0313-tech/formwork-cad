@@ -1,0 +1,21 @@
+{
+  "source_frozen_at_utc": "2026-10-06T06:08:55.4969829Z",
+  "files": {
+    "backend/src/services/calculation_scope_review.py": "3cdffd87bd8c0a55a84c31be73c62bf69848903250d3522347545788234393f9",
+    "backend/src/api/readiness.py": "2e0d295479620b3606e132ab9b85b7222bab0f29faae1bef9653f38e1bc1e354",
+    "backend/src/api/projects.py": "466a374174e35fc1f2f337722ad1aa72b13b0ce426b135067b7996dd7d1e6a03",
+    "backend/tests/test_calculation_scope_contract.py": "26da3729e5005a0cc021d2779204eec23fa0c9186465811c96fe34c261adc097",
+    "backend/tests/test_projects.py": "d66e2401db9b84fa311d82e7936851f1782a33db9942f9449079ba8b75a35689",
+    "backend/tests/test_org_scope.py": "ef52230ba2e427121d000f73ae48dee184bc1146d8292c228b1a7b2a88b37bfa"
+  },
+  "tests": {
+    "exit_code": 0,
+    "passed": 199,
+    "duration_seconds": 98.33,
+    "warnings": 1,
+    "log": "scope-final-recheck.log"
+  },
+  "database_tests_stopped": false,
+  "dedicated_execution_finished": true,
+  "pending_database_regression": null
+}

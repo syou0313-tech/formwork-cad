@@ -1,0 +1,27 @@
+{
+  "source": "backend/tests/test_wall_contact_units.py::circle_contact_oracle (independent geometry and analytic circular-segment formula)",
+  "wall_dimensions_m": [5, 3, 0.2],
+  "column_contact_rectangle_xz_m": [0, 0, 2, 3],
+  "opening_center_xz_m": [1.6, 1.5],
+  "opening_radius_m": 0.6,
+  "circle_segments": 128,
+  "polygon_opening_area": 1.130519216503711,
+  "analytic_opening_area": 1.1309733552923256,
+  "polygon_contact_area": 4.993259093580629,
+  "analytic_contact_area": 4.992925927912147,
+  "polygon_wall_gross": 28.938961566992578,
+  "polygon_wall_net": 23.94570247341195,
+  "analytic_wall_net": 23.9451273615032,
+  "expected_saved_area": 23.95,
+  "expected_saved_contact": 4.99,
+  "overlapping_columns": {
+    "x_intervals_m": [[0, 2], [1, 2.5]],
+    "individual_qualified_contact_areas": [4.993259093580629, 3.369480783496289],
+    "qualified_union_contact_area": 6.369480783496289,
+    "wall_net_area": 22.56948078349629,
+    "expected_saved_contact": 6.37,
+    "expected_saved_area": 22.57,
+    "observed_before_fix_contact": 7.95,
+    "before_evidence": "wall-contact-union-before.log"
+  }
+}

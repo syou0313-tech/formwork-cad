@@ -1,0 +1,20 @@
+{
+  "completed_at_utc": "2026-10-08T10:53:21.179958+00:00",
+  "passed": true,
+  "frontend_image": "sha256:2abf6ad322c2f7f81668041e40d41bd837f955f420d030a2d647348fdede4adf",
+  "frontend_build_id": "vkn_TbXA8t-MqW8HqyT8y",
+  "backend_versions": {
+    "formwork-backend-dev": "geometry-v8-incomplete-input-exclusion",
+    "formwork-celery-dev": "geometry-v8-incomplete-input-exclusion"
+  },
+  "backend_tested_source_unchanged": true,
+  "previous_frontend_image": "sha256:73fbc33a78ef792f4d248341369d02f7efb5fa5492bbbdf8c84e77806089afc3",
+  "worker_image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "previous_worker_image": "sha256:cf3c4c384691f08987b370460b24c711d79acc727ffe3b6720630b5078b6192e",
+  "schema_head_unchanged": "20260831_staged_import_sessions (head)",
+  "real_project_recalculation": false,
+  "real_project_input_changes": false,
+  "production_deployment": false,
+  "browser_postcheck": "Pending separate synthetic UI verification",
+  "human_acceptance": false
+}

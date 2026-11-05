@@ -1,0 +1,4603 @@
+{
+  "passed": false,
+  "synthetic": true,
+  "real_database_access": false,
+  "real_login": false,
+  "generated_at": "2026-10-05T18:20:45.488Z",
+  "cases": [
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "normal",
+      "screenshot": "toolbar-1366-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 526,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 526,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 526,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 525,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 556.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 556,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 658,
+          "y": 557.5,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 718,
+          "y": 561.5,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 718,
+          "y": 563,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 863,
+          "y": 561.5,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 863,
+          "y": 563,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 600,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 634,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 634,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 634,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 634,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 634,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 632,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 790,
+        "height": 251
+      },
+      "table_body_height": 64,
+      "main": {
+        "left": 256,
+        "right": 1046
+      },
+      "right_panel": {
+        "left": 1046,
+        "right": 1366
+      }
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "selected",
+      "screenshot": "toolbar-1366-selected.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 526,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 526,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 526,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 525,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 556.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 556,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 557.5,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 557.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 557.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 557.5,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 587,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 588.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 587,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 588.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 620,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 654,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 654,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 654,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 654,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 654,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 652,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 790,
+        "height": 251
+      },
+      "table_body_height": 44,
+      "main": {
+        "left": 256,
+        "right": 1046
+      },
+      "right_panel": {
+        "left": 1046,
+        "right": 1366
+      }
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "selected-ai",
+      "screenshot": "toolbar-1366-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 526,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 526,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 526,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 525,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 556.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 556,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 557.5,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 557.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 557.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 557.5,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 587,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 588.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 587,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 588.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 505,
+          "y": 587,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 545,
+          "y": 593,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 620,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 620,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 654,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 654,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 654,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 654,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 654,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 652,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 790,
+        "height": 251
+      },
+      "table_body_height": 44,
+      "main": {
+        "left": 256,
+        "right": 1046
+      },
+      "right_panel": {
+        "left": 1046,
+        "right": 1366
+      }
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "focused-selected-ai",
+      "screenshot": "toolbar-1366-focused-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 88.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 88,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 88,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 88,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 89.5,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 89.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 89.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 89.5,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 119,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 120.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 119,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 120.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 505,
+          "y": 119,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 545,
+          "y": 125,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 152,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 186,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 186,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 186,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 186,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 186,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 184,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 790,
+        "height": 719
+      },
+      "table_body_height": 512,
+      "main": {
+        "left": 256,
+        "right": 1046
+      },
+      "right_panel": {
+        "left": 1046,
+        "right": 1366
+      }
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "focused-ai",
+      "screenshot": "toolbar-1366-focused-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 67.5,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 67.5,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 67.5,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 66.5,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 56.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 57.5,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 61.5,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 692,
+          "y": 87,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 692,
+          "y": 88.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 788,
+          "y": 87,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 828,
+          "y": 93,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 120,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 120,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 120,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 120,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 120,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 120,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 118,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1110,
+        "height": 719
+      },
+      "table_body_height": 576,
+      "main": {
+        "left": 256,
+        "right": 1366
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "focused",
+      "screenshot": "toolbar-1366-focused.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 57,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56.5,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 58,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 62,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1270,
+          "y": 62,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1270,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 101,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 101,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 101,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 101,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 101,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 101,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 99,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1110,
+        "height": 719
+      },
+      "table_body_height": 595,
+      "main": {
+        "left": 256,
+        "right": 1366
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1366,
+      "height": 768,
+      "name": "3d-normal",
+      "screenshot": "toolbar-1366-3d-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 526,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 526,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 526,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 525,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 556.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 556,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 556,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 658,
+          "y": 557.5,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 718,
+          "y": 561.5,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 718,
+          "y": 563,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 863,
+          "y": 561.5,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 863,
+          "y": 563,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 600,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 600,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 634,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 634,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 634,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 634,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 634,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 632,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 790,
+        "height": 251
+      },
+      "table_body_height": 64,
+      "main": {
+        "left": 256,
+        "right": 1046
+      },
+      "right_panel": {
+        "left": 1046,
+        "right": 1366
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "normal",
+      "screenshot": "toolbar-1440-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 611.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 611.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 611.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 610.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 642.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 641.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 658,
+          "y": 643.3125,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 718,
+          "y": 647.3125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 718,
+          "y": 648.8125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 863,
+          "y": 647.3125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 863,
+          "y": 648.8125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 685.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 719.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 719.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 719.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 719.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 719.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 717.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 864,
+        "height": 297.1875
+      },
+      "table_body_height": 110.1875,
+      "main": {
+        "left": 256,
+        "right": 1120
+      },
+      "right_panel": {
+        "left": 1120,
+        "right": 1440
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "selected",
+      "screenshot": "toolbar-1440-selected.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 611.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 611.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 611.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 610.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 642.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 641.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 643.3125,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 643.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 643.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 643.3125,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 672.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 674.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 672.8125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 674.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 705.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 739.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 739.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 739.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 739.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 739.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 737.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 864,
+        "height": 297.1875
+      },
+      "table_body_height": 90.1875,
+      "main": {
+        "left": 256,
+        "right": 1120
+      },
+      "right_panel": {
+        "left": 1120,
+        "right": 1440
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "selected-ai",
+      "screenshot": "toolbar-1440-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 611.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 611.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 611.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 610.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 642.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 641.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 643.3125,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 643.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 643.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 643.3125,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 672.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 674.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 672.8125,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 674.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 505,
+          "y": 672.8125,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 545,
+          "y": 678.8125,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 705.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 705.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 739.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 739.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 739.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 739.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 739.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 737.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 864,
+        "height": 297.1875
+      },
+      "table_body_height": 90.1875,
+      "main": {
+        "left": 256,
+        "right": 1120
+      },
+      "right_panel": {
+        "left": 1120,
+        "right": 1440
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "focused-selected-ai",
+      "screenshot": "toolbar-1440-focused-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 88.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 88,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 88,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 88,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 658,
+          "y": 89.5,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 775,
+          "y": 89.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 868,
+          "y": 89.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 961,
+          "y": 89.5,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 264,
+          "y": 119,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 264,
+          "y": 120.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 409,
+          "y": 119,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 409,
+          "y": 120.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 505,
+          "y": 119,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 545,
+          "y": 125,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 152,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 152,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 186,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 186,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 186,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 186,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 186,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 184,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 864,
+        "height": 851
+      },
+      "table_body_height": 644,
+      "main": {
+        "left": 256,
+        "right": 1120
+      },
+      "right_panel": {
+        "left": 1120,
+        "right": 1440
+      }
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "focused-ai",
+      "screenshot": "toolbar-1440-focused-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 67.5,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 67.5,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 67.5,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 66.5,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 56.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 57.5,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 61.5,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 692,
+          "y": 87,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 692,
+          "y": 88.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 788,
+          "y": 87,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 828,
+          "y": 93,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 120,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 120,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 120,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 120,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 120,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 120,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 118,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1184,
+        "height": 851
+      },
+      "table_body_height": 708,
+      "main": {
+        "left": 256,
+        "right": 1440
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "focused",
+      "screenshot": "toolbar-1440-focused.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 57,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56.5,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 58,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 62,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1270,
+          "y": 62,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1270,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 101,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 101,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 101,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 101,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 101,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 101,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 99,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1184,
+        "height": 851
+      },
+      "table_body_height": 727,
+      "main": {
+        "left": 256,
+        "right": 1440
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1440,
+      "height": 900,
+      "name": "3d-normal",
+      "screenshot": "toolbar-1440-3d-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 611.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 611.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 611.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 610.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 264,
+          "y": 642.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 400,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 482,
+          "y": 641.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 576,
+          "y": 641.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 658,
+          "y": 643.3125,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 718,
+          "y": 647.3125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 718,
+          "y": 648.8125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 863,
+          "y": 647.3125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 863,
+          "y": 648.8125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 685.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 685.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 312,
+          "y": 719.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 457,
+          "y": 719.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 555,
+          "y": 719.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 618,
+          "y": 719.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 688,
+          "y": 719.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 805,
+          "y": 717.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 864,
+        "height": 297.1875
+      },
+      "table_body_height": 110.1875,
+      "main": {
+        "left": 256,
+        "right": 1120
+      },
+      "right_panel": {
+        "left": 1120,
+        "right": 1440
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "normal",
+      "screenshot": "toolbar-1920-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 728.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 728.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 728.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 727.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 664,
+          "y": 727.8125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 800,
+          "y": 727.3125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 882,
+          "y": 727.3125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 976,
+          "y": 727.3125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1058,
+          "y": 728.8125,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1118,
+          "y": 732.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1118,
+          "y": 734.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1263,
+          "y": 732.8125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1263,
+          "y": 734.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 771.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 771.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 771.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 771.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 771.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 771.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 769.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1344,
+        "height": 360.1875
+      },
+      "table_body_height": 236.1875,
+      "main": {
+        "left": 256,
+        "right": 1600
+      },
+      "right_panel": {
+        "left": 1600,
+        "right": 1920
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "selected",
+      "screenshot": "toolbar-1920-selected.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 738.3125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 738.3125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 738.3125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 737.3125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 735,
+          "y": 727.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 871,
+          "y": 726.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 953,
+          "y": 726.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 1047,
+          "y": 726.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 1129,
+          "y": 728.3125,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 1246,
+          "y": 728.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 1339,
+          "y": 728.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 1432,
+          "y": 728.3125,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 735,
+          "y": 757.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 735,
+          "y": 759.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 880,
+          "y": 757.8125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 880,
+          "y": 759.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 790.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 790.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 790.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 790.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 790.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 790.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 788.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1344,
+        "height": 360.1875
+      },
+      "table_body_height": 217.1875,
+      "main": {
+        "left": 256,
+        "right": 1600
+      },
+      "right_panel": {
+        "left": 1600,
+        "right": 1920
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "selected-ai",
+      "screenshot": "toolbar-1920-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 738.3125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 738.3125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 738.3125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 737.3125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 735,
+          "y": 727.3125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 871,
+          "y": 726.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 953,
+          "y": 726.8125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 1047,
+          "y": 726.8125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 1129,
+          "y": 728.3125,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 1246,
+          "y": 728.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 1339,
+          "y": 728.3125,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 1432,
+          "y": 728.3125,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 735,
+          "y": 757.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 735,
+          "y": 759.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 880,
+          "y": 757.8125,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 880,
+          "y": 759.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 976,
+          "y": 757.8125,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 1016,
+          "y": 763.8125,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 790.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 790.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 790.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 790.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 790.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 790.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 790.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 788.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1344,
+        "height": 360.1875
+      },
+      "table_body_height": 217.1875,
+      "main": {
+        "left": 256,
+        "right": 1600
+      },
+      "right_panel": {
+        "left": 1600,
+        "right": 1920
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "focused-selected-ai",
+      "screenshot": "toolbar-1920-focused-selected-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 67.5,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 67.5,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 67.5,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 66.5,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 742,
+          "y": 56.5,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 878,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 960,
+          "y": 56,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 1054,
+          "y": 56,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "選択中の2件を一括編集",
+          "x": 1136,
+          "y": 57.5,
+          "width": 109,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を承認",
+          "x": 1253,
+          "y": 57.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択中の2件を削除",
+          "x": 1346,
+          "y": 57.5,
+          "width": 85,
+          "height": 24
+        },
+        {
+          "label": "選択を全て解除",
+          "x": 1439,
+          "y": 57.5,
+          "width": 64,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 742,
+          "y": 87,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 742,
+          "y": 88.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 887,
+          "y": 87,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 887,
+          "y": 88.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 983,
+          "y": 87,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 1023,
+          "y": 93,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 120,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 120,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 120,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 120,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 120,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 120,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 120,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 118,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1344,
+        "height": 1031
+      },
+      "table_body_height": 888,
+      "main": {
+        "left": 256,
+        "right": 1600
+      },
+      "right_panel": {
+        "left": 1600,
+        "right": 1920
+      }
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "focused-ai",
+      "screenshot": "toolbar-1920-focused-ai.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 57,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56.5,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 58,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 62,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1270,
+          "y": 62,
+          "width": 88,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1270,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "確信度",
+          "x": 1366,
+          "y": 62,
+          "width": 36,
+          "height": 16
+        },
+        {
+          "label": "確信度しきい値",
+          "x": 1406,
+          "y": 68,
+          "width": 80,
+          "height": 4
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 101,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 101,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 101,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 101,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 101,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 101,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 99,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1664,
+        "height": 1031
+      },
+      "table_body_height": 907,
+      "main": {
+        "left": 256,
+        "right": 1920
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "focused",
+      "screenshot": "toolbar-1920-focused.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 58,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 58,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 58,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "🖼 図面に戻る",
+          "x": 555,
+          "y": 57,
+          "width": 104,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 671,
+          "y": 57,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 807,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 889,
+          "y": 56.5,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 983,
+          "y": 56.5,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1065,
+          "y": 58,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1125,
+          "y": 62,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1125,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1270,
+          "y": 62,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1270,
+          "y": 63.5,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 101,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 101,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 101,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 101,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 101,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 101,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 101,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 99,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1664,
+        "height": 1031
+      },
+      "table_body_height": 907,
+      "main": {
+        "left": 256,
+        "right": 1920
+      },
+      "right_panel": null
+    },
+    {
+      "width": 1920,
+      "height": 1080,
+      "name": "3d-normal",
+      "screenshot": "toolbar-1920-3d-normal.png",
+      "failures": [],
+      "controls": [
+        {
+          "label": "部材一覧 (2)",
+          "x": 266,
+          "y": 728.8125,
+          "width": 93,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書を見る",
+          "x": 363,
+          "y": 728.8125,
+          "width": 114,
+          "height": 24
+        },
+        {
+          "label": "底受け",
+          "x": 481,
+          "y": 728.8125,
+          "width": 60,
+          "height": 24
+        },
+        {
+          "label": "⛶ 表を広げる",
+          "x": 555,
+          "y": 727.8125,
+          "width": 97,
+          "height": 26
+        },
+        {
+          "label": "部材名称で検索",
+          "x": 664,
+          "y": 727.8125,
+          "width": 128,
+          "height": 26
+        },
+        {
+          "label": "種別でフィルタ",
+          "x": 800,
+          "y": 727.3125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "仕上げでフィルタ",
+          "x": 882,
+          "y": 727.3125,
+          "width": 86,
+          "height": 27
+        },
+        {
+          "label": "部位でフィルタ",
+          "x": 976,
+          "y": 727.3125,
+          "width": 74,
+          "height": 27
+        },
+        {
+          "label": "全て選択",
+          "x": 1058,
+          "y": 728.8125,
+          "width": 52,
+          "height": 24
+        },
+        {
+          "label": "名前でグループ化",
+          "x": 1118,
+          "y": 732.8125,
+          "width": 116,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1118,
+          "y": 734.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "🔍 AI検査官",
+          "x": 1263,
+          "y": 732.8125,
+          "width": 86,
+          "height": 16
+        },
+        {
+          "label": "checkbox",
+          "x": 1263,
+          "y": 734.3125,
+          "width": 13,
+          "height": 13
+        },
+        {
+          "label": "標準モード",
+          "x": 268,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "実質モード",
+          "x": 324,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "差分モード",
+          "x": 380,
+          "y": 771.8125,
+          "width": 48,
+          "height": 24
+        },
+        {
+          "label": "DXFファイルをインポート",
+          "x": 627,
+          "y": 771.8125,
+          "width": 118,
+          "height": 24
+        },
+        {
+          "label": "📑 内訳書Excelを保存",
+          "x": 805,
+          "y": 771.8125,
+          "width": 141,
+          "height": 24
+        },
+        {
+          "label": "🧾 根拠書PDF",
+          "x": 950,
+          "y": 771.8125,
+          "width": 94,
+          "height": 24
+        },
+        {
+          "label": "📄 CSV",
+          "x": 1048,
+          "y": 771.8125,
+          "width": 59,
+          "height": 24
+        },
+        {
+          "label": "📊 Excel",
+          "x": 1111,
+          "y": 771.8125,
+          "width": 66,
+          "height": 24
+        },
+        {
+          "label": "📐 JWW(DXF)",
+          "x": 1181,
+          "y": 771.8125,
+          "width": 97,
+          "height": 24
+        },
+        {
+          "label": "積算結果を更新",
+          "x": 1298,
+          "y": 769.8125,
+          "width": 25,
+          "height": 28
+        }
+      ],
+      "panel": {
+        "width": 1344,
+        "height": 360.1875
+      },
+      "table_body_height": 236.1875,
+      "main": {
+        "left": 256,
+        "right": 1600
+      },
+      "right_panel": {
+        "left": 1600,
+        "right": 1920
+      }
+    }
+  ],
+  "scroll_cases": [
+    {
+      "name": "left-top",
+      "scroll_left": 0,
+      "scroll_top": 0,
+      "scroll_width": 790,
+      "client_width": 790,
+      "rendered_rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "columns": [
+        {
+          "label": "#",
+          "header_x": 256,
+          "cell_x": 256,
+          "header_width": 27,
+          "cell_width": 25.4375,
+          "aligned": false
+        },
+        {
+          "label": "コード",
+          "header_x": 283,
+          "cell_x": 281.4375,
+          "header_width": 65,
+          "cell_width": 59.203125,
+          "aligned": false
+        },
+        {
+          "label": "名称 🔼",
+          "header_x": 348,
+          "cell_x": 340.640625,
+          "header_width": 73,
+          "cell_width": 152.78125,
+          "aligned": false
+        },
+        {
+          "label": "種別 🔼",
+          "header_x": 421,
+          "cell_x": 493.421875,
+          "header_width": 73,
+          "cell_width": 45.03125,
+          "aligned": false
+        },
+        {
+          "label": "幅 (m)",
+          "header_x": 494,
+          "cell_x": 538.453125,
+          "header_width": 63,
+          "cell_width": 51.15625,
+          "aligned": false
+        },
+        {
+          "label": "奥 (m)",
+          "header_x": 557,
+          "cell_x": 589.609375,
+          "header_width": 63,
+          "cell_width": 51.15625,
+          "aligned": false
+        },
+        {
+          "label": "高 (m)",
+          "header_x": 620,
+          "cell_x": 640.765625,
+          "header_width": 63,
+          "cell_width": 38.890625,
+          "aligned": false
+        },
+        {
+          "label": "X (m)",
+          "header_x": 683,
+          "cell_x": 679.65625,
+          "header_width": 58,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "Y (m)",
+          "header_x": 741,
+          "cell_x": 719.421875,
+          "header_width": 58,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "Z (m)",
+          "header_x": 799,
+          "cell_x": 759.1875,
+          "header_width": 57,
+          "cell_width": 48.53125,
+          "aligned": false
+        },
+        {
+          "label": "仕上げ",
+          "header_x": 856,
+          "cell_x": 807.71875,
+          "header_width": 65,
+          "cell_width": 59.046875,
+          "aligned": false
+        },
+        {
+          "label": "部位",
+          "header_x": 921,
+          "cell_x": 866.765625,
+          "header_width": 49,
+          "cell_width": 59.046875,
+          "aligned": false
+        },
+        {
+          "label": "型枠面積 (m²)",
+          "header_x": 970,
+          "cell_x": 925.8125,
+          "header_width": 118,
+          "cell_width": 63.421875,
+          "aligned": false
+        },
+        {
+          "label": "⚠",
+          "header_x": 1088,
+          "cell_x": 989.234375,
+          "header_width": 31,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "🔒",
+          "header_x": 1119,
+          "cell_x": 1029,
+          "header_width": 37,
+          "cell_width": 17,
+          "aligned": false
+        }
+      ]
+    },
+    {
+      "name": "right-bottom",
+      "scroll_left": 0,
+      "scroll_top": 1336,
+      "scroll_width": 790,
+      "client_width": 790,
+      "rendered_rows": [
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        35,
+        36,
+        37,
+        38,
+        39
+      ],
+      "columns": [
+        {
+          "label": "#",
+          "header_x": 256,
+          "cell_x": 256,
+          "header_width": 27,
+          "cell_width": 25.265625,
+          "aligned": false
+        },
+        {
+          "label": "コード",
+          "header_x": 283,
+          "cell_x": 281.265625,
+          "header_width": 65,
+          "cell_width": 58.3125,
+          "aligned": false
+        },
+        {
+          "label": "名称 🔼",
+          "header_x": 348,
+          "cell_x": 339.578125,
+          "header_width": 73,
+          "cell_width": 161.078125,
+          "aligned": false
+        },
+        {
+          "label": "種別 🔼",
+          "header_x": 421,
+          "cell_x": 500.65625,
+          "header_width": 73,
+          "cell_width": 44.4375,
+          "aligned": false
+        },
+        {
+          "label": "幅 (m)",
+          "header_x": 494,
+          "cell_x": 545.09375,
+          "header_width": 63,
+          "cell_width": 50.453125,
+          "aligned": false
+        },
+        {
+          "label": "奥 (m)",
+          "header_x": 557,
+          "cell_x": 595.546875,
+          "header_width": 63,
+          "cell_width": 50.453125,
+          "aligned": false
+        },
+        {
+          "label": "高 (m)",
+          "header_x": 620,
+          "cell_x": 646,
+          "header_width": 63,
+          "cell_width": 38.4375,
+          "aligned": false
+        },
+        {
+          "label": "X (m)",
+          "header_x": 683,
+          "cell_x": 684.4375,
+          "header_width": 58,
+          "cell_width": 39.296875,
+          "aligned": false
+        },
+        {
+          "label": "Y (m)",
+          "header_x": 741,
+          "cell_x": 723.734375,
+          "header_width": 58,
+          "cell_width": 39.296875,
+          "aligned": false
+        },
+        {
+          "label": "Z (m)",
+          "header_x": 799,
+          "cell_x": 763.03125,
+          "header_width": 57,
+          "cell_width": 47.875,
+          "aligned": false
+        },
+        {
+          "label": "仕上げ",
+          "header_x": 856,
+          "cell_x": 810.90625,
+          "header_width": 65,
+          "cell_width": 58.171875,
+          "aligned": false
+        },
+        {
+          "label": "部位",
+          "header_x": 921,
+          "cell_x": 869.078125,
+          "header_width": 49,
+          "cell_width": 58.171875,
+          "aligned": false
+        },
+        {
+          "label": "型枠面積 (m²)",
+          "header_x": 970,
+          "cell_x": 927.25,
+          "header_width": 118,
+          "cell_width": 62.453125,
+          "aligned": false
+        },
+        {
+          "label": "⚠",
+          "header_x": 1088,
+          "cell_x": 989.703125,
+          "header_width": 31,
+          "cell_width": 39.296875,
+          "aligned": false
+        },
+        {
+          "label": "🔒",
+          "header_x": 1119,
+          "cell_x": 1029,
+          "header_width": 37,
+          "cell_width": 17,
+          "aligned": false
+        }
+      ]
+    },
+    {
+      "name": "left-top-return",
+      "scroll_left": 0,
+      "scroll_top": 0,
+      "scroll_width": 790,
+      "client_width": 790,
+      "rendered_rows": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "columns": [
+        {
+          "label": "#",
+          "header_x": 256,
+          "cell_x": 256,
+          "header_width": 27,
+          "cell_width": 25.4375,
+          "aligned": false
+        },
+        {
+          "label": "コード",
+          "header_x": 283,
+          "cell_x": 281.4375,
+          "header_width": 65,
+          "cell_width": 59.203125,
+          "aligned": false
+        },
+        {
+          "label": "名称 🔼",
+          "header_x": 348,
+          "cell_x": 340.640625,
+          "header_width": 73,
+          "cell_width": 152.78125,
+          "aligned": false
+        },
+        {
+          "label": "種別 🔼",
+          "header_x": 421,
+          "cell_x": 493.421875,
+          "header_width": 73,
+          "cell_width": 45.03125,
+          "aligned": false
+        },
+        {
+          "label": "幅 (m)",
+          "header_x": 494,
+          "cell_x": 538.453125,
+          "header_width": 63,
+          "cell_width": 51.15625,
+          "aligned": false
+        },
+        {
+          "label": "奥 (m)",
+          "header_x": 557,
+          "cell_x": 589.609375,
+          "header_width": 63,
+          "cell_width": 51.15625,
+          "aligned": false
+        },
+        {
+          "label": "高 (m)",
+          "header_x": 620,
+          "cell_x": 640.765625,
+          "header_width": 63,
+          "cell_width": 38.890625,
+          "aligned": false
+        },
+        {
+          "label": "X (m)",
+          "header_x": 683,
+          "cell_x": 679.65625,
+          "header_width": 58,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "Y (m)",
+          "header_x": 741,
+          "cell_x": 719.421875,
+          "header_width": 58,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "Z (m)",
+          "header_x": 799,
+          "cell_x": 759.1875,
+          "header_width": 57,
+          "cell_width": 48.53125,
+          "aligned": false
+        },
+        {
+          "label": "仕上げ",
+          "header_x": 856,
+          "cell_x": 807.71875,
+          "header_width": 65,
+          "cell_width": 59.046875,
+          "aligned": false
+        },
+        {
+          "label": "部位",
+          "header_x": 921,
+          "cell_x": 866.765625,
+          "header_width": 49,
+          "cell_width": 59.046875,
+          "aligned": false
+        },
+        {
+          "label": "型枠面積 (m²)",
+          "header_x": 970,
+          "cell_x": 925.8125,
+          "header_width": 118,
+          "cell_width": 63.421875,
+          "aligned": false
+        },
+        {
+          "label": "⚠",
+          "header_x": 1088,
+          "cell_x": 989.234375,
+          "header_width": 31,
+          "cell_width": 39.765625,
+          "aligned": false
+        },
+        {
+          "label": "🔒",
+          "header_x": 1119,
+          "cell_x": 1029,
+          "header_width": 37,
+          "cell_width": 17,
+          "aligned": false
+        }
+      ]
+    }
+  ],
+  "page_errors": [],
+  "unexpected_mutations": [],
+  "checks": [
+    "1366:bottom-tab-clickable",
+    "1366:selection-ai-focus-and-return-clickable",
+    "1366:2d-3d-return",
+    "1440:bottom-tab-clickable",
+    "1440:selection-ai-focus-and-return-clickable",
+    "1440:2d-3d-return",
+    "1920:bottom-tab-clickable",
+    "1920:selection-ai-focus-and-return-clickable",
+    "1920:2d-3d-return"
+  ],
+  "source_sha256": {
+    "frontend/src/components/SpreadsheetPanel.tsx": "e4d9f0648eb142c131f300afaffdde098af50dc39020a33f401bfb768ba3543b",
+    "frontend/src/components/spreadsheet/CalculationSummaryPanel.tsx": "d796d81889a1fff22db04eee1d37fdebadebb7ea955ee5db77e26be210bf10d7",
+    "frontend/src/components/spreadsheet/SpreadsheetTable.tsx": "ef0d1e7b737f3a7c7a57b1845fae9991d6307921413ad67eb3675665f549baec",
+    "frontend/src/app/projects/[id]/page.tsx": "b4beceebf3b15973df0eac23e7e5e2d140e94de560902077f9c91b0ce404a8db",
+    "frontend/src/components/spreadsheet/SpreadsheetToolbar.module.css": "b47234fd7aee437e1540fdd2ce97988a426c35f86afc961f92d96a6ba75583bb",
+    "frontend/src/services/api.ts": "0314e48119d896a508de7e2afed030bad0f0678401bc788e392fc32c119baaab"
+  },
+  "build_id": "Y_A2IDbPXrwJuxxCm55tl",
+  "error": "column headers and body cells must align after horizontal scroll"
+}

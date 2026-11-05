@@ -1,0 +1,142 @@
+{
+  "summary": {
+    "rows": [
+      {
+        "name": "wall",
+        "typ": "ST_PolyhedralSurface",
+        "empty": false,
+        "solid": false,
+        "wkt": "POLYHEDRALSURFACE Z (((-2.5 -0.1 0,-2.5 0.1 0,2.5 0.1 0,2.5 -0.1 0,-2.5 -0.1 0)),((-2.5 -0.1 3,2.5 -0.1 3,2.5 0.1 3,-2.5 0.1 3,-2.5 -0.1 3)),((-2.5 -0.1 0,-2.5 "
+      },
+      {
+        "name": "column",
+        "typ": "ST_PolyhedralSurface",
+        "empty": false,
+        "solid": false,
+        "wkt": "POLYHEDRALSURFACE Z (((-0.5 -0.5 0,-0.5 0.5 0,0.5 0.5 0,0.5 -0.5 0,-0.5 -0.5 0)),((-0.5 -0.5 3,0.5 -0.5 3,0.5 0.5 3,-0.5 0.5 3,-0.5 -0.5 3)),((-0.5 -0.5 0,-0.5 "
+      },
+      {
+        "name": "split",
+        "typ": "ST_PolyhedralSurface",
+        "empty": false,
+        "solid": false,
+        "wkt": "POLYHEDRALSURFACE Z (((0.5 -0.1 1.8,0.5 0.1 1.2,0.5 -0.1 1.2,0.5 -0.1 1.8)),((0.5 -0.1 1.2,2.5 -0.1 3,0.5 -0.1 1.8,0.5 -0.1 1.2)),((0.5 0.1 1.2,0.5 0.02 0,0.5 -"
+      },
+      {
+        "name": "empty",
+        "typ": "ST_GeometryCollection",
+        "empty": true,
+        "solid": false,
+        "wkt": "GEOMETRYCOLLECTION EMPTY"
+      }
+    ],
+    "seconds": 0.012756549000187078
+  },
+  "split_dump": {
+    "rows": [
+      {
+        "typ": "ST_Polygon",
+        "n": 48
+      }
+    ],
+    "seconds": 0.004778739999892423
+  },
+  "collection_volume": {
+    "rows": [
+      {
+        "typ": "ST_GeometryCollection",
+        "volume": 0.0
+      }
+    ],
+    "seconds": 0.04365367900027195
+  },
+  "collection_solids_volume": {
+    "rows": [
+      {
+        "volume": 0.0
+      }
+    ],
+    "seconds": 0.020346940000308678
+  },
+  "make_collection_volume": {
+    "rows": [
+      {
+        "volume": 6.000000000000001
+      }
+    ],
+    "seconds": 0.06261455400090199
+  },
+  "reverse_volume": {
+    "rows": [
+      {
+        "volume": -3.000000000000001
+      }
+    ],
+    "seconds": 0.028315330000623362
+  },
+  "tin_native_volume": {
+    "rows": [
+      {
+        "volume": 0.0
+      }
+    ],
+    "seconds": 0.7989142459991854
+  },
+  "tin_normalized_native_volume": {
+    "rows": [
+      {
+        "volume": 2.8000000000000016
+      }
+    ],
+    "seconds": 0.9092603829994914
+  },
+  "tess_type": {
+    "rows": [
+      {
+        "typ": "GEOMETRYCOLLECTION"
+      }
+    ],
+    "seconds": 0.07170821099862223
+  },
+  "tin_new_helper": {
+    "error": "Solid is invalid : PolyhedralSurface (shell) 0 is not closed : SOLID((((5/1 0/1 0/1,0/1 0/1 0/1,5/1 3602879701896397/18014398509481984 0/1,5/1 0/1 0/1)),((0/1 3602879701896397/1801",
+    "seconds": 0.5770603489982022
+  },
+  "make_solid_difference": {
+    "rows": [
+      {
+        "typ": "ST_PolyhedralSurface"
+      }
+    ],
+    "seconds": 0.04822250800134498
+  },
+  "volume_split": {
+    "error": "Solid is invalid : PolyhedralSurface (shell) 0 is invalid: not connected : SOLID((((1/2 -3602879701896397/36028797018963968 2026619832316723/1125899906842624,1/2 3602879701896397/3",
+    "seconds": 0.007349149000219768
+  },
+  "volume_make_split": {
+    "error": "Solid is invalid : PolyhedralSurface (shell) 0 is invalid: not connected : SOLID((((1/2 -3602879701896397/36028797018963968 2026619832316723/1125899906842624,1/2 3602879701896397/3",
+    "seconds": 0.007766046997858211
+  },
+  "split_extract_type": {
+    "rows": [
+      {
+        "typ": "ST_MultiPolygon",
+        "valid": false
+      }
+    ],
+    "seconds": 0.0010917959989455994
+  },
+  "volume_empty": {
+    "rows": [
+      {
+        "volume": 0.0
+      }
+    ],
+    "seconds": 0.0008097350000753067
+  },
+  "second_difference": {
+    "error": "Solid is invalid : PolyhedralSurface (shell) 0 is invalid: not connected : SOLID((((1/2 -3602879701896397/36028797018963968 2026619832316723/1125899906842624,1/2 3602879701896397/3",
+    "seconds": 0.017013451000821078
+  }
+}
