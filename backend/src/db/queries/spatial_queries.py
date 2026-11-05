@@ -975,11 +975,13 @@ UPDATE_FORMWORK_RESULT = text(f"""
 UPDATE_EFFECTIVE_AREAS = text(f"""
     -- effective_area = 幾何計算済みの開口控除後面積（B値そのもの）。
     -- B値は net_geometry の段階で開口を幾何減算済みのため、ここで開口を再控除しない（二重控除防止）
+    -- B値が無い部材（未計算・積算式だけの型）は触らない。未計算を 0 に置き換えず、積算式の値も消さない
     UPDATE members m
-    SET effective_area = COALESCE(m.formwork_area_sfcgal, 0)
+    SET effective_area = m.formwork_area_sfcgal
     FROM floors f
     WHERE m.floor_id = f.id
       AND f.project_id = :pid
+      AND m.formwork_area_sfcgal IS NOT NULL
       AND COALESCE(m.is_deleted, false) = false
       AND {MEMBER_WRITABLE_PREDICATE_M}
 """)
@@ -1050,22 +1052,53 @@ IDENTIFY_VICTIM_MEMBERS = text("""
       AND solid_geometry &&& (SELECT solid_geometry FROM members WHERE id = :mid)
 """)
 
-INIT_NET_GEOMETRY_FOR_CLUSTER = text("""
-    UPDATE members SET net_geometry = solid_geometry 
-    WHERE id = ANY(:ids)
-""")
-
-FIND_SUBTRAHENDS_FOR_CLUSTER = text("""
-    SELECT id, type, ST_AsText(solid_geometry) as wkt FROM members 
-    WHERE floor_id = :fid AND solid_geometry &&& (
-        SELECT ST_3DExtent(solid_geometry) FROM members WHERE id = ANY(:ids)
+# 裏の形状更新をやめる条件。net_geometry は面積の材料で、3D 表示の元でもある。
+#   (a) 再計算が待機中か走行中。開口切り抜きの後に solid_geometry へ戻されると、開口の控除が
+#       消えたまま面積が保存される（順序を強制した実測で壁 32.00㎡ が 36.0㎡）。
+#       POST /calculation/recalc は Celery へ投入する前に PENDING を commit する。
+#   (b) 要再計算の印が無い。再計算がこの編集を取り込み終えた後なので、作り直す必要がなく、
+#       作り直すと開口の切り抜きが消える（保存済みの数量は変わらないが、3D 表示が次の全面
+#       再計算まで開口なしになる）。編集は印を立ててから裏の処理を予約する。
+# 再計算は印を下ろしてから完了にするので、(a) と (b) の間に隙間はない。
+# 裏の処理は READ COMMITTED なので、文ごとに最新の状態を読める。
+_REFRESH_IS_SUPERSEDED_SQL = """(
+    EXISTS (
+        SELECT 1 FROM background_tasks t
+        WHERE t.name = :calc_task_name AND t.status IN ('PENDING', 'RUNNING')
     )
+    OR NOT EXISTS (
+        SELECT 1 FROM projects p
+        WHERE p.id = :pid AND p.calculation_stale_at IS NOT NULL
+    )
+)"""
+
+REFRESH_IS_SUPERSEDED = text(f"SELECT {_REFRESH_IS_SUPERSEDED_SQL}")
+
+INIT_NET_GEOMETRY_FOR_CLUSTER = text(f"""
+    UPDATE members SET net_geometry = solid_geometry
+    WHERE id = ANY(:ids) AND solid_geometry IS NOT NULL AND {MEMBER_WRITABLE_PREDICATE}
+      AND NOT {_REFRESH_IS_SUPERSEDED_SQL}
 """)
 
-DIFF_CLUSTER_MEMBER = text("""
-    UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
-        SELECT ARRAY_AGG(ST_SetSRID(ST_GeomFromText(s_wkt), 0)) FROM UNNEST(:subs) s_wkt
-    )) WHERE id = :tid
+# 減算相手の条件は本計算の差分（spatial_calculation_service_v2 の pick_subs）と揃える。
+FIND_CLUSTER_SUBTRAHEND_IDS = text(f"""
+    SELECT s.id FROM members s
+    WHERE s.floor_id = (SELECT floor_id FROM members WHERE id = :tid)
+      AND s.type = ANY(CAST(:types AS varchar[]))
+      AND s.id != :tid
+      AND {solid_dimensions_valid_sql("s")}
+      AND COALESCE(s.is_deleted, false) = false
+      AND s.solid_geometry IS NOT NULL
+      AND s.solid_geometry &&& (SELECT net_geometry FROM members WHERE id = :tid)
+    ORDER BY s.id
+""")
+
+DIFF_CLUSTER_MEMBER = text(f"""
+    UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(
+        net_geometry,
+        ARRAY(SELECT s.solid_geometry FROM members s WHERE s.id = ANY(:s_ids) ORDER BY s.id)
+    ) WHERE id = :tid AND {MEMBER_WRITABLE_PREDICATE}
+      AND NOT {_REFRESH_IS_SUPERSEDED_SQL}
 """)
 
 # 人が1部材を直した直後の再生成。GENERATE_SOLIDS と同じ Z 規約でなければならない
@@ -1077,6 +1110,13 @@ CASE WHEN m.geometry IS NULL OR ({_AXIS_ALIGNED_RECTANGLE_SQL})
      THEN {_CURRENT_PARAMETER_ENVELOPE_SQL}
      ELSE m.geometry END
 """.strip()
+
+# 人の編集と同じ取引で 2D 輪郭を確定する。2D 輪郭は採用値の入力なので、裏の処理の
+# 成否に任せない（式は下の UPDATE_MEMBER_GEOMETRY_FROM_PARAMS の geometry と同じ）。
+UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS = text(f"""
+    UPDATE members m SET geometry = {_MEMBER_EDIT_FOOTPRINT_SQL}
+    WHERE m.id = :mid AND {solid_dimensions_valid_sql()}
+""")
 
 UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""
     UPDATE members m SET
@@ -1167,23 +1207,6 @@ FIND_CHANGED_MEMBERS = text(f"""
     WHERE f.project_id = :project_id
       AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
       AND NOT COALESCE(({_GEOMETRY_CACHE_VALID_SQL}), FALSE)
-""")
-
-# 変更部材に影響を受ける「被害者」部材を特定
-FIND_VICTIM_MEMBERS_BY_CHANGED = text("""
-    SELECT DISTINCT v.id
-    FROM members v
-    JOIN floors f ON v.floor_id = f.id
-    WHERE f.project_id = :project_id
-      AND v.id NOT IN (SELECT UNNEST(:changed_ids))
-      AND v.solid_geometry IS NOT NULL
-      AND EXISTS (
-          SELECT 1
-          FROM members c
-          WHERE c.id = ANY(:changed_ids)
-            AND c.solid_geometry IS NOT NULL
-            AND c.solid_geometry &&& v.solid_geometry
-      )
 """)
 
 # ハッシュを一括更新

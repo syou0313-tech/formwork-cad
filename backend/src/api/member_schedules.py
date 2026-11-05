@@ -156,6 +156,9 @@ async def import_schedule(
 
     from src.services.ai_vision_service import AIVisionService
     ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+    # AI の応答待ち（最長 5 分）の間は取引を閉じ、接続をプールへ返す。読取しかしていない。
+    # 保存は応答の後に新しい取引で行う
+    await db.commit()
     result = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
     if not result.get("success"):
         raise HTTPException(status_code=502,

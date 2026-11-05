@@ -1,0 +1,12 @@
+{
+  "label": "再現確認",
+  "project_name": "数量基準照合-20261105T093829Z-932848",
+  "started_at_utc": "20261105T093829Z-932848",
+  "settings": {
+    "edge_face_policy": "exclude"
+  },
+  "judgement_basis": "部材別の完全一致（面積は 0.01㎡・体積は 0.001m³ に丸めた値）。総量は参考で判定に使わない",
+  "members_total": 42,
+  "all_match": false,
+  "run_error": "RuntimeError: POST /api/floors/861d67b4-c6d2-411d-b85c-bb2b2dd84640/members が 500 を返しました: {'error': {'code': 'INTERNAL_ERROR', 'message': '内部エラーが発生しました', 'details': {}}}"
+}

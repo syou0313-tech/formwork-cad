@@ -3,6 +3,7 @@ from uuid import uuid4
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.db.models import Project, Floor, Member, Organization, User
+from src.services.calculation_staleness import mark_stale
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 @pytest.fixture
@@ -750,7 +751,7 @@ class TestSingleMemberRebuildKeepsAbsoluteZ:
 
     spatial_queries.py 冒頭の規約は「絶対Zを作る箇所が3つに散る」と書き、
     3経路すべてをテストで固定していると宣言している。ところが3経路目である
-    UPDATE_MEMBER_GEOMETRY_FROM_PARAMS（recalculate_member_cluster が呼ぶ）だけは
+    UPDATE_MEMBER_GEOMETRY_FROM_PARAMS（refresh_cluster_geometry が呼ぶ）だけは
     テストが無く、elevation を落としても赤くならなかった（2026-08-02 敵対検証）。
     壊れると「編集した部材だけが1階の高さへ落ちる」——規約が挙げている最悪ケース。
     """
@@ -777,7 +778,11 @@ class TestSingleMemberRebuildKeepsAbsoluteZ:
             {"mid": str(col_id)})
         await async_db_session.commit()
 
-        await SpatialCalculationServiceV2.recalculate_member_cluster(async_db_session, col_id)
+        # 編集は要再計算の印を立てる（印が無ければ裏の処理は再計算の取り込み済みとしてやめる）
+        await mark_stale(async_db_session, project.id, "部材の更新")
+        await async_db_session.commit()
+
+        await SpatialCalculationServiceV2.refresh_cluster_geometry(async_db_session, project.id, {col_id})
 
         row = (await async_db_session.execute(text("""
             SELECT pos_z, ST_ZMin(solid_geometry), ST_ZMax(solid_geometry)

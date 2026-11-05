@@ -26,6 +26,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.error_handlers import is_concurrent_db_error
 from src.services.calculation_staleness import mark_stale_for_log_entries
 
 logger = logging.getLogger(__name__)
@@ -118,8 +119,11 @@ async def log_operations(db: AsyncSession, entries: list[dict]) -> None:
         await db.commit()
     except HTTPException:
         raise
-    except Exception:
+    except Exception as exc:
         await db.rollback()
+        # 別の操作との競合は監査の失敗ではない。そのまま上へ出して 409 にする
+        if is_concurrent_db_error(exc):
+            raise
         logger.exception("監査ログを記録できなかったため変更を取り消しました (%d 件)",
                          len(entries))
         raise HTTPException(status_code=500, detail=_AUDIT_WRITE_FAILED)

@@ -1,0 +1,3 @@
+PUT 200
+recalc COMPLETED 160 s  API接続の最大 全体|取引中|中断 [5, 0, 0]
+配信 {0: (157, 'event: complete'), 1: (156, 'event: complete'), 2: (156, 'event: complete')}

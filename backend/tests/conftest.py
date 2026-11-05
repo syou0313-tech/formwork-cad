@@ -16,7 +16,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 from sqlalchemy import text
 
 from src.api.deps import get_db
@@ -25,6 +25,7 @@ from src.core.rate_limit import limiter
 from src.core.security import create_access_token, get_password_hash
 from src.db.models import Base, Organization, User
 from src.main import app
+from src.services import member_geometry_refresh
 
 # レートリミッタはテスト全体で無効化する
 # （全テストが同一クライアントIP扱いのため、login 10回/分等が累積発火して
@@ -193,6 +194,23 @@ def exclusive_test_database():
 # Database Fixtures
 # ============================================================
 
+def _background_session_not_configured():
+    raise AssertionError(
+        "裏の形状更新のセッションが試験用に設定されていません。"
+        "client フィクスチャを使うか member_geometry_refresh.configure() を呼んでください"
+    )
+
+
+@pytest.fixture(autouse=True)
+def _background_refresh_uses_test_database():
+    """裏の処理が settings.DATABASE_URL の DB（試験用ではない）へ接続しないようにする"""
+    member_geometry_refresh.configure(
+        session_factory=_background_session_not_configured, quiet_seconds=0,
+    )
+    yield
+    member_geometry_refresh.configure()
+
+
 @pytest_asyncio.fixture(scope="function")
 async def async_db_engine(exclusive_test_database):
     """テスト用非同期DBエンジン"""
@@ -252,6 +270,17 @@ async def client(async_db_session: AsyncSession) -> AsyncGenerator[AsyncClient, 
         yield async_db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    # 本番と同じく裏の処理は自前の接続で動かす（共有の async_db_session を渡さない）。
+    # 別エンジンにする理由: 同じプールに接続が増えると、試験本体が直接呼ぶ計算パイプラインが
+    # commit の後に別の接続へ移り、pg_temp の一時関数を見失う。NullPool なら commit ごとに
+    # 接続が替わるので、裏の処理側の一時関数の作り忘れも検出できる。
+    background_engine = create_async_engine(async_db_session.bind.url, poolclass=NullPool)
+    member_geometry_refresh.configure(
+        session_factory=async_sessionmaker(
+            background_engine, class_=AsyncSession, expire_on_commit=False,
+        ),
+        quiet_seconds=0,
+    )
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -260,6 +289,7 @@ async def client(async_db_session: AsyncSession) -> AsyncGenerator[AsyncClient, 
         yield ac
 
     app.dependency_overrides.clear()
+    await background_engine.dispose()
 
 
 # ============================================================

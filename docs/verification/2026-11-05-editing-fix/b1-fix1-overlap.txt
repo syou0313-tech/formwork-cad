@@ -1,0 +1,18 @@
+project acc9efbc-e46d-4845-90c9-180dac248eb9
+初回 COMPLETED 30.0s
+静か h=0.77 COMPLETED 30.3s 合計2590.38
+重なり h=0.775 遅れ1.6s COMPLETED 49.7s 合計2625.88
+同じ入力の静か COMPLETED 49.2s 合計2625.88 差[]
+静か h=0.78 COMPLETED 29.7s 合計2590.38
+重なり h=0.785 遅れ1.8s COMPLETED 49.1s 合計2626.02
+同じ入力の静か COMPLETED 51.4s 合計2626.02 差[]
+静か h=0.79 COMPLETED 30.2s 合計2590.38
+重なり h=0.795 遅れ2.5s COMPLETED 36.4s 合計2595.89
+同じ入力の静か COMPLETED 35.8s 合計2595.89 差[]
+静か h=0.8 COMPLETED 29.7s 合計2590.38
+重なり h=0.805 遅れ4.0s COMPLETED 36.9s 合計2595.6
+同じ入力の静か COMPLETED 45.8s 合計2595.6 差[]
+静か h=0.81 COMPLETED 36.7s 合計2590.38
+重なり h=0.815 遅れ1.7s COMPLETED 37.8s 合計2595.6
+同じ入力の静か COMPLETED 45.2s 合計2595.6 差[]
+done

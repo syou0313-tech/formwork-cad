@@ -179,6 +179,9 @@ async def test_http_confirmation_background_preserves_explicit_shape(
     saved=(await db.execute(text("SELECT ST_AsEWKB(geometry),ST_Volume(solid_geometry) FROM members WHERE id=:id"),{"id":mid})).one()
     assert saved[0] == before
     assert saved[1] == pytest.approx(area*3)
+    # 裏の処理は数量を書かない（数量の正は積算実行だけ）。範囲外形状の指摘は保存数量に
+    # 対するものなので、再計算で幾何計算値を作ってから確かめる。
+    await Spatial.run_optimized_pipeline(db,pid,force_recalc=True)
     scope=await project_calculation_scope(db,project)
     assert any(i["code"]=="OUTSIDE_VERIFIED_SHAPE" for i in scope["issues"])
 

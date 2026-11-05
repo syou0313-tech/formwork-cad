@@ -81,11 +81,7 @@ async def test_background_conflict_returns_409_without_replaying_input():
 
 
 @pytest.fixture
-async def input_project(async_db_session,test_organization,test_user,monkeypatch):
-    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
-    async def no_background(*args,**kwargs):
-        return {}
-    monkeypatch.setattr(SpatialCalculationServiceV2,"recalculate_member_cluster",no_background)
+async def input_project(async_db_session,test_organization,test_user):
     p = Project(id=uuid4(),name="人の入力確認",organization_id=test_organization.id,
                 created_by=test_user.id,quantity_basis="shop")
     f = Floor(id=uuid4(),project_id=p.id,name="1F",elevation=0.)

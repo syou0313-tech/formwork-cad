@@ -1,0 +1,10 @@
+合成 5 階 785 部材（柱 150・梁 245・床 100・壁 290、開口 30）。組織 g。隔離環境 fwfix。単文は pg_stat_activity を 0.1〜0.2 秒ごとに読取。
+静止時（2 回の最大）: /calculation 2.07s（最長単文 1.87s）、?mode=net 8.28s（1.81s）、?mode=diff 9.09s（1.77s）、/calculation-scope 7.25s（6.77s）、
+  帳票 calculation-report 0.97s、internal-breakdown 3.63s（3.32s）、rows 3.46s（3.17s）、audit-report 2.58s（1.82s）、excel 3.60s（2.70s）、pdf 1.98s（1.82s）、csv 2.66s（2.53s）、
+  mlit 3 種 4.27〜4.68s、readiness 8.14s、スナップショット 0.18s、案件詳細 0.31s、一括追加 157 部材 0.15〜0.56s。
+  apply_approval_lock 0.13s、EstimationService.calculate_project（API の接続設定で全文合計）10.39s（いずれも rollback）。承認 API そのものは 422 のため未到達。
+再計算の走行中（238 秒・同時に閲覧と保存）: /calculation-scope 最大 16.09s（最長単文 15.92s）、/calculation 最大 7.41s（6.09s）、PUT 72 回（200: 71、409: 1）最大 3.46s、行ロック待ち最長 3.29s。
+決定: statement_timeout 60s（最長 15.92s の約 3.8 倍）、lock_timeout 15s（最長 3.29s の約 4.6 倍）、idle_in_transaction 300s、pool_timeout 10s。
+
+反証指摘の修正後（2026-11-05）: 157 部材の階、組織 g、梁 29 本を編集した 1.6〜4.0 秒後に再計算。記録は b1-fix1-overlap.txt、手順は b1_fix1_overlap.py。
+重なり／同じ入力の静かな再計算の所要: 49.7/49.2、49.1/51.4、36.4/35.8、36.9/45.8、37.8/45.2 秒。部材別の差は 5 回とも 0。

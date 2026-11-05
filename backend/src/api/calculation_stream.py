@@ -7,12 +7,14 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sse_starlette.sse import EventSourceResponse
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import BackgroundTask, Project, TaskStatus, User
+from src.db.session import async_session_maker
 
 logger = logging.getLogger(__name__)
 
@@ -62,21 +64,22 @@ async def stream_calculation(
                 break
 
             try:
-                # 最新のタスクを取得
-                # populate_existing: expire_on_commit=False のセッションでは再クエリしても
-                # identity map の古い属性が返り、status が PENDING のまま固まる
-                # （SSE complete が永遠に届かない実障害の根因・2026-06-11 実機監査で確認）
-                stmt = (
-                    select(BackgroundTask)
-                    .where(BackgroundTask.name == task_name_pattern)
-                    .order_by(desc(BackgroundTask.created_at))
-                    .limit(1)
-                    .execution_options(populate_existing=True)
-                )
-                result = await db.execute(stmt)
-                task = result.scalar_one_or_none()
+                # 接続を持つのは 1 回の読取の間だけ。セッションは毎回新しいので、
+                # 他プロセスが更新した最新の状態を読める。yield と sleep は閉じた後で行う
+                # （長い配信の間 API の接続を占有しない）。
+                async with async_session_maker() as session:
+                    result = await session.execute(
+                        select(BackgroundTask)
+                        .where(BackgroundTask.name == task_name_pattern)
+                        .order_by(desc(BackgroundTask.created_at))
+                        .limit(1)
+                    )
+                    task = result.scalar_one_or_none()
+                    task_status = task.status if task else None
+                    task_result = task.result if task else None
+                    task_error = task.error if task else None
 
-                if not task:
+                if task_status is None:
                     yield {
                         "event": "info",
                         "data": json.dumps({"message": "Waiting for calculation to start..."})
@@ -86,18 +89,9 @@ async def stream_calculation(
 
                 # タスクの状態に応じてイベントを送信
                 try:
-                    from fastapi.encoders import jsonable_encoder
-                    
-                    task_data = {
-                        "task_id": str(task.id),
-                        "status": task.status.value,
-                        "result": task.result, # ここに進捗(progress, message)が含まれる
-                        "error": task.error
-                    }
-
-                    if task.status == TaskStatus.RUNNING:
+                    if task_status == TaskStatus.RUNNING:
                         # 進行中
-                        progress_data = task.result or {}
+                        progress_data = task_result or {}
                         yield {
                             "event": "progress",
                             "data": json.dumps(jsonable_encoder({
@@ -106,32 +100,32 @@ async def stream_calculation(
                                 "message": progress_data.get("message", "Processing...")
                             }))
                         }
-                    
-                    elif task.status == TaskStatus.COMPLETED:
+
+                    elif task_status == TaskStatus.COMPLETED:
                         # 完了
                         yield {
                             "event": "complete",
                             "data": json.dumps(jsonable_encoder({
                                 "status": "COMPLETED",
-                                "result": task.result
+                                "result": task_result
                             }))
                         }
                         # 送信後、ループ終了
                         await asyncio.sleep(0.5) # クライアントが受信する時間を確保
                         break
 
-                    elif task.status == TaskStatus.FAILED:
+                    elif task_status == TaskStatus.FAILED:
                         # 失敗
                         yield {
                             "event": "error",
                             "data": json.dumps(jsonable_encoder({
                                 "status": "FAILED",
-                                "error": task.error
+                                "error": task_error
                             }))
                         }
                         await asyncio.sleep(0.5)
                         break
-                        
+
                 except Exception as e:
                     logger.error(f"SSE Serialization Error: {e}")
                     # エラーイベントを送る試み
@@ -142,11 +136,6 @@ async def stream_calculation(
                     break
                 # ポーリング間隔
                 await asyncio.sleep(1.0)
-                # セッションをリフレッシュ（念のため、または次のループで再クエリするのでOK）
-                # 注意: 同一セッションで再クエリするとキャッシュが効く可能性があるが、
-                # SQLAlchemyのAsyncSessionは通常トランザクション内。
-                # 読み取り一貫性のためにcommit/rollbackするか、expire_allが必要かも。
-                await db.commit() # トランザクションを閉じて最新を読めるようにする
 
             except Exception as e:
                 logger.error(f"SSE Error: {e}")

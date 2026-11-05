@@ -143,6 +143,7 @@ export interface CalculationDetail {
     formwork_area: number;
     concrete_volume: number;
     effective_area: number;
+    calculation_status?: 'calculated' | 'excluded';
 }
 
 export interface FinishSummary {

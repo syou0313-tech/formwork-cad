@@ -982,10 +982,6 @@ class TestRawSqlWritesAreScoped:
             "s_ids は pick_subs の対象t_idと同一floor・対象type・未削除・正寸法の主キー集合。"
             "全cut配列へ変更後もUPDATE先は同じt_id、引くsolidはこのs_idsのみ",
         "src/services/spatial_calculation_service_v2.py::"
-        "recalculate_member_cluster::8d82fa3694":
-            "mid は compute_formwork_areas(db, project_id) の結果と "
-            "all_affected_ids の積。project_id は同関数冒頭で対象部材から解決している",
-        "src/services/spatial_calculation_service_v2.py::"
         "calculate_net_geometries_optimized::d95aed89cd":
             "w_id は直前の wall_op_sql の JOIN floors f / WHERE f.project_id = :project_id "
             "で限定した壁の主キー。subtract_wall_openings の UPDATE も同じ w_id だけを更新する",
@@ -1016,10 +1012,17 @@ class TestRawSqlWritesAreScoped:
             "資格確認済みprismを生成し、そのexact EWKBと2D面積×厚みだけを接続内へ記録する。"
             "業務membersのUPDATE先は呼出側の同じw_idのままで、検証はhashとEWKB両方の一致が必要。"
             "複数prismを別閉殻へ分け、適格外を共通iterative_3d_diffへ渡す変更も幾何処理だけで範囲不変",
-        "src/db/queries/spatial_queries.py::<module>::5db6eff2a7":
-            "モジュール定数。:ids は同サービスの project_id 絞り込み SELECT の結果",
-        "src/db/queries/spatial_queries.py::<module>::e354b18218":
-            "モジュール定数。:tid は project_id で引いた対象部材のみ",
+        "src/db/queries/spatial_queries.py::<module>::664c36d192":
+            "モジュール定数。:ids は refresh_cluster_geometry の project_id 絞り込み SELECT の"
+            "部材と、同じ floor_id に限る IDENTIFY_VICTIM_MEMBERS の結果。:calc_task_name は案件 ID を含む"
+            "完全一致の名前、:pid は同じ案件で、再計算と重なる時や取り込み済みの時に書かないための条件にだけ使う",
+        "src/db/queries/spatial_queries.py::<module>::0995d3f06f":
+            "モジュール定数。:tid は refresh_cluster_geometry の project_id 絞り込み SELECT から"
+            "得た部材のみ。:s_ids は FIND_CLUSTER_SUBTRAHEND_IDS（同一 floor_id）の結果。"
+            ":calc_task_name は案件 ID を含む完全一致の名前、:pid は同じ案件で、再計算と重なる時や"
+            "取り込み済みの時に書かないための条件にだけ使う",
+        "src/db/queries/spatial_queries.py::<module>::875b599225":
+            "モジュール定数。:mid は update_member の verify_member_access が組織で検証した部材のみ",
         "src/db/queries/spatial_queries.py::<module>::9c0f511a1e":
             "モジュール定数。:member_ids は project_id 絞り込み SELECT の結果",
         "src/db/queries/spatial_queries.py":

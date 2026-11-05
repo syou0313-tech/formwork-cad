@@ -29,7 +29,11 @@ from src.api.deps import (
 from src.config import settings
 from src.core.permissions import Role, has_permission
 from src.db.models import Drawing, Floor, Grid, Member, Project, User
-from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
+from src.db.queries.spatial_queries import (
+    MEMBER_WRITABLE_PREDICATE,
+    UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS,
+)
+from src.services.member_geometry_refresh import schedule_geometry_refresh
 from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
@@ -44,7 +48,6 @@ from src.services.operation_log_service import (
     member_snapshot,
     plain_value,
 )
-from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 router = APIRouter()
 
@@ -773,7 +776,7 @@ async def create_member(
     )])
     await db.refresh(member)
 
-    background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member.id)
+    schedule_geometry_refresh(background_tasks, floor.project_id, {member.id})
 
     return _member_to_response(member, floor.project.quantity_basis)
 
@@ -863,13 +866,8 @@ async def bulk_create_members(
         for m in new_members_db
     ])
 
-    stmt = select(Floor).where(Floor.id == floor_id)
-    result_list = (await db.execute(stmt)).scalar_one_or_none()
-    if result_list:
-        background_tasks.add_task(
-            SpatialCalculationServiceV2.run_full_pipeline,
-            db, result_list.project_id
-        )
+    # 全体計算は API 内で走らせない。数量は積算実行で確定する。
+    schedule_geometry_refresh(background_tasks, floor.project_id, {m.id for m in new_members_db})
 
     return [_member_to_response(m, floor.project.quantity_basis) for m in new_members_db]
 
@@ -1137,6 +1135,9 @@ async def update_member(
     # 変更と監査ログを同じトランザクションで確定させる（log_operations が commit する）。
     # 記録できなければ 500 とともに寸法変更ごと巻き戻る＝記録の無い変更を残さない
     await db.flush()
+    # 2D 輪郭は採用値の入力なので、寸法と同じ取引で確定させる。裏の処理の成否に任せると、
+    # 格子に紐付く部材は再計算で古い輪郭から立体が作られる
+    await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"mid": str(member.id)})
     await log_operations(db, [build_entry(
         user_id=current_user.id,
         project_id=member_project_id,
@@ -1267,7 +1268,7 @@ async def update_member(
             for mid, after in deform_after.items()
         ])
 
-    background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member_id)
+    schedule_geometry_refresh(background_tasks, member_project_id, {member_id})
 
     return _member_to_response(member, quantity_basis)
 

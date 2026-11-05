@@ -3,6 +3,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from src.core.rate_limit import limiter
 
@@ -11,7 +13,9 @@ from src.core.logger import setup_logging, get_logger
 from src.core.exceptions import AppError
 from src.core.error_handlers import (
     app_error_handler,
+    db_api_error_handler,
     http_exception_handler,
+    pool_timeout_handler,
     unhandled_exception_handler,
 )
 
@@ -57,6 +61,8 @@ app.add_middleware(SlowAPIMiddleware)
 # 統一エラーハンドラ登録
 app.add_exception_handler(AppError, app_error_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(DBAPIError, db_api_error_handler)
+app.add_exception_handler(PoolTimeoutError, pool_timeout_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)
 
 

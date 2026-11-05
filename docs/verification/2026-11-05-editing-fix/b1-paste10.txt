@@ -1,0 +1,17 @@
+round 1: h=0.71 {200: 29} health=200 0.022s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 2: h=0.72 {200: 29} health=200 0.006s aborted|idle_tx|all=0|0|6 max_put=0.10
+round 3: h=0.73 {200: 29} health=200 0.015s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 4: h=0.74 {200: 29} health=200 0.010s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 5: h=0.75 {200: 29} health=200 0.007s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 6: h=0.76 {200: 29} health=200 0.011s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 7: h=0.77 {200: 29} health=200 0.013s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 8: h=0.78 {200: 29} health=200 0.007s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 9: h=0.79 {200: 29} health=200 0.012s aborted|idle_tx|all=0|0|5 max_put=0.10
+round 10: h=0.8 {200: 29} health=200 0.013s aborted|idle_tx|all=0|0|5 max_put=0.10
+codes {'200': 290}
+settled aborted|idle_tx|all 0|0|5
+SSE ['event: progress'] ['event: progress', 'event: complete'] 4
+recalc COMPLETED 4.6s
+conn samples ['192.168.112.4|3 ; 192.168.112.6|2 ; |2', '192.168.112.4|3 ; 192.168.112.6|2 ; |2', '192.168.112.4|3 ; 192.168.112.6|2 ; |2'] 4
+expected beam 10.26 1.296 mismatch [] total 260.82 expected total 260.82 completion {'status': 'complete', 'calculated_count': 29, 'excluded_count': 0, 'unconfirmed_count': 0}
+project b6e328c5-4a1c-41e6-9f1b-24af3c942a24

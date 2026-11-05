@@ -2,6 +2,7 @@ import { TERMS } from '@/constants/terms';
 import React, { useState } from 'react';
 import { CalculationResult } from '../types';
 import { calculationApi, auditApi } from '../services/api';
+import { reportQuantityLabel } from '@/features/calculation/reportQuantity';
 import { toast } from 'sonner';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
@@ -703,8 +704,8 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                                                     <span className="px-2 py-0.5 rounded text-xs bg-gray-700 text-gray-300">{item.type}</span>
                                                                 </td>
                                                                 <td className="px-4 py-2.5">{item.floor_name}</td>
-                                                                <td className="px-4 py-2.5 text-right font-mono text-blue-300">{item.formwork_area.toFixed(2)}</td>
-                                                                <td className="px-4 py-2.5 text-right font-mono text-green-300">{item.concrete_volume.toFixed(2)}</td>
+                                                                <td className="px-4 py-2.5 text-right font-mono text-blue-300">{reportQuantityLabel(item, item.formwork_area, 2)}</td>
+                                                                <td className="px-4 py-2.5 text-right font-mono text-green-300">{reportQuantityLabel(item, item.concrete_volume, 2)}</td>
                                                                 <td className="px-4 py-2.5 text-center">
                                                                     <button
                                                                         onClick={() => handleAuditClick(item.id)}

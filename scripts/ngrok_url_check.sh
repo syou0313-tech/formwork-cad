@@ -74,8 +74,12 @@ fi
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
     -H 'ngrok-skip-browser-warning: 1' "${target}/")
 [ -z "${code}" ] && code="000"
+# 画面が静的に返っても API が止まっていることがある（接続枯渇の実例あり）ので両方見る
+health_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 \
+    -H 'ngrok-skip-browser-warning: 1' "${target}/api/health")
+[ -z "${health_code}" ] && health_code="000"
 
-if [ "${code}" = "200" ]; then
+if [ "${code}" = "200" ] && [ "${health_code}" = "200" ]; then
     rm -f "${FAILSTATE}" "${ALERT_DOWN}"
     exit 0
 fi
@@ -90,7 +94,7 @@ if [ "${fails}" -ge "${FAIL_THRESHOLD}" ]; then
         echo "型枠積算CAD が外から見えていません（檀社長がURLを開いてもエラーになります）。"
         echo ""
         echo "URL : ${target}"
-        echo "応答: HTTP ${code}   （200 なら正常。502＝アプリが落ちている / 000＝トンネル自体が無い）"
+        echo "応答: 画面 HTTP ${code} ／ /api/health HTTP ${health_code}   （両方 200 なら正常。502＝アプリが落ちている / 000＝トンネル自体が無い / 503＝DB 断または接続上限。backend のログを確認）"
         echo "連続失敗: ${fails} 回（15分毎に確認）"
         echo ""
         echo "対応: Claude に「型枠CADの公開URLが落ちている」と伝えてください。"

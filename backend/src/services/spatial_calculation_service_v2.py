@@ -1254,95 +1254,130 @@ class SpatialCalculationServiceV2:
         return {"calculated": len(area_map), "needs_review": 0, "total": len(area_map)}
 
     @staticmethod
-    async def recalculate_member_cluster(db: AsyncSession, member_id: UUID) -> dict:
-        """
-        [Incremental Logic] 特定部材とその干渉部材のリアクティブ再計算
-        
-        人間が修正した部材の周囲だけを、世界一堅牢なアルゴリズムで修復する。
-        """
-        logger.info(f"Recalculating member cluster for {member_id}")
-        start_time = time.time()
+    async def _ensure_diff_functions(db: AsyncSession) -> None:
+        """差分用の一時関数が今の接続に無ければ作る。
 
-        # 0. ターゲット部材の取得と階・プロジェクト情報の特定
-        res = await db.execute(text("""
-            SELECT m.id, f.id as floor_id, f.project_id, ST_AsText(m.solid_geometry) as wkt
-            FROM members m JOIN floors f ON m.floor_id = f.id WHERE m.id = :mid
-        """), {"mid": str(member_id)})
-        target = res.first()
-        if not target: return {"error": "Member not found"}
+        一時関数は接続ごとの存在で、セッションは commit のたびに接続をプールへ返す。
+        プールに複数の接続があると commit の後は別の接続になりうるので、使う取引の中で確かめる。
+        """
+        exists = (await db.execute(text(
+            "SELECT to_regproc('pg_temp.iterative_3d_diff')"
+        ))).scalar()
+        if exists is not None:
+            return
+        await db.execute(sq.CREATE_PLANAR_FACE_METRICS_FUNC)
+        await db.execute(sq.CREATE_WALL_PLANAR_FACES_FUNC)
+        await db.execute(sq.CREATE_SOLID_COMPONENTS_FUNC)
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
+        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
 
-        project_id = target[2]
-        prior_victims = [r[0] for r in (await db.execute(
-            sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(target[1])}
-        )).all()]
+    @staticmethod
+    async def _refresh_is_superseded(db: AsyncSession, project_id: UUID, task_name: str) -> bool:
+        """再計算が待機中・走行中か、再計算が編集を取り込み済みなら True。"""
+        return bool((await db.execute(
+            sq.REFRESH_IS_SUPERSEDED, {"calc_task_name": task_name, "pid": str(project_id)},
+        )).scalar())
+
+    @staticmethod
+    async def refresh_cluster_geometry(
+        db: AsyncSession, project_id: UUID, member_ids: set[UUID] | list[UUID],
+    ) -> dict:
+        """編集した部材とその周囲の形状だけを、入力から作り直す。
+
+        数量列（formwork_area_sfcgal 等）と calculation_reasons は書かない。
+        ここで作るのは 3D 表示と次回再計算の下準備だけで、数量の正は積算実行だけである。
+        calculation_stale_at にも触らないので、成功しても確定扱いにならない。
+
+        案件の再計算が待機中か走行中になったら、残りをやめて戻る。再計算は全部材の
+        solid_geometry と net_geometry を作り直すので、途中でやめても残らない。
+        要再計算の印が無い時（再計算が編集を取り込み済み）も同じようにやめる。
+        確認は書き込みの前と部材ごとに行い、INIT と差分の文自身にも同じ条件を入れる。
+        """
+        started = time.time()
+        calc_task_name = f"Calculate Quantities for Project {project_id}"
+
+        def stopped(stage: str) -> dict:
+            logger.info(
+                "再計算と重なる、または取り込み済みなので裏の形状更新をやめる project=%s stage=%s",
+                project_id, stage,
+            )
+            return {"status": "stopped_for_calculation", "stage": stage}
+
+        rows = (await db.execute(text("""
+            SELECT m.id, m.floor_id FROM members m
+            JOIN floors f ON f.id = m.floor_id
+            WHERE f.project_id = :pid AND m.id = ANY(:ids)
+              AND COALESCE(m.is_deleted, false) = false
+        """), {"pid": str(project_id), "ids": [str(i) for i in member_ids]})).all()
+        if not rows:
+            return {"status": "skipped", "affected_count": 0}
+
+        prior_victims: set[UUID] = set()
+        for member_id, floor_id in rows:
+            prior_victims.update(r[0] for r in (await db.execute(
+                sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(floor_id)}
+            )).all())
+
+        if await SpatialCalculationServiceV2._refresh_is_superseded(db, project_id, calc_task_name):
+            return stopped("solid")
+
         await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
-
-        # 1. ジオメトリの最新化 (Params -> 2D -> 3D)
-        logger.info("[Step 1] Updating geometries from params...")
-        await db.execute(sq.UPDATE_MEMBER_GEOMETRY_FROM_PARAMS, {"mid": str(member_id)})
+        for member_id, _ in rows:
+            await db.execute(sq.UPDATE_MEMBER_GEOMETRY_FROM_PARAMS, {"mid": str(member_id)})
         await db.commit()
 
-        # 2. 影響範囲（干渉部材）の特定
-        logger.info("[Step 2] Identifying victim members...")
-        victim_res = await db.execute(sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(target[1])})
-        victim_ids = list(set(prior_victims) | {r[0] for r in victim_res.all()})
+        affected = {member_id for member_id, _ in rows} | prior_victims
+        for member_id, floor_id in rows:
+            affected.update(r[0] for r in (await db.execute(
+                sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(floor_id)}
+            )).all())
 
-        all_affected_ids = [member_id] + victim_ids
-        logger.info(f"Detected {len(victim_ids)} affected members (victims)")
-
-        # 3. 差分計算（勝ち負け）の再構築
-        logger.info("[Step 3] Initializing net geometries for affected cluster...")
-        await db.execute(sq.INIT_NET_GEOMETRY_FOR_CLUSTER, {"ids": [str(i) for i in all_affected_ids]})
+        # 確認と書き込みの間に再計算が始まっても、文の中の条件で書かれない
+        await db.execute(sq.INIT_NET_GEOMETRY_FOR_CLUSTER, {
+            "ids": [str(i) for i in affected],
+            "calc_task_name": calc_task_name, "pid": str(project_id),
+        })
         await db.commit()
 
-        # 優先順位に従って再計算（簡易版: 周辺の強者から引く）
-        # 本来は全プロジェクトに及ぼすべきだが、増分計算では被害者とその上位レイヤーを考慮
-        # チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源）
-        priority_chain = sq.build_priority_chain()
+        masters_of = dict(sq.build_priority_chain())
+        targets = (await db.execute(text("""
+            SELECT id, type FROM members
+            WHERE id = ANY(:ids) AND COALESCE(is_deleted, false) = false
+              AND solid_geometry IS NOT NULL
+        """), {"ids": [str(i) for i in affected]})).all()
+        failed = 0
+        for target_id, target_type in targets:
+            masters = masters_of.get((target_type or "OTH").upper())
+            if not masters:
+                continue
+            if await SpatialCalculationServiceV2._refresh_is_superseded(db, project_id, calc_task_name):
+                return stopped("diff")
+            sub_ids = [r[0] for r in (await db.execute(
+                sq.FIND_CLUSTER_SUBTRAHEND_IDS, {"tid": str(target_id), "types": masters}
+            )).all()]
+            if sub_ids:
+                await SpatialCalculationServiceV2._ensure_diff_functions(db)
+                try:
+                    async with db.begin_nested():
+                        # 減算失敗のたびに全形状を出す NOTICE を抑える（数値に影響しない）
+                        await db.execute(text("SET LOCAL client_min_messages = WARNING"))
+                        await db.execute(sq.DIFF_CLUSTER_MEMBER, {
+                            "tid": str(target_id), "s_ids": sub_ids,
+                            "calc_task_name": calc_task_name, "pid": str(project_id),
+                        })
+                except Exception as exc:
+                    # 面積に効かず、次回再計算で作り直されるので次の部材へ進む
+                    failed += 1
+                    logger.warning("裏の形状差分に失敗 member=%s: %s", target_id, exc)
+            # 部材ごとに確定し、行ロックを持ち続けて利用者の保存を止めない
+            await db.commit()
 
-        # 修正部材と被害者部材を含むクラスタ内で、上位部材があれば取得
-        logger.info("[Step 4] Fetching subtrahends for difference calculation...")
-        subtrahend_res = await db.execute(sq.FIND_SUBTRAHENDS_FOR_CLUSTER, {"fid": str(target[1]), "ids": [str(i) for i in all_affected_ids]})
-        potential_subtrahends = subtrahend_res.all()
-
-        # 反復差分計算（増分版）
-        logger.info("[Step 5] Running iterative difference inside cluster...")
-        for t_id in all_affected_ids:
-            # ターゲットのタイプを取得
-            t_type_res = await db.execute(text("SELECT type FROM members WHERE id = :tid"), {"tid": str(t_id)})
-            t_type = (t_type_res.scalar() or 'OTH').upper()
-
-            # そのタイプが負けるべき相手を特定
-            masters = []
-            for target_type, master_types in priority_chain:
-                if target_type == t_type:
-                    masters = master_types; break
-
-            if masters:
-                # master に該当する部材の solid_geometry (WKT) を集める
-                sub_wkts = [s[2] for s in potential_subtrahends if s[1] in masters and str(s[0]) != str(t_id)]
-                if sub_wkts:
-                    await db.execute(sq.DIFF_CLUSTER_MEMBER, {"tid": str(t_id), "subs": sub_wkts})
-
-        await db.commit()
-
-        # 4. 型枠面積の再計算
-        logger.info("[Step 6] Recomputing formwork areas for cluster...")
-        area_map = await SpatialCalculationServiceV2.compute_formwork_areas(db, project_id)
-        for mid, area in area_map.items():
-            if mid in all_affected_ids:
-                await db.execute(text(f"""
-                    UPDATE members SET formwork_area_sfcgal = :a
-                    WHERE id = :m AND {sq.MEMBER_WRITABLE_PREDICATE}
-                """), {"a": area, "m": str(mid)})
-
-        await db.commit()
-
-        execution_time = (time.time() - start_time) * 1000
         return {
             "status": "success",
-            "affected_count": len(all_affected_ids),
-            "execution_time_ms": int(execution_time)
+            "affected_count": len(affected),
+            "failed_count": failed,
+            "execution_time_ms": int((time.time() - started) * 1000),
         }
 
     @staticmethod

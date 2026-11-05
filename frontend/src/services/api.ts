@@ -750,7 +750,11 @@ export const auditApi = {
 
 // Health API
 export const healthApi = {
-    check: () => api.get('/api/health'),
+    check: () => {
+        // 503 は呼び出し側の「未接続」表示で伝える（System Error 通知を重ねない）
+        const config: AxiosRequestConfig & ErrorNotificationOptions = { suppressErrorToast: true };
+        return api.get('/api/health', config);
+    },
 };
 
 // Grids API

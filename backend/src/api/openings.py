@@ -21,6 +21,7 @@ from src.api.deps import (
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, Opening, User
 from src.services.calculation_constants import OPENING_AWARE_TYPES, resolve_small_opening_threshold
+from src.services.member_geometry_refresh import run_with_own_session
 from src.services.opening_input_review import review_wall_openings
 from src.services.opening_service import OpeningProcessingService
 from src.services.operation_log_service import (
@@ -343,9 +344,7 @@ async def create_opening(
     await db.refresh(opening)
 
     # バックグラウンドで開口処理を再実行
-    background_tasks.add_task(
-        _recalculate_openings, db, member, project_id
-    )
+    _schedule_opening_recalculation(background_tasks, member, project_id)
 
     return _to_response(opening, unsupported_type_warning(member.type))
 
@@ -471,7 +470,7 @@ async def bulk_create_openings(
     await log_operations(db, log_entries)
 
     for member in members.values():
-        background_tasks.add_task(_recalculate_openings, db, member, project_id)
+        _schedule_opening_recalculation(background_tasks, member, project_id)
 
     return {
         "message": f"開口を {len(created)} 個投入しました",
@@ -538,9 +537,7 @@ async def update_opening(
         ai_instruction=f"部材 {member.name} の開口",
     )])
     await db.refresh(opening)
-    background_tasks.add_task(
-        _recalculate_openings, db, member, project_id
-    )
+    _schedule_opening_recalculation(background_tasks, member, project_id)
 
     return _to_response(opening, unsupported_type_warning(member.type))
 
@@ -585,9 +582,7 @@ async def delete_opening(
         ai_instruction=f"部材 {member.name} の開口",
     )])
 
-    background_tasks.add_task(
-        _recalculate_openings, db, member, project_id
-    )
+    _schedule_opening_recalculation(background_tasks, member, project_id)
 
     return {"message": "削除しました"}
 
@@ -596,17 +591,30 @@ async def delete_opening(
 # ヘルパー: 開口処理の再実行
 # ============================================================
 
+def _schedule_opening_recalculation(
+    background_tasks: BackgroundTasks, member: Member, project_id: UUID,
+) -> None:
+    """要求のセッションと ORM を裏へ渡さない。値はここで評価して渡す。"""
+    member_id = member.id
+    wall_thickness = member.depth or 0.18
+
+    async def run(db: AsyncSession) -> None:
+        await _recalculate_openings(db, member_id, wall_thickness, project_id)
+
+    background_tasks.add_task(run_with_own_session, "開口再計算", run)
+
+
 async def _recalculate_openings(
     db: AsyncSession,
-    member: Member,
+    member_id: UUID,
+    wall_thickness: float,
     project_id: UUID,
 ):
-    """開口処理 + effective_area更新を再実行"""
-    from src.db.queries import spatial_queries as sq
+    """開口の控除判定と根拠を更新する（process_openings が commit する）
 
-    wall_thickness = member.depth or 0.18
+    案件の全部材へ書かない。effective_area は積算実行の B 値の写しで、ここでは変わらない。
+    全部材の行を書き直すと、同時に保存している利用者の更新が 40001 で失敗する。
+    """
     await OpeningProcessingService.process_openings(
-        db, member.id, wall_thickness, project_id=project_id
+        db, member_id, wall_thickness, project_id=project_id
     )
-    await db.execute(sq.UPDATE_EFFECTIVE_AREAS, {"pid": str(project_id)})
-    await db.commit()
