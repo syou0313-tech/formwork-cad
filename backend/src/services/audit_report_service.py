@@ -259,6 +259,8 @@ class AuditReportService:
                 if _factor_line:
                     basis.insert(0, _factor_line)
 
+            basis.extend(f"数量の検証範囲: {note}" for note in r.get("quantity_notes", []) if note)
+
             members.append({
                 "member_id": member_id,
                 "member_name": r.get("member_name", ""),

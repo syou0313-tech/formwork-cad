@@ -140,16 +140,12 @@ export const PositionSection: React.FC<PositionSectionProps> = ({ member, readOn
                     />
                 </div>
                 <div>
-                    <label className="text-xs text-gray-500">Z (参照)</label>
+                    <label className="text-xs text-gray-500">中心 Z (階基準)</label>
                     <input
                         type="number"
                         step="0.001"
                         value={member.pos_z}
-                        // Z is typically independent of X/Y grid, but could be Level-based (Phase 4).
-                        // For now, treat Z as editable absolute unless offset_z is strictly used logic (which we just added).
-                        // If we use offset_z, pos_z should be FloorLevel + offset_z? 
-                        // Backend logic: pos_z = offset_z (if no parent Z).
-                        // Let's bind pos_z for direct editing for now.
+                        // 天端・下端の原図表記は原図照合フォームで基準を指定して換算する。
                         onChange={(e) => updateMember(member.id, { pos_z: parseFloat(e.target.value) })}
                         readOnly={isDisabled}
                         disabled={isDisabled}

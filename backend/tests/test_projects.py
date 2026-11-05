@@ -273,14 +273,14 @@ async def _seed_approvable_project(
     # geometry_b: HYBRID_B型 かつ sfcgal あり → 採用値は formwork_area_sfcgal
     col = Member(id=uuid4(), floor_id=floor.id, type="COL", name="C1",
                  width=0.9, height=3.5, depth=1.0, pos_x=0.0, pos_y=0.0, pos_z=1.75,
-                 formwork_area=11.11, formwork_area_sfcgal=12.34)
+                 formwork_area=11.11, formwork_area_sfcgal=12.34, concrete_volume=3.15)
     wall = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W1",
                   width=5.0, height=3.0, depth=0.2, pos_x=5.0, pos_y=3.0, pos_z=1.5,
-                  formwork_area=29.97, formwork_area_sfcgal=30.03)
+                  formwork_area=29.97, formwork_area_sfcgal=30.03, concrete_volume=3.0)
     # estimation_a: HYBRID_B対象外 → 採用値は formwork_area
     stair = Member(id=uuid4(), floor_id=floor.id, type="STR", name="ST1",
                    width=1.2, height=3.0, depth=1.0, pos_x=10.0, pos_y=0.0, pos_z=1.5,
-                   formwork_area=7.77, formwork_area_sfcgal=None)
+                   formwork_area=7.77, formwork_area_sfcgal=None, concrete_volume=3.6)
     db.add_all([project, floor, col, wall, stair])
     await db.commit()
     return project, floor, [col, wall, stair]
@@ -302,6 +302,21 @@ async def _quantities(db: AsyncSession, project_id) -> dict:
     return {r.name: r for r in rows}
 
 
+async def _approval_payload(client, project_id, cookies, safety_factor, **extra):
+    """形状版を持たない保存値fixtureは、現在の数量を明示採用して往復契約を調べる。"""
+    response = await client.get(f"/api/projects/{project_id}/calculation-scope", cookies=cookies)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    assert report["summary"]["blockers"] == 0, report
+    assert {issue["code"] for issue in report["issues"]} <= {"UNVERSIONED_GEOMETRY"}, report
+    result = {"safety_factor": safety_factor, "scope_fingerprint": report["fingerprint"], **extra}
+    if report["summary"]["requires_scope_review"]:
+        result["scope_review"] = {"fingerprint": report["fingerprint"], "reason":
+            "合成の保存数量であり計算版と形状は未記録。C1のB12.34㎡、W1のB30.03㎡を"
+            "係数・取消・凍結の検証用数量として明示採用。実形状の数量精度はこのfixtureの保証対象外"}
+    return result
+
+
 class TestApprovedProjectIsReadOnly:
     """4-1: 承認済みプロジェクトへの書き込みを共通の依存で拒否する"""
 
@@ -314,7 +329,7 @@ class TestApprovedProjectIsReadOnly:
             async_db_session, test_organization, test_user)
 
         approve = await client.post(f"/api/projects/{project.id}/approve",
-                                    cookies=auth_cookies, json={"safety_factor": 1.0})
+                                    cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
         assert approve.status_code == 200, approve.text
 
         before = await _quantities(async_db_session, project.id)
@@ -339,7 +354,7 @@ class TestApprovedProjectIsReadOnly:
         project, floor, members = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
 
         bulk_add = await client.post(
             f"/api/floors/{floor.id}/members/bulk", cookies=auth_cookies,
@@ -362,7 +377,7 @@ class TestApprovedProjectIsReadOnly:
         project, _, members = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
 
         resp = await client.delete(f"/api/members/{members[0].id}", cookies=auth_cookies)
         assert resp.status_code == 409, resp.text
@@ -404,7 +419,7 @@ class TestApprovedProjectIsReadOnly:
         project, _, members = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
 
         resp = await client.post(
             f"/api/members/{members[1].id}/openings", cookies=auth_cookies,
@@ -420,7 +435,7 @@ class TestApprovedProjectIsReadOnly:
         project, floor, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
 
         dxf = await client.post(
             f"/api/projects/{project.id}/floors/{floor.id}/import/dxf",
@@ -446,7 +461,7 @@ class TestApprovedProjectIsReadOnly:
         project, _, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
 
         resp = await client.post(f"/api/projects/{project.id}/estimation/calculate",
                                  cookies=auth_cookies)
@@ -464,7 +479,7 @@ class TestApprovedProjectIsReadOnly:
         project, _, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.1})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.1))
 
         resp = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
                                 json={"settings": {"status": "draft"}})
@@ -615,7 +630,7 @@ class TestSafetyFactorIsAppliedExactlyOnce:
         before = await _quantities(async_db_session, project.id)
 
         approve = await client.post(f"/api/projects/{project.id}/approve",
-                                    cookies=auth_cookies, json={"safety_factor": 1.1})
+                                    cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.1))
         assert approve.status_code == 200, approve.text
 
         during = await _quantities(async_db_session, project.id)
@@ -645,7 +660,7 @@ class TestSafetyFactorIsAppliedExactlyOnce:
         for _ in range(2):
             assert (await client.post(f"/api/projects/{project.id}/approve",
                                       cookies=auth_cookies,
-                                      json={"safety_factor": 1.1})).status_code == 200
+                                      json=await _approval_payload(client, project.id, auth_cookies, 1.1))).status_code == 200
             during = await _quantities(async_db_session, project.id)
             assert during["ST1"].formwork_area == pytest.approx(7.77 * 1.1)
             assert (await client.post(f"/api/projects/{project.id}/revoke-approval",
@@ -659,10 +674,10 @@ class TestSafetyFactorIsAppliedExactlyOnce:
         project, _, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         first = await client.post(f"/api/projects/{project.id}/approve",
-                                  cookies=auth_cookies, json={"safety_factor": 1.1})
+                                  cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.1))
         assert first.status_code == 200
         second = await client.post(f"/api/projects/{project.id}/approve",
-                                   cookies=auth_cookies, json={"safety_factor": 1.1})
+                                   cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.1))
         assert second.status_code == 400
 
     async def test_concurrent_approval_applies_factor_only_once(
@@ -732,7 +747,7 @@ class TestSafetyFactorIsAppliedExactlyOnce:
         project, _, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
         resp = await client.post(f"/api/projects/{project.id}/approve",
-                                 cookies=auth_cookies, json={"safety_factor": 0.0})
+                                 cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 0.0))
         assert resp.status_code == 422, resp.text
 
 
@@ -757,7 +772,7 @@ class TestApprovalLockDoesNotEatHumanLock:
 
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.1})).status_code == 200
+                                  json=await _approval_payload(client, project.id, auth_cookies, 1.1))).status_code == 200
         assert (await client.post(f"/api/projects/{project.id}/revoke-approval",
                                   cookies=auth_cookies)).status_code == 200
 
@@ -777,7 +792,7 @@ class TestApprovalLockDoesNotEatHumanLock:
         await async_db_session.commit()
 
         await client.post(f"/api/projects/{project.id}/approve",
-                          cookies=auth_cookies, json={"safety_factor": 1.0})
+                          cookies=auth_cookies, json=await _approval_payload(client, project.id, auth_cookies, 1.0))
         during = await _quantities(async_db_session, project.id)
         assert all(r.is_locked_by_approval for r in during.values()), "承認ロックが全部材に立たない"
         assert during["C1"].is_locked is False
@@ -1331,7 +1346,7 @@ class TestApprovalHoleFixes:
 
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.0})).status_code == 200
+                                  json=await _approval_payload(client, project.id, auth_cookies, 1.0))).status_code == 200
 
         execute = await client.post("/api/ai-agent/execute", cookies=auth_cookies,
                                     json={"confirmation_token": token})
@@ -1397,8 +1412,10 @@ class TestApprovalHoleFixes:
 
         approve = await client.post(f"/api/projects/{project.id}/approve",
                                     cookies=auth_cookies, json={"safety_factor": 1.1})
-        assert approve.status_code == 200, approve.text
-        assert approve.json()["locked_member_count"] == 0
+        # 新規の空案件は数量確定の対象外。過去に承認された空案件の解除出口は保つ。
+        assert approve.status_code == 422, approve.text
+        project.settings = {"status": "approved", "safety_factor": 1.1}
+        await async_db_session.commit()
 
         revoke = await client.post(f"/api/projects/{project.id}/revoke-approval",
                                    cookies=auth_cookies)
@@ -1497,7 +1514,7 @@ class TestApprovalHoleFixes:
             async_db_session, test_organization, test_user)
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.0})).status_code == 200
+                                  json=await _approval_payload(client, project.id, auth_cookies, 1.0))).status_code == 200
 
         resp = await client.post("/api/spatial-calc/validate",
                                  params={"project_id": str(project.id)},
@@ -1551,7 +1568,7 @@ class TestScreenAndReportAgreeAfterApproval:
 
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.1})).status_code == 200
+                                  json=await _approval_payload(client, project.id, auth_cookies, 1.1))).status_code == 200
 
         screen = await EstimationService.calculate_project(async_db_session, project.id)
         report = await QuantityReadService.read_project_quantities(
@@ -1624,7 +1641,11 @@ class TestUncalculatedLockedMemberErrorNamesTheFix:
 
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.0})).status_code == 200
+                                  json={"safety_factor": 1.0})).status_code == 422
+        # 新規の未計算確定は拒否するが、既存の不完全な凍結に対する案内は保持する。
+        project.settings = {"status": "approved", "safety_factor": 1.0}
+        stuck.is_locked_by_approval = True
+        await async_db_session.commit()
 
         with pytest.raises(ProjectNotCalculatedError) as exc:
             await QuantityReadService.read_project_quantities(
@@ -1652,8 +1673,7 @@ class TestApprovalLifecycleIsAudited:
 
         assert (await client.post(f"/api/projects/{project.id}/approve",
                                   cookies=auth_cookies,
-                                  json={"safety_factor": 1.1,
-                                        "comment": "最終確認"})).status_code == 200
+                                  json=await _approval_payload(client, project.id, auth_cookies, 1.1, comment='最終確認'))).status_code == 200
         assert (await client.post(f"/api/projects/{project.id}/revoke-approval",
                                   cookies=auth_cookies)).status_code == 200
 

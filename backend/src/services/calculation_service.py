@@ -5,11 +5,17 @@ PostGISを利用して幾何学的演算を行う
 JIS Z 8401 準拠の端数処理を適用
 """
 from uuid import UUID
+import math
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .calculation_constants import HYBRID_B_TYPES
+from .member_input_requirements import (
+    calculation_completion,
+    dimension_issue_message,
+    missing_required_dimensions,
+)
 from .spatial_calculation_service_v2 import jis_round
 
 
@@ -51,28 +57,50 @@ class CalculationService:
             f.name as floor_name,
             m.name,
             m.type,
-            COALESCE(m.height, 3.0) as height,
+            m.height,
             m.width,
             m.depth,
             m.pos_x,
             m.pos_y,
+            m.pos_z, m.properties, m.ai_extracted, m.is_confirmed,
+            m.needs_review, m.review_reason, m.review_source, m.confidence_score,
+            m.is_locked, m.is_locked_by_approval,
+            m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+            m.formwork_type, m.location_type, m.bottom_face_policy,
+            m.source_drawing_id, m.source_page, m.source_bbox,
+            p.quantity_basis, p.calculation_stale_at,
+            a.calculation_type AS a_reason_type, a.reasoning AS a_reason,
+            b_error.reasoning AS b_error_reason,
             ST_AsText(m.geometry) as geometry_wkt,
             CASE
                 WHEN COALESCE(m.is_locked, false)
-                    THEN COALESCE(m.formwork_area, 0.0)
+                    THEN m.formwork_area
                 WHEN m.type IN :b_types
-                    THEN COALESCE(m.formwork_area_sfcgal, m.formwork_area, 0.0)
-                ELSE COALESCE(m.formwork_area, 0.0)
+                    THEN COALESCE(m.formwork_area_sfcgal, m.formwork_area)
+                ELSE m.formwork_area
             END as formwork_area,
             CASE
                 WHEN COALESCE(m.is_locked, false) THEN 'locked'
                 WHEN m.type IN :b_types AND m.formwork_area_sfcgal IS NOT NULL THEN 'geometry_b'
                 ELSE 'estimation_a'
             END as area_source,
-            -- コンクリート体積は一旦簡易計算 (幅*奥行*高さ) のちほど ST_Volume(net_geometry) に対応検討
+            -- 書込時に実輪郭・部材重複・基準上の開口を反映した採用体積。帳票側では再計算しない。
             COALESCE(m.concrete_volume, 0.0) as concrete_volume
         FROM members m
         JOIN floors f ON m.floor_id = f.id
+        JOIN projects p ON p.id = f.project_id
+        LEFT JOIN LATERAL (
+            SELECT calculation_type, reasoning FROM calculation_reasons r
+            WHERE r.member_id = m.id AND r.project_id = f.project_id
+              AND calculation_type IN ('formwork', 'error')
+            ORDER BY created_at DESC, id DESC LIMIT 1
+        ) a ON true
+        LEFT JOIN LATERAL (
+            SELECT reasoning FROM calculation_reasons r
+            WHERE r.member_id = m.id AND r.project_id = f.project_id
+              AND calculation_type = 'formwork_b_error'
+            ORDER BY created_at DESC, id DESC LIMIT 1
+        ) b_error ON true
         WHERE f.project_id = :project_id
         AND COALESCE(m.is_deleted, false) = false
         ORDER BY f.elevation, m.type, m.name
@@ -90,10 +118,32 @@ class CalculationService:
         details = []
         by_floor = {}
         by_type = {}
+        excluded_count = 0
+        unconfirmed_count = 0
+        from .member_input_review import build_input_status
+        from .quantity_validation import quantity_review_notes
 
         for row in rows:
-            fw_area = float(row.formwork_area)
-            vol = float(row.concrete_volume)
+            missing = missing_required_dimensions(row.type, row.width, row.depth, row.height, row.properties)
+            input_status = build_input_status(dict(row._mapping), quantity_basis=row.quantity_basis)
+            unconfirmed_count += bool(input_status["confirmation_required"]) and not input_status["is_confirmed"]
+            errors = []
+            if missing:
+                errors.append(dimension_issue_message(missing))
+            if row.a_reason_type == "error" and not (row.is_locked or row.is_locked_by_approval):
+                errors.append(row.a_reason or "部材の計算が失敗しています")
+            if row.b_error_reason is not None and not (row.is_locked or row.is_locked_by_approval):
+                errors.append(row.b_error_reason or "立体計算が失敗しています。入力形状を確認して再計算してください")
+            if row.formwork_area is None:
+                errors.append("保存された数量がありません")
+            elif not math.isfinite(float(row.formwork_area)) or float(row.formwork_area) < 0:
+                errors.append("保存された面積が不正です")
+            if not math.isfinite(float(row.concrete_volume)) or float(row.concrete_volume) < 0:
+                errors.append("保存された体積が不正です")
+            excluded = bool(errors)
+            excluded_count += excluded
+            fw_area = 0.0 if excluded else float(row.formwork_area)
+            vol = 0.0 if excluded else float(row.concrete_volume)
 
             # JIS Z 8401 丸め処理
             # 面積: 小数第2位 (0.01m²単位)
@@ -118,7 +168,12 @@ class CalculationService:
                 "pos_y": row.pos_y,
                 "geometry_wkt": row.geometry_wkt,
                 # 採用系統: locked=人間確定値 / geometry_b=幾何計算 / estimation_a=積算式
-                "area_source": row.area_source,
+                "area_source": "excluded" if excluded else row.area_source,
+                "calculation_status": "excluded" if excluded else "calculated",
+                "missing_fields": missing,
+                "calculation_errors": errors,
+                "input_status": input_status,
+                "quantity_notes": quantity_review_notes(row.properties),
             }
             details.append(detail)
 
@@ -140,7 +195,11 @@ class CalculationService:
             "total_concrete_volume": jis_round(total_concrete_volume, 3),
             "by_floor": by_floor,
             "by_type": by_type,
-            "details": details
+            "details": details,
+            "completion": calculation_completion(
+                len(rows) - excluded_count, excluded_count, unconfirmed_count,
+                stale=any(row.calculation_stale_at is not None for row in rows),
+            ),
         }
 
         # 履歴保存と差分計算 (オプション)
@@ -244,7 +303,7 @@ class CalculationService:
             # Update details with Net areas
             for detail in net_result["details"]:
                 mid = detail["id"] # str
-                net_area = net_map_str.get(mid, 0.0)
+                net_area = 0.0 if detail["calculation_status"] == "excluded" else net_map_str.get(mid, 0.0)
                 detail["formwork_area"] = net_area
                 net_total += net_area
 
@@ -278,6 +337,7 @@ class CalculationService:
 
             return {
                 "mode": "diff",
+                "completion": standard_result["completion"],
                 "standard": standard_result,
                 "net": net_result,
                 "difference": difference
@@ -295,7 +355,7 @@ class CalculationService:
 
             net_total = 0.0
             for detail in standard_result["details"]:
-                net_area = net_map_str.get(detail["id"], 0.0)
+                net_area = 0.0 if detail["calculation_status"] == "excluded" else net_map_str.get(detail["id"], 0.0)
                 detail["formwork_area"] = net_area
                 net_total += net_area
 

@@ -168,7 +168,7 @@ class TestProvenanceIsNotOverwritten:
             assert abs((ai["derived"]["depth"] or 0) - (depth or 0)) < 1e-9
             assert abs((ai["derived"]["height"] or 0) - (height or 0)) < 1e-9
             # 高さの出所が必ず分かる（申告値/階高/根拠なしの既定3m）
-            assert ai.get("height_source") in ("declared", "floor_elevation", "default_3m")
+            assert ai.get("height_source") in ("declared", "section_depth", "floor_elevation", "missing", "variable_unresolved")
 
     async def test_beam_read_width_is_not_replaced_by_span(
         self, async_db_session, test_organization, test_user,

@@ -3,8 +3,8 @@
 固定する仕様:
 1. 柱-梁接続: 両軸 AABB 重なりで「柱に到達した梁」のみ接続部評価
    （旧 OR 判定 = X範囲 or Y範囲の片方一致で遠隔梁も控除、の再発防止）
-   通し梁は接続部2面・1接続部あたり 1.0㎡ 以下は控除しない
-2. 梁-スラブ接続: スラブが実際に取り付く側面のみ スラブ厚×接触長さ を控除
+   通し梁は接続部2面。同幅柱梁を除き、1接続部あたり 1.0㎡ 以下は控除しない
+2. 梁-スラブ接続: 実接触側面の共通高さ×接触長さを面積にかかわらず控除
    （旧実装 = 階内最初のスラブを無条件に両側控除して break、の再発防止）
 3. スラブ開口: 1箇所 0.5㎡ 以下は控除しない・超過分は底面1面分を控除（A/B 両系統）
 """
@@ -17,12 +17,12 @@ from sqlalchemy import text
 from src.services.estimation_service import EstimationService
 
 
-def _m(type_, name, w, h, d, x, y):
+def _m(type_, name, w, h, d, x, y, z=0.0):
     """_calc_* が参照する属性だけ持つ軽量部材スタブ"""
     return SimpleNamespace(
         id=uuid4(), name=name, type=type_,
         width=w, height=h, depth=d,
-        pos_x=x, pos_y=y, pos_z=0.0,
+        pos_x=x, pos_y=y, pos_z=z,
     )
 
 
@@ -47,17 +47,17 @@ class TestColumnBeamContact:
 
     def test_touching_beam_over_threshold_deducted(self):
         """柱面に到達する梁（端部接続・1面）: 接触 1.05㎡ > 1.0㎡ → 控除"""
-        col = _m("COL", "C1", 0.6, 2.85, 0.6, 0.0, 0.0)
+        col = _m("COL", "C1", 0.6, 3.0, 0.6, 0.0, 0.0)
         # X方向梁: x範囲 [0.3, 4.3]（柱面 x=0.3 に接触）・梁幅0.35・梁成3.0
         beam = _m("GIR", "G1", 4.0, 3.0, 0.35, 2.3, 0.0)
-        r = EstimationService._calc_column(col, 0.6, 2.85, 0.6, [beam])
+        r = EstimationService._calc_column(col, 0.6, 3.0, 0.6, [beam])
         assert abs(r.deduction - min(0.35, 0.6) * 3.0) < 0.001  # 1.05㎡・1面
 
     def test_through_beam_two_faces(self):
         """柱を貫通する通し梁: 接続部2面 × 1.05㎡ = 2.10㎡ 控除"""
-        col = _m("COL", "C1", 0.6, 2.85, 0.6, 0.0, 0.0)
+        col = _m("COL", "C1", 0.6, 3.0, 0.6, 0.0, 0.0)
         beam = _m("GIR", "G1", 10.0, 3.0, 0.35, 0.0, 0.0)  # x範囲 [-5,5] で両側へ抜ける
-        r = EstimationService._calc_column(col, 0.6, 2.85, 0.6, [beam])
+        r = EstimationService._calc_column(col, 0.6, 3.0, 0.6, [beam])
         assert abs(r.deduction - 2 * min(0.35, 0.6) * 3.0) < 0.001
 
     def test_small_contact_not_deducted(self):
@@ -98,13 +98,101 @@ class TestBeamSlabContact:
         r = EstimationService._calc_beam(beam, 8.0, 0.6, 0.35, [slab])
         assert r.deduction == 0.0
 
-    def test_small_connection_not_deducted(self):
-        """接続部 0.6㎡/側 ≤ 1.0㎡ → 控除しない（4m スパン × t=0.15）"""
+    def test_small_connection_deducted(self):
+        """梁と床板は1.0㎡以下も控除（基準 第4編第2章第2節1(2)2）"""
         beam = _m("GIR", "G1", 4.0, 0.6, 0.35, 0.0, 0.0)
         slab = _m("SLB", "S1", 4.0, 0.15, 4.0, 0.0, 0.0)
         r = EstimationService._calc_beam(beam, 4.0, 0.6, 0.35, [slab])
-        assert r.deduction == 0.0
-        assert any("控除なし" in s for s in r.reasons)
+        assert r.deduction == pytest.approx(1.2)
+        assert any("梁と床板" in s and "面積閾値なし" in s for s in r.reasons)
+
+
+def _swap_xy(*members):
+    for member in members:
+        member.width, member.depth = member.depth, member.width
+        member.pos_x, member.pos_y = member.pos_y, member.pos_x
+
+
+class TestMlitContactExceptions:
+    """公式基準p12の例外を実接触の面積で確認。DBや保存数量は使わない。"""
+
+    @pytest.mark.parametrize("along_y", [False, True])
+    @pytest.mark.parametrize("slab_type", ["SLB", "SLA"])
+    @pytest.mark.parametrize("thickness,expected", [(0.2, 2.6), (0.6, 3.4)])
+    def test_beam_slab_source_examples(self, along_y, slab_type, thickness, expected):
+        height = max(0.6, thickness + 0.4)
+        beam = _m("GIR", "G1", 2, height, 0.3, 1, 0, height / 2)
+        slab = _m(slab_type, "S1", 2, thickness, 1, 1, 0.65, height - thickness / 2)
+        if along_y:
+            _swap_xy(beam, slab)
+        result = EstimationService._calc_beam(beam, beam.width, height, beam.depth, [slab])
+        assert not result.has_error
+        assert result.net_area == pytest.approx(expected)
+        assert result.concrete_volume == pytest.approx(2 * 0.3 * height)
+        assert result.bottom_formwork["net_area_m2"] == pytest.approx(0.6)
+
+    @pytest.mark.parametrize("slab_z,expected", [(0.9, 0), (0.8, 0), (0.6, 0.4)])
+    def test_beam_slab_uses_actual_vertical_overlap(self, slab_z, expected):
+        beam = _m("GIR", "G1", 2, 0.6, 0.3, 1, 0, 0.3)
+        slab = _m("SLB", "S1", 2, 0.4, 1, 1, 0.65, slab_z)
+        result = EstimationService._calc_beam(beam, 2, 0.6, 0.3, [slab])
+        assert not result.has_error
+        assert result.deduction == pytest.approx(expected)
+
+    def test_beam_slab_partial_length_and_same_face_union(self):
+        beam = _m("GIR", "G1", 2, 0.6, 0.3, 1, 0, 0.3)
+        slab1 = _m("SLB", "S1", 1.5, 0.2, 1, 0.75, 0.65, 0.3)
+        slab2 = _m("SLB", "S2", 1.5, 0.2, 1, 1.25, 0.65, 0.4)
+        result = EstimationService._calc_beam(beam, 2, 0.6, 0.3, [slab1, slab2, slab1])
+        assert not result.has_error
+        assert result.deduction == pytest.approx(0.5)  # 0.3+0.3−重複(1.0×0.1)
+
+    @pytest.mark.parametrize("along_y", [False, True])
+    @pytest.mark.parametrize("beam_type", ["GIR", "BEM"])
+    def test_equal_width_column_beam_source_example(self, along_y, beam_type):
+        column = _m("COL", "C1", 0.3, 3, 0.3, 0, 0, 1.5)
+        beam = _m(beam_type, "G1", 2, 0.6, 0.3, 1.15, 0, 2.7)
+        if along_y:
+            _swap_xy(column, beam)
+        result = EstimationService._calc_column(column, 0.3, 3, 0.3, [beam])
+        assert not result.has_error
+        assert result.net_area == pytest.approx(3.42)
+        assert any("同幅の柱と梁" in reason for reason in result.reasons)
+
+    @pytest.mark.parametrize("beam_z,expected", [(3.4, 0), (3.3, 0), (3.2, 0.03)])
+    def test_column_beam_uses_actual_vertical_overlap(self, beam_z, expected):
+        column = _m("COL", "C1", 0.3, 3, 0.3, 0, 0, 1.5)
+        beam = _m("GIR", "G1", 2, 0.6, 0.3, 1.15, 0, beam_z)
+        result = EstimationService._calc_column(column, 0.3, 3, 0.3, [beam])
+        assert not result.has_error
+        assert result.deduction == pytest.approx(expected)
+
+    @pytest.mark.parametrize("depth,cross_offset", [(0.2, 0), (0.3005, 0), (0.3, 0.05)])
+    def test_other_small_column_contacts_keep_threshold(self, depth, cross_offset):
+        column = _m("COL", "C1", 0.3, 3, 0.3, 0, 0, 1.5)
+        beam = _m("GIR", "G1", 2, 0.6, depth, 1.15, cross_offset, 2.7)
+        result = EstimationService._calc_column(column, 0.3, 3, 0.3, [beam])
+        assert not result.has_error
+        assert result.deduction == 0
+        assert any("控除なし" in reason for reason in result.reasons)
+
+    @pytest.mark.parametrize("column_height,beam_height,beam_y", [(2.85, 3, 0), (4, 4, 0.3)])
+    def test_other_column_contact_threshold_uses_actual_rectangle(self, column_height, beam_height, beam_y):
+        """梁断面全体なら1㎡超でも、柱と重なる高さ・横断幅だけで判定する。"""
+        column = _m("COL", "C1", 0.6, column_height, 0.6, 0, 0)
+        beam = _m("GIR", "G1", 4, beam_height, 0.35, 2.3, beam_y)
+        result = EstimationService._calc_column(column, 0.6, column_height, 0.6, [beam])
+        assert not result.has_error
+        assert result.deduction == 0
+        assert any("控除なし" in reason for reason in result.reasons)
+
+    def test_column_beam_same_face_union(self):
+        column = _m("COL", "C1", 0.3, 3, 0.3, 0, 0, 1.5)
+        beam1 = _m("GIR", "G1", 2, 0.6, 0.3, 1.15, 0, 2.7)
+        beam2 = _m("GIR", "G2", 2, 0.6, 0.3, 1.15, 0, 2.5)
+        result = EstimationService._calc_column(column, 0.3, 3, 0.3, [beam1, beam2, beam1])
+        assert not result.has_error
+        assert result.deduction == pytest.approx(0.24)  # 高さ[2.2,3.0]の0.8mだけ
 
 
 # ================================================================

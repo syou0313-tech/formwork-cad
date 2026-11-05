@@ -55,9 +55,11 @@ async def _seed_beam_on_column(db, org, user):
 async def _create_helpers(db):
     """pg_temp のヘルパー関数群。本番（compute_formwork_breakdown）と同じ顔ぶれを作る"""
     for stmt in (sq.CREATE_CALC_NORMAL_FUNC, sq.CREATE_CALC_AREA_FUNC,
+                 sq.CREATE_COPLANAR_OVERLAP_FUNC,
                  sq.CREATE_OUTWARD_NORMAL_FUNC, sq.CREATE_PRIORITY_FUNC,
                  sq.CREATE_CONTACT_AREA_FUNC, sq.CREATE_IS_AXIS_BOX_FUNC,
-                 sq.CREATE_FAST_CONTACT_FUNC):
+                 sq.CREATE_FAST_CONTACT_FUNC, sq.CREATE_PLANAR_FACE_METRICS_FUNC,
+                 sq.CREATE_WALL_PLANAR_FACES_FUNC, sq.CREATE_PLANAR_CONTACT_AREA_FUNC):
         await db.execute(stmt)
 
 

@@ -603,10 +603,10 @@ class TestBulkClassificationUpdate:
         classification = await _classification_map(async_db_session, bulk_floor.id)
         assert classification["F1"][1] == "ABOVE_GROUND", "拒否時は1件も変えない"
 
-    async def test_bulk_update_marks_members_confirmed(
+    async def test_bulk_update_protects_human_edits_without_confirming_inputs(
         self, client: AsyncClient, auth_cookies: dict, async_db_session, bulk_floor: Floor,
     ):
-        """区分を変えた部材には確定印が立つ（再取込の DELETE 対象から外れる条件）"""
+        """区分訂正は再取込から保護するが、寸法・位置の確認済みとは扱わない。"""
         ids = await _member_ids(async_db_session, bulk_floor.id, ["F1", "W1"])
 
         resp = await client.patch(
@@ -615,19 +615,22 @@ class TestBulkClassificationUpdate:
             json={"member_ids": ids, "updates": {"location_type": "EQUIPMENT_FOUNDATION"}},
         )
         assert resp.status_code == 200, resp.text
-        assert "is_confirmed" in resp.json()["updated_fields"]
+        assert "is_confirmed" not in resp.json()["updated_fields"]
 
         rows = (await async_db_session.execute(text("""
-            SELECT name, is_confirmed FROM members WHERE floor_id = :f
+            SELECT name, is_confirmed, properties FROM members WHERE floor_id = :f
         """), {"f": str(bulk_floor.id)})).all()
-        flags = {r[0]: r[1] for r in rows}
-        assert flags["F1"] is True and flags["W1"] is True
-        assert flags["C1-locked"] is not True, "対象外の部材まで確定させない"
+        flags = {r[0]: (r[1], r[2] or {}) for r in rows}
+        for name in ("F1", "W1"):
+            assert flags[name][0] is not True, "区分変更だけで寸法・位置を確認済みにしない"
+            assert flags[name][1].get("human_modified") is True
+        assert flags["C1-locked"][0] is not True, "対象外の部材まで確定させない"
+        assert not flags["C1-locked"][1].get("human_modified"), "対象外の訂正記録を作らない"
 
     async def test_bulk_update_respects_explicit_unconfirm(
         self, client: AsyncClient, auth_cookies: dict, async_db_session, bulk_floor: Floor,
     ):
-        """確定を外す操作を潰さない（明示指定は自動の印より優先）"""
+        """区分変更と同時に指定した確認解除を保存する。"""
         ids = await _member_ids(async_db_session, bulk_floor.id, ["F1"])
 
         resp = await client.patch(

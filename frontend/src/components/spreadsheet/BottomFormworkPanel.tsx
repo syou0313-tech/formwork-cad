@@ -32,12 +32,9 @@ const REASONS: Record<string, string> = {
 };
 
 const area = (value: number) => {
-    // 保存・集計は未丸め。表示だけ既存数量と同じ五捨五超入へそろえる。
-    const scaled = value * 100;
-    const lower = Math.floor(scaled);
-    const rounded = Math.abs(scaled - lower - 0.5) <= Number.EPSILON * Math.max(scaled, 1) * 2
-        ? (lower % 2 === 0 ? lower : lower + 1) : Math.round(scaled);
-    return (rounded / 100).toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // 保存・集計は未丸め。Intlの既定halfExpandで既存数量の四捨五入に合わせる。
+    // 先に100倍して丸めると1.005などで浮動小数点誤差が境界判定へ混ざる。
+    return value.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
 export const BottomFormworkPanel: React.FC = () => {
@@ -78,7 +75,7 @@ export const BottomFormworkPanel: React.FC = () => {
     return <div className="flex-1 overflow-auto p-3 text-xs text-zinc-200" aria-label="底受け面積">
         <div className="flex flex-wrap items-center gap-3 mb-2">
             <strong>底受け面積（㎡）</strong>
-            <span className="text-zinc-400">実面積・安全係数適用前。側面・上面を除きます。</span>
+            <span className="text-zinc-400">採用計算の下面内訳（安全係数適用前）。側面・上面を除きます。</span>
             <button className="px-2 py-1 bg-zinc-700 rounded disabled:opacity-50" disabled={loading || !projectId}
                 onClick={() => setReload(value => value + 1)}>再読み込み</button>
         </div>

@@ -170,6 +170,364 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
 
+WALL_PRISM_CACHE_DDL = """
+CREATE TEMP TABLE IF NOT EXISTS wall_prism_results (
+    geometry_hash text PRIMARY KEY,
+    geometry_wkb bytea NOT NULL,
+    volume double precision NOT NULL
+) ON COMMIT PRESERVE ROWS
+"""
+CREATE_WALL_PRISM_CACHE = text(WALL_PRISM_CACHE_DDL)
+RESET_WALL_PRISM_CACHE = text("TRUNCATE pg_temp.wall_prism_results")
+
+CREATE_SOLID_COMPONENTS_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.solid_components(source geometry)
+RETURNS geometry AS $$
+DECLARE
+    face geometry; segment geometry; shell geometry; result geometry;
+    faces geometry[]:=ARRAY[]::geometry[]; shells geometry[]:=ARRAY[]::geometry[];
+    parent int[]:=ARRAY[]::int[]; edge_owner jsonb:='{}'::jsonb;
+    a text; b text; edge_key text; i int:=0; j int; root int; other_root int;
+    roots int[]:=ARRAY[]::int[]; volume float; degenerate_count int;
+BEGIN
+    IF source IS NULL THEN RAISE EXCEPTION '3D difference returned NULL'; END IF;
+    IF ST_IsEmpty(source) THEN RETURN ST_GeomFromText('GEOMETRYCOLLECTION Z EMPTY',ST_SRID(source)); END IF;
+    IF GeometryType(source)='POLYHEDRALSURFACE' THEN
+        -- Repeated exact Boolean cuts can emit A,B,A,A triangle rings. Such a
+        -- hole-free face has at most two distinct XYZ points and contributes
+        -- exactly zero surface/volume. Remove only this combinatorial degeneracy;
+        -- never use an area epsilon (or 2D area) to discard real narrow faces.
+        SELECT COUNT(*) INTO degenerate_count FROM ST_Dump(source) d
+        WHERE ST_NumInteriorRings(d.geom)=0 AND
+            (SELECT COUNT(DISTINCT ST_AsEWKB(p.geom)) FROM ST_DumpPoints(d.geom) p)<3;
+        IF degenerate_count>0 THEN
+            SELECT ST_GeomFromText('POLYHEDRALSURFACE Z ('||
+                string_agg(substring(ST_AsText(d.geom,17) FROM 11),',' ORDER BY d.path)||')',ST_SRID(source))
+              INTO source FROM ST_Dump(source) d
+              WHERE ST_NumInteriorRings(d.geom)>0 OR
+                (SELECT COUNT(DISTINCT ST_AsEWKB(p.geom)) FROM ST_DumpPoints(d.geom) p)>=3;
+            IF source IS NULL THEN RAISE EXCEPTION '3D result has only degenerate faces'; END IF;
+        END IF;
+    END IF;
+    IF GeometryType(source)='TIN' THEN
+        -- SFCGAL treats triangulated surfaces differently from solid shells.
+        -- Reuse the exact planar union (orientation and holes preserved) before
+        -- closing the shell; do not round, snap or simplify its vertices.
+        SELECT ST_Collect(p.face_geom) INTO source FROM pg_temp.wall_planar_faces(source,source) p;
+    END IF;
+    -- Preserve a valid connected native shell exactly (including SFCGAL's
+    -- conforming boundary representation). Only disconnected shells need splitting.
+    IF GeometryType(source)='POLYHEDRALSURFACE' THEN
+        BEGIN
+            volume:=ST_Volume(ST_MakeSolid(source));
+            IF volume IS NULL OR volume<=0 OR volume='Infinity'::float THEN
+                RAISE EXCEPTION '3D result contains an inward, empty-volume or unsupported inner shell';
+            END IF;
+            RETURN ST_MakeSolid(source);
+        EXCEPTION WHEN OTHERS THEN
+            IF SQLERRM NOT LIKE '%not connected%' THEN RAISE; END IF;
+        END;
+    END IF;
+    -- SFCGAL serializes disconnected solids as one PolyhedralSurface. Partition
+    -- by exact 3D edges, without snapping coordinates or changing triangulation.
+    FOR face IN SELECT d.geom FROM ST_Dump(source) d LOOP
+        IF GeometryType(face)='TRIANGLE' THEN
+            SELECT ST_MakePolygon(ST_MakeLine(p.geom ORDER BY p.path)) INTO face FROM ST_DumpPoints(face) p;
+        END IF;
+        IF GeometryType(face)<>'POLYGON' THEN RAISE EXCEPTION '3D result contains a non-surface component'; END IF;
+        i:=i+1; faces[i]:=face; parent[i]:=i;
+        FOR segment IN SELECT d.geom FROM ST_DumpSegments(face) d LOOP
+            a:=encode(ST_AsEWKB(ST_StartPoint(segment)),'hex');
+            b:=encode(ST_AsEWKB(ST_EndPoint(segment)),'hex');
+            edge_key:=least(a,b)||greatest(a,b);
+            IF edge_owner ? edge_key THEN
+                root:=i; WHILE parent[root]<>root LOOP root:=parent[root]; END LOOP;
+                other_root:=(edge_owner->>edge_key)::int;
+                WHILE parent[other_root]<>other_root LOOP other_root:=parent[other_root]; END LOOP;
+                IF root<>other_root THEN parent[root]:=other_root; END IF;
+            ELSE edge_owner:=jsonb_set(edge_owner,ARRAY[edge_key],to_jsonb(i)); END IF;
+        END LOOP;
+    END LOOP;
+    FOR j IN 1..i LOOP
+        root:=j; WHILE parent[root]<>root LOOP root:=parent[root]; END LOOP;
+        roots[j]:=root;
+    END LOOP;
+    FOR root IN SELECT DISTINCT unnest(roots) LOOP
+        SELECT ST_MakeSolid(ST_GeomFromText('POLYHEDRALSURFACE Z ('||
+            string_agg(substring(ST_AsText(faces[k],17) FROM 11),',' ORDER BY k)||')',ST_SRID(source)))
+          INTO shell FROM generate_series(1,i) k WHERE roots[k]=root;
+        -- ST_MakeSolid only sets a flag; ST_Volume performs SFCGAL's closed-shell
+        -- validation. Negative inner shells must not be counted as positive solids.
+        volume:=ST_Volume(shell);
+        IF volume IS NULL OR volume<=0 OR volume='Infinity'::float THEN
+            RAISE EXCEPTION '3D result contains an inward, empty-volume or unsupported inner shell';
+        END IF;
+        FOREACH result IN ARRAY shells LOOP
+            IF result &&& shell AND ST_Volume(ST_MakeSolid(ST_3DIntersection(result,shell)))>0 THEN
+                RAISE EXCEPTION '3D result contains overlapping or nested solid shells';
+            END IF;
+        END LOOP;
+        shells:=array_append(shells,shell);
+    END LOOP;
+    IF cardinality(shells)=1 THEN RETURN shells[1]; END IF;
+    RETURN ST_MakeSolid(ST_Collect(shells));
+END;
+$$ LANGUAGE plpgsql;
+""")
+
+CREATE_ITERATIVE_3D_DIFF_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[])
+RETURNS geometry AS $$
+DECLARE result geometry:=target; sub geometry; part geometry; difference geometry; child geometry;
+    parts geometry[]; next_parts geometry[]; i int;
+BEGIN
+    IF target IS NULL THEN RAISE EXCEPTION '3D difference target is missing'; END IF;
+    IF subtrahends IS NULL OR cardinality(subtrahends)=0 THEN RETURN target; END IF;
+    IF array_position(subtrahends,NULL) IS NOT NULL THEN RAISE EXCEPTION '3D difference operand is missing'; END IF;
+    IF to_regprocedure('pg_temp.axis_box_difference(geometry,geometry[],numeric)') IS NOT NULL THEN
+        SELECT r.result_geometry INTO difference FROM pg_temp.axis_box_difference(target,subtrahends) r;
+        IF difference IS NOT NULL THEN RETURN difference; END IF;
+    END IF;
+    IF GeometryType(result) IN ('TIN','GEOMETRYCOLLECTION') THEN result:=pg_temp.solid_components(result); END IF;
+    FOREACH sub IN ARRAY subtrahends LOOP
+        IF sub IS NULL THEN RAISE EXCEPTION '3D difference operand is missing'; END IF;
+        IF GeometryType(sub) IN ('TIN','GEOMETRYCOLLECTION') THEN sub:=pg_temp.solid_components(sub); END IF;
+        IF ST_IsEmpty(result) THEN RETURN result; END IF;
+        parts:=CASE WHEN GeometryType(result)='GEOMETRYCOLLECTION' THEN
+            ARRAY(SELECT ST_GeometryN(result,k) FROM generate_series(1,ST_NumGeometries(result)) k)
+            ELSE ARRAY[result] END;
+        next_parts:=ARRAY[]::geometry[];
+        FOREACH part IN ARRAY parts LOOP
+            -- Boundary-only contact has no volume to subtract. Avoid asking
+            -- SFCGAL to remesh a previously cut coincident surface a second time.
+            IF ST_XMax(part)<=ST_XMin(sub) OR ST_XMin(part)>=ST_XMax(sub)
+               OR ST_YMax(part)<=ST_YMin(sub) OR ST_YMin(part)>=ST_YMax(sub)
+               OR ST_ZMax(part)<=ST_ZMin(sub) OR ST_ZMin(part)>=ST_ZMax(sub) THEN
+                next_parts:=array_append(next_parts,part); CONTINUE;
+            END IF;
+            difference:=pg_temp.solid_components(ST_3DDifference(ST_MakeSolid(part),ST_MakeSolid(sub)));
+            IF ST_IsEmpty(difference) THEN CONTINUE; END IF;
+            IF GeometryType(difference)='GEOMETRYCOLLECTION' THEN
+                FOR i IN 1..ST_NumGeometries(difference) LOOP
+                    next_parts:=array_append(next_parts,ST_GeometryN(difference,i));
+                END LOOP;
+            ELSE next_parts:=array_append(next_parts,difference); END IF;
+        END LOOP;
+        result:=CASE WHEN cardinality(next_parts)=0 THEN ST_GeomFromText('GEOMETRYCOLLECTION Z EMPTY',ST_SRID(target))
+            WHEN cardinality(next_parts)=1 THEN ST_MakeSolid(next_parts[1])
+            ELSE ST_MakeSolid(ST_Collect(next_parts)) END;
+    END LOOP;
+    RETURN result;
+END;
+$$ LANGUAGE plpgsql;
+""")
+
+CREATE_WALL_OPENING_DIFF_FUNC = text(f"""
+CREATE OR REPLACE FUNCTION pg_temp.subtract_wall_openings(target geometry, openings geometry[])
+RETURNS geometry AS $$
+DECLARE
+    result geometry := target;
+    opening geometry;
+    difference geometry;
+    local_target geometry; local_opening geometry; cap geometry;
+    expected geometry[]; sections geometry[] := ARRAY[]::geometry[];
+    patch geometry; candidate geometry; points geometry[]; expected_points geometry[];
+    prism_parts geometry[]:=ARRAY[]::geometry[];
+    used boolean[]; eligible boolean; matched boolean; same_ring boolean;
+    swap_axis boolean; thickness float; low_z float; high_z float;
+    cap_low float; cap_high float; tolerance float := 1e-9;
+    n int; j int; k int; start_at int; idx int; shape_idx int := 0;
+    surface_text text;
+    prism_volume float;
+BEGIN
+    IF openings IS NULL THEN RETURN target; END IF;
+    -- 箱形・一定厚・貫通開口だけは、正面の同じ輪郭を2D減算して押し出せる。
+    -- 円の頂点数は減らさない。任意切除壁/斜め壁/非prismは従来3Dへ戻す。
+    -- 開口の各面が「断面を押出した境界」と頂点順まで一致することを確認する。
+    -- bboxや体積一致だけでは、穴/ねじれ/欠面を見逃すため適格としない。
+    eligible := pg_temp.is_axis_aligned_box(target);
+    IF eligible AND EXISTS (SELECT 1 FROM ST_DumpPoints(target) p
+        WHERE ST_X((p).geom) NOT IN (ST_XMin(target),ST_XMax(target))
+           OR ST_Y((p).geom) NOT IN (ST_YMin(target),ST_YMax(target))
+           OR ST_Z((p).geom) NOT IN (ST_ZMin(target),ST_ZMax(target))) THEN
+        eligible:=false;
+    END IF;
+    IF eligible THEN
+        swap_axis := ST_XMax(target)-ST_XMin(target) < ST_YMax(target)-ST_YMin(target);
+        local_target := CASE WHEN swap_axis
+            THEN ST_Affine(target,0,1,0,0,0,1,1,0,0,0,0,0)
+            ELSE ST_Affine(target,1,0,0,0,0,1,0,-1,0,0,0,0) END;
+        low_z := ST_ZMin(local_target); high_z := ST_ZMax(local_target);
+        thickness := high_z-low_z;
+        -- target自身も同じ境界照合へ通す。8隅/6面だけでは反転面やbowtieを通してしまう。
+        FOREACH opening IN ARRAY array_prepend(target,openings) LOOP
+            shape_idx:=shape_idx+1;
+            IF opening IS NULL THEN RAISE EXCEPTION 'Wall opening geometry is missing'; END IF;
+            IF GeometryType(opening) <> 'POLYHEDRALSURFACE' OR ST_IsEmpty(opening) THEN
+                eligible := false; EXIT;
+            END IF;
+            local_opening := CASE WHEN swap_axis
+                THEN ST_Affine(opening,0,1,0,0,0,1,1,0,0,0,0,0)
+                ELSE ST_Affine(opening,1,0,0,0,0,1,0,-1,0,0,0,0) END;
+            cap_low := ST_ZMin(local_opening); cap_high := ST_ZMax(local_opening);
+            IF cap_low > low_z OR cap_high < high_z OR cap_high-cap_low <= tolerance THEN
+                eligible := false; EXIT;
+            END IF;
+            SELECT (d).geom INTO cap FROM ST_Dump(local_opening) d
+              WHERE abs(ST_ZMax((d).geom)-cap_low)<=tolerance
+                AND abs(ST_ZMin((d).geom)-cap_low)<=tolerance LIMIT 1;
+            IF cap IS NULL OR GeometryType(cap)<>'POLYGON' OR ST_NumInteriorRings(cap)<>0 THEN
+                eligible := false; EXIT;
+            END IF;
+            cap := ST_Force2D(cap);
+            IF NOT ST_IsValid(cap) OR ST_Area(cap)<=0 THEN eligible:=false; EXIT; END IF;
+            SELECT array_agg((d).geom) INTO expected FROM ST_Dump(ST_Extrude(
+                ST_Translate(ST_Force3D(cap),0,0,cap_low),0,0,cap_high-cap_low)) d;
+            IF cardinality(expected)<>ST_NumGeometries(local_opening) THEN eligible:=false; EXIT; END IF;
+            used := array_fill(false,ARRAY[cardinality(expected)]);
+            FOR patch IN SELECT (d).geom FROM ST_Dump(local_opening) d LOOP
+                IF GeometryType(patch)<>'POLYGON' OR ST_NumInteriorRings(patch)<>0 THEN
+                    eligible:=false; EXIT;
+                END IF;
+                matched:=false;
+                SELECT array_agg((p).geom ORDER BY (p).path) INTO points FROM ST_DumpPoints(patch) p;
+                n:=cardinality(points)-1;
+                FOR j IN 1..cardinality(expected) LOOP
+                    candidate:=expected[j];
+                    IF used[j] OR ST_NPoints(candidate)<>n+1
+                       OR abs(ST_XMin(candidate)-ST_XMin(patch))>tolerance
+                       OR abs(ST_XMax(candidate)-ST_XMax(patch))>tolerance
+                       OR abs(ST_YMin(candidate)-ST_YMin(patch))>tolerance
+                       OR abs(ST_YMax(candidate)-ST_YMax(patch))>tolerance
+                       OR abs(ST_ZMin(candidate)-ST_ZMin(patch))>tolerance
+                       OR abs(ST_ZMax(candidate)-ST_ZMax(patch))>tolerance THEN CONTINUE; END IF;
+                    SELECT array_agg((p).geom ORDER BY (p).path) INTO expected_points FROM ST_DumpPoints(candidate) p;
+                    FOR start_at IN 1..n LOOP
+                        IF NOT ST_3DDWithin(points[1],expected_points[start_at],tolerance) THEN CONTINUE; END IF;
+                        same_ring:=true;
+                        FOR k IN 1..n LOOP
+                            idx:=(start_at+k-2)%n+1;
+                            IF NOT ST_3DDWithin(points[k],expected_points[idx],tolerance) THEN
+                                same_ring:=false; EXIT;
+                            END IF;
+                        END LOOP;
+                        IF same_ring THEN matched:=true; EXIT; END IF;
+                    END LOOP;
+                    IF matched THEN used[j]:=true; EXIT; END IF;
+                END LOOP;
+                IF NOT matched THEN eligible:=false; EXIT; END IF;
+            END LOOP;
+            EXIT WHEN NOT eligible;
+            IF shape_idx>1 THEN sections:=array_append(sections,cap); END IF;
+        END LOOP;
+        IF eligible AND cardinality(sections)>0 THEN
+            difference:=ST_Difference(ST_MakeEnvelope(ST_XMin(local_target),ST_YMin(local_target),
+                ST_XMax(local_target),ST_YMax(local_target),ST_SRID(target)),ST_UnaryUnion(ST_Collect(sections)));
+            -- 開口付き箱形壁は計測時に同平面を結合するため、微小な三角片の
+            -- 数では数量が変わらない。形状資格は上記の全境界照合で判定する。
+            prism_volume:=ST_Area(difference)*thickness;
+            IF ST_IsEmpty(difference) THEN
+                result:=ST_GeomFromText('POLYHEDRALSURFACE Z EMPTY',ST_SRID(target));
+            ELSE
+            -- 全立体のTesselateは高コスト。穴を含む正面も面ごとに三角化して
+            -- 既存の面積/法線関数へ穴なし面を渡す（内孔の取りこぼしを防ぐ）。
+            -- 独立した2D領域を別々に押し出す。分断領域を1殻へ詰めると、
+            -- 別connectionで体積を検証したときnot connectedになる。
+            FOR candidate IN SELECT d.geom FROM ST_Dump(difference) d LOOP
+                SELECT string_agg(substring(ST_AsText((t).geom,17) from '\\(.*'),',') INTO surface_text
+                FROM ST_Dump(ST_Extrude(ST_Translate(ST_Force3D(candidate),0,0,low_z),0,0,thickness)) d
+                CROSS JOIN LATERAL ST_Dump(ST_Tesselate((d).geom)) t;
+                prism_parts:=array_append(prism_parts,ST_GeomFromText('POLYHEDRALSURFACE Z ('||surface_text||')',ST_SRID(target)));
+            END LOOP;
+            result:=CASE WHEN cardinality(prism_parts)=1 THEN prism_parts[1] ELSE ST_Collect(prism_parts) END;
+            IF result IS NULL THEN RAISE EXCEPTION 'Wall opening prism difference returned NULL'; END IF;
+            result:=CASE WHEN swap_axis THEN ST_Affine(result,0,0,1,1,0,0,0,1,0,0,0,0)
+                ELSE ST_Affine(result,1,0,0,0,0,-1,0,1,0,0,0,0) END;
+            -- 立体フラグも保持する。証明なしconnectionでのST_Volumeが0を返さない。
+            result:=ST_MakeSolid(result);
+            END IF;
+            -- 生成を証明できたprismだけに限定する、接続ローカルの検証証跡。
+            -- hashは検索用。verifyは必ずexact EWKBも照合し、衝突/古い形状は使わない。
+            {WALL_PRISM_CACHE_DDL};
+            INSERT INTO pg_temp.wall_prism_results(geometry_hash,geometry_wkb,volume)
+            VALUES (md5(ST_AsEWKB(result)::text),ST_AsEWKB(result),prism_volume)
+            ON CONFLICT (geometry_hash) DO UPDATE SET geometry_wkb=EXCLUDED.geometry_wkb,volume=EXCLUDED.volume;
+            RETURN result;
+        END IF;
+    END IF;
+    FOREACH opening IN ARRAY openings LOOP
+        IF ST_IsEmpty(result) THEN RETURN result; END IF;
+        IF opening IS NULL THEN
+            RAISE EXCEPTION 'Wall opening geometry is missing';
+        END IF;
+        result := pg_temp.iterative_3d_diff(result,ARRAY[opening]);
+    END LOOP;
+    RETURN result;
+END;
+$$ LANGUAGE plpgsql;
+""")
+
+CREATE_COPLANAR_OVERLAP_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.coplanar_overlap_area(face geometry, surface geometry)
+RETURNS float AS $$
+DECLARE
+    surface_pts geometry[]; face_pts geometry[];
+    origin geometry; p geometry;
+    nx float := 0; ny float := 0; nz float := 0; norm float := 0;
+    ax float; ay float; az float; bx float; by_ float; bz float;
+    projected_face geometry; projected_surface geometry;
+    scale float; i int;
+BEGIN
+    -- 見込と元外周の「同一平面上の面積」だけを比較する。
+    -- SFCGALの面同士3D交差は円形分割面の接点でゼロ長LineStringを返し得る。
+    -- 平面を確認してから2Dへ射影し、GEOSで交差面積を求めて3D面積へ戻す。
+    SELECT array_agg(dp.geom ORDER BY dp.path) INTO surface_pts FROM ST_DumpPoints(surface) dp;
+    SELECT array_agg(dp.geom ORDER BY dp.path) INTO face_pts FROM ST_DumpPoints(face) dp;
+    IF COALESCE(array_length(surface_pts, 1), 0) < 4
+       OR COALESCE(array_length(face_pts, 1), 0) < 4 THEN RETURN 0; END IF;
+    origin := surface_pts[1];
+    FOR i IN 2..array_length(surface_pts, 1)-1 LOOP
+        ax := ST_X(surface_pts[i])-ST_X(origin);
+        ay := ST_Y(surface_pts[i])-ST_Y(origin);
+        az := ST_Z(surface_pts[i])-ST_Z(origin);
+        bx := ST_X(surface_pts[i+1])-ST_X(origin);
+        by_ := ST_Y(surface_pts[i+1])-ST_Y(origin);
+        bz := ST_Z(surface_pts[i+1])-ST_Z(origin);
+        nx := ay*bz-az*by_; ny := az*bx-ax*bz; nz := ax*by_-ay*bx;
+        norm := sqrt(nx*nx+ny*ny+nz*nz);
+        EXIT WHEN norm > 1e-12;
+    END LOOP;
+    IF norm <= 1e-12 THEN RETURN 0; END IF;
+    nx := nx/norm; ny := ny/norm; nz := nz/norm;
+    FOREACH p IN ARRAY array_cat(surface_pts, face_pts) LOOP
+        IF abs(nx*(ST_X(p)-ST_X(origin)) + ny*(ST_Y(p)-ST_Y(origin))
+               + nz*(ST_Z(p)-ST_Z(origin))) > 1e-7 THEN RETURN 0; END IF;
+    END LOOP;
+    -- GEOSへ渡す前にTriangleだけPolygonへする。Polygonの内周リングは保持する。
+    IF ST_GeometryType(face) = 'ST_Triangle' THEN
+        face := ST_MakePolygon(ST_MakeLine(face_pts));
+    END IF;
+    IF ST_GeometryType(surface) = 'ST_Triangle' THEN
+        surface := ST_MakePolygon(ST_MakeLine(surface_pts));
+    END IF;
+    IF abs(nx) >= abs(ny) AND abs(nx) >= abs(nz) THEN
+        projected_face := ST_Force2D(ST_Affine(face, 0,1,0, 0,0,1, 1,0,0, 0,0,0));
+        projected_surface := ST_Force2D(ST_Affine(surface, 0,1,0, 0,0,1, 1,0,0, 0,0,0));
+        scale := abs(nx);
+    ELSIF abs(ny) >= abs(nz) THEN
+        projected_face := ST_Force2D(ST_Affine(face, 1,0,0, 0,0,1, 0,1,0, 0,0,0));
+        projected_surface := ST_Force2D(ST_Affine(surface, 1,0,0, 0,0,1, 0,1,0, 0,0,0));
+        scale := abs(ny);
+    ELSE
+        projected_face := ST_Force2D(face);
+        projected_surface := ST_Force2D(surface);
+        scale := abs(nz);
+    END IF;
+    RETURN ST_Area(ST_Intersection(projected_face, projected_surface)) / scale;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
 CREATE_OUTWARD_NORMAL_FUNC = text("""
 CREATE OR REPLACE FUNCTION pg_temp.calc_outward_normal(
     face_geom geometry, 
@@ -371,7 +729,36 @@ WHERE m.floor_id = f.id
   );
 """)
 
-GENERATE_SOLIDS = text("""
+def solid_dimensions_valid_sql(alias: str = "m") -> str:
+    """3D 演算は有限の正の3寸法を持つ部材だけ。特殊型枠の0軸はA式専用。"""
+    return " AND ".join(
+        f"({alias}.{field} > 0 AND {alias}.{field} < 'Infinity'::float8)"
+        for field in ("width", "depth", "height")
+    )
+
+
+INVALIDATE_INCOMPLETE_SOLIDS = text(f"""
+    UPDATE members m SET solid_geometry=NULL, net_geometry=NULL, geometry_hash=NULL
+    FROM floors f WHERE m.floor_id=f.id AND f.project_id=:project_id
+      AND NOT COALESCE(({solid_dimensions_valid_sql()}), FALSE)
+      AND (m.solid_geometry IS NOT NULL OR m.net_geometry IS NOT NULL
+           OR m.geometry_hash IS NOT NULL)
+""")
+
+
+def generated_solid_sql(member_alias: str = "m", floor_alias: str = "f") -> str:
+    """The existing generation contract, reused for exact provenance checks."""
+    return f"""ST_MakeSolid(ST_Translate(ST_Extrude(
+        ST_Force3D(ST_MakeValid(ST_SnapToGrid({member_alias}.geometry, 0.0005))), 0, 0,
+        GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3)::float, 0.001)
+    ), 0, 0, (
+        ROUND(COALESCE({member_alias}.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
+        + ROUND(COALESCE({floor_alias}.elevation, 0)::numeric, 3)
+        - GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3), 0.001) / 2.0
+    )::float))"""
+
+
+GENERATE_SOLIDS = text(f"""
 -- pos_z は部材「中心」の**階内相対**Z（モジュール冒頭の規約）。
 -- ここが「階内相対 → 世界座標（絶対Z）」へ写す唯一の入口なので、必ず f.elevation を足す。
 --   絶対Zの中心 = m.pos_z + f.elevation
@@ -384,15 +771,9 @@ GENERATE_SOLIDS = text("""
 -- スナップ・修復後のフットプリントが POLYGON EMPTY になる。空の ST_Extrude は
 -- Z なし立体を返し、Z 型の solid_geometry 列が拒否して UPDATE 全体（=取込・積算）が
 -- 死ぬため対象から外す（特殊型枠は A式専用で立体不要・2026-07-28 実測で根治）
-UPDATE members m SET solid_geometry = ST_Translate(ST_Extrude(
-        ST_Force3D(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005))), 0, 0,
-        GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
-    ), 0, 0, (
-        ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
-        + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
-        - GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001) / 2.0
-    )::float)
+UPDATE members m SET solid_geometry = {generated_solid_sql()}
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
+  AND {solid_dimensions_valid_sql()}
   AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005)));
 """)
 
@@ -525,6 +906,12 @@ SCHEDULE_GAP_PREDICATE = (
 # 取込時の詳細な理由（どの階に断面が無いか）が失われていた場合の代替文。
 SCHEDULE_GAP_REASON = "符号表にこの階の断面が無い符号です。断面の根拠を確認してください"
 
+# 位置/寸法の入力矛盾は計算成功だけでは解消しない。明示確認まで理由を保持する。
+INPUT_REVIEW_PREDICATE = (
+    "ai_extracted->>'input_review_reason' IS NOT NULL"
+    " AND COALESCE(is_confirmed, false) = false"
+)
+
 # 「人が立てた要レビュー」の判定式（2026-08-06 実案件投入の教訓）。
 #
 # 実案件の手動投入で立てた needs_review が、直後の積算で FALSE に戻る事象を実測した。
@@ -572,8 +959,11 @@ UPDATE_FORMWORK_RESULT = text(f"""
     SET formwork_area_sfcgal = :a,
         -- 積算が成功しても「断面の根拠が無い」事実と「人が立てた要レビュー」は消さない
         needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
-                                 OR {SCHEDULE_GAP_PREDICATE} THEN TRUE ELSE FALSE END,
+                                 OR {SCHEDULE_GAP_PREDICATE}
+                                 OR ({INPUT_REVIEW_PREDICATE}) THEN TRUE ELSE FALSE END,
         review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                             WHEN {INPUT_REVIEW_PREDICATE}
+                             THEN ai_extracted->>'input_review_reason'
                              WHEN {SCHEDULE_GAP_PREDICATE}
                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                              ELSE NULL END
@@ -680,11 +1070,19 @@ DIFF_CLUSTER_MEMBER = text("""
 
 # 人が1部材を直した直後の再生成。GENERATE_SOLIDS と同じ Z 規約でなければならない
 # （ここだけ elevation を足し忘れると、編集した部材だけが 1F の高さへ落ちる）。
+# 単体編集は寸法変更直後なので旧矩形の寸法一致は要求しない。ただし明示された
+# 非矩形/穴付き輪郭は採用入力そのもの。確認操作のbackgroundで矩形化しない。
+_MEMBER_EDIT_FOOTPRINT_SQL = f"""
+CASE WHEN m.geometry IS NULL OR ({_AXIS_ALIGNED_RECTANGLE_SQL})
+     THEN {_CURRENT_PARAMETER_ENVELOPE_SQL}
+     ELSE m.geometry END
+""".strip()
+
 UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""
     UPDATE members m SET
-        geometry = {_CURRENT_PARAMETER_ENVELOPE_SQL},
-        solid_geometry = ST_Translate(ST_Extrude(
-            ST_Force3D(ST_MakeValid({_CURRENT_PARAMETER_ENVELOPE_SQL})), 0, 0,
+        geometry = {_MEMBER_EDIT_FOOTPRINT_SQL},
+        solid_geometry = ST_MakeSolid(ST_Translate(ST_Extrude(
+            ST_Force3D(ST_MakeValid({_MEMBER_EDIT_FOOTPRINT_SQL})), 0, 0,
             GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
         ), 0, 0, (
             ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
@@ -692,9 +1090,10 @@ UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""
             - GREATEST(
                 ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001
             ) / 2.0
-        )::float)
+        )::float))
     FROM floors f
     WHERE m.floor_id = f.id AND m.id = :mid
+      AND {solid_dimensions_valid_sql()}
 """)
 
 
@@ -747,6 +1146,7 @@ _EXPLICIT_GEOMETRY_CACHE_ELIGIBLE_SQL = _VALID_NON_RECTANGLE_SQL
 # PolyhedralSurfaceへST_IsValidは使えないため、solidは非NULLだけを確認する。
 _GEOMETRY_CACHE_VALID_SQL = f"""
 m.solid_geometry IS NOT NULL
+AND ({solid_dimensions_valid_sql()})
 AND (
     (
         m.geometry_hash = {_GEOMETRY_HASH_SQL}
@@ -799,6 +1199,7 @@ UPDATE_GEOMETRY_HASHES = text(f"""
     WHERE m.floor_id = f.id
       AND f.project_id = :project_id
       AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+      AND ({solid_dimensions_valid_sql()})
 """)
 
 COUNT_GEOMETRY_HASH_INELIGIBLE = text(f"""
@@ -834,13 +1235,14 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
 """)
 
 # バッチ差分計算（安全版 - SFCGAL例外をキャッチ）
-BATCH_DIFF_BY_TYPE_SAFE = text("""
+BATCH_DIFF_BY_TYPE_SAFE = text(f"""
     WITH targets AS (
         SELECT m.id, m.net_geometry, m.floor_id
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
           AND m.type = :target_type
+          AND {solid_dimensions_valid_sql()}
           AND m.solid_geometry IS NOT NULL
           AND COALESCE(m.is_deleted, false) = false
     ),
@@ -850,6 +1252,7 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
           AND m.type = ANY(:subtrahend_types)
+          AND {solid_dimensions_valid_sql()}
           AND m.solid_geometry IS NOT NULL
           AND COALESCE(m.is_deleted, false) = false
     ),
@@ -861,33 +1264,18 @@ BATCH_DIFF_BY_TYPE_SAFE = text("""
                 ELSE
                     pg_temp.iterative_3d_diff(
                         t.net_geometry,
-                        array_agg(s.solid_geometry)
+                        array_agg(s.solid_geometry ORDER BY s.id)
                     )
                 END as raw_net
         FROM targets t
         LEFT JOIN subtrahends s ON s.floor_id = t.floor_id
             AND s.solid_geometry &&& t.net_geometry
         GROUP BY t.id, t.net_geometry
-    ),
-    -- PolyhedralSurface を必ず MultiPolygon へ正規化してから ST_IsValid に渡す。
-    -- iterative_3d_diff が全減算失敗で target(PolyhedralSurface) をそのまま返すケースでも
-    -- ST_IsValid(PolyhedralSurface) の「Unknown geometry type」でクエリ全体が落ちない
-    -- (AsyncPG Type 13 エラー対策も兼ねる)
-    normed AS (
-        SELECT
-            d.id,
-            CASE WHEN ST_GeometryType(d.raw_net) = 'ST_PolyhedralSurface'
-                 THEN (SELECT ST_CollectionExtract(ST_Collect(geom), 3) FROM ST_Dump(d.raw_net))
-                 ELSE d.raw_net END as new_net
-        FROM diffs d
-        WHERE d.raw_net IS NOT NULL
     )
     UPDATE members m
-    SET net_geometry = n.new_net
-    FROM normed n
-    WHERE m.id = n.id
-      AND n.new_net IS NOT NULL
-      AND ST_IsValid(n.new_net)
+    SET net_geometry = d.raw_net
+    FROM diffs d
+    WHERE m.id = d.id
 """)
 
 # タイプ別の部材カウント取得（進捗計算用）
@@ -933,6 +1321,166 @@ CHECK_CACHE_HIT = text(f"""
 """)
 
 
+
+# 開口を持つ箱形壁の計測面を、保存された面分割から独立させる。
+# 法線/面積は平面上の領域から求め、内部リングを面積に含めない。
+CREATE_PLANAR_FACE_METRICS_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.planar_face_metrics(face geometry)
+RETURNS TABLE(normal geometry, area double precision) AS $$
+DECLARE
+    pts geometry[]; origin geometry; p geometry; projected geometry;
+    ax float; ay float; az float; bx float; by_ float; bz float;
+    cx float; cy float; cz float; norm2 float; largest float := 0;
+    nx float; ny float; nz float; sx float:=0; sy float:=0; sz float:=0; scale float; i int;
+BEGIN
+    IF GeometryType(face) NOT IN ('POLYGON','TRIANGLE') THEN
+        RAISE EXCEPTION 'Wall calculation face is not a polygon';
+    END IF;
+    SELECT array_agg(d.geom ORDER BY d.path) INTO pts
+      FROM ST_DumpPoints(face) d WHERE GeometryType(face)='TRIANGLE' OR d.path[1]=1;
+    IF COALESCE(cardinality(pts),0)<4 THEN RAISE EXCEPTION 'Wall calculation face has no ring'; END IF;
+    origin:=pts[1];
+    -- 面積による除外を法線計算へ持ち込まない。最も大きい外積で桁落ちを避ける。
+    FOR i IN 2..cardinality(pts)-1 LOOP
+        ax:=ST_X(pts[i])-ST_X(origin); ay:=ST_Y(pts[i])-ST_Y(origin); az:=ST_Z(pts[i])-ST_Z(origin);
+        bx:=ST_X(pts[i+1])-ST_X(origin); by_:=ST_Y(pts[i+1])-ST_Y(origin); bz:=ST_Z(pts[i+1])-ST_Z(origin);
+        cx:=ay*bz-az*by_; cy:=az*bx-ax*bz; cz:=ax*by_-ay*bx;
+        sx:=sx+cx; sy:=sy+cy; sz:=sz+cz;
+        norm2:=cx*cx+cy*cy+cz*cz;
+        IF norm2>largest THEN largest:=norm2; nx:=cx; ny:=cy; nz:=cz; END IF;
+    END LOOP;
+    IF largest=0 THEN RAISE EXCEPTION 'Wall calculation face is degenerate'; END IF;
+    -- 凹外周では最大のfan三角形が逆向きになり得る。向きは外周全体の有向和で決める。
+    IF nx*sx+ny*sy+nz*sz<0 THEN nx:=-nx; ny:=-ny; nz:=-nz; END IF;
+    scale:=sqrt(largest); nx:=nx/scale; ny:=ny/scale; nz:=nz/scale;
+    FOR p IN SELECT d.geom FROM ST_DumpPoints(face) d LOOP
+        IF abs(nx*(ST_X(p)-ST_X(origin))+ny*(ST_Y(p)-ST_Y(origin))+nz*(ST_Z(p)-ST_Z(origin)))>1e-9 THEN
+            RAISE EXCEPTION 'Wall calculation face is not planar';
+        END IF;
+    END LOOP;
+    IF GeometryType(face)='TRIANGLE' THEN face:=ST_MakePolygon(ST_MakeLine(pts)); END IF;
+    IF abs(nx)>=abs(ny) AND abs(nx)>=abs(nz) THEN
+        projected:=ST_Force2D(ST_Affine(face,0,1,0,0,0,1,1,0,0,0,0,0)); scale:=abs(nx);
+    ELSIF abs(ny)>=abs(nz) THEN
+        projected:=ST_Force2D(ST_Affine(face,1,0,0,0,0,1,0,1,0,0,0,0)); scale:=abs(ny);
+    ELSE projected:=ST_Force2D(face); scale:=abs(nz); END IF;
+    IF NOT ST_IsValid(projected) THEN RAISE EXCEPTION 'Wall calculation face has an invalid ring'; END IF;
+    normal:=ST_MakePoint(nx,ny,nz); area:=ST_Area(projected)/scale;
+    IF area<=0 THEN RAISE EXCEPTION 'Wall calculation face has no positive area'; END IF;
+    RETURN NEXT;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
+CREATE_WALL_PLANAR_FACES_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.wall_planar_faces(mesh geometry, solid geometry)
+RETURNS TABLE(face_geom geometry, face_area double precision, outward_normal geometry) AS $$
+DECLARE
+    patch geometry; p geometry; raw_normal geometry; anchor geometry; projected geometry; region geometry;
+    normals geometry[]:=ARRAY[]::geometry[]; anchors geometry[]:=ARRAY[]::geometry[];
+    -- 二項ST_Collectの反復は深いGeometryCollectionになるため、各追記でPolygonへ平坦化する。
+    regions geometry[]:=ARRAY[]::geometry[]; source_faces geometry[]:=ARRAY[]::geometry[];
+    nx float; ny float; nz float; gx float; gy float; gz float; plane_offset float;
+    area_value float; dominant int; group_id int; j int;
+BEGIN
+    IF mesh IS NULL OR ST_IsEmpty(mesh) THEN RETURN; END IF;
+    FOR patch IN SELECT d.geom FROM ST_Dump(mesh) d LOOP
+        SELECT metrics.normal,metrics.area INTO raw_normal,area_value FROM pg_temp.planar_face_metrics(patch) metrics;
+        nx:=ST_X(raw_normal); ny:=ST_Y(raw_normal); nz:=ST_Z(raw_normal);
+        -- 逆向き面を消し込まない。閉境界の表/裏は別の計測領域として保つ。
+        SELECT d.geom INTO anchor FROM ST_DumpPoints(patch) d ORDER BY d.path LIMIT 1;
+        group_id:=0;
+        FOR j IN 1..COALESCE(cardinality(normals),0) LOOP
+            IF normals[j] IS NULL THEN CONTINUE; END IF;
+            gx:=ST_X(normals[j]); gy:=ST_Y(normals[j]); gz:=ST_Z(normals[j]);
+            IF abs(nx-gx)>1e-10 OR abs(ny-gy)>1e-10 OR abs(nz-gz)>1e-10 THEN CONTINUE; END IF;
+            -- 近いだけの平行面は結合しない。軸面は座標そのものが一致すること、
+            -- 斜面は元の3D頂点を共有することを要求する（距離許容だけで潰さない）。
+            IF gy=0 AND gz=0 THEN
+                IF ST_X(anchor)<>ST_X(anchors[j]) THEN CONTINUE; END IF;
+            ELSIF gx=0 AND gz=0 THEN
+                IF ST_Y(anchor)<>ST_Y(anchors[j]) THEN CONTINUE; END IF;
+            ELSIF gx=0 AND gy=0 THEN
+                IF ST_Z(anchor)<>ST_Z(anchors[j]) THEN CONTINUE; END IF;
+            ELSIF NOT EXISTS (SELECT 1 FROM ST_DumpPoints(patch) p CROSS JOIN ST_DumpPoints(source_faces[j]) q
+                WHERE ST_X(p.geom)=ST_X(q.geom) AND ST_Y(p.geom)=ST_Y(q.geom) AND ST_Z(p.geom)=ST_Z(q.geom)) THEN
+                CONTINUE;
+            END IF;
+            IF EXISTS (SELECT 1 FROM ST_DumpPoints(patch) d WHERE
+                abs(gx*(ST_X(d.geom)-ST_X(anchors[j]))+gy*(ST_Y(d.geom)-ST_Y(anchors[j]))
+                    +gz*(ST_Z(d.geom)-ST_Z(anchors[j])))>1e-9) THEN CONTINUE; END IF;
+            IF group_id=0 THEN group_id:=j;
+            ELSE
+                regions[group_id]:=ST_CollectionExtract(ST_Collect(regions[group_id],regions[j]),3);
+                source_faces[group_id]:=ST_CollectionExtract(ST_Collect(source_faces[group_id],source_faces[j]),3);
+                normals[j]:=NULL;
+            END IF;
+        END LOOP;
+        IF group_id>0 THEN
+            dominant:=CASE WHEN abs(ST_X(normals[group_id]))>=abs(ST_Y(normals[group_id]))-1e-10
+                AND abs(ST_X(normals[group_id]))>=abs(ST_Z(normals[group_id]))-1e-10 THEN 1
+                WHEN abs(ST_Y(normals[group_id]))>=abs(ST_Z(normals[group_id]))-1e-10 THEN 2 ELSE 3 END;
+        ELSE dominant:=CASE WHEN abs(nx)>=abs(ny)-1e-10 AND abs(nx)>=abs(nz)-1e-10 THEN 1 WHEN abs(ny)>=abs(nz)-1e-10 THEN 2 ELSE 3 END; END IF;
+        IF GeometryType(patch)='TRIANGLE' THEN
+            SELECT ST_MakePolygon(ST_MakeLine(array_agg(d.geom ORDER BY d.path))) INTO patch FROM ST_DumpPoints(patch) d;
+        END IF;
+        projected:=CASE dominant WHEN 1 THEN ST_Force2D(ST_Affine(patch,0,1,0,0,0,1,1,0,0,0,0,0))
+            WHEN 2 THEN ST_Force2D(ST_Affine(patch,1,0,0,0,0,1,0,1,0,0,0,0)) ELSE ST_Force2D(patch) END;
+        IF group_id=0 THEN
+            normals:=array_append(normals,ST_MakePoint(nx,ny,nz)); anchors:=array_append(anchors,anchor);
+            regions:=array_append(regions,projected);
+            source_faces:=array_append(source_faces,patch);
+        ELSE
+            regions[group_id]:=ST_CollectionExtract(ST_Collect(regions[group_id],projected),3);
+            source_faces[group_id]:=ST_CollectionExtract(ST_Collect(source_faces[group_id],patch),3);
+        END IF;
+    END LOOP;
+    FOR j IN 1..COALESCE(cardinality(normals),0) LOOP
+        IF normals[j] IS NULL THEN CONTINUE; END IF;
+        nx:=ST_X(normals[j]); ny:=ST_Y(normals[j]); nz:=ST_Z(normals[j]);
+        plane_offset:=nx*ST_X(anchors[j])+ny*ST_Y(anchors[j])+nz*ST_Z(anchors[j]);
+        FOR region IN SELECT d.geom FROM ST_Dump(ST_UnaryUnion(regions[j])) d LOOP
+            IF GeometryType(region)<>'POLYGON' OR NOT ST_IsValid(region) THEN
+                RAISE EXCEPTION 'Wall calculation plane union is invalid';
+            END IF;
+            IF abs(nx)>=abs(ny)-1e-10 AND abs(nx)>=abs(nz)-1e-10 THEN
+                face_geom:=ST_Affine(ST_Force3D(region),-ny/nx,-nz/nx,0,1,0,0,0,1,0,plane_offset/nx,0,0);
+                face_area:=ST_Area(region)/abs(nx);
+            ELSIF abs(ny)>=abs(nz)-1e-10 THEN
+                face_geom:=ST_Affine(ST_Force3D(region),1,0,0,-nx/ny,-nz/ny,0,0,1,0,0,plane_offset/ny,0);
+                face_area:=ST_Area(region)/abs(ny);
+            ELSE
+                face_geom:=ST_Affine(ST_Force3D(region),1,0,0,0,1,0,-nx/nz,-ny/nz,0,0,0,plane_offset/nz);
+                face_area:=ST_Area(region)/abs(nz);
+            END IF;
+            -- 開口内面の外向きは空洞側。元solid重心で反転すると逆を向くので、
+            -- 閉境界の元ringの方向を保持する（Z平行移動や接続状態にも依存しない）。
+            outward_normal:=ST_MakePoint(nx,ny,nz);
+            RETURN NEXT;
+        END LOOP;
+    END LOOP;
+END;
+$$ LANGUAGE plpgsql IMMUTABLE;
+""")
+
+CREATE_PLANAR_CONTACT_AREA_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.safe_planar_contact_area(face geometry,nx float,ny float,nz float,other_solid geometry)
+RETURNS float AS $$
+DECLARE intersection geometry; patch geometry; area_value float; total float:=0;
+BEGIN
+    intersection:=ST_3DIntersection(ST_Translate(face,nx*.001,ny*.001,nz*.001),ST_MakeSolid(other_solid));
+    IF intersection IS NULL OR ST_IsEmpty(intersection) THEN RETURN 0; END IF;
+    FOR patch IN SELECT d.geom FROM ST_Dump(intersection) d LOOP
+        IF GeometryType(patch) IN ('POLYGON','TRIANGLE') THEN
+            SELECT metrics.area INTO area_value FROM pg_temp.planar_face_metrics(patch) metrics;
+            total:=total+area_value;
+        END IF;
+    END LOOP;
+    RETURN total;
+EXCEPTION WHEN OTHERS THEN RETURN -1;
+END;
+$$ LANGUAGE plpgsql;
+""")
 
 # === Formwork Calculation v5.0（第2段: 積算基準補正層） ===
 # 面と隣接部材の「実接触面積」を SFCGAL で算出する。
@@ -1093,6 +1641,132 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 # 軸平行の矩形面 × 軸平行の直方体に限った接触面積。区間の重なりだけで解く。
 # 適用条件を満たさない入力には -1（判定不能マーカー）を返す。これは safe_contact_area の
 # 失敗時と同じ値で、Python 層は「控除しない（数量は多め＝施工者の安全側）」に倒す。
+CREATE_AXIS_BOX_DIFF_FUNC = text("""
+CREATE OR REPLACE FUNCTION pg_temp.axis_box_difference(target geometry,cuts geometry[],measurement_grid numeric DEFAULT NULL)
+RETURNS TABLE(result_geometry geometry,gross_volume_exact numeric,remaining_volume_exact numeric) AS $$
+DECLARE
+    shape geometry; cut geometry;
+    xs float[]; ys float[]; zs float[]; occupied jsonb:='{}'::jsonb;
+    faces geometry[]:=ARRAY[]::geometry[]; points geometry[];
+    nx int; ny int; nz int; i int; j int; k int; direction int; key text; occupied_count int:=0;
+    exact_x numeric[]; exact_y numeric[]; exact_z numeric[];
+    grid_x numeric[]; grid_y numeric[]; grid_z numeric[];
+    grid_gross numeric; grid_remaining numeric:=0;
+    v_target_wkb bytea; v_cuts_wkb bytea[]; cache_key text; cached record;
+    covered boolean; neighbour text; x0 float; x1 float; y0 float; y1 float; z0 float; z1 float;
+BEGIN
+    IF measurement_grid IS NOT NULL AND measurement_grid<>0.0005 THEN RAISE EXCEPTION 'Invalid generation grid'; END IF;
+    v_target_wkb:=ST_AsEWKB(target);
+    SELECT COALESCE(array_agg(ST_AsEWKB(g) ORDER BY ord),ARRAY[]::bytea[]) INTO v_cuts_wkb
+        FROM unnest(COALESCE(cuts,ARRAY[]::geometry[])) WITH ORDINALITY p(g,ord);
+    cache_key:=md5(v_target_wkb::text||v_cuts_wkb::text);
+    CREATE TEMP TABLE IF NOT EXISTS axis_box_results (
+        key text PRIMARY KEY, target_wkb bytea NOT NULL, cuts_wkb bytea[] NOT NULL,
+        geom geometry NOT NULL, gross_raw numeric NOT NULL, remaining_raw numeric NOT NULL,
+        gross_grid numeric NOT NULL, remaining_grid numeric NOT NULL);
+    SELECT c.* INTO cached FROM pg_temp.axis_box_results c WHERE c.key=cache_key
+        AND c.target_wkb=v_target_wkb AND c.cuts_wkb=v_cuts_wkb;
+    IF FOUND THEN
+        result_geometry:=cached.geom;
+        gross_volume_exact:=CASE WHEN measurement_grid IS NULL THEN cached.gross_raw ELSE cached.gross_grid END;
+        remaining_volume_exact:=CASE WHEN measurement_grid IS NULL THEN cached.remaining_raw ELSE cached.remaining_grid END;
+        RETURN NEXT; RETURN;
+    END IF;
+    -- A box classification alone has a tolerance. Exact corners plus closed-solid
+    -- validation prevent a near-box, reversed face or bowtie from being repaired.
+    FOREACH shape IN ARRAY array_prepend(target,COALESCE(cuts,ARRAY[]::geometry[])) LOOP
+        IF shape IS NULL THEN RAISE EXCEPTION '3D difference operand is missing'; END IF;
+        IF GeometryType(shape)<>'POLYHEDRALSURFACE' OR NOT pg_temp.is_axis_aligned_box(shape) THEN
+            RETURN NEXT; RETURN;
+        END IF;
+        IF EXISTS(SELECT 1 FROM ST_DumpPoints(shape) p WHERE
+            ST_X(p.geom) NOT IN (ST_XMin(shape),ST_XMax(shape)) OR
+            ST_Y(p.geom) NOT IN (ST_YMin(shape),ST_YMax(shape)) OR
+            ST_Z(p.geom) NOT IN (ST_ZMin(shape),ST_ZMax(shape))) THEN RETURN NEXT; RETURN; END IF;
+        IF ST_Volume(ST_MakeSolid(shape))<=0 THEN RAISE EXCEPTION 'Invalid box solid orientation'; END IF;
+    END LOOP;
+    xs:=ARRAY[ST_XMin(target),ST_XMax(target)]; ys:=ARRAY[ST_YMin(target),ST_YMax(target)];
+    zs:=ARRAY[ST_ZMin(target),ST_ZMax(target)];
+    FOREACH cut IN ARRAY COALESCE(cuts,ARRAY[]::geometry[]) LOOP
+        IF ST_XMax(cut)<=xs[1] OR ST_XMin(cut)>=xs[2] OR ST_YMax(cut)<=ys[1] OR ST_YMin(cut)>=ys[2]
+           OR ST_ZMax(cut)<=zs[1] OR ST_ZMin(cut)>=zs[2] THEN CONTINUE; END IF;
+        xs:=xs||ARRAY[greatest(ST_XMin(target),ST_XMin(cut)),least(ST_XMax(target),ST_XMax(cut))];
+        ys:=ys||ARRAY[greatest(ST_YMin(target),ST_YMin(cut)),least(ST_YMax(target),ST_YMax(cut))];
+        zs:=zs||ARRAY[greatest(ST_ZMin(target),ST_ZMin(cut)),least(ST_ZMax(target),ST_ZMax(cut))];
+    END LOOP;
+    SELECT array_agg(DISTINCT v ORDER BY v) INTO xs FROM unnest(xs) v;
+    SELECT array_agg(DISTINCT v ORDER BY v) INTO ys FROM unnest(ys) v;
+    SELECT array_agg(DISTINCT v ORDER BY v) INTO zs FROM unnest(zs) v;
+    nx:=cardinality(xs)-1; ny:=cardinality(ys)-1; nz:=cardinality(zs)-1;
+    IF nx::bigint*ny*nz>20000 THEN RETURN NEXT; RETURN; END IF;
+    SELECT array_agg(v::text::numeric ORDER BY ord),array_agg(round(v::text::numeric/0.0005)*0.0005 ORDER BY ord)
+        INTO exact_x,grid_x
+        FROM unnest(xs) WITH ORDINALITY p(v,ord);
+    SELECT array_agg(v::text::numeric ORDER BY ord),array_agg(round(v::text::numeric/0.0005)*0.0005 ORDER BY ord)
+        INTO exact_y,grid_y
+        FROM unnest(ys) WITH ORDINALITY p(v,ord);
+    SELECT array_agg(v::text::numeric ORDER BY ord),array_agg(round(v::text::numeric/0.0005)*0.0005 ORDER BY ord)
+        INTO exact_z,grid_z
+        FROM unnest(zs) WITH ORDINALITY p(v,ord);
+    gross_volume_exact:=(exact_x[nx+1]-exact_x[1])*(exact_y[ny+1]-exact_y[1])*(exact_z[nz+1]-exact_z[1]);
+    grid_gross:=(grid_x[nx+1]-grid_x[1])*(grid_y[ny+1]-grid_y[1])*(grid_z[nz+1]-grid_z[1]);
+    remaining_volume_exact:=0;
+    FOR i IN 1..nx LOOP FOR j IN 1..ny LOOP FOR k IN 1..nz LOOP
+        covered:=false;
+        FOREACH cut IN ARRAY COALESCE(cuts,ARRAY[]::geometry[]) LOOP
+            IF xs[i]>=ST_XMin(cut) AND xs[i+1]<=ST_XMax(cut)
+               AND ys[j]>=ST_YMin(cut) AND ys[j+1]<=ST_YMax(cut)
+               AND zs[k]>=ST_ZMin(cut) AND zs[k+1]<=ST_ZMax(cut) THEN covered:=true; EXIT; END IF;
+        END LOOP;
+        IF NOT covered THEN
+            key:=i||','||j||','||k; occupied:=jsonb_set(occupied,ARRAY[key],'true');
+            occupied_count:=occupied_count+1;
+            remaining_volume_exact:=remaining_volume_exact+
+                (exact_x[i+1]-exact_x[i])*(exact_y[j+1]-exact_y[j])*(exact_z[k+1]-exact_z[k]);
+            grid_remaining:=grid_remaining+
+                (grid_x[i+1]-grid_x[i])*(grid_y[j+1]-grid_y[j])*(grid_z[k+1]-grid_z[k]);
+        END IF;
+    END LOOP; END LOOP; END LOOP;
+    IF occupied_count=0 THEN
+        result_geometry:=ST_GeomFromText('GEOMETRYCOLLECTION Z EMPTY',ST_SRID(target));
+    ELSIF occupied_count=nx*ny*nz THEN result_geometry:=target;
+    ELSE
+    FOR i IN 1..nx LOOP FOR j IN 1..ny LOOP FOR k IN 1..nz LOOP
+        IF NOT occupied ? (i||','||j||','||k) THEN CONTINUE; END IF;
+        x0:=xs[i]; x1:=xs[i+1]; y0:=ys[j]; y1:=ys[j+1]; z0:=zs[k]; z1:=zs[k+1];
+        FOR direction IN 1..6 LOOP
+            neighbour:=CASE direction WHEN 1 THEN (i-1)||','||j||','||k WHEN 2 THEN (i+1)||','||j||','||k
+                WHEN 3 THEN i||','||(j-1)||','||k WHEN 4 THEN i||','||(j+1)||','||k
+                WHEN 5 THEN i||','||j||','||(k-1) ELSE i||','||j||','||(k+1) END;
+            IF occupied ? neighbour THEN CONTINUE; END IF;
+            points:=CASE direction
+              WHEN 1 THEN ARRAY[ST_MakePoint(x0,y0,z0),ST_MakePoint(x0,y0,z1),ST_MakePoint(x0,y1,z1),ST_MakePoint(x0,y1,z0)]
+              WHEN 2 THEN ARRAY[ST_MakePoint(x1,y0,z0),ST_MakePoint(x1,y1,z0),ST_MakePoint(x1,y1,z1),ST_MakePoint(x1,y0,z1)]
+              WHEN 3 THEN ARRAY[ST_MakePoint(x0,y0,z0),ST_MakePoint(x1,y0,z0),ST_MakePoint(x1,y0,z1),ST_MakePoint(x0,y0,z1)]
+              WHEN 4 THEN ARRAY[ST_MakePoint(x0,y1,z0),ST_MakePoint(x0,y1,z1),ST_MakePoint(x1,y1,z1),ST_MakePoint(x1,y1,z0)]
+              WHEN 5 THEN ARRAY[ST_MakePoint(x0,y0,z0),ST_MakePoint(x0,y1,z0),ST_MakePoint(x1,y1,z0),ST_MakePoint(x1,y0,z0)]
+              ELSE ARRAY[ST_MakePoint(x0,y0,z1),ST_MakePoint(x1,y0,z1),ST_MakePoint(x1,y1,z1),ST_MakePoint(x0,y1,z1)] END;
+            faces:=array_append(faces,ST_SetSRID(ST_MakePolygon(ST_MakeLine(points||points[1])),ST_SRID(target)));
+        END LOOP;
+    END LOOP; END LOOP; END LOOP;
+    -- Keep the conforming grid boundary for the solid: every shared 3D edge has
+    -- identical endpoints on both neighbouring faces. Coplanar union belongs to
+    -- quantity measurement, where it cannot introduce a T-junction in this shell.
+    result_geometry:=pg_temp.solid_components(ST_Collect(faces));
+    END IF;
+    INSERT INTO pg_temp.axis_box_results VALUES(cache_key,v_target_wkb,v_cuts_wkb,result_geometry,
+        gross_volume_exact,remaining_volume_exact,grid_gross,grid_remaining)
+    ON CONFLICT ON CONSTRAINT axis_box_results_pkey DO UPDATE SET target_wkb=EXCLUDED.target_wkb,cuts_wkb=EXCLUDED.cuts_wkb,
+        geom=EXCLUDED.geom,gross_raw=EXCLUDED.gross_raw,remaining_raw=EXCLUDED.remaining_raw,
+        gross_grid=EXCLUDED.gross_grid,remaining_grid=EXCLUDED.remaining_grid;
+    IF measurement_grid IS NOT NULL THEN
+        gross_volume_exact:=grid_gross; remaining_volume_exact:=grid_remaining;
+    END IF;
+    RETURN NEXT;
+END;
+$$ LANGUAGE plpgsql;
+""")
+
 CREATE_FAST_CONTACT_FUNC = text("""
 CREATE OR REPLACE FUNCTION pg_temp.fast_contact_area(
     face_geom geometry,
@@ -1147,51 +1821,95 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 #     other_id, other_type, contact_area（接触なしの面は other_* が NULL の1行）,
 #     contact_method（'fast'=区間演算 / 'sfcgal'=3Dブーリアン。どちらで求めた値かの記録）
 _CALC_FACE_CONTACTS_TEMPLATE = """
-WITH box_flags AS MATERIALIZED (
+WITH opening_faces AS MATERIALIZED (
+    -- 円形の開口solid全体を面ごとに3D交差すると同じ多数面を繰り返し処理する。
+    -- 開口境界を一度展開し、bboxが重なる同一平面だけで被覆を確認する。
+    SELECT m.id AS member_id, o.id AS opening_id, d.geom
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    JOIN openings o ON o.member_id = m.id
+    CROSS JOIN LATERAL ST_Dump(o.geometry) d
+    WHERE :include_mlit_contacts AND m.type = 'WAL'
+      AND f.project_id = :project_id
+      {floor_filter}
+      AND COALESCE(m.is_deleted, false) = false
+      AND o.geometry IS NOT NULL
+),
+box_flags AS MATERIALIZED (
     -- 接触相手が軸平行の直方体かを **部材ごとに1回だけ** 判定する。
     -- 面×相手のペアごとに判定すると回数が2桁増え（基準案件で 157回 vs 2,244回）、
     -- 判定コスト自体が高速化の効果を食い潰す。
     -- MATERIALIZED を外すと PostgreSQL が下の LATERAL へインライン展開でき、
     -- ペアごとの評価に戻り得るため明示している
-    SELECT m.id, pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box
+    SELECT m.id, pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box,
+        -- 先側追加と後側抑止は同じ資格を共有する。切除後/三角形分割の片側だけで
+        -- 規則が効くと、どちらの側からも接続面が引かれなくなる。
+        (pg_temp.is_axis_aligned_box(COALESCE(m.net_geometry, m.solid_geometry))
+         AND ABS(ST_XMin(COALESCE(m.net_geometry, m.solid_geometry)) - ST_XMin(m.solid_geometry)) <= 1e-6
+         AND ABS(ST_XMax(COALESCE(m.net_geometry, m.solid_geometry)) - ST_XMax(m.solid_geometry)) <= 1e-6
+         AND ABS(ST_YMin(COALESCE(m.net_geometry, m.solid_geometry)) - ST_YMin(m.solid_geometry)) <= 1e-6
+         AND ABS(ST_YMax(COALESCE(m.net_geometry, m.solid_geometry)) - ST_YMax(m.solid_geometry)) <= 1e-6
+         AND ABS(ST_ZMin(COALESCE(m.net_geometry, m.solid_geometry)) - ST_ZMin(m.solid_geometry)) <= 1e-6
+         AND ABS(ST_ZMax(COALESCE(m.net_geometry, m.solid_geometry)) - ST_ZMax(m.solid_geometry)) <= 1e-6
+        ) AS is_uncut_box
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :project_id
       {floor_filter}
       AND COALESCE(m.is_deleted, false) = false
       AND m.solid_geometry IS NOT NULL
+      AND {solid_dimensions_valid}
+),
+member_face_sources AS MATERIALIZED (
+    SELECT m.*, ((m.type='WAL' AND bf.is_box AND EXISTS (
+        SELECT 1 FROM openings o WHERE o.member_id=m.id AND o.geometry IS NOT NULL
+    )) OR (bf.is_box AND m.net_geometry IS NOT NULL
+        AND ST_AsEWKB(m.net_geometry)<>ST_AsEWKB(m.solid_geometry)
+        AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(m.solid_geometry) p WHERE
+            ST_X(p.geom) NOT IN (ST_XMin(m.solid_geometry),ST_XMax(m.solid_geometry)) OR
+            ST_Y(p.geom) NOT IN (ST_YMin(m.solid_geometry),ST_YMax(m.solid_geometry)) OR
+            ST_Z(p.geom) NOT IN (ST_ZMin(m.solid_geometry),ST_ZMax(m.solid_geometry)))
+        AND NOT EXISTS(SELECT 1 FROM ST_Dump(m.net_geometry) d WHERE
+            GeometryType(d.geom) NOT IN ('POLYGON','TRIANGLE') OR NOT (
+                ST_XMin(d.geom)=ST_XMax(d.geom) OR ST_YMin(d.geom)=ST_YMax(d.geom)
+                OR ST_ZMin(d.geom)=ST_ZMax(d.geom))))) AS normalize_wall_faces
+    FROM members m JOIN floors f ON f.id=m.floor_id JOIN box_flags bf ON bf.id=m.id
+    WHERE f.project_id=:project_id {floor_filter}
+      AND COALESCE(m.is_deleted,false)=false
 ),
 face_dump AS (
     SELECT
         m.id,
         m.floor_id,
         m.type,
-        -- face_idx は WITH ORDINALITY の連番（部材内で常に一意）。
+        -- face_idx は元の面片または結合面の連番（部材内で常に一意）。
         -- 旧 d.path[1] は入れ子ジオメトリでピース番号に潰れ、複数の面が同一キーに
         -- 畳まれて面積が過小になり得た（2026-07-31 敵対レビュー・現行格納形では等価）
-        d.face_ord AS face_idx,
-        d.geom as face_geom,
+        row_number() OVER (PARTITION BY m.id) AS face_idx,
+        d.face_geom,
+        d.merged_area,
+        d.merged_normal,
+        m.normalize_wall_faces,
         m.width,
         m.depth,
         m.bottom_face_policy,
         m.solid_geometry as solid
-    FROM members m
-    JOIN floors f ON m.floor_id = f.id
-    CROSS JOIN LATERAL ST_Dump(
-        CASE
-            WHEN ST_GeometryType(COALESCE(m.net_geometry, m.solid_geometry)) = 'ST_PolyhedralSurface'
-            THEN COALESCE(m.net_geometry, m.solid_geometry)
-            ELSE ST_Force3D(COALESCE(m.net_geometry, m.solid_geometry))
-        END
-    ) WITH ORDINALITY AS d(path, geom, face_ord)
-    WHERE f.project_id = :project_id
-      {floor_filter}
-      AND COALESCE(m.is_deleted, false) = false
+    FROM member_face_sources m
+    CROSS JOIN LATERAL (
+        SELECT w.face_geom, w.face_area AS merged_area, w.outward_normal AS merged_normal
+        FROM pg_temp.wall_planar_faces(CASE WHEN m.normalize_wall_faces
+            THEN COALESCE(m.net_geometry,m.solid_geometry) END,m.solid_geometry) w
+        UNION ALL
+        SELECT d.geom, NULL::double precision, NULL::geometry FROM ST_Dump(
+            CASE WHEN NOT m.normalize_wall_faces
+                THEN ST_Force3D(COALESCE(m.net_geometry,m.solid_geometry)) END) d
+    ) d
 ),
 valid_faces AS (
     SELECT * FROM face_dump fd
     WHERE ST_GeometryType(fd.face_geom) IN ('ST_Polygon', 'ST_Triangle')
-      AND pg_temp.calc_3d_polygon_area(fd.face_geom) > 0.0001
+      AND CASE WHEN fd.normalize_wall_faces THEN fd.merged_area>0
+          ELSE pg_temp.calc_3d_polygon_area(fd.face_geom)>0.0001 END
 ),
 face_props AS (
     SELECT
@@ -1204,10 +1922,18 @@ face_props AS (
         -- 小口判定に長手方向が要るため部材の平面寸法を持ち回る
         fd.width,
         fd.depth,
+        fd.solid,
+        fd.normalize_wall_faces,
+        bf.is_box,
+        bf.is_uncut_box,
         fd.bottom_face_policy,
-        pg_temp.calc_outward_normal(fd.face_geom, ST_Centroid(ST_CollectionExtract(fd.solid, 3))) as outward_normal,
-        pg_temp.calc_3d_polygon_area(fd.face_geom) as face_area
+        -- 切断面/凹面は元solidの重心から見て外向きとは限らない。
+        -- 検証済み閉殻の有向リングを使い、控除相手側へのnudgeを保つ。
+        COALESCE(fd.merged_normal,
+            (SELECT normal FROM pg_temp.planar_face_metrics(fd.face_geom))) as outward_normal,
+        COALESCE(fd.merged_area,pg_temp.calc_3d_polygon_area(fd.face_geom)) as face_area
     FROM valid_faces fd
+    JOIN box_flags bf ON bf.id = fd.id
 ),
 side_faces AS (
     SELECT
@@ -1218,6 +1944,10 @@ side_faces AS (
         fp.face_geom,
         fp.outward_normal,
         fp.face_area,
+        fp.solid,
+        fp.normalize_wall_faces,
+        fp.is_box,
+        fp.is_uncut_box,
         CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind,
         -- 小口（こぐち）＝部材の「端部の見付け面」。
         --   スラブ: 板の外周の厚み部分（側面すべて）
@@ -1272,7 +2002,7 @@ side_faces AS (
             ELSE false
         END as is_axis_rect
     FROM face_props fp
-    WHERE face_area > 0.0001
+    WHERE (fp.normalize_wall_faces OR face_area > 0.0001)
       AND (
         ABS(ST_Z(outward_normal)) < 0.9
         OR (
@@ -1281,6 +2011,90 @@ side_faces AS (
         )
       )
       AND ST_Z(outward_normal) < 0.9
+),
+mlit_side_regions AS MATERIALIZED (
+    -- A column cut does not remove the beam/slab first-side rule. Measure the
+    -- surviving boundary, not the original slab envelope alone. The normal and
+    -- plane key keep opposite sides and nearby, non-contacting planes separate.
+    SELECT sf.*,
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) THEN 'x' ELSE 'y' END AS axis,
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+             THEN ST_XMin(sf.face_geom) ELSE ST_YMin(sf.face_geom) END AS plane,
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+             THEN sign(ST_X(sf.outward_normal)) ELSE sign(ST_Y(sf.outward_normal)) END AS direction,
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+             THEN ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0))
+             ELSE ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)) END AS region,
+        (sf.is_uncut_box OR sf.normalize_wall_faces)
+            AND ST_NumInteriorRings(sf.face_geom)=0
+            AND NOT EXISTS(SELECT 1 FROM openings o WHERE o.member_id=sf.id)
+            AS supported
+    FROM side_faces sf
+    WHERE :include_mlit_contacts AND sf.is_box AND sf.face_kind='side'
+      AND sf.type IN ('GIR','BEM','SLB','SLA')
+      AND ((ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) AND ABS(ST_X(sf.outward_normal))>0.999999)
+        OR (ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom) AND ABS(ST_Y(sf.outward_normal))>0.999999))
+),
+mlit_beam_contacts AS MATERIALIZED (
+    SELECT b.id AS beam_id, b.face_idx, b.solid AS beam_solid, s.id AS slab_id,
+           b.axis, b.plane, b.direction, b.supported, clipped.geom
+    FROM mlit_side_regions b
+    JOIN members s ON s.floor_id=b.floor_id AND s.type IN ('SLB','SLA')
+                  AND COALESCE(s.is_deleted,false)=false
+    JOIN box_flags sb ON sb.id=s.id AND sb.is_box
+    CROSS JOIN LATERAL (
+        SELECT ST_CollectionExtract(ST_Intersection(b.region,
+            CASE WHEN b.axis='x' THEN ST_MakeEnvelope(ST_YMin(s.solid_geometry),ST_ZMin(s.solid_geometry),
+                 ST_YMax(s.solid_geometry),ST_ZMax(s.solid_geometry),ST_SRID(b.solid))
+                 ELSE ST_MakeEnvelope(ST_XMin(s.solid_geometry),ST_ZMin(s.solid_geometry),
+                 ST_XMax(s.solid_geometry),ST_ZMax(s.solid_geometry),ST_SRID(b.solid)) END),3) AS geom
+    ) clipped
+    WHERE b.type IN ('GIR','BEM') AND NOT b.is_edge_face
+      -- Only an original long outside face; a notch/cut face is not certified.
+      AND ((b.axis='x' AND b.plane=CASE WHEN b.direction>0 THEN ST_XMax(b.solid) ELSE ST_XMin(b.solid) END)
+        OR (b.axis='y' AND b.plane=CASE WHEN b.direction>0 THEN ST_YMax(b.solid) ELSE ST_YMin(b.solid) END))
+      AND s.solid_geometry &&& b.face_geom
+      -- The slab must occupy the outward side. A gap or mere line contact is
+      -- neither a deduction nor an undetermined-contact warning.
+      AND CASE WHEN b.axis='x' THEN
+          CASE WHEN b.direction>0 THEN ST_XMax(s.solid_geometry)>b.plane AND ST_XMin(s.solid_geometry)<=b.plane
+               ELSE ST_XMin(s.solid_geometry)<b.plane AND ST_XMax(s.solid_geometry)>=b.plane END
+          ELSE CASE WHEN b.direction>0 THEN ST_YMax(s.solid_geometry)>b.plane AND ST_YMin(s.solid_geometry)<=b.plane
+               ELSE ST_YMin(s.solid_geometry)<b.plane AND ST_YMax(s.solid_geometry)>=b.plane END END
+      AND ST_Area(clipped.geom)>0
+),
+mlit_beam_contact_groups AS MATERIALIZED (
+    SELECT beam_id, slab_id, axis, plane, direction,
+           (array_agg(beam_solid))[1] AS beam_solid,
+           bool_and(supported) AS supported,
+           ST_UnaryUnion(ST_Collect(geom)) AS beam_region
+    FROM mlit_beam_contacts
+    GROUP BY beam_id, slab_id, axis, plane, direction
+),
+mlit_shared_contacts AS MATERIALIZED (
+    SELECT b.*, slab.geom AS slab_region,
+           ST_CollectionExtract(ST_Intersection(b.beam_region,slab.geom),3) AS shared_region,
+           slab.supported AS slab_supported
+    FROM mlit_beam_contact_groups b
+    LEFT JOIN LATERAL (
+        SELECT ST_UnaryUnion(ST_Collect(clipped.geom)) AS geom,
+               bool_and(s.supported) AS supported
+        FROM mlit_side_regions s
+        CROSS JOIN LATERAL (
+            SELECT ST_CollectionExtract(ST_Intersection(s.region,
+                CASE WHEN b.axis='x' THEN ST_MakeEnvelope(ST_YMin(b.beam_solid),ST_ZMin(b.beam_solid),
+                     ST_YMax(b.beam_solid),ST_ZMax(b.beam_solid),ST_SRID(b.beam_solid))
+                     ELSE ST_MakeEnvelope(ST_XMin(b.beam_solid),ST_ZMin(b.beam_solid),
+                     ST_XMax(b.beam_solid),ST_ZMax(b.beam_solid),ST_SRID(b.beam_solid)) END),3) AS geom
+        ) clipped
+        WHERE s.id=b.slab_id AND s.axis=b.axis AND s.plane=b.plane AND s.direction=-b.direction
+          AND ST_Area(clipped.geom)>0
+    ) slab ON true
+),
+mlit_verified_contacts AS MATERIALIZED (
+    SELECT *, COALESCE(supported AND slab_supported AND ST_Area(shared_region)>0
+        AND ST_Equals(shared_region,beam_region) AND ST_Equals(shared_region,slab_region),false) AS verified
+    FROM mlit_shared_contacts
 )
 SELECT
     sf.id AS member_id,
@@ -1290,22 +2104,91 @@ SELECT
     sf.is_edge_face,
     sf.is_excluded_bottom,
     sf.face_area,
+    sf.normalize_wall_faces AS is_planar_wall_face,
+    -- 箱形壁の元外周だけは三角片を同じ接続面として判定する。
+    -- 面の向き/位置をmember内の4境界に固定し、別平面を合算しない。
+    CASE WHEN :include_mlit_contacts AND sf.normalize_wall_faces THEN
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) THEN
+                'x:'||ST_XMin(sf.face_geom)::text||':'||sign(ST_X(sf.outward_normal))::text
+             WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom) THEN
+                'y:'||ST_YMin(sf.face_geom)::text||':'||sign(ST_Y(sf.outward_normal))::text
+             WHEN ST_ZMin(sf.face_geom)=ST_ZMax(sf.face_geom) THEN
+                'z:'||ST_ZMin(sf.face_geom)::text||':'||sign(ST_Z(sf.outward_normal))::text
+        END
+    WHEN :include_mlit_contacts AND sf.type='WAL' AND sf.is_box AND sf.face_kind='side' THEN
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                  AND ST_XMin(sf.face_geom)=ST_XMin(sf.solid) THEN 'x:min'
+             WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                  AND ST_XMin(sf.face_geom)=ST_XMax(sf.solid) THEN 'x:max'
+             WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
+                  AND ST_YMin(sf.face_geom)=ST_YMin(sf.solid) THEN 'y:min'
+             WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
+                  AND ST_YMin(sf.face_geom)=ST_YMax(sf.solid) THEN 'y:max'
+        END
+    END AS contact_plane,
+    -- 開口見込は外周小口の設定とは別（MLIT 第4編第2章第2節1(2)3）。
+    -- 開口solidに面全体が含まれ、元の部材外周面ではない切断面だけを対象にする。
+    -- 外から壁端へ接するだけの開口で、元の外周を誤って除外しない。
+    CASE WHEN :include_mlit_contacts AND sf.type = 'WAL'
+        AND EXISTS (
+            SELECT 1 FROM opening_faces oface
+            WHERE oface.member_id = sf.id AND oface.geom &&& sf.face_geom
+            GROUP BY oface.opening_id
+            HAVING SUM(pg_temp.coplanar_overlap_area(sf.face_geom, oface.geom))
+                  >= sf.face_area - 1e-8
+        ) THEN COALESCE((
+            SELECT SUM(pg_temp.coplanar_overlap_area(sf.face_geom, original.geom))
+            FROM ST_Dump(sf.solid) original
+            WHERE original.geom &&& sf.face_geom
+        ), 0) < sf.face_area - 1e-8
+    ELSE false END AS is_opening_reveal,
     m2.id AS other_id,
     m2.type AS other_type,
     -- 相手の符号（C1・G12 等）。人が控除を検算するとき「何と接触して引かれたか」は
     -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
     m2.name AS other_name,
+    m2.deduction_rule,
+    -- 矩形接触は面内の2軸へ射影し、Python側で和集合を取る。
+    -- 面積を単純加算すると重なる床板を同じ梁面から二重に控除してしまう。
+    CASE WHEN sf.is_axis_rect AND m2.is_box THEN
+        CASE WHEN ABS(ST_X(sf.outward_normal)) > 0.999999 THEN ARRAY[
+            GREATEST(ST_YMin(sf.face_geom), ST_YMin(m2.solid_geometry)),
+            GREATEST(ST_ZMin(sf.face_geom), ST_ZMin(m2.solid_geometry)),
+            LEAST(ST_YMax(sf.face_geom), ST_YMax(m2.solid_geometry)),
+            LEAST(ST_ZMax(sf.face_geom), ST_ZMax(m2.solid_geometry))]
+        WHEN ABS(ST_Y(sf.outward_normal)) > 0.999999 THEN ARRAY[
+            GREATEST(ST_XMin(sf.face_geom), ST_XMin(m2.solid_geometry)),
+            GREATEST(ST_ZMin(sf.face_geom), ST_ZMin(m2.solid_geometry)),
+            LEAST(ST_XMax(sf.face_geom), ST_XMax(m2.solid_geometry)),
+            LEAST(ST_ZMax(sf.face_geom), ST_ZMax(m2.solid_geometry))]
+        ELSE ARRAY[
+            GREATEST(ST_XMin(sf.face_geom), ST_XMin(m2.solid_geometry)),
+            GREATEST(ST_YMin(sf.face_geom), ST_YMin(m2.solid_geometry)),
+            LEAST(ST_XMax(sf.face_geom), ST_XMax(m2.solid_geometry)),
+            LEAST(ST_YMax(sf.face_geom), ST_YMax(m2.solid_geometry))]
+        END
+    END AS contact_rectangle,
+    ST_AsGeoJSON(COALESCE(m2.mlit_contact_polygon,wall_contact.geom),15) AS contact_polygon,
     -- どちらの方法で接触面積を出したかを残す（2026-08-06）。
     -- 高速経路から外れた面・相手がどれだけ出たかを呼び出し側がログに出せるようにする。
     -- 黙って遅い経路へ落ちていると、性能が戻った理由を後から追えない
     CASE WHEN m2.id IS NULL THEN NULL
+         WHEN m2.mlit_contact_polygon IS NOT NULL OR wall_contact.geom IS NOT NULL THEN 'fast'
          WHEN sf.is_axis_rect AND m2.is_box THEN 'fast'
          ELSE 'sfcgal'
     END AS contact_method,
     CASE
         WHEN m2.id IS NULL THEN NULL
+        WHEN m2.deduction_rule='mlit_beam_slab_unverified' THEN -1
+        WHEN m2.mlit_contact_polygon IS NOT NULL THEN ST_Area(m2.mlit_contact_polygon)
+        WHEN wall_contact.geom IS NOT NULL THEN ST_Area(wall_contact.geom)
         -- 軸平行の矩形面 × 軸平行の直方体は区間の重なりで厳密に解ける（3D交差は不要）
         WHEN sf.is_axis_rect AND m2.is_box THEN pg_temp.fast_contact_area(
+             sf.face_geom,
+             ST_X(sf.outward_normal), ST_Y(sf.outward_normal), ST_Z(sf.outward_normal),
+             m2.solid_geometry
+         )
+        WHEN sf.normalize_wall_faces THEN pg_temp.safe_planar_contact_area(
              sf.face_geom,
              ST_X(sf.outward_normal), ST_Y(sf.outward_normal), ST_Z(sf.outward_normal),
              m2.solid_geometry
@@ -1318,9 +2201,61 @@ SELECT
     END AS contact_area
 FROM side_faces sf
 LEFT JOIN LATERAL (
-    SELECT m2.id, m2.type, m2.name, m2.solid_geometry, bf.is_box
+    SELECT m2.id, m2.type, m2.name, m2.solid_geometry, bf.is_box,
+           rules.deduction_rule,
+           CASE WHEN verified.verified THEN verified.geom END AS mlit_contact_polygon
     FROM members m2
     JOIN box_flags bf ON bf.id = m2.id
+    LEFT JOIN LATERAL (
+        SELECT p.verified, ST_CollectionExtract(ST_Intersection(p.shared_region,
+            CASE WHEN p.axis='x' THEN ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0))
+                 ELSE ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)) END),3) AS geom
+        FROM mlit_verified_contacts p
+        WHERE ((sf.id=p.beam_id AND m2.id=p.slab_id AND EXISTS (
+                    SELECT 1 FROM mlit_beam_contacts b WHERE b.beam_id=sf.id AND b.slab_id=m2.id
+                        AND b.face_idx=sf.face_idx AND b.axis=p.axis AND b.plane=p.plane AND b.direction=p.direction))
+            OR (sf.id=p.slab_id AND m2.id=p.beam_id AND
+                ((p.axis='x' AND ST_XMin(sf.face_geom)=p.plane AND ST_XMax(sf.face_geom)=p.plane
+                    AND sign(ST_X(sf.outward_normal))=-p.direction)
+                 OR (p.axis='y' AND ST_YMin(sf.face_geom)=p.plane AND ST_YMax(sf.face_geom)=p.plane
+                    AND sign(ST_Y(sf.outward_normal))=-p.direction))))
+    ) verified ON true
+    CROSS JOIN LATERAL (
+        -- MLIT R5 第4編第2章第2節1(2)2。1㎡免除は「その他」の接続だけ。
+        -- 体積切除のpriorityは変更せず、確認できる軸平行の側面接触だけ追加する。
+        -- 壁式/基礎底盤の分類や不整形の同幅をここで推測しない。
+        SELECT CASE
+            WHEN sf.type IN ('GIR','BEM') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL
+                THEN CASE WHEN verified.verified THEN 'mlit_beam_slab_first' ELSE 'mlit_beam_slab_unverified' END
+            WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM') AND verified.verified
+                THEN 'mlit_later_part'
+            WHEN sf.is_axis_rect AND sf.is_box AND bf.is_box
+                         AND sf.is_uncut_box AND bf.is_uncut_box
+                         AND sf.face_kind = 'side' THEN
+            CASE
+            WHEN sf.type = 'COL' AND m2.type IN ('GIR', 'BEM') AND (
+                (ST_XMax(m2.solid_geometry) - ST_XMin(m2.solid_geometry)
+                     >= ST_YMax(m2.solid_geometry) - ST_YMin(m2.solid_geometry)
+                 AND ABS(ST_X(sf.outward_normal)) > 0.999999
+                 AND ABS(ST_YMin(sf.solid) - ST_YMin(m2.solid_geometry)) <= 1e-6
+                 AND ABS(ST_YMax(sf.solid) - ST_YMax(m2.solid_geometry)) <= 1e-6)
+                OR (ST_YMax(m2.solid_geometry) - ST_YMin(m2.solid_geometry)
+                         > ST_XMax(m2.solid_geometry) - ST_XMin(m2.solid_geometry)
+                    AND ABS(ST_Y(sf.outward_normal)) > 0.999999
+                    AND ABS(ST_XMin(sf.solid) - ST_XMin(m2.solid_geometry)) <= 1e-6
+                    AND ABS(ST_XMax(sf.solid) - ST_XMax(m2.solid_geometry)) <= 1e-6))
+                THEN 'mlit_equal_width_column_beam_first'
+            WHEN sf.type IN ('GIR', 'BEM') AND m2.type = 'COL' AND sf.is_edge_face AND (
+                (ABS(ST_X(sf.outward_normal)) > 0.999999
+                 AND ABS(ST_YMin(sf.solid) - ST_YMin(m2.solid_geometry)) <= 1e-6
+                 AND ABS(ST_YMax(sf.solid) - ST_YMax(m2.solid_geometry)) <= 1e-6)
+                OR (ABS(ST_Y(sf.outward_normal)) > 0.999999
+                    AND ABS(ST_XMin(sf.solid) - ST_XMin(m2.solid_geometry)) <= 1e-6
+                    AND ABS(ST_XMax(sf.solid) - ST_XMax(m2.solid_geometry)) <= 1e-6))
+                THEN 'mlit_later_part'
+            END
+        END AS deduction_rule
+    ) rules
     WHERE
       -- 接触相手は**同一階**に限る（2026-08-02 段階2）。
       -- 旧実装は「案件が同じ」だけを条件にしていて階の一致条件が無く、
@@ -1333,13 +2268,48 @@ LEFT JOIN LATERAL (
       AND m2.id != sf.id
       AND COALESCE(m2.is_deleted, false) = false
       AND m2.solid_geometry IS NOT NULL
+      AND {other_solid_dimensions_valid}
       AND m2.solid_geometry &&& sf.face_geom
-      AND pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
+      AND (pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
+           OR (:include_mlit_contacts AND rules.deduction_rule IN (
+               'mlit_beam_slab_first', 'mlit_beam_slab_unverified', 'mlit_equal_width_column_beam_first')))
 ) m2 ON true
+LEFT JOIN LATERAL (
+    -- 同じ箱形壁外周の三角片と、箱形相手の接触は2D輪郭を保持する。
+    -- 別相手同士が部分的に重なる場合、面積の和/面全体clampでは二重控除を防げない。
+    SELECT CASE WHEN (:include_mlit_contacts OR sf.normalize_wall_faces)
+                     AND (sf.normalize_wall_faces OR (sf.type='WAL' AND sf.face_kind='side'))
+                     AND sf.is_box AND m2.is_box THEN
+        CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                  AND (sf.normalize_wall_faces OR ST_XMin(sf.face_geom) IN (ST_XMin(sf.solid),ST_XMax(sf.solid)))
+                  AND ST_XMin(sf.face_geom)+ST_X(sf.outward_normal)*0.001
+                      BETWEEN ST_XMin(m2.solid_geometry) AND ST_XMax(m2.solid_geometry) THEN
+            ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0)),
+                            ST_MakeEnvelope(ST_YMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
+                                            ST_YMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
+             WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
+                  AND (sf.normalize_wall_faces OR ST_YMin(sf.face_geom) IN (ST_YMin(sf.solid),ST_YMax(sf.solid)))
+                  AND ST_YMin(sf.face_geom)+ST_Y(sf.outward_normal)*0.001
+                      BETWEEN ST_YMin(m2.solid_geometry) AND ST_YMax(m2.solid_geometry) THEN
+            ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)),
+                            ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
+                                            ST_XMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
+             WHEN sf.normalize_wall_faces AND ST_ZMin(sf.face_geom)=ST_ZMax(sf.face_geom)
+                  AND ST_ZMin(sf.face_geom)+ST_Z(sf.outward_normal)*0.001
+                      BETWEEN ST_ZMin(m2.solid_geometry) AND ST_ZMax(m2.solid_geometry) THEN
+            ST_Intersection(ST_Force2D(sf.face_geom),
+                            ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_YMin(m2.solid_geometry),
+                                            ST_XMax(m2.solid_geometry),ST_YMax(m2.solid_geometry),ST_SRID(sf.solid)))
+        END
+    END AS geom
+) wall_contact ON true
 """
 
 # 案件まるごと1回で引く版（従来どおり。単発の検証・ベンチで使う）
-CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(floor_filter=""))
+CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
+    floor_filter="", solid_dimensions_valid=solid_dimensions_valid_sql(),
+    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"))).bindparams(
+    include_mlit_contacts=True)
 
 # 階を1つだけ引く版（2026-08-02 段階2-4）。
 # 接触相手は上の LATERAL が `m2.floor_id = sf.floor_id` で同一階に閉じているため、
@@ -1347,7 +2317,10 @@ CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(floor_filter=""))
 # 分ける目的は数量ではなく **進捗を階単位で出せるようにすること**（5階の実測で
 # この段階だけ286〜344秒かかり、その間ずっと無更新だった）。
 CALC_FACE_CONTACTS_ONE_FLOOR = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
-    floor_filter="AND m.floor_id = CAST(:floor_id AS uuid)"))
+    floor_filter="AND m.floor_id = CAST(:floor_id AS uuid)",
+    solid_dimensions_valid=solid_dimensions_valid_sql(),
+    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"))).bindparams(
+        include_mlit_contacts=True)
 
 # 階の一覧（下から順・名前つき）。階単位に分けて回す側が使う
 LIST_FLOORS_ORDERED = text("""

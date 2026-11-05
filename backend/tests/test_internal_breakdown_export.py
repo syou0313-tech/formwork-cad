@@ -619,9 +619,11 @@ class TestExcelMissingUnitPrice:
         assert ws.cell(row=7, column=6).value == 5900.0
         # 備考は空（openpyxl は空文字を None として保存する）
         assert not ws.cell(row=6, column=8).value
-        assert ws.cell(row=SUMMARY_ROW, column=1).value is None, "全行登録済みなのに冒頭サマリが出ている"
+        summary_text = ws.cell(row=SUMMARY_ROW, column=1).value
+        assert "単価未設定" not in summary_text
+        assert "未確定：未計算 0件／未確認 0件" in summary_text
         total_row = _find_first_row_with_value(ws, 2, "合計")
-        assert ws.cell(row=total_row, column=8).value is None
+        assert ws.cell(row=total_row, column=8).value == "未確定（詳細は冒頭）"
 
     @pytest.mark.asyncio
     async def test_partial_registration_reduces_count(self, mock_estimation, mock_price_map):

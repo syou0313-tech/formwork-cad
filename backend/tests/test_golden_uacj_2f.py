@@ -23,6 +23,7 @@ class _Stub:
     name = "M"
     pos_x = 0.0
     pos_y = 0.0
+    pos_z = 0.0  # 隣接柱と同一高さにある梁という既存の手計算前提。
     type = "GIR"
 
 
@@ -181,7 +182,7 @@ class TestQuantitiesFromRealSections:
         assert abs(r.deduction - expected) < 1e-9, r.reasons
         assert abs(r.deduction - wrong_column_face) > 0.5, \
             "柱側の式（端面）をそのまま梁から引いている"
-        assert any("断面周長" in s for s in r.reasons), r.reasons
+        assert any("実被覆面" in s and "控除対象" in s for s in r.reasons), r.reasons
 
     def test_beam_deducts_column_connection_over_threshold(self):
         """接続部が 1.0 m² を超える梁は柱接続部を控除し、控除前後が両方根拠に残る

@@ -136,7 +136,13 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
         if undetermined:
             judgement = "判定不能（面積を求められず控除していません＝多めの側。図面で確認）"
         elif deducted:
-            judgement = "控除"
+            judgement = (
+                "先側で控除（梁床板・同幅柱梁は1㎡免除の対象外）"
+                if c.get("deduction_rule") in (
+                    "mlit_beam_slab_first", "mlit_equal_width_column_beam_first")
+                else "控除")
+        elif c.get("deduction_rule") == "mlit_later_part":
+            judgement = "控除しない（接続面は先側部材で控除）"
         else:
             judgement = f"控除しない（接触 {area} m² ≤ 閾値 {threshold} m²）"
         face_idx = c.get("face_idx")
@@ -185,7 +191,16 @@ def _contact_consistency(contacts: List[Dict[str, Any]],
         return (rows_sum, True, None)
 
     clamped_faces = breakdown.get("clamped_faces") or 0
-    if clamped_faces:
+    overlap_removed = breakdown.get("overlap_removed_amount") or 0
+    if overlap_removed:
+        note = (
+            f"控除行の合計 {rows_sum} m² のうち、同一面の重複接触 "
+            f"{overlap_removed} m² は和集合として一度だけ控除しています。"
+            f"接続部控除 {contact_deduction} m² が採用値です。"
+        )
+        if clamped_faces:
+            note += f"さらに面の面積上限で {breakdown.get('clamped_amount')} m² を除いています。"
+    elif clamped_faces:
         note = (
             f"控除行の合計 {rows_sum} m² と接続部控除 {contact_deduction} m² が違います。"
             f"同一面で控除が重なり、面の面積で頭打ちになった面が {clamped_faces} 面あります"

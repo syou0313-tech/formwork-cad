@@ -101,9 +101,15 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
+    const importInProgress = !!activeImportTask
+        && activeImportTask.projectId === currentProject?.id
+        && activeImportTask.status !== 'COMPLETED'
+        && activeImportTask.status !== 'FAILED';
     const [state, dispatch] = useReducer(reducer, {
         step: 1, drawingId: null, pages: [], mode: 'replace',
     });
+    // 開き直し・通信断の間も、既存の取込を追跡し新しい取込を重ねない。
+    const visibleStep = importInProgress ? 4 : state.step;
 
     // ---- 図面一覧（Step1） ----
     type DrawingRow = { id: string; filename: string; page_count: number; size_bytes: number };
@@ -127,6 +133,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     useEffect(() => { refresh(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleUpload = async (file: File) => {
+        if (importInProgress) return;
         if (!currentProject) {
             toast.error('プロジェクトが選択されていません');
             return;
@@ -269,6 +276,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         () => state.pages.filter(p => !p.aiOk), [state.pages]);
 
     const handleRun = async () => {
+        if (importInProgress) return;
         if (!currentProject || !currentFloorId) {
             toast.error('プロジェクトまたは取込先の階が選択されていません');
             return;
@@ -304,10 +312,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const floors = currentProject.floors ?? [];
 
     const stepChip = (n: WizardState['step'], label: string) => (
-        <div className={`flex items-center gap-1.5 ${state.step === n ? 'text-indigo-300 font-bold' : 'text-gray-500'}`}>
+        <div className={`flex items-center gap-1.5 ${visibleStep === n ? 'text-indigo-300 font-bold' : 'text-gray-500'}`}>
             <span className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs
-                ${state.step > n ? 'bg-emerald-600' : state.step === n ? 'bg-indigo-600' : 'bg-gray-700'}`}>
-                {state.step > n ? '✓' : n}
+                ${visibleStep > n ? 'bg-emerald-600' : visibleStep === n ? 'bg-indigo-600' : 'bg-gray-700'}`}>
+                {visibleStep > n ? '✓' : n}
             </span>
             <span className="text-sm">{label}</span>
         </div>
@@ -339,7 +347,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 {/* 本体: 左カラム + メイン領域（スクロールはメイン内のみ） */}
                 <div className="flex flex-1 min-h-0">
                     {/* 左カラム */}
-                    <div className="w-64 shrink-0 border-r border-gray-700 p-4 space-y-3 overflow-y-auto">
+                    {visibleStep !== 4 && <div className="w-64 shrink-0 border-r border-gray-700 p-4 space-y-3 overflow-y-auto">
                         <div className="text-xs text-gray-400">保管済み図面</div>
                         {drawings.length === 0 && (
                             <div className="text-xs text-gray-500">まだ保管された図面がありません</div>
@@ -406,11 +414,11 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 </div>
                             )}
                         </div>
-                    </div>
+                    </div>}
 
                     {/* メイン領域 */}
                     <div className="flex-1 min-w-0 p-4 overflow-y-auto">
-                        {state.step === 1 && (
+                        {visibleStep === 1 && (
                             <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
                                 <div className="text-4xl">🗂️</div>
                                 <div className="text-sm text-gray-300">
@@ -429,7 +437,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             </div>
                         )}
 
-                        {state.step === 2 && (
+                        {visibleStep === 2 && (
                             <div className="space-y-3">
                                 <div className="flex items-center gap-3 text-sm">
                                     <span className="font-bold text-indigo-300">頁の役割を確認・修正してください</span>
@@ -528,7 +536,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             </div>
                         )}
 
-                        {state.step === 3 && (
+                        {visibleStep === 3 && (
                             <div className="space-y-4 max-w-3xl">
                                 <div className="text-sm font-bold text-indigo-300">この内容で実行します</div>
 
@@ -609,7 +617,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                             </div>
                         )}
 
-                        {state.step === 4 && (
+                        {visibleStep === 4 && (
                             <div className="max-w-3xl space-y-3">
                                 {activeImportTask
                                     ? <ImportProgressCard />

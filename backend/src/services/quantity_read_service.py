@@ -41,7 +41,9 @@ DELETE も UPDATE も commit も行わない。
 実測（2026-08-03 開発DB 全件）: 最長 65 字・500 字に達した行は 0 件。
 
 ## 足りないときは「足りない」と言う（黙って計算しない）
-保存値が無い部材が1件でもあれば `ProjectNotCalculatedError`（409）を上げる。
+保存値が無いだけの部材は従来どおり `ProjectNotCalculatedError`（409）を上げる。
+必要寸法不足・最新の計算失敗は計算画面と同じく対象外にし、未計算件数と理由を返す。
+プレビューの小計を、数量ゼロの確定結果として扱わない。
 旧経路のように**出力ついでに計算する**と、利用者は「いつ計算されたのか分からない数字」を
 提出することになる。読込側で 0.0 に潰す（SQL の COALESCE(...,0.0)）のも採らない。
 未計算が「数量ゼロの部材」に化けて、合計だけが静かに小さくなるため。
@@ -56,6 +58,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.calculation_service import CalculationService
+from src.services.calculation_staleness import stale_export_warning
 from src.services.estimation_service import build_summary
 from src.services.formwork_result import FormworkResult
 from src.services.bottom_formwork import BottomFormwork, bottom_formwork
@@ -223,7 +227,7 @@ class QuantityReadService:
         """`EstimationService.calculate_project` と同じ形の dict を、書込なしで返す
 
         Raises:
-            ProjectNotCalculatedError: 保存された数量が無い部材が1件でもある場合
+            ProjectNotCalculatedError: 部材が無い、または有効な入力の数量が未保存の場合
 
         Returns:
             dict: results / summary / mode / standard
@@ -238,6 +242,17 @@ class QuantityReadService:
                 details={"project_id": str(project_id), "member_count": 0},
             )
 
+        # 読取専用の画面と同じ入力検査・最新エラー・採用値規則を通す。
+        # 再計算も履歴保存も行わず、古いB値を現在の不足入力へ再採用しない。
+        calculation = await CalculationService.calculate_project_formwork(
+            db, project_id, save_history=False,
+        )
+        detail_by_id = {item["id"]: item for item in calculation["details"]}
+        project = (await db.execute(text("""
+            SELECT settings, calculation_stale_at, calculation_stale_reason
+            FROM projects WHERE id = :pid
+        """), {"pid": project_id})).one()
+
         # --- 採用値（保存値）を先に確定し、欠けている部材を洗い出す ---
         #
         # 欠けている理由まで分けて数える（2026-08-03 段階4 是正）。
@@ -251,7 +266,11 @@ class QuantityReadService:
         missing_frozen: list[str] = []
         for row in rows:
             area, concrete, source = adopt(row)
-            if area is None:
+            detail = detail_by_id[str(row.id)]
+            # 保存値なしだけの場合の既存409と、入力不足/計算失敗の除外を区別する。
+            errors = detail["calculation_errors"]
+            only_unsaved = errors == ["保存された数量がありません"]
+            if area is None and only_unsaved:
                 label = row.name or str(row.id)
                 missing.append(label)
                 if bool(getattr(row, "is_locked_by_approval", False)):
@@ -259,7 +278,9 @@ class QuantityReadService:
                 elif bool(row.is_locked):
                     missing_locked.append(label)
                 continue
-            adopted_by_member[str(row.id)] = (area, concrete, source)
+            adopted_by_member[str(row.id)] = (
+                detail["formwork_area"], detail["concrete_volume"], detail["area_source"],
+            )
 
         if missing:
             QuantityReadService._raise_not_calculated(
@@ -276,6 +297,8 @@ class QuantityReadService:
             mid = str(row.id)
             member_by_id[mid] = row
             inputs = inputs_by_member.get(mid, {})
+            detail = detail_by_id[mid]
+            excluded = detail["calculation_status"] == "excluded"
             adopted_volume = adopted_by_member[mid][1]
             results.append(FormworkResult(
                 member_id=mid,
@@ -284,13 +307,13 @@ class QuantityReadService:
                 # 控除前・控除・有効面積は計算根拠に記録された算出時の値。
                 # 根拠が無い部材は 0 のままにし、根拠が無い事実は
                 # reasons が空であることで帳票側が判別する（作り話をしない）
-                gross_area=_as_float(inputs.get("gross_area")),
-                deduction=_as_float(inputs.get("deduction")),
-                net_area=_as_float(inputs.get("net_area")),
+                gross_area=0.0 if excluded else _as_float(inputs.get("gross_area")),
+                deduction=0.0 if excluded else _as_float(inputs.get("deduction")),
+                net_area=0.0 if excluded else _as_float(inputs.get("net_area")),
                 # 体積は保存値。面積と同じく「保存されているもの」で揃える
                 concrete_volume=adopted_volume,
-                reasons=list(reasons_by_member.get(mid, [])),
-                has_error=mid in error_members,
+                reasons=(detail["calculation_errors"] if excluded else list(reasons_by_member.get(mid, []))),
+                has_error=excluded,
                 formwork_type=_enum_value(row.formwork_type, "NORMAL"),
                 location_type=_enum_value(row.location_type, "ABOVE_GROUND"),
             ))
@@ -299,9 +322,10 @@ class QuantityReadService:
         summary = await build_summary(
             db=db,
             project_id=project_id,
-            members=rows,
-            member_by_id=member_by_id,
-            results=results,
+            members=[row for row in rows if detail_by_id[str(row.id)]["calculation_status"] != "excluded"],
+            member_by_id={mid: row for mid, row in member_by_id.items()
+                          if detail_by_id[mid]["calculation_status"] != "excluded"},
+            results=[r for r in results if not r.has_error],
             adopted_by_member=adopted_by_member,
         )
 
@@ -311,6 +335,11 @@ class QuantityReadService:
                     "member_id": r.member_id,
                     "member_name": r.member_name,
                     "member_type": r.member_type,
+                    "floor_id": str(member_by_id[r.member_id].floor_id),
+                    "floor_name": member_by_id[r.member_id].floor_name,
+                    "width": member_by_id[r.member_id].width,
+                    "depth": member_by_id[r.member_id].depth,
+                    "height": member_by_id[r.member_id].height,
                     "formwork_type": r.formwork_type,
                     "location_type": r.location_type,
                     "gross_area": jis_round(r.gross_area, 2),
@@ -321,12 +350,20 @@ class QuantityReadService:
                     "concrete_volume": jis_round(r.concrete_volume, 3),
                     "reasons": r.reasons,
                     "has_error": r.has_error,
+                    "calculation_status": detail_by_id[r.member_id]["calculation_status"],
+                    "calculation_errors": detail_by_id[r.member_id]["calculation_errors"],
+                    "missing_fields": detail_by_id[r.member_id]["missing_fields"],
+                    "input_status": detail_by_id[r.member_id]["input_status"],
+                    "quantity_notes": detail_by_id[r.member_id].get("quantity_notes", []),
                 }
                 for r in results
             ],
             "summary": summary,
+            "completion": calculation["completion"],
+            "stale_warning": stale_export_warning(project),
+            "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
-            # 「保存されている確定値」であることが、帳票を受け取る側の前提になる
+            # 「保存値」であることを示す。確定可否は completion/report_status/stale_warning に従う。
             "mode": "stored_values",
             "standard": "公共建築数量積算基準（令和5年改定）",
         }

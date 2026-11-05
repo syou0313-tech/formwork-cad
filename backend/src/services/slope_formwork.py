@@ -38,7 +38,7 @@ grep 実測（2026-08-12）でコード全体に「勾配」「ハンチ」が *
 どちらの系統を通るかで食い違い、どちらが正なのか誰にも分からなくなる。
 """
 
-from math import sqrt
+from math import isfinite, sqrt
 
 
 # 建築数量積算基準の既定値。勾配が n/10 を超えたら上面型枠を計測する
@@ -74,7 +74,7 @@ def resolve_slope_n(settings) -> float:
         value = float(raw)
     except (TypeError, ValueError):
         return float(SLOPE_TOP_N_DEFAULT)
-    if value < 0:
+    if isinstance(raw, bool) or not isfinite(value) or value < 0:
         return float(SLOPE_TOP_N_DEFAULT)
     return value
 

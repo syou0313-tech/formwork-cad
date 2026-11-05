@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActiveImportTask } from '@/store/useProjectStore';
 
 const mocks = vi.hoisted(() => ({
     importDxf: vi.fn(),
@@ -42,7 +43,7 @@ const storeState = {
         floors: [{ id: 'floor-1', name: '1F', members: [] }],
     },
     currentFloorId: 'floor-1',
-    activeImportTask: null,
+    activeImportTask: null as ActiveImportTask | null,
     fetchProject: mocks.fetchProject,
 };
 
@@ -61,6 +62,7 @@ import { ImportWizard } from './ImportWizard';
 
 beforeEach(() => {
     vi.clearAllMocks();
+    storeState.activeImportTask = null;
     mocks.drawingsList.mockResolvedValue({ drawings: [] });
     mocks.schedulesList.mockResolvedValue({ total: 0 });
     mocks.importDxf.mockResolvedValue({ count: 2 });
@@ -68,6 +70,18 @@ beforeEach(() => {
 });
 
 describe('ImportWizardの初期ファイル取込', () => {
+    it.each(['PENDING', 'RUNNING'] as const)('%sの取込中に開き直すと新規取込ではなく監視へ戻る', async status => {
+        storeState.activeImportTask = {
+            taskId: 'active-task', projectId: 'project-1', floorId: 'floor-1',
+            startedAt: Date.now(), status, lastResult: null, stalledSince: null,
+            statusUnavailable: true,
+        };
+        render(<ImportWizard onClose={mocks.onClose} />);
+        await screen.findByText(/このウィザードを閉じても取込は続き/);
+        expect(screen.queryByText('＋ 選択またはドロップ')).toBeNull();
+        expect(mocks.importDxf).not.toHaveBeenCalled();
+    });
+
     it('ドロップされたDXFを現在の階のCAD直接取込へ送る', async () => {
         render(<ImportWizard onClose={mocks.onClose} />);
         const dxf = new File(['dxf'], 'frame.dxf', { type: 'application/dxf' });

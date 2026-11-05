@@ -22,6 +22,7 @@ class _Stub:
     name = "G1"
     pos_x = 3.0
     pos_y = 3.0
+    pos_z = 0.0  # 断面・スパンの比較は同一高さの部材で行う。
     type = "GIR"
 
 
@@ -91,26 +92,26 @@ class TestMemberHeightSource:
     def test_column_falls_back_to_floor_height(self):
         m = {"type": "COL", "name": "C2", "height": None}
         h, review = ImportPipelineService._resolve_member_height(m, 4.0)
-        assert (h, review) == (4.0, False)
+        assert (h, review) == (4.0, True)
         assert m["_height_source"] == "floor_elevation"
 
     def test_wall_falls_back_to_floor_height(self):
         m = {"type": "WAL", "name": "W1", "height": None}
         h, review = ImportPipelineService._resolve_member_height(m, 4.0)
-        assert (h, review) == (4.0, False)
+        assert (h, review) == (4.0, True)
 
     def test_without_floor_height_flags_review(self):
-        """階高が導けない（単一階・最上階）なら 3.0m を仮置きして要レビュー"""
+        """階高が導けない（単一階・最上階）なら0=未入力で人の入力を待つ"""
         m = {"type": "COL", "name": "C3", "height": None}
         h, review = ImportPipelineService._resolve_member_height(m, None)
-        assert (h, review) == (3.0, True)
-        assert m["_height_source"] == "default_3m"
+        assert (h, review) == (0.0, True)
+        assert m["_height_source"] == "missing"
 
     def test_non_vertical_member_does_not_use_floor_height(self):
         """梁のせいは階高ではない。階高で埋めない"""
         m = {"type": "GIR", "name": "G1", "height": None}
         h, review = ImportPipelineService._resolve_member_height(m, 4.0)
-        assert (h, review) == (3.0, True)
+        assert (h, review) == (0.0, True)
 
 
 class TestMissingSectionGoesToReview:
@@ -122,6 +123,7 @@ class TestMissingSectionGoesToReview:
         """せい未申告でも断面 D で補い、3.0m 既定への転落を防ぐ"""
         out = _resolve("Y", width=0.4, depth=0.7, height=None)
         assert out["height"] == 0.7
+        assert out["_height_source"] == "section_depth"
         assert out["confidence"] == 0.9   # 補完できたので要レビューにはしない
 
     def test_complete_section_keeps_confidence(self):

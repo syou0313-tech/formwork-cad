@@ -475,7 +475,7 @@ export default function AdminPage() {
                                 </div>
                                 <div className="flex justify-between p-3 bg-gray-700 rounded">
                                     <span>開口控除</span>
-                                    <span className="font-mono text-amber-400">0.5㎡超のみ控除</span>
+                                    <span className="font-mono text-amber-400">既定0.5㎡超を控除（案件設定による）</span>
                                 </div>
                             </div>
                         </div>

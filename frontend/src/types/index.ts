@@ -1,6 +1,7 @@
 /**
  * 型定義
  */
+import type { MemberInputStatus, CalculationCompletion } from './inputReview';
 
 // 部材タイプ
 export type MemberType =
@@ -66,6 +67,7 @@ export interface Member {
     source?: SourceType;
     version?: number;
     is_confirmed?: boolean;
+    input_status?: MemberInputStatus;
     confidence?: number;
 
     // Integrity (Phase 2.6) — バックエンド IntegrityStatus: VALID | WARNING | INVALID
@@ -120,6 +122,7 @@ export interface Opening {
 
 // 積算結果
 export interface CalculationResult {
+    completion?: CalculationCompletion;
     project_id: string;
     total_formwork_area: number;
     total_concrete_volume: number;

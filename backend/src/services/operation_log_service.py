@@ -220,6 +220,8 @@ MEMBER_AUDIT_FIELDS = (
     "formwork_type", "location_type",
     "is_confirmed", "is_locked", "is_deleted", "needs_review", "review_reason",
     "properties",
+    "source_drawing_id", "source_page", "source_bbox",
+    "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z",
     # 底面型枠の扱い（S3・耐圧盤/土間で人が選ぶ・2026-08-11 追加）。
     # 数量に直接効く（A式 _calc_slab は底面を 0 にし、B式は is_excluded_bottom で
     # 集計から外す）のに監査対象から漏れており、変更が記録されないだけでなく

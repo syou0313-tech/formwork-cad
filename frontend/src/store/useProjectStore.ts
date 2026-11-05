@@ -6,6 +6,8 @@ import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
+import type { MemberInputStatus, CalculationCompletion } from '@/types/inputReview';
+import { isInputConfirmed } from '@/utils/memberInputStatus';
 
 export type FormworkType = 'NORMAL' | 'EXPOSED';
 export type LocationType = 'FOUNDATION' | 'ABOVE_GROUND' | 'EQUIPMENT_FOUNDATION';
@@ -27,6 +29,7 @@ export interface Member {
     confidence?: number;        // 旧フィールド（互換用）
     confidence_score?: number;  // backend API のフィールド名（S1-1 で整合性確保）
     is_confirmed?: boolean;
+    input_status?: MemberInputStatus;
     is_locked?: boolean; // Verified Lock
     is_deleted?: boolean; // Soft Delete
     integrity_status?: string; // 'VALID' | 'WARNING' | 'INVALID' | 'IGNORED'
@@ -79,6 +82,7 @@ export interface Opening {
     offset_z: number;
     area?: number;
     is_deducted?: boolean;
+    placement_warning?: string | null;
     edge_area?: number;
     geometry_2d?: string;
 }
@@ -109,6 +113,7 @@ export interface CalculationResultDiff {
 }
 
 export interface CalculationResult {
+    completion?: CalculationCompletion;
     project_id: string;
     total_formwork_area: number;
     total_concrete_volume: number;
@@ -191,7 +196,8 @@ interface ProjectState {
 
     // Safety Actions
     toggleLock: (memberId: string) => void;
-    updateMember: (memberId: string, updates: Partial<Member>) => Promise<void>;
+    updateMember: (memberId: string, updates: Partial<Member>) => Promise<boolean>;
+    confirmMemberInput: (memberId: string, updates?: Partial<Member>) => Promise<boolean>;
     /** 案件の「要再計算」状態だけを取り直す（部材は差し替えない） */
     refreshProjectStatus: () => Promise<void>;
     updateMembersBy: (filter: Partial<Member>, updates: Partial<Member>) => Promise<void>;
@@ -212,7 +218,7 @@ interface ProjectState {
     confidenceThreshold: number;
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
-    bulkConfirmMembers: (memberIds: string[]) => Promise<void>;
+    bulkConfirmMembers: (memberIds: string[]) => Promise<{ confirmed: number; failed: number; skipped: number }>;
     // 段階1-3: 型枠区分（仕上げ・部位）の一括変更。1リクエストで確定させる。
     // bottom_face_policy は null が「自動へ戻す」の実値なので、省略(undefined)と区別する
     bulkUpdateClassification: (
@@ -236,6 +242,7 @@ export interface ActiveImportTask {
     floorId: string | null;
     startedAt: number;              // epoch ms（経過時間表示用）
     status: string;                 // PENDING | RUNNING | COMPLETED | FAILED
+    statusUnavailable?: boolean;    // 監視の通信断。サーバ側の処理失敗とは区別する
     lastResult: {
         progress?: number;
         phase?: string;
@@ -478,7 +485,7 @@ export const useProjectStore = create<ProjectState>()(
 
             updateMember: async (memberId, updates) => {
                 const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
+                if (!state.currentProject || !state.currentFloorId) return false;
 
                 // Find member
                 let targetMember: Member | undefined;
@@ -490,16 +497,16 @@ export const useProjectStore = create<ProjectState>()(
                     return false;
                 });
 
-                if (!targetMember) return;
+                if (!targetMember) return false;
 
                 // Verified Lock Check（無通知 return は phantom 値の温床なので必ず通知する）
                 if (targetMember.is_locked) {
                     toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
-                    return;
+                    return false;
                 }
 
                 // Stale Data Pattern: Mark as dirty if geometry-affecting properties changed
-                const geometryKeys = ['pos_x', 'pos_y', 'pos_z', 'width', 'height', 'depth'];
+                const geometryKeys = ['pos_x', 'pos_y', 'pos_z', 'width', 'height', 'depth', 'geometry', 'offset_x', 'offset_y', 'offset_z', 'grid_id_x', 'grid_id_y', 'properties'];
                 const isGeometryChange = geometryKeys.some(key => key in updates);
 
                 const updatedMember = {
@@ -532,7 +539,7 @@ export const useProjectStore = create<ProjectState>()(
 
                 // API Call
                 try {
-                    const res = await membersApi.update(memberId, updatedMember);
+                    const res = await membersApi.update(memberId, { ...updatedMember, confirm_input: false });
                     // サーバ確定値で store を上書きする:
                     // - resolve_dimensions のマスター値補完（0入力→マスター値）を画面に反映
                     // - バックエンドの増分再計算（recalculate_member_cluster）後の面積を拾う
@@ -592,7 +599,7 @@ export const useProjectStore = create<ProjectState>()(
                     //     案件ごと取り直すのは、拒否の理由（承認済み・ロック）が
                     //     部材以外の状態にも及ぶため（承認バッジ・要再計算の印）
                     await get().fetchProject(state.currentProject.id);
-                    return;
+                    return false;
                 }
 
                 // 寸法を直したらサーバ側で「要再計算」が立つ。
@@ -602,6 +609,28 @@ export const useProjectStore = create<ProjectState>()(
                 // 数量に効く変更のときだけ案件の状態を取り直す（毎回だと重い）。
                 if (isGeometryChange) {
                     void get().refreshProjectStatus();
+                }
+                return true;
+            },
+
+            confirmMemberInput: async (memberId, updates = {}) => {
+                const project = get().currentProject;
+                const member = project?.floors.flatMap(f => f.members).find(m => m.id === memberId);
+                if (!project || !member || member.is_locked || member.is_deleted) return false;
+                try {
+                    const response = await membersApi.confirmInput(memberId, { ...member, ...updates });
+                    const saved = response.data as Member;
+                    if (!saved?.id || !isInputConfirmed(saved)) throw new Error('入力確認が保存されませんでした。部材を再取得して確認してください。');
+                    set(s => !s.currentProject || s.currentProject.id !== project.id ? s : ({
+                        currentProject: { ...s.currentProject, floors: s.currentProject.floors.map(f => ({
+                            ...f, members: f.members.map(m => m.id === memberId ? { ...m, ...saved } : m),
+                        })) },
+                    }));
+                    void get().refreshProjectStatus();
+                    return true;
+                } catch (error) {
+                    toast.error(formatApiError(error));
+                    return false;
                 }
             },
 
@@ -847,46 +876,17 @@ export const useProjectStore = create<ProjectState>()(
             setActiveImportTask: (task) => set({ activeImportTask: task }),
             bulkConfirmMembers: async (memberIds) => {
                 const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
-                if (memberIds.length === 0) return;
-
-                const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
-                if (!currentFloor) return;
-
-                // ロックされた部材を除外して対象を確定
-                const targets = currentFloor.members.filter(m =>
-                    memberIds.includes(m.id) && !m.is_locked && !m.is_deleted && !m.is_confirmed
-                );
-
-                if (targets.length === 0) return;
-
-                // Optimistic Update
-                set((s) => {
-                    if (!s.currentProject || !s.currentFloorId) return s;
-                    const updatedFloors = s.currentProject.floors.map(floor => {
-                        if (floor.id === s.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                if (targets.some(t => t.id === m.id)) {
-                                    return { ...m, is_confirmed: true };
-                                }
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-                    return { currentProject: { ...s.currentProject, floors: updatedFloors } };
-                });
-
-                // API Calls (Parallel)
-                const promises = targets.map(async (m) => {
-                    try {
-                        await membersApi.update(m.id, { ...m, is_confirmed: true });
-                    } catch {
-                        // 個別失敗はサイレント（全体トーストで通知）
-                    }
-                });
-                await Promise.all(promises);
+                const requested = [...new Set(memberIds)];
+                const currentFloor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
+                const targets = currentFloor?.members.filter(m => requested.includes(m.id)
+                    && !m.is_locked && !m.is_deleted && !isInputConfirmed(m)
+                    && (!m.input_status || m.input_status.can_confirm)) ?? [];
+                let confirmed = 0;
+                // 同時に大量の増分再計算を起こさず、各サーバ応答を確定してから次へ進む。
+                for (const member of targets) {
+                    if (await get().confirmMemberInput(member.id)) confirmed++;
+                }
+                return { confirmed, failed: targets.length - confirmed, skipped: requested.length - targets.length };
             },
 
             bulkUpdateClassification: async (memberIds, updates) => {

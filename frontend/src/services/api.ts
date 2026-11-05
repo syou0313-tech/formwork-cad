@@ -2,7 +2,7 @@
  * API クライアント
  * バックエンドとの通信を一元管理
  */
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
 import type { Opening } from '@/store/useProjectStore';
 
 // API_URLをエクスポートしてコンポーネントで使えるようにする
@@ -28,9 +28,10 @@ let refreshPromise: Promise<boolean> | null = null;
 
 function tryRefresh(): Promise<boolean> {
     if (!refreshPromise) {
-        // interceptor の再帰を避けるため素の axios を使う
+        // 更新が無応答でも、それを共有するAPI要求を待たせ続けない。
+        // interceptor の再帰を避けるため素の axios を使う。
         refreshPromise = axios
-            .post(`${API_URL}/api/auth/refresh`, null, { withCredentials: true })
+            .post(`${API_URL}/api/auth/refresh`, null, { withCredentials: true, timeout: 15000 })
             .then(() => true)
             .catch(() => false)
             .finally(() => {
@@ -40,7 +41,8 @@ function tryRefresh(): Promise<boolean> {
     return refreshPromise;
 }
 
-type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
+type ErrorNotificationOptions = { suppressErrorToast?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & ErrorNotificationOptions & { _retried?: boolean };
 
 // エラーハンドリング
 api.interceptors.response.use(
@@ -81,7 +83,7 @@ api.interceptors.response.use(
                     window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
                 }, 1500);
             }
-        } else if (typeof window !== 'undefined') {
+        } else if (typeof window !== 'undefined' && !original?.suppressErrorToast) {
             import('sonner').then(({ toast }) => {
                 toast.error(`System Error: ${msg}`);
             });
@@ -89,6 +91,15 @@ api.interceptors.response.use(
         return Promise.reject(error);
     }
 );
+
+export interface CalculationScope {
+    version: string;
+    fingerprint: string;
+    adopted_basis: 'saved_standard';
+    issues: { code: string; level: 'blocker' | 'review'; member_id: string | null;
+        member_name: string | null; message_ja: string; hint_ja: string }[];
+    summary: { blockers: number; reviews: number; can_approve: boolean; requires_scope_review: boolean };
+}
 
 // Projects API
 export const projectsApi = {
@@ -128,7 +139,20 @@ export const projectsApi = {
         return res.data as { mime: string; is_pdf: boolean; page_count: number };
     },
     // Phase 9: 承認（ロック）機能
-    approve: async (projectId: string, data: { safety_factor?: number; comment?: string } = {}) => {
+    calculationScope: async (projectId: string): Promise<CalculationScope> => {
+        const res = await api.get(`/api/projects/${projectId}/calculation-scope`);
+        return res.data;
+    },
+    drawingCoverage: async (projectId: string): Promise<DrawingCoverage> => {
+        const res = await api.get(`/api/projects/${projectId}/drawing-coverage`);
+        return res.data;
+    },
+    confirmDrawingCoverage: async (projectId: string, data: { fingerprint: string; checked: true; note: string }): Promise<DrawingCoverage> => {
+        const res = await api.post(`/api/projects/${projectId}/drawing-coverage`, data);
+        return res.data;
+    },
+    approve: async (projectId: string, data: { safety_factor?: number; comment?: string; scope_fingerprint?: string;
+        scope_review?: { fingerprint: string; reason: string } } = {}) => {
         const res = await api.post(`/api/projects/${projectId}/approve`, data);
         return res.data;
     },
@@ -545,11 +569,22 @@ export const floorsApi = {
 };
 
 // Members API
+export interface DrawingCoverage {
+    fingerprint: string;
+    required: boolean;
+    is_confirmed: boolean;
+    pages: { drawing_id: string; filename: string; page: number; member_count: number }[];
+    possible_duplicates: string[][];
+    unassigned_count: number;
+    review: { note: string } | null;
+}
+
 export const membersApi = {
     list: (floorId: string) => api.get(`/api/floors/${floorId}/members`),
     create: (floorId: string, data: unknown) => api.post(`/api/floors/${floorId}/members`, data),
     get: (id: string) => api.get(`/api/members/${id}`),
     update: (id: string, data: unknown) => api.put(`/api/members/${id}`, data),
+    confirmInput: (id: string, data: object) => api.put(`/api/members/${id}`, { ...data, confirm_input: true }),
     delete: (id: string) => api.delete(`/api/members/${id}`),
     // Bulk Create Members
     bulkCreateMembers: async (floorId: string, members: unknown[]) => {
@@ -661,8 +696,11 @@ export const spatialCalcApi = {
         return res.data; // { task_id: '...', message: '...' }
     },
     // Poll task status（AI取込・頁分類・積算タスク共通）
-    getTaskStatus: async (taskId: string) => {
-        const res = await api.get(`/api/spatial-calc/tasks/${taskId}`);
+    getTaskStatus: async (taskId: string, options: ErrorNotificationOptions = {}) => {
+        // 継続監視の復旧案内は進捗カードへ任せる。認証切れの処理は抑制しない。
+        // 状態確認の GET だけを有界にする。取込・AI 処理の実行時間は制限しない。
+        const config: AxiosRequestConfig & ErrorNotificationOptions = { ...options, timeout: 15000 };
+        const res = await api.get(`/api/spatial-calc/tasks/${taskId}`, config);
         return res.data;
     },
     // Cancel a running task (WS-C: celery revoke best-effort + status=cancelled)
@@ -764,6 +802,7 @@ export interface OpeningListResponse {
     /** 反映されない型なら、開口0件でも理由文が入る（登録前に気づかせる） */
     type_notice: string | null;
     ignored_count: number;
+    small_opening_threshold_m2: number;
 }
 
 // S9: 形状つき開口（circle は diameter 必須・width/height はサーバが埋める）

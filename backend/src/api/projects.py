@@ -2,12 +2,13 @@
 プロジェクト API (認証・IDOR対策済み)
 """
 import functools
+import math
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +35,7 @@ from src.db.models import (
     User,
 )
 from src.services.calculation_constants import HYBRID_B_TYPES
+from src.services.member_input_review import build_input_status
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -56,6 +58,52 @@ router = APIRouter()
 ACTION_APPROVE = "APPROVE"
 ACTION_REVOKE_APPROVAL = "REVOKE_APPROVAL"
 ACTION_SETTINGS_UPDATE = "SETTINGS_UPDATE"
+
+
+class DrawingCoverageRequest(BaseModel):
+    fingerprint: str
+    checked: bool
+    note: str
+
+
+async def _coverage_project(db, project_id, org_id):
+    project = (await db.execute(select(Project).where(
+        Project.id == project_id, Project.organization_id == org_id))).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    return project
+
+
+@router.get("/{project_id}/drawing-coverage")
+async def get_drawing_coverage(project_id: UUID, db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user), org_id: UUID = Depends(get_current_org_id)):
+    from src.services.drawing_coverage_review import project_drawing_coverage
+    project = await _coverage_project(db, project_id, org_id)
+    return await project_drawing_coverage(db, project)
+
+
+@router.post("/{project_id}/drawing-coverage")
+async def confirm_drawing_coverage(project_id: UUID, body: DrawingCoverageRequest,
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id), _editable=Depends(require_project_editable)):
+    from src.services.drawing_coverage_review import project_drawing_coverage
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=403, detail="図面全体を確認する権限がありません")
+    if body.checked is not True or not body.note.strip():
+        raise HTTPException(status_code=422, detail="全頁の対象範囲・拾い漏れ・重複を確認し、対象外の頁や領域も根拠を記録してください")
+    project = await _coverage_project(db, project_id, org_id)
+    coverage = await project_drawing_coverage(db, project)
+    if body.fingerprint != coverage["fingerprint"]:
+        raise HTTPException(status_code=409, detail="照合中に図面または部材が変わりました。全体照合を読み直してください")
+    before = (project.settings or {}).get("drawing_coverage_review")
+    record = {"version": 1, "fingerprint": coverage["fingerprint"], "note": body.note.strip(),
+              "reviewed_by": str(current_user.id), "reviewed_at": datetime.utcnow().isoformat()}
+    project.settings = {**(project.settings or {}), "drawing_coverage_review": record}
+    await log_operations(db, [build_entry(user_id=current_user.id, project_id=project_id,
+        action_type="DRAWING_COVERAGE_REVIEW", target_table="projects", target_id=project_id,
+        target_name=project.name, old_value={"drawing_coverage_review": before},
+        new_value={"drawing_coverage_review": record})])
+    return {**coverage, "is_confirmed": True, "review": record}
 
 
 class ProjectCreate(BaseModel):
@@ -116,10 +164,17 @@ class MemberResponse(BaseModel):
     pos_x: float
     pos_y: float
     pos_z: float
+    grid_id_x: UUID | None = None
+    grid_id_y: UUID | None = None
+    offset_x: float = 0.0
+    offset_y: float = 0.0
+    offset_z: float = 0.0
     formwork_area: float | None = None
     formwork_area_sfcgal: float | None = None
     geometry: str | None = None  # WKT Polygon for 2D canvas rendering
     is_locked: bool = False
+    is_confirmed: bool = False
+    input_status: dict | None = None
     is_anchor: bool = False
     relative_x: float | None = None
     relative_y: float | None = None
@@ -204,6 +259,27 @@ class ProjectUpdate(BaseModel):
     # 現場の対の紐付け。None での上書き（紐付け解除）と「未指定」を区別するため、
     # 適用判定は model_fields_set で行う
     related_project_id: UUID | None = None
+
+    @field_validator("settings")
+    @classmethod
+    def validate_quantity_settings(cls, value):
+        if value is None:
+            return value
+        value = dict(value)
+        for key, label in (("small_opening_threshold_m2", "小開口の控除下限"),
+                           ("slope_top_n", "傾斜上面の勾配閾値")):
+            threshold = value.get(key)
+            if threshold is not None:
+                try:
+                    numeric = float(threshold)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{label}は0以上の有限の数値で指定してください")
+                if isinstance(threshold, bool) or not math.isfinite(numeric) or numeric < 0:
+                    raise ValueError(f"{label}は0以上の有限の数値で指定してください")
+                value[key] = numeric
+        if value.get("edge_face_policy") not in (None, "include", "exclude"):
+            raise ValueError("小口の扱いは「拾う」または「拾わない」を選択してください")
+        return value
 
 
 @router.get("", response_model=dict)
@@ -416,6 +492,11 @@ async def get_project(
                         pos_x=m.pos_x,
                         pos_y=m.pos_y,
                         pos_z=m.pos_z,
+                        grid_id_x=m.grid_id_x,
+                        grid_id_y=m.grid_id_y,
+                        offset_x=m.offset_x or 0.0,
+                        offset_y=m.offset_y or 0.0,
+                        offset_z=m.offset_z or 0.0,
                         formwork_area=m.formwork_area,
                         formwork_area_sfcgal=m.formwork_area_sfcgal,
                         geometry=_wkt(m.geometry),
@@ -436,6 +517,8 @@ async def get_project(
                         source_bbox=m.source_bbox,
                         ai_extracted=m.ai_extracted,
                         properties=m.properties,
+                        is_confirmed=build_input_status(m, project.quantity_basis)["is_confirmed"],
+                        input_status=build_input_status(m, project.quantity_basis),
                         openings=_member_openings(m),
                         is_deleted=bool(m.is_deleted),
                     ) for m in f.members
@@ -491,6 +574,13 @@ async def update_project(
     # 変更を ORM へ載せた後に検証クエリを打つと、autoflush が載せ済みの変更を
     # 先に flush し得る＝拒否したはずの更新の一部が残る形。検証→変更の順に固定）。
     # 「未指定」と「None での解除」は model_fields_set で区別する
+    # UIはsettings全体を返すため同値は許すが、承認記録の作成・改変は専用APIだけ。
+    for managed_key in ("status", "approved_by", "approved_at", "calculation_scope_review", "drawing_coverage_review"):
+        if (project_in.settings is not None and managed_key in project_in.settings
+                and project_in.settings[managed_key] != (project.settings or {}).get(managed_key)):
+            raise HTTPException(status_code=422,
+                                detail=f"{managed_key} は承認・取消操作でのみ変更できます")
+
     link_requested = "related_project_id" in project_in.model_fields_set
     if link_requested:
         rid = project_in.related_project_id
@@ -846,10 +936,40 @@ async def _build_delete_detail(db: AsyncSession, project: Project) -> dict:
 # =============================================================================
 
 
+class ScopeReviewRequest(BaseModel):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def nonempty_reason(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("基準外の採用数量を確認した根拠を記録してください")
+        return value
+
+
 class ApproveRequest(BaseModel):
     """プロジェクト承認リクエスト"""
     safety_factor: float = 1.0  # 安全率係数（デフォルト1.0=補正なし）
     comment: str = ""           # 承認コメント
+    scope_fingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    scope_review: ScopeReviewRequest | None = None
+
+
+@router.get("/{project_id}/calculation-scope")
+async def get_calculation_scope(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    from src.services.calculation_scope_review import project_calculation_scope
+    project = (await db.execute(select(Project).where(
+        Project.id == project_id, Project.organization_id == org_id))).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    return await project_calculation_scope(db, project)
 
 
 class RevokeRequest(BaseModel):
@@ -982,12 +1102,52 @@ async def approve_project(
             detail=f"安全率係数は 0.5〜2.0 の範囲で指定してください（受信値: {request.safety_factor}）",
         )
 
+    # 入力と保存数量の一致・開口配置を確認してから提出版を作る。
+    # 警告付き出力とは異なり、承認はその数量を確定・凍結する操作。
+    from src.services.calculation_staleness import staleness_of
+    from src.services.opening_input_review import project_opening_placement_issues
+    placement_issues = await project_opening_placement_issues(db, project_id)
+    if placement_issues:
+        raise HTTPException(
+            status_code=422,
+            detail=f"壁の開口位置が未解決です（{len(placement_issues)}件）。"
+                   "開口一覧で重複・壁の範囲外の寸法と位置を修正し、再計算してください",
+        )
+    if staleness_of(project):
+        raise HTTPException(
+            status_code=422,
+            detail="入力変更後の数量が未計算です。積算を再実行し、数量を確認してから承認してください",
+        )
+
+    from src.services.calculation_scope_review import project_calculation_scope
+    scope = await project_calculation_scope(db, project)
+    blockers = [issue for issue in scope["issues"] if issue["level"] == "blocker"]
+    if blockers:
+        first = blockers[0]
+        raise HTTPException(status_code=422, detail=(
+            f"確定前に解決が必要です（{len(blockers)}件）: "
+            f"{first['member_name'] or '案件'} — {first['message_ja']}。{first['hint_ja']}"))
+    if ((request.scope_fingerprint is not None and request.scope_fingerprint != scope["fingerprint"])
+            or (request.scope_review and request.scope_review.fingerprint != scope["fingerprint"])):
+        raise HTTPException(status_code=409,
+            detail="確認後に入力・数量・計算根拠が変わりました。対応範囲を再読み込みし、確認し直してください")
+    if scope["summary"]["requires_scope_review"] and not request.scope_review:
+        raise HTTPException(status_code=422,
+            detail="自動計算の対応範囲外・未確定の扱いがあります。対象と採用数量を検算し、根拠を記録してから承認してください")
+    scope_record = {
+        "version": scope["version"], "fingerprint": scope["fingerprint"],
+        "adopted_basis": scope["adopted_basis"], "issues": scope["issues"],
+        "reason": request.scope_review.reason if request.scope_review else None,
+        "reviewed_by": str(current_user.id), "reviewed_at": datetime.utcnow().isoformat(),
+    }
+
     # 0. 提出版スナップショット（2026-07-29 フェーズ3-4）:
     #    承認＝元請へ提出する数量の確定。後日の変更契約・数量紛争で参照する証跡として
     #    承認直前の全状態を凍結する（復元も可能）。失敗時は承認を中止（証跡なき確定を作らない）
     from src.db.models import Snapshot
     from src.services.snapshot_service import SnapshotService
     _submit_data = await SnapshotService.build_project_data(db, project_id)
+    _submit_data["calculation_scope_review"] = scope_record
     db.add(Snapshot(
         project_id=project_id,
         name=f"提出版 ({datetime.utcnow().strftime('%Y-%m-%d')})",
@@ -1015,7 +1175,8 @@ async def approve_project(
         "safety_factor": request.safety_factor,
         "approved_by": str(current_user.id),
         "approved_at": datetime.utcnow().isoformat(),
-        "comment": request.comment
+        "comment": request.comment,
+        "calculation_scope_review": scope_record,
     }
 
     # 3. 承認そのものを監査ログへ1件追記する（2026-08-03 段階4 是正）。
@@ -1037,7 +1198,7 @@ async def approve_project(
         old_value={"status": _prev_status, "safety_factor": _prev_factor},
         new_value={"status": "approved", "safety_factor": request.safety_factor,
                    "locked_member_count": lock_result["locked_count"],
-                   "comment": request.comment},
+                   "comment": request.comment, "calculation_scope_review": scope_record},
     )])
 
     return {

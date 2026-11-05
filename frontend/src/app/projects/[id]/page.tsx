@@ -284,7 +284,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
             <div className="flex-1 flex overflow-hidden">
                 <Sidebar />
 
-                <main className="flex-1 relative bg-background/50 flex flex-col">
+                <main className="flex-1 min-w-0 relative bg-background/50 flex flex-col">
                     {/* 図面（2D/3D）。表を主役にしている間は隠す（2026-08-12 UX検査）。
                         実案件は 49〜785 部材あり、画面下部の帯で3〜4行ずつ見る形は
                         Excel と紙に慣れた利用者の検算作業に耐えない。

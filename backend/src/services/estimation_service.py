@@ -6,13 +6,18 @@
 基本原則:
 - 型枠 = コンクリート各部分の側面＋底面の面積
 - 接続部は「さきの部分」の接触面を控除
-- 接続部面積が1.0m²以下の場合は控除しない（開口は0.5m²）
+- 梁と床板・同幅の柱と梁等を除き、接続部面積が1.0m²以下の場合は控除しない
 
 参照: https://www.mlit.go.jp/common/001178206.pdf
 """
 import logging
+import math
+from decimal import Decimal, InvalidOperation
 from uuid import UUID
 
+from shapely.geometry import box
+from shapely import wkt as shapely_wkt
+from shapely.ops import unary_union
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -42,11 +47,17 @@ from src.services.slope_formwork import (
 )
 from src.db.queries.spatial_queries import (
     HUMAN_REVIEW_PREDICATE,
+    INPUT_REVIEW_PREDICATE,
     MEMBER_WRITABLE_PREDICATE,
     SCHEDULE_GAP_PREDICATE,
     SCHEDULE_GAP_REASON,
 )
 from src.services.formwork_result import FormworkResult
+from src.services.member_input_requirements import (
+    calculation_completion,
+    dimension_issue_message,
+    missing_required_dimensions,
+)
 from src.services.bottom_formwork import bottom_formwork
 from src.services.opening_service import OpeningProcessingService
 from src.services.special_formwork_service import SpecialFormworkService, SPECIAL_TYPES, SPECIAL_LABELS
@@ -69,6 +80,102 @@ def _exceeds_connection_threshold(area: float) -> bool:
     return jis_round(area, 2) > CONNECTION_THRESHOLD
 
 logger = logging.getLogger(__name__)
+
+
+def _decimal_prism_volume(plan_wkt: str, height: float) -> Decimal:
+    """Finite plan coordinates use the shoelace formula before any binary products."""
+    shape = shapely_wkt.loads(plan_wkt)
+    def ring_area(ring):
+        points = [(Decimal(str(x)), Decimal(str(y))) for x, y in ring.coords]
+        return abs(sum(x1*y2-x2*y1 for (x1,y1),(x2,y2) in zip(points, points[1:]))) / 2
+    area = ring_area(shape.exterior) - sum(ring_area(r) for r in shape.interiors)
+    return area * Decimal(str(height))
+
+
+def _apply_concrete_geometry(member, result: FormworkResult) -> dict | None:
+    """体積の外接矩形代用をやめ、開口前の実形状から基準上の開口だけ控除する。"""
+    if result.has_error or member.type not in HYBRID_B_TYPES:
+        return None
+    rectangle_volume = float(member.width or 0) * float(member.depth or 0) * float(member.height or 0)
+    opening_volume = (max(0.0, rectangle_volume - result.concrete_volume)
+                      if member.type in OPENING_AWARE_TYPES else 0.0)
+    # A's subtraction may leave binary cancellation noise (for example 3-2.8).
+    # Keep twelve decimal places, far below the 0.001 m3 output unit.
+    opening_volume = round(opening_volume, 12)
+    proof = getattr(member, "b_inputs", None)
+    proof = proof if isinstance(proof, dict) else {}
+    gross = proof.get("gross_solid_volume_m3")
+    remaining = proof.get("remaining_volume_before_openings_m3")
+    source = "geometry_before_openings"
+    exact_gross = proof.get("gross_solid_volume_exact_m3")
+    exact_remaining = proof.get("remaining_volume_before_openings_exact_m3")
+    if exact_gross is not None and exact_remaining is not None:
+        # The box CSG path records decimal interval arithmetic tied to its saved geometry.
+        # Keep the decimal value through final subtraction; ST_Volume alone can fall
+        # just below a half-up boundary such as 0.1785.
+        gross, remaining = exact_gross, exact_remaining
+        source = "decimal_orthogonal_difference"
+    if gross is None or remaining is None:
+        # Aのみの経路でも、明示輪郭を外接矩形へ置き換えない。
+        footprint = getattr(member, "footprint_area", None)
+        if footprint is None:
+            return None
+        gross = remaining = float(footprint) * float(member.height or 0)
+        source = "plan_outline_prism"
+    try:
+        remaining_decimal = Decimal(str(remaining))
+        if source == "decimal_orthogonal_difference":
+            gross_decimal = Decimal(str(gross))
+            if (not gross_decimal.is_finite() or not remaining_decimal.is_finite()
+                    or not Decimal(0) <= remaining_decimal <= gross_decimal):
+                raise ValueError("直交差分の十進体積根拠が不正です")
+        gross, remaining = float(gross), float(remaining)
+        if not all(math.isfinite(value) and value >= 0 for value in (gross, remaining)) or remaining > gross + 1e-8:
+            raise ValueError("立体体積の計算根拠が不正です")
+        removed = max(0.0, gross - remaining)
+        plan_wkt = getattr(member, "plan_wkt", None)
+        if plan_wkt and (opening_volume > 0 or getattr(member, "opening_count", 0)):
+            plan = shapely_wkt.loads(plan_wkt)
+            if plan.interiors:
+                raise ValueError(
+                    "輪郭の内孔と開口が併存しています。同じ空隙の二重控除を避けるため、"
+                    "輪郭または開口へ表現を統一して再計算してください"
+                )
+            if opening_volume > 0 and not plan.equals(box(*plan.bounds)):
+                raise ValueError(
+                    "矩形でない輪郭と開口の体積控除が併存しています。開口位置の厚さや"
+                    "輪郭との重なりを確認し、重ならない部材へ分割して再計算してください"
+                )
+        no_member_overlap = (gross_decimal == remaining_decimal
+                             if source == "decimal_orthogonal_difference" else removed == 0)
+        if no_member_overlap and plan_wkt:
+            exact_gross = _decimal_prism_volume(plan_wkt, member.height)
+            # Only use the exact prism when the saved solid has the same dimensions.
+            # A precision-grid alteration remains visible through the geometry proof.
+            if abs(float(exact_gross) - gross) <= 1e-8:
+                gross = remaining = float(exact_gross)
+                remaining_decimal = exact_gross
+                removed = 0.0
+                source = "decimal_plan_outline_prism"
+        if removed > 0 and opening_volume > 0:
+            raise ValueError(
+                "部材重複と開口の体積控除が併存しています。二重控除を避けるため、"
+                "重ならない部材へ分割して再計算してください"
+            )
+        if opening_volume > remaining + 1e-8:
+            raise ValueError("基準上の開口控除体積が実輪郭の体積を超えています。開口を確認してください")
+    except (TypeError, ValueError, OverflowError, InvalidOperation) as exc:
+        result.has_error = True
+        result.reasons.append(f"コンクリート計算エラー: {exc}")
+        return {"source": source, "error": str(exc)}
+    result.concrete_volume = max(0.0, float(remaining_decimal - Decimal(str(opening_volume))))
+    result.reasons.append(
+        f"コンクリート = 実輪郭体積{gross:.6f} − 部材重複{removed:.6f}"
+        f" − 基準上の開口{opening_volume:.6f} = {result.concrete_volume:.6f} m³"
+        "（小開口の体積は基準設定に従う）"
+    )
+    return {"source": source, "gross_volume_m3": gross, "member_overlap_deduction_m3": removed,
+            "standard_opening_deduction_m3": opening_volume, "adopted_volume_m3": result.concrete_volume}
 
 
 # ============================================================
@@ -455,6 +562,17 @@ class EstimationService:
                    m.is_locked_by_approval,
                    m.formwork_area, m.formwork_area_sfcgal,
                    m.concrete_volume,
+                ST_Area(m.geometry) AS footprint_area,
+                ST_AsText(m.geometry, 17) AS plan_wkt,
+                (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
+                   (SELECT r.input_values FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_inputs,
+                   (SELECT r.reasoning FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b_error'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_error_reason,
                    -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
                    -- ここに載せないと人が入れた値が計算関数まで届かず、
                    -- 階段が黙って過小のままになる。
@@ -464,7 +582,11 @@ class EstimationService:
                    -- ここを落とすと _calc_slab の getattr が既定 None を拾い、
                    -- 人が選んだ「底面不要」が A式だけ黙って無視される
                    -- （B式は効くため A/B が食い違う。実測で一度嵌った）
-                   m.bottom_face_policy
+                   m.bottom_face_policy,
+                   m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+                   m.source_drawing_id, m.source_page, m.source_bbox,
+                   m.ai_extracted, m.is_confirmed, m.needs_review,
+                   m.review_reason, m.review_source, m.confidence_score
             FROM members m
             JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :pid
@@ -494,6 +616,8 @@ class EstimationService:
         # 同一階の部材マップ（接続部計算用）
         floor_members = {}
         for m in members:
+            if missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties):
+                continue
             fid = str(m.floor_id)
             if fid not in floor_members:
                 floor_members[fid] = []
@@ -502,7 +626,7 @@ class EstimationService:
         # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
         # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
         settings_row = (await db.execute(
-            text("SELECT settings FROM projects WHERE id = :pid"),
+            text("SELECT settings, quantity_basis, calculation_stale_at FROM projects WHERE id = :pid"),
             {"pid": project_id})).fetchone()
         opening_threshold = resolve_small_opening_threshold(
             settings_row.settings if settings_row else None)
@@ -512,25 +636,28 @@ class EstimationService:
 
         # 部材別計算
         results = []
+        missing_by_member = {}
+        input_status_by_member = {}
+        volume_evidence_by_member = {}
+        from src.services.member_input_review import build_input_status
+
         for m in members:
             mid = str(m.id)
             fid = str(m.floor_id)
             w, h, d = m.width or 0, m.height or 0, m.depth or 0
 
             # S1-3: 寸法バリデーション
-            dim_errors = []
-            if m.type in ('COL','GIR','BEM','WAL','FND','FGB','PAR','RWL','HRW') and w == 0:
-                dim_errors.append("幅(width)が未入力")
-            if m.type in ('COL','WAL','FND','FGB','PAR','STR','RWL','PIT','HRW') and h == 0:
-                dim_errors.append("高さ(height)が未入力")
-            if m.type in ('COL','GIR','BEM','SLB','PIT','DOM','EVE') and d == 0:
-                dim_errors.append("奥行(depth)が未入力")
-            if dim_errors:
-                guidance = "、".join(dim_errors) + "。部材一覧表で寸法を入力してください"
+            missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
+            missing_by_member[mid] = missing
+            input_status_by_member[mid] = build_input_status(
+                dict(m._mapping), quantity_basis=settings_row.quantity_basis if settings_row else None)
+            if missing:
+                guidance = dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
                 r = FormworkResult(
                     member_id=str(m.id), member_name=m.name, member_type=m.type,
                     gross_area=0, deduction=0, net_area=0, concrete_volume=0,
                     reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                    bottom_formwork=bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING'),
                 )
                 # 型枠区分を反映
                 ft = getattr(m, "formwork_type", None)
@@ -632,6 +759,11 @@ class EstimationService:
                     unavailable=('CALCULATION_ERROR' if r.has_error else
                                  'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
                 )
+            volume_evidence_by_member[mid] = _apply_concrete_geometry(m, r)
+            if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
+                r.has_error = True
+                r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
+
             # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
             ft = getattr(m, "formwork_type", None)
             lt = getattr(m, "location_type", None)
@@ -666,6 +798,7 @@ class EstimationService:
                 await db.execute(text(f"""
                     UPDATE members SET
                         formwork_area = 0,
+                        formwork_area_sfcgal = NULL,
                         concrete_volume = 0,
                         effective_area = 0,
                         needs_review = TRUE,
@@ -674,7 +807,7 @@ class EstimationService:
                     WHERE id = :mid
                       AND {MEMBER_WRITABLE_PREDICATE}
                 """), {
-                    "reason": error_reason[:500],
+                    "reason": error_reason[:255],  # members.review_reason の保存上限
                     "mid": r.member_id,
                 })
             else:
@@ -689,8 +822,11 @@ class EstimationService:
                         effective_area = :ea,
                         needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
                                                  OR {SCHEDULE_GAP_PREDICATE}
+                                                 OR ({INPUT_REVIEW_PREDICATE})
                                             THEN TRUE ELSE FALSE END,
                         review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                                             WHEN {INPUT_REVIEW_PREDICATE}
+                                             THEN ai_extracted->>'input_review_reason'
                                              WHEN {SCHEDULE_GAP_PREDICATE}
                                              THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
                                              ELSE NULL END
@@ -724,6 +860,8 @@ class EstimationService:
                 "gross_area": jis_round(r.gross_area, 2),
                 "deduction": jis_round(r.deduction, 2),
                 "net_area": jis_round(r.net_area, 2),
+                "concrete_volume": jis_round(r.concrete_volume, 3),
+                "concrete_volume_basis": volume_evidence_by_member.get(r.member_id),
                 "bottom_formwork": r.bottom_formwork or bottom_formwork(
                     'formula_a', unavailable='CALCULATION_ERROR'),
             }
@@ -750,6 +888,7 @@ class EstimationService:
         # 新計算値へフォールバックする。
         # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
         adopted_by_member: dict = {}
+        excluded_ids = set()
         for r in results:
             _m = member_by_id.get(r.member_id)
             _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
@@ -757,10 +896,16 @@ class EstimationService:
             # 凍結中の部材の保存値は「この関数が今計算した値」ではない
             _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
             _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
-            if _locked and _m is not None and _m.formwork_area is not None:
+            if missing_by_member[r.member_id] or (r.has_error and not (_locked or _frozen)):
+                # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
+                _fw, _cv, _src = 0.0, 0.0, "excluded"
+                excluded_ids.add(r.member_id)
+            elif _locked and _m is not None and _m.formwork_area is not None:
                 _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume or 0), "locked"
             elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
-                _fw, _cv, _src = float(_sfcgal), r.concrete_volume, "geometry_b"
+                _fw, _cv, _src = (float(_sfcgal),
+                                  float(_m.concrete_volume or 0) if _frozen else r.concrete_volume,
+                                  "geometry_b")
             elif _frozen and _m is not None and _m.formwork_area is not None:
                 # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
                 #
@@ -805,13 +950,22 @@ class EstimationService:
                     # 採用値（契約数量）と出所。明細行の合計が総合計と常に一致する唯一のカラム
                     "adopted_area": adopted_by_member[r.member_id][0],
                     "area_source": adopted_by_member[r.member_id][2],
-                    "concrete_volume": jis_round(r.concrete_volume, 3),
+                    "concrete_volume": adopted_by_member[r.member_id][1],
                     "reasons": r.reasons,
                     "has_error": r.has_error,
+                    "calculation_status": "excluded" if r.member_id in excluded_ids else "calculated",
+                    "missing_fields": missing_by_member[r.member_id],
+                    "input_status": input_status_by_member[r.member_id],
                 }
                 for r in results
             ],
             "summary": summary,
+            "completion": calculation_completion(
+                len(results) - len(excluded_ids), len(excluded_ids),
+                sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
+                    for s in input_status_by_member.values()),
+                stale=bool(settings_row and settings_row.calculation_stale_at is not None),
+            ),
             "mode": "estimation_standard",
             "standard": "公共建築数量積算基準（令和5年改定）",
         }
@@ -826,63 +980,70 @@ class EstimationService:
         柱: 周長 × 高さ
 
         - 高さ = 梁下まで（seed データでは既に梁下高さ）
-        - 梁取付部: 実際に柱へ到達している梁のみ接続部として評価し、
-          1接続部あたり 1.0m² 以下なら控除しない（公共建築数量積算基準）
-        - 旧実装の OR 判定（X範囲 or Y範囲の片方が重なれば接触扱い）は
-          遠隔の梁まで控除し得たため、両軸の AABB 重なり判定へ是正。
-          梁が柱を貫通する場合は接続部2面として面ごとに閾値判定する
+        - 梁取付部は XYZ の実接触面積を評価し、同幅・同じ横断位置の柱梁は
+          面積にかかわらず控除する（基準 第4編第2章第2節1(2)2）。
+        - その他の梁接続は1接続部あたり 1.0m² 以下なら控除しない。
+          通し梁は2面を評価し、同一面の重複接続は一度だけ控除する。
         """
         try:
             perimeter = 2 * (w + d)
             gross = perimeter * h
             concrete_vol = w * d * h
 
-            # 梁取付部の控除判定
-            deduction = 0.0
+            contact_faces = {}
             reasons = [f"柱型枠 = 周長({w:.3f}+{d:.3f})×2 × 高さ{h:.3f} = {jis_round(gross, 2)} m²"]
 
             TOL = 0.001  # 1mm: 「接して」配置された部材の数値誤差を吸収
+            WIDTH_TOL = 1e-6  # 近接許容とは別。同幅・同位置だけを閾値の例外にする
             col_x0, col_x1 = m.pos_x - w / 2, m.pos_x + w / 2
             col_y0, col_y1 = m.pos_y - d / 2, m.pos_y + d / 2
 
             for adj in adjacent:
-                if adj.type not in ('GIR', 'BEM'):
+                if adj.type not in ('GIR', 'BEM') or adj.id == m.id:
                     continue
                 bw, bh, bd = adj.width or 0, adj.height or 0, adj.depth or 0
                 beam_x0, beam_x1 = adj.pos_x - bw / 2, adj.pos_x + bw / 2
                 beam_y0, beam_y1 = adj.pos_y - bd / 2, adj.pos_y + bd / 2
 
-                # 両軸とも重なり（または接触）して初めて「柱に到達した梁」
-                overlap_x = min(beam_x1, col_x1) - max(beam_x0, col_x0)
-                overlap_y = min(beam_y1, col_y1) - max(beam_y0, col_y0)
-                if overlap_x < -TOL or overlap_y < -TOL:
-                    continue
-
-                # 梁の長手方向（平面寸法の大きい方）から接触する柱面を決める
                 if bw >= bd:
-                    # X方向に架かる梁 → 柱の東西面に接触（面幅は柱奥行 d が上限）
-                    contact_w = min(bd, d)
+                    axis = 'X'
                     run0, run1, col_run0, col_run1 = beam_x0, beam_x1, col_x0, col_x1
+                    cross0, cross1, col_cross0, col_cross1 = beam_y0, beam_y1, col_y0, col_y1
                 else:
-                    # Y方向に架かる梁 → 柱の南北面に接触（面幅は柱幅 w が上限）
-                    contact_w = min(bw, w)
+                    axis = 'Y'
                     run0, run1, col_run0, col_run1 = beam_y0, beam_y1, col_y0, col_y1
+                    cross0, cross1, col_cross0, col_cross1 = beam_x0, beam_x1, col_x0, col_x1
 
-                # 梁が柱の両側へ抜ける（通し梁）なら接続部は2面
-                faces = 2 if (run0 < col_run0 - TOL and run1 > col_run1 + TOL) else 1
-                contact_area = contact_w * bh  # 1面（1接続部）あたり
+                contact0, contact1 = max(cross0, col_cross0), min(cross1, col_cross1)
+                z0 = max(m.pos_z - h / 2, adj.pos_z - bh / 2)
+                z1 = min(m.pos_z + h / 2, adj.pos_z + bh / 2)
+                if contact1 <= contact0 or z1 <= z0:
+                    continue
+                equal_width = (
+                    abs(cross0 - col_cross0) <= WIDTH_TOL
+                    and abs(cross1 - col_cross1) <= WIDTH_TOL
+                )
+                contact_area = (contact1 - contact0) * (z1 - z0)
+                for side, covered in (
+                    ('-', run0 < col_run0 - TOL and run1 >= col_run0 - TOL),
+                    ('+', run1 > col_run1 + TOL and run0 <= col_run1 + TOL),
+                ):
+                    if not covered:
+                        continue
+                    label = f"梁({adj.name})接続({axis}{side}面) {jis_round(contact_area, 2)} m²"
+                    if equal_width or _exceeds_connection_threshold(contact_area):
+                        contact_faces.setdefault((axis, side), []).append(box(contact0, z0, contact1, z1))
+                        rule = (
+                            '同幅の柱と梁（基準 第4編第2章第2節1(2)2・面積閾値なし）'
+                            if equal_width else f'> {CONNECTION_THRESHOLD}m²'
+                        )
+                        reasons.append(f"{label} → {rule} → 控除対象")
+                    else:
+                        reasons.append(f"{label} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
 
-                if _exceeds_connection_threshold(contact_area):
-                    deduction += contact_area * faces
-                    reasons.append(
-                        f"梁({adj.name})接続 {faces}面 × {jis_round(contact_area, 2)} m²/面"
-                        f" > {CONNECTION_THRESHOLD}m² → 控除 {jis_round(contact_area * faces, 2)} m²"
-                    )
-                else:
-                    reasons.append(
-                        f"梁({adj.name})接続 {faces}面 × {jis_round(contact_area, 2)} m²/面"
-                        f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
-                    )
+            deduction = sum(unary_union(rectangles).area for rectangles in contact_faces.values())
+            if contact_faces:
+                reasons.append(f"重複を除いた梁接続部控除 {jis_round(deduction, 2)} m²")
 
             net = max(gross - deduction, 0.0)
             return FormworkResult(
@@ -905,10 +1066,10 @@ class EstimationService:
         - スパン = 梁の長手方向長さ
         - 底面 = 梁幅 × スパン
         - 側面 = 梁せい × スパン × 2
-        - スラブ接続部: スラブが実際に取り付く側面のみ、スラブ厚 × 接触長さを控除
-          （1接続部あたり 1.0m² 以下は控除しない）
-        - 柱接続部: 柱に**埋まっている長さ**（貫入長）× 断面周長(梁幅 + 梁せい×2)を控除
-          （1接続部あたり 1.0m² 以下は控除しない）
+        - スラブ接続部: 実際に取り付く側面の接触長さ × 共通高さを、面積に
+          かかわらず控除（基準 第4編第2章第2節1(2)2）。同一面の重複は除く
+        - 柱接続部: XYZの実被覆で切り取った側面と底面を控除する
+          （柱1件の合計被覆が1.0m²以下なら控除しない）。同一面の重複は床板分と統合する
         - 旧実装は階内の最初のスラブを接触判定なしで両側面控除して break しており、
           端部梁（片側スラブ）の過大控除・離れたスラブの誤控除があったため是正
         - 旧実装は隣接ループが SLB 以外を弾いており、柱側（_calc_column）が梁との
@@ -919,8 +1080,8 @@ class EstimationService:
             これは柱の gross（周長×高さ）に実在する面である。
             梁側の gross は 底面 + 側面×2 の3面だけで**端面を含まない**ため、
             同じ式（接触長×梁せい）を梁から引くと gross に一度も入っていない面を
-            引くことになる。梁が実際に失うのは柱の中に入った区間の型枠面
-            ＝ 貫入長 × (梁幅 + 梁せい×2)。数値の対称性ではなく面の実態に合わせる。
+            引くことになる。柱が全断面を覆う場合は貫入長×(梁幅+梁せい×2)となる。
+            部分高さ・部分幅の場合は、各面で柱が覆う範囲だけを計測する。
 
         拾い基準は変えていない: 梁のスパンを通り芯フルスパンで取るか柱内法で取るかは
         会社の拾い基準の問題（檀社長ヒアリング未確定）。この控除は伏図の梁AABBが
@@ -928,12 +1089,10 @@ class EstimationService:
         （内法で入力された図面）では貫入長 0 ＝控除 0 になり、拾い基準を推測しない。
 
         この是正が届く範囲（数量への経路）:
-            GIR/BEM は calculation_constants.HYBRID_B_TYPES に含まれるため、
-            API と内訳書が採用するのは幾何B（formwork_area_sfcgal）であって、
-            ここで作る A 値ではない。よってこの修正が動かすのは
-            社内Excel内訳書・監査PDFの積算A欄であり、契約数量（採用値）ではない。
-            幾何B側の柱-梁接触は compute_formwork_breakdown が面単位の実接触で
-            扱っており、本メソッドとは別系統（同じ非対称は持たない）。
+            GIR/BEM は HYBRID_B_TYPES のため、幾何Bの保存値があればそちらを採用する。
+            A値は積算A欄へ反映し、B欠損時のフォールバックでは採用値にも反映する。
+            手動・承認ロックの保存数量は calculate_project の既存ガードで保護する。
+            幾何B側の接触控除は compute_formwork_breakdown が別系統で扱う。
         """
         try:
             # 梁の長手方向を判定（width > depth なら X方向）
@@ -949,8 +1108,6 @@ class EstimationService:
             gross = bottom + sides
             concrete_vol = beam_width * h * span
 
-            deduction = 0.0
-            bottom_intervals = []
             reasons = [
                 f"梁型枠 = 底面({beam_width:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2)",
                 f"  = {jis_round(bottom, 2)} + {jis_round(sides, 2)} = {jis_round(gross, 2)} m²",
@@ -965,9 +1122,9 @@ class EstimationService:
             else:
                 run0, run1, cross0, cross1 = by0, by1, bx0, bx1
 
-            # スラブ接続部（スラブが取り付く側面のみ、スラブ厚 × 接触長さを控除）
+            slab_contact_faces = {}
             for adj in adjacent:
-                if adj.type != 'SLB' or adj.id == m.id:
+                if adj.type not in ('SLB', 'SLA') or adj.id == m.id:
                     continue
                 sw, sd = adj.width or 0, adj.depth or 0
                 sx0, sx1 = adj.pos_x - sw / 2, adj.pos_x + sw / 2
@@ -986,30 +1143,34 @@ class EstimationService:
                     continue
 
                 slab_t = adj.height or 0.15
-                # スラブが梁のどちら側へ広がっているか（端部梁は片側のみ）
+                z0 = max(m.pos_z - h / 2, adj.pos_z - slab_t / 2)
+                z1 = min(m.pos_z + h / 2, adj.pos_z + slab_t / 2)
+                if z1 <= z0:
+                    continue
                 for side_label, covered in (
-                    ("+", s_cross1 > cross1 + TOL),
-                    ("-", s_cross0 < cross0 - TOL),
+                    ("+", s_cross1 > cross1 + TOL and s_cross0 <= cross1 + TOL),
+                    ("-", s_cross0 < cross0 - TOL and s_cross1 >= cross0 - TOL),
                 ):
                     if not covered:
                         continue
-                    contact_area = slab_t * contact_len
-                    if _exceeds_connection_threshold(contact_area):
-                        deduction += contact_area
-                        reasons.append(
-                            f"スラブ({adj.name})接続({side_label}側) {slab_t:.3f}×{contact_len:.3f}"
-                            f"={jis_round(contact_area, 2)} m² > {CONNECTION_THRESHOLD}m² → 控除"
-                        )
-                    else:
-                        reasons.append(
-                            f"スラブ({adj.name})接続({side_label}側) {jis_round(contact_area, 2)} m²"
-                            f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
-                        )
+                    contact_area = (z1 - z0) * contact_len
+                    slab_contact_faces.setdefault(side_label, []).append(
+                        box(max(run0, s_run0), z0, min(run1, s_run1), z1)
+                    )
+                    reasons.append(
+                        f"スラブ({adj.name})接続({side_label}側) {z1 - z0:.3f}×{contact_len:.3f}"
+                        f"={jis_round(contact_area, 2)} m² → 梁と床板"
+                        "（基準 第4編第2章第2節1(2)2・面積閾値なし）→ 控除対象"
+                    )
 
-            # 柱接続部: 梁の型枠面のうち「柱の中に入っている分」を控除する。
-            # gross = スパン × (梁幅 + 梁せい×2) なので、柱と長手方向に重なっている
-            # 長さ（貫入長）に同じ断面周長を掛ければ、控除後は柱面から柱面までの
-            # 型枠面になる。柱面で止まっている（貫入長 0）梁からは何も引かない。
+            if slab_contact_faces:
+                slab_deduction = sum(unary_union(rectangles).area for rectangles in slab_contact_faces.values())
+                reasons.append(f"重複を除いたスラブ接続部控除 {jis_round(slab_deduction, 2)} m²")
+
+            # 柱・床板が覆う同じ梁面を一度だけ控除する。側面は長手×高さ、
+            # 底面は長手×幅の矩形で保持し、柱の部分高さ・部分幅も実寸で切り取る。
+            contact_faces = {side: list(rectangles) for side, rectangles in slab_contact_faces.items()}
+            beam_z0, beam_z1 = m.pos_z - h / 2, m.pos_z + h / 2
             for adj in adjacent:
                 if adj.type != 'COL':
                     continue
@@ -1043,32 +1204,42 @@ class EstimationService:
                     )
                     continue
 
-                # 埋まっている区間の型枠面 = 貫入長 × (梁幅 + 梁せい×2)
-                # ＝ gross と同じ断面周長。柱側 _calc_column が引くのは
-                # 「梁の端面が塞ぐ柱の側面」で、これとは別の面（二重控除ではない）。
-                contact_area = penetration * (beam_width + h * 2)
+                col_z0 = adj.pos_z - (adj.height or 0) / 2
+                col_z1 = adj.pos_z + (adj.height or 0) / 2
+                start, stop = max(run0, col_run0), min(run1, col_run1)
+                candidate_faces = {}
+                z0, z1 = max(beam_z0, col_z0), min(beam_z1, col_z1)
+                if z1 > z0:
+                    for side, plane in (("-", cross0), ("+", cross1)):
+                        if col_cross0 <= plane + TOL and col_cross1 >= plane - TOL:
+                            candidate_faces[side] = box(start, z0, stop, z1)
+                cross_start, cross_stop = max(cross0, col_cross0), min(cross1, col_cross1)
+                if cross_stop > cross_start and col_z0 <= beam_z0 + TOL and col_z1 >= beam_z0 - TOL:
+                    candidate_faces["bottom"] = box(start, cross_start, stop, cross_stop)
+                contact_area = sum(rectangle.area for rectangle in candidate_faces.values())
+                if contact_area <= 0:
+                    continue
 
+                # 既存の柱1件ごとの1㎡資格を保つ。資格を満たした面だけをunionする。
+                # 柱側が控除する梁端面は、このgrossに含まない別の面。
                 if _exceeds_connection_threshold(contact_area):
-                    deduction += contact_area
-                    bottom_intervals.append((max(run0, col_run0), min(run1, col_run1)))
+                    for side, rectangle in candidate_faces.items():
+                        contact_faces.setdefault(side, []).append(rectangle)
                     reasons.append(
-                        f"柱({adj.name})接続 貫入{penetration:.3f}×断面周長"
-                        f"({beam_width:.3f}+{h:.3f}×2) = {jis_round(contact_area, 2)} m²"
-                        f" > {CONNECTION_THRESHOLD}m² → 控除"
+                        f"柱({adj.name})接続 貫入{penetration:.3f} mの実被覆面"
+                        f" = {jis_round(contact_area, 2)} m²"
+                        f" > {CONNECTION_THRESHOLD}m² → 控除対象"
                     )
                 else:
                     reasons.append(
-                        f"柱({adj.name})接続 貫入{penetration:.3f}×断面周長"
-                        f"({beam_width:.3f}+{h:.3f}×2) = {jis_round(contact_area, 2)} m²"
+                        f"柱({adj.name})接続 貫入{penetration:.3f} mの実被覆面"
+                        f" = {jis_round(contact_area, 2)} m²"
                         f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
                     )
 
-            bottom_length = 0.0
-            end = float('-inf')
-            for start, stop in sorted(bottom_intervals):
-                bottom_length += max(stop - max(start, end), 0.0)
-                end = max(end, stop)
-            bottom_deduction = beam_width * bottom_length
+            face_deductions = {side: unary_union(rectangles).area for side, rectangles in contact_faces.items()}
+            deduction = sum(face_deductions.values())
+            bottom_deduction = face_deductions.get("bottom", 0.0)
             net = max(gross - deduction, 0.0)
             # 控除前と控除後を必ず並べて残す（どちらか一方だけだと、
             # 控除が効いたのか式が変わったのかを後から追えない）
@@ -1126,11 +1297,29 @@ class EstimationService:
                 else:
                     reasons.append(f"開口({o.name}) {label}={jis_round(o_area, 2)} m² ≤ {opening_threshold}m² → 控除なし")
 
+            # 型枠は両面、コンクリートは開口1箇所の面積×壁厚を1回だけ控除する。
+            # 基準 第4編第2章第2節1(1)4。開口は既存の箇所数入力と同じ契約で数え、
+            # 同じoffsetで登録する一括countを勝手に幾何unionへ置き換えない。
+            opening_area = deduction / 2.0
+            # 0.9㎡×10等の加算誤差だけで、正当な全面開口をエラーにしない。
+            opening_exceeds_area = opening_area > one_side + 1e-9
+            if opening_area > 0:
+                deducted_volume = min(opening_area, one_side) * wall_thickness
+                concrete_vol = max(concrete_vol - deducted_volume, 0.0)
+                reasons.append(
+                    f"コンクリート開口控除 = {jis_round(min(opening_area, one_side), 3)} m²"
+                    f" × 壁厚{wall_thickness:.3f} m = {jis_round(deducted_volume, 3)} m³"
+                    "（第4編第2章第2節1(1)4）"
+                )
+                if opening_exceeds_area:
+                    reasons.insert(0, "開口面積が部材面積を超えるため体積控除は総体積を上限とした。開口の寸法・箇所数を要確認")
+
             net = gross - deduction
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='WAL',
                 gross_area=gross, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
+                has_error=opening_exceeds_area,
             )
         except Exception as e:
             return FormworkResult(
@@ -1155,22 +1344,6 @@ class EstimationService:
             area = w * d
             concrete_vol = w * d * h
 
-            # 耐圧盤・土間の底面（2026-08-06 S3）: 人が「底面型枠不要」を選んだ板は
-            # 計上しない（捨てコン直打ち）。スラブのA式は底面のみなので net=0。
-            # コンクリート体積は型枠と無関係に打つので不変。
-            # B式（spatial_queries の is_excluded_bottom）と同時に入れる＝A/B対称
-            if getattr(m, "bottom_face_policy", None) == "exclude":
-                return FormworkResult(
-                    member_id=str(m.id), member_name=m.name, member_type='SLB',
-                    gross_area=0, deduction=0, net_area=0,
-                    concrete_volume=concrete_vol,
-                    bottom_formwork=bottom_formwork('formula_a', excluded=area, reason='BOTTOM_FACE_EXCLUDED'),
-                    reasons=[
-                        f"耐圧盤指定: 底面型枠不要（捨てコン直打ち）。"
-                        f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない"
-                    ],
-                )
-
             deduction = 0.0
             reasons = [f"スラブ型枠 = 底面のみ = {w:.3f} × {d:.3f} = {jis_round(area, 2)} m²"]
 
@@ -1191,11 +1364,43 @@ class EstimationService:
                         f" ≤ {opening_threshold}m² → 控除なし"
                     )
 
+            # 床板の開口体積は底面型枠の要否と独立。既存の開口閾値と面積SSoTを
+            # 共用し、底面excludeの早期returnでも控除を飛ばさない。
+            volume_reasons = []
+            opening_exceeds_area = deduction > area + 1e-9
+            if deduction > 0:
+                deducted_volume = min(deduction, area) * h
+                concrete_vol = max(concrete_vol - deducted_volume, 0.0)
+                volume_reasons.append(
+                    f"コンクリート開口控除 = {jis_round(min(deduction, area), 3)} m²"
+                    f" × 板厚{h:.3f} m = {jis_round(deducted_volume, 3)} m³"
+                    f"（1箇所{opening_threshold}m²超・第4編第2章第2節1(1)4）"
+                )
+                if opening_exceeds_area:
+                    volume_reasons.insert(0, "開口面積が部材面積を超えるため体積控除は総体積を上限とした。開口の寸法・箇所数を要確認")
+
+            # 底面型枠不要は型枠数量だけを0にする。開口の体積控除は上で完了済み。
+            if getattr(m, "bottom_face_policy", None) == "exclude":
+                return FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type='SLB',
+                    gross_area=0, deduction=0, net_area=0,
+                    concrete_volume=concrete_vol,
+                    has_error=opening_exceeds_area,
+                    bottom_formwork=bottom_formwork('formula_a', excluded=area, reason='BOTTOM_FACE_EXCLUDED'),
+                    reasons=[
+                        *volume_reasons,
+                        f"耐圧盤指定: 底面型枠不要（捨てコン直打ち）。"
+                        f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない",
+                    ],
+                )
+
+            reasons = volume_reasons + reasons
             net = max(area - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='SLB',
                 gross_area=area, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
+                has_error=opening_exceeds_area,
                 bottom_formwork=bottom_formwork('formula_a', area, opening=deduction),
             )
         except Exception as e:
@@ -1227,7 +1432,7 @@ class EstimationService:
 
     @staticmethod
     def _calc_foundation_beam(m, w, h, d) -> FormworkResult:
-        """地中梁: 底面 + 両側面"""
+        """地中梁: 両側面と、明示的に不要指定されていない底面。"""
         try:
             if w > d:
                 span, beam_w = w, d
@@ -1238,11 +1443,20 @@ class EstimationService:
             gross = bottom + sides
             concrete_vol = beam_w * h * span
             reasons = [f"地中梁型枠 = 底面({beam_w:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2) = {jis_round(gross, 2)} m²"]
+            excluded_bottom = getattr(m, "bottom_face_policy", None) == "exclude"
+            if excluded_bottom:
+                gross = sides
+                reasons = [
+                    f"地中梁型枠 = 両側面({h:.3f}×{span:.3f}×2) = {jis_round(sides, 2)} m²",
+                    f"底面型枠不要の指定により、底面 {beam_w:.3f}×{span:.3f}"
+                    f" = {jis_round(bottom, 2)} m² は計上しない",
+                ]
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='FGB',
                 gross_area=gross, deduction=0, net_area=gross,
                 concrete_volume=concrete_vol, reasons=reasons,
-                bottom_formwork=bottom_formwork('formula_a', bottom),
+                bottom_formwork=(bottom_formwork('formula_a', excluded=bottom, reason='BOTTOM_FACE_EXCLUDED')
+                                 if excluded_bottom else bottom_formwork('formula_a', bottom)),
             )
         except Exception as e:
             return FormworkResult(

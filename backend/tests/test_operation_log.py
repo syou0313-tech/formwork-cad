@@ -596,7 +596,7 @@ class TestUndoDoesNotLieAboutWhatItRestored:
         assert resp.status_code == 200, resp.text
         assert (await async_db_session.execute(
             text("SELECT properties FROM members WHERE id = :id"),
-            {"id": str(member.id)})).scalar_one() == {"steps": 15}
+            {"id": str(member.id)})).scalar_one() == {"steps": 15, "human_modified": True}
 
         undo = await client.post("/api/operation-logs/undo",
                                  params={"project_id": str(project.id)},

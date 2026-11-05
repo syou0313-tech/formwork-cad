@@ -7,6 +7,7 @@ spatial_calculation_service_v2.py から抽出した定数・Enum・dataclass群
 
 from dataclasses import dataclass
 from enum import Enum
+from math import isfinite
 
 
 # =============================================================================
@@ -17,8 +18,8 @@ class CalculationMode(Enum):
     """
     積算モード定義
 
-    STANDARD: 公共建築数量積算基準準拠（契約用）
-    NET: 幾何学的実数量（施工管理・材料手配用）
+    STANDARD: 実装済みの基準規則と案件設定による積算
+    NET: 控除下限を適用しない形状計算（施工面全体の実測値ではない）
     DIFF: 差分分析（収益性予測用）
     """
     STANDARD = "standard"
@@ -44,7 +45,7 @@ def resolve_small_opening_threshold(settings) -> float:
         value = float(raw)
     except (TypeError, ValueError):
         return SMALL_OPENING_THRESHOLD
-    if value < 0:
+    if isinstance(raw, bool) or not isfinite(value) or value < 0:
         return SMALL_OPENING_THRESHOLD
     return value
 

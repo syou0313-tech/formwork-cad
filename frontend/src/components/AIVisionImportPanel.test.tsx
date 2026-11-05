@@ -1,6 +1,7 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ActiveImportTask } from '@/store/useProjectStore';
 
 const mocks = vi.hoisted(() => ({
     importAI: vi.fn(),
@@ -51,7 +52,7 @@ const storeState = {
         floors: [{ id: 'floor-1', name: '1F', members: [] }],
     },
     currentFloorId: 'floor-1',
-    activeImportTask: null,
+    activeImportTask: null as ActiveImportTask | null,
     fetchProject: mocks.fetchProject,
 };
 
@@ -79,6 +80,7 @@ function localDrawingInput(container: HTMLElement): HTMLInputElement {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    storeState.activeImportTask = null;
     mocks.drawingsList.mockResolvedValue({
         drawings: [{ id: 'drawing-1', filename: 'stored.pdf', page_count: 2, size_bytes: 1000 }],
     });
@@ -90,6 +92,37 @@ beforeEach(() => {
 });
 
 describe('AIVisionImportPanelの取込元', () => {
+    it.each(['PENDING', 'RUNNING'] as const)('同じ案件の%s取込を追跡中は通信断でも二重送信しない', async status => {
+        storeState.activeImportTask = {
+            taskId: 'active-task', projectId: 'project-1', floorId: 'floor-1',
+            startedAt: Date.now(), status, lastResult: null, stalledSince: null,
+            statusUnavailable: true,
+        };
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const storedOption = await screen.findByRole('option', { name: /stored\.pdf/ });
+        fireEvent.change(storedOption.parentElement!, { target: { value: 'drawing-1' } });
+        const button = screen.getByRole('button', { name: /AI解析を開始/ });
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+        expect(mocks.importAI).not.toHaveBeenCalled();
+        expect(mocks.importDxf).not.toHaveBeenCalled();
+        expect(screen.getByText(/進行中の取込が完了してから/)).toBeInTheDocument();
+    });
+
+    it.each(['COMPLETED', 'FAILED'] as const)('%sの完了カードが残っていても次の取込を始められる', async status => {
+        storeState.activeImportTask = {
+            taskId: 'finished-task', projectId: 'project-1', floorId: 'floor-1',
+            startedAt: Date.now(), status, lastResult: null, stalledSince: null,
+        };
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        const storedOption = await screen.findByRole('option', { name: /stored\.pdf/ });
+        fireEvent.change(storedOption.parentElement!, { target: { value: 'drawing-1' } });
+        const button = screen.getByRole('button', { name: /AI解析を開始/ });
+        expect(button).not.toBeDisabled();
+        fireEvent.click(button);
+        await waitFor(() => expect(mocks.importAI).toHaveBeenCalledOnce());
+    });
+
     it('新しいローカル図面を選ぶと、以前の保管済みdrawing_idを送らない', async () => {
         const { container } = render(<AIVisionImportPanel onClose={mocks.onClose} />);
 

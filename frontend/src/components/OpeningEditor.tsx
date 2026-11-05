@@ -1,368 +1,242 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { useProjectStore, Opening } from '@/store/useProjectStore';
-import { openingsApi } from '@/services/api';
+import { openingsApi, apiErrorMessage, type OpeningListResponse, type OpeningPayload } from '@/services/api';
 import { toast } from 'sonner';
 
-interface OpeningEditorProps {
-    memberId: string;
-    /** 部材種別。控除の効き方が型で違うため、それを画面に書くために受け取る */
-    memberType?: string;
+interface OpeningEditorProps { memberId: string; memberType?: string; }
+const OPENING_TYPES = [{ value: 'WINDOW', label: '窓' }, { value: 'DOOR', label: 'ドア' }, { value: 'OTHER', label: 'その他' }];
+const emptyForm = () => ({
+    type: 'WINDOW', name: '', shape: 'rect' as 'rect' | 'circle', diameter: '0.6',
+    count: '1', width: '1.0', height: '1.0', offset_x: '0', offset_z: '0',
+});
+type OpeningForm = ReturnType<typeof emptyForm>;
+
+function requiredNumber(value: string, label: string, positive = false): number {
+    const number = Number(value);
+    if (!value.trim() || !Number.isFinite(number) || (positive && number <= 0)) {
+        throw new Error(`${label}は${positive ? '0より大きい' : '有限の'}数値で入力してください`);
+    }
+    return number;
 }
-
-// 控除の効き方（公共建築数量積算基準）。0.5m²以下は控除しない点も含めて明示する。
-// 「入力したのにいくら減るのか分からない」を無くすための説明で、計算はバックエンド側が正典
-const DEDUCTION_HINTS: Record<string, string> = {
-    WAL: '0.5m²を超える開口を両面（×2）控除します',
-    SLB: '0.5m²を超える開口を底面（×1）控除します',
-};
-
-const OPENING_TYPES = [
-    { value: 'WINDOW', label: '窓' },
-    { value: 'DOOR', label: 'ドア' },
-    { value: 'OTHER', label: 'その他' },
-];
 
 export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
     const { currentProject, fetchProject } = useProjectStore();
     const [openings, setOpenings] = useState<Opening[]>([]);
-    // バックエンドが返す「この部材型では数量に反映されない」注意書き。
-    // 画面に出さないと、登録できたこと＝数量に効いたこと、と誤解される。
-    // reflected=false のとき type_notice は開口0件でも返る（登録前に気づける）
     const [typeNotice, setTypeNotice] = useState<string | null>(null);
     const [reflected, setReflected] = useState(true);
-    const [isLoading, setIsLoading] = useState(false);
-    const [isAdding, setIsAdding] = useState(false);
-    const [newType, setNewType] = useState('WINDOW');
-    const [newName, setNewName] = useState('');
-    // S9: 形状（矩形/円形φ）と個数。円形は直径だけを入力しサーバが π/4·d² を計算する。
-    // 個数>1 は一括投入API（「マンホールφ600×12」を1操作にする）
-    const [newShape, setNewShape] = useState<'rect' | 'circle'>('rect');
-    const [newDiameter, setNewDiameter] = useState('0.6');
-    const [newCount, setNewCount] = useState('1');
-    const [newWidth, setNewWidth] = useState('1.0');
-    const [newHeight, setNewHeight] = useState('1.0');
-    const [newOffsetX, setNewOffsetX] = useState('0');
-    const [newOffsetZ, setNewOffsetZ] = useState('0');
+    const [threshold, setThreshold] = useState<number | null>(null);
+    const [isLoading, setIsLoading] = useState(true);
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [reload, setReload] = useState(0);
+    const [isFormOpen, setIsFormOpen] = useState(false);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [form, setForm] = useState<OpeningForm>(emptyForm);
+    const [busy, setBusy] = useState(false);
+    const busyRef = useRef(false);
+    const activeMember = useRef(memberId);
+    activeMember.current = memberId;
+    const formId = useId();
 
-    // Fetch openings when memberId changes
+    const applyList = (data: OpeningListResponse) => {
+        setOpenings(data.openings);
+        setTypeNotice(data.type_notice ?? data.warning ?? null);
+        setReflected(data.is_quantity_reflected !== false);
+        setThreshold(Number.isFinite(data.small_opening_threshold_m2) ? data.small_opening_threshold_m2 : null);
+        setLoadError(null);
+    };
+
     useEffect(() => {
         let cancelled = false;
-        const fetchOpenings = async () => {
-            setIsLoading(true);
-            try {
-                const data = await openingsApi.list(memberId);
-                if (!cancelled) {
-                    setOpenings(data.openings || []);
-                    setTypeNotice(data.type_notice ?? data.warning ?? null);
-                    setReflected(data.is_quantity_reflected !== false);
-                }
-            } catch {
-                if (!cancelled) {
-                    setOpenings([]);
-                    setTypeNotice(null);
-                    setReflected(true);
-                }
-            } finally {
-                if (!cancelled) {
-                    setIsLoading(false);
-                }
-            }
-        };
-        fetchOpenings();
+        setIsLoading(true);
+        setLoadError(null);
+        setEditingId(null);
+        setIsFormOpen(false);
+        setForm(emptyForm());
+        openingsApi.list(memberId).then(data => {
+            if (!cancelled) applyList(data);
+        }).catch(error => {
+            if (!cancelled) setLoadError(apiErrorMessage(error, '開口一覧を取得できませんでした'));
+        }).finally(() => {
+            if (!cancelled) setIsLoading(false);
+        });
         return () => { cancelled = true; };
-    }, [memberId]);
+    }, [memberId, reload]);
 
-    const handleAdd = async () => {
-        if (!currentProject) return;
+    const closeForm = () => { setIsFormOpen(false); setEditingId(null); setForm(emptyForm()); };
+    const editOpening = (opening: Opening) => {
+        if (busyRef.current) return;
+        setEditingId(opening.id);
+        setForm({
+            type: opening.type, name: opening.name ?? '', shape: opening.shape ?? 'rect',
+            diameter: String(opening.diameter ?? opening.width), count: '1',
+            width: String(opening.width), height: String(opening.height),
+            offset_x: String(opening.offset_x), offset_z: String(opening.offset_z),
+        });
+        setIsFormOpen(true);
+    };
 
-        const payload = {
-            type: newType,
-            name: newName.trim() || undefined,
-            shape: newShape,
-            ...(newShape === 'circle'
-                ? { diameter: parseFloat(newDiameter) || 0 }
-                : {
-                    width: parseFloat(newWidth) || 1.0,
-                    height: parseFloat(newHeight) || 1.0,
-                }),
-            offset_x: parseFloat(newOffsetX) || 0,
-            offset_z: parseFloat(newOffsetZ) || 0,
-        };
-        if (newShape === 'circle' && !(parseFloat(newDiameter) > 0)) {
-            toast.error('円形開口には直径（m）を正の値で入力してください');
-            return;
-        }
-        const count = Math.max(1, parseInt(newCount) || 1);
+    const refreshAfterChange = async (id: string, projectId: string) => {
+        // 削除・位置変更後は、残った開口の重複警告も再評価された一覧を読む。
+        const [listResult, projectResult] = await Promise.allSettled([openingsApi.list(id), fetchProject(projectId)]);
+        if (activeMember.current !== id) return;
+        if (listResult.status === 'fulfilled') applyList(listResult.value);
+        else setLoadError('変更は保存しましたが、開口一覧を再取得できませんでした。再読み込みしてください');
+        if (projectResult.status === 'rejected') toast.warning('変更は保存しましたが、案件情報の更新に失敗しました');
+    };
 
+    const handleSave = async () => {
+        if (!currentProject || busyRef.current) return;
+        let payload: OpeningPayload;
+        let count: number;
+        try {
+            count = editingId ? 1 : requiredNumber(form.count, '個数', true);
+            if (!Number.isInteger(count) || count > 200) throw new Error('個数は1〜200の整数で入力してください');
+            payload = {
+                type: form.type, name: form.name.trim() || undefined, shape: form.shape,
+                ...(form.shape === 'circle'
+                    ? { diameter: requiredNumber(form.diameter, '直径', true) }
+                    : { width: requiredNumber(form.width, '幅', true), height: requiredNumber(form.height, '高さ', true) }),
+                offset_x: requiredNumber(form.offset_x, '位置X'), offset_z: requiredNumber(form.offset_z, '位置Z'),
+            };
+        } catch (error) { toast.error((error as Error).message); return; }
+        const id = memberId;
+        const projectId = currentProject.id;
+        busyRef.current = true;
+        setBusy(true);
         try {
             let warning: string | null | undefined;
-            if (count > 1) {
-                // 同一仕様のN個はサーバ側で展開（12回の操作を1回にする）
-                const res = await openingsApi.bulkCreate(currentProject.id,
-                    [{ ...payload, member_id: memberId, count }]);
-                warning = res.warnings?.[0];
-                toast.success(res.message);
+            if (editingId) {
+                const updated = await openingsApi.update(editingId, payload);
+                warning = updated?.warning;
+            } else if (count > 1) {
+                const result = await openingsApi.bulkCreate(projectId, [{ ...payload, member_id: id, count }]);
+                warning = result.warnings?.[0];
             } else {
-                const created = await openingsApi.create(memberId, payload);
+                const created = await openingsApi.create(id, payload);
                 warning = created?.warning;
-                if (!warning) toast.success('開口部を追加しました');
             }
-            // Refresh openings list
-            const data = await openingsApi.list(memberId);
-            setOpenings(data.openings || []);
-            setTypeNotice(data.type_notice ?? data.warning ?? warning ?? null);
-            setReflected(data.is_quantity_reflected !== false);
-            // Refresh project to update calculations
-            await fetchProject(currentProject.id);
-            setIsAdding(false);
-            resetForm();
-            // 数量に反映されない部材型なら成功トーストで終わらせない
-            // （「追加しました」だけだと数量に効いたと読める）
-            if (warning) {
-                toast.warning(warning);
-            }
-        } catch (e) {
-            const err = e as { response?: { data?: { error?: { message?: string } } } };
-            toast.error(err.response?.data?.error?.message || '開口部の追加に失敗しました');
-        }
+            toast.success(editingId ? '開口部を更新しました' : '開口部を追加しました');
+            if (activeMember.current === id) closeForm();
+            if (warning) toast.warning(warning);
+            await refreshAfterChange(id, projectId);
+        } catch (error) { toast.error(apiErrorMessage(error, '開口部の保存に失敗しました')); }
+        finally { busyRef.current = false; setBusy(false); }
     };
 
     const handleDelete = async (openingId: string) => {
-        if (!currentProject) return;
-
+        if (!currentProject || busyRef.current) return;
+        const id = memberId;
+        busyRef.current = true;
+        setBusy(true);
         try {
             await openingsApi.delete(openingId);
-            setOpenings(prev => prev.filter(o => o.id !== openingId));
-            await fetchProject(currentProject.id);
+            if (activeMember.current === id && editingId === openingId) closeForm();
+            await refreshAfterChange(id, currentProject.id);
             toast.success('開口部を削除しました');
-        } catch {
-            toast.error('開口部の削除に失敗しました');
-        }
+        } catch (error) { toast.error(apiErrorMessage(error, '開口部の削除に失敗しました')); }
+        finally { busyRef.current = false; setBusy(false); }
     };
 
-    const resetForm = () => {
-        setNewType('WINDOW');
-        setNewName('');
-        setNewShape('rect');
-        setNewDiameter('0.6');
-        setNewCount('1');
-        setNewWidth('1.0');
-        setNewHeight('1.0');
-        setNewOffsetX('0');
-        setNewOffsetZ('0');
-    };
+    const inputClass = 'w-full min-w-0 bg-secondary border border-border rounded px-1 py-0.5 text-xs';
+    const numberField = (key: keyof OpeningForm, label: string, integer = false) => (
+        <div className="min-w-0">
+            <label htmlFor={`${formId}-${key}`} className="text-[10px] text-gray-500">{label}</label>
+            <input id={`${formId}-${key}`} className={inputClass} type="number" step={integer ? '1' : 'any'}
+                min={integer ? '1' : undefined} max={integer ? '200' : undefined}
+                value={form[key]} onChange={event => setForm(previous => ({ ...previous, [key]: event.target.value }))} />
+        </div>
+    );
 
-    if (isLoading) {
-        return (
-            <div className="px-4 py-2">
-                <p className="text-xs text-gray-500">開口を読み込み中…</p>
-            </div>
-        );
-    }
-
+    if (isLoading) return <p className="px-4 py-2 text-xs text-gray-500" role="status">開口を読み込み中…</p>;
     return (
-        <div className="border-t border-border">
-            <div className="px-4 py-2 flex items-center justify-between">
-                <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-                    開口部 ({openings.length})
-                    {/* 反映されない型は見出しの時点で分かるようにする。
-                        一覧を下まで読まないと気づけない、を作らない */}
-                    {!reflected && (
-                        <span className="normal-case tracking-normal text-[10px] font-bold px-1.5 py-0.5 rounded bg-yellow-900/50 text-yellow-300 border border-yellow-700/50">
-                            数量に反映なし
-                        </span>
-                    )}
+        <div className="min-w-0 border-t border-border">
+            <div className="px-4 py-2 flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-gray-400 flex flex-wrap items-center gap-1.5">
+                    {loadError ? '開口部（取得失敗）' : `開口部 (${openings.length})`}
+                    {!loadError && !reflected && <span className="text-yellow-300">数量に反映なし</span>}
                 </h4>
-                <button
-                    className="text-xs text-blue-400 hover:text-blue-300"
-                    onClick={() => setIsAdding(!isAdding)}
-                >
-                    {isAdding ? 'キャンセル' : '+ 追加'}
+                <button className="text-xs text-blue-400 disabled:opacity-50" disabled={busy || !!loadError}
+                    onClick={() => { if (isFormOpen) closeForm(); else { closeForm(); setIsFormOpen(true); } }}>
+                    {isFormOpen ? 'キャンセル' : '+ 追加'}
                 </button>
             </div>
-
-            {/* 控除の効き方を明示する。壁は両面・スラブは底面1面と扱いが違う */}
-            {reflected && memberType && DEDUCTION_HINTS[memberType] && (
-                <p className="px-4 pb-1 text-[10px] text-gray-500">
-                    {DEDUCTION_HINTS[memberType]}
-                </p>
-            )}
-
-            {/* 反映されない部材型の説明。
-                開口が既にある＝数量が実際にその分多いままなので強く（黄色バナー）、
-                0件なら「登録しても効かない」の事前注意なので弱く（灰色）出す。
-                どちらの場合も必ず画面に出す＝この文言に到達できない経路を作らない */}
-            {!reflected && typeNotice && (
-                openings.length > 0 ? (
-                    <p className="mx-4 mb-2 px-2 py-1 rounded text-[11px] bg-yellow-900/40 text-yellow-300 border border-yellow-700/50">
-                        ⚠️ {typeNotice}（この部材の型枠面積は開口{openings.length}件分だけ多いままです）
-                    </p>
-                ) : (
-                    <p className="px-4 pb-2 text-[10px] text-gray-500 leading-relaxed">
-                        {typeNotice}
-                    </p>
-                )
-            )}
-
-            {isAdding && (
-                <div className="mx-4 mb-2 p-2 bg-secondary/50 rounded border border-border">
-                    <div className="grid grid-cols-2 gap-1 mb-1">
-                        <div>
-                            <label className="text-[10px] text-gray-500">種別</label>
-                            <select
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                value={newType}
-                                onChange={e => setNewType(e.target.value)}
-                            >
-                                {OPENING_TYPES.map(t => (
-                                    <option key={t.value} value={t.value}>{t.label}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] text-gray-500">符号</label>
-                            <input
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                placeholder="W1, D1..."
-                                value={newName}
-                                onChange={e => setNewName(e.target.value)}
-                            />
-                        </div>
-                        <div>
-                            <label className="text-[10px] text-gray-500">形状</label>
-                            <select
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                value={newShape}
-                                onChange={e => setNewShape(e.target.value as 'rect' | 'circle')}
-                                title="円形（マンホール等）は直径だけを入力します"
-                            >
-                                <option value="rect">矩形</option>
-                                <option value="circle">円形（φ）</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] text-gray-500"
-                                title="同じ仕様をまとめて入れる（例: マンホールφ600×12）">個数</label>
-                            <input
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                type="number"
-                                min="1"
-                                step="1"
-                                value={newCount}
-                                onChange={e => setNewCount(e.target.value)}
-                            />
-                        </div>
-                        {newShape === 'circle' ? (
-                            <div>
-                                <label className="text-[10px] text-gray-500">直径φ (m)</label>
-                                <input
-                                    className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                    type="number"
-                                    step="0.01"
-                                    value={newDiameter}
-                                    onChange={e => setNewDiameter(e.target.value)}
-                                />
-                            </div>
-                        ) : (
-                            <>
-                                <div>
-                                    <label className="text-[10px] text-gray-500">幅 (m)</label>
-                                    <input
-                                        className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                        type="number"
-                                        step="0.01"
-                                        value={newWidth}
-                                        onChange={e => setNewWidth(e.target.value)}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-[10px] text-gray-500">高さ (m)</label>
-                                    <input
-                                        className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                        type="number"
-                                        step="0.01"
-                                        value={newHeight}
-                                        onChange={e => setNewHeight(e.target.value)}
-                                    />
-                                </div>
-                            </>
-                        )}
-                        <div>
-                            <label className="text-[10px] text-gray-500">位置X (m)</label>
-                            <input
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                type="number"
-                                step="0.01"
-                                value={newOffsetX}
-                                onChange={e => setNewOffsetX(e.target.value)}
-                            />
-                        </div>
-                        <div>
-                            <label className="text-[10px] text-gray-500">位置Z (m)</label>
-                            <input
-                                className="w-full bg-secondary border border-border rounded px-1 py-0.5 text-xs"
-                                type="number"
-                                step="0.01"
-                                value={newOffsetZ}
-                                onChange={e => setNewOffsetZ(e.target.value)}
-                            />
-                        </div>
-                    </div>
-                    <button
-                        className="w-full text-xs bg-blue-600 hover:bg-blue-500 text-white rounded py-1 mt-1"
-                        onClick={handleAdd}
-                    >
-                        {reflected ? '開口を追加' : '開口を追加（数量には反映されません）'}
-                    </button>
+            {loadError ? (
+                <div className="px-4 pb-2 text-xs text-red-300" role="alert">
+                    <p>{loadError}</p><button className="mt-1 underline" disabled={busy} onClick={() => setReload(value => value + 1)}>再読み込み</button>
                 </div>
-            )}
-
-            <div className="px-4 pb-2 space-y-1">
-                {openings.map(opening => {
-                    const area = opening.area ?? (opening.width * opening.height);
-                    // 控除されたかは「0.5m² 超」だけでは決まらない。
-                    // 反映対象外の部材型では面積がいくら大きくても1m²も引かれていない。
-                    // ここで (deduct) と出すと行単位で嘘をつくことになる
-                    const isDeducted = reflected && (opening.is_deducted ?? area > 0.5);
-                    const typeLabel = OPENING_TYPES.find(t => t.value === opening.type)?.label || opening.type;
-
-                    return (
-                        <div
-                            key={opening.id}
-                            className="flex items-center justify-between py-1 px-2 rounded text-xs bg-secondary/30 group"
-                        >
-                            <div className="flex items-center gap-2">
-                                <span className={`inline-block w-2 h-2 rounded-full ${!reflected ? 'bg-yellow-400' : isDeducted ? 'bg-red-400' : 'bg-green-400'}`} />
-                                <span className="text-gray-300 font-mono">
-                                    {opening.name || typeLabel}
-                                </span>
-                                <span className="text-gray-500">
-                                    {opening.shape === 'circle'
-                                        ? `φ${opening.diameter ?? opening.width}m`
-                                        : `${opening.width}×${opening.height}m`}
-                                </span>
-                                <span className={`text-[10px] ${!reflected ? 'text-yellow-400' : isDeducted ? 'text-red-400' : 'text-green-400'}`}>
-                                    {area.toFixed(2)}m²{' '}
-                                    {!reflected ? '（反映なし）' : isDeducted ? '（控除）' : '（0.5m²以下・控除なし）'}
-                                </span>
-                            </div>
-                            <button
-                                className="text-gray-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
-                                onClick={() => handleDelete(opening.id)}
-                                title="削除"
-                            >
-                                x
-                            </button>
-                        </div>
-                    );
-                })}
-
-                {openings.length === 0 && !isAdding && (
-                    <p className="text-xs text-gray-500">開口はありません</p>
+            ) : <>
+                {reflected && (memberType === 'WAL' || memberType === 'SLB') && (
+                    <p className="px-4 pb-1 text-[11px] text-gray-400 break-words">
+                        {threshold === null ? '案件の控除閾値を確認できません' :
+                            `案件の控除閾値: ${threshold}m²。これを超える開口を${memberType === 'WAL' ? '両面（×2）' : '底面（×1）'}控除します`}
+                    </p>
                 )}
-            </div>
+                {!reflected && typeNotice && <p className={`mx-4 mb-2 text-[11px] break-words ${openings.length ? 'text-yellow-300' : 'text-gray-400'}`}>{typeNotice}</p>}
+                {memberType === 'WAL' && (isFormOpen || openings.some(opening => opening.placement_warning)) && (
+                    <p className="mx-4 mb-2 text-[11px] text-yellow-300 break-words">
+                        複数個の一括追加は同じ位置に登録されます。壁の開口は「編集」で1件ずつ実際の位置へ修正し、配置の警告を解消してください。
+                    </p>
+                )}
+                {isFormOpen && (
+                    <fieldset disabled={busy} className="mx-4 mb-2 min-w-0 p-2 bg-secondary/50 rounded border border-border">
+                        <legend className="text-xs">{editingId ? '開口を編集' : '開口を追加'}</legend>
+                        <div className="grid grid-cols-2 gap-2 mb-1">
+                            <div className="min-w-0">
+                                <label htmlFor={`${formId}-type`} className="text-[10px] text-gray-500">種別</label>
+                                <select id={`${formId}-type`} className={inputClass} value={form.type} onChange={event => setForm(previous => ({ ...previous, type: event.target.value }))}>
+                                    {!OPENING_TYPES.some(type => type.value === form.type) && <option value={form.type}>{form.type}</option>}
+                                    {OPENING_TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
+                                </select>
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor={`${formId}-name`} className="text-[10px] text-gray-500">符号</label>
+                                <input id={`${formId}-name`} className={inputClass} value={form.name} onChange={event => setForm(previous => ({ ...previous, name: event.target.value }))} />
+                            </div>
+                            <div className="min-w-0">
+                                <label htmlFor={`${formId}-shape`} className="text-[10px] text-gray-500">形状</label>
+                                <select id={`${formId}-shape`} className={inputClass} value={form.shape} onChange={event => setForm(previous => ({ ...previous, shape: event.target.value as 'rect' | 'circle' }))}>
+                                    <option value="rect">矩形</option><option value="circle">円形（φ）</option>
+                                </select>
+                            </div>
+                            {!editingId && numberField('count', '個数', true)}
+                            {form.shape === 'circle' ? numberField('diameter', '直径φ (m)') : <>{numberField('width', '幅 (m)')}{numberField('height', '高さ (m)')}</>}
+                            {numberField('offset_x', '位置X (m)')}{numberField('offset_z', '位置Z (m)')}
+                        </div>
+                        <button className="w-full text-xs bg-blue-600 text-white rounded py-1 mt-1 disabled:opacity-50" onClick={handleSave}>
+                            {busy ? '保存中…' : editingId ? '変更を保存' : reflected ? '開口を追加' : '開口を追加（数量には反映されません）'}
+                        </button>
+                    </fieldset>
+                )}
+                <div className="px-4 pb-2 space-y-2">
+                    {openings.map(opening => {
+                        const area = opening.area ?? opening.width * opening.height;
+                        const isDeducted = reflected && opening.is_deducted === true;
+                        const typeLabel = OPENING_TYPES.find(type => type.value === opening.type)?.label || opening.type;
+                        return (
+                            <div key={opening.id} className="min-w-0 py-1 px-2 rounded text-xs bg-secondary/30">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1 break-words">
+                                        <span className="text-gray-300 break-all">{opening.name || typeLabel}</span>
+                                        <span className="text-gray-400">{opening.shape === 'circle' ? `φ${opening.diameter ?? opening.width}m` : `${opening.width}×${opening.height}m`}</span>
+                                        <span className={!reflected ? 'text-yellow-400' : isDeducted ? 'text-red-400' : 'text-green-400'}>
+                                            {area.toFixed(2)}m² {!reflected ? '（反映なし）' : opening.is_deducted == null ? '（控除判定未取得）' : isDeducted ? '（控除）' : '（控除なし）'}
+                                        </span>
+                                        <span className="text-gray-400">位置 X: {opening.offset_x}m / Z: {opening.offset_z}m</span>
+                                    </div>
+                                    <div className="flex gap-3 shrink-0">
+                                        <button className="text-blue-400 disabled:opacity-50" disabled={busy} onClick={() => editOpening(opening)} aria-label={`${opening.name || typeLabel}を編集`}>編集</button>
+                                        <button className="text-red-400 disabled:opacity-50" disabled={busy} onClick={() => handleDelete(opening.id)} aria-label={`${opening.name || typeLabel}を削除`}>削除</button>
+                                    </div>
+                                </div>
+                                {opening.placement_warning && <p role="alert" className="mt-1 text-yellow-300 break-words">{opening.placement_warning}</p>}
+                            </div>
+                        );
+                    })}
+                    {openings.length === 0 && !isFormOpen && <p className="text-xs text-gray-500">開口はありません</p>}
+                </div>
+            </>}
         </div>
     );
 }

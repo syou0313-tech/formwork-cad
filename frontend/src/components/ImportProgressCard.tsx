@@ -51,7 +51,7 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
     const finished = task.status === 'COMPLETED' || task.status === 'FAILED';
     const failed = task.status === 'FAILED';
     const currentStep = finished ? STEPS.length - 1 : stepIndexOf(r.phase, progress);
-    const stalled = !finished && task.stalledSince !== null;
+    const stalled = !finished && !task.statusUnavailable && task.stalledSince !== null;
 
     return (
         <div className={
@@ -128,6 +128,14 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
             {r.ai_note && !finished && (
                 <div className="mt-2 p-2 rounded border border-amber-600/40 bg-amber-900/10 text-xs text-amber-200">
                     ⏳ {r.ai_note}
+                </div>
+            )}
+
+            {task.statusUnavailable && !finished && (
+                <div role="status" className="mt-2 p-2 rounded border border-amber-600/60 bg-amber-900/20 text-xs text-amber-300">
+                    進捗を確認できません。接続が戻ると自動で確認します。
+                    処理が続いている可能性があるため、同じ図面を再取込しないでください。
+                    接続が戻らない場合はログイン状態と通信環境を確認してください。
                 </div>
             )}
 

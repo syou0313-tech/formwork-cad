@@ -20,7 +20,8 @@ from src.api.deps import (
 )
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Member, Opening, User
-from src.services.calculation_constants import OPENING_AWARE_TYPES
+from src.services.calculation_constants import OPENING_AWARE_TYPES, resolve_small_opening_threshold
+from src.services.opening_input_review import review_wall_openings
 from src.services.opening_service import OpeningProcessingService
 from src.services.operation_log_service import (
     build_entry,
@@ -79,6 +80,7 @@ class OpeningResponse(BaseModel):
     # 登録自体は拒否しない（図面上は実在する開口なので記録は残す）が、
     # 「保存された＝数量に効いた」と誤解させないため画面へ返す
     warning: str | None = None
+    placement_warning: str | None = None
 
 
 # ============================================================
@@ -198,10 +200,12 @@ def _resolve_shape(opening_in: OpeningCreate) -> dict:
     """
     import math
 
+    if not all(math.isfinite(v) for v in (opening_in.offset_x, opening_in.offset_z)):
+        raise HTTPException(status_code=422, detail="開口の位置には有限の数値（m）を指定してください")
     shape = (opening_in.shape or "rect").lower()
     if shape == "circle":
         d = opening_in.diameter
-        if d is None or d <= 0:
+        if d is None or not math.isfinite(d) or d <= 0 or not math.isfinite(math.pi / 4.0 * d * d):
             raise HTTPException(
                 status_code=422,
                 detail="円形開口には直径（diameter・m）を正の値で指定してください")
@@ -211,16 +215,20 @@ def _resolve_shape(opening_in: OpeningCreate) -> dict:
         raise HTTPException(
             status_code=422,
             detail=f"開口の形状は 'rect' か 'circle' です（{opening_in.shape}）")
-    if opening_in.width is None or opening_in.height is None:
+    if (opening_in.width is None or opening_in.height is None
+            or not math.isfinite(opening_in.width) or not math.isfinite(opening_in.height)
+            or opening_in.width <= 0 or opening_in.height <= 0
+            or not math.isfinite(opening_in.width * opening_in.height)):
         raise HTTPException(
             status_code=422,
-            detail="矩形開口には width と height（m）を指定してください")
+            detail="矩形開口には幅と高さ（m）を有限の正の値で指定してください")
     return {"shape": None, "diameter": None,
             "width": opening_in.width, "height": opening_in.height,
             "area": None}
 
 
-def _to_response(opening: Opening, warning: str | None = None) -> OpeningResponse:
+def _to_response(opening: Opening, warning: str | None = None,
+                 placement_warning: str | None = None) -> OpeningResponse:
     return OpeningResponse(
         id=opening.id,
         member_id=opening.member_id,
@@ -237,6 +245,7 @@ def _to_response(opening: Opening, warning: str | None = None) -> OpeningRespons
         edge_area=opening.edge_area,
         geometry_2d=_get_geometry_2d_wkt(opening),
         warning=warning,
+        placement_warning=placement_warning,
     )
 
 
@@ -263,10 +272,12 @@ async def list_openings(
     # 追加時に一度警告を出しただけでは、後から画面を開いた人には分からない
     warning = unsupported_type_warning(member.type)
     reflected = warning is None
+    placement = review_wall_openings(member, openings)
 
     return {
-        "openings": [_to_response(o, warning) for o in openings],
+        "openings": [_to_response(o, warning, placement.get(str(o.id))) for o in openings],
         "total": len(openings),
+        "small_opening_threshold_m2": resolve_small_opening_threshold(member.floor.project.settings),
         # 既存契約の維持: 「登録済みの開口が実際に無視されている」ときだけ非 null。
         # 画面はこれを警告バナー（強）として出す
         "warning": warning if openings else None,
@@ -505,6 +516,13 @@ async def update_opening(
     opening.area = resolved["area"]
     opening.offset_x = opening_in.offset_x
     opening.offset_z = opening_in.offset_z
+
+    # ensure_wkt_for_project はNULLまたは下端Zの変化で再生成する。
+    # 横位置・幅・形状の訂正でも旧solidを再利用しないよう派生形状を無効化する。
+    if any(before.get(key) != getattr(opening, key) for key in
+           ("shape", "diameter", "width", "height", "offset_x", "offset_z")):
+        opening.geometry = None
+        opening.geometry_2d = None
 
     await db.flush()
     project_id = member.floor.project.id

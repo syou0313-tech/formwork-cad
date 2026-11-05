@@ -51,7 +51,7 @@ def make_opening(**kwargs) -> SimpleNamespace:
 # ============================================================
 
 class TestCalcColumn:
-    """柱型枠面積: 周長 × 高さ。梁取付部 1.0m² 以下は控除なし"""
+    """柱型枠面積: 周長 × 高さ。同幅柱梁を除き接続部 1.0m² 以下は控除なし"""
 
     def test_basic_column(self):
         """基本: 0.6×0.6×H3.0 → 周長 2.4 × 3.0 = 7.2 m²"""
@@ -150,12 +150,11 @@ class TestCalcBeam:
         assert r.net_area < r.gross_area
 
     def test_slab_deduction_below_threshold(self):
-        """スラブ接続 ≤ 1.0m² → 控除なし（短スパン）"""
+        """梁と床板は小接続も控除（基準 第4編第2章第2節1(2)2）"""
         beam = make_member(type="GIR", width=1.5, height=0.3, depth=0.25)
         slab = make_member(type="SLB", width=1.5, height=0.12, depth=1.0)
         r = EstimationService._calc_beam(beam, 1.5, 0.3, 0.25, [slab])
-        # slab_deduct = 0.12 × 1.5 × 2 = 0.36 ≤ 1.0 → 控除なし
-        assert r.deduction == 0
+        assert r.deduction == pytest.approx(0.12 * 1.5 * 2)
 
     def test_beam_member_type_preserved(self):
         """部材タイプが FormworkResult に保持されること"""

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import math
 from dataclasses import dataclass, field
 from typing import Any, Sequence
@@ -465,6 +466,11 @@ class TiledExtractionService:
             value = member.get(field_name)
             if value is not None and cls._finite_number(value) is None:
                 raise _InvalidMemberNumeric(field_name)
+
+        if isinstance(member.get("input_evidence"), dict):
+            from src.services.extraction_validation_service import ExtractionValidationService
+            if ExtractionValidationService.validate_numeric_input({"members": [member]}) is not None:
+                raise _InvalidMemberNumeric("input_evidence")
 
         properties = member.get("properties")
         if properties is None:
@@ -1251,6 +1257,33 @@ class TiledExtractionService:
         for cluster in cls._clusters(observations):
             winner = cls._winner(cluster)
             member = cls._clean_member(winner.member)
+            # 数値が同じでも「天端」と「中心」は異なる入力。別観測の意味を黙って捨てない。
+            from src.services.extraction_validation_service import ExtractionValidationService
+            alternatives = []
+            seen_evidence: set[str] = set()
+            for observation in cluster:
+                if not isinstance(observation.member.get("input_evidence"), dict):
+                    continue
+                evidence = ExtractionValidationService.normalize_input_evidence(observation.member)
+                signature = json.dumps(evidence, sort_keys=True, ensure_ascii=False)
+                if signature not in seen_evidence:
+                    seen_evidence.add(signature)
+                    alternatives.append(evidence)
+            if len(alternatives) > 1:
+                member["_input_evidence_alternatives"] = alternatives[:8]
+            meanings = {json.dumps({
+                "level": evidence["level"],
+                "dimensions": [{key: c[key] for key in ("basis", "width", "depth", "height")}
+                               for c in evidence["dimension_candidates"]],
+                "variable_height": evidence["variable_height"],
+            }, sort_keys=True) for evidence in alternatives}
+            if len(meanings) > 1:
+                evidence = ExtractionValidationService.normalize_input_evidence(member)
+                evidence["unresolved_fields"].append("tile.input_evidence")
+                # 勝者の基準で中心を算出してしまう前に、人の候補選択へ戻す。
+                evidence["level"]["reference"] = "unknown"
+                member["input_evidence"] = evidence
+                member["_input_review_reason"] = "タイル間で寸法・高さ基準の候補が異なります。原図で適用する候補を確認してください"
             locator_source = cls._apply_canonical_locator(member, cluster)
             member["bbox_2d"] = [
                 min(observation.global_bbox[0] for observation in cluster),

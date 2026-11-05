@@ -500,11 +500,10 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         // 部分PUT（geometryのみ送信）は他フィールドを既定値で潰すため、
                         // store の updateMember（全フィールドマージ + ロック保護）経由で保存する
                         try {
-                            await useProjectStore.getState().updateMember(poly.memberId!, {
-                                is_confirmed: true,
+                            const saved = await useProjectStore.getState().updateMember(poly.memberId!, {
                                 geometry: wkt
                             });
-                            toast.success('形状を更新しました');
+                            if (saved) toast.success('形状を保存しました。入力確認と積算の更新が必要です。');
                         } catch (e) {
                             console.error('Update failed', e);
                             toast.error('保存に失敗しました');

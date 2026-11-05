@@ -8,14 +8,16 @@ Redis連携によるSSE/ポーリング両対応の進捗管理
 import asyncio
 import json
 import logging
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
-# Redis接続のグローバルキャッシュ
-_redis_client = None
+# Observers are scoped to one task context, never shared across worker jobs.
+_progress_observer = ContextVar("calculation_progress_observer", default=None)
 
 
 class ProgressData:
@@ -89,29 +91,46 @@ class ProgressService:
     DEFAULT_TTL_SECONDS = 86400  # 24時間
     
     @classmethod
+    @contextmanager
+    def observe(cls, task_id: str, callback):
+        """Forward pipeline progress to the owning task's durable reporter."""
+        token = _progress_observer.set((task_id, callback))
+        try:
+            yield
+        finally:
+            _progress_observer.reset(token)
+
+    @staticmethod
+    async def _close_redis(client):
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:
+                logger.warning("Redis progress connection cleanup failed", exc_info=True)
+
+    @classmethod
     async def _get_redis(cls):
-        """Redis接続を取得（遅延初期化）"""
-        global _redis_client
-        
-        if _redis_client is not None:
-            return _redis_client
-        
+        """Own each connection within the operation's event loop.
+
+        Celery starts a new asyncio loop for each job. A process-global async
+        pool would retain connections owned by a loop that has already closed.
+        """
+        client = None
         try:
             import redis.asyncio as redis
             from src.config import settings
-            
-            redis_url = getattr(settings, 'REDIS_URL', 'redis://localhost:6379/0')
-            _redis_client = redis.from_url(redis_url, decode_responses=True)
-            
-            # 接続テスト
-            await _redis_client.ping()
-            logger.info("Redis connection established for ProgressService")
-            return _redis_client
-            
-        except Exception as e:
-            logger.warning(f"Redis connection failed, using memory fallback: {e}")
+            client = redis.from_url(settings.REDIS_URL, decode_responses=True,
+                                    socket_connect_timeout=1, socket_timeout=1)
+            await client.ping()
+            return client
+        except asyncio.CancelledError:
+            await cls._close_redis(client)
+            raise
+        except Exception as exc:
+            await cls._close_redis(client)
+            logger.warning("Redis connection failed, using memory fallback: %s", exc)
             return None
-    
+
     @classmethod
     async def start_task(
         cls,
@@ -247,6 +266,8 @@ class ProgressService:
                     return ProgressData.from_dict(json.loads(data))
             except Exception as e:
                 logger.warning(f"Redis read failed, using memory: {e}")
+            finally:
+                await cls._close_redis(redis)
         
         # メモリフォールバック
         if task_id in cls._memory_store:
@@ -258,6 +279,12 @@ class ProgressService:
     @classmethod
     async def _save_progress(cls, progress: ProgressData) -> None:
         """進捗を保存"""
+        observer = _progress_observer.get()
+        if observer is not None and observer[0] == progress.task_id:
+            try:
+                await observer[1](progress)
+            except Exception:
+                logger.warning("Task progress forwarding failed", exc_info=True)
         redis = await cls._get_redis()
         data = progress.to_dict()
         
@@ -268,6 +295,8 @@ class ProgressService:
                 return
             except Exception as e:
                 logger.warning(f"Redis write failed, using memory: {e}")
+            finally:
+                await cls._close_redis(redis)
         
         # メモリフォールバック
         cls._memory_store[progress.task_id] = data
@@ -288,6 +317,8 @@ class ProgressService:
                 await redis.delete(key)
             except Exception as e:
                 logger.warning(f"Redis delete failed: {e}")
+            finally:
+                await cls._close_redis(redis)
         
         # メモリからも削除
         cls._memory_store.pop(task_id, None)

@@ -2,17 +2,21 @@
 部材 API (認証・IDOR対策済み)
 """
 import json
+import math
+import functools
 from typing import Literal, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from geoalchemy2 import WKTElement
 from geoalchemy2.shape import to_shape
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, field_validator
+from shapely import wkt as shapely_wkt
+from shapely.affinity import translate
 from shapely.geometry import box
-from sqlalchemy import or_, select, text
-from sqlalchemy import update as sa_update
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import selectinload
 
 from src.api.deps import (
@@ -24,13 +28,16 @@ from src.api.deps import (
 )
 from src.config import settings
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, Grid, Member, User
+from src.db.models import Drawing, Floor, Grid, Member, Project, User
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
 )
-from src.services.master_data_service import MasterDataService
+from src.services.member_input_review import (
+    build_input_status, confirm_input, human_properties, input_fingerprint,
+    requires_input_review, review_center_z,
+)
 from src.services.operation_log_service import (
     build_entry,
     log_operations,
@@ -40,6 +47,32 @@ from src.services.operation_log_service import (
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
 router = APIRouter()
+
+
+def _translate_member_conflict(fn):
+    """保存直後の背景計算等との競合は、500ではなく再読込可能な409にする。
+
+    他の利用者の編集か背景の派生値かを区別できないため、古いPUTを自動再適用しない。
+    """
+    @functools.wraps(fn)
+    async def wrapper(*args, **kwargs):
+        try:
+            return await fn(*args, **kwargs)
+        except Exception as exc:
+            error = exc
+            for _ in range(8):
+                if error is None:
+                    break
+                if isinstance(error, DBAPIError):
+                    original = error.orig
+                    if (getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)) in ("40001", "40P01"):
+                        raise HTTPException(status_code=409, detail=(
+                            "別の計算・編集と処理が重なりました。現在の保存状態を読み直し、"
+                            "入力を確認してから再試行してください。古い入力を自動で上書きしていません"
+                        )) from exc
+                error = error.__cause__ or error.__context__
+            raise
+    return wrapper
 
 # 監査ログ（operation_logs）の target_table / action_type。
 # 人が数量を直した記録が残らない経路を作らないため、部材の書き込みは
@@ -108,9 +141,9 @@ def _resolved_formwork_type(requested: str | None) -> str:
 #   上限を下回っていることは正しさの保証ではない。
 #
 # 単位は m（DB・API・画面すべて m。2026-08-03 に画面の mm 表記を廃止）。
-# 下限は常に 0 ＝ 負の寸法を拒否する。0 自体は「未入力」として通す
-#   （MasterDataService.resolve_dimensions がマスター値で補完する既存挙動。
-#    dev DB にも YDS の width=0 / JTK の height=0 が実在する）。
+# 下限は常に 0 ＝ 負の寸法を拒否する。0 自体は「未入力」として保存できる。
+#   必要寸法は部材型ごとに検証し、参考マスターから黙って補完しない。
+#   YDS の width / JTK の height 等、式に不要な寸法の0は許容する。
 #
 # 上限の根拠は dev DB の実測最大に十分な余裕を足した値:
 #   実測 COL 高 28.0m / GIR 幅 9.1m / SLB 厚 0.18m / WAL 高 3.0m（2026-08-03 実測）
@@ -197,7 +230,7 @@ def _validate_dimensions(
 ) -> None:
     """寸法が受け入れ範囲に収まっているか確かめる（範囲外は 400 で拒否）
 
-    None は「指定なし」として通す（更新でも既存値を消さない既存挙動）。
+    None はこの範囲検査を通す。更新での省略と明示nullの扱いは呼出元で区別する。
     拒否するときは必ず「なぜ拒否したか・正しい単位は何か」を本文に書く。
     黙って丸めたり切り捨てたりはしない（推測で数量を動かさないため）。
     """
@@ -233,6 +266,66 @@ def _validate_dimensions(
 
 class MemberCreate(BaseModel):
     """部材作成リクエスト"""
+    model_config = ConfigDict(allow_inf_nan=False)
+
+    @field_validator("geometry")
+    @classmethod
+    def validate_plan_outline(cls, value):
+        if value is None:
+            return value
+        try:
+            shape = shapely_wkt.loads(value)
+            finite = all(math.isfinite(v) for ring in (shape.exterior, *shape.interiors)
+                         for point in ring.coords for v in point)
+            valid = (shape.geom_type == "Polygon" and not shape.has_z and not shape.is_empty
+                     and finite and shape.is_valid and shape.area > 0)
+        except Exception as exc:
+            raise ValueError("輪郭は交差のない有効な平面POLYGONで指定してください") from exc
+        if not valid:
+            raise ValueError("輪郭は交差のない有効な平面POLYGONで指定してください")
+        return value
+
+    @field_validator("width", "height", "depth", "pos_x", "pos_y", "pos_z",
+                     "offset_x", "offset_y", "offset_z", mode="before")
+    @classmethod
+    def reject_boolean_dimension(cls, value):
+        if isinstance(value, bool):
+            raise ValueError("寸法と位置は数値で指定してください")
+        return value
+
+    @field_validator("properties")
+    @classmethod
+    def validate_calculation_properties(cls, value):
+        if value is None:
+            return value
+        review = value.get("input_review")
+        if review is not None:
+            if not isinstance(review, dict):
+                raise ValueError("入力確認の内容は項目別に指定してください")
+            raw = review.get("level_value_m")
+            if raw is not None and (isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw)):
+                raise ValueError("確認する標高は有限の数値で指定してください")
+            for key in ("dimensions_checked", "position_checked"):
+                if key in review and not isinstance(review[key], bool):
+                    raise ValueError("照合チェックはtrue / falseで指定してください")
+            for key in ("note", "shape_note"):
+                if key in review and not isinstance(review[key], str):
+                    raise ValueError("採用根拠・形状の補足は文字列で指定してください")
+        # 未知の拡張属性は保持し、数量に直結する既知の数値だけ検証する。
+        for key in ("slope_rise", "slope_run", "slope_faces", "step_count", "riser", "tread", "count", "pitch_mm"):
+            raw = value.get(key)
+            if raw is None:
+                continue
+            try:
+                number = float(raw)
+            except (ValueError, TypeError, OverflowError):
+                raise ValueError(f"{key} は有限の数値で指定してください")
+            if isinstance(raw, bool) or not math.isfinite(number) or number < 0:
+                raise ValueError(f"{key} は0以上の有限の数値で指定してください")
+            if key in ("slope_faces", "step_count", "count") and (not number.is_integer() or number <= 0):
+                raise ValueError(f"{key} は1以上の整数で指定してください")
+        return value
+
     type: MemberType
     name: str
     width: float | None = None
@@ -250,6 +343,8 @@ class MemberCreate(BaseModel):
     pos_z: float = 0
     geometry: str | None = None # WKT Polygon (Optional)
     is_confirmed: bool = False
+    # 明示確認は保存操作と別。全体PUTで戻るis_confirmedを承認操作とみなさない。
+    confirm_input: bool = False
     is_locked: bool = False
     is_deleted: bool = False
     # 型枠区分（檀社長社内フォーマット用）
@@ -275,6 +370,24 @@ class MemberCreate(BaseModel):
     # 未指定(None)は「今回は触っていない」＝既存値を残す（更新経路）／NULL=自動（新規作成）。
     # 自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
     bottom_face_policy: Literal['exclude'] | None = None
+    source_drawing_id: UUID | None = None
+    source_page: int | None = None
+    source_bbox: list[float] | None = None
+
+    @field_validator("source_page")
+    @classmethod
+    def validate_source_page(cls, value):
+        if value is not None and value < 1:
+            raise ValueError("図面頁は1以上を指定してください")
+        return value
+
+    @field_validator("source_bbox")
+    @classmethod
+    def validate_source_bbox(cls, value):
+        if value is not None and (len(value) != 4 or any(not math.isfinite(v) or v < 0 or v > 1 for v in value)
+                                  or value[0] >= value[2] or value[1] >= value[3]):
+            raise ValueError("図面範囲は0〜1の [左,上,右,下] で指定してください")
+        return value
 
 
 class MemberResponse(BaseModel):
@@ -329,6 +442,7 @@ class MemberResponse(BaseModel):
     ai_extracted: dict | None = None
     # 部材固有の属性（階段の段数・蹴上・踏面等）
     properties: dict | None = None
+    input_status: dict | None = None
 
 
 # ============================================================
@@ -437,7 +551,7 @@ def get_wkt(geometry):
         return str(geometry)
 
 
-def _member_to_response(m: Member) -> MemberResponse:
+def _member_to_response(m: Member, quantity_basis=None) -> MemberResponse:
     """Member ORM オブジェクトから MemberResponse を構築"""
     return MemberResponse(
         id=m.id,
@@ -464,7 +578,7 @@ def _member_to_response(m: Member) -> MemberResponse:
         effective_area=m.effective_area,
         geometry=get_wkt(m.geometry),
         rebar_size=m.rebar_size,
-        is_confirmed=m.is_confirmed or False,
+        is_confirmed=build_input_status(m, quantity_basis)["is_confirmed"],
         is_locked=m.is_locked or False,
         is_deleted=m.is_deleted or False,
         needs_review=m.needs_review or False,
@@ -477,7 +591,77 @@ def _member_to_response(m: Member) -> MemberResponse:
         source_bbox=m.source_bbox,
         ai_extracted=m.ai_extracted,
         properties=m.properties,
+        input_status=build_input_status(m, quantity_basis),
     )
+
+
+async def _verify_source(db, project_id, member_in, saved=None):
+    """手追加・訂正の原図も同じ案件だけ参照できる。"""
+    def adopted(field):
+        return getattr(member_in, field) if field in member_in.model_fields_set else getattr(saved, field, None)
+    drawing_id, page = adopted("source_drawing_id"), adopted("source_page")
+    if drawing_id is None:
+        if page is not None or adopted("source_bbox") is not None:
+            raise HTTPException(status_code=422, detail="頁・範囲を指定するには原図を選択してください")
+        return
+    drawing = (await db.execute(select(Drawing).where(
+        Drawing.id == drawing_id, Drawing.project_id == project_id
+    ))).scalar_one_or_none()
+    if drawing is None:
+        raise HTTPException(status_code=404, detail="指定の図面はこの案件にありません")
+    if page is None or page > drawing.page_count:
+        raise HTTPException(status_code=422, detail=f"原図の頁は1〜{drawing.page_count}で指定してください")
+
+
+async def _finish_input_edit(db, member, request, user_id, project_id, previous_fingerprint=None):
+    """採用標高を中心へ換算し、確認/失効を保存前に一貫して判定する。"""
+    review = (member.properties or {}).get("input_review")
+    if isinstance(review, dict):
+        center = review_center_z(review, member.height)
+        if center is not None and (request.confirm_input or "properties" in request.model_fields_set):
+            member.pos_z = center
+            # DBの通り芯トリガでZがoffset_zへ戻されても同じ中心を保つ。
+            member.offset_z = center
+    changed = previous_fingerprint is not None and previous_fingerprint != input_fingerprint(member)
+    if changed or ("is_confirmed" in request.model_fields_set and not request.is_confirmed):
+        member.is_confirmed = False
+    explicit = request.confirm_input or (not requires_input_review(member) and request.is_confirmed and not changed)
+    if explicit:
+        basis = (await db.execute(select(Project.quantity_basis).where(Project.id == project_id))).scalar_one()
+        # 通り芯のDBトリガが導出した座標に確認を結び付ける。
+        # 確認に失敗すれば呼出元のトランザクション全体がロールバックされる。
+        db.add(member)
+        await db.flush()
+        await db.refresh(member, attribute_names=["pos_x", "pos_y", "pos_z"])
+        confirm_input(member, user_id, basis)
+    elif requires_input_review(member) and not build_input_status(member)["is_confirmed"]:
+        member.is_confirmed = False
+        if member.review_source != "human":
+            member.needs_review = True
+            member.review_reason = "原図と採用寸法・配置の確認が必要です"
+
+
+def _verify_outline_bounds(shape, member) -> None:
+    """入力した寸法と実際に押し出す輪郭が異なる状態を確定させない。"""
+    expected = (member.pos_x - member.width / 2, member.pos_y - member.depth / 2,
+                member.pos_x + member.width / 2, member.pos_y + member.depth / 2)
+    if any(abs(actual - target) > 1e-7 for actual, target in zip(shape.bounds, expected)):
+        raise HTTPException(status_code=422, detail=(
+            "輪郭の外寸・中心位置と入力値が一致しません。形状と幅・奥行・配置を合わせてください"
+        ))
+
+
+async def _apply_created_outline(db, member, request) -> None:
+    if not request.geometry:
+        return
+    if member.grid_id_x or member.grid_id_y:
+        # 通り芯の入力では、利用者が送った仮のposではなくDB解決後の位置と照合する。
+        db.add(member)
+        await db.flush()
+        await db.refresh(member, attribute_names=["pos_x", "pos_y", "pos_z"])
+    shape = shapely_wkt.loads(request.geometry)
+    _verify_outline_bounds(shape, member)
+    member.geometry = WKTElement(shape.wkt, srid=0)
 
 
 # ============================================================
@@ -492,13 +676,13 @@ async def list_members(
     org_id: UUID = Depends(get_current_org_id),
 ):
     """階の部材一覧を取得"""
-    await verify_floor_access(db, floor_id, org_id)
+    floor = await verify_floor_access(db, floor_id, org_id)
 
     result = await db.execute(select(Member).where(Member.floor_id == floor_id))
     members = result.scalars().all()
 
     return {
-        "members": [_member_to_response(m) for m in members],
+        "members": [_member_to_response(m, floor.project.quantity_basis) for m in members],
         "total": len(members)
     }
 
@@ -522,6 +706,7 @@ async def create_member(
 
     floor = await verify_floor_access(db, floor_id, org_id)
     await verify_grid_refs(db, floor_id, member_in.grid_id_x, member_in.grid_id_y)
+    await _verify_source(db, floor.project_id, member_in)
 
     # 人が打った値をそのまま検証する（マスター補完前）。補完後に見ると
     # 「打った 900 が補完値に置き換わって通る／メッセージが打った値と違う」が起きる
@@ -529,32 +714,9 @@ async def create_member(
         member_in.type, member_in.width, member_in.depth, member_in.height
     )
 
-    width, depth, height = MasterDataService.resolve_dimensions(
-        member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
-    )
+    width, depth, height = (member_in.width or 0.0, member_in.depth or 0.0, member_in.height or 0.0)
 
-    from src.services.orientation_service import OrientationService
-
-    temp_member = Member(
-        floor_id=floor_id,
-        type=member_in.type,
-        name=member_in.name,
-        width=width,
-        height=height,
-        depth=depth,
-        pos_x=member_in.pos_x,
-        pos_y=member_in.pos_y,
-        pos_z=member_in.pos_z
-    )
-
-    result = await db.execute(select(Member).where(Member.floor_id == floor_id))
-    existing_members = result.scalars().all()
-
-    OrientationService.fix_orientations([temp_member], list(existing_members))
-
-    width = temp_member.width
-    height = temp_member.height
-    depth = temp_member.depth
+    # 人が採用したXY寸法を、隣接部材から推測した向きで入れ替えない。
 
     if not member_in.grid_id_x and not member_in.grid_id_y:
         minx = member_in.pos_x - (width or 0) / 2
@@ -582,15 +744,20 @@ async def create_member(
         pos_y=member_in.pos_y,
         pos_z=member_in.pos_z,
         geometry=geometry_element,
-        is_confirmed=member_in.is_confirmed,
+        is_confirmed=False,
         is_locked=member_in.is_locked,
         is_deleted=member_in.is_deleted,
         formwork_type=_resolved_formwork_type(member_in.formwork_type),
         location_type=_resolved_location_type(member_in.type, member_in.location_type),
-        properties=member_in.properties,
+        properties=human_properties(member_in.properties),
         bottom_face_policy=member_in.bottom_face_policy,
+        source_drawing_id=member_in.source_drawing_id,
+        source_page=member_in.source_page,
+        source_bbox=member_in.source_bbox,
     )
 
+    await _finish_input_edit(db, member, member_in, current_user.id, floor.project_id)
+    await _apply_created_outline(db, member, member_in)
     db.add(member)
     # 部材が1本増えれば数量が増える。追加も記録に残す（追加と記録は同じトランザクション）
     await db.flush()
@@ -608,7 +775,7 @@ async def create_member(
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member.id)
 
-    return _member_to_response(member)
+    return _member_to_response(member, floor.project.quantity_basis)
 
 
 @router.post("/floors/{floor_id}/members/bulk", response_model=list[MemberResponse])
@@ -630,11 +797,6 @@ async def bulk_create_members(
 
     floor = await verify_floor_access(db, floor_id, org_id)
 
-    from src.services.orientation_service import OrientationService
-
-    result = await db.execute(select(Member).where(Member.floor_id == floor_id))
-    existing_members = result.scalars().all()
-
     new_members_db = []
     for i, m_in in enumerate(members_in):
         # 何件目が範囲外かを本文に出す（まとめて拒否する以上、直す場所が分からないと
@@ -642,9 +804,9 @@ async def bulk_create_members(
         _validate_dimensions(
             m_in.type, m_in.width, m_in.depth, m_in.height, index=i
         )
-        width, depth, height = MasterDataService.resolve_dimensions(
-            m_in.name, m_in.type, m_in.width, m_in.depth, m_in.height
-        )
+        await verify_grid_refs(db, floor_id, m_in.grid_id_x, m_in.grid_id_y)
+        await _verify_source(db, floor.project_id, m_in)
+        width, depth, height = (m_in.width or 0.0, m_in.depth or 0.0, m_in.height or 0.0)
 
         new_member = Member(
             floor_id=floor_id,
@@ -653,28 +815,35 @@ async def bulk_create_members(
             width=width,
             height=height,
             depth=depth,
+            grid_id_x=m_in.grid_id_x,
+            grid_id_y=m_in.grid_id_y,
+            offset_x=m_in.offset_x,
+            offset_y=m_in.offset_y,
+            offset_z=m_in.offset_z,
             pos_x=m_in.pos_x,
             pos_y=m_in.pos_y,
             pos_z=m_in.pos_z,
-            is_confirmed=m_in.is_confirmed,
+            is_confirmed=False,
             is_locked=m_in.is_locked,
             is_deleted=m_in.is_deleted,
             formwork_type=_resolved_formwork_type(m_in.formwork_type),
             location_type=_resolved_location_type(m_in.type, m_in.location_type),
-            properties=m_in.properties,
+            properties=human_properties(m_in.properties),
             bottom_face_policy=m_in.bottom_face_policy,
+            source_drawing_id=m_in.source_drawing_id,
+            source_page=m_in.source_page,
+            source_bbox=m_in.source_bbox,
         )
+        if not m_in.grid_id_x and not m_in.grid_id_y:
+            new_member.geometry = WKTElement(box(
+                m_in.pos_x - width / 2, m_in.pos_y - depth / 2,
+                m_in.pos_x + width / 2, m_in.pos_y + depth / 2,
+            ).wkt, srid=0)
+        await _finish_input_edit(db, new_member, m_in, current_user.id, floor.project_id)
+        await _apply_created_outline(db, new_member, m_in)
         new_members_db.append(new_member)
 
-    OrientationService.fix_orientations(new_members_db, list(existing_members))
-
-    for m in new_members_db:
-        minx = m.pos_x - (m.width or 0) / 2
-        maxx = m.pos_x + (m.width or 0) / 2
-        miny = m.pos_y - (m.depth or 0) / 2
-        maxy = m.pos_y + (m.depth or 0) / 2
-        polygon = box(minx, miny, maxx, maxy)
-        m.geometry = WKTElement(polygon.wkt, srid=0)
+    # 手入力された寸法の向きは変更しない。
 
     db.add_all(new_members_db)
     await db.flush()
@@ -702,7 +871,7 @@ async def bulk_create_members(
             db, result_list.project_id
         )
 
-    return [_member_to_response(m) for m in new_members_db]
+    return [_member_to_response(m, floor.project.quantity_basis) for m in new_members_db]
 
 
 @router.get("/members/{member_id}", response_model=MemberResponse)
@@ -715,10 +884,11 @@ async def get_member(
     """部材詳細を取得"""
     member = await verify_member_access(db, member_id, org_id)
 
-    return _member_to_response(member)
+    return _member_to_response(member, member.floor.project.quantity_basis)
 
 
 @router.put("/members/{member_id}", response_model=MemberResponse)
+@_translate_member_conflict
 async def update_member(
     member_id: UUID,
     member_in: MemberCreate,
@@ -740,6 +910,9 @@ async def update_member(
     # PUT は部材全体を送り返す経路なので、ここを抜くと更新1回で他階・他組織の
     # 通り芯を指す行が作れてしまう
     await verify_grid_refs(db, member.floor_id, member_in.grid_id_x, member_in.grid_id_y)
+    await _verify_source(db, member.floor.project_id, member_in, member)
+    quantity_basis = member.floor.project.quantity_basis
+    member_project_id = member.floor.project_id
 
     if member.is_locked_by_approval:
         # 承認由来のロックは個別には外せない（案件単位の確定なので revoke-approval で外す）。
@@ -763,7 +936,7 @@ async def update_member(
             # （解除した瞬間から他の経路が値を書き換えられるようになるため）
             await log_operations(db, [build_entry(
                 user_id=current_user.id,
-                project_id=member.floor.project_id,
+                project_id=member_project_id,
                 action_type=ACTION_UPDATE,
                 target_table=AUDIT_TABLE,
                 target_id=member.id,
@@ -772,7 +945,7 @@ async def update_member(
                 new_value=member_snapshot(member),
             )])
             await db.refresh(member)
-            return _member_to_response(member)
+            return _member_to_response(member, quantity_basis)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="この部材はロックされています（解除するにはロックを外してください）"
@@ -787,6 +960,44 @@ async def update_member(
 
     # 変更前の値（監査ログ）。書き換える前に取らないと「いくつから」が残らない
     before = member_snapshot(member)
+    previous_fingerprint = input_fingerprint(member)
+    saved_properties = member.properties
+    explicit_outline = False
+    original_shape = None
+    if member.geometry is not None:
+        try:
+            original_shape = shapely_wkt.loads(get_wkt(member.geometry))
+            explicit_outline = not original_shape.equals(box(*original_shape.bounds))
+        except Exception:
+            # 解釈できない輪郭も、保存だけで勝手に矩形へ置き換えない。
+            explicit_outline = True
+
+    # 画面の全体PUTは旧輪郭も送り返す。輪郭文字列があるだけでは形状訂正としない。
+    outline_changed = False
+    submitted_shape = None
+    if member_in.geometry:
+        try:
+            submitted_shape = shapely_wkt.loads(member_in.geometry)
+            outline_changed = original_shape is None or not submitted_shape.equals(original_shape)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail="部材の輪郭を読み取れません。形状を確認してください") from exc
+    if explicit_outline and not outline_changed:
+        bounds = original_shape.bounds if original_shape is not None else None
+        mismatched_dimensions = False
+        for index, field in enumerate(("width", "depth")):
+            requested = (getattr(member_in, field) if field in member_in.model_fields_set
+                         else getattr(member, field)) or 0.0
+            # 未入力へ戻す訂正は保存できる。確認・積算は必要寸法検査で止まる。
+            if requested <= 0:
+                continue
+            shape_extent = bounds[index + 2] - bounds[index] if bounds and len(bounds) == 4 else getattr(member, field)
+            if abs(float(requested) - float(shape_extent or 0)) > 1e-7:
+                mismatched_dimensions = True
+        if mismatched_dimensions:
+            raise HTTPException(status_code=422, detail=(
+                "L字形・穴付き・回転形状の幅と奥行は、数値だけでは輪郭を変更できません。"
+                "輪郭を編集するか、対応する矩形部材へ分割してから寸法を確認してください"
+            ))
 
     member.type = member_in.type
     member.name = member_in.name
@@ -801,7 +1012,7 @@ async def update_member(
     member.pos_y = member_in.pos_y
     member.pos_z = member_in.pos_z
     
-    member.is_confirmed = member_in.is_confirmed
+    # 確認は入力に結び付く。全体PUTに含まれる確認印をそのまま採用しない。
     member.is_locked = member_in.is_locked
 
     # ソフト削除（2026-08-11 是正）。旧実装はこの列を**一度も代入していなかった**ため、
@@ -816,35 +1027,30 @@ async def update_member(
 
     # 型枠区分（檀社長社内フォーマット用）
     # 未指定(None)は「今回は触っていない」＝保存済みの値を残す。
-    # 人が区分を変えたら確定印を立てる。立てないと AI 再取込（replace）の
-    # DELETE 条件（is_locked=false かつ is_confirmed=false）に引っかかって
-    # 削除され、自動判定の既定値で作り直される＝人の判断が黙って消える。
-    # 「値が変わったときだけ」に絞る（画面は部材全体を PUT で送り返すため、
-    # 寸法だけ直した部材まで確定扱いにすると確定の意味が薄れる）
+    # 再取込からの保護はproperties.human_modified。保存と入力確認を分ける。
     _old_ft = str(getattr(member.formwork_type, "value", member.formwork_type) or "")
     _old_lt = str(getattr(member.location_type, "value", member.location_type) or "")
     _new_ft = member_in.formwork_type if member_in.formwork_type is not None else _old_ft
     _new_lt = member_in.location_type if member_in.location_type is not None else _old_lt
     member.formwork_type = _new_ft
     member.location_type = _new_lt
-    if (_new_ft != _old_ft or _new_lt != _old_lt) and not member_in.is_confirmed:
-        member.is_confirmed = True
 
     # 底面型枠ポリシー（2026-08-06 S3）。None=触っていない＝保存値を残す。
-    # 変えたら確定印を立てる（型枠区分と同じ理由: 再取込の DELETE 条件から
-    # 人の判断を守る。立てないと 'exclude' が自動判定値で黙って作り直される）。
     # 自動へ戻す操作（NULL 化）は一括更新 API だけが持つ（この経路の None と衝突するため）
     if (member_in.bottom_face_policy is not None
             and member_in.bottom_face_policy != member.bottom_face_policy):
         member.bottom_face_policy = member_in.bottom_face_policy
-        if not member_in.is_confirmed:
-            member.is_confirmed = True
 
     # 部材固有の属性（階段の段数・蹴上・踏面等）。
     # None は「今回は触っていない」＝保存済みの値を残す。金額に効く入力を
     # リクエストの指定漏れで黙って消さないため、消去は明示的な {} だけを受ける
-    if member_in.properties is not None:
-        member.properties = member_in.properties
+    member.properties = human_properties(
+        member_in.properties if member_in.properties is not None else saved_properties,
+        saved_properties,
+    )
+    for field in ("source_drawing_id", "source_page", "source_bbox"):
+        if field in member_in.model_fields_set:
+            setattr(member, field, getattr(member_in, field))
 
     # 要レビュー（2026-08-06）。None=触っていない。人がこの経路で立てた/書いたら
     # 出所 'human' を刻む（積算の HUMAN_REVIEW_PREDICATE が守る）。
@@ -863,12 +1069,38 @@ async def update_member(
         member.review_reason = member_in.review_reason
         member.review_source = "human"
 
-    width, depth, height = MasterDataService.resolve_dimensions(
-        member_in.name, member_in.type, member_in.width, member_in.depth, member_in.height
+    # 未指定は保存値を維持し、明示null/0は未入力として保存する。
+    # 0をマスター値や3mへ戻すと、訂正したつもりの値が別の数字になる。
+    width, depth, height = tuple(
+        (getattr(member_in, field) or 0.0) if field in member_in.model_fields_set
+        else getattr(member, field)
+        for field in ("width", "depth", "height")
     )
     member.width = width
     member.depth = depth
     member.height = height
+    await _finish_input_edit(db, member, member_in, current_user.id, member_project_id, previous_fingerprint)
+
+    if explicit_outline or outline_changed:
+        # 偏心/通り芯のDBトリガで解決した実座標に合わせて輪郭も移動する。
+        await db.flush()
+        await db.refresh(member, attribute_names=["pos_x", "pos_y", "pos_z"])
+        if outline_changed:
+            adopted_shape = submitted_shape
+        else:
+            if original_shape is None:
+                raise HTTPException(status_code=422, detail="輪郭を解釈できないため移動できません。形状を確認してください")
+            # 旧行のposが輪郭とずれていても、採用した位置に実際の輪郭を合わせる。
+            minx, miny, maxx, maxy = original_shape.bounds
+            dx = member.pos_x - (minx + maxx) / 2
+            dy = member.pos_y - (miny + maxy) / 2
+            adopted_shape = original_shape
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                adopted_shape = translate(original_shape, xoff=dx, yoff=dy)
+                member.geometry = WKTElement(adopted_shape.wkt, srid=0)
+        # 未入力への訂正は保存できるが、正寸法と輪郭の不一致は残さない。
+        if member.width > 0 and member.depth > 0:
+            _verify_outline_bounds(adopted_shape, member)
 
     # --- Parametric Deformation Logic (Auto-Connectivity) ---
     old_min_x = member.pos_x - (member.width or 0) / 2
@@ -877,14 +1109,16 @@ async def update_member(
     old_max_y = member.pos_y + (member.depth or 0) / 2
 
     # Update Geometry
-    if not member_in.grid_id_x and not member_in.grid_id_y and not member_in.geometry:
+    if not member_in.grid_id_x and not member_in.grid_id_y and not member_in.geometry and not explicit_outline:
         minx = member.pos_x - (width or 0) / 2
         maxx = member.pos_x + (width or 0) / 2
         miny = member.pos_y - (depth or 0) / 2
         maxy = member.pos_y + (depth or 0) / 2
         polygon = box(minx, miny, maxx, maxy)
         member.geometry = WKTElement(polygon.wkt, srid=0)
-    elif member_in.geometry:
+    elif member_in.geometry and (not explicit_outline or outline_changed):
+        if get_wkt(member.geometry) != member_in.geometry and not member_in.confirm_input:
+            member.is_confirmed = False
         member.geometry = WKTElement(member_in.geometry, srid=0)
     
     # Check for deformation
@@ -905,7 +1139,7 @@ async def update_member(
     await db.flush()
     await log_operations(db, [build_entry(
         user_id=current_user.id,
-        project_id=member.floor.project_id,
+        project_id=member_project_id,
         action_type=ACTION_UPDATE,
         target_table=AUDIT_TABLE,
         target_id=member.id,
@@ -1021,7 +1255,7 @@ async def update_member(
         await log_operations(db, [
             build_entry(
                 user_id=current_user.id,
-                project_id=member.floor.project_id,
+                project_id=member_project_id,
                 action_type=ACTION_AUTO_ADJUST,
                 target_table=AUDIT_TABLE,
                 target_id=UUID(mid),
@@ -1035,7 +1269,7 @@ async def update_member(
 
     background_tasks.add_task(SpatialCalculationServiceV2.recalculate_member_cluster, db, member_id)
 
-    return _member_to_response(member)
+    return _member_to_response(member, quantity_basis)
 
 
 @router.delete("/members/{member_id}")
@@ -1097,7 +1331,7 @@ class BulkUpdateRequest(BaseModel):
 # 一括更新で書き換えてよい列と、その値の検証規則。
 # 型枠区分は単価が 1.3〜2 倍変わる金額直結の値なので、綴り違い（'FOUNDAION' 等）を
 # DB エラー(500)に落とさず 422 で「何が正しいか」を返す
-_BULK_BOOL_FIELDS = ("is_confirmed", "is_deleted", "is_locked", "needs_review")
+_BULK_BOOL_FIELDS = ("is_confirmed", "confirm_input", "is_deleted", "is_locked", "needs_review")
 _BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
     "formwork_type": get_args(FormworkTypeLiteral),
     "location_type": get_args(LocationTypeLiteral),
@@ -1142,6 +1376,7 @@ def _validate_bulk_updates(updates: dict) -> dict:
 
 
 @router.patch("/floors/{floor_id}/members/bulk-update")
+@_translate_member_conflict
 async def bulk_update_members(
     floor_id: UUID,
     body: BulkUpdateRequest,
@@ -1176,11 +1411,6 @@ async def bulk_update_members(
     if not body.member_ids:
         raise HTTPException(status_code=422, detail="対象の部材が指定されていません")
 
-    # 人が決めた値を再取込から守る印。明示指定があるならそちらを優先する
-    # （「確定を外す」という操作を潰さないため）
-    if _HUMAN_DECISION_FIELDS & set(safe_updates) and "is_confirmed" not in safe_updates:
-        safe_updates["is_confirmed"] = True
-
     # 要レビューの出所印（2026-08-06）。この経路は人間の操作卓なので、
     # 人が立てた要レビュー（または理由文の記入）には 'human' を刻む。
     # 積算は 'human' のフラグを消さない（spatial_queries.HUMAN_REVIEW_PREDICATE）。
@@ -1193,53 +1423,38 @@ async def bulk_update_members(
     # 変更前の値（監査ログ）。ロック中で除外される部材も含めて引き、
     # 実際に書き換わった ID だけを後で突き合わせる
     # safe_updates のキーは _BULK_ALLOWED_FIELDS で検証済み＝実在する列だけ
-    audit_fields = ("name",) + tuple(safe_updates.keys())
     before_rows = (await db.execute(
         select(Member).where(
             Member.floor_id == floor_id, Member.id.in_(body.member_ids)
         )
     )).scalars().all()
-    before_by_id = {m.id: member_snapshot(m, audit_fields) for m in before_rows}
-
-    # ORM の update を使う（Enum 列に文字列を渡しても型が解決される。
-    # 生SQLの text() だと enum 列への代入で型キャストを自前で書く必要がある）
-    result = await db.execute(
-        sa_update(Member)
-        .where(
-            Member.floor_id == floor_id,
-            Member.id.in_(body.member_ids),
-            # ロック済みは人間確定値。一括操作で巻き込まない
-            or_(Member.is_locked.is_(False), Member.is_locked.is_(None)),
-            # 承認由来のロック（案件確定）も同じく巻き込まない。
-            # ルート入口の require_floor_editable が承認済み案件を 409 で止めるので
-            # 通常は到達しないが、ロックの意味を1箇所でしか守らない状態にしない
-            # （書込ガードは常に「人手ロック OR 承認ロック」の OR・2026-08-03 段階4-4）
-            or_(Member.is_locked_by_approval.is_(False),
-                Member.is_locked_by_approval.is_(None)),
-        )
-        .values(**safe_updates)
-        # 書き換わった部材を ID で受け取る（件数だけでは、どの部材を直したかの
-        # 記録が残せない＝一括更新だけ監査ログに穴があく）
-        .returning(Member.id)
-        .execution_options(synchronize_session=False)
-    )
-    updated_ids = [row[0] for row in result.fetchall()]
-
-    # 書き換わった部材ぶんの記録を N 件追記し、更新と同じトランザクションで確定させる
-    changed = {k: plain_value(v) for k, v in safe_updates.items()}
-    await log_operations(db, [
-        build_entry(
+    before_by_id = {m.id: member_snapshot(m) for m in before_rows}
+    basis = (await db.execute(select(Project.quantity_basis).where(Project.id == floor.project_id))).scalar_one()
+    editable = [m for m in before_rows if not m.is_locked and not m.is_locked_by_approval]
+    explicit = safe_updates.get("confirm_input") is True or safe_updates.get("is_confirmed") is True
+    # 検証を含む変更を同じトランザクションに収める。一部だけ確認済みにしない。
+    for member in editable:
+        previous = input_fingerprint(member)
+        for key, value in safe_updates.items():
+            if key not in ("confirm_input", "is_confirmed"):
+                setattr(member, key, value)
+        member.properties = human_properties(member.properties, member.properties)
+        if previous != input_fingerprint(member) or safe_updates.get("is_confirmed") is False:
+            member.is_confirmed = False
+        if explicit:
+            confirm_input(member, current_user.id, basis)
+    await db.flush()
+    updated_ids = [m.id for m in editable]
+    await log_operations(db, [build_entry(
             user_id=current_user.id,
             project_id=floor.project_id,
             action_type=ACTION_UPDATE,
             target_table=AUDIT_TABLE,
-            target_id=mid,
-            target_name=(before_by_id.get(mid) or {}).get("name"),
-            old_value=before_by_id.get(mid),
-            new_value={**(before_by_id.get(mid) or {}), **changed},
-        )
-        for mid in updated_ids
-    ])
+            target_id=m.id,
+            target_name=m.name,
+            old_value=before_by_id[m.id],
+            new_value=member_snapshot(m),
+        ) for m in editable])
 
     # 実際に書き換わった件数を返す（指定件数を返すと、ロック済みで
     # 除外された分まで「更新しました」と嘘をつくことになる）

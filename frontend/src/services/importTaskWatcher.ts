@@ -13,7 +13,7 @@
  */
 import { toast } from 'sonner';
 import { spatialCalcApi } from '@/services/api';
-import { useProjectStore } from '@/store/useProjectStore';
+import { useProjectStore, type ActiveImportTask } from '@/store/useProjectStore';
 
 const SESSION_KEY = 'formwork.activeImportTask';
 const POLL_MS = 2000;
@@ -21,6 +21,7 @@ const STALL_MS = 5 * 60 * 1000;
 const CLEAR_AFTER_DONE_MS = 8000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
+let watcherGeneration = 0;
 
 interface StartCtx {
     taskId: string;
@@ -146,46 +147,74 @@ export const importTaskWatcher = {
     /** 202 応答の task_id を渡して追跡を開始する */
     start(ctx: StartCtx) {
         stopTimer();
+        const generation = ++watcherGeneration;
         const startedAt = ctx.startedAt ?? Date.now();
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({
             taskId: ctx.taskId, projectId: ctx.projectId,
             floorId: ctx.floorId, startedAt,
         }));
-        useProjectStore.getState().setActiveImportTask({
+        let lastObservedTask: ActiveImportTask = {
             taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId,
             startedAt, status: 'PENDING', lastResult: null, stalledSince: null,
-        });
+        };
+        useProjectStore.getState().setActiveImportTask(lastObservedTask);
 
         let lastChangeAt = Date.now();
         let lastSig = '';
+        let polling = false;
 
         timer = setInterval(async () => {
-            let task: any;
+            if (generation !== watcherGeneration) return;
+            if (polling) {
+                // 応答そのものが返らない場合も、無期限に正常進行中と表示しない。
+                if (Date.now() - lastChangeAt > STALL_MS) {
+                    useProjectStore.getState().setActiveImportTask({
+                        ...lastObservedTask, statusUnavailable: true, stalledSince: lastChangeAt,
+                    });
+                }
+                return;
+            }
+            polling = true;
             try {
-                task = await spatialCalcApi.getTaskStatus(ctx.taskId);
-            } catch {
-                return; // 一時的な通信断は次周回でリトライ（タイムアウトさせない）
-            }
-            const sig = JSON.stringify([
-                task.status, task.result?.progress, task.result?.phase, task.result?.message,
-                // ai_note（429待機の実況）も変化として数える: 待機中を stall 誤検知にしない
-                task.result?.ai_note,
-            ]);
-            if (sig !== lastSig) {
-                lastSig = sig;
-                lastChangeAt = Date.now();
-            }
-            const stalled = Date.now() - lastChangeAt > STALL_MS;
-            useProjectStore.getState().setActiveImportTask({
-                taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId,
-                startedAt, status: task.status, lastResult: task.result ?? null,
-                stalledSince: stalled ? lastChangeAt : null,
-            });
+                let task;
+                try {
+                    task = await spatialCalcApi.getTaskStatus(ctx.taskId, { suppressErrorToast: true });
+                } catch {
+                    if (generation !== watcherGeneration) return;
+                    // 通信断でも最後の進捗は保つ。失敗表示で再取込を誘導しない。
+                    useProjectStore.getState().setActiveImportTask({
+                        ...lastObservedTask,
+                        statusUnavailable: true,
+                        stalledSince: Date.now() - lastChangeAt > STALL_MS ? lastChangeAt : null,
+                    });
+                    return;
+                }
+                // 別タスクへ切り替えた後の遅延応答で新しい監視を止めない。
+                if (generation !== watcherGeneration) return;
+                const sig = JSON.stringify([
+                    task.status, task.result?.progress, task.result?.phase, task.result?.message,
+                    // ai_note（429待機の実況）も変化として数える: 待機中を stall 誤検知にしない
+                    task.result?.ai_note,
+                ]);
+                if (sig !== lastSig) {
+                    lastSig = sig;
+                    lastChangeAt = Date.now();
+                }
+                const stalled = Date.now() - lastChangeAt > STALL_MS;
+                lastObservedTask = {
+                    taskId: ctx.taskId, projectId: ctx.projectId, floorId: ctx.floorId,
+                    startedAt, status: task.status, lastResult: task.result ?? null,
+                    stalledSince: stalled ? lastChangeAt : null,
+                };
+                useProjectStore.getState().setActiveImportTask(lastObservedTask);
 
-            if (task.status === 'COMPLETED' || task.status === 'FAILED') {
-                stopTimer();
-                sessionStorage.removeItem(SESSION_KEY);
-                await finish(task, ctx);
+                if (task.status === 'COMPLETED' || task.status === 'FAILED') {
+                    stopTimer();
+                    sessionStorage.removeItem(SESSION_KEY);
+                    await finish(task, ctx);
+                }
+            } finally {
+                polling = false;
             }
         }, POLL_MS);
     },

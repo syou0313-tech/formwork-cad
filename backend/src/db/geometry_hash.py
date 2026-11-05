@@ -8,7 +8,7 @@ import hashlib
 from decimal import ROUND_HALF_UP, Decimal
 
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v3-xy-z-boundary-snap-0.5mm-height-default-3m-cache-eligibility"
+    "geometry-v10-shared-net-beam-slab-contacts"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

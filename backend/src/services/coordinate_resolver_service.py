@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE_M
 
 logger = logging.getLogger(__name__)
 
@@ -25,65 +26,66 @@ class CoordinateResolverService:
     """
 
     @staticmethod
-    async def resolve_coordinates(db: AsyncSession, project_id: UUID) -> int:
+    async def resolve_coordinates(
+        db: AsyncSession, project_id: UUID, *,
+        member_ids: list[UUID] | None = None, floor_id: UUID | None = None,
+    ) -> int:
         """
-        プロジェクト内の全部材の表示用座標を再計算する。
+        明示対象の未確定部材だけ、保存された相対座標から表示座標を解決する。
 
         1. アンカー部材を特定（is_anchor = TRUE）
         2. アンカーの pos_x/pos_y を (0, 0) に強制設定
         3. 他の部材: pos_x = relative_x, pos_y = relative_y
         """
-        logger.info(f"Resolving coordinates for project {project_id}...")
-
-        # 1. アンカー部材の特定（同一pickup_orderの場合は左下優先）
-        anchor_sql = text("""
-            SELECT id, pos_x, pos_y
-            FROM members
-            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)
-              AND is_anchor = TRUE
-            ORDER BY pickup_order ASC NULLS LAST,
-                     pos_y ASC,
-                     pos_x ASC
-            LIMIT 1
-        """)
-        anchor_res = await db.execute(anchor_sql, {"project_id": project_id})
-        anchor = anchor_res.fetchone()
-
-        if not anchor:
-            logger.warning(f"No Anchor found for project {project_id}. Skipping resolution.")
+        if member_ids == []:
             return 0
+        parameters = {"project_id": project_id}
+        scope = (
+            "m.floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)"
+            f" AND {MEMBER_WRITABLE_PREDICATE_M}"
+            " AND COALESCE(m.is_confirmed, false) = false"
+            " AND COALESCE(m.is_deleted, false) = false"
+        )
+        if floor_id is not None:
+            scope += " AND m.floor_id = :floor_id"
+            parameters["floor_id"] = floor_id
+        if member_ids is not None:
+            scope += " AND m.id = ANY(CAST(:member_ids AS uuid[]))"
+            parameters["member_ids"] = member_ids
 
-        anchor_id = anchor.id
-        logger.info(f"Anchor found: {anchor_id}")
-
-        # 2. アンカーを原点 (0, 0) に強制設定
-        await db.execute(text("""
-            UPDATE members
+        # 部材位置を推測して再配置せず、同じ階のアンカーを持つ対象だけを扱う。
+        await db.execute(text(f"""
+            UPDATE members m
             SET pos_x = 0.0,
                 pos_y = 0.0,
                 relative_x = 0.0,
                 relative_y = 0.0,
                 integrity_status = 'VALID'
-            WHERE id = :anchor_id
-        """), {"anchor_id": anchor_id})
+            WHERE {scope} AND m.is_anchor = TRUE
+        """), parameters)
 
         # 3. 相対座標を持つ部材の表示用座標を更新
-        update_sql = text("""
-            UPDATE members
+        update_sql = text(f"""
+            UPDATE members m
             SET
-                pos_x = COALESCE(relative_x, 0.0),
-                pos_y = COALESCE(relative_y, 0.0),
+                pos_x = m.relative_x,
+                pos_y = m.relative_y,
                 integrity_status = 'VALID'
-            WHERE floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)
-              AND is_anchor = FALSE
-              AND relative_x IS NOT NULL
+            WHERE {scope}
+              AND m.is_anchor = FALSE
+              AND m.relative_x IS NOT NULL AND m.relative_y IS NOT NULL
+              AND EXISTS (
+                  SELECT 1 FROM members anchor
+                  WHERE anchor.floor_id = m.floor_id AND anchor.is_anchor = TRUE
+                    AND COALESCE(anchor.is_deleted, false) = false
+              )
         """)
 
-        result = await db.execute(update_sql, {"project_id": project_id})
+        result = await db.execute(update_sql, parameters)
         count = result.rowcount
         await db.commit()
 
-        logger.info(f"Resolved coordinates for {count} members relative to Anchor {anchor_id}.")
+        logger.info(f"Resolved coordinates for {count} requested members in project {project_id}.")
         return count
 
     @staticmethod

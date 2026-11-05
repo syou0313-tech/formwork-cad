@@ -5,6 +5,8 @@ seed_and_calculate.py の手計算値と一致することを検証。
 1スパン×1スパン×1階（柱4本・梁4本・壁1面・スラブ1枚）の最小構成。
 """
 import pytest
+from types import SimpleNamespace
+from uuid import uuid4
 from src.services.estimation_service import EstimationService
 from src.utils.jis_round import jis_round
 
@@ -38,7 +40,7 @@ class TestGirderFormwork:
     2026-06-11 A式精度改善で更新:
     seed の梁は全て外周梁（スラブは内側1面のみ取り付く）のため、
     スラブ接続控除は「取り付く側面のみ × 接触長さ」で評価し、
-    1接続部あたり 1.0㎡ 以下は控除しない（公共建築数量積算基準）。
+    梁と床板は面積にかかわらず控除する（公共建築数量積算基準）。
     旧期待値（両側一律控除: X=8.75 / Y=5.00）は実況と合わない解釈だった。
     """
 
@@ -54,16 +56,19 @@ class TestGirderFormwork:
         assert jis_round(net, 2) == 9.80
 
     def test_y_girder_area(self):
-        """梁Y方向1本: 接続部 0.15×4.0 = 0.6㎡ ≤ 1.0㎡ → 控除しない"""
+        """梁Y方向1本: 片側の床板接続0.6㎡も控除 → 5.60㎡"""
         gir_w = 0.350
         gir_h = 0.600
         span = 4.0
         slb_t = 0.150
         gross = (gir_w + gir_h * 2) * span          # 6.20
-        connection = slb_t * span                    # 0.60 ≤ 1.0㎡
-        assert connection <= 1.0
-        net = gross                                  # 控除なし
-        assert jis_round(net, 2) == 6.20
+        beam = SimpleNamespace(id=uuid4(), name="G1", type="GIR", pos_x=0, pos_y=0, pos_z=0)
+        slab = SimpleNamespace(id=uuid4(), name="S1", type="SLB", width=4, depth=span,
+                               height=slb_t, pos_x=2 + gir_w / 2, pos_y=0, pos_z=0)
+        result = EstimationService._calc_beam(beam, gir_w, gir_h, span, [slab])
+        assert not result.has_error
+        assert result.gross_area == pytest.approx(gross)
+        assert result.net_area == pytest.approx(5.60)
 
 
 class TestWallFormwork:

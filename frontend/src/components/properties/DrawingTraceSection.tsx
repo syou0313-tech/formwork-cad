@@ -76,15 +76,11 @@ export const DrawingTraceSection: React.FC<{ member: Member }> = ({ member }) =>
                         </div>
                     )}
 
-                    <button
-                        onClick={() => setModalOpen(true)}
-                        className="w-full px-2 py-1.5 text-xs bg-blue-900/50 hover:bg-blue-800 text-blue-100 rounded"
-                        title="図面と読み取り値を並べて確認する"
-                    >
-                        🔍 図面と照合
-                    </button>
                 </>
             )}
+            <button onClick={() => setModalOpen(true)} className="mt-2 w-full px-2 py-1.5 text-xs bg-blue-900/50 hover:bg-blue-800 text-blue-100 rounded">
+                🔍 原図と照合・入力を修正
+            </button>
 
             {isModalOpen && (
                 <DrawingTraceModal member={member} onClose={() => setModalOpen(false)} />

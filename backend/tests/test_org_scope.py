@@ -315,6 +315,9 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          DENIED),
         ("POST /api/projects/{project_id}/approve", "POST", f"/api/projects/{p}/approve",
          {"json": {"safety_factor": 2.0}}, DENIED),
+        ("POST /api/projects/{project_id}/drawing-coverage", "POST",
+         f"/api/projects/{p}/drawing-coverage",
+         {"json": {"fingerprint": "foreign", "checked": True, "note": "foreign"}}, DENIED),
         ("POST /api/projects/{project_id}/revoke-approval", "POST",
          f"/api/projects/{p}/revoke-approval", {"json": {}}, DENIED),
         ("PUT /api/projects/{project_id}/auxiliary-items/{item_name}", "PUT",
@@ -951,16 +954,18 @@ class TestRawSqlWritesAreScoped:
             "plan.target_id は find_member_by_name の "
             "『JOIN floors f ON ... WHERE f.project_id = :project_id』から取る。"
             "project_id は API 側 _verify_project_org で組織検証済み",
-        "src/services/coordinate_resolver_service.py::resolve_coordinates::d03e5bc987":
-            "anchor_id は同関数冒頭の SELECT "
-            "（floor_id IN (SELECT id FROM floors WHERE project_id = :project_id)）から取る",
-        "src/services/estimation_service.py::calculate_project::f51f3eedcd":
+        "src/services/coordinate_resolver_service.py::resolve_coordinates::7806ace74f":
+            "UPDATEの動的scopeは同関数で必ず floor_id IN "
+            "(SELECT id FROM floors WHERE project_id=:project_id) と未ロック・未確認・未削除を要求。"
+            "任意のfloor_id/member_ids条件はこれにANDで加えるだけで、他案件へ広がらない",
+        "src/services/estimation_service.py::calculate_project::98858876da":
             "mid は同関数の部材取得 SELECT（JOIN floors f ... WHERE f.project_id = :pid）"
             "から取る。案件外の部材はループに入らない"
-            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
-        "src/services/estimation_service.py::calculate_project::59f53c2f5d":
+            "（2026-10-08 不足/失敗時の古いB採用防止にformwork_area_sfcgal=NULLを追加。"
+            "WHERE id=:midと手動/承認ロックの書込除外は不変）",
+        "src/services/estimation_service.py::calculate_project::23acbbf17c":
             "同上（積算結果の書き戻し）。対象は :pid で引いた部材だけ"
-            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
+            "（2026-10-06 入力確認理由の生存CASEを追加。WHERE id=:midと書込ロック条件は維持）",
         "src/services/opening_service.py::process_openings::fb37903c79":
             "opening.id は『SELECT ... FROM openings WHERE member_id = :member_id』から取る。"
             "member_id は API 側（openings/members）で組織検証済み",
@@ -972,31 +977,45 @@ class TestRawSqlWritesAreScoped:
             "『WHERE m.id = :member_id AND f.project_id = :project_id』で検証済み。"
             "他案件の部材は 404（実測: 段階5 の総当たりで確認）",
         "src/services/spatial_calculation_service_v2.py::"
-        "calculate_net_geometries_batch::0068063fc2":
-            "DDL（pg_temp の一時関数定義）。セッション限りで行を触らない",
-        "src/services/spatial_calculation_service_v2.py::"
-        "_fallback_diff_by_type::0ae405b10d":
-            "t_id / s_id は同モジュールの『JOIN floors f ... WHERE f.project_id = "
-            ":project_id』で引いた集合の要素だけ",
+        "_fallback_diff_by_type::cc32339d2b":
+            "t_id は find_sql の『JOIN floors f ... WHERE f.project_id = :project_id』で限定。"
+            "s_ids は pick_subs の対象t_idと同一floor・対象type・未削除・正寸法の主キー集合。"
+            "全cut配列へ変更後もUPDATE先は同じt_id、引くsolidはこのs_idsのみ",
         "src/services/spatial_calculation_service_v2.py::"
         "recalculate_member_cluster::8d82fa3694":
             "mid は compute_formwork_areas(db, project_id) の結果と "
             "all_affected_ids の積。project_id は同関数冒頭で対象部材から解決している",
         "src/services/spatial_calculation_service_v2.py::"
-        "calculate_net_geometries_optimized::8ca675f2a6":
-            "w_id は直前の『JOIN floors f ... WHERE f.project_id = :project_id』の結果",
+        "calculate_net_geometries_optimized::d95aed89cd":
+            "w_id は直前の wall_op_sql の JOIN floors f / WHERE f.project_id = :project_id "
+            "で限定した壁の主キー。subtract_wall_openings の UPDATE も同じ w_id だけを更新する",
         "src/services/spatial_calculation_service_v2.py::"
-        "calculate_net_geometries_batch::8ca675f2a6":
-            "同上（バッチ版）。w_id は project_id で引いた壁だけ",
+        "calculate_net_geometries_batch::d95aed89cd":
+            "バッチ版の wall_op_sql も JOIN floors f / WHERE f.project_id = :project_id "
+            "で壁の主キーを限定し、subtract_wall_openings の UPDATE はその同じ w_id だけを更新する",
         "src/services/structural_validator.py::validate_load_path::f33502d75e":
             "row.id は同関数の検出 SELECT（WHERE f.project_id = :project_id）の結果",
         "src/db/migrate_snapshot.py":
             "単体実行の移行スクリプト（CREATE TABLE IF NOT EXISTS）。"
             "アプリの経路から呼ばれず、行も触らない",
-        "src/db/queries/spatial_queries.py::<module>::73878efd12":
+        "src/db/queries/spatial_queries.py::<module>::5357fda002":
             "モジュール定数（UPDATE_FORMWORK_RESULT）。実行するのは "
             "spatial_calculation_service_v2 で、:m は project_id で引いた部材IDのみ"
-            "（2026-08-06 人間フラグ生存 CASE を追加・絞りは不変）",
+            "（2026-10-06 入力確認理由の生存CASE追加。IDの由来と書込ロック条件は維持）",
+        "src/db/queries/spatial_queries.py::<module>::e2615e47ae":
+            "開口減算開始時のTRUNCATEは同一DB接続のpg_temp.wall_prism_resultsだけ。"
+            "前案件の生成証跡を消去し、業務テーブルや他接続の行は変更しない",
+        "src/db/queries/spatial_queries.py::<module>::077255ad06":
+            "axis_box_difference の INSERT/ON CONFLICT は同一接続の pg_temp.axis_box_results のみ。"
+            "業務テーブルを読書きせず、引数 target/cuts の完全 EWKB と妥当な閉殻の生成結果を記録する。"
+            "再利用時は hash に加え target と順序付き cuts の EWKB 全一致が必要。"
+            "案件別業務 UPDATE の対象は既存 project_id 限定呼出側のまま",
+        "src/db/queries/spatial_queries.py::<module>::2dfcbfb702":
+            "subtract_wall_openings内のINSERT/ON CONFLICTはpg_temp.wall_prism_resultsだけ。"
+            "wall_op_sqlのJOIN floors f/WHERE f.project_id=:project_idで限定した壁と開口から"
+            "資格確認済みprismを生成し、そのexact EWKBと2D面積×厚みだけを接続内へ記録する。"
+            "業務membersのUPDATE先は呼出側の同じw_idのままで、検証はhashとEWKB両方の一致が必要。"
+            "複数prismを別閉殻へ分け、適格外を共通iterative_3d_diffへ渡す変更も幾何処理だけで範囲不変",
         "src/db/queries/spatial_queries.py::<module>::5db6eff2a7":
             "モジュール定数。:ids は同サービスの project_id 絞り込み SELECT の結果",
         "src/db/queries/spatial_queries.py::<module>::e354b18218":
@@ -1612,6 +1631,10 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
         ("GET /api/projects/{project_id}/export/{format}",
          f"/api/projects/{p}/export/excel", DENIED),
         ("GET /api/projects/{project_id}/readiness", f"/api/projects/{p}/readiness",
+         DENIED),
+        ("GET /api/projects/{project_id}/calculation-scope", f"/api/projects/{p}/calculation-scope",
+         DENIED),
+        ("GET /api/projects/{project_id}/drawing-coverage", f"/api/projects/{p}/drawing-coverage",
          DENIED),
         ("GET /api/projects/{project_id}/schedules", f"/api/projects/{p}/schedules",
          DENIED),

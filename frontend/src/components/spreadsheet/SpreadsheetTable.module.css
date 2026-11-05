@@ -1,0 +1,15 @@
+.header {
+    width: 100%;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.tableWidth {
+    width: var(--table-width);
+    min-width: 100%;
+}
+
+.column {
+    flex: 0 0 var(--col-width);
+    width: var(--col-width);
+}

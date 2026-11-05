@@ -17,12 +17,13 @@
  */
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { projectsApi } from '@/services/api';
+import { projectsApi, type CalculationScope } from '@/services/api';
 import { formatApiError } from '@/constants/errorMessages';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
+import { DrawingCoverageReview } from './DrawingCoverageReview';
 
 // バックエンド（api/projects.py approve_project）と同じ受け入れ範囲。
 // ここで弾けなくても 422 で戻るが、打った瞬間に理由が分かる方がよい
@@ -40,6 +41,26 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     const [safetyFactor, setSafetyFactor] = useState('1.0');
     const [comment, setComment] = useState('');
     const [busy, setBusy] = useState(false);
+    const [scope, setScope] = useState<CalculationScope | null>(null);
+    const [scopeError, setScopeError] = useState(false);
+    const [scopeReason, setScopeReason] = useState('');
+    const [scopeAccepted, setScopeAccepted] = useState(false);
+    const projectId = currentProject?.id;
+    const loadScope = useCallback(async () => {
+        if (!projectId || isApproved) return;
+        setScope(null);
+        setScopeError(false);
+        setScopeAccepted(false);
+        try {
+            setScope(await projectsApi.calculationScope(projectId));
+        } catch {
+            setScopeError(true);
+        }
+    }, [projectId, isApproved]);
+    useEffect(() => { void loadScope(); }, [loadScope]);
+    const requiresReview = scope?.summary.requires_scope_review ?? false;
+    const canApprove = !!scope?.summary.can_approve && !busy
+        && (!requiresReview || (scopeAccepted && scopeReason.trim().length > 0));
 
     if (!currentProject) return null;
 
@@ -50,6 +71,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     };
 
     const handleApprove = async () => {
+        if (!canApprove || !scope) return;
         const factor = Number(safetyFactor);
         if (!Number.isFinite(factor) || factor < SAFETY_FACTOR_MIN || factor > SAFETY_FACTOR_MAX) {
             toast.error(
@@ -62,12 +84,17 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         try {
             const res = await projectsApi.approve(currentProject.id, {
                 safety_factor: factor, comment,
+                scope_fingerprint: scope.fingerprint,
+                ...(requiresReview ? { scope_review: {
+                    fingerprint: scope.fingerprint, reason: scopeReason.trim(),
+                } } : {}),
             });
             await finish(
                 `承認しました（安全率 ${factor}・凍結 ${res.locked_member_count ?? 0} 部材）`
             );
         } catch (e) {
             toast.error(formatApiError(e));
+            await loadScope();
         } finally {
             setBusy(false);
         }
@@ -97,7 +124,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     return (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
             onClick={onClose}>
-            <div className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl w-full max-w-lg"
+            <div className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto"
                 onClick={(e) => e.stopPropagation()}>
                 <div className="flex items-center justify-between p-4 border-b border-gray-700">
                     <h2 className="text-base font-bold text-gray-100">
@@ -138,6 +165,44 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                         </>
                     ) : (
                         <>
+                            <p className="text-xs text-gray-300">
+                                確定するのは保存済みの採用数量（標準計算・人手確定値）です。
+                                比較表示のNET・差分分析の値は確定対象になりません。
+                            </p>
+                            {!scope && !scopeError && <p role="status">計算条件を確認しています...</p>}
+                            <DrawingCoverageReview projectId={currentProject.id} onSaved={() => void loadScope()} />
+                            {scopeError && <div role="alert" className="text-amber-300">
+                                計算条件を取得できませんでした。
+                                <button className="ml-2 underline" onClick={() => void loadScope()}>再読み込み</button>
+                            </div>}
+                            {scope && <section aria-label="計算対応範囲" className="space-y-2">
+                                {scope.issues.length === 0
+                                    ? <p className="text-xs text-emerald-300">自動検査で未解決の計算条件は検出されていません。元図面との照合は別途必要です。</p>
+                                    : scope.issues.map((issue, index) => (
+                                        <div key={`${issue.code}-${issue.member_id}-${index}`}
+                                            className={`rounded border p-2 text-xs ${issue.level === 'blocker'
+                                                ? 'border-red-500/50 text-red-200' : 'border-amber-500/50 text-amber-200'}`}>
+                                            <p className="font-bold">{issue.level === 'blocker' ? '修正が必要' : '自動計算の対応範囲外・条件確認'}
+                                                {issue.member_name && `：${issue.member_name}`}</p>
+                                            <p>{issue.message_ja}</p><p className="mt-1">{issue.hint_ja}</p>
+                                        </div>
+                                    ))}
+                                {scope.summary.blockers > 0 && <p role="alert" className="text-xs text-red-300">
+                                    未解決の入力・計算があります。修正して再計算した後に確定してください。
+                                </p>}
+                                {requiresReview && <div className="space-y-2 rounded border border-amber-700 p-3">
+                                    <label className="block text-xs" htmlFor="scope-reason">対応範囲外の条件を採用する根拠（必須）</label>
+                                    <textarea id="scope-reason" value={scopeReason} maxLength={2000} rows={3}
+                                        onChange={e => { setScopeReason(e.target.value); setScopeAccepted(false); }}
+                                        placeholder="図面・別途計算書・採用する施工条件などを記入"
+                                        className="w-full bg-gray-800 border border-gray-600 rounded p-2 text-sm" />
+                                    <label className="flex gap-2 items-start text-xs">
+                                        <input type="checkbox" checked={scopeAccepted}
+                                            onChange={e => setScopeAccepted(e.target.checked)} />
+                                        対象と根拠を確認し、保存済み数量を採用する（この選択で数量は補正されません）
+                                    </label>
+                                </div>}
+                            </section>}
                             <div>
                                 <label className="block text-xs text-gray-400 mb-1">
                                     安全率係数（{SAFETY_FACTOR_MIN}〜{SAFETY_FACTOR_MAX}）
@@ -178,7 +243,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
                             <button
                                 onClick={handleApprove}
-                                disabled={busy}
+                                disabled={!canApprove}
                                 className="w-full py-2 px-3 bg-green-600 hover:bg-green-500
                                     disabled:bg-gray-600 text-white rounded text-sm font-medium"
                             >

@@ -31,12 +31,12 @@ export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, read
 
     const handleBlur = (field: string, val: string) => {
         const numVal = parseFloat(val);
-        if (isNaN(numVal)) return; // Or handle reset
+        if (!Number.isFinite(numVal)) return;
 
         // Only update if changed
         const currentMemberValue = member[field as keyof Member];
         if (typeof currentMemberValue === 'number') {
-            if (Math.abs(numVal - currentMemberValue) > 0.001) {
+            if (numVal !== currentMemberValue) {
                 updateMember(member.id, { [field]: numVal });
             }
         } else if (currentMemberValue === undefined || currentMemberValue === null) {
@@ -75,9 +75,9 @@ export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, read
                         <button
                             onClick={() => applyStandard(field, standardValue)}
                             className="text-[10px] text-blue-400 hover:text-blue-300 hover:underline flex items-center gap-1"
-                            title={`クリックしてマスター値 (${standardValue}m) を適用`}
+                            title={`図面の読取値ではない参考値 (${standardValue}m) を適用。原図との照合が必要です`}
                         >
-                            <span>Std: {standardValue}</span>
+                            <span>参考: {standardValue}</span>
                             <span>↺</span>
                         </button>
                     )}
@@ -85,9 +85,9 @@ export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, read
                 <input
                     id={inputId}
                     title={label}
-                    placeholder={standardValue ? `Std: ${standardValue}` : label}
+                    placeholder="未入力"
                     type="number"
-                    step="0.01"
+                    step="0.001"
                     value={currentValue}
                     readOnly={isDisabled}
                     disabled={isDisabled}

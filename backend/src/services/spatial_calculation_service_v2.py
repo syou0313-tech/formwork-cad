@@ -10,7 +10,7 @@ Spatial Calculation Service v2.0 - Sho Theory Implementation
 
 建築数量積算基準対応 (v2.1):
 - 0.5m²ルール: 開口部面積0.5m²以下は控除しない
-- 接続部ルール: 1.0m²以下の接続部は控除しない
+- 接続部ルール: 梁床板・同幅柱梁の先側控除と、その他接続の1.0m²免除
 - JIS Z 8401: 五捨五超入による端数処理
 """
 
@@ -24,6 +24,8 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from shapely.geometry import shape
+from shapely.ops import unary_union
 
 from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
 from ..db.queries import spatial_queries as sq
@@ -62,6 +64,22 @@ from src.services.calculation_staleness import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _rectangle_union_area(rectangles: list) -> float:
+    """面内矩形の和集合。重複部材で同じ型枠面を二度控除しない。"""
+    edges = sorted({x for x0, _y0, x1, _y1 in rectangles for x in (x0, x1)})
+    area = 0.0
+    for left, right in zip(edges, edges[1:]):
+        intervals = sorted((y0, y1) for x0, y0, x1, y1 in rectangles
+                           if x0 < right and x1 > left)
+        covered = 0.0
+        end = float('-inf')
+        for low, high in intervals:
+            covered += max(0.0, high - max(low, end))
+            end = max(end, high)
+        area += (right - left) * covered
+    return area
 
 
 class SpatialCalculationServiceV2:
@@ -323,6 +341,7 @@ class SpatialCalculationServiceV2:
     @staticmethod
     async def generate_solids(db: AsyncSession, project_id: UUID) -> int:
         """2Dポリゴンから3Dソリッドを生成"""
+        await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
         result = await db.execute(sq.GENERATE_SOLIDS, {"project_id": project_id})
         await db.commit()
         return result.rowcount
@@ -355,41 +374,16 @@ class SpatialCalculationServiceV2:
         except Exception:
             await db.rollback()
 
-        # Define temporary helper function
-        func_sql = text("""
-        CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[]) 
-        RETURNS geometry AS $$
-        DECLARE
-            res geometry := target;
-            sub geometry;
-            subdivided_result geometry;
-        BEGIN
-            IF subtrahends IS NULL THEN RETURN target; END IF;
-            FOREACH sub IN ARRAY subtrahends LOOP
-                IF ST_IsEmpty(res) THEN RETURN res; END IF;
-                BEGIN
-                    -- Optimization: Ensure inputs are valid solids
-                    -- Force3D and MakeSolid are crucial
-                    res := ST_Force3D(ST_3DDifference(
-                        ST_MakeSolid(res), 
-                        ST_MakeSolid(sub)
-                    ));
-                    IF NOT ST_IsValid(res) THEN res := ST_MakeValid(res); END IF;
-                EXCEPTION WHEN OTHERS THEN 
-                    -- Fallback: try simple difference
-                    NULL;
-                END;
-                -- Keep res as PolyhedralSurface (or whatever the result is) for next iteration
-                -- Do NOT extract polygons yet, as that breaks "Solid" status for next MakeSolid call
-            END LOOP;
-            -- ST_SnapToGrid は PolyhedralSurface 非対応のため使用しない
-            RETURN res;
-        END;
-        $$ LANGUAGE plpgsql;
-        """)
-        await db.execute(func_sql)
+        await db.execute(sq.CREATE_PLANAR_FACE_METRICS_FUNC)
+        await db.execute(sq.CREATE_WALL_PLANAR_FACES_FUNC)
+        await db.execute(sq.CREATE_SOLID_COMPONENTS_FUNC)
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
+        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
         await db.commit()
 
+        # 不足部材の過去形状も、正常部材への減算者に再利用しない。
+        await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
         # Initialize net_geometry
         res = await db.execute(text("""
             UPDATE members m SET net_geometry = m.solid_geometry FROM floors f
@@ -416,11 +410,13 @@ class SpatialCalculationServiceV2:
                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
                 WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
                   AND COALESCE(m.is_deleted, false) = false
+                  AND {sq.solid_dimensions_valid_sql("m")}
                   AND EXISTS (
                       SELECT 1 FROM members s
                       WHERE s.floor_id = m.floor_id
                       AND s.type IN ('{subtrahend_list}')
                       AND s.solid_geometry IS NOT NULL
+                      AND {sq.solid_dimensions_valid_sql("s")}
                       AND COALESCE(s.is_deleted, false) = false
                       AND ST_ZMax(s.solid_geometry) >= ST_ZMin(m.net_geometry)
                       AND ST_ZMin(s.solid_geometry) <= ST_ZMax(m.net_geometry)
@@ -439,10 +435,11 @@ class SpatialCalculationServiceV2:
                         # 減算相手は同一階のみ（上の find_sql と同じ規約）
                         calc_sql = text(f"""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
-                                SELECT array_agg(s.solid_geometry) FROM members s
+                                SELECT array_agg(s.solid_geometry ORDER BY s.id) FROM members s
                                 WHERE s.floor_id = members.floor_id
                                 AND s.type IN ('{subtrahend_list}')
                                 AND s.solid_geometry IS NOT NULL
+                                AND {sq.solid_dimensions_valid_sql("s")}
                                 AND COALESCE(s.is_deleted, false) = false
                                 AND ST_ZMax(s.solid_geometry) >= ST_ZMin(members.net_geometry)
                                 AND ST_ZMin(s.solid_geometry) <= ST_ZMax(members.net_geometry)
@@ -453,11 +450,18 @@ class SpatialCalculationServiceV2:
                     total_updated += 1
                 except Exception as e:
                     logger.error(f"Error calc net for {t_id}: {e}")
+                    await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, t_id, e)
+                    raise
 
             await db.flush() # Flush per type loop
 
+        await SpatialCalculationServiceV2._save_volume_before_openings(db, project_id)
         # Opening Subtraction for Wall
         from src.services.opening_service import OpeningProcessingService
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_WALL_PRISM_CACHE)
+        await db.execute(sq.RESET_WALL_PRISM_CACHE)
+        await db.execute(sq.CREATE_WALL_OPENING_DIFF_FUNC)
         await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         logger.info("Subtracting Openings from Walls...")
@@ -465,7 +469,8 @@ class SpatialCalculationServiceV2:
         wall_op_sql = text("""
             SELECT m.id, ARRAY_AGG(o.geometry) as geoms FROM members m
             JOIN floors f ON m.floor_id = f.id JOIN openings o ON o.member_id = m.id
-            WHERE f.project_id = :project_id AND m.type = 'WAL' GROUP BY m.id
+            WHERE f.project_id = :project_id AND m.type = 'WAL'
+              AND m.net_geometry IS NOT NULL GROUP BY m.id
         """)
         try:
             for row in (await db.execute(wall_op_sql, {"project_id": str(project_id)})).all():
@@ -473,40 +478,147 @@ class SpatialCalculationServiceV2:
                     async with db.begin_nested():
                         # NOTICE ダンプ抑制（上記と同じ・数値に影響しない）
                         await db.execute(text("SET LOCAL client_min_messages = WARNING"))
-                        # Pass array of geometries directly to iterative_3d_diff
+                        # 開口だけの反復では途中のsolidを保持し、第2開口も控除する。
                         await db.execute(text("""
-                            UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, :geoms)
+                            UPDATE members SET net_geometry = pg_temp.subtract_wall_openings(net_geometry, :geoms)
                             WHERE id = :w_id
                         """), {"w_id": str(row[0]), "geoms": row[1]})
                     await db.commit()
                 except Exception as e:
                     logger.error(f"Error wall opening diff: {e}")
+                    await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, row[0], e)
+                    raise
         except Exception as outer_e:
-            logger.warning(f"Skipping opening subtraction (likely missing geometry column): {outer_e}")
+            logger.error(f"Wall opening subtraction failed: {outer_e}")
+            raise
         return total_updated
+
+    @staticmethod
+    async def _save_volume_before_openings(db: AsyncSession, project_id: UUID) -> None:
+        """Durable geometry evidence: member priority subtraction, before any openings."""
+        try:
+            for helper in (sq.CREATE_PRIORITY_FUNC, sq.CREATE_PLANAR_FACE_METRICS_FUNC,
+                           sq.CREATE_WALL_PLANAR_FACES_FUNC, sq.CREATE_IS_AXIS_BOX_FUNC,
+                           sq.CREATE_SOLID_COMPONENTS_FUNC, sq.CREATE_AXIS_BOX_DIFF_FUNC):
+                await db.execute(helper)
+            await db.execute(text("""
+                DELETE FROM calculation_reasons r WHERE r.project_id=:pid
+                  AND r.calculation_type='geometry_volume_before_openings'
+                  AND r.member_id IN (SELECT m.id FROM members m WHERE
+                    COALESCE(m.is_locked,false)=false AND COALESCE(m.is_locked_by_approval,false)=false)
+            """),{"pid":project_id})
+            await db.execute(text(f"""
+                WITH proof AS MATERIALIZED (
+                SELECT m.id,f.project_id,m.solid_geometry,m.net_geometry,
+                    exact.gross_volume_exact,exact.remaining_volume_exact,generation.grid,
+                    ST_AsEWKB(exact.result_geometry)=ST_AsEWKB(m.net_geometry) AS matches
+                FROM members m JOIN floors f ON f.id=m.floor_id
+                LEFT JOIN LATERAL (
+                    SELECT array_agg(s.solid_geometry ORDER BY s.id) cuts,
+                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','f')}),false)
+                            AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(s.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)),true) generated
+                    FROM members s WHERE s.floor_id=m.floor_id
+                        AND COALESCE(s.is_deleted,false)=false AND s.solid_geometry IS NOT NULL
+                        AND {sq.solid_dimensions_valid_sql('s')}
+                        AND pg_temp.get_priority(s.type)<pg_temp.get_priority(m.type)
+                        AND s.solid_geometry &&& m.solid_geometry
+                ) candidates ON true
+                CROSS JOIN LATERAL (SELECT CASE WHEN candidates.generated
+                    AND ST_AsEWKB(m.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql()})
+                    AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(m.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)
+                    THEN 0.0005::numeric END grid) generation
+                LEFT JOIN LATERAL pg_temp.axis_box_difference(m.solid_geometry,candidates.cuts,generation.grid) exact ON true
+                WHERE f.project_id=:pid AND COALESCE(m.is_deleted,false)=false
+                  AND COALESCE(m.is_locked,false)=false AND COALESCE(m.is_locked_by_approval,false)=false
+                  AND m.solid_geometry IS NOT NULL AND m.net_geometry IS NOT NULL
+                ), volumes AS MATERIALIZED (
+                    -- The helper validates the closed boundary before memoizing.
+                    -- Reuse only an exact shape match; a new connection recomputes
+                    -- the helper, while noneligible shapes retain native validation.
+                    SELECT proof.*,
+                        CASE WHEN matches THEN gross_volume_exact::double precision
+                            ELSE ST_Volume(solid_geometry) END AS gross,
+                        CASE WHEN matches THEN remaining_volume_exact::double precision
+                            ELSE ST_Volume(net_geometry) END AS remaining
+                    FROM proof
+                )
+                INSERT INTO calculation_reasons (id,project_id,member_id,calculation_type,
+                    rule_applied,input_values,output_value,reasoning)
+                SELECT gen_random_uuid(),project_id,id,'geometry_volume_before_openings',
+                    '上位部材控除後・開口控除前の立体体積',
+                    jsonb_strip_nulls(jsonb_build_object('gross_solid_volume_m3',gross,
+                        'remaining_volume_before_openings_m3',remaining,
+                        'member_overlap_removed_volume_m3',gross-remaining,
+                        'gross_solid_volume_exact_m3',CASE WHEN matches THEN gross_volume_exact::text END,
+                        'remaining_volume_before_openings_exact_m3',CASE WHEN matches THEN remaining_volume_exact::text END,
+                        'exact_coordinate_grid_m',CASE WHEN matches THEN grid::text END)),
+                    remaining,'開口の大小・箇所数の標準控除は別途適用'
+                FROM volumes
+            """),{"pid":project_id})
+            await db.commit()
+        except Exception as error:
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise
+
+    @staticmethod
+    async def _record_geometry_failure(db: AsyncSession, project_id: UUID, member_id: UUID | None, error: Exception) -> None:
+        """Keep failed B calculations distinct from valid zero or old saved quantities."""
+        await db.rollback()
+        await mark_stale_if_clear(db, project_id, "立体差分の計算に失敗・形状を要確認")
+        params = {"pid": str(project_id), "mid": str(member_id) if member_id else None,
+                  "reason": "立体差分を計算できません。形状・重複・空洞を確認し、対応する部材へ分割して再計算してください。"}
+        await db.execute(text("""
+            INSERT INTO calculation_reasons (id,project_id,member_id,calculation_type,
+                rule_applied,input_values,output_value,reasoning)
+            SELECT gen_random_uuid(),f.project_id,m.id,'formwork_b_error',
+                '立体差分失敗・旧数量は採用しない','{}'::jsonb,0,:reason
+            FROM members m JOIN floors f ON f.id=m.floor_id
+            WHERE f.project_id=CAST(:pid AS uuid)
+              AND (CAST(:mid AS uuid) IS NULL OR m.id=CAST(:mid AS uuid))
+              AND COALESCE(m.is_deleted,false)=false
+              AND COALESCE(m.is_locked,false)=false
+              AND COALESCE(m.is_locked_by_approval,false)=false
+        """),params)
+        await db.execute(text("""
+            UPDATE members m SET geometry_hash=NULL FROM floors f
+            WHERE m.floor_id=f.id AND f.project_id=CAST(:pid AS uuid)
+              AND (CAST(:mid AS uuid) IS NULL OR m.id=CAST(:mid AS uuid))
+              AND COALESCE(m.is_deleted,false)=false
+              AND COALESCE(m.is_locked,false)=false
+              AND COALESCE(m.is_locked_by_approval,false)=false
+        """),params)
+        await db.commit()
 
     @staticmethod
     async def verify_calculation(db: AsyncSession, project_id: UUID) -> VerificationResult:
         """Phase 5: 検証機構
 
-        ST_IsValid は PolyhedralSurface/TIN 非対応（Unknown geometry type で
-        クエリ全体が落ちる）ため、対象を 2D 検証可能な型に限定する。
+        3D閉殻と閉殻集合の検証はST_Volumeが行う。2DのST_IsValidへ
+        渡すと、正しい複数立体もUnknown geometry typeになる。
         """
+        # 別pool connectionでは証跡が存在しない。空表を用意し従来評価へ戻す。
+        await db.execute(sq.CREATE_WALL_PRISM_CACHE)
         sql = text("""
-            SELECT SUM(ST_Volume(solid_geometry)) as t_solid, SUM(ST_Volume(net_geometry)) as t_net,
+            SELECT SUM(ST_Volume(solid_geometry)) as t_solid,
+                   SUM(CASE WHEN m.type='WAL' THEN
+                       COALESCE(proof.volume,ST_Volume(net_geometry))
+                       ELSE ST_Volume(net_geometry) END) as t_net,
                    COUNT(*) FILTER (
                        WHERE net_geometry IS NOT NULL
-                         AND ST_GeometryType(net_geometry) NOT IN ('ST_PolyhedralSurface', 'ST_Tin')
-                         AND NOT ST_IsValid(net_geometry)
+                         AND ST_GeometryType(net_geometry) NOT IN ('ST_PolyhedralSurface', 'ST_Tin', 'ST_GeometryCollection')
                    ) as inv_count
             FROM members m JOIN floors f ON m.floor_id = f.id
+            LEFT JOIN pg_temp.wall_prism_results proof
+                ON proof.geometry_hash=md5(ST_AsEWKB(m.net_geometry)::text)
+               AND proof.geometry_wkb=ST_AsEWKB(m.net_geometry)
             WHERE f.project_id = :project_id
               AND COALESCE(m.is_deleted, false) = false
         """)
         res = (await db.execute(sql, {"project_id": str(project_id)})).first()
         v_s, v_n = float(res[0] or 0), float(res[1] or 0)
         diff = v_s - v_n
-        return VerificationResult(diff >= -0.001, v_s, v_n, diff, int(res[2] or 0), [])
+        invalid = int(res[2] or 0)
+        return VerificationResult(diff >= -0.001 and v_n >= 0 and invalid == 0, v_s, v_n, diff, invalid, [])
 
     @staticmethod
     async def compute_formwork_breakdown(
@@ -520,8 +632,8 @@ class SpatialCalculationServiceV2:
 
         ① 3D幾何で面と接触の実態を取得（CALC_FACE_CONTACTS・SFCGAL交差で実接触面積）
         ② 積算基準補正層を Python で適用:
-           - 接続部控除: 1接触箇所あたり CONNECTION_THRESHOLD(1.0㎡) 超のみ控除
-             （公共建築数量積算基準: 1.0㎡以下の接続部は控除しない）
+           - 梁床板・同幅柱梁の確認可能な側面接触は先側で控除
+           - その他の接続は CONNECTION_THRESHOLD(1.0㎡) 超のみ控除
            - 小開口戻し: SMALL_OPENING_THRESHOLD(0.5㎡) 以下の壁開口は控除しない
              （幾何側で全開口が減算済みのため両面分を加算で戻す）
            - 上面除外・底面は梁/スラブ系のみ計上（SQL側で適用済み）
@@ -557,6 +669,7 @@ class SpatialCalculationServiceV2:
         # pg_temp ヘルパー関数群（セッションローカル）
         await db.execute(sq.CREATE_CALC_NORMAL_FUNC)
         await db.execute(sq.CREATE_CALC_AREA_FUNC)
+        await db.execute(sq.CREATE_COPLANAR_OVERLAP_FUNC)
         await db.execute(sq.CREATE_OUTWARD_NORMAL_FUNC)
         await db.execute(sq.CREATE_PRIORITY_FUNC)
         await db.execute(sq.CREATE_CONTACT_AREA_FUNC)
@@ -565,7 +678,11 @@ class SpatialCalculationServiceV2:
         # 判定関数(is_axis_aligned_box)と計算関数(fast_contact_area)は対で必要
         await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
         await db.execute(sq.CREATE_FAST_CONTACT_FUNC)
-        await db.commit()
+        await db.execute(sq.CREATE_PLANAR_FACE_METRICS_FUNC)
+        await db.execute(sq.CREATE_WALL_PLANAR_FACES_FUNC)
+        await db.execute(sq.CREATE_PLANAR_CONTACT_AREA_FUNC)
+        # Keep this connection until the read completes. Committing here can
+        # return it to the pool and lose the pg_temp functions on the next query.
 
         # 面接触は **階ごとに** 引く。接触相手の探索が同一階に閉じている
         # （CALC_FACE_CONTACTS の LATERAL が m2.floor_id = sf.floor_id）ため、
@@ -579,6 +696,7 @@ class SpatialCalculationServiceV2:
             rows.extend((await db.execute(sq.CALC_FACE_CONTACTS_ONE_FLOOR, {
                 "project_id": str(project_id),
                 "floor_id": str(fr[0]),
+                "include_mlit_contacts": mode == CalculationMode.STANDARD,
             })).all())
             if on_floor_progress is not None:
                 try:
@@ -618,6 +736,9 @@ class SpatialCalculationServiceV2:
                 edge_face_policy = settings_json.get("edge_face_policy")
 
         exclude_edge = (edge_face_policy == "exclude")
+        planar_wall_members = {
+            r.member_id for r in rows if getattr(r, "is_planar_wall_face", False)
+        }
         excluded_edge_area = 0.0
         excluded_edge_faces: set = set()   # 同一面が接触相手ごとに複数行来るため重複を除く
         # 耐圧盤・土間の底面（2026-08-06 S3）。小口と違い案件設定でなく部材ごとの
@@ -627,10 +748,21 @@ class SpatialCalculationServiceV2:
         # 部材ごとの除外面積。根拠（breakdown）に残すのと、全面が除外で消えた部材を
         # area_map に B=0 で載せるため（載せないと旧値が無言残置される）
         bottom_excluded_members: dict = {}
+        opening_reveal_excluded_members: dict = {}
+        excluded_opening_reveal_faces: set = set()
 
         faces = {}
         member_types = {}
         for r in rows:
+            if mode == CalculationMode.STANDARD and getattr(r, "is_opening_reveal", False):
+                fkey = (r.member_id, r.face_idx)
+                if fkey not in excluded_opening_reveal_faces:
+                    excluded_opening_reveal_faces.add(fkey)
+                    opening_reveal_excluded_members[r.member_id] = (
+                        opening_reveal_excluded_members.get(r.member_id, 0.0)
+                        + float(r.face_area))
+                member_types[r.member_id] = r.member_type
+                continue
             if exclude_edge and getattr(r, "is_edge_face", False):
                 fkey = (r.member_id, r.face_idx)
                 if fkey not in excluded_edge_faces:
@@ -651,10 +783,16 @@ class SpatialCalculationServiceV2:
             f = faces.setdefault(key, {
                 "face_kind": r.face_kind,
                 "face_area": float(r.face_area),
+                "is_planar_wall_face": bool(getattr(r, "is_planar_wall_face", False)),
+                "contact_plane": (getattr(r, "contact_plane", None)
+                                  if mode == CalculationMode.STANDARD else None),
                 "contacts": [],
             })
             member_types[r.member_id] = r.member_type
             if r.other_id is not None:
+                # SQL候補の同じ面×相手の重複は、接続面の資格/控除を増やさない。
+                if (f["contact_plane"] or f["is_planar_wall_face"]) and any(c["other_id"] == str(r.other_id) for c in f["contacts"]):
+                    continue
                 f["contacts"].append({
                     "other_type": r.other_type,
                     # 相手の符号を根拠に残す。種別(COL/GIR)だけでは
@@ -666,6 +804,10 @@ class SpatialCalculationServiceV2:
                     # breakdown → calculation_reasons へ永続化され、後から
                     # 「この控除はどちらの計算か」を部材単位で追える（ログ1行だけにしない）
                     "method": getattr(r, "contact_method", None),
+                    "deduction_rule": (getattr(r, "deduction_rule", None)
+                                       if mode == CalculationMode.STANDARD else None),
+                    "rectangle": getattr(r, "contact_rectangle", None),
+                    "polygon": getattr(r, "contact_polygon", None),
                 })
 
         if exclude_edge:
@@ -676,6 +818,17 @@ class SpatialCalculationServiceV2:
             logger.info(
                 f"底面型枠不要（耐圧盤指定）の部材があるため {len(excluded_bottom_faces)} 面 "
                 f"（合計 {excluded_bottom_area:.2f} m²）を集計から除外した")
+
+        # 箱形壁の元外周・同一平面×同一相手を1接続として1㎡を判定。
+        # triangulationの違いで[1.2]と[.6,.6]の控除資格が変わらないようにする。
+        wall_contact_groups = {}
+        for (mid, _idx), face in faces.items():
+            if not face["contact_plane"]:
+                continue
+            for contact in face["contacts"]:
+                if contact["contact_area"] > 0 and not contact["deduction_rule"]:
+                    group = (mid, face["contact_plane"], contact["other_id"])
+                    wall_contact_groups[group] = wall_contact_groups.get(group, 0.0) + contact["contact_area"]
 
         # 部材ごとに補正層を適用
         raw = {}
@@ -688,6 +841,8 @@ class SpatialCalculationServiceV2:
             acc["gross"] += f["face_area"]
             acc["faces"] += 1
             face_ded = 0.0
+            deduction_rectangles = []
+            deduction_polygons = []
             for c in f["contacts"]:
                 ca = c["contact_area"]
                 if ca < 0:
@@ -712,7 +867,17 @@ class SpatialCalculationServiceV2:
                     continue
                 if ca <= 1e-9:
                     continue
-                deducted = ca > contact_threshold
+                rule = c.get("deduction_rule")
+                group_area = wall_contact_groups.get((mid, f["contact_plane"], c["other_id"]))
+                if mode == CalculationMode.STANDARD and rule == 'mlit_later_part':
+                    deducted = False
+                elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
+                    deducted = True
+                else:
+                    # STANDARD は A 式と同じ部材表示精度で境界を判定する。
+                    # NET/DIFF の実接触と無条件控除の例外は丸めない。
+                    compared_area = jis_round(group_area if group_area is not None else ca, 2) if mode == CalculationMode.STANDARD else ca
+                    deducted = compared_area > contact_threshold
                 acc["contacts"].append({
                     "other_type": c["other_type"],
                     "other_id": c.get("other_id"),
@@ -725,9 +890,29 @@ class SpatialCalculationServiceV2:
                     "deducted": deducted,
                     "undetermined": False,
                     "method": c.get("method"),
+                    "deduction_rule": rule,
+                    "contact_group_area": jis_round(group_area, 3) if group_area is not None else None,
+                    "contact_threshold_unit": "wall_plane_same_member" if group_area is not None else "face",
+                    "contact_plane": f["contact_plane"],
                 })
                 if deducted:
                     face_ded += ca
+                    if (mode == CalculationMode.STANDARD or f["is_planar_wall_face"]) and c.get("polygon") is not None:
+                        polygon = c["polygon"]
+                        deduction_polygons.append(shape(json.loads(polygon) if isinstance(polygon, str) else polygon))
+                    elif c.get("rectangle") is not None:
+                        deduction_rectangles.append(c["rectangle"])
+            if deduction_polygons:
+                overlap = max(sum(polygon.area for polygon in deduction_polygons)
+                              - unary_union(deduction_polygons).area, 0.0)
+                face_ded -= overlap
+                acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
+            if mode == CalculationMode.STANDARD and deduction_rectangles:
+                rectangle_sum = sum((x1 - x0) * (y1 - y0)
+                                    for x0, y0, x1, y1 in deduction_rectangles)
+                overlap = max(rectangle_sum - _rectangle_union_area(deduction_rectangles), 0.0)
+                face_ded -= overlap
+                acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
             # 同一面で複数控除が重なっても面の面積を超えて控除しない。
             # クランプが効くと「画面の控除行を足した値 > 接続部控除」になるため、
             # 起きた事実を根拠に残す（audit_service が内訳の整合チェックに使う）
@@ -775,7 +960,7 @@ class SpatialCalculationServiceV2:
         # 旧 formwork_area_sfcgal が無言残置されて採用され続ける（1b の0確定は
         # 減算消滅＝空ジオメトリしか拾わない）。旧値が NULL の部材は A式=0 と合わさって
         # FLAG_UNQUANTIFIABLE が「計算不可」を誤って立てる（人が選んだ0は計算済みの0）
-        for mid in bottom_excluded_members:
+        for mid in bottom_excluded_members.keys() | opening_reveal_excluded_members.keys():
             raw.setdefault(mid, {
                 "gross": 0.0, "deduction": 0.0, "faces": 0,
                 "contacts": [], "unknown": 0,
@@ -832,15 +1017,19 @@ class SpatialCalculationServiceV2:
             # スラブ開口を控除した部材は net=0 でも必ず書き込む（0 = 開口が計上面を
             # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）。
             # 底面除外（耐圧盤指定）の部材も同じ理由で net=0 を必ず書き込む
-            if net > 0.0 or slab_opn > 0.0 or mid in bottom_excluded_members:
+            if (net > 0.0 or acc["deduction"] > 0.0 or slab_opn > 0.0
+                    or mid in bottom_excluded_members or mid in opening_reveal_excluded_members):
                 net = max(net, 0.0)
                 area_map[mid] = jis_round(net, 2)
                 breakdown[str(mid)] = {
                     "member_type": member_types.get(mid),
                     "face_count": acc["faces"],
+                    "face_measurement": "coplanar_wall_region" if mid in planar_wall_members else "mesh_faces",
                     "gross_faces_area": jis_round(acc["gross"], 2),
                     "contact_deduction": jis_round(acc["deduction"], 2),
                     "small_opening_addback": jis_round(addback, 2),
+                    "opening_reveal_excluded_area": jis_round(
+                        opening_reveal_excluded_members.get(mid, 0.0), 2),
                     "slab_opening_deduction": jis_round(slab_opn, 2),
                     # 傾斜上面（勾配 n/10 超・ハンチ）。0 でも欄を出す
                     # ＝「足されていない」ことが検算で見える
@@ -852,6 +1041,7 @@ class SpatialCalculationServiceV2:
                     # 起きた事実を残さないと audit_service が黙って食い違いを表示する
                     "clamped_faces": acc.get("clamped_faces", 0),
                     "clamped_amount": jis_round(acc.get("clamped_amount", 0.0), 3),
+                    "overlap_removed_amount": jis_round(acc.get("overlap_removed_amount", 0.0), 3),
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
                 }
@@ -914,6 +1104,11 @@ class SpatialCalculationServiceV2:
 
         if mode == CalculationMode.STANDARD:
             # 0. B系統(formwork_b)の既存根拠を冪等削除（A系統 'formwork' の根拠は消さない）
+            volume_rows = (await db.execute(text("""
+                SELECT member_id,input_values FROM calculation_reasons
+                WHERE project_id=:pid AND calculation_type='geometry_volume_before_openings'
+            """),{"pid":project_id})).all()
+            volume_by_member = {str(r.member_id):r.input_values for r in volume_rows}
             try:
                 await db.execute(text("""
                     DELETE FROM calculation_reasons
@@ -931,16 +1126,30 @@ class SpatialCalculationServiceV2:
             for mid, area in area_map.items():
                 await db.execute(sq.UPDATE_FORMWORK_RESULT, {"a": area, "m": str(mid)})
                 bd = breakdown.get(str(mid), {})
+                bd.update(volume_by_member.get(str(mid), {}))
                 contact_notes = []
                 for c in bd.get("contacts", []):
-                    mark = "控除" if c["deducted"] else "控除なし(≤1.0㎡)"
+                    rule = c.get("deduction_rule")
+                    if c.get("undetermined"):
+                        mark = "判定不能・控除なし"
+                    elif rule == 'mlit_later_part':
+                        mark = "控除なし(先側で控除)"
+                    elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
+                        mark = "先側で控除(1㎡免除の対象外)"
+                    else:
+                        mark = "控除" if c["deducted"] else "控除なし(≤1.0㎡)"
                     contact_notes.append(f"{c['other_type']}接触 {c['contact_area']}㎡→{mark}")
-                note = "、".join(contact_notes) if contact_notes else "上位部材との接触なし"
+                note = "、".join(contact_notes) if contact_notes else "対象部材との接触なし"
+                if bd.get("overlap_removed_amount"):
+                    note += f"、重複接触 {bd['overlap_removed_amount']}㎡ は一度だけ控除"
                 if bd.get("undetermined_contacts"):
                     note += f"、判定不能{bd['undetermined_contacts']}件は控除せず計上(安全側)"
                 if bd.get("bottom_excluded_area"):
                     note += (f"、耐圧盤指定: 底面 {bd['bottom_excluded_area']}㎡ は"
                              f"型枠不要（捨てコン直打ち）のため除外")
+                if bd.get("opening_reveal_excluded_area"):
+                    note += (f"、開口見込 {bd['opening_reveal_excluded_area']}㎡ は"
+                             "基準により面合計から除外")
                 slab_opn_part = (
                     f" − スラブ開口控除 {bd.get('slab_opening_deduction', 0)}"
                     if bd.get("slab_opening_deduction") else ""
@@ -956,7 +1165,7 @@ class SpatialCalculationServiceV2:
                     "project_id": str(project_id),
                     "member_id": str(mid),
                     "calculation_type": "formwork_b",
-                    "rule_applied": "3D幾何接触×積算基準補正層(接続部1.0㎡以下控除なし・壁小開口0.5㎡以下控除なし・スラブ開口0.5㎡以下控除なし)",
+                    "rule_applied": "3D幾何接触×積算基準補正層(梁床板・同幅柱梁は先側控除・その他接続1.0㎡以下控除なし・小開口補正)",
                     "input_values": json.dumps(bd, ensure_ascii=False),
                     "output_value": area,
                     "reasoning": reasoning[:500],
@@ -987,11 +1196,14 @@ class SpatialCalculationServiceV2:
                     (id, project_id, member_id, calculation_type, rule_applied,
                      input_values, output_value, reasoning)
                 SELECT gen_random_uuid(), f.project_id, m.id, 'formwork_b',
-                       '上位部材による完全消滅',
+                       '減算による完全消滅',
                        jsonb_build_object('member_type', m.type, 'face_count', 0,
                            'gross_faces_area', 0, 'contact_deduction', 0,
-                           'bottom_formwork', CAST(:bottom AS jsonb)),
-                       0, '上位部材に完全に含まれるため型枠面積0㎡'
+                           'bottom_formwork', CAST(:bottom AS jsonb))
+                           || COALESCE((SELECT r.input_values FROM calculation_reasons r
+                               WHERE r.project_id=f.project_id AND r.member_id=m.id
+                                 AND r.calculation_type='geometry_volume_before_openings' LIMIT 1),'{{}}'::jsonb),
+                       0, '部材・開口の減算後の形状が空のため型枠面積0㎡'
                 FROM members m JOIN floors f ON m.floor_id = f.id
                 WHERE f.project_id = CAST(:pid AS uuid)
                   AND {sq.MEMBER_WRITABLE_PREDICATE_M}
@@ -999,10 +1211,19 @@ class SpatialCalculationServiceV2:
                   AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
             """), {"pid": str(project_id), "bottom": json.dumps(
                 bottom_formwork('geometry_b', reason='FULLY_CONSUMED'), ensure_ascii=False)})
+            # Only this run's successful members (including genuine empty solids)
+            # clear an old failure. Unquantifiable members retain their error.
+            await db.execute(text("""
+                DELETE FROM calculation_reasons r USING members m,floors f
+                WHERE r.member_id=m.id AND m.floor_id=f.id AND f.project_id=:pid
+                  AND r.project_id=f.project_id AND r.calculation_type='formwork_b_error'
+                  AND COALESCE(m.is_locked,false)=false AND COALESCE(m.is_locked_by_approval,false)=false
+                  AND (m.id=ANY(:calculated_ids) OR (m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)))
+            """),{"pid":project_id,"calculated_ids":list(area_map)})
 
             # 空ジオメトリの下面も、未計算と区別できる0の根拠を残す。
             # 面が出ないため area_map に載らず、旧値が無言残置されて採用され続ける
-            # （2026-07-31 敵対レビュー確定）。0 は「上位部材に完全に食われた」正当な値
+            # （2026-07-31 敵対レビュー確定）。0 は減算後の空形状という根拠のある値。
             await db.execute(text(f"""
                 UPDATE members m SET formwork_area_sfcgal = 0
                 FROM floors f
@@ -1051,6 +1272,10 @@ class SpatialCalculationServiceV2:
         if not target: return {"error": "Member not found"}
 
         project_id = target[2]
+        prior_victims = [r[0] for r in (await db.execute(
+            sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(target[1])}
+        )).all()]
+        await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
 
         # 1. ジオメトリの最新化 (Params -> 2D -> 3D)
         logger.info("[Step 1] Updating geometries from params...")
@@ -1060,7 +1285,7 @@ class SpatialCalculationServiceV2:
         # 2. 影響範囲（干渉部材）の特定
         logger.info("[Step 2] Identifying victim members...")
         victim_res = await db.execute(sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(target[1])})
-        victim_ids = [r[0] for r in victim_res.all()]
+        victim_ids = list(set(prior_victims) | {r[0] for r in victim_res.all()})
 
         all_affected_ids = [member_id] + victim_ids
         logger.info(f"Detected {len(victim_ids)} affected members (victims)")
@@ -1135,14 +1360,13 @@ class SpatialCalculationServiceV2:
 
         # await SpatialCalculationServiceV2.apply_auto_healing(db, project_id)
 
-        if on_progress:
-            await on_progress(5, "アンカー座標を解決中...")
+        # 取込は新規部材だけを座標解決済み。通常再計算で相対座標を再適用すると、
+        # 人が修正した既存位置を戻してしまうため、保存された位置から形状を作る。
         from src.services.coordinate_resolver_service import CoordinateResolverService
-        await CoordinateResolverService.resolve_coordinates(db, project_id)
 
         if on_progress:
             await on_progress(10, "3D形状を再生成中...")
-        await SpatialCalculationServiceV2.generate_polygons_from_params(db, project_id)
+        await SpatialCalculationServiceV2.refresh_derived_polygons_for_algorithm(db, project_id)
         await SpatialCalculationServiceV2.generate_solids(db, project_id)
 
         # Post-Calculation Validation (Length Check)
@@ -1161,14 +1385,15 @@ class SpatialCalculationServiceV2:
         if on_progress:
             await on_progress(70, "計算結果を検証中...")
 
-        v_res = {}
         try:
-            # SAVEPOINT to allow failure without aborting main transaction
-            async with db.begin_nested():
-                 v_res = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
-        except Exception as e:
-             logger.warning(f"Verification step failed (non-critical): {e}")
-             v_res = {"status": "SKIPPED_ERROR", "message": str(e)}
+            v_res = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
+        except Exception as error:
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise
+        if not v_res.is_valid:
+            error = ValueError("立体差分の検証に失敗しました。数量は確定されていません。")
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise error
 
         if on_progress:
             await on_progress(90, "型枠面積を計算中（ルール9.1）...")
@@ -1387,7 +1612,7 @@ class SpatialCalculationServiceV2:
         翔理論 Phase 1: パフォーマンス改善
         - タイプ別の一括SQL実行（N回→1回に削減）
         - 進捗サービス連携
-        - エラー耐性（個別部材の失敗が全体に影響しない）
+        - 失敗は対象の根拠へ記録し、旧数量を計算成功として確定しない
 
         Args:
             db: データベースセッション
@@ -1402,49 +1627,15 @@ class SpatialCalculationServiceV2:
         start_time = time.time()
         logger.info(f"Starting batch net geometry calculation for {project_id}")
 
-        # === Step 0: Define Helper Function ===
-        # Ensure pg_temp.iterative_3d_diff exists in this session
-        func_sql = text("""
-        CREATE OR REPLACE FUNCTION pg_temp.iterative_3d_diff(target geometry, subtrahends geometry[]) 
-        RETURNS geometry AS $$
-        DECLARE
-            res geometry := target;
-            sub geometry;
-            diff_geom geometry;
-        BEGIN
-            IF subtrahends IS NULL THEN RETURN target; END IF;
-            
-            FOREACH sub IN ARRAY subtrahends LOOP
-                IF ST_IsEmpty(res) THEN RETURN res; END IF;
-                
-                BEGIN
-                    -- Try direct 3D difference
-                    -- We must ensure both inputs are treated as Solids
-                    diff_geom := ST_3DDifference(
-                        ST_MakeSolid(res),
-                        ST_MakeSolid(sub)
-                    );
-                    
-                    -- If result is valid and not empty, update res
-                    IF diff_geom IS NOT NULL AND NOT ST_IsEmpty(diff_geom) THEN
-                         -- Force 3D and Extract Polygons (to handle MultiSurface outcome)
-                         res := ST_CollectionExtract(ST_Force3D(diff_geom), 3);
-                    END IF;
-                    
-                EXCEPTION WHEN OTHERS THEN
-                    -- On error (e.g. topology issues), skip this subtraction and continue
-                    -- RAISE NOTICE 'Diff failed, skipping subtrahend: %', SQLERRM;
-                    CONTINUE;
-                END;
-            END LOOP;
-            
-            RETURN res;
-        END;
-        $$ LANGUAGE plpgsql;
-        """)
-        await db.execute(func_sql)
+        await db.execute(sq.CREATE_PLANAR_FACE_METRICS_FUNC)
+        await db.execute(sq.CREATE_WALL_PLANAR_FACES_FUNC)
+        await db.execute(sq.CREATE_SOLID_COMPONENTS_FUNC)
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
+        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
         await db.commit()
 
+        await db.execute(sq.INVALIDATE_INCOMPLETE_SOLIDS, {"project_id": project_id})
         # === Step 1: net_geometry を solid_geometry で初期化 ===
         if task_id:
             await ProgressService.update_progress(
@@ -1498,9 +1689,11 @@ class SpatialCalculationServiceV2:
                     total_affected += fallback_count
                 except Exception as e2:
                     logger.error(f"Fallback also failed for {target_type}: {e2}")
+                    raise
 
             processed_types += 1
 
+        await SpatialCalculationServiceV2._save_volume_before_openings(db, project_id)
         # === Step 2.5: Opening Subtraction ===
         if task_id:
             await ProgressService.update_progress(
@@ -1509,13 +1702,18 @@ class SpatialCalculationServiceV2:
 
         # Opening Subtraction for Wall
         from src.services.opening_service import OpeningProcessingService
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_WALL_PRISM_CACHE)
+        await db.execute(sq.RESET_WALL_PRISM_CACHE)
+        await db.execute(sq.CREATE_WALL_OPENING_DIFF_FUNC)
         await OpeningProcessingService.ensure_wkt_for_project(db, project_id)
 
         logger.info("Subtracting Openings from Walls...")
         wall_op_sql = text("""
             SELECT m.id, ARRAY_AGG(o.geometry) as geoms FROM members m
             JOIN floors f ON m.floor_id = f.id JOIN openings o ON o.member_id = m.id
-            WHERE f.project_id = :project_id AND m.type = 'WAL' GROUP BY m.id
+            WHERE f.project_id = :project_id AND m.type = 'WAL'
+              AND m.net_geometry IS NOT NULL GROUP BY m.id
         """)
         try:
             for row in (await db.execute(wall_op_sql, {"project_id": str(project_id)})).all():
@@ -1523,15 +1721,18 @@ class SpatialCalculationServiceV2:
                     async with db.begin_nested():
                         # Pass geometry array directly
                         await db.execute(text("""
-                            UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, :geoms)
+                            UPDATE members SET net_geometry = pg_temp.subtract_wall_openings(net_geometry, :geoms)
                             WHERE id = :w_id
                         """), {"w_id": str(row[0]), "geoms": row[1]})
                     await db.commit()
                     total_affected += 1 # Count affected walls
                 except Exception as e:
                     logger.error(f"Error wall opening diff: {e}")
+                    await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, row[0], e)
+                    raise
         except Exception as outer_e:
-            logger.warning(f"Skipping opening subtraction (likely missing geometry_wkt): {outer_e}")
+            logger.error(f"Wall opening subtraction failed: {outer_e}")
+            raise
 
         # === Step 3: 計算完了 ===
         execution_time = (time.time() - start_time) * 1000
@@ -1560,7 +1761,7 @@ class SpatialCalculationServiceV2:
         """
         フォールバック: 個別部材ごとの差分計算
 
-        バッチSQLが失敗した場合に使用。遅いが確実。
+        バッチSQLが失敗した場合に対象を特定して再試行し、失敗は記録して停止する。
         """
         # 減算者(subtrahend)は同一階に限定する（2026-08-02 段階2）。
         # 旧版はプロジェクト内なら階をまたいでも減算対象にしており、
@@ -1571,12 +1772,14 @@ class SpatialCalculationServiceV2:
             SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
             WHERE f.project_id = :project_id AND m.type = :target_type
               AND m.solid_geometry IS NOT NULL
+              AND {sq.solid_dimensions_valid_sql("m")}
               AND COALESCE(m.is_deleted, false) = false
               AND EXISTS (
                   SELECT 1 FROM members s
                   WHERE s.floor_id = m.floor_id
                     AND s.type IN ('{subtrahend_list}')
                     AND s.id != m.id
+                    AND {sq.solid_dimensions_valid_sql("s")}
                     AND COALESCE(s.is_deleted, false) = false
                     AND s.solid_geometry &&& m.net_geometry
               )
@@ -1586,56 +1789,47 @@ class SpatialCalculationServiceV2:
             find_sql, {"project_id": str(project_id), "target_type": target_type}
         )).all()]
 
-        # 減算相手は1件ずつ順に引く（2026-08-02 是正）。
-        # 旧実装は ST_Union(s.solid_geometry) で相手をまとめてから ST_3DDifference に
-        # 渡していたが、**ST_Union は PolyhedralSurface を扱えない**
-        # （実測: `Unknown geometry type: 13 - PolyhedralSurface`）。
-        # 例外は logger.debug で握り潰されるため、この退避路は「遅いが確実」どころか
-        # **常に1件も減算せず、しかも誰にも知らせない** 状態だった。
-        # バッチSQLが落ちた案件だけが、控除の入らない過大な数量を静かに受け取る。
-        # 相手を1件ずつ回せば ST_Union を通らずに済む（退避路の役割どおり遅いが確実）。
+        # 同一階の全相手を配列で渡す。PolyhedralSurfaceを2D ST_Unionへ渡さず、
+        # 正規箱は全切断平面から一度で差分を作る。任意形状はhelper内で逐次処理する。
         pick_subs = text(f"""
             SELECT s.id FROM members s
             WHERE s.floor_id = (SELECT floor_id FROM members WHERE id = :t_id)
               AND s.type IN ('{subtrahend_list}')
               AND s.id != :t_id
+              AND {sq.solid_dimensions_valid_sql("s")}
               AND COALESCE(s.is_deleted, false) = false
               AND s.solid_geometry IS NOT NULL
               AND s.solid_geometry &&& (SELECT net_geometry FROM members WHERE id = :t_id)
+            ORDER BY s.id
         """)
+        await db.execute(sq.CREATE_PLANAR_FACE_METRICS_FUNC)
+        await db.execute(sq.CREATE_WALL_PLANAR_FACES_FUNC)
+        await db.execute(sq.CREATE_SOLID_COMPONENTS_FUNC)
+        await db.execute(sq.CREATE_IS_AXIS_BOX_FUNC)
+        await db.execute(sq.CREATE_AXIS_BOX_DIFF_FUNC)
+        await db.execute(sq.CREATE_ITERATIVE_3D_DIFF_FUNC)
         calc_sql = text("""
-            UPDATE members SET net_geometry = COALESCE(
-                ST_Force3D(ST_3DDifference(
-                    net_geometry,
-                    (SELECT s.solid_geometry FROM members s WHERE s.id = :s_id)
-                )),
-                net_geometry
+            UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(
+                net_geometry,
+                ARRAY(SELECT s.solid_geometry FROM members s WHERE s.id = ANY(:s_ids) ORDER BY s.id)
             ) WHERE id = :t_id
         """)
 
         count = 0
-        failures = 0
         for t_id in ids:
             sub_ids = [r[0] for r in (await db.execute(pick_subs, {"t_id": str(t_id)})).all()]
-            carved = False
-            for s_id in sub_ids:
-                try:
-                    async with db.begin_nested():
-                        await db.execute(calc_sql, {"t_id": str(t_id), "s_id": str(s_id)})
-                    carved = True
-                except Exception as e:
-                    failures += 1
-                    # 減算の失敗は数量が過大になる方向へ効く。黙って捨てない
-                    logger.warning(
-                        f"Fallback diff failed: target={t_id} subtrahend={s_id}: {e}")
-            if carved:
+            if not sub_ids:
+                continue
+            try:
+                async with db.begin_nested():
+                    await db.execute(calc_sql, {"t_id": str(t_id), "s_ids": sub_ids})
                 count += 1
+            except Exception as e:
+                logger.warning(f"Fallback diff failed: target={t_id}: {e}")
+                await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, t_id, e)
+                raise
 
         await db.commit()
-        if failures:
-            logger.warning(
-                f"Fallback diff for {target_type}: {failures} 件の減算に失敗しました"
-                "（その分だけ数量が過大になります）")
         return count
 
     @staticmethod
@@ -1707,12 +1901,15 @@ class SpatialCalculationServiceV2:
                       AND COALESCE(m.is_locked_by_approval, false) = false
                       AND m.type = ANY(:types)
                       AND m.formwork_area_sfcgal IS NOT NULL
-                      AND NOT EXISTS (
-                          SELECT 1 FROM calculation_reasons r
+                      AND (
+                          SELECT r.input_values -> 'bottom_formwork' ->> 'version'
+                          FROM calculation_reasons r
                           WHERE r.member_id = m.id AND r.project_id = f.project_id
                             AND r.calculation_type = 'formwork_b'
-                            AND r.input_values -> 'bottom_formwork' ->> 'version' = '1'
-                      )
+                          -- 表示と同じ最新根拠を確認し、古い内訳で欠損を隠さない。
+                          ORDER BY r.created_at DESC, r.id DESC
+                          LIMIT 1
+                      ) IS DISTINCT FROM '1'
                 )
             """), {"pid": str(project_id), "types": list(HYBRID_B_TYPES)})).scalar()
             if missing_bottom:
@@ -1784,14 +1981,13 @@ class SpatialCalculationServiceV2:
         try:
             v_res = await SpatialCalculationServiceV2.verify_calculation(db, project_id)
         except Exception as verify_err:
-            logger.warning(f"Verification process failed (skipping): {verify_err}")
-            v_res = {"valid": False, "error": str(verify_err)}
-            # エラー発生時はトランザクションがアボートされている可能性があるためロールバックして再開
-            try:
-                await db.rollback()
-                await db.begin()
-            except Exception:
-                pass
+            logger.error(f"Geometry verification failed: {verify_err}")
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, verify_err)
+            raise
+        if not v_res.is_valid:
+            error = ValueError("立体差分の検証に失敗しました。数量は確定されていません。")
+            await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
+            raise error
 
         # === Step 3: 型枠面積計算 ===
         if task_id:

@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
-import { membersApi } from '@/services/api';
 import { toast } from 'sonner';
 
 interface MemberEditorProps {
@@ -103,21 +102,12 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
         setIsSaving(true);
         setSaveError(null);
         try {
-            const apiPayload = {
+            const saved = await updateMember(memberId, {
                 ...formData,
-                is_confirmed: true,
-                geometry: formData.geometry || undefined
-            };
-
-            await membersApi.update(memberId, apiPayload);
-
-            const storeUpdatePayload = {
-                ...formData,
-                is_confirmed: true,
                 geometry: formData.geometry
-            };
-            updateMember(memberId, storeUpdatePayload);
-            toast.success('部材情報を更新しました');
+            });
+            if (saved) toast.success('入力を保存しました。原図照合から明示確認してください。');
+            else setSaveError('保存できませんでした。表示された理由を確認してください。');
         } catch (error) {
             console.error('Update failed:', error);
             const msg = error instanceof Error ? error.message : '更新に失敗しました';
@@ -169,7 +159,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 <div>
                     <div className="flex justify-between items-center mb-1">
                         <label htmlFor="member-width" className="text-xs text-gray-500">幅 (Width) [m]</label>
-                        <div className="flex gap-0.5">
+                        <div className="flex gap-0.5" title="幅を変更したときに動かさない端">
                             <LocalAnchorButton active={anchorX === 'left'} label="◀ 左" onClick={() => setAnchorX('left')} />
                             <LocalAnchorButton active={anchorX === 'center'} label="●" onClick={() => setAnchorX('center')} />
                             <LocalAnchorButton active={anchorX === 'right'} label="右 ▶" onClick={() => setAnchorX('right')} />
@@ -211,7 +201,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 <div>
                     <div className="flex justify-between items-center mb-1">
                         <label htmlFor="member-height" className="text-xs text-gray-500">高さ (Height) [m]</label>
-                        <div className="flex gap-0.5">
+                        <div className="flex gap-0.5" title="高さを変更したときに動かさない端。原図の標高基準の指定は原図照合で行います">
                             <LocalAnchorButton active={anchorZ === 'top'} label="▲ 天" onClick={() => setAnchorZ('top')} />
                             <LocalAnchorButton active={anchorZ === 'center'} label="●" onClick={() => setAnchorZ('center')} />
                             <LocalAnchorButton active={anchorZ === 'bottom'} label="地 ▼" onClick={() => setAnchorZ('bottom')} />

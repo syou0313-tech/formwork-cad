@@ -1,0 +1,259 @@
+"""保存済み採用数量の確定条件。読取専用で、基準外と計算失敗を分ける。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+
+from sqlalchemy import text
+
+from src.db.geometry_hash import GEOMETRY_ALGORITHM_VERSION
+from src.db.queries.spatial_queries import (
+    _AXIS_ALIGNED_RECTANGLE_SQL,
+    _GEOMETRY_CACHE_MEMBER_SCOPE_SQL,
+    _GEOMETRY_CACHE_VALID_SQL,
+    solid_dimensions_valid_sql,
+)
+from src.services.calculation_constants import HYBRID_B_TYPES, OPENING_AWARE_TYPES, PRIORITY_MAP
+from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, staleness_of
+from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
+
+SCOPE_VERSION = "1"
+
+from src.services.quantity_validation import quantity_review_notes
+
+
+def _priority_sql(alias):
+    return "CASE " + alias + ".type " + " ".join(
+        f"WHEN '{kind}' THEN {priority}" for kind, priority in PRIORITY_MAP.items()
+    ) + " ELSE 99 END"
+
+# Composite text keeps every field (including exact EWKB). to_jsonb(member) would
+# implicitly request GeoJSON, which PostGIS cannot produce for PolyhedralSurface.
+_MEMBERS = text(f"""
+    SELECT m.id::text AS id, m.name, m.type, m.width, m.height, m.depth,
+           m.pos_x, m.pos_y, m.pos_z, f.elevation,
+           m.is_locked, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
+           m.confidence_score, m.ai_extracted, m.properties,
+           m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+           m.formwork_type, m.location_type, m.bottom_face_policy,
+           m.source_drawing_id, m.source_page, m.source_bbox,
+           m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
+           m.geometry_hash, m.solid_geometry IS NOT NULL AS has_solid,
+           m.geometry_hash IS NOT NULL
+             AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+             AND NOT COALESCE(({_GEOMETRY_CACHE_VALID_SQL}), FALSE) AS obsolete_hash,
+           m.geometry IS NOT NULL AND NOT ST_IsEmpty(m.geometry)
+             AND NOT COALESCE(({_AXIS_ALIGNED_RECTANGLE_SQL}), FALSE) AS outside_shape,
+           a.calculation_type AS a_reason_type, a.reasoning AS a_reason,
+           b.input_values AS b_breakdown, b_error.reasoning AS b_error_reason,
+           (SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) ORDER BY s.id)
+              FROM members s WHERE s.floor_id=m.floor_id AND s.id<>m.id
+                AND COALESCE(s.is_deleted,false)=false
+                AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
+                AND ({_priority_sql('s')}) < ({_priority_sql('m')})
+                AND s.solid_geometry &&& m.solid_geometry
+                AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
+                    < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))
+                AND GREATEST(ST_YMin(s.solid_geometry),ST_YMin(m.solid_geometry))
+                    < LEAST(ST_YMax(s.solid_geometry),ST_YMax(m.solid_geometry))
+                AND GREATEST(ST_ZMin(s.solid_geometry),ST_ZMin(m.solid_geometry))
+                    < LEAST(ST_ZMax(s.solid_geometry),ST_ZMax(m.solid_geometry))
+           ) AS boolean_overlap_members,
+           (SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) ORDER BY s.id)
+              FROM members s WHERE s.floor_id=m.floor_id AND s.id<>m.id
+                AND COALESCE(s.is_deleted,false)=false
+                AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
+                AND ({_priority_sql('s')}) = ({_priority_sql('m')})
+                AND s.solid_geometry &&& m.solid_geometry
+                AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
+                    < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))
+                AND GREATEST(ST_YMin(s.solid_geometry),ST_YMin(m.solid_geometry))
+                    < LEAST(ST_YMax(s.solid_geometry),ST_YMax(m.solid_geometry))
+                AND GREATEST(ST_ZMin(s.solid_geometry),ST_ZMin(m.solid_geometry))
+                    < LEAST(ST_ZMax(s.solid_geometry),ST_ZMax(m.solid_geometry))
+           ) AS same_priority_overlap_members,
+           (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
+           (SELECT count(*) FROM openings o WHERE o.member_id=m.id AND o.shape='circle') AS circle_count,
+           encode(sha256(convert_to(m::text || f::text, 'UTF8')), 'hex') AS input_digest,
+           (SELECT encode(sha256(convert_to(COALESCE(jsonb_agg(o::text ORDER BY o.id)::text, '[]'), 'UTF8')), 'hex')
+              FROM openings o WHERE o.member_id=m.id) AS openings_digest,
+           (SELECT md5(COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id)::text, '[]'))
+              FROM calculation_reasons r WHERE r.member_id=m.id
+                AND r.project_id=f.project_id) AS reasons_digest
+    FROM members m JOIN floors f ON f.id=m.floor_id
+    LEFT JOIN LATERAL (
+        SELECT calculation_type, reasoning FROM calculation_reasons r
+        WHERE r.member_id=m.id AND r.project_id=f.project_id
+          AND calculation_type IN ('formwork', 'error')
+        ORDER BY created_at DESC, id DESC LIMIT 1
+    ) a ON true
+    LEFT JOIN LATERAL (
+        SELECT input_values FROM calculation_reasons r
+        WHERE r.member_id=m.id AND r.project_id=f.project_id
+          AND calculation_type='formwork_b'
+        ORDER BY created_at DESC, id DESC LIMIT 1
+    ) b ON true
+    LEFT JOIN LATERAL (
+        SELECT reasoning FROM calculation_reasons r
+        WHERE r.member_id=m.id AND r.project_id=f.project_id
+          AND calculation_type='formwork_b_error'
+        ORDER BY created_at DESC, id DESC LIMIT 1
+    ) b_error ON true
+    WHERE f.project_id=CAST(:pid AS uuid) AND COALESCE(m.is_deleted,false)=false
+    ORDER BY m.id
+""")
+
+
+def _finite(value) -> bool:
+    return value is not None and math.isfinite(float(value))
+
+
+def _off_grid(value, step: float) -> bool:
+    return _finite(value) and abs(float(value) - round(float(value) / step) * step) > 1e-9
+
+
+def build_scope_review(project, rows: list[dict], coverage: dict | None = None) -> dict:
+    """判定と確認指紋。指紋は問題一覧だけでなく入力・数量・計算根拠にも結び付ける。"""
+    issues = []
+    from src.services.member_input_review import build_input_status
+
+    def add(code, level, message, hint, row=None):
+        issues.append({"code": code, "level": level,
+                       "member_id": row["id"] if row else None,
+                       "member_name": row["name"] if row else None,
+                       "message_ja": message, "hint_ja": hint})
+
+    if staleness_of(project):
+        add("RECALCULATION_REQUIRED", "blocker", "入力変更後の数量が未計算です",
+            "積算を再実行してから確認してください")
+    if not rows:
+        add("NO_MEMBERS", "blocker", "確定する部材がありません", "部材を取り込み、積算してください")
+    if coverage and coverage["required"] and not coverage["is_confirmed"]:
+        add("DRAWING_COVERAGE_REVIEW_REQUIRED", "blocker", "図面全体の拾い範囲の確認が未完了です",
+            "拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください")
+
+    for row in rows:
+        locked = bool(row["is_locked"])
+        input_status = build_input_status(row, quantity_basis=project.quantity_basis)
+        missing = missing_required_dimensions(
+            row["type"], row["width"], row["depth"], row["height"], row["properties"])
+        if missing:
+            add("MISSING_REQUIRED_DIMENSIONS", "blocker", "積算に必要な寸法が不足しています",
+                dimension_issue_message(missing) + "。寸法を訂正して再計算してください", row)
+        uses_b = not locked and row["type"] in HYBRID_B_TYPES and row["formwork_area_sfcgal"] is not None
+        adopted = row["formwork_area_sfcgal"] if uses_b else row["formwork_area"]
+        if (not _finite(adopted) or float(adopted) < 0
+                or not _finite(row["concrete_volume"]) or float(row["concrete_volume"]) < 0):
+            add("QUANTITY_UNAVAILABLE", "blocker", "採用数量が未計算または不正です",
+                "再計算し、面積と体積を確認してください", row)
+
+        review_reason = row["review_reason"] or ""
+        calculation_error = bool(row.get("b_error_reason")) or row["a_reason_type"] == "error" or (
+            row["needs_review"] and row["review_source"] != "human" and any(marker in review_reason
+                for marker in ("計算エラー", "計算スキップ", "計算不可")))
+        if not locked and calculation_error:
+            add("CALCULATION_ERROR", "blocker", "部材の計算が失敗しています",
+                row.get("b_error_reason") or row["a_reason"] or review_reason or "入力を修正して再計算してください", row)
+
+        ai = row["ai_extracted"] if isinstance(row["ai_extracted"], dict) else {}
+        if not input_status["is_confirmed"] and (
+            input_status["confirmation_required"]
+            or ai.get("input_review_reason") or ai.get("schedule_status") == "unresolved_floor"
+            or (row["needs_review"] and not calculation_error)
+            or (not locked and row["confidence_score"] is not None and row["confidence_score"] < .7)
+        ):
+            add("INPUT_REVIEW_REQUIRED", "blocker", "部材の入力確認が未完了です",
+                "、".join(input_status["issues"]) or ai.get("input_review_reason")
+                or review_reason or "図面・寸法を確認し、部材を確認済みにしてください", row)
+
+        evidence = ai.get("input_evidence") if isinstance(ai.get("input_evidence"), dict) else {}
+        if evidence.get("variable_height"):
+            add("VARIABLE_HEIGHT_FORMULA", "review", "可変厚さ・高さを持つ部材に一定断面の式を使用しています",
+                "採用した寸法と区画分割を原図で確認し、単純柱状の計算式を使える根拠を記録してください", row)
+
+        properties = row["properties"] if isinstance(row["properties"], dict) else {}
+        for note in quantity_review_notes(properties):
+            add("PARTITION_FORMWORK_REVIEW", "review", note,
+                "体積の一致だけで型枠を確定せず、施工する面と切断面の扱いを検算し、採用根拠を記録してください", row)
+        try:
+            repeated = (row["type"] in ("BEM", "GIR") and not isinstance(properties.get("count"), bool)
+                        and float(properties.get("count", 1)) > 1)
+        except (TypeError, ValueError):
+            repeated = False
+        if repeated:
+            add("REPEATED_MEMBER_COUNT", "review" if input_status["is_confirmed"] else "blocker",
+                "複数本の表記を持つ梁が1部材として登録されています",
+                "配置を確認して本数分の部材を登録するか、現在の部材数と採用合計を別途照合してください。"
+                "図面との照合後に部材を確認済みにし、採用根拠を記録してください", row)
+
+        if not locked and row["obsolete_hash"]:
+            add("CALCULATION_VERSION_CHANGED", "blocker", "計算方式または形状が保存数量と一致しません",
+                "現在の計算方式で再計算してください。基準外の承認では省略できません", row)
+        elif uses_b and not row["geometry_hash"]:
+            add("UNVERSIONED_GEOMETRY", "review", "幾何計算の版が未記録です",
+                "再計算するか、保存数量を別途検算した根拠を記録してください", row)
+
+        if row["opening_count"] and row["type"] not in OPENING_AWARE_TYPES:
+            add("UNREFLECTED_OPENINGS", "review", "この部材の開口は自動数量に反映されません",
+                "種別を修正するか、開口の扱いと採用数量を別途検算した根拠を記録してください", row)
+        if row["type"] in ("OTH", "OPN"):
+            add("GENERIC_FORMULA", "review", "部材専用の積算式がないため汎用式を使用しています",
+                "周長×高さの式がこの部材に適用できるか確認し、採用根拠を記録してください", row)
+        if not locked and row["type"] in HYBRID_B_TYPES and not uses_b:
+            add("FORMULA_FALLBACK", "review", "幾何計算値がなく積算式の値を採用しています",
+                "接触・重複控除が採用数量に反映されているか検算し、根拠を記録してください", row)
+        if uses_b and row["outside_shape"]:
+            add("OUTSIDE_VERIFIED_SHAPE", "review", "軸に平行な矩形以外の形状です",
+                "この形状は現在の数量照合範囲外です。別途検算した採用根拠を記録してください", row)
+        if uses_b and row.get("boolean_overlap_members"):
+            others = "、".join(str(other["name"]) for other in row["boolean_overlap_members"])
+            add("GENERAL_BOOLEAN_OVERLAP", "review", "立体の内部重複による差分控除は別途検算が必要です",
+                f"相手部材: {others}。内部重複候補を原図と照合し、採用面積・体積と控除量を別途検算して根拠を記録してください。"
+                "一般立体の分断や差分失敗を自動保証していません。境界だけの接触はこの判定の対象外です", row)
+        if uses_b and row.get("same_priority_overlap_members"):
+            others = "、".join(str(other["name"]) for other in row["same_priority_overlap_members"])
+            add("SAME_PRIORITY_OVERLAP", "review", "自動控除の対象外となる部材同士に重なりの候補があります",
+                f"相手部材: {others}。この部材同士の重複体積は自動控除していません。"
+                "接続面で内法部材へ分割するか、重複を含めた採用数量を別途検算して根拠を記録してください。"
+                "非矩形は外接範囲の候補判定です。境界だけの接触は対象外です", row)
+        if uses_b and row["type"] == "WAL" and row["circle_count"]:
+            add("CIRCULAR_OPENING_APPROXIMATION", "review", "円形開口を多角形で近似しています",
+                "128辺の近似計算です。実際の円との0.01㎡単位の一致は別途照合し、採用根拠を記録してください", row)
+        if uses_b and (any(_off_grid(row[k], .001) for k in ("width", "height", "depth", "elevation"))
+                       or any(_off_grid(row[k], .0005) for k in ("pos_x", "pos_y", "pos_z"))):
+            add("GEOMETRY_INPUT_PRECISION", "review", "幾何計算の入力精度より細かい数値があります",
+                "パラメータから生成する幾何形状は寸法・階高さを1mm、位置を0.5mm単位へ丸めます。影響を検算し採用根拠を記録してください", row)
+        breakdown = row["b_breakdown"] if isinstance(row["b_breakdown"], dict) else {}
+        if uses_b and breakdown.get("undetermined_contacts"):
+            add("UNDETERMINED_CONTACT", "review", "接触控除を判定できない箇所があります",
+                "判定不能箇所は控除されていません。計算根拠の相手部材を検算し採用根拠を記録してください", row)
+
+    issues.sort(key=lambda i: (i["member_id"] or "", i["code"]))
+    settings = project.settings or {}
+    fingerprint_data = {
+        "version": SCOPE_VERSION, "algorithm": GEOMETRY_ALGORITHM_VERSION,
+        "project_id": str(project.id), "quantity_basis": project.quantity_basis,
+        "settings": {key: settings.get(key) for key in QUANTITY_SETTING_KEYS},
+        "stale": staleness_of(project), "issues": issues,
+        "drawing_coverage": ({key: coverage.get(key) for key in
+                              ("required", "fingerprint", "is_confirmed", "review")} if coverage else None),
+        "members": [{key: row[key] for key in ("id", "input_digest", "openings_digest", "reasons_digest")}
+                    for row in rows],
+    }
+    fingerprint = hashlib.sha256(json.dumps(fingerprint_data, sort_keys=True,
+        ensure_ascii=False, default=str, separators=(",", ":")).encode()).hexdigest()
+    blockers = sum(i["level"] == "blocker" for i in issues)
+    reviews = sum(i["level"] == "review" for i in issues)
+    return {"version": SCOPE_VERSION, "fingerprint": fingerprint,
+            "adopted_basis": "saved_standard", "issues": issues,
+            "summary": {"blockers": blockers, "reviews": reviews,
+                        "can_approve": blockers == 0, "requires_scope_review": reviews > 0}}
+
+
+async def project_calculation_scope(db, project) -> dict:
+    """呼出元で組織のアクセスを確認済みの案件だけを読む。保存値は更新しない。"""
+    rows = (await db.execute(_MEMBERS, {"pid": str(project.id)})).mappings().all()
+    from src.services.drawing_coverage_review import project_drawing_coverage
+    coverage = await project_drawing_coverage(db, project)
+    return build_scope_review(project, rows, coverage=coverage)

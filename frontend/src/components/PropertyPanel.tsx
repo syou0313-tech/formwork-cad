@@ -18,6 +18,7 @@ import { OpeningEditor } from './OpeningEditor';
 import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
 import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
 import { DrawingTraceSection } from './properties/DrawingTraceSection';
+import { isInputConfirmed } from '@/utils/memberInputStatus';
 
 // 正典: backend calculation_constants.py / special_formwork_service.py と一致させる
 // （DOM=土間 / EVE=庇。旧表記の逆転は 2026-06-11 監査で是正済み）
@@ -235,16 +236,8 @@ export function PropertyPanel() {
                         }`}>
                         {(conf * 100).toFixed(0)}%
                     </div>
-                    {!selectedMember.is_confirmed && !selectedMember.is_deleted && (
-                        <button
-                            className="mt-2 btn-primary text-sm w-full"
-                            onClick={() => updateMember(selectedMember.id, { is_confirmed: true })}
-                            title="AI読取結果を目視確認済みとして承認します"
-                        >
-                            確認済みにする
-                        </button>
-                    )}
-                    {selectedMember.is_confirmed && (
+                    {!isInputConfirmed(selectedMember) && <p className="mt-2 text-xs text-amber-300">確信度は正解率ではありません。「原図と照合・入力を修正」から確認してください。</p>}
+                    {isInputConfirmed(selectedMember) && (
                         <div className="mt-2 text-xs text-green-400">✓ 確認済み</div>
                     )}
                 </div>

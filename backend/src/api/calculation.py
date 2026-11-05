@@ -5,9 +5,10 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import case, select, update
 from sqlalchemy import delete as sa_delete
 from sqlalchemy.exc import IntegrityError
@@ -46,6 +47,20 @@ class CalculationDetailItem(BaseModel):
     formwork_area: float
     concrete_volume: float
     effective_area: float | None = None
+    calculation_status: Literal["calculated", "excluded"] = "calculated"
+    missing_fields: list[str] = Field(default_factory=list)
+    calculation_errors: list[str] = Field(default_factory=list)
+    input_status: dict | None = None
+    area_source: str | None = None
+
+
+    quantity_notes: list[str] = Field(default_factory=list)
+
+class CalculationCompletion(BaseModel):
+    status: Literal["complete", "partial"]
+    calculated_count: int
+    excluded_count: int
+    unconfirmed_count: int
 
 
 class CalculationResult(BaseModel):
@@ -58,6 +73,7 @@ class CalculationResult(BaseModel):
     by_type: dict[str, dict[str, float]]
     details: list[CalculationDetailItem]
     diff: dict | None = None
+    completion: CalculationCompletion | None = None
 
 
 class RecalcResponse(BaseModel):

@@ -60,6 +60,7 @@
 
 import io
 import logging
+from src.services.export_notice import append_quantity_review_sheet, report_notice, row_is_excluded, row_review_note
 from datetime import datetime
 from uuid import UUID
 
@@ -766,6 +767,8 @@ class InternalBreakdownExportService:
         # members と calculation_reasons が書き換わっていた。
         # 未計算なら 409（ProjectNotCalculatedError）＝黙って計算しない。
         calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+        report_state = report_notice(calc_result)
+        excluded_members = [r for r in calc_result.get("results", []) if row_is_excluded(r)]
 
         # 拾いの基準（2026-08-10 P0）。この内訳書がどちらの図面から拾った数字かを
         # ヘッダに刷る（組へ出すのは設計図ベース＝出し先の取り違え防止）。
@@ -1342,7 +1345,7 @@ class InternalBreakdownExportService:
 
         # === 総合計行（全セクション小計の合算）===
         row += 1  # 空行
-        total_cell = ws.cell(row=row, column=2, value="合計")
+        total_cell = ws.cell(row=row, column=2, value=report_state["quantity_label"])
         total_cell.font = Font(name="游ゴシック", bold=True, size=12)
         total_cell.alignment = LEFT_ALIGN
         if subtotal_rows:
@@ -1368,8 +1371,14 @@ class InternalBreakdownExportService:
         total_notes = _total_notes(missing_price_count, height_missing_count,
                                    labor_ratio_missing_count,
                                    labor_unit_price_missing_count)
+        if report_state["is_draft"]:
+            # 件数・古い保存値の説明は固定の冒頭欄へ。狭い備考欄では参照先を明記する。
+            total_notes = "／".join(filter(None, ["未確定（詳細は冒頭）", total_notes]))
         if total_notes:
             ws.cell(row=row, column=8, value=total_notes).alignment = LEFT_ALIGN
+            if report_state["is_draft"]:
+                ws.cell(row=row, column=8).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+                ws.row_dimensions[row].height = 16 * max(1, (len(total_notes) + 9) // 10)
         for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
@@ -1462,9 +1471,11 @@ class InternalBreakdownExportService:
         row += 1
 
         # 合計（法定福利費込み）。計上できていないときに「込み」と名乗らせない
+        final_label = TOTAL_WITHOUT_WELFARE_LABEL if labor_blocked else TOTAL_WITH_WELFARE_LABEL
+        if report_state["is_partial"]:
+            final_label = final_label.replace("合計", "計算済み小計")
         ws.cell(row=row, column=2,
-                value=TOTAL_WITHOUT_WELFARE_LABEL if labor_blocked
-                else TOTAL_WITH_WELFARE_LABEL).font = Font(
+                value=final_label).font = Font(
                     name="游ゴシック", bold=True, size=12)
         ws.cell(row=row, column=2).alignment = LEFT_ALIGN
         # SUM は空欄・文字列を無視する。率が未入力（G が空文字）でも #VALUE! にならず、
@@ -1478,6 +1489,9 @@ class InternalBreakdownExportService:
                 value=f"={MAN_DAYS_LETTER}{grand_total_row}").alignment = RIGHT_ALIGN
         if total_notes:
             ws.cell(row=row, column=8, value=total_notes).alignment = LEFT_ALIGN
+            if report_state["is_draft"]:
+                ws.cell(row=row, column=8).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+                ws.row_dimensions[row].height = 16 * max(1, (len(total_notes) + 9) // 10)
         for col_idx in range(1, LAST_COL + 1):
             ws.cell(row=row, column=col_idx).border = BORDER
             ws.cell(row=row, column=col_idx).fill = TOTAL_FILL
@@ -1526,7 +1540,9 @@ class InternalBreakdownExportService:
         # === 冒頭サマリ（件数が確定してから書く。行位置は固定なのでレイアウトは動かない）===
         # 未設定が 0 件なら何も書かない＝「警告が出ていない＝全行に単価が入っている」と読める。
         # 階高未設定も同じ1セルに足す（行を増やすと以降のレイアウトが全部ずれる）
-        summary_parts: list[str] = []
+        summary_parts: list[str] = [report_state["label"] + "：" + report_state["notice"]]
+        if excluded_members:
+            summary_parts[0] += "（理由は「計算対象外」シート）"
         if missing_price_count:
             summary_parts.append(
                 f"⚠ {PRICE_ISSUE_NOTE} {missing_price_count} 件 "
@@ -1570,15 +1586,37 @@ class InternalBreakdownExportService:
             summary_parts.append(basis_note)
         if summary_parts:
             summary = ws.cell(
-                row=SUMMARY_ROW, column=1, value="  ".join(summary_parts))
+                row=SUMMARY_ROW, column=1, value="\n".join(summary_parts))
             # 赤地は **警告があるときだけ**。算出方法の申告（歩掛 N 行）だけの場合に
             # 赤く塗ると、直すところが無いのに「何か間違っている」と読まれる
-            if missing_price_count or height_missing_count or labor_blocked:
+            if report_state["is_draft"] or missing_price_count or height_missing_count or labor_blocked:
                 summary.font = MISSING_PRICE_FONT
                 summary.fill = MISSING_PRICE_FILL
-            summary.alignment = LEFT_ALIGN
+            summary.alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+            # 既存の行番号・式を維持し、状態と従来の単価警告を印刷時にも読める高さにする。
+            ws.row_dimensions[SUMMARY_ROW].height = 16 * sum(max(1, (len(p) + 109) // 110) for p in summary_parts)
             ws.merge_cells(start_row=SUMMARY_ROW, start_column=1,
                            end_row=SUMMARY_ROW, end_column=LAST_COL)
+
+        if excluded_members:
+            excluded_ws = wb.create_sheet("計算対象外")
+            excluded_ws.append([report_state["label"] + "：" + report_state["notice"]])
+            excluded_ws.merge_cells("A1:E1")
+            excluded_ws.append(["名称", "型", "階", "計算対象外の理由", "部材ID"])
+            for member in excluded_members:
+                excluded_ws.append([member.get("member_name", member.get("name", "")), member.get("member_type", member.get("type", "")),
+                                    member.get("floor_name", ""), row_review_note(member),
+                                    str(member.get("member_id", member.get("id", "")))])
+            for letter, col_width in {"A": 24, "B": 16, "C": 16, "D": 85, "E": 40}.items():
+                excluded_ws.column_dimensions[letter].width = col_width
+            for cells in excluded_ws:
+                for cell in cells:
+                    cell.alignment = Alignment(vertical="top", wrap_text=True)
+            excluded_ws.row_dimensions[1].height = 34
+            for number, member in enumerate(excluded_members, 3):
+                excluded_ws.row_dimensions[number].height = max(30, 16 * ((len(row_review_note(member)) + 39) // 40))
+
+        append_quantity_review_sheet(wb, calc_result)
 
         # BytesIO へ保存
         output = io.BytesIO()
@@ -1937,6 +1975,14 @@ class InternalBreakdownExportService:
 
         return {
             "sections": sections,
+            "completion": calc_result.get("completion"),
+            "stale_warning": calc_result.get("stale_warning"),
+            "report_status": calc_result.get("report_status", "draft"),
+            "report_notice": report_notice(calc_result),
+            "quantity_review_members": [dict(r, review_note=row_review_note(r))
+                                        for r in calc_result.get("results", []) if r.get("quantity_notes")],
+            "excluded_members": [dict(r, exclusion_reason=row_review_note(r))
+                                 for r in calc_result.get("results", []) if row_is_excluded(r)],
             # 総合計は Excel の D 列総合計と同じ定義（コア型枠＋特殊型枠の面積のみ。
             # 補助項目・金物手間は単位が異なるため面積合計に含めない）
             "total_formwork": summary.get("total_formwork", 0),

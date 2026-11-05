@@ -1,0 +1,131 @@
+"""Independent volume and boundary oracles for exact orthogonal differences."""
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from src.db.queries import spatial_queries as sq
+from src.db.models import Project, Floor, Member
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
+from test_boolean_solid_components import box
+
+
+@pytest.fixture
+async def box_db(async_db_session):
+    for helper in (sq.CREATE_PLANAR_FACE_METRICS_FUNC, sq.CREATE_WALL_PLANAR_FACES_FUNC,
+                   sq.CREATE_IS_AXIS_BOX_FUNC, sq.CREATE_SOLID_COMPONENTS_FUNC, sq.CREATE_AXIS_BOX_DIFF_FUNC):
+        await async_db_session.execute(helper)
+    return async_db_session
+
+
+@pytest.mark.parametrize('target,cuts,volume,area,parts', [
+    ((0,0,0,3,3,1), [(1,1,-1,2,2,2)], 8, 32, 1),
+    ((0,0,0,3,2,1), [(1,1,-1,2,3,2)], 5, 22, 1),
+    ((0,0,0,3,3,3), [(.9,-1,-1,1.1,4,4),(-1,.9,-1,4,1.1,4)], 23.52, 82.88, 4),
+    ((-2.5,-.1,0,2.5,.1,3), [(-.5,-1,-1,.5,1,4)], 2.4, 28, 2),
+    ((0,0,0,1,1,1), [(1,0,0,2,1,1)], 1, 6, 1),
+    ((0,0,0,1,1,1), [(-1,-1,-1,2,2,2)], 0, 0, 0),
+])
+async def test_outer_boundary_and_decimal_volume_match_independent_formulas(box_db,target,cuts,volume,area,parts):
+    operands=','.join(box(*c) for c in cuts)
+    row=(await box_db.execute(text(f"""WITH r AS (SELECT * FROM pg_temp.axis_box_difference(
+        {box(*target)},ARRAY[{operands}])) SELECT gross_volume_exact,remaining_volume_exact,
+        ST_Volume(result_geometry) volume,
+        (SELECT COALESCE(SUM(ST_3DArea(d.geom)),0) FROM ST_Dump(result_geometry) d) area,
+        CASE WHEN ST_IsEmpty(result_geometry) THEN 0 WHEN GeometryType(result_geometry)='GEOMETRYCOLLECTION'
+          THEN ST_NumGeometries(result_geometry) ELSE 1 END parts FROM r"""))).one()
+    assert row.remaining_volume_exact==Decimal(str(volume))
+    assert row.volume==pytest.approx(volume,abs=1e-12)
+    assert row.area==pytest.approx(area,abs=1e-12)
+    assert row.parts==parts
+
+
+async def test_cut_order_duplicates_and_nested_cut_preserve_geometry(box_db):
+    target=box(0,0,0,3,3,3)
+    a=box(.9,-1,-1,1.1,4,4)
+    b=box(-1,.9,-1,4,1.1,4)
+    nested=box(.9,0,0,1.1,1,1)
+    rows=[]
+    for cuts in [[a,b],[b,a],[a,b,a],[a,nested,b]]:
+        rows.append((await box_db.execute(text(f"""SELECT ST_AsEWKB(result_geometry) wkb,
+            remaining_volume_exact FROM pg_temp.axis_box_difference({target},ARRAY[{','.join(cuts)}])"""))).one())
+    assert all(row.remaining_volume_exact==Decimal('23.52') for row in rows)
+    # Extra internal cut planes can add harmless collinear vertices. Measurement
+    # and volume are invariant; ordering/duplicates (same planes) have exact EWKB.
+    assert rows[0].wkb==rows[1].wkb==rows[2].wkb
+    for row in rows:
+        assert (await box_db.execute(text('SELECT COALESCE(SUM(ST_3DArea(d.geom)),0) FROM ST_Dump(ST_GeomFromEWKB(:g)) d'),
+                                    {'g':row.wkb})).scalar_one()==pytest.approx(82.88)
+
+
+@pytest.mark.parametrize('width',['0.000000000001','0.000000000000001'])
+async def test_genuine_thin_remaining_cell_is_not_removed(box_db,width):
+    row=(await box_db.execute(text(f"""SELECT remaining_volume_exact,ST_Volume(result_geometry) volume,
+        ST_IsEmpty(result_geometry) empty FROM pg_temp.axis_box_difference({box(0,0,0,1,1,1)},
+        ARRAY[{box(width,0,0,1,1,1)}])"""))).one()
+    assert row.remaining_volume_exact==Decimal(width)
+    assert row.volume==pytest.approx(float(width),rel=1e-12,abs=0)
+    assert not row.empty
+
+
+async def test_half_up_boundary_uses_numeric_proof(box_db):
+    row=(await box_db.execute(text(f"""SELECT remaining_volume_exact FROM pg_temp.axis_box_difference(
+        {box(18.19,0,0,19.7,1,.35)},ARRAY[{box(18.19,0,0,19.19,1,.35)}])"""))).one()
+    assert row.remaining_volume_exact==Decimal('.1785')
+    assert row.remaining_volume_exact.quantize(Decimal('.001'),rounding='ROUND_HALF_UP')==Decimal('.179')
+
+
+async def test_exact_memo_is_optional_and_rejects_hash_collision(box_db):
+    query=text(f"""SELECT ST_AsEWKB(result_geometry) wkb,remaining_volume_exact
+        FROM pg_temp.axis_box_difference({box(0,0,0,3,3,1)},ARRAY[{box(1,1,-1,2,2,2)}])""")
+    original=(await box_db.execute(query)).one()
+    assert original.remaining_volume_exact==Decimal('8')
+    # A matching digest alone cannot authorize another shape's quantity.
+    await box_db.execute(text("UPDATE pg_temp.axis_box_results SET target_wkb='\\x00'::bytea, remaining_raw=99"))
+    collision=(await box_db.execute(query)).one()
+    assert collision==original
+    # Missing connection-local state affects performance only, never quantity.
+    await box_db.execute(text('DROP TABLE pg_temp.axis_box_results'))
+    recomputed=(await box_db.execute(query)).one()
+    assert recomputed==original
+
+
+async def test_memo_keeps_raw_and_generation_grid_quantities_separate(box_db):
+    query=f"""SELECT ST_AsEWKB(result_geometry) wkb,remaining_volume_exact
+        FROM pg_temp.axis_box_difference({box(0,0,0,1,1,1)},
+            ARRAY[{box('0.000000000001',0,0,1,1,1)}], :grid)"""
+    raw=(await box_db.execute(text(query),{'grid':None})).one()
+    grid=(await box_db.execute(text(query),{'grid':Decimal('.0005')})).one()
+    again=(await box_db.execute(text(query),{'grid':None})).one()
+    assert raw.remaining_volume_exact==Decimal('0.000000000001')
+    assert grid.remaining_volume_exact==0
+    assert raw.wkb==grid.wkb==again.wkb
+    assert again.remaining_volume_exact==raw.remaining_volume_exact
+
+
+@pytest.mark.parametrize('elevation,pos_z',[(0,-2.575),(10000,-2.575),(-10000,-2.575)])
+async def test_generated_grid_proof_is_exact_after_negative_or_translated_z(
+        async_db_session,test_organization,test_user,elevation,pos_z):
+    db=async_db_session
+    project=Project(id=uuid4(),name='grid volume oracle',organization_id=test_organization.id,created_by=test_user.id)
+    floor=Floor(id=uuid4(),project_id=project.id,name='test',elevation=elevation)
+    wall=Member(id=uuid4(),floor_id=floor.id,name='wall',type='WAL',width=1.51,depth=1,height=.35,
+                pos_x=18.945,pos_y=.5,pos_z=pos_z)
+    col=Member(id=uuid4(),floor_id=floor.id,name='cut',type='COL',width=1,depth=1,height=.35,
+               pos_x=18.69,pos_y=.5,pos_z=pos_z)
+    db.add_all([project,floor,wall,col]);await db.commit()
+    pid,wid=project.id,wall.id
+    await Spatial.generate_polygons_from_params(db,pid)
+    await Spatial.generate_solids(db,pid)
+    await Spatial.calculate_net_geometries_batch(db,pid)
+    proof=(await db.execute(text("SELECT input_values FROM calculation_reasons WHERE member_id=:mid AND calculation_type='geometry_volume_before_openings'"),{'mid':wid})).scalar_one()
+    assert Decimal(proof['gross_solid_volume_exact_m3'])==Decimal('1.51')*Decimal('.35')
+    assert Decimal(proof['remaining_volume_before_openings_exact_m3'])==Decimal('.1785')
+    assert Decimal(proof['exact_coordinate_grid_m'])==Decimal('.0005')
+    # Change the saved net while retaining the original inputs: a fresh durable
+    # proof must reject this mismatch instead of carrying the old decimal value.
+    await db.execute(text('UPDATE members SET net_geometry=ST_Translate(net_geometry,.01,0,0) WHERE id=:mid'),{'mid':wid})
+    await Spatial._save_volume_before_openings(db,pid)
+    changed=(await db.execute(text("SELECT input_values FROM calculation_reasons WHERE member_id=:mid AND calculation_type='geometry_volume_before_openings'"),{'mid':wid})).scalar_one()
+    assert 'remaining_volume_before_openings_exact_m3' not in changed

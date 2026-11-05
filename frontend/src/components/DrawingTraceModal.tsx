@@ -9,9 +9,12 @@
  * 数値は縦積みにせず左右に並べる（横並びで同時に見える＝比較が成立する）。
  */
 import { TERMS } from '@/constants/terms';
+import { HYBRID_B_TYPES } from '@/constants/calculation';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
 import { drawingsApi } from '@/services/api';
+import { MemberInputReviewForm } from './MemberInputReviewForm';
+import { MemberInputEvidence } from './MemberInputEvidence';
 
 interface Props {
     member: Member;
@@ -25,17 +28,18 @@ interface DrawingRow {
 }
 
 /**
- * 寸法の表示（単位は m）。0/未設定は「—」（0 と書くと実寸に見える）
+ * 寸法の表示（単位は m）。保存された読取値を丸めず表示し、未設定は「—」。
  *
  * 2026-08-03 段階4-7: ここは図面慣行に合わせて mm で出していたが、
  * 部材表・プロパティパネルが m なので、同じ「幅」が画面によって
  * m と mm の2系統で同時に見える状態になっていた。m に統一する。
  */
 const toMeters = (v: number | null | undefined): string =>
-    v === null || v === undefined || v === 0 ? '—' : `${Number(v.toFixed(3))}`;
+    v === null || v === undefined || !Number.isFinite(v) ? '—' : String(v);
 
-export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
+export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onClose }) => {
     const { currentProject } = useProjectStore();
+    const member = currentProject?.floors?.flatMap(floor => floor.members).find(item => item.id === initialMember.id) ?? initialMember;
     const [drawings, setDrawings] = useState<DrawingRow[]>([]);
     const [zoomToBox, setZoomToBox] = useState(true);
 
@@ -56,6 +60,14 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
     const drawing = drawings.find(d => d.id === member.source_drawing_id);
     const bbox = member.source_bbox;
     const ai = member.ai_extracted;
+    const planRead = ai?.plan_read as Record<string, unknown> | null | undefined;
+    const readValues = planRead ?? ai;
+    const schedule = ai?.schedule_evidence as {
+        symbol?: string; floor_scope?: string; source_page?: number;
+        confidence?: number; dimensions_m?: { width?: number; depth?: number; height?: number };
+    } | null | undefined;
+    const adoptedArea = member.is_locked || !HYBRID_B_TYPES.has(member.type)
+        ? member.formwork_area : member.formwork_area_sfcgal ?? member.formwork_area;
 
     const imageUrl = currentProject && member.source_drawing_id && member.source_page
         ? `/api/projects/${currentProject.id}/drawings/${member.source_drawing_id}/pages/${member.source_page}/image`
@@ -82,11 +94,11 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
 
     // ai_extracted は JSONB 由来で型が緩いため、表示前に文字列/数値へ寄せる
     const aiText = (key: string): string => {
-        const v = ai?.[key];
+        const v = readValues?.[key];
         return v === null || v === undefined || v === '' ? '—' : String(v);
     };
     const aiNum = (key: string): number | undefined => {
-        const v = ai?.[key];
+        const v = readValues?.[key];
         return typeof v === 'number' ? v : undefined;
     };
 
@@ -169,17 +181,17 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                         )}
                     </div>
 
-                    <div className="w-[380px] border-l border-zinc-700 overflow-auto shrink-0">
+                    <div className="w-[420px] max-w-[50vw] border-l border-zinc-700 overflow-auto shrink-0">
                         <div className="px-4 py-2 border-b border-zinc-800">
-                            <h3 className="text-xs text-zinc-400 uppercase tracking-wider">AIの読取 → 幾何の確定 → 現在値</h3>
+                            <h3 className="text-xs text-zinc-400 uppercase tracking-wider">{planRead ? '伏図の読取' : '取込時記録'} → 計算用寸法 → 現在値</h3>
                         </div>
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-xs text-zinc-500 border-b border-zinc-800">
                                     <th className="text-left font-normal px-3 py-1.5">項目</th>
-                                    <th className="text-right font-normal px-3 py-1.5">AIの読取</th>
+                                    <th className="text-right font-normal px-3 py-1.5">{planRead ? '伏図の読取' : '取込時記録'}</th>
                                     {hasDerived && (
-                                        <th className="text-right font-normal px-3 py-1.5">幾何の確定</th>
+                                        <th className="text-right font-normal px-3 py-1.5">計算用寸法</th>
                                     )}
                                     <th className="text-right font-normal px-3 py-1.5">現在</th>
                                 </tr>
@@ -216,11 +228,17 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                         )}
                         {hasDerived && rows.some(r => r.aiValue !== '—' && r.aiValue !== r.calcValue) && (
                             <div className="px-3 py-2 text-xs text-sky-300/90">
-                                青色の行は、通り芯や階の登録高さから幾何処理が確定させた値です（AIの読取ミスではありません）。
+                                青色の行は、断面表・通り芯・階高の適用で変わった値です。適用元と現在値を照合してください。
                             </div>
                         )}
 
                         <div className="px-3 py-3 border-t border-zinc-800 space-y-2 text-xs">
+                            {schedule && <div className="rounded border border-sky-800 p-2 space-y-1" aria-label="適用した断面表">
+                                <p>断面表: {schedule.symbol ?? '符号未記録'} / {schedule.floor_scope ?? '階未記録'} / {schedule.source_page ?? '頁未記録'}{schedule.source_page != null ? '頁' : ''}</p>
+                                <p>表の寸法 (m): 幅 {toMeters(schedule.dimensions_m?.width)} / せい {toMeters(schedule.dimensions_m?.depth)} / 高さ {toMeters(schedule.dimensions_m?.height)}</p>
+                                <p>表の読取確信度: {schedule.confidence == null ? '未記録' : `${(schedule.confidence * 100).toFixed(0)}%`}</p>
+                                <p className="text-zinc-400">断面表の頁は伏図の頁と別の出典です。確信度は正解率を示しません。</p>
+                            </div>}
                             {ai?.confidence != null && (
                                 <div className="flex justify-between">
                                     <span className="text-zinc-500">取込時のAI確信度</span>
@@ -241,8 +259,8 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                             <div className="flex justify-between">
                                 <span className="text-zinc-500">{TERMS.adopted}</span>
                                 <span className="font-mono text-green-400">
-                                    {(member.formwork_area_sfcgal ?? member.formwork_area) != null
-                                        ? `${(member.formwork_area_sfcgal ?? member.formwork_area)!.toFixed(2)} m²`
+                                    {adoptedArea != null
+                                        ? `${adoptedArea.toFixed(2)} m²`
                                         : '未計算'}
                                 </span>
                             </div>
@@ -252,6 +270,8 @@ export const DrawingTraceModal: React.FC<Props> = ({ member, onClose }) => {
                                 </div>
                             )}
                         </div>
+                        <MemberInputEvidence member={member} />
+                        <MemberInputReviewForm key={member.id} member={member} drawings={drawings} />
                     </div>
                 </div>
             </div>

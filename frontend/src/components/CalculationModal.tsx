@@ -9,8 +9,8 @@ import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 type CalculationMode = 'standard' | 'net' | 'diff';
 
 const MODE_LABELS: Record<CalculationMode, { label: string; description: string; color: string }> = {
-    standard: { label: '標準積算', description: '見積用（基準準拠）', color: 'blue' },
-    net: { label: '実数量', description: '実数量（施工管理用）', color: 'emerald' },
+    standard: { label: '標準積算', description: '実装済みの基準規則・案件設定を適用', color: 'blue' },
+    net: { label: '控除下限なし（NET）', description: '形状計算・施工条件の確認が必要', color: 'emerald' },
     diff: { label: '差分分析', description: '差分分析', color: 'purple' },
 };
 
@@ -428,9 +428,9 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                             <h2 id="calculation-modal-title" className="text-xl font-bold text-white tracking-tight">積算結果レポート</h2>
                             <div className="flex items-center gap-2 mt-0.5">
                                 <span className="bg-blue-500/20 text-blue-300 text-[10px] font-bold px-2 py-0.5 rounded border border-blue-500/30 uppercase tracking-widest">
-                                    SFCGAL Verified
+                                    数量と計算根拠
                                 </span>
-                                <span className="text-xs text-gray-500 font-medium">PostGIS厳密幾何演算</span>
+                                <span className="text-xs text-gray-500 font-medium">部材・階ごとの結果</span>
                             </div>
                         </div>
                     </div>
@@ -478,8 +478,8 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                     <div className="absolute right-0 top-full mt-2 w-64 bg-gray-900 border border-gray-700 p-3 rounded shadow-xl text-xs z-50 invisible group-hover:visible transition-all">
                                         <div className="font-bold text-white mb-1">{MODE_LABELS[currentMode].label}</div>
                                         <div className="text-gray-300 mb-2">{MODE_LABELS[currentMode].description}</div>
-                                        {currentMode === 'standard' && <div className="text-blue-400">※公共建築数量積算基準に準拠。0.5㎡以下の開口は無視されます。</div>}
-                                        {currentMode === 'net' && <div className="text-emerald-400">※全ての開口部を控除した実体積/実面積です。</div>}
+                                        {currentMode === 'standard' && <div className="text-blue-400">標準では、案件の控除下限以下の開口は控除しません（既定0.5㎡）。</div>}
+                                        {currentMode === 'net' && <div className="text-emerald-400">開口・接続部の控除下限を適用しない計算です。部材ごとの面方向条件は残ります。開口見込の全面積や実施工の型枠面積を表すものではありません。施工条件と照合して採用してください。</div>}
                                         {currentMode === 'diff' && <div className="text-purple-400">※標準(Standard)と実質(Net)の差分を表示します。</div>}
                                     </div>
                                 </div>
@@ -580,11 +580,12 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                             <div className="bg-gradient-to-br from-gray-800 to-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg relative group overflow-hidden">
                                                 <div className="absolute inset-0 bg-blue-500/5 group-hover:bg-blue-500/10 transition-colors"></div>
                                                 <div className="relative z-10">
-                                                    <h3 className="text-gray-400 text-xs font-semibold uppercase tracking-wider mb-1">Total Formwork Area</h3>
+                                                    <h3 className="text-gray-400 text-xs font-semibold uppercase tracking-wider mb-1">{result.completion?.status === 'partial' ? '計算済み型枠面積 小計（未完了）' : '型枠総面積'}</h3>
                                                     <div className="flex items-baseline gap-3">
                                                         <span className="text-4xl font-bold text-white tracking-tight">{result.total_formwork_area.toFixed(2)}</span>
                                                         <span className="text-gray-500 font-medium">m²</span>
                                                     </div>
+                                                    {result.completion?.status === 'partial' && <p role="status" className="mt-2 text-xs text-amber-300">計算済み {result.completion.calculated_count}件 / 計算対象外 {result.completion.excluded_count}件 / 入力未確認 {result.completion.unconfirmed_count}件。原図照合と再計算が必要です。</p>}
                                                     {result.diff && (
                                                         <div className={`mt-3 text-sm font-medium flex items-center gap-1 ${result.diff.formwork_area > 0 ? "text-red-400" : result.diff.formwork_area < 0 ? "text-emerald-400" : "text-gray-500"}`}>
                                                             {result.diff.formwork_area !== 0 && (
@@ -602,7 +603,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                             <div className="bg-gradient-to-br from-gray-800 to-gray-900 p-6 rounded-xl border border-gray-700 shadow-lg relative group overflow-hidden">
                                                 <div className="absolute inset-0 bg-emerald-500/5 group-hover:bg-emerald-500/10 transition-colors"></div>
                                                 <div className="relative z-10">
-                                                    <h3 className="text-gray-400 text-xs font-semibold uppercase tracking-wider mb-1">Total Concrete Volume</h3>
+                                                    <h3 className="text-gray-400 text-xs font-semibold uppercase tracking-wider mb-1">{result.completion?.status === 'partial' ? '計算済みコンクリート体積 小計（未完了）' : 'コンクリート総体積'}</h3>
                                                     <div className="flex items-baseline gap-3">
                                                         <span className="text-4xl font-bold text-white tracking-tight">{result.total_concrete_volume.toFixed(2)}</span>
                                                         <span className="text-gray-500 font-medium">m³</span>
@@ -760,7 +761,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                 {/* Footer */}
                 <div className="flex-none p-4 border-t border-gray-800 bg-gray-900/50 flex justify-between items-center">
                     <p className="text-xs text-gray-600">
-                        * 値はPostGIS(SFCGAL extension)により計算された厳密値です
+                        表示値は設定された計算条件による結果です。元図面・施工条件と照合してください。
                     </p>
                     <div className="flex gap-3">
                         {result && (

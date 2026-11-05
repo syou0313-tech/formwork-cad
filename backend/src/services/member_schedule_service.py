@@ -12,6 +12,7 @@
     （他階の断面を勝手に流用しない＝推測で金額を動かさない）。
 """
 import logging
+import math
 import re
 import unicodedata
 from uuid import UUID, uuid4
@@ -19,6 +20,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.exceptions import ValidationError
 from src.db.models import FLOOR_SCOPE_COMMON, MemberSchedule
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,33 @@ _TYPE_BY_PREFIX = (
     ("C", "COL"), ("W", "WAL"), ("S", "SLB"),
 )
 _ALLOWED_TYPES = {"COL", "GIR", "BEM", "WAL", "SLB", "FGB", "FND", "OTH"}
+
+
+def _confidence(value, default: float = 0.5) -> float:
+    """0は低確信度という有効値。欠落・不正値を確認済みへ引き上げない。"""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) and 0 <= number <= 1 else default
+
+
+def _dimension_m(value, field: str) -> float | None:
+    """断面表のmm契約を一度だけ換算する。単位付き文字列を推測解釈しない。"""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        number = float("nan")
+    if isinstance(value, bool) or not math.isfinite(number) or number < 0:
+        raise ValidationError(
+            f"断面表の数値が不正です（{field}）。mm単位の数値を確認して再読取してください。",
+            details={"field": field},
+        )
+    return number / 1000.0 if number else None
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -98,6 +127,12 @@ class MemberScheduleService:
             行ごとに階が違う表（1枚に 9F/2F/1F が並ぶ柱リスト）に備えて
             行の "floor_scope" キーがあればそちらを優先する。
         """
+        # 全行の入力を先に検証し、途中の不正値で先行行だけを書き換えない。
+        dimensions = [
+            (_dimension_m(s.get("width_mm"), f"schedules[{i}].width_mm"),
+             _dimension_m(s.get("depth_mm"), f"schedules[{i}].depth_mm"))
+            for i, s in enumerate(schedules)
+        ]
         page_scope = normalize_floor_scope(floor_scope)
         existing = {
             (row.floor_scope, row.symbol): row
@@ -108,21 +143,19 @@ class MemberScheduleService:
 
         saved = 0
         skipped_manual = 0
-        for s in schedules:
+        for s, (width, depth) in zip(schedules, dimensions):
             symbol = normalize_symbol(s.get("symbol") or "")
             if not symbol:
                 continue
             row_scope = (normalize_floor_scope(s.get("floor_scope"))
                          if s.get("floor_scope") else page_scope)
-            width_mm = s.get("width_mm")
-            depth_mm = s.get("depth_mm")
             row_values = dict(
                 member_type=_infer_type(symbol, s.get("member_type")),
-                width=(float(width_mm) / 1000.0) if width_mm else None,
-                depth=(float(depth_mm) / 1000.0) if depth_mm else None,
+                width=width,
+                depth=depth,
                 remarks=(s.get("remarks") or None),
                 source_page=source_page,
-                confidence=float(s.get("confidence") or 0.8),
+                confidence=_confidence(s.get("confidence")),
                 is_manual=False,
             )
             row = existing.get((row_scope, symbol))
@@ -250,6 +283,10 @@ class MemberScheduleService:
         matched = 0
         unresolved = 0
         for m in members_data:
+            m.setdefault("_plan_read", {
+                field: m.get(field) for field in
+                ("width", "depth", "height", "confidence", "name", "type")
+            })
             symbol = normalize_symbol(m.get("name") or "")
             if not symbol:
                 continue
@@ -273,8 +310,23 @@ class MemberScheduleService:
                 else:
                     m["_schedule_status"] = "missing"
                 continue
+            if row.member_type != m.get("type"):
+                m["_schedule_status"] = "type_mismatch"
+                m["_input_review_reason"] = (
+                    "伏図と符号表の部材種別が一致しません。符号と断面の対応を確認してください"
+                )
+                m["confidence"] = min(_confidence(m.get("confidence")), 0.5)
+                continue
             MemberScheduleService._apply_section(m, row)
-            m["confidence"] = max(float(m.get("confidence") or 0.5), 0.9)
+            # 符号一致は配置・符号読取の正しさまで証明しない。
+            # 二つの読取根拠の低い方を保持し、実務者の確認済みと混同しない。
+            m["confidence"] = min(_confidence(m.get("confidence")), _confidence(row.confidence))
+            m["_schedule_evidence"] = {
+                "id": str(row.id), "symbol": row.symbol, "floor_scope": row.floor_scope,
+                "source_page": row.source_page, "confidence": row.confidence,
+                "is_manual": row.is_manual,
+                "dimensions_m": {"width": row.width, "depth": row.depth, "height": row.height},
+            }
             m["_schedule_symbol"] = row.symbol
             m["_schedule_scope"] = row.floor_scope
             m["_schedule_scope_source"] = source

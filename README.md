@@ -1,7 +1,10 @@
 # formwork-cad — 型枠積算 CAD（株式会社 Three-Piece 自社製品）
 
-公共建築数量積算基準（令和 5 年改定）準拠の **AI 支援つき型枠工事積算 SaaS**。
-JWW / PDF / 画像 / DXF 図面からの自動部材検出 → パラメトリックな 3D モデル構築 → 国の積算基準に基づく型枠面積・コンクリート体積の自動計算 → 監査可能な計算根拠ログの出力までを一気通貫で扱う。
+公共建築数量積算基準（令和 5 年改定）を参照する **AI 支援つき型枠工事積算 SaaS**。
+JWW / PDF / 画像 / DXF 図面から部材・寸法の候補を抽出し、人が原図と照合して訂正・確認した入力から、対応する積算規則と明示的な条件で型枠面積・コンクリート体積を計算する。原読取、採用入力、確認記録、計算根拠を区別して残す。
+
+対応規則・形状には範囲があります。[AI候補の訂正・確認と最新の検証](docs/verification/2026-10-08-human-input-review/README.md)、[精度・丸め・確定条件](docs/verification/2026-10-06-precision-contract/README.md)を確認してください。
+AIの確信度は正答率ではありません。原図の数値・部材との対応・施工条件を照合し、未解決の入力や計算失敗を解消してから確定します。
 
 ## 主な機能
 
@@ -10,8 +13,10 @@ JWW / PDF / 画像 / DXF 図面からの自動部材検出 → パラメトリ�
 - 部材（柱・梁・壁・スラブ・基礎・地中梁・パラペット・階段 ほか）の 2D / 3D 編集
 - 開口部・鉄筋・アンカー（基準寸法線）管理
 - AI ビジョン（Gemini）による図面からの部材自動検出 + 確信度スコア
+- 原図・寸法候補との照合、天端/下端/中心・偏心・採用基準の訂正、入力変更時の再確認
+- 図面全体の拾い範囲確認、不足寸法の計算除外、未確定数量の画面・帳票表示
 - DXF直接取込 / JWW・PDF・PNG・JPEG・WebP・BMP・TIFFのAI取込（Celery 非同期）
-- 公共建築数量積算基準準拠の自動計算（estimation_service）
+- 公共建築数量積算基準を参照した実装済み規則と案件設定による自動計算（estimation_service）
 - 計算根拠ログ（calculation_reasons）による監査証跡
 - 構造整合性検証（IntegrityStatus）
 - MLIT 様式 Excel エクスポート
@@ -47,7 +52,7 @@ curl http://localhost:3800              # frontend: 200
 # 4. アクセス
 # Frontend: http://localhost:3800
 # Backend Docs: http://localhost:8800/docs
-# Login: admin@example.com / password
+# Login: 作成済みの利用者アカウントを使用
 # Sample Project ID: 00000000-0000-4000-a000-000000000001
 ```
 
@@ -97,7 +102,9 @@ formwork-cad/
 
 ## 計算エンジン
 
-`backend/src/services/estimation_service.py` — 公共建築数量積算基準（令和 5 年改定）準拠
+`backend/src/services/estimation_service.py` — 公共建築数量積算基準（令和 5 年改定）を参照
+
+下表は積算式が存在することを示します。各種別の任意形状・全条文の受入完了を表すものではありません。
 
 | 部材コード | 種別 | 実装 |
 |---|---|---|
@@ -109,11 +116,11 @@ formwork-cad/
 | FGB | 地中梁 | ✅ |
 | PAR | パラペット | ✅ |
 | STR | 階段 | ✅ |
-| RWL | 擁壁 | 未実装（Sprint 2 予定） |
-| PIT | ピット | 未実装（Sprint 2 予定） |
-| DOM | 土間 | 未実装（Sprint 2 予定） |
-| EVE | 庇 | 未実装（Sprint 2 予定） |
-| HRW | 手摺壁 | 未実装（Sprint 2 予定） |
+| RWL | 擁壁 | ✅ |
+| PIT | ピット | ✅ |
+| DOM | 土間 | ✅ |
+| EVE | 庇 | ✅ |
+| HRW | 手摺壁 | ✅ |
 
 計算ルールの詳細は `docs/formwork_calculation_explanation.md` を参照。
 
@@ -133,7 +140,7 @@ formwork-cad/
 - **Docker は WSL ネイティブ docker-ce**: Docker Desktop は使用しません
 - **コミットメッセージ**: Conventional Commits（feat / fix / refactor / chore / docs / test）+ プロジェクト独自のスコープ表記
 - **テスト**: `backend/tests/` 配下に pytest。`pytest backend/tests/` で実行
-- **積算精度**: 公共建築数量積算基準（令和 5 年改定）準拠。手計算照合 ±3% 以内が品質基準
+- **積算精度**: 確定入力・適用規則・採用系統・丸め条件をそろえ、部材別の独立正解と照合する。面積0.01㎡・体積0.001m³の保存契約における一致を確認し、総量だけの相殺一致や旧±3%目標で計算の不一致を容認しない。実案件の独立正解による受入は未了。
 
 ## ライセンス
 
@@ -142,4 +149,4 @@ formwork-cad/
 
 ---
 
-**最終更新**: 2026-05-12（Sprint 0 土台整理）
+**最終更新**: 2026-10-06（精度の適用範囲・受入条件を更新）

@@ -249,6 +249,41 @@ async def test_old_bottom_data_is_upgraded_despite_geometry_cache(async_db_sessi
     assert stored['summary']['unavailable_count'] == 0
 
 
+@pytest.mark.parametrize('latest_missing', [True, False])
+@pytest.mark.parametrize('same_timestamp', [True, False])
+async def test_bottom_cache_uses_only_latest_reason(
+    async_db_session, bottom_project, latest_missing, same_timestamp,
+):
+    pid, beam, slab = bottom_project
+    for mid in (beam, slab):
+        await async_db_session.execute(sq.UPDATE_MEMBER_GEOMETRY_FROM_PARAMS, {'mid': str(mid)})
+    await async_db_session.commit()
+    await Spatial.run_optimized_pipeline(async_db_session, pid, force_recalc=True)
+    # Same-time reasons use the same UUID tie-break as the read path.
+    reason_id = 'ffffffff-ffff-ffff-ffff-ffffffffffff' if latest_missing else '00000000-0000-0000-0000-000000000000'
+    seconds = 0 if same_timestamp else 1 if latest_missing else -1
+    await async_db_session.execute(text('''
+        INSERT INTO calculation_reasons
+            (id, project_id, member_id, calculation_type, rule_applied,
+             input_values, output_value, reasoning, created_at)
+        SELECT CAST(:reason_id AS uuid), project_id, member_id, calculation_type, rule_applied,
+               input_values - 'bottom_formwork', output_value, reasoning,
+               created_at + :seconds * interval '1 second'
+        FROM calculation_reasons
+        WHERE project_id=:pid AND member_id=:mid AND calculation_type='formwork_b'
+    '''), {'pid': pid, 'mid': beam, 'reason_id': reason_id, 'seconds': seconds})
+    await async_db_session.commit()
+    before = await QuantityReadService.read_bottom_formwork(async_db_session, pid)
+    assert before['summary']['unavailable_count'] == int(latest_missing)
+    assert (await Spatial.check_cache_hit(async_db_session, pid))['skip_calculation']
+
+    result = await Spatial.run_optimized_pipeline(async_db_session, pid)
+
+    assert bool(result.get('skipped')) == (not latest_missing)
+    after = await QuantityReadService.read_bottom_formwork(async_db_session, pid)
+    assert after['summary']['unavailable_count'] == 0
+
+
 async def test_org_scope_and_empty_project(client, auth_cookies, other_auth_cookies, bottom_project):
     pid, _, _ = bottom_project
     url = f'/api/projects/{pid}/quantities/bottom-formwork'

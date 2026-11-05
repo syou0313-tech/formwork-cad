@@ -8,16 +8,30 @@ import ezdxf
 from shapely import wkt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from src.services.export_notice import report_notice, row_is_excluded, row_review_note
 
 class ExportService:
     @staticmethod
-    def _prepare_dataframe(details: list[dict]) -> pd.DataFrame:
-        df = pd.DataFrame(details)
+    def _prepare_dataframe(details: list[dict], result_data: dict) -> pd.DataFrame:
+        state = report_notice(result_data)
+        rows = []
+        for item in details:
+            row = dict(item)
+            if row_is_excluded(item):
+                row["formwork_area"] = None
+                row["concrete_volume"] = None
+            row.update({"帳票状態": state["label"], "注意": state["notice"],
+                        "計算状態・理由": row_review_note(item) or "計算済み"})
+            rows.append(row)
+        if not rows:
+            rows.append({"帳票状態": state["label"], "注意": state["notice"],
+                         "計算状態・理由": "部材なし"})
+        df = pd.DataFrame(rows)
         return df
 
     @staticmethod
     def export_csv(result_data: dict) -> StringIO:
-        df = ExportService._prepare_dataframe(result_data['details'])
+        df = ExportService._prepare_dataframe(result_data['details'], result_data)
         output = StringIO()
         df.to_csv(output, index=False)
         output.seek(0)
@@ -25,16 +39,25 @@ class ExportService:
 
     @staticmethod
     def export_excel(result_data: dict) -> BytesIO:
-        df = ExportService._prepare_dataframe(result_data['details'])
+        df = ExportService._prepare_dataframe(result_data['details'], result_data)
+        state = report_notice(result_data)
         output = BytesIO()
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
             summary_data = {
-                "Item": ["Total Formwork Area", "Total Concrete Volume"],
-                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"]],
-                "Unit": ["m2", "m3"]
+                "Item": ["Total Formwork Area" + ("（計算済み小計）" if state["is_partial"] else ""),
+                         "Total Concrete Volume" + ("（計算済み小計）" if state["is_partial"] else ""), "帳票状態", "注意"],
+                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"], state["label"], state["notice"]],
+                "Unit": ["m2", "m3", "", ""]
             }
             pd.DataFrame(summary_data).to_excel(writer, sheet_name="Summary", index=False)
             df.to_excel(writer, sheet_name="Details", index=False)
+            for ws in writer.book.worksheets:
+                from openpyxl.styles import Alignment
+                for col in ws.columns:
+                    letter = col[0].column_letter
+                    ws.column_dimensions[letter].width = min(70, max(18, max(len(str(c.value or "")) for c in col) * 1.6))
+                    for cell in col:
+                        cell.alignment = Alignment(vertical="top", wrap_text=True)
         output.seek(0)
         return output
 
@@ -48,44 +71,61 @@ class ExportService:
         buffer = BytesIO()
         c = canvas.Canvas(buffer, pagesize=A4)
         width, height = A4
+        state = report_notice(result_data)
 
-        c.setFont(FONT, 16)
-        c.drawString(50, height - 50, "型枠積算結果レポート")
-        c.setFont(FONT, 10)
-        c.drawString(50, height - 75, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
+        def wrapped(value, max_width, size=9):
+            lines, line = [], ""
+            for char in str(value):
+                if char == "\n" or (line and pdfmetrics.stringWidth(line + char, FONT, size) > max_width):
+                    lines.append(line)
+                    line = ""
+                if char != "\n":
+                    line += char
+            return lines + [line]
 
-        c.setFont(FONT, 12)
-        c.drawString(50, height - 110, "集計")
-        c.setFont(FONT, 10)
-        c.drawString(70, height - 130, f"型枠面積合計: {result_data['total_formwork_area']} m²")
-        c.drawString(70, height - 148, f"コンクリート体積合計: {result_data['total_concrete_volume']} m³")
+        def page_header():
+            c.setFont(FONT, 16)
+            c.drawString(50, height - 45, "型枠積算結果レポート")
+            c.setFont(FONT, 11)
+            c.drawString(50, height - 65, state["label"])
+            c.setFont(FONT, 9)
+            c.drawString(50, height - 82, state["notice"])
+            c.drawString(50, height - 98, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
+            return height - 125
 
-        c.setFont(FONT, 12)
-        c.drawString(50, height - 180, f"部材一覧 ({len(result_data['details'])} 件)")
+        def table_header(y):
+            c.setFont(FONT, 9)
+            for x, label in [(50, "名称"), (160, "型"), (230, "階"), (310, "面積 (m²)"), (410, "体積 (m³)")]:
+                c.drawString(x, y, label)
+            c.line(50, y - 3, width - 50, y - 3)
+            return y - 18
 
-        y = height - 205
-        c.setFont(FONT, 9)
-        c.drawString(50, y, "名称")
-        c.drawString(160, y, "型")
-        c.drawString(230, y, "階")
-        c.drawString(310, y, "面積 (m²)")
-        c.drawString(410, y, "体積 (m³)")
-        y -= 3
-        c.line(50, y, width - 50, y)
-        y -= 14
-
-        c.setFont(FONT, 9)
+        y = page_header()
+        c.drawString(50, y, f"型枠面積{state['quantity_label']}: {result_data['total_formwork_area']} m²")
+        c.drawString(50, y - 18, f"コンクリート体積{state['quantity_label']}: {result_data['total_concrete_volume']} m³")
+        c.drawString(50, y - 43, f"部材一覧 ({len(result_data['details'])} 件)")
+        y = table_header(y - 65)
         for item in result_data['details']:
-            if y < 50:
+            note_lines = wrapped(row_review_note(item), width - 110) if row_review_note(item) else []
+            fields = [(50, wrapped(item.get('name', ''), 100)),
+                      (160, wrapped(item.get('type', ''), 60)),
+                      (230, wrapped(item.get('floor_name', ''), 70))]
+            row_height = 14 * max(len(lines) for _, lines in fields)
+            if y - row_height - len(note_lines) * 12 < 50:
                 c.showPage()
-                c.setFont(FONT, 9)
-                y = height - 50
-            c.drawString(50, y, str(item.get('name', '')))
-            c.drawString(160, y, str(item.get('type', '')))
-            c.drawString(230, y, str(item.get('floor_name', '')))
-            c.drawString(310, y, str(item.get('formwork_area', '')))
-            c.drawString(410, y, str(item.get('concrete_volume', '')))
-            y -= 14
+                y = table_header(page_header())
+            for x, lines in fields:
+                for offset, line in enumerate(lines):
+                    c.drawString(x, y - offset * 14, line)
+            c.drawString(310, y, "未計算" if row_is_excluded(item) else str(item.get('formwork_area', '')))
+            c.drawString(410, y, "未計算" if row_is_excluded(item) else str(item.get('concrete_volume', '')))
+            y -= row_height
+            for line in note_lines:
+                if y < 50:
+                    c.showPage()
+                    y = table_header(page_header())
+                c.drawString(60, y, line)
+                y -= 12
         c.save()
         buffer.seek(0)
         return buffer
@@ -109,8 +149,17 @@ class ExportService:
         
         # Summary Text at origin (0,0)
         total_area = data.get('total_formwork_area', 0)
-        text = msp.add_text(f"Total Formwork Area: {total_area:.2f} m2", dxfattribs={'height': 500, 'layer': 'TEXT'})
+        state = report_notice(data)
+        text = msp.add_text(f"型枠面積{state['quantity_label']}: {total_area:.2f} m2", dxfattribs={'height': 500, 'layer': 'TEXT'})
         text.dxf.insert = (0, -2000)
+        notices = [state["label"], state["notice"]]
+        notices += [f"{item.get('name', '')}: {row_review_note(item)}" for item in data.get('details', []) if row_review_note(item)]
+        notice_y = -2700
+        for notice in notices:
+            # R12 は単一行 TEXT。状態を図形の有無に関係なく必ず出力する。
+            for offset in range(0, len(notice), 70):
+                msp.add_text(notice[offset:offset + 70], dxfattribs={'height': 250, 'layer': 'TEXT', 'insert': (0, notice_y)})
+                notice_y -= 400
         
         for item in data.get('details', []):
             name = item.get('name', 'Unknown')
@@ -157,7 +206,8 @@ class ExportService:
                 t1.dxf.halign = 1 # Center align
                 t1.dxf.align_point = (cx, cy + 100) # Required for alignment
 
-                t2 = msp.add_text(f"{item.get('formwork_area', 0)}m2", dxfattribs={'height': 150, 'layer': 'TEXT'})
+                area_label = "未計算（小計対象外）" if row_is_excluded(item) else f"{item.get('formwork_area', 0)}m2"
+                t2 = msp.add_text(area_label, dxfattribs={'height': 150, 'layer': 'TEXT'})
                 t2.dxf.insert = (cx, cy - 100)
                 t2.dxf.halign = 1 # Center align
                 t2.dxf.align_point = (cx, cy - 100) # Required for alignment

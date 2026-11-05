@@ -4,7 +4,7 @@
 - 符号の正規化: 全角/空白/ハイフンを吸収して C1 に寄せる
 - 保存: mm→m 換算・同一符号は上書き・人間上書き行（is_manual）は再読取から保護
 - 引当: 完全一致優先→階プレフィクス付き（2C1→C1）の一意フォールバック・
-  曖昧（2C1/3C1 併存）なら引当てない・引当部材は確信度0.9へ
+  曖昧（2C1/3C1 併存）なら引当てない・符号一致だけで読取確信度を上げない
 
 2026-08-02 段階2-3（階別断面）で追加:
 - 同一符号C1を階ごとに保存できる（一意キーは (project_id, floor_scope, symbol)）
@@ -128,7 +128,7 @@ class TestApplyToMembers:
             async_db_session, project.id, members)
         assert matched == 2
         assert table_rows == 2
-        assert out[0]["width"] == 0.6 and out[0]["confidence"] == 0.9
+        assert out[0]["width"] == 0.6 and out[0]["confidence"] == 0.4
         assert out[1]["width"] == 0.4 and out[1]["depth"] == 0.7
         assert "width" not in out[2] or out[2].get("width") is None or out[2].get("confidence") == 0.4
 
@@ -383,7 +383,8 @@ class TestFloorScopedImport:
         assert (c1.width, c1.depth) == (0.9, 1.0), "2F の断面が入る（9F の 900×900 ではない）"
         assert c1.ai_extracted["schedule_scope"] == "2F"
         assert c1.ai_extracted["schedule_scope_source"] == "floor"
-        assert not c1.needs_review
+        assert c1.needs_review is True, "断面表が一致しても配置・高さを含めた人の照合は必要"
+        assert c1.is_confirmed is False
 
     async def test_import_flags_needs_review_when_no_section_for_floor(
             self, async_db_session, test_organization, test_user):
@@ -589,6 +590,7 @@ class TestScheduleGapSurvivesCalculation:
         from src.db.models import Member
         from src.services.estimation_service import EstimationService
         from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.member_input_review import confirm_input
 
         project = Project(id=uuid4(), organization_id=test_organization.id,
                           name="断面欠落_確認済み", created_by=test_user.id)
@@ -596,6 +598,7 @@ class TestScheduleGapSurvivesCalculation:
         async_db_session.add_all([project, floor])
         await async_db_session.commit()
         pid, fid = project.id, floor.id
+        confirmer_id, basis = test_user.id, project.quantity_basis
 
         await MemberScheduleService.save_extracted(
             async_db_session, pid,
@@ -614,6 +617,22 @@ class TestScheduleGapSurvivesCalculation:
 
         await EstimationService.calculate_project(async_db_session, pid)
 
+        async_db_session.expire_all()
+        c1 = (await async_db_session.execute(
+            select(Member).where(Member.floor_id == fid, Member.name == "C1")
+        )).scalar_one()
+        assert c1.needs_review is True, "確認根拠のない旧フラグだけでは確認を終えない"
+        assert c1.height == 0, "未読高さを既定値で補完しない"
+        # この試験で人が採用した柱高さ。製品側の既定3m補完へ戻さない。
+        c1.height = 3.0
+        c1.properties = {**(c1.properties or {}), "input_review": {
+            "basis": basis, "note": "試験柱の高さ3.0mを採用し、平面寸法・配置と照合",
+            "dimensions_checked": True, "position_checked": True,
+            "level_reference": "center", "level_datum": "floor", "level_value_m": c1.pos_z,
+        }}
+        confirm_input(c1, confirmer_id, basis)
+        await async_db_session.commit()
+        await EstimationService.calculate_project(async_db_session, pid)
         async_db_session.expire_all()
         c1 = (await async_db_session.execute(
             select(Member).where(Member.floor_id == fid, Member.name == "C1")

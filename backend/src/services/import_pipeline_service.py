@@ -3,7 +3,11 @@ import asyncio
 import logging
 import math
 import re
+import subprocess
+import tempfile
 import unicodedata
+import xml.etree.ElementTree as ET
+from pathlib import Path
 from typing import Any, Dict
 from uuid import UUID
 
@@ -495,22 +499,85 @@ class ImportPipelineService:
     def _resolve_member_height(m: dict, floor_height: float | None) -> tuple[float, bool]:
         """部材の高さと「要レビューにすべきか」を返す。
 
-        優先順: AI/符号表の申告値 → 階高（立上り部材のみ）→ 既定 3.0m（要レビュー）。
-        既定 3.0m は図面にも階データにも根拠が無い値なので、黙って確定させない。
+        未読値を数量へ変える3m補完を行わない。0は未入力であり確定寸法ではない。
         """
+        evidence = m.get("input_evidence") or {}
+        if isinstance(evidence, dict) and isinstance(evidence.get("variable_height"), dict):
+            m["_height_source"] = "variable_unresolved"
+            return 0.0, True
         declared = _num(m.get("height"), 0.0)
         if declared > 0:
             return declared, False
 
         if m.get("type") in ImportPipelineService.VERTICAL_TYPES and floor_height:
             m["_height_source"] = "floor_elevation"
-            return floor_height, False
+            return floor_height, True
 
-        logger.warning(
-            f"高さの根拠が無いため既定3.0mを仮置き: {m.get('name')} "
-            f"({m.get('type')}) — 要レビューへ")
-        m["_height_source"] = "default_3m"
-        return 3.0, True
+        m["_height_source"] = "missing"
+        return 0.0, True
+
+    @staticmethod
+    def _resolve_member_level(evidence: dict, height: float) -> tuple[float, str]:
+        """意味の分かるFL相対値だけを中心Zへ写す。未知の0を原図の0と混同しない。"""
+        level = evidence.get("level") or {}
+        reference, value = level.get("reference"), level.get("value_m")
+        if (level.get("datum") != "floor" or value is None
+                or reference not in ("top", "bottom", "center")
+                or evidence.get("variable_height") is not None):
+            return 0.0, "unresolved"
+        candidates = evidence.get("dimension_candidates") or []
+        heights = {c.get("height") for c in candidates if isinstance(c, dict) and c.get("height") is not None}
+        if reference != "center" and (
+            height <= 0 or len(heights) > 1
+            or any(not math.isclose(value, height, rel_tol=0, abs_tol=1e-9) for value in heights)
+        ):
+            return 0.0, "unresolved"
+        center = value - height / 2 if reference == "top" else value + height / 2 if reference == "bottom" else value
+        if not math.isfinite(center):
+            return 0.0, "unresolved"
+        return float(center), f"floor_{reference}"
+
+    @staticmethod
+    def _extract_pdf_text_evidence(data: bytes, page: int) -> list[dict[str, Any]]:
+        """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。"""
+        if not DrawingPreprocessService.is_pdf(data):
+            return []
+        try:
+            with tempfile.TemporaryDirectory(prefix="cad-pdf-text-") as directory:
+                source = Path(directory) / "source.pdf"
+                target = Path(directory) / "words.html"
+                source.write_bytes(data)
+                subprocess.run(
+                    ["pdftotext", "-f", str(page), "-l", str(page), "-bbox-layout", "-enc", "UTF-8",
+                     str(source), str(target)], check=True, timeout=8,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if target.stat().st_size > 2_000_000:
+                    return []
+                document = ET.fromstring(target.read_bytes())
+            page_node = next(node for node in document.iter() if node.tag.rsplit("}", 1)[-1] == "page")
+            width, height = float(page_node.attrib["width"]), float(page_node.attrib["height"])
+            if width <= 0 or height <= 0:
+                return []
+            words: list[dict[str, Any]] = []
+            text_length = 0
+            for node in page_node.iter():
+                if node.tag.rsplit("}", 1)[-1] != "word":
+                    continue
+                value = "".join(node.itertext()).strip()[:256]
+                bbox = ImportPipelineService._normalize_bbox([
+                    float(node.attrib["xMin"]) / width, float(node.attrib["yMin"]) / height,
+                    float(node.attrib["xMax"]) / width, float(node.attrib["yMax"]) / height,
+                ])
+                if value and bbox:
+                    words.append({"text": value, "bbox_2d": bbox})
+                    text_length += len(value)
+                if len(words) >= 2000 or text_length >= 24000:
+                    break
+            return words
+        except (OSError, ValueError, KeyError, StopIteration, ET.ParseError, subprocess.SubprocessError):
+            logger.info("PDF埋込文字候補を取得できないため画像の読取を継続します")
+            return []
 
     @staticmethod
     def _resolve_beam_geometry(
@@ -552,7 +619,7 @@ class ImportPipelineService:
                 f"通り芯ラベルを解決できずスパン計算をスキップ: "
                 f"{member_data.get('name')} from={from_grid} to={to_grid} "
                 f"(ラベル表{'あり' if grid_map is not None else 'なし'})")
-            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
+            member_data["confidence"] = min(_num(member_data.get("confidence"), 0.5), 0.5)
             return member_data
 
         # 通り芯座標は間隔の累積和なので、差分に浮動小数点誤差が乗る
@@ -584,7 +651,7 @@ class ImportPipelineService:
                 logger.warning(
                     f"壁厚が読めていない: {member_data.get('name')} — 要レビューへ")
                 member_data["confidence"] = min(
-                    float(member_data.get("confidence") or 0.5), 0.5)
+                    _num(member_data.get("confidence"), 0.5), 0.5)
             return member_data
 
         # AI の申告契約（プロンプト STEP4・response_schema）:
@@ -611,6 +678,7 @@ class ImportPipelineService:
         # せいは height が正典。未申告なら断面の D で補う（3.0m 既定への転落を防ぐ）
         if not height and section_d:
             member_data["height"] = section_d
+            member_data["_height_source"] = "section_depth"
 
         # 断面寸法が読めていない梁は「黙って 0 や既定値で計算される」ことを避け、
         # 通り芯未解決と同じ扱いで要レビューへ落とす（沈黙ゼロ）
@@ -618,7 +686,7 @@ class ImportPipelineService:
             logger.warning(
                 f"梁の断面寸法が不足（幅={section_b} せい={member_data.get('height')}）: "
                 f"{member_data.get('name')} — 要レビューへ")
-            member_data["confidence"] = min(float(member_data.get("confidence") or 0.5), 0.5)
+            member_data["confidence"] = min(_num(member_data.get("confidence"), 0.5), 0.5)
 
         return member_data
 
@@ -659,7 +727,9 @@ class ImportPipelineService:
         """
         if not isinstance(value, dict):
             return None
-        cleaned = {k: v for k, v in value.items() if v is not None}
+        # 人の採用・編集履歴をAI応答から偽装できないよう、この入口では受け取らない。
+        cleaned = {k: v for k, v in value.items()
+                   if v is not None and k not in {"human_modified", "input_review"}}
         return cleaned or None
 
     @staticmethod
@@ -747,6 +817,7 @@ class ImportPipelineService:
 
         # 1. AI抽出
         preprocess_meta: dict[str, Any] = {}
+        pdf_text_evidence: list[dict[str, Any]] = []
         use_tiled_extraction = False
         if use_mock:
             logger.info("Using AI Vision Mock Data")
@@ -793,13 +864,15 @@ class ImportPipelineService:
                     progress=progress,
                 )
             else:
+                pdf_text_evidence = await asyncio.to_thread(
+                    ImportPipelineService._extract_pdf_text_evidence, image_data, page)
                 await progress.report(
                     "AI_EXTRACT", 15,
                     "AIが図面を解析しています（数分かかることがあります）",
                 )
+                extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
                 extraction_result = await ai_service.extract_anchor_layout(
-                    image_bytes, project_id, mime_type=mime_type
-                )
+                    image_bytes, project_id, mime_type=mime_type, **extra)
 
         if not extraction_result.get("success"):
             failure = {
@@ -846,6 +919,12 @@ class ImportPipelineService:
         ]
 
         members_data = extraction_result.get("members") or []
+        for member_data in members_data:
+            member_data["_plan_read"] = {
+                field: member_data.get(field) for field in
+                ("width", "depth", "height", "confidence", "name", "type",
+                 "relative_x", "relative_y", "pos_z", "is_anchor")
+            }
         building_dims = extraction_result.get("building_dimensions") or {}
         logger.info(f"AI extracted {len(members_data)} members, building: {building_dims}")
 
@@ -853,12 +932,14 @@ class ImportPipelineService:
         # 位置が生命線: replace のスナップショット・DELETE・INSERT の **前**。
         # 却下＝DBに一切書かない＝顧客データ完全無傷、を構造で保証する
         from src.services.extraction_validation_service import ExtractionValidationService
-        x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
         grid_label_conflicts: list[dict] = []
-        x_map, y_map = ImportPipelineService._build_grid_maps(
-            building_dims, conflicts=grid_label_conflicts)
-        gate = ExtractionValidationService.validate(
-            extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
+        gate = ExtractionValidationService.validate_numeric_input(extraction_result)
+        if gate is None:
+            x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
+            x_map, y_map = ImportPipelineService._build_grid_maps(
+                building_dims, conflicts=grid_label_conflicts)
+            gate = ExtractionValidationService.validate(
+                extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
         gate_verdict = gate.verdict
         if tile_warnings and gate_verdict in ("ACCEPT", "ACCEPT_WITH_WARNINGS"):
             gate_verdict = "NEEDS_REVIEW"
@@ -883,6 +964,10 @@ class ImportPipelineService:
                 rejected["tile_findings"] = tile_findings
             return rejected
         members_data = gate.members_data
+        for member_data in members_data:
+            member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
+        # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
+        gate_verdict = "NEEDS_REVIEW"
         warnings: list[dict] = [
             *(f.as_dict() for f in gate.findings),
             *tile_warnings,
@@ -916,6 +1001,14 @@ class ImportPipelineService:
                 db, project_id, members_data, floor_scope=schedule_floor_scope,
             )
         )
+        type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
+        if type_mismatches:
+            gate_verdict = "NEEDS_REVIEW"
+            warnings.append({
+                "code": "W_SCHEDULE_TYPE_MISMATCH", "severity": "review",
+                "message": user_message("W_SCHEDULE_TYPE_MISMATCH", count=len(type_mismatches)),
+                "detail": {"count": len(type_mismatches)},
+            })
         if schedule_rows == 0 and not use_mock:
             warnings.append({
                 "code": "W_SCHEDULE_EMPTY", "severity": "warning",
@@ -1022,6 +1115,7 @@ class ImportPipelineService:
                         WHERE floor_id = :fid
                           AND {MEMBER_WRITABLE_PREDICATE}
                           AND COALESCE(is_confirmed, false) = false
+                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
                     """),
                     {"fid": floor_id}
                 )).fetchall()
@@ -1032,6 +1126,7 @@ class ImportPipelineService:
                         WHERE floor_id = :fid
                           AND {MEMBER_WRITABLE_PREDICATE}
                           AND COALESCE(is_confirmed, false) = false
+                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
                     """),
                     {"fid": floor_id}
                 )
@@ -1066,8 +1161,7 @@ class ImportPipelineService:
             await progress.report("REGISTER", 60, "部材を登録しています")
 
             # 立上り部材の高さは伏図に描かれていない（柱の高さ指示はプロンプトにも無い）。
-            # 階の登録高さから階高を導ければそれを使い、導けなければ既定 3.0m のまま
-            # 要レビューへ落とす（根拠のない 3.0m を黙って確定値にしない）
+            # 階高から導く場合も根拠付き仮値。導けない高さは未入力0のまま残す。
             floor_height = await ImportPipelineService._resolve_floor_height(db, floor_id)
             if floor_height:
                 logger.info(f"階高 {floor_height:.3f} m を高さ未申告部材の既定に使用")
@@ -1104,12 +1198,18 @@ class ImportPipelineService:
                     m, floor_height)
                 if _h_review:
                     _conf = min(_conf, 0.5)
+                evidence = m["input_evidence"]
+                _z, _z_source = ImportPipelineService._resolve_member_level(evidence, _h)
+                if _z_source == "unresolved" and "level.center" not in evidence["unresolved_fields"]:
+                    evidence["unresolved_fields"].append("level.center")
 
                 # 階別断面が引き当たらなかった部材（他階にはあるがこの階に無い）。
                 # 既定値で埋めず「断面の根拠が無い」ことを部材に残す
                 _sched_status = m.get("_schedule_status")
                 _sched_miss = _sched_status == "unresolved_floor"
-                _review_reason = None
+                _review_reason = "原図と照合し、寸法・位置・高さの基準と適用範囲を確認してください"
+                if m.get("_input_review_reason"):
+                    _review_reason += "。" + m["_input_review_reason"]
                 if _sched_miss:
                     _conf = min(_conf, 0.5)
                     _review_reason = (
@@ -1117,6 +1217,8 @@ class ImportPipelineService:
                         f"（他階: {'・'.join(m.get('_schedule_other_scopes') or [])}）。"
                         "他階の断面は流用していません。断面を確認してください"
                     )[:255]
+                _review_reason = _review_reason[:255]
+                _source_bbox = ImportPipelineService._normalize_bbox(m.get("bbox_2d"))
 
                 new_member = Member(
                     floor_id=floor_id,
@@ -1128,15 +1230,16 @@ class ImportPipelineService:
                     depth=_d,
                     height=_h,
                     is_anchor=bool(m.get("is_anchor") or False),
-                    relative_x=_num(m.get("relative_x"), 0.0),
-                    relative_y=_num(m.get("relative_y"), 0.0),
+                    # nullableの読取位置を原図の0へ変換せず、仮表示posと区別する。
+                    relative_x=float(m["relative_x"]) if m.get("relative_x") is not None else None,
+                    relative_y=float(m["relative_y"]) if m.get("relative_y") is not None else None,
                     pickup_order=m.get("pickup_order"),
                     # 確信度なし＝「AIが自信を示していない」。1.0既定はレビュー網から
                     # 抜ける逆転バグのため、要レビュー側(0.5)に倒す
                     confidence_score=_conf,
                     pos_x=_num(m.get("_center_x"), 0.0),
                     pos_y=_num(m.get("_center_y"), 0.0),
-                    pos_z=_num(m.get("pos_z"), 0.0),
+                    pos_z=_z,
                     # 部位区分（基礎部/地上部/設備基礎）。formwork_type は設定しない
                     # （DB 既定 NORMAL のまま＝打放は人間が決める）
                     location_type=_location_type,
@@ -1145,14 +1248,15 @@ class ImportPipelineService:
                     # SCHEDULE_GAP_PREDICATE が「積算が立てたフラグだけを消す」よう
                     # 判定する）。人が is_confirmed にした時だけ再掲されなくなる。
                     # 判定材料として ai_extracted 側にも schedule_status を残す
-                    needs_review=_sched_miss,
+                    is_confirmed=False,
+                    needs_review=True,
                     review_reason=_review_reason,
                     # 図面出所（3-3 視覚トレーサビリティ）。
                     # 人間が寸法を直しても ai_extracted は取込時の値のまま残すため、
                     # 「AIは何と読み、人はどう直したか」が後から並べて見られる
                     source_drawing_id=drawing_id,
                     source_page=page,
-                    source_bbox=ImportPipelineService._normalize_bbox(m.get("bbox_2d")),
+                    source_bbox=_source_bbox,
                     # 部材固有の属性（段階1-2）。AI が STEP11 で読む階段の
                     # step_count / riser / tread はここに入って初めて数量に効く
                     # （保存先が無いと段型枠を計上できず階段が約41%過小になる）
@@ -1167,8 +1271,19 @@ class ImportPipelineService:
                         "height": read_dims["height"],
                         # 幾何処理で確定した値（通り芯から導いたスパン等）。
                         # 読み取り値と並べて「どこが導出されたか」が分かるようにする
-                        "derived": {"width": _w, "depth": _d, "height": _h},
-                        # 高さの出所（申告値 / 階高から導出 / 根拠なしの既定3m）。
+                        "derived": {"width": _w, "depth": _d, "height": _h, "pos_z": _z},
+                        # 伏図と断面表を別々に追えるよう、引当前と適用表の証拠を保持。
+                        "plan_read": m.get("_plan_read", read_dims),
+                        "schedule_evidence": m.get("_schedule_evidence"),
+                        "input_review_reason": _review_reason,
+                        "input_evidence": evidence,
+                        "input_evidence_alternatives": m.get("_input_evidence_alternatives"),
+                        "level_source": _z_source,
+                        "pdf_text_candidates": [word for word in pdf_text_evidence
+                            if _source_bbox
+                            and _source_bbox[0] <= (word["bbox_2d"][0] + word["bbox_2d"][2]) / 2 <= _source_bbox[2]
+                            and _source_bbox[1] <= (word["bbox_2d"][1] + word["bbox_2d"][3]) / 2 <= _source_bbox[3]][:40],
+                        # 高さの出所（申告値 / 断面D / 階高 / 未入力 / 可変で未解決）。
                         # 「この高さは何を根拠に入ったのか」を後から人間が追えるようにする
                         "height_source": m.get("_height_source", "declared"),
                         # 部位区分の出所（部材型から機械判定 / 既定のまま）。
@@ -1230,7 +1345,8 @@ class ImportPipelineService:
             # 4. 座標解決
             logger.info("Resolving coordinates from anchor...")
             await progress.report("RESOLVE", 70, "座標を解決しています")
-            resolved_count = await CoordinateResolverService.resolve_coordinates(db, project_id)
+            resolved_count = await CoordinateResolverService.resolve_coordinates(
+                db, project_id, member_ids=[member.id for member in new_members], floor_id=floor_id)
             logger.info(f"Resolved {resolved_count} members")
 
             # 5. 検証（第2ゲート: AI申告寸法 vs 配置実測。乖離が閾値超なら要確認警告）

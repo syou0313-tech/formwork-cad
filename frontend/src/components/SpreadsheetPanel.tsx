@@ -25,6 +25,8 @@ import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 import { BulkEditModal } from './spreadsheet/BulkEditModal';
 import { BreakdownPanel } from './spreadsheet/BreakdownPanel';
 import { BottomFormworkPanel } from './spreadsheet/BottomFormworkPanel';
+import toolbarStyles from './spreadsheet/SpreadsheetToolbar.module.css';
+import { needsInputReview } from '@/utils/memberInputStatus';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
@@ -173,12 +175,9 @@ export const SpreadsheetPanel = () => {
         if (filterLocationType) {
             result = result.filter(m => (m.location_type || 'ABOVE_GROUND') === filterLocationType);
         }
-        // Phase 9: AI検査官モード - 確信度が低い かつ 未承認 の部材のみ表示
-        // （承認済みを除外しないと、レビューしても一覧から消えず「残り件数」が見えない）
+        // 高確信度でも入力確認や不足が残る部材を隠さない。
         if (isAiReviewMode) {
-            result = result.filter(m =>
-                (m.confidence_score ?? m.confidence ?? 1.0) < confidenceThreshold && !m.is_confirmed
-            );
+            result = result.filter(m => needsInputReview(m, confidenceThreshold));
         }
         // 3-3: 内訳書の行から「表で確認」で来た場合、その行の部材だけに絞る
         if (showSelectedOnly && breakdownMemberIds.length > 0) {
@@ -229,16 +228,16 @@ export const SpreadsheetPanel = () => {
         }
     }, [data, selectMember, clearSelection]);
 
-    // S1-1: 一括承認（is_confirmed=true）
+    // 根拠が揃った部材だけ明示確認。未入力の部材は個別照合へ残す。
     const handleBulkConfirm = useCallback(async () => {
         if (selectedMemberIds.length === 0) return;
-        // 確認は強いては求めない（is_confirmed は可逆フラグなので削除より弱い）
 
         setIsConfirming(true);
         try {
-            await bulkConfirmMembers(selectedMemberIds);
-            toast.success(`${selectedMemberIds.length}件の部材を承認しました`);
-            clearSelection();
+            const result = await bulkConfirmMembers(selectedMemberIds);
+            const message = `確認済み ${result.confirmed}件 / 失敗 ${result.failed}件 / 対象外 ${result.skipped}件`;
+            if (result.failed || result.skipped) toast.warning(`${message}。未確認の部材は原図照合で不足を補ってください。`);
+            else { toast.success(message); clearSelection(); }
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
             toast.error(`承認に失敗しました: ${message}`);
@@ -712,7 +711,7 @@ export const SpreadsheetPanel = () => {
         }, {
             id: 'formwork_area_display',
             header: '型枠面積 (m²)',
-            size: 100,
+            size: 140,
             cell: info => {
                 const value = info.getValue();
                 return (
@@ -735,13 +734,13 @@ export const SpreadsheetPanel = () => {
                     );
                 }
                 const conf = m.confidence_score ?? m.confidence;
-                if (conf !== undefined && conf < 1.0 && !m.is_confirmed) {
+                if (needsInputReview(m, confidenceThreshold)) {
                     return (
                         <div
                             className="text-center text-amber-400 text-xs cursor-help"
-                            title={`AI読取の確信度 ${(conf * 100).toFixed(0)}%（未承認）`}
+                            title={`入力確認が必要です${conf == null ? '' : `（AI確信度 ${(conf * 100).toFixed(0)}%）`}`}
                         >
-                            {(conf * 100).toFixed(0)}%
+                            未確認
                         </div>
                     );
                 }
@@ -845,8 +844,8 @@ export const SpreadsheetPanel = () => {
                     </button>
                 </div>
             )}
-            <div className="spreadsheet-header flex justify-between items-center">
-                <div className="flex gap-4 items-center">
+            <div className={`spreadsheet-header ${toolbarStyles.toolbar} ${toolbarStyles.header}`} role="group" aria-label="部材一覧の操作">
+                <div className={`flex items-center ${toolbarStyles.navigation}`}>
                     {/* 部材一覧 ⇔ 内訳書 の切替（3-3 視覚トレーサビリティ）。
                         同じ下部パネル内で切り替えることで 1 画面内に収める */}
                     <div className="flex items-center gap-1 bg-zinc-800 p-0.5 rounded" role="tablist">
@@ -908,7 +907,7 @@ export const SpreadsheetPanel = () => {
                         </button>
                     )}
                 </div>
-                <div className={`flex items-center gap-3 ${activeTab !== 'members' ? 'hidden' : ''}`}>
+                <div className={`flex items-center ${toolbarStyles.filters} ${activeTab !== 'members' ? 'hidden' : ''}`}>
                     {/* フィルタ検索 */}
                     <input
                         type="text"
@@ -971,11 +970,11 @@ export const SpreadsheetPanel = () => {
                         <button
                             onClick={handleBulkConfirm}
                             disabled={isConfirming}
-                            aria-label={`選択中の${selectedMemberIds.length}件を承認`}
-                            title="選択中の部材を確認済みにする（確信度レビュー完了）"
+                            aria-label={`選択中の${selectedMemberIds.length}件の入力を確認`}
+                            title="採用根拠と照合チェックが保存済みの部材を確認する。不足する部材は対象外です"
                             className="px-3 py-1 text-xs bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 rounded flex items-center gap-1 disabled:opacity-50"
                         >
-                            {isConfirming ? '承認中...' : `✅ ${selectedMemberIds.length}件承認`}
+                            {isConfirming ? '確認中...' : `✅ ${selectedMemberIds.length}件入力確認`}
                         </button>
                     )}
                     {/* 一括削除ボタン */}
@@ -1018,12 +1017,12 @@ export const SpreadsheetPanel = () => {
                                 className="bg-zinc-800 border-zinc-600 rounded"
                             />
                             <span className={isAiReviewMode ? "text-orange-400 font-bold" : "text-gray-400"}>
-                                🔍 AI検査官
+                                🔍 確認が必要
                             </span>
                         </label>
                         {isAiReviewMode && (
                             <div className="flex items-center gap-1">
-                                <label htmlFor="confidence-threshold" className="text-xs text-gray-500">確信度</label>
+                                <label htmlFor="confidence-threshold" className="text-xs text-gray-500">旧読取の確信度</label>
                                 <input
                                     id="confidence-threshold"
                                     type="range"

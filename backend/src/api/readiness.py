@@ -16,6 +16,8 @@ from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Drawing, MemberSchedule, Project, User
 from src.services.calculation_constants import OPENING_AWARE_TYPES
 from src.services.calculation_staleness import staleness_of
+from src.services.opening_input_review import project_opening_placement_issues
+from src.services.calculation_scope_review import project_calculation_scope
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -237,6 +239,13 @@ async def get_readiness(
             f"にしか効きません。数量はこの開口の分だけ多いままです。"
             f"部材の種別が図面どおりか確認してください（種別を直せば控除されます）")
 
+    placement_issues = await project_opening_placement_issues(db, project_id)
+    if placement_issues:
+        add("opening_placement", "warning", f"壁の開口位置が未解決 {len(placement_issues)} 件",
+            len(placement_issues),
+            "開口が重複、または壁の範囲を超えています。部材の開口一覧で寸法・位置を修正し、"
+            "積算を再実行してください。未解決のまま承認はできません")
+
     # --- 開口の未登録（S9・2026-08-07 実案件教訓） ---
     # 実案件で蓋スラブの円形開口・マンホール群が未控除のまま数量が確定しかけた。
     # 壁・スラブが居るのに開口が1件も無い案件は「控除漏れの可能性」として名指しする。
@@ -316,10 +325,18 @@ async def get_readiness(
             add("last_import", "warning", "直近の取込が失敗しています",
                 None, r.get("message"))
 
+    scope = await project_calculation_scope(db, project)
+    if scope["issues"]:
+        first = scope["issues"][0]
+        add("calculation_scope", "warning",
+            f"確定前の確認 {len(scope['issues'])} 件（未解決 {scope['summary']['blockers']} 件）",
+            len(scope["issues"]), f"{first['message_ja']}。{first['hint_ja']}。承認画面で対象を確認してください")
+
     errors = len([i for i in items if i["level"] == "error"])
     warnings = len([i for i in items if i["level"] == "warning"])
     return {
         "items": items,
+        "calculation_scope": scope,
         # 次の一手（U1・2026-08-10）。items から導くだけ＝判定の正典は items 側
         "next_action": derive_next_action(items),
         "summary": {
@@ -327,5 +344,7 @@ async def get_readiness(
             "warnings": warnings,
             "ok": len(items) - errors - warnings,
             "can_calculate": errors == 0,
+            "can_approve": scope["summary"]["can_approve"],
+            "requires_scope_review": scope["summary"]["requires_scope_review"],
         },
     }

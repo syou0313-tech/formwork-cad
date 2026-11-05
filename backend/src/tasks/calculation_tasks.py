@@ -167,13 +167,15 @@ async def complete_running_ai_import_task(
     return changed is not None
 
 
-def _claim_pending_background_task_once(session_factory, task_db_id: str | UUID) -> bool:
-    """同期Celery taskから非同期DBのclaimを共通実行する。"""
+def _claim_pending_background_task_once(
+    session_factory, task_db_id: str | UUID, *, runner: asyncio.Runner,
+) -> bool:
+    """claimで開いたpoolを、本処理と同じtask所有loopで利用する。"""
     async def claim() -> bool:
         async with session_factory() as db:
             return await claim_pending_background_task(db, task_db_id)
 
-    return asyncio.run(claim())
+    return runner.run(claim())
 
 
 def background_task_update_target(pid: str, rec_id: str | None):
@@ -377,6 +379,9 @@ def calculate_project_geometries(
     )
     from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
 
+    from src.services.progress_service import ProgressService
+    from src.services.task_progress import NullProgressReporter, TaskProgressReporter
+
     # タスクIDを生成（進捗追跡用）
     task_id = f"celery-{self.request.id}" if self.request.id else f"calc-{project_id}"
     logger.info(f"Starting optimized calculation for project: {project_id} (task_id: {task_id})")
@@ -391,6 +396,7 @@ def calculate_project_geometries(
     async def run_optimized_calculation(
         db: AsyncSession,
         calculation_started_at: datetime,
+        reporter,
     ) -> dict:
         try:
             result = await SpatialCalculationServiceV2.run_optimized_pipeline(
@@ -407,6 +413,7 @@ def calculate_project_geometries(
             # 特殊型枠等で唯一の値を持つA式も、B幾何と同じtriggerで更新する。
             from src.services.estimation_service import EstimationService
 
+            await reporter.report("ESTIMATION", 97, "積算式の数量を計算中...")
             try:
                 estimation = await EstimationService.calculate_project(
                     db, UUID(project_id),
@@ -457,6 +464,7 @@ def calculate_project_geometries(
         except Exception as calc_error:
             logger.error(f"Optimized calculation failed: {calc_error}")
             logger.info("Falling back to legacy pipeline...")
+            await reporter.report("FALLBACK", 5, "別の計算経路で再試行中...")
             try:
                 fallback_result = await run_legacy_geometry_fallback(
                     db, project_id, calculation_started_at,
@@ -585,6 +593,7 @@ def calculate_project_geometries(
         )
         engine = create_async_engine(async_db_url)
         async_session = None
+        progress_engine = None
         try:
             async_session = sessionmaker(
                 engine, class_=AsyncSession, expire_on_commit=False,
@@ -605,8 +614,25 @@ def calculate_project_geometries(
                     state="PROGRESS",
                     meta={"status": "計算開始", "progress": 0},
                 )
+                reporter = NullProgressReporter()
+                if task_record_id is not None:
+                    # pg_temp functions belong to the business connection. Keep
+                    # progress commits in a separate pool, as the import worker does.
+                    progress_engine = create_async_engine(async_db_url)
+                    progress_sessions = sessionmaker(
+                        progress_engine, class_=AsyncSession, expire_on_commit=False,
+                    )
+                    reporter = TaskProgressReporter(progress_sessions, UUID(str(task_record_id)))
+
+                async def report_geometry(progress):
+                    # B completion is intermediate; A still has to run.
+                    phase = "GEOMETRY_COMPLETE" if progress.phase == "COMPLETED" else progress.phase
+                    await reporter.report(phase, min(95, progress.percent), progress.message)
+
                 calculation_started_at = datetime.utcnow()
-                return await run_optimized_calculation(db, calculation_started_at)
+                await reporter.report("STARTED", 1, "計算を開始しています...")
+                with ProgressService.observe(task_id, report_geometry):
+                    return await run_optimized_calculation(db, calculation_started_at, reporter)
         except Exception as task_error:
             logger.error(f"Background calculation failed: {task_error}")
             update_celery_state(
@@ -624,7 +650,13 @@ def calculate_project_geometries(
             raise
         finally:
             # createからdisposeまでを同じasyncio.run内に閉じ、loop跨ぎとpool残留を防ぐ。
-            await engine.dispose()
+            try:
+                if progress_engine is not None:
+                    await progress_engine.dispose()
+            except Exception:
+                logger.warning("Progress pool cleanup failed; business result preserved", exc_info=True)
+            finally:
+                await engine.dispose()
 
     result = asyncio.run(run_task_lifecycle())
     logger.info(f"Background calculation completed for project: {project_id}")
@@ -705,6 +737,9 @@ def import_ai_layout_task(
 
     engine = None
     progress_engine = None  # finally での dispose 用（作成前の例外でも参照可能に）
+    # claimが開いたasyncpg接続を本処理で再利用するため、loopはtask全体で共有する。
+    # エラー記録・disposeまで同じloopに閉じ、次の配送へ接続を持ち越さない。
+    runner = asyncio.Runner()
     # task_db_id無しの旧形式呼出は自分だけが入力を所有する。task行がある場合は、
     # PENDING→RUNNINGのclaimに成功した配送だけが一時入力を削除できる。
     owns_temporary_input = task_db_id is None
@@ -719,7 +754,9 @@ def import_ai_layout_task(
         # publish成功後の応答喪失ではAPI側にも例外が見える。APIの同期fallbackと
         # workerを両方走らせず、PENDING行を原子的に取得できた1実行だけが原本を読む。
         if task_db_id:
-            if not _claim_pending_background_task_once(async_session, task_db_id):
+            if not _claim_pending_background_task_once(
+                async_session, task_db_id, runner=runner,
+            ):
                 logger.warning(
                     "AI import task was not PENDING; duplicate/cancelled delivery ignored: %s",
                     task_db_id,
@@ -792,11 +829,7 @@ def import_ai_layout_task(
 
                 return result
 
-        result = asyncio.run(run_import())
-
-        if progress_engine is not None:
-            asyncio.run(progress_engine.dispose())
-            progress_engine = None
+        result = runner.run(run_import())
 
         logger.info(f"AI import completed for project: {project_id}")
         return {"status": "success", "project_id": project_id, "result": str(result)}
@@ -818,28 +851,30 @@ def import_ai_layout_task(
                     session_factory = sessionmaker(
                         failure_engine, class_=AsyncSession, expire_on_commit=False,
                     )
-                    async with session_factory() as db:
-                        await db.execute(
-                            update(BackgroundTask)
-                            .where(BackgroundTask.id == UUID(task_db_id))
-                            .where(BackgroundTask.status.in_([
-                                TaskStatus.PENDING, TaskStatus.RUNNING,
-                            ]))
-                            .values(
-                                status=TaskStatus.FAILED,
-                                error=str(task_error),
-                                result={
-                                    "progress": 0,
-                                    "message": f"エラー: {user_message(code)}",
-                                    "status": "failed",
-                                    "error_code": code,
-                                },
+                    try:
+                        async with session_factory() as db:
+                            await db.execute(
+                                update(BackgroundTask)
+                                .where(BackgroundTask.id == UUID(task_db_id))
+                                .where(BackgroundTask.status.in_([
+                                    TaskStatus.PENDING, TaskStatus.RUNNING,
+                                ]))
+                                .values(
+                                    status=TaskStatus.FAILED,
+                                    error=str(task_error),
+                                    result={
+                                        "progress": 0,
+                                        "message": f"エラー: {user_message(code)}",
+                                        "status": "failed",
+                                        "error_code": code,
+                                    },
+                                )
                             )
-                        )
-                        await db.commit()
-                    await failure_engine.dispose()
+                            await db.commit()
+                    finally:
+                        await failure_engine.dispose()
 
-                asyncio.run(mark_failed())
+                runner.run(mark_failed())
             except Exception as mark_err:
                 logger.error(f"BackgroundTask FAILED 更新に失敗: {mark_err}")
         else:
@@ -853,14 +888,15 @@ def import_ai_layout_task(
         # 進捗レポーター専用 engine の回収（異常経路でも接続を残さない）
         if progress_engine is not None:
             try:
-                asyncio.run(progress_engine.dispose())
+                runner.run(progress_engine.dispose())
             except Exception:
                 pass
         if engine is not None:
             try:
-                asyncio.run(engine.dispose())
+                runner.run(engine.dispose())
             except Exception:
                 pass
+        runner.close()
         # 成否によらず一時ファイルを回収（異常時の残留が同名衝突・容量圧迫の温床）。
         # 保管済み図面（preserve_file=True）は再利用資産のため削除しない
         if owns_temporary_input and not preserve_file:

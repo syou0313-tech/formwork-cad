@@ -591,4 +591,26 @@ async def test_worker_disposes_its_engine_on_every_exit(
         else:
             await _run_worker(uuid4(), row.id, _test_db_url(async_db_engine))
 
-    assert len(disposed) == 1
+    # Ignored delivery opens no progress pool; active work owns both pools.
+    assert len(disposed) == (1 if outcome == "ignored" else 2)
+    assert len({id(engine) for engine in disposed}) == len(disposed)
+
+
+async def test_progress_pool_cleanup_error_preserves_completed_business_result(async_db_session, async_db_engine):
+    row = _task(TaskStatus.PENDING)
+    async_db_session.add(row)
+    await async_db_session.commit()
+    disposed = []
+    original = AsyncEngine.dispose
+    async def dispose(engine, *args, **kwargs):
+        disposed.append(engine)
+        await original(engine, *args, **kwargs)
+        if len(disposed) == 1:
+            raise RuntimeError("progress pool close failed")
+    with (patch.object(AsyncEngine, "dispose", dispose),
+          patch("src.services.spatial_calculation_service_v2.SpatialCalculationServiceV2.run_optimized_pipeline", AsyncMock(return_value=_optimized_result())),
+          patch("src.services.estimation_service.EstimationService.calculate_project", AsyncMock(return_value=_estimation_result()))):
+        result = await _run_worker(uuid4(), row.id, _test_db_url(async_db_engine))
+    assert result["status"] == "success"
+    assert len(disposed) == 2 and disposed[0] is not disposed[1]
+    assert (await _load_task(async_db_session, row.id)).status == TaskStatus.COMPLETED

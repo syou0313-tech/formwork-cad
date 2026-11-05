@@ -1,12 +1,12 @@
 """
 開口部処理サービス
 
-公共建築数量積算基準に準拠した開口部面積の控除・加算処理
+基準の開口規則を既定とし、案件閾値に従う開口部面積の処理
 
 ルール:
-- 面積 ≤ 0.5m²: 控除しない
-- 面積 > 0.5m²: 控除する
-- 0.5m²超の場合、小口面積は相殺として加算しない（基準による）
+- 面積が案件閾値以下: 控除しない（未設定時は0.5m²）
+- 面積が案件閾値超: 控除する
+- 控除する場合、小口面積は相殺として加算しない
 
 翔理論準拠:
 - 全ての計算ステップをログに記録
@@ -14,24 +14,22 @@
 """
 import json
 import logging
+from math import pi
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.spatial_calculation_service_v2 import jis_round
+from src.services.calculation_constants import SMALL_OPENING_THRESHOLD, resolve_small_opening_threshold
 
 logger = logging.getLogger(__name__)
-
-# 定数
-SMALL_OPENING_THRESHOLD = 0.5  # m²
-
 
 class OpeningProcessingService:
     """
     開口部処理サービス
 
-    公共建築数量積算基準に完全準拠
+    案件ごとの開口控除下限を適用する。
     """
 
     @staticmethod
@@ -53,7 +51,7 @@ class OpeningProcessingService:
         Returns:
             dict: {
                 "total_deduction": 控除面積,
-                "total_edge_area": 小口面積（通常は0、特殊ケース用）,
+                "total_edge_area": 計算上の見込面積（数量には加算しない）,
                 "openings": [各開口の詳細],
                 "reasons": [計算根拠]
             }
@@ -68,9 +66,15 @@ class OpeningProcessingService:
             pid_row = pid_result.first()
             project_id = pid_row[0] if pid_row else None
 
+        settings_row = (await db.execute(text(
+            "SELECT settings FROM projects WHERE id = :pid"
+        ), {"pid": project_id})).first() if project_id else None
+        threshold = resolve_small_opening_threshold(settings_row.settings if settings_row else None)
+        threshold_label = f"{threshold:g}"
+
         # 開口部を取得
         sql = text("""
-            SELECT id, name, type, width, height, area
+            SELECT id, name, type, width, height, area, shape, diameter
             FROM openings
             WHERE member_id = :member_id
         """)
@@ -88,30 +92,32 @@ class OpeningProcessingService:
             opening_area = (float(opening.area) if opening.area is not None
                             else opening.width * opening.height)
 
-            if opening_area <= SMALL_OPENING_THRESHOLD:
-                # 0.5m²以下: 控除しない
+            if opening_area <= threshold:
+                # 案件の控除下限以下は控除しない。
                 is_deducted = False
                 deduction = 0.0
                 edge_area = 0.0
                 reason = (
                     f"開口{opening.name}: "
-                    f"面積{jis_round(opening_area, 2)}m² ≤ 0.5m² → 控除しない "
-                    f"（公共建築数量積算基準準拠）"
+                    f"面積{jis_round(opening_area, 2)}m² ≤ {threshold_label}m² → 控除しない "
+                    f"（案件の開口控除下限による）"
                 )
             else:
-                # 0.5m²超: 控除する
+                # 案件の控除下限を超える開口を控除する。
                 is_deducted = True
                 deduction = opening_area
 
                 # 小口面積 = 周長 × 壁厚
-                perimeter = 2 * (opening.width + opening.height)
+                perimeter = (pi * float(opening.diameter)
+                             if opening.shape == "circle" and opening.diameter
+                             else 2 * (opening.width + opening.height))
                 edge_area = perimeter * wall_thickness
 
                 # 注意: 公共建築数量積算基準では小口は「相殺」扱いのため通常加算しない
                 # ただし、特殊な契約条件では加算する場合もある
                 reason = (
                     f"開口{opening.name}: "
-                    f"面積{jis_round(opening_area, 2)}m² > 0.5m² → 控除 "
+                    f"面積{jis_round(opening_area, 2)}m² > {threshold_label}m² → 控除 "
                     f"（周長{jis_round(perimeter, 2)}m × 壁厚{wall_thickness}m = "
                     f"小口{jis_round(edge_area, 2)}m²は相殺）"
                 )
@@ -152,13 +158,13 @@ class OpeningProcessingService:
                     project_id=project_id,
                     member_id=member_id,
                     calculation_type="opening_deduction",
-                    rule_applied="公共建築数量積算基準 0.5m²ルール",
+                    rule_applied=f"小開口控除下限 {threshold_label}m²ルール（案件設定・未設定時は基準値）",
                     input_values={
                         "opening_name": opening.name,
                         "width": opening.width,
                         "height": opening.height,
                         "area": jis_round(opening_area, 2),
-                        "threshold": SMALL_OPENING_THRESHOLD,
+                        "threshold": threshold,
                         "wall_thickness": wall_thickness,
                     },
                     output_value=jis_round(deduction, 2),

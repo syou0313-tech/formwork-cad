@@ -4,6 +4,7 @@ import React from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { ImportButton } from './ImportButton';
 import { RecalcBadge } from '@/features/calculation/RecalcBadge';
+import toolbarStyles from './SpreadsheetToolbar.module.css';
 
 export const CalculationSummaryPanel = () => {
     const {
@@ -28,8 +29,8 @@ export const CalculationSummaryPanel = () => {
     };
 
     return (
-        <div className="bg-zinc-900 border-b border-zinc-700 p-2 text-sm">
-            <div className="flex items-center justify-between mb-2">
+        <div className={`bg-zinc-900 border-b border-zinc-700 p-2 text-sm ${toolbarStyles.summary}`} role="group" aria-label="積算結果と出力">
+            <div className={toolbarStyles.toolbar}>
                 <div className="flex items-center gap-2 bg-zinc-800 p-1 rounded" role="group" aria-label="積算モード選択">
                     {(['standard', 'net', 'diff'] as const).map((mode) => (
                         <button
@@ -46,12 +47,15 @@ export const CalculationSummaryPanel = () => {
                         </button>
                     ))}
                 </div>
-                <div className="flex items-center gap-4">
+                <div className="contents">
                     {calculationResult ? (
                         <>
-                            <div className="text-zinc-300">
-                                型枠総面積: <span className="text-xl font-bold text-accent">{calculationResult.total_formwork_area?.toFixed(2) ?? '-'} m²</span>
+                            <div className={`text-zinc-300 ${toolbarStyles.summaryValue}`}>
+                                {calculationResult.completion?.status === 'partial' ? '計算済み小計' : '型枠総面積'}: <span className="text-xl font-bold text-accent">{calculationResult.total_formwork_area?.toFixed(2) ?? '-'} m²</span>
                             </div>
+                            {calculationResult.completion?.status === 'partial' && <div role="status" className="text-xs text-amber-300">
+                                未完了：計算済み {calculationResult.completion.calculated_count}件 / 計算対象外 {calculationResult.completion.excluded_count}件 / 入力未確認 {calculationResult.completion.unconfirmed_count}件。原図照合で不足を補い、確認後に再計算してください。
+                            </div>}
                             {/* 4-6: 「この数字は古い」を **数字のすぐ隣**に出す（2026-08-03）。
                                 ヘッダーではなくここに置く理由は2つ:
                                   1. 古いのはこの合計値そのもの。離すと結び付かない
@@ -92,12 +96,12 @@ export const CalculationSummaryPanel = () => {
                     )}
 
                     {/* Import Button (Always Visible) */}
-                    <div className="flex items-center gap-1 border-l border-zinc-700 pl-4 ml-4">
+                    <div className="flex items-center gap-1 border-l border-zinc-700 pl-2">
                         <ImportButton />
                     </div>
 
                     {/* Export Buttons (Always Visible) */}
-                    <div className="flex items-center gap-1 border-l border-zinc-700 pl-4 ml-4">
+                    <div className={`border-l border-zinc-700 pl-2 ${toolbarStyles.actions}`}>
                         <span className="text-xs text-zinc-500 mr-2">出力:</span>
                         <a
                             href={`/api/projects/${useProjectStore.getState().currentProject?.id}/export/internal-breakdown`}

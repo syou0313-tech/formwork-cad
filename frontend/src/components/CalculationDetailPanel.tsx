@@ -184,8 +184,8 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
                         <div className="p-3 bg-amber-900/30 border border-amber-500 rounded">
                             <div className="font-bold text-amber-300 mb-2">0.5㎡ルール（公共建築数量積算基準）</div>
                             <div className="text-sm text-amber-200">
-                                • 面積 ≤ 0.5m²: 控除しない<br />
-                                • 面積 &gt; 0.5m²: 控除する（小口は相殺）
+                                • 案件の控除下限以下: 控除しない（既定0.5m²）<br />
+                                • 控除下限を超える開口: 控除する（小口は相殺）
                             </div>
                         </div>
 

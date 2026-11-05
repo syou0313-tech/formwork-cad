@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     getTaskStatus: vi.fn(),
@@ -51,6 +51,147 @@ describe('importTaskWatcher', () => {
             status: 'COMPLETED',
             result: { members_created: 3 },
         });
+    });
+
+    afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+    });
+
+    it('通信断が続いても処理失敗とは断定せず、最後の進捗と取得不能を表示する', async () => {
+        mocks.getTaskStatus
+            .mockResolvedValueOnce({ status: 'RUNNING', result: { progress: 42 } })
+            .mockRejectedValue(new Error('offline'));
+        importTaskWatcher.start({
+            taskId: 'task-offline', projectId: 'project-1', floorId: 'floor-1',
+        });
+
+        await vi.advanceTimersByTimeAsync(304000);
+
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                taskId: 'task-offline',
+                status: 'RUNNING',
+                lastResult: { progress: 42 },
+                statusUnavailable: true,
+                stalledSince: expect.any(Number),
+            }),
+        );
+        expect(mocks.toastError).not.toHaveBeenCalled();
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('formwork.activeImportTask')).toContain('task-offline');
+    });
+
+    it('通信が戻れば同じタスクの監視へ復帰し、取得不能表示を解除する', async () => {
+        mocks.getTaskStatus
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValue({ status: 'RUNNING', result: { progress: 60 } });
+        importTaskWatcher.start({
+            taskId: 'task-recovered', projectId: 'project-1', floorId: 'floor-1',
+        });
+
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
+            expect.objectContaining({ statusUnavailable: true }),
+        );
+        await vi.advanceTimersByTimeAsync(2000);
+        const recovered = mocks.setActiveImportTask.mock.calls.at(-1)?.[0];
+        expect(recovered).toMatchObject({
+            taskId: 'task-recovered', status: 'RUNNING', lastResult: { progress: 60 },
+        });
+        expect(recovered.statusUnavailable).not.toBe(true);
+        expect(mocks.getTaskStatus.mock.calls).toEqual([
+            ['task-recovered', { suppressErrorToast: true }],
+            ['task-recovered', { suppressErrorToast: true }],
+        ]);
+    });
+
+    it('遅い進捗リクエストが終わるまで同じタスクへの要求を重ねない', async () => {
+        let resolveStatus!: (value: unknown) => void;
+        mocks.getTaskStatus.mockImplementationOnce(() => new Promise(resolve => {
+            resolveStatus = resolve;
+        }));
+        importTaskWatcher.start({
+            taskId: 'task-slow', projectId: 'project-1', floorId: 'floor-1',
+        });
+
+        await vi.advanceTimersByTimeAsync(8000);
+        expect(mocks.getTaskStatus).toHaveBeenCalledTimes(1);
+        resolveStatus({ status: 'RUNNING', result: { progress: 30 } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
+            expect.objectContaining({ taskId: 'task-slow', status: 'RUNNING' }),
+        );
+    });
+
+    it('15秒の通信タイムアウト後も最後の進捗を保ち、次のポーリングで復帰する', async () => {
+        mocks.getTaskStatus
+            .mockResolvedValueOnce({ status: 'RUNNING', result: { progress: 42 } })
+            .mockImplementationOnce(() => new Promise((_resolve, reject) => {
+                setTimeout(() => reject(new Error('timeout of 15000ms exceeded')), 15000);
+            }))
+            .mockResolvedValue({ status: 'RUNNING', result: { progress: 60 } });
+        importTaskWatcher.start({
+            taskId: 'task-timeout', projectId: 'project-1', floorId: 'floor-1',
+        });
+
+        await vi.advanceTimersByTimeAsync(18000);
+        expect(mocks.getTaskStatus).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(expect.objectContaining({
+            taskId: 'task-timeout', status: 'RUNNING',
+            lastResult: { progress: 42 }, statusUnavailable: true,
+        }));
+        expect(sessionStorage.getItem('formwork.activeImportTask')).toContain('task-timeout');
+        expect(mocks.toastError).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(mocks.getTaskStatus).toHaveBeenCalledTimes(3);
+        const recovered = mocks.setActiveImportTask.mock.calls.at(-1)?.[0];
+        expect(recovered).toMatchObject({
+            taskId: 'task-timeout', status: 'RUNNING', lastResult: { progress: 60 },
+        });
+        expect(recovered.statusUnavailable).not.toBe(true);
+    });
+
+    it('進捗リクエスト自体が5分応答しなくても取得不能を示し、要求を重ねない', async () => {
+        mocks.getTaskStatus.mockImplementationOnce(() => new Promise(() => {}));
+        importTaskWatcher.start({
+            taskId: 'task-hanging', projectId: 'project-1', floorId: 'floor-1',
+        });
+
+        await vi.advanceTimersByTimeAsync(304000);
+
+        expect(mocks.getTaskStatus).toHaveBeenCalledTimes(1);
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                taskId: 'task-hanging', status: 'PENDING', statusUnavailable: true,
+            }),
+        );
+        expect(mocks.toastError).not.toHaveBeenCalled();
+    });
+
+    it('追跡対象の切替後に届く旧タスク完了を無視し、新タスクの監視を維持する', async () => {
+        let resolveOld!: (value: unknown) => void;
+        mocks.getTaskStatus
+            .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+            .mockResolvedValue({ status: 'RUNNING', result: { progress: 25 } });
+        importTaskWatcher.start({
+            taskId: 'task-old', projectId: 'project-1', floorId: 'floor-1',
+        });
+        await vi.advanceTimersByTimeAsync(2000);
+        importTaskWatcher.start({
+            taskId: 'task-new', projectId: 'project-1', floorId: 'floor-1',
+        });
+        resolveOld({ status: 'COMPLETED', result: { members_created: 3 } });
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
+            expect.objectContaining({ taskId: 'task-new', status: 'RUNNING' }),
+        );
+        expect(mocks.getTaskStatus).toHaveBeenLastCalledWith('task-new', { suppressErrorToast: true });
+        expect(mocks.fetchProject).not.toHaveBeenCalled();
+        expect(sessionStorage.getItem('formwork.activeImportTask')).toContain('task-new');
     });
 
     it('取込完了後の再取得失敗を成功表示にせず、再取込を促さない', async () => {

@@ -13,6 +13,7 @@ import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { formatApiError } from '@/constants/errorMessages';
+import { isInputConfirmed } from '@/utils/memberInputStatus';
 import {
     AI_DRAWING_FILE_ACCEPT,
     AI_DRAWING_FORMATS_LABEL,
@@ -49,6 +50,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     // WS-C: ポーリングは importTaskWatcher（コンポーネント外シングルトン）が担う。
     // パネルを閉じても追跡が続くため、旧 cancelledRef 方式は廃止
     const activeImportTask = useProjectStore(s => s.activeImportTask);
+    const importInProgress = activeImportTask?.projectId === currentProject?.id
+        && !!activeImportTask
+        && activeImportTask.status !== 'COMPLETED'
+        && activeImportTask.status !== 'FAILED';
 
     // ① 寸法表（断面リスト）の読み込み状態（2026-07-28 フェーズ1-2）
     const [scheduleFile, setScheduleFile] = useState<File | null>(null);
@@ -270,6 +275,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     };
 
     const handleImport = async () => {
+        if (loading || importInProgress) return;
         if (!currentProject || !currentFloorId) {
             toast.error('プロジェクトまたは階が選択されていません');
             return;
@@ -654,7 +660,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                             {(() => {
                                 const floor = currentProject?.floors.find(f => f.id === currentFloorId);
                                 const unconfirmed = floor?.members.filter(
-                                    m => !m.is_deleted && !m.is_locked && !m.is_confirmed).length ?? 0;
+                                    m => !m.is_deleted && !m.is_locked && !isInputConfirmed(m)).length ?? 0;
                                 return unconfirmed > 0 ? (
                                     <span className="block text-xs text-amber-400">
                                         ⚠ この階の未確定部材 {unconfirmed} 件が置き換えられます
@@ -705,9 +711,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
                 <button
                     onClick={handleImport}
-                    disabled={loading || (!file && !useMock && !selectedDrawingId)}
+                    disabled={loading || importInProgress || (!file && !useMock && !selectedDrawingId)}
                     className={`w-full py-3 rounded font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-all
-                        ${loading
+                        ${loading || importInProgress
                             ? 'bg-gray-600 cursor-not-allowed'
                             : 'bg-indigo-600 hover:bg-indigo-500 hover:shadow-indigo-500/20 hover:-translate-y-0.5'
                         }
@@ -725,6 +731,11 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         </>
                     )}
                 </button>
+                {importInProgress && (
+                    <p className="text-xs text-amber-300">
+                        進行中の取込が完了してから、次の図面を取り込めます。
+                    </p>
+                )}
             </div>
 
             <div className="mt-4 pt-3 border-t border-gray-700 text-xs text-gray-500 flex justify-between">

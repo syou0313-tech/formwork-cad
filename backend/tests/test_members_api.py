@@ -301,7 +301,7 @@ class TestMemberProperties:
             json=self.STAIR_PAYLOAD,
         )
         assert create_resp.status_code == 200
-        assert create_resp.json()["properties"] is None  # 未入力は None のまま
+        assert create_resp.json()["properties"] == {"human_modified": True}  # 人の追加を再取込から保護
         member_id = create_resp.json()["id"]
 
         stair_props = {"step_count": 12, "riser": 150, "tread": 300}
@@ -311,11 +311,11 @@ class TestMemberProperties:
             json={**self.STAIR_PAYLOAD, "properties": stair_props},
         )
         assert put_resp.status_code == 200
-        assert put_resp.json()["properties"] == stair_props
+        assert put_resp.json()["properties"] == {**stair_props, "human_modified": True}
 
         get_resp = await client.get(f"/api/members/{member_id}", cookies=auth_cookies)
         assert get_resp.status_code == 200
-        assert get_resp.json()["properties"] == stair_props
+        assert get_resp.json()["properties"] == {**stair_props, "human_modified": True}
 
     async def test_properties_are_kept_when_request_omits_them(
         self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
@@ -341,7 +341,7 @@ class TestMemberProperties:
         assert put_resp.status_code == 200
         assert put_resp.json()["name"] == "階段1改"
         assert put_resp.json()["properties"] == {
-            "step_count": 12, "riser": 150, "tread": 300}
+            "step_count": 12, "riser": 150, "tread": 300, "human_modified": True}
 
     async def test_properties_can_be_cleared_explicitly(
         self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
@@ -360,7 +360,7 @@ class TestMemberProperties:
             json={**self.STAIR_PAYLOAD, "properties": {}},
         )
         assert put_resp.status_code == 200
-        assert put_resp.json()["properties"] == {}
+        assert put_resp.json()["properties"] == {"human_modified": True}
 
     async def test_bulk_create_keeps_properties(
         self, client: AsyncClient, auth_cookies: dict, test_floor: Floor,
@@ -374,7 +374,7 @@ class TestMemberProperties:
         )
         assert resp.status_code == 200
         assert resp.json()[0]["properties"] == {
-            "step_count": 14, "riser": 175, "tread": 280}
+            "step_count": 14, "riser": 175, "tread": 280, "human_modified": True}
 
 
 class TestDimensionRange:

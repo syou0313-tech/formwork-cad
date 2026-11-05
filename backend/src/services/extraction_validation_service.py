@@ -14,7 +14,9 @@
 """
 from __future__ import annotations
 
+import json
 import logging
+import math
 from dataclasses import dataclass, field
 
 from src.config import settings
@@ -52,6 +54,194 @@ class GateResult:
 class ExtractionValidationService:
 
     @staticmethod
+    def normalize_input_evidence(member: dict) -> dict:
+        """読取候補を数量入力へ昇格させず、表示可能な有限・有限長の根拠にする。"""
+        raw = member.get("input_evidence")
+        raw = raw if isinstance(raw, dict) else {}
+        unresolved = []
+
+        def label(value, limit=4096):
+            return value.strip()[:limit] or None if isinstance(value, str) else None
+
+        def number(value):
+            if value is None or isinstance(value, bool):
+                return None
+            try:
+                result = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            return result if math.isfinite(result) else None
+
+        raw_unresolved = raw.get("unresolved_fields")
+        if isinstance(raw_unresolved, list):
+            unresolved.extend(text for item in raw_unresolved[:32]
+                              if (text := label(item, 100)))
+        candidates = []
+        raw_candidates = raw.get("dimension_candidates")
+        if isinstance(raw_candidates, list):
+            if len(raw_candidates) > 8:
+                unresolved.append("dimension_candidates.truncated")
+            for item in raw_candidates[:8]:
+                if not isinstance(item, dict):
+                    continue
+                candidate = {"basis": item.get("basis") if item.get("basis") in
+                             ("design", "shop", "unknown") else "unknown"}
+                candidate.update({key: number(item.get(key)) for key in ("width", "depth", "height")})
+                if label(item.get("source_text")):
+                    candidate["source_text"] = label(item["source_text"])
+                candidates.append(candidate)
+        if not candidates:
+            candidates = [{"basis": "unknown", **{
+                key: number(member.get(key)) for key in ("width", "depth", "height")}}]
+        variants = {(c["width"], c["depth"], c["height"]) for c in candidates}
+        if any(c["basis"] == "unknown" for c in candidates) or len(variants) > 1:
+            unresolved.append("dimensions.basis")
+        for key in ("width", "depth", "height"):
+            if not number(member.get(key)):
+                unresolved.append(key)
+
+        source_level = raw.get("level")
+        source_level = source_level if isinstance(source_level, dict) else {}
+        level = {
+            "reference": source_level.get("reference") if source_level.get("reference") in
+                         ("top", "bottom", "center", "unknown") else "unknown",
+            "value_m": number(source_level.get("value_m")) if source_level else number(member.get("pos_z")),
+            "datum": source_level.get("datum") if source_level.get("datum") in
+                     ("floor", "global", "unknown") else "unknown",
+        }
+        for key in ("reference", "datum"):
+            if level[key] == "unknown":
+                unresolved.append(f"level.{key}")
+        if level["value_m"] is None:
+            unresolved.append("level.value_m")
+        elif level["datum"] == "global":
+            unresolved.append("level.floor_conversion")
+
+        raw_placement = raw.get("placement")
+        raw_placement = raw_placement if isinstance(raw_placement, dict) else {}
+        placement = {key: label(raw_placement.get(key, member.get(key)), 100) for key in
+                     ("grid_x", "grid_y", "grid_location", "from_grid", "to_grid", "direction")}
+        placement.update({key: number(raw_placement.get(key)) for key in ("offset_x_m", "offset_y_m")})
+        placement["source_text"] = label(raw_placement.get("source_text"))
+        variable = raw.get("variable_height")
+        if isinstance(variable, dict):
+            variable = {"source_text": label(variable.get("source_text")),
+                        "min_m": number(variable.get("min_m")), "max_m": number(variable.get("max_m")),
+                        "segments": [{key: number(segment.get(key)) for key in
+                                      ("start_m", "end_m", "start_height_m", "end_height_m")}
+                                     for segment in (variable.get("segments") or [])[:32]
+                                     if isinstance(segment, dict)]
+                        if isinstance(variable.get("segments"), list) else []}
+            unresolved.append("variable_height")
+        else:
+            if variable is not None:
+                variable = {"source_text": label(variable), "min_m": None, "max_m": None, "segments": []}
+                unresolved.append("variable_height")
+        return {"version": 1, "source_text": label(raw.get("source_text")),
+                "dimension_candidates": candidates, "level": level, "placement": placement,
+                "variable_height": variable, "unresolved_fields": list(dict.fromkeys(unresolved))}
+
+    @staticmethod
+    def validate_numeric_input(extraction_result: dict) -> GateResult | None:
+        """単位契約に沿う数値だけを受理し、不正値を既定寸法へ変換しない。"""
+        invalid: list[str] = []
+
+        def check(value, path: str, *, minimum=None, maximum=None, positive=False, integer=False):
+            if value is None:
+                return  # nullable は符号表・階高で後段が解決する既存契約。
+            try:
+                number = float(value)
+            except (TypeError, ValueError, OverflowError):
+                invalid.append(path)
+                return
+            if (isinstance(value, bool) or not math.isfinite(number)
+                    or (minimum is not None and number < minimum)
+                    or (maximum is not None and number > maximum)
+                    or (positive and number <= 0)
+                    or (integer and not number.is_integer())):
+                invalid.append(path)
+
+        dims = extraction_result.get("building_dimensions") or {}
+        for key in ("width", "depth"):
+            check(dims.get(key), f"building_dimensions.{key}", minimum=0)
+        for axis in ("x", "y"):
+            for index, spacing in enumerate(dims.get(f"grid_spacings_{axis}") or []):
+                check(spacing, f"grid_spacings_{axis}[{index}]", positive=True)
+            for index, grid in enumerate(dims.get(f"grid_labels_{axis}") or []):
+                if isinstance(grid, dict):
+                    check(grid.get("position"), f"grid_labels_{axis}[{index}].position")
+        for index, member in enumerate(extraction_result.get("members") or []):
+            for key in ("width", "depth", "height"):
+                check(member.get(key), f"members[{index}].{key}", minimum=0)
+            for key in ("relative_x", "relative_y", "pos_z"):
+                check(member.get(key), f"members[{index}].{key}")
+            check(member.get("confidence"), f"members[{index}].confidence", minimum=0, maximum=1)
+            properties = member.get("properties") or {}
+            if isinstance(properties, dict):
+                for key in ("count", "step_count"):
+                    check(properties.get(key), f"members[{index}].properties.{key}",
+                          positive=True, integer=True)
+                for key in ("pitch_mm", "riser", "tread"):
+                    check(properties.get(key), f"members[{index}].properties.{key}", positive=True)
+            evidence = member.get("input_evidence")
+            if isinstance(evidence, dict):
+                prefix = f"members[{index}].input_evidence"
+                level = evidence.get("level")
+                if isinstance(level, dict):
+                    check(level.get("value_m"), f"{prefix}.level.value_m")
+                placement = evidence.get("placement")
+                if isinstance(placement, dict):
+                    for key in ("offset_x_m", "offset_y_m"):
+                        check(placement.get(key), f"{prefix}.placement.{key}")
+                candidates = evidence.get("dimension_candidates")
+                if isinstance(candidates, list):
+                    for candidate_index, candidate in enumerate(candidates):
+                        if isinstance(candidate, dict):
+                            for key in ("width", "depth", "height"):
+                                check(candidate.get(key), f"{prefix}.dimension_candidates[{candidate_index}].{key}", minimum=0)
+                variable = evidence.get("variable_height")
+                if isinstance(variable, dict):
+                    for key in ("min_m", "max_m"):
+                        check(variable.get(key), f"{prefix}.variable_height.{key}", minimum=0)
+                    segments = variable.get("segments")
+                    if isinstance(segments, list):
+                        for segment_index, segment in enumerate(segments):
+                            if isinstance(segment, dict):
+                                for key in ("start_m", "end_m", "start_height_m", "end_height_m"):
+                                    check(segment.get(key), f"{prefix}.variable_height.segments[{segment_index}].{key}", minimum=0)
+        if not invalid:
+            return None
+        return GateResult(verdict="REJECT", findings=[GateFinding(
+            code="E_INPUT_NUMBER", severity="reject",
+            message=user_message("E_INPUT_NUMBER", fields="・".join(invalid[:5])),
+            detail={"fields": invalid},
+        )])
+
+    @staticmethod
+    def _member_position_key(member: dict) -> tuple | None:
+        """位置不明を原点と同一視せず、高さ・通り芯・向きを部材同定へ含める。"""
+        coordinates = []
+        for key in ("relative_x", "relative_y", "pos_z"):
+            value = member.get(key)
+            if value is None and key != "pos_z":
+                return None
+            if value is None:
+                coordinates.append(None)
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                return None
+            if isinstance(value, bool) or not math.isfinite(number):
+                return None
+            coordinates.append(number)
+        return (
+            member.get("type"), member.get("name"), *coordinates,
+            *(member.get(key) for key in
+              ("direction", "from_grid", "to_grid", "grid_x", "grid_y", "grid_location")),
+        )
+
+    @staticmethod
     def validate(
         extraction_result: dict,
         x_coords: list[float],
@@ -64,6 +254,9 @@ class ExtractionValidationService:
         x_map/y_map: 通り芯ラベル×座標の対応表（WS-D）。ある場合は完全一致で
         参照を判定し、無い場合はレガシー添字解決で判定する（取込側と同一規則）
         """
+        numeric_error = ExtractionValidationService.validate_numeric_input(extraction_result)
+        if numeric_error is not None:
+            return numeric_error
         findings: list[GateFinding] = []
         members = list(extraction_result.get("members") or [])
         dims = extraction_result.get("building_dimensions") or {}
@@ -143,26 +336,87 @@ class ExtractionValidationService:
                 message=user_message("W_NO_COLUMNS"),
             ))
 
-        # --- 同一位置重複の除去（2件目以降を落とす） ---
+        # --- 同一部材・同一数量入力だけを重複除去する ---
         cleaned: list[dict] = []
-        seen: set[tuple] = set()
+        seen: dict[tuple, dict[str, dict]] = {}
         dropped: list[str] = []
+        conflicts: list[str] = []
         for m in members:
-            key = (
-                m.get("type"), m.get("name"),
-                round(float(m.get("relative_x") or 0.0), 3),
-                round(float(m.get("relative_y") or 0.0), 3),
+            key = ExtractionValidationService._member_position_key(m)
+            signature = json.dumps(
+                {field: m.get(field) for field in ("width", "depth", "height", "properties", "input_evidence")},
+                sort_keys=True, ensure_ascii=False,
             )
-            if key in seen:
+            candidates = seen.setdefault(key, {}) if key is not None else {}
+            if signature in candidates:
                 dropped.append(str(m.get("name")))
                 continue
-            seen.add(key)
+            if candidates:
+                conflicts.append(str(m.get("name")))
+                for candidate in [*candidates.values(), m]:
+                    confidence = candidate.get("confidence")
+                    candidate["confidence"] = min(
+                        float(confidence) if confidence is not None else 0.5, 0.5)
+                    candidate["_input_review_reason"] = (
+                        "同じ位置・符号で寸法や個数の異なる候補があります。図面と照合してください"
+                    )
+            candidates[signature] = m
             cleaned.append(m)
         if dropped:
             findings.append(GateFinding(
                 code="W_DUP_MEMBER", severity="warning",
                 message=user_message("W_DUP_MEMBER", count=len(dropped), names="・".join(dropped)),
                 detail={"dropped": dropped},
+            ))
+        if conflicts:
+            findings.append(GateFinding(
+                code="W_DUP_MEMBER_CONFLICT", severity="review",
+                message=user_message("W_DUP_MEMBER_CONFLICT", count=len(conflicts)),
+                detail={"members": conflicts},
+            ))
+
+        unexpanded = []
+        for member in cleaned:
+            properties = member.get("properties") or {}
+            count = properties.get("count") if isinstance(properties, dict) else None
+            if count is not None and float(count) > 1:
+                unexpanded.append(str(member.get("name")))
+                reason = (
+                    "本数が個別部材へ未展開のため、自動数量に本数は反映されていません。"
+                    "図面に基づく個別位置の入力・展開が必要です"
+                )
+                member["_input_review_reason"] = "。".join(
+                    filter(None, [member.get("_input_review_reason"), reason]))
+                confidence = member.get("confidence")
+                member["confidence"] = min(float(confidence) if confidence is not None else 0.5, 0.5)
+        if unexpanded:
+            findings.append(GateFinding(
+                code="W_MEMBER_COUNT_UNEXPANDED", severity="review",
+                message=user_message("W_MEMBER_COUNT_UNEXPANDED", count=len(unexpanded)),
+                detail={"members": unexpanded},
+            ))
+
+        unknown_positions = []
+        for member in cleaned:
+            # 通り芯によるスパン計算だけではアンカー基準のXY位置は確定しない。
+            # タイルの通り芯配置等で解決済みなら、この時点で両相対座標がある。
+            if member.get("is_anchor") is True:
+                continue
+            missing = [key for key in ("relative_x", "relative_y")
+                       if member.get(key) is None]
+            if not missing:
+                continue
+            unknown_positions.append({"member": member.get("name"), "fields": missing})
+            reason = "位置の読み取りが未確定です。原点の仮表示を配置の根拠にせず、図面で位置を確認してください"
+            member["_input_review_reason"] = "。".join(
+                filter(None, [member.get("_input_review_reason"), reason]))
+            confidence = member.get("confidence")
+            member["confidence"] = min(float(confidence) if confidence is not None else 0.5, 0.5)
+        if unknown_positions:
+            findings.append(GateFinding(
+                code="W_MEMBER_POSITION_UNKNOWN", severity="review",
+                message=user_message("W_MEMBER_POSITION_UNKNOWN", count=len(unknown_positions)),
+                detail={"members": unknown_positions},
             ))
 
         # --- モデルフォールバックの伝搬（WS-A: pro 不可で flash 解析した事実を人間に届ける） ---

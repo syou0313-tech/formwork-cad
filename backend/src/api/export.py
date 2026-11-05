@@ -151,7 +151,7 @@ async def export_mlit_format(
     - detail: 符号別数量表（詳細）
     - floor: 階別集計表
     """
-    await verify_project_access(db, project_id, org_id)
+    project = await verify_project_access(db, project_id, org_id)
 
     if report_type not in ("summary", "detail", "floor"):
         raise ValidationError("無効なレポート種別。対応: summary, detail, floor")
@@ -171,7 +171,8 @@ async def export_mlit_format(
         return StreamingResponse(
             iter([output]),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}"}
+            headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
+                     **_stale_headers(project)}
         )
 
     except AppError:
@@ -328,6 +329,8 @@ async def export_calculation(
         result = await CalculationService.calculate_project_formwork(
             db, project_id, save_history=False,
         )
+        result["stale_warning"] = stale_export_warning(project)
+        result["report_status"] = "approved" if (project.settings or {}).get("status") == "approved" else "draft"
     except AppError:
         raise
     except Exception as e:

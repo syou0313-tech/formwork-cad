@@ -67,13 +67,19 @@ describe('底受けの保存値表示', () => {
         expect(screen.getAllByText('旧計算')).toHaveLength(2);
     });
 
-    it('表示丸めは五捨五超入で、根拠欠損の内訳を0㎡としない', async () => {
+    it.each([
+        [1.205, '1.21'], [1.215, '1.22'], [1.0049, '1.00'],
+        [1.005, '1.01'], [0.005, '0.01'],
+    ])('表示丸めを既存数量の四捨五入に合わせる: %s → %s', async (value, display) => {
         const data = response();
-        data.rows[0] = row('B1', '1F', 1.205);
+        data.rows[0] = row('B1', '1F', value);
+        data.summary.known_area_m2 = value;
         mocks.get.mockResolvedValue(data);
         render(<BottomFormworkPanel />);
         const beam = await screen.findByRole('button', { name: 'B1' });
-        expect(within(beam.closest('tr')!).getByRole('cell', { name: '1.20' })).toBeInTheDocument();
+        expect(within(beam.closest('tr')!).getByRole('cell', { name: display })).toBeInTheDocument();
+        expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent(`${display} ㎡`);
+        expect(screen.getByText(/絞込の既知分小計/)).toHaveTextContent(`${display} ㎡`);
         const unknown = screen.getByRole('button', { name: 'B3' });
         expect(within(unknown.closest('tr')!).getByText('下面の計算根拠が未保存です。')).toBeInTheDocument();
         expect(within(unknown.closest('tr')!).queryByText(/控除前下面/)).toBeNull();
