@@ -1,0 +1,93 @@
+# 2026-11-05 監査専用の隔離スタック（project 名: fwaudit）
+# - 稼働中の試用スタック（formwork-*-dev / formwork-cad_default / formwork_postgres_data）とは
+#   container 名・network・volume・公開 port を一切共有しない。
+# - backend のソースは作業ツリーの写し（scratchpad/audit/backend）を mount する。
+# - DB は空から alembic で作る合成データ専用。公開 port は 127.0.0.1 のみ。
+name: fwaudit
+
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    container_name: fwaudit-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: fwaudit_local_only
+      POSTGRES_DB: formwork_dev
+    volumes:
+      - fwaudit_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    container_name: fwaudit-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    image: 1c1ae3517749
+    container_name: fwaudit-backend
+    env_file:
+      - path: /home/syou/Projects/formwork-cad/backend/.env.anthropic
+        required: false
+    environment:
+      - DATABASE_URL=postgresql://postgres:fwaudit_local_only@db:5432/formwork_dev
+      - REDIS_URL=redis://redis:6379/0
+      - DEBUG=true
+      - CORS_ORIGINS=http://localhost:3811
+    volumes:
+      - ./backend:/app
+    ports:
+      - "127.0.0.1:8811:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  celery-worker:
+    image: 1c1ae3517749
+    container_name: fwaudit-celery
+    env_file:
+      - path: /home/syou/Projects/formwork-cad/backend/.env.anthropic
+        required: false
+    command: celery -A src.celery_app:celery_app worker --loglevel=info --concurrency=2
+    environment:
+      - DATABASE_URL=postgresql://postgres:fwaudit_local_only@db:5432/formwork_dev
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+
+  frontend:
+    image: 2f74825f16a1
+    container_name: fwaudit-frontend
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8811
+      - BACKEND_URL=http://backend:8000
+      - BACKEND_INTERNAL_URL=http://backend:8000
+    ports:
+      - "127.0.0.1:3811:3000"
+    depends_on:
+      - backend
+
+volumes:
+  fwaudit_pg:

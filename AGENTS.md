@@ -28,8 +28,8 @@
 - AI 抽出候補／人が確認した入力／式の計算結果を区別し、未確認・不足・対象外・計算失敗を 0 や確定済みに置き換えない。集計・帳票でもその状態を保持し、推定値で補完しない。
 - 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
 - 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
-- 顧客図面原本を外部 AI へ送る前に明示判断を得る。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
-- HEAD は現在の実装を表さない（`codex/cad-preflight-bottom-audit` に 10/11 までの大量の未コミット差分と古い stash）。別 worktree で始める前に差分の所在を確認する。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
+- 顧客図面原本を外部 AI へ送る前に明示判断を得る（試用顧客の檀社長の図面は 2026-11-05 に翔さんが送信可と判断済み）。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
+- 現在の実装は branch `codex/cad-preflight-bottom-audit`（2026-11-05 に push 済み）。main は 10/02 時点で古く、古い stash も 1 件残る。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
 - ルートに `*.py` を置かない（`backend/scripts/` へ）。検証の証跡は `docs/verification/<日付>-<件名>/README.md` に残す。
 
 ## 検証の入口（＝完了条件）

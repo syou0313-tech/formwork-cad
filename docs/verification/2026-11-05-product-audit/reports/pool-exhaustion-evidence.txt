@@ -1,0 +1,36 @@
+取得時刻(UTC) 2026-11-05T06:30:34Z
+== health ==
+http=200 所要=30.030413秒
+== 接続状態（隔離 DB）==
+192.168.112.4 | idle in transaction (aborted) | 15 | 17 | 18
+-- 滞留中の最後の問い合わせ（先頭のみ）
+ UPDATE members SET net_geometry = pg_temp.iterative_3d_diff | 7
+ UPDATE members SET formwork_area_sfcgal = $1 WHERE id = $2  | 6
+ UPDATE members m SET geometry = CASE WHEN m.geometry IS NUL | 2
+== ログの計数（backend 全体）==
+総行数 119923
+QueuePool limit: 132
+GC 回収の警告: 94
+背景再計算の開始: 182
+-- 最初と最後の QueuePool
+{"timestamp": "2026-11-05T06:13:59.007620Z", "level": "ERROR", "name": "src.main", "message": "Request failed: QueuePool limit of size 5 overflow 10 reached, connection t
+{"timestamp": "2026-11-05T06:31:06.294746Z", "level": "ERROR", "name": "src.core.error_handlers", "message": "Unhandled exception: QueuePool limit of size 5 overflow 10 r
+     68 QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/20/3o7r)"}
+     68 QueuePool limit of size 5 overflow 10 reached, connection timed out, timeout 30.00 (Background on this error at: https://sqlalche.me/e/20/3o7r)
+-- 最後の GC 回収の時刻
+{"timestamp": "2026-11-05T06:14:12.299309Z", "level": "ERROR
+== DB ログ（直近の ERROR 種類）==
+     87 ERROR:  could not serialize access due to concurrent update
+     46 ERROR:  function unnest(unknown) is not unique at character 151
+      1 ERROR:  relation "project_snapshots" does not exist at character 18
+      1 ERROR:  invalid input syntax for type uuid: "2026-11-05T06:12:35.819987164Z" at character 
+      1 ERROR:  function unnest(unknown) is not unique at character 44
+      1 ERROR:  could not serialize access due to concurrent delete
+== プール設定 ==
+2026-11-05T07:48:39Z 再現直後から約 2 分後
+health http=200 所要=29.996914秒
+idle in transaction (aborted) | 15 | 8
+44
+2026-11-05T07:52:00Z さらに約 3 分後（操作なし）
+health http=200 所要=29.991377秒
+idle in transaction (aborted) | 15 | 11

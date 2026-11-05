@@ -1,0 +1,27 @@
+const { chromium } = require('playwright');
+const API='http://127.0.0.1:8811', UI='http://127.0.0.1:3811', XFF='198.51.100.39';
+(async()=>{
+  const lr=await fetch(API+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-Forwarded-For':XFF},body:JSON.stringify({email:'owner-c@audit-c.example.com',password:'Audit-Local-2026!'})});
+  const cookieHdr=lr.headers.getSetCookie().map(c=>c.split(';')[0]);
+  const H={'Content-Type':'application/json','X-Forwarded-For':XFF,Cookie:cookieHdr.join('; ')};
+  const api=async(m,p,b)=>{const r=await fetch(API+p,{method:m,headers:H,body:b?JSON.stringify(b):undefined});let j;try{j=await r.json()}catch{j=null};return {s:r.status,j}};
+  const p=(await api('POST','/api/projects',{name:'主担当検証連続編集3'})).j; const pid=p.id, fid=p.floors[0].id;
+  const m=(await api('POST',`/api/floors/${fid}/members`,{type:'GIR',name:'G2',width:6.0,height:0.7,depth:0.3})).j;
+  const get=async(id)=>{const g=(await api('GET',`/api/projects/${pid}`)).j;return g.floors[0].members.find(x=>x.id===id)};
+  await new Promise(r=>setTimeout(r,6000));
+  const b=await chromium.launch(); const ctx=await b.newContext({viewport:{width:1920,height:900},locale:'ja-JP',extraHTTPHeaders:{'X-Forwarded-For':XFF}});
+  await ctx.addCookies(cookieHdr.map(c=>{const i=c.indexOf('=');return {name:c.slice(0,i),value:c.slice(i+1),domain:'127.0.0.1',path:'/'}}));
+  const page=await ctx.newPage(); const writes=[];
+  page.on('response',async r=>{if(['PUT','POST','PATCH','DELETE'].includes(r.request().method())&&r.url().includes('/api/')){let t='';try{t=(await r.text()).slice(0,170)}catch{};writes.push(r.status()+' '+r.request().method()+(r.status()>=400?' '+t:''))}});
+  await page.goto(UI+'/projects/'+pid,{waitUntil:'networkidle'}); await page.waitForTimeout(4000);
+  const cells=page.locator('[data-editable-cell]');
+  const edit=async(i,txt)=>{await cells.nth(i).dblclick();await page.waitForTimeout(150);await page.keyboard.press('Control+A');await page.keyboard.type(txt,{delay:150});await page.keyboard.press('Enter');await page.waitForTimeout(1800)};
+  const v=await cells.evaluateAll(els=>els.map(e=>e.innerText)); console.log('セル',v.slice(0,6));
+  await cells.nth(0).click();await page.waitForTimeout(800);await edit(1,'5.9'); console.log('1 回目 幅 6→5.9',writes.splice(0));
+  await edit(2,'0.35'); console.log('2 回目 奥 0.3→0.35',writes.splice(0));
+  console.log('通知',(await page.locator('[data-sonner-toast]').allInnerTexts()).map(s=>s.slice(0,60)));
+  let x=await get(m.id); console.log('保存値 幅',x.width,'奥',x.depth);
+  await page.reload({waitUntil:'networkidle'}); await page.waitForTimeout(4000);
+  await edit(2,'0.35'); console.log('再読込後に同じ操作',writes.splice(0)); x=await get(m.id); console.log('保存値 幅',x.width,'奥',x.depth);
+  await b.close();
+})().catch(e=>{console.error('FAILED',e.message.split('\n').slice(0,4).join(' / '));process.exit(1)});
