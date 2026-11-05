@@ -7,6 +7,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/useAuthStore';
 import { organizationsApi, invitationsApi, apiErrorMessage } from '@/services/api';
+import { ROLE_LABELS, assignableRoles } from '@/constants/roles';
 
 interface User {
     id: string;
@@ -29,13 +30,6 @@ interface Invitation {
     // 拒否せず作らせる代わりに、黙って通さないための欄
     warning?: string | null;
 }
-
-const ROLE_LABELS: Record<string, string> = {
-    owner: 'オーナー',
-    admin: '管理者',
-    member: 'メンバー',
-    viewer: '閲覧者',
-};
 
 export default function UsersSettingsPage() {
     const router = useRouter();
@@ -219,10 +213,15 @@ export default function UsersSettingsPage() {
                                     onChange={(e) => setInviteRole(e.target.value)}
                                     className="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 >
-                                    <option value="admin">管理者</option>
-                                    <option value="member">メンバー</option>
-                                    <option value="viewer">閲覧者</option>
+                                    {assignableRoles(currentUser?.role).map(role => (
+                                        <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                                    ))}
                                 </select>
+                                {inviteRole === 'owner' && (
+                                    <p className="mt-2 text-sm text-amber-300">
+                                        オーナーは招待後に画面から外せません
+                                    </p>
+                                )}
                             </div>
                             <div className="flex gap-3">
                                 <button

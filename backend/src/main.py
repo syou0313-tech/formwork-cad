@@ -1,10 +1,11 @@
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from starlette.exceptions import HTTPException
 
 from src.core.rate_limit import limiter
 
@@ -16,7 +17,9 @@ from src.core.error_handlers import (
     db_api_error_handler,
     http_exception_handler,
     pool_timeout_handler,
+    rate_limit_handler,
     unhandled_exception_handler,
+    validation_exception_handler,
 )
 
 from src.api import (
@@ -55,12 +58,14 @@ app = FastAPI(
 # 旧実装は SlowAPIMiddleware 未登録で default_limits が一度も適用されていなかった
 # （2026-06-11 セキュリティ第2弾で是正）
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
 app.add_middleware(SlowAPIMiddleware)
 
 # 統一エラーハンドラ登録
 app.add_exception_handler(AppError, app_error_handler)
+# Starlette の HTTPException で登録する（FastAPI の例外も含む。経路なしの 404・405 はこちらだけを通る）
 app.add_exception_handler(HTTPException, http_exception_handler)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)
 app.add_exception_handler(DBAPIError, db_api_error_handler)
 app.add_exception_handler(PoolTimeoutError, pool_timeout_handler)
 app.add_exception_handler(Exception, unhandled_exception_handler)

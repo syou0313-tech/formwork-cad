@@ -133,6 +133,24 @@ describe('useCalculation の警告付き完了', () => {
         expect(result.current.calculationResult).toEqual(calculationReport);
     });
 
+    it('fallback pollingのFAILEDでも生の例外文を通知に出さない', async () => {
+        const secret = 'psycopg.errors.Foo host=10.0.0.1';
+        mocks.getTaskStatus.mockResolvedValue({ status: 'FAILED', error: secret, result: { status: 'failed' } });
+        const { result } = renderHook(() => useCalculation({ projectId: 'project-1' }));
+
+        await act(async () => {
+            await result.current.handleCalculate();
+        });
+        await act(async () => {
+            await EventSourceMock.instances[0].emit('error');
+            await vi.advanceTimersByTimeAsync(5_000);
+        });
+
+        const shown = mocks.toastError.mock.calls.map(call => String(call[0])).join('\n');
+        expect(shown).toContain('計算失敗: 原因を確認できませんでした');
+        expect(shown).not.toContain(secret);
+    });
+
     it('SSE障害後のfallback pollingでも warning 本文を出し、案件を再取得する', async () => {
         const warningResult = {
             status: 'warning',

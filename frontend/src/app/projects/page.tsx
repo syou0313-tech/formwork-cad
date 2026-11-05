@@ -9,6 +9,7 @@
  * - 計算状況（未計算/済み）
  * - 削除機能
  */
+import { notifyApiError } from '@/constants/errorMessages';
 import { TERMS } from '@/constants/terms';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -85,8 +86,8 @@ export default function ProjectsPage() {
             router.push(`/projects/${newProject.id}`);
         } catch (err) {
             console.error('Failed to create project', err);
-            setError('プロジェクトの作成に失敗しました');
-            toast.error('プロジェクトの作成に失敗しました');
+            // setError は一覧を消して差し替えるので使わない（作成の失敗で一覧が見えなくなる・通知が二重になる）
+            notifyApiError(err, { fallback: 'プロジェクトの作成に失敗しました' });
             setIsCreating(false);
         }
     };
@@ -110,7 +111,7 @@ export default function ProjectsPage() {
             toast.success(`「${confirmDelete.name}」を削除しました`);
         } catch (err) {
             console.error('Failed to delete project', err);
-            toast.error('プロジェクトの削除に失敗しました');
+            notifyApiError(err, { fallback: 'プロジェクトの削除に失敗しました' });
         } finally {
             setDeletingId(null);
             setConfirmDelete(null);

@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { adminApi, apiErrorMessage, apiErrorStatus } from '@/services/api';
@@ -41,6 +42,11 @@ interface AiConfigStatus {
     model_flash: string | null;
     default_model_pro: string;
     default_model_flash: string;
+}
+
+/** 管理画面の読み込みは 1 本失敗しても他のタブを出す。複数失敗しても通知は 1 件にまとめる */
+function notifyAdminPartialLoadError(e: unknown) {
+    notifyApiError(e, { message: '管理情報の一部を取得できませんでした', id: 'admin-partial-load' });
 }
 
 export default function AdminPage() {
@@ -96,7 +102,7 @@ export default function AdminPage() {
             setPriceDraft(draft);
             setRatioDraft(ratios);
             setProductivityDraft(productivities);
-        } catch { /* 取得失敗は表示のみ */ }
+        } catch (e) { notifyApiError(e, { fallback: '単価の一覧を取得できませんでした' }); }
     };
     useEffect(() => { if (activeTab === 'prices') loadPrices(); }, [activeTab]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -181,16 +187,16 @@ export default function AdminPage() {
 
             // 以降は1本失敗しても他のタブは表示できるようにする（旧 fetch の res.ok 判定と同じ許容）
             // ユーザー一覧取得
-            try { setUsers(await adminApi.users<UserItem[]>()); } catch { /* 表示のみ省略 */ }
+            try { setUsers(await adminApi.users<UserItem[]>()); } catch (e) { notifyAdminPartialLoadError(e); }
 
             // システム設定取得
-            try { setSettings(await adminApi.getSettings<SystemSettings>()); } catch { /* 同上 */ }
+            try { setSettings(await adminApi.getSettings<SystemSettings>()); } catch (e) { notifyAdminPartialLoadError(e); }
 
             // AIプロンプト取得
             try {
                 const data = await adminApi.getAiPrompt<{ prompt: string }>();
                 setAiPrompt(data.prompt);
-            } catch { /* 同上 */ }
+            } catch (e) { notifyAdminPartialLoadError(e); }
 
             // AI設定（Gemini APIキー・モデル上書き）状態取得
             await refreshAiConfig();
@@ -208,7 +214,7 @@ export default function AdminPage() {
             // S11: 入力欄は保存済みの上書き値で初期化（未設定は空欄＝既定を使う）
             setModelProInput(cfg.model_pro ?? '');
             setModelFlashInput(cfg.model_flash ?? '');
-        } catch { /* 取得失敗時は直前の表示を維持する */ }
+        } catch (e) { notifyAdminPartialLoadError(e); /* 表示は直前のまま */ }
     };
 
     const handleSaveModels = async () => {
@@ -219,10 +225,9 @@ export default function AdminPage() {
             await refreshAiConfig();
             setModelMessage({ ok: true, text: 'モデル設定を保存しました。次回の取込から反映されます。' });
         } catch (e) {
-            const err = e as { response?: { data?: { error?: { message?: string } } } };
             setModelMessage({
                 ok: false,
-                text: err.response?.data?.error?.message || 'モデル設定の保存に失敗しました',
+                text: apiErrorMessage(e, 'モデル設定の保存に失敗しました'),
             });
         } finally {
             setSavingModels(false);

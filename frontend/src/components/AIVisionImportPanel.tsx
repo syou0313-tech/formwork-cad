@@ -12,7 +12,7 @@ import { drawingsApi, projectsApi, schedulesApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
-import { formatApiError } from '@/constants/errorMessages';
+import { notifyApiError } from '@/constants/errorMessages';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
 import {
     AI_DRAWING_FILE_ACCEPT,
@@ -38,6 +38,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [useMock, setUseMock] = useState(false);
+    // デモ用の解析は構築時に明示した時だけ出す。backend の ALLOW_MOCK_AI_IMPORT も要る
+    const mockImportEnabled = process.env.NEXT_PUBLIC_ENABLE_MOCK_IMPORT === 'true';
     // 取込モード: replace=未確定部材を置き換え（自動スナップショット付き） / append=既存を残して追記
     const [importMode, setImportMode] = useState<'replace' | 'append'>('replace');
     // 複数ページ形式対応: inspect API でページ数を取得し、解析ページを選択する
@@ -98,8 +100,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             await refreshSchedules();
         } catch (e: any) {
             // 全件拒否＝サーバが何行目が重複かを名指しで返す。そのまま見せる
-            toast.error(e.response?.data?.error?.message
-                || e.response?.data?.detail || '符号の一括追加に失敗しました');
+            notifyApiError(e, { fallback: '符号の一括追加に失敗しました' });
         } finally {
             setSchedulePasteBusy(false);
         }
@@ -114,7 +115,10 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             // 読み直しても上書きされずに残り、その階の断面として最優先で採用される。
             // 一覧に出ない行は人が消せない＝数量が黙って狂ったまま直せない（段階2-3 是正）
             setSchedulePreview(data.schedules ?? []);
-        } catch { /* 一覧取得失敗は致命的でない */ }
+        } catch (e) {
+            // 失敗すると一覧が空に見えるので、空なのか取れなかったのかを伝える
+            notifyApiError(e, { fallback: '断面リストの一覧を取得できませんでした' });
+        }
     };
 
     // 誤った階へ保存された符号表行の削除（人が消せる出口）
@@ -127,7 +131,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             toast.success(`削除しました: 階 ${scope} / ${row.symbol}`);
             await refreshSchedules();
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '符号の削除に失敗しました');
+            notifyApiError(e, { fallback: '符号の削除に失敗しました' });
         }
     };
     useEffect(() => { refreshSchedules(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -156,7 +160,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
         try {
             const data = await drawingsApi.list(currentProject.id);
             setDrawings(data.drawings ?? []);
-        } catch { /* 一覧取得失敗は致命的でない */ }
+        } catch (e) {
+            notifyApiError(e, { fallback: '保管済み図面の一覧を取得できませんでした' });
+        }
     };
     useEffect(() => { refreshDrawings(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -185,7 +191,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
             if (fileInputRef.current) fileInputRef.current.value = '';
             toast.success(res.message, { id: toastId });
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '図面の保管に失敗しました', { id: toastId });
+            notifyApiError(e, { fallback: '図面の保管に失敗しました', id: toastId });
         } finally {
             setStoringDrawing(false);
         }
@@ -213,7 +219,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 { id: toastId });
             setScheduleFile(null);
         } catch (e: any) {
-            toast.error(formatApiError(e), { id: toastId });
+            notifyApiError(e, { id: toastId });
         } finally {
             setScheduleBusy(false);
             if (scheduleInputRef.current) scheduleInputRef.current.value = '';
@@ -370,7 +376,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
         } catch (error: any) {
             console.error(error);
-            toast.error(`インポート失敗: ${formatApiError(error)}`, { id: toastId });
+            notifyApiError(error, { prefix: 'インポート失敗: ', id: toastId });
         } finally {
             setLoading(false);
         }
@@ -685,18 +691,20 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 </div>
 
                 {/* Mock Mode Toggle */}
-                <div className="flex items-center gap-2 mt-4">
-                    <input
-                        type="checkbox"
-                        id="useMock"
-                        checked={useMock}
-                        onChange={(e) => setUseMock(e.target.checked)}
-                        className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 bg-gray-700 border-gray-600"
-                    />
-                    <label htmlFor="useMock" className="text-sm text-gray-300 select-none cursor-pointer">
-                        🧪 デモ用モックモードを使用 (API Key不要)
-                    </label>
-                </div>
+                {mockImportEnabled && (
+                    <div className="flex items-center gap-2 mt-4">
+                        <input
+                            type="checkbox"
+                            id="useMock"
+                            checked={useMock}
+                            onChange={(e) => setUseMock(e.target.checked)}
+                            className="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 bg-gray-700 border-gray-600"
+                        />
+                        <label htmlFor="useMock" className="text-sm text-gray-300 select-none cursor-pointer">
+                            🧪 デモ用モックモードを使用 (API Key不要)
+                        </label>
+                    </div>
+                )}
 
                 {/* Action Buttons */}
                 {file && drawingFileKind(file.name) === 'ai' && (

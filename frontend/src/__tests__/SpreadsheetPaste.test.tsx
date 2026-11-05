@@ -54,9 +54,14 @@ vi.mock('@/components/spreadsheet/CalculationSummaryPanel', () => ({
 vi.mock('@/components/spreadsheet/BreakdownPanel', () => ({
     BreakdownPanel: () => <div data-testid="breakdown" />,
 }));
+vi.mock('@/components/spreadsheet/BulkEditModal', () => ({
+    BulkEditModal: ({ onApply }: { onApply: (updates: Record<string, unknown>) => Promise<void> }) => (
+        <button onClick={() => onApply({ width: 0.9 })}>寸法を一括適用</button>
+    ),
+}));
 
-const updateMember = vi.fn();
-const updateMembersBy = vi.fn();
+const updateMember = vi.fn().mockResolvedValue(true);
+const updateMembersBy = vi.fn().mockResolvedValue(true);
 
 const MEMBER_COUNT = 60;
 
@@ -269,6 +274,69 @@ describe('部材表への複数行貼り付け', () => {
         expect(updateMember.mock.calls.map(c => c[1])).toEqual([
             { width: 0.5, height: 2.5 },
         ]);
+    });
+
+    describe('貼り付けの結果の通知', () => {
+        it('全行保存できたら保存したセル数で成功を伝える', async () => {
+            render(<SpreadsheetPanel />);
+            await pasteInto(firstWidthCell(), '0.5\t0.6\n0.7\t0.8');
+            expect(toast.success).toHaveBeenCalledWith('4 セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）');
+            expect(toast.warning).not.toHaveBeenCalled();
+        });
+
+        it('1 行失敗したら成功を出さず、保存数と失敗数を警告で伝える', async () => {
+            updateMember.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+            render(<SpreadsheetPanel />);
+            await pasteInto(firstWidthCell(), '0.5\t0.6\n0.7\t0.8\n0.9\t1.0');
+            expect(toast.success).not.toHaveBeenCalled();
+            expect(toast.warning).toHaveBeenCalledWith(
+                '4 セルを保存しました。1 行は保存できませんでした（理由は別の通知を確認してください）',
+            );
+            // 送信順と各行の引数は失敗があっても変わらない
+            expect(updateMember.mock.calls.map(c => [c[0], c[1]])).toEqual([
+                ['m0', { width: 0.5, depth: 0.6 }],
+                ['m1', { width: 0.7, depth: 0.8 }],
+                ['m2', { width: 0.9, depth: 1.0 }],
+            ]);
+        });
+
+        it('全行失敗したら成功も警告も出さない（理由はストアが通知する）', async () => {
+            updateMember.mockResolvedValue(false);
+            render(<SpreadsheetPanel />);
+            await pasteInto(firstWidthCell(), '0.5\n0.7');
+            expect(toast.success).not.toHaveBeenCalled();
+            expect(toast.warning).not.toHaveBeenCalled();
+            updateMember.mockResolvedValue(true);
+        });
+    });
+
+    describe('一括編集の結果の通知', () => {
+        const applyBulkEdit = async () => {
+            storeState.selectedMemberIds = ['m0', 'm1', 'm2'];
+            render(<SpreadsheetPanel />);
+            fireEvent.click(screen.getByLabelText('選択中の3件を一括編集'));
+            await act(async () => {
+                fireEvent.click(screen.getByText('寸法を一括適用'));
+                await Promise.resolve();
+            });
+            await act(async () => { await Promise.resolve(); });
+            storeState.selectedMemberIds = [];
+        };
+
+        it('一部失敗なら成功は実数、失敗は警告で伝え、開始順は変えない', async () => {
+            updateMember.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+            await applyBulkEdit();
+            expect(toast.success).toHaveBeenCalledWith('2件の寸法を更新しました');
+            expect(toast.warning).toHaveBeenCalledWith('1件の寸法は保存できませんでした（理由は別の通知を確認してください）');
+            expect(updateMember.mock.calls.map(c => c[0])).toEqual(['m0', 'm1', 'm2']);
+        });
+
+        it('全件失敗なら成功を出さない', async () => {
+            updateMember.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+            await applyBulkEdit();
+            expect(toast.success).not.toHaveBeenCalled();
+            expect(toast.warning).toHaveBeenCalledWith('3件の寸法は保存できませんでした（理由は別の通知を確認してください）');
+        });
     });
 
     it('部材表の寸法・座標の見出しが m 表記になっている', async () => {

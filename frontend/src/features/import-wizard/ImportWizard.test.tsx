@@ -1,6 +1,6 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveImportTask } from '@/store/useProjectStore';
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
     toastSuccess: vi.fn(),
     toastError: vi.fn(),
     toastWarning: vi.fn(),
+    classifyPages: vi.fn(),
+    getTaskStatus: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -29,12 +31,13 @@ vi.mock('@/services/api', () => ({
     drawingsApi: {
         list: mocks.drawingsList,
         upload: vi.fn(),
-        classifyPages: vi.fn(),
+        classifyPages: mocks.classifyPages,
         thumbnailUrl: vi.fn(),
     },
     schedulesApi: { list: mocks.schedulesList },
     batchImportApi: { start: vi.fn() },
-    spatialCalcApi: { getTaskStatus: vi.fn() },
+    spatialCalcApi: { getTaskStatus: mocks.getTaskStatus },
+    apiErrorStatus: (e: { response?: { status?: number } }) => e?.response?.status,
 }));
 
 const storeState = {
@@ -113,5 +116,84 @@ describe('ImportWizardの初期ファイル取込', () => {
         ));
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(mocks.onClose).not.toHaveBeenCalled();
+    });
+});
+
+describe('ImportWizardの頁判定の待ち方', () => {
+    const POLL_MS = 2000;
+    const MANUAL = expect.stringContaining('全頁を手動で選択してください');
+
+    beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        mocks.drawingsList.mockResolvedValue({
+            drawings: [{ id: 'drawing-1', filename: 'plan.pdf', page_count: 2, size_bytes: 1024 }],
+        });
+        mocks.classifyPages.mockResolvedValue({ task_id: 'task-1' });
+    });
+
+    afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+    });
+
+    const startClassify = async () => {
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/plan\.pdf/));
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await waitFor(() => expect(mocks.classifyPages).toHaveBeenCalledOnce());
+    };
+    const advancePolls = (count: number) => act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_MS * count);
+    });
+
+    it('状況の確認が 10 回続けて失敗すると、案内して手動選択へ進める', async () => {
+        mocks.getTaskStatus.mockRejectedValue(new Error('Network Error'));
+        await startClassify();
+
+        await advancePolls(9);
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+        expect(screen.getByText(/AIが頁の種類を判定中/)).toBeInTheDocument();
+        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+
+        await advancePolls(1);
+        expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
+        expect(screen.queryByText(/AIが頁の種類を判定中/)).toBeNull();
+        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+
+        const calls = mocks.getTaskStatus.mock.calls.length;
+        await advancePolls(5);
+        expect(mocks.getTaskStatus.mock.calls.length).toBe(calls);
+    });
+
+    it('途中で応答が戻れば失敗を数え直し、完了まで待つ', async () => {
+        for (let i = 0; i < 9; i += 1) mocks.getTaskStatus.mockRejectedValueOnce(new Error('Network Error'));
+        mocks.getTaskStatus.mockResolvedValueOnce({ status: 'RUNNING' });
+        for (let i = 0; i < 9; i += 1) mocks.getTaskStatus.mockRejectedValueOnce(new Error('Network Error'));
+        mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: [] } });
+        await startClassify();
+
+        await advancePolls(20);
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+        expect(screen.queryByText(/AIが頁の種類を判定中/)).toBeNull();
+    });
+
+    it('タスクが無い 404 は待たずに手動選択へ', async () => {
+        mocks.getTaskStatus.mockRejectedValue({ response: { status: 404 } });
+        await startClassify();
+
+        await advancePolls(1);
+        expect(mocks.getTaskStatus).toHaveBeenCalledOnce();
+        expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
+    });
+
+    it('判定が終わらなければ 10 分で手動選択へ', async () => {
+        mocks.getTaskStatus.mockResolvedValue({ status: 'RUNNING' });
+        await startClassify();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(9 * 60 * 1000); });
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+        await act(async () => { await vi.advanceTimersByTimeAsync(61 * 1000 + POLL_MS); });
+        expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
+        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
     });
 });

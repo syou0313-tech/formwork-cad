@@ -3,10 +3,11 @@
  * 積算実行・SSE進捗監視・フォールバックポーリングを担うカスタムフック
  * useFabricCanvas と同じ設計パターン（引数オブジェクト）
  */
+import { notifyApiError, taskFailureMessage } from '@/constants/errorMessages';
 import { useState, useCallback } from 'react';
 import { toast } from 'sonner';
 import { CalculationService, CalculationMode } from '@/services/CalculationService';
-import { calculationApi, spatialCalcApi, apiErrorMessage } from '@/services/api';
+import { calculationApi, spatialCalcApi } from '@/services/api';
 import { CalculationResult } from '@/types';
 
 interface CalculationProgress {
@@ -102,15 +103,15 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
                 } else if (statusData.status === 'FAILED') {
                     completed = true;
                     setIsCalculating(false);
-                    toast.error(`計算失敗: ${statusData.error}`);
+                    toast.error(`計算失敗: ${taskFailureMessage(statusData, '原因を確認できませんでした')}`);
                 } else {
                     const progress = statusData.result?.progress || 0;
                     setCalculationProgress({ current: progress, total: 100, percent: progress });
                 }
             }
-        } catch {
+        } catch (e) {
             setIsCalculating(false);
-            toast.error('計算に失敗しました');
+            notifyApiError(e, { fallback: '計算に失敗しました' });
         }
     }, [finishCompletedCalculation, projectId]);
 
@@ -188,7 +189,7 @@ export function useCalculation({ projectId }: UseCalculationOptions) {
             });
         } catch (err) {
             setIsCalculating(false);
-            toast.error(apiErrorMessage(err, '計算を開始できませんでした'));
+            notifyApiError(err, { fallback: '計算を開始できませんでした' });
         }
     }, [finishCompletedCalculation, projectId, pollCalculationTask]);
 

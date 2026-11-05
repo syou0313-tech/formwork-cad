@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
@@ -67,7 +68,7 @@ export const MLITExportPanel: React.FC<MLITExportPanelProps> = ({ onClose }) => 
 
             toast.success(`${filename} をダウンロードしました`);
         } catch (error) {
-            toast.error('エクスポートに失敗しました');
+            notifyApiError(error, { fallback: 'エクスポートに失敗しました' });
             console.error(error);
         } finally {
             setLoading(null);

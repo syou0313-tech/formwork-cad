@@ -159,6 +159,34 @@ class TestRateLimit:
                 "email": "nobody@example.com", "password": "wrong",
             })
             assert resp.status_code == 429, "11回目はレート制限で遮断される"
+            body = resp.json()
+            assert body["error"]["code"] == "RATE_LIMITED"
+            assert "1 分ほど待って" in body["error"]["message"]
+            assert "Rate limit" not in resp.text
+        finally:
+            limiter.enabled = False
+            limiter.reset()
+
+    async def test_default_limit_through_middleware_has_same_shape(
+        self, client: AsyncClient, monkeypatch,
+    ):
+        """デコレータの無い経路は SlowAPIMiddleware が同期で処理する。そこでも同じ形か"""
+        from slowapi.wrappers import LimitGroup
+
+        monkeypatch.setattr(limiter, "_default_limits", [
+            LimitGroup("2/minute", limiter._key_func, None, False, None, None, None, 1, False),
+        ])
+        limiter.enabled = True
+        limiter.reset()
+        try:
+            statuses = []
+            last = None
+            for _ in range(3):
+                last = await client.get("/api/auth/me")
+                statuses.append(last.status_code)
+            assert statuses[-1] == 429, statuses
+            assert last.json()["error"]["code"] == "RATE_LIMITED"
+            assert "1 分ほど待って" in last.json()["error"]["message"]
         finally:
             limiter.enabled = False
             limiter.reset()

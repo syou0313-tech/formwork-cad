@@ -466,6 +466,8 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
     ]
 
 
+# 表の use_mock=true が許可の 403 で素通りせず、本来の組織検査まで届くようにする
+@pytest.mark.usefixtures("allow_mock_ai_import")
 class TestCrossOrgWriteMatrix:
     """B社のトークンで A社の資源へ書込を総当たりし、1件も通らないことを見る"""
 

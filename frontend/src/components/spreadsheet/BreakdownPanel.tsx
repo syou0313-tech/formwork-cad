@@ -31,7 +31,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
-import { formatApiError } from '@/constants/errorMessages';
+import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { AdditionalItemsSection } from '@/components/properties/AdditionalItemsSection';
 
 interface Props {
@@ -252,9 +252,8 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setEditing(null);
             await load();   // 実効値はサーバが決める（画面で計算し直さない）
             toast.success(`「${editing.key}」を ${quantity} に上書きしました`);
-        } catch {
-            // 失敗の詳細トーストは api インターセプタが出す
-            toast.error('上書きを保存できませんでした');
+        } catch (e) {
+            notifyApiError(e, { fallback: '上書きを保存できませんでした' });
         } finally {
             setIsSaving(false);
         }
@@ -268,8 +267,8 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setEditing(null);
             await load();
             toast.success(`「${r.edit_key}」の上書きを解除しました（自動算出に戻ります）`);
-        } catch {
-            toast.error('上書きを解除できませんでした');
+        } catch (e) {
+            notifyApiError(e, { fallback: '上書きを解除できませんでした' });
         } finally {
             setIsSaving(false);
         }

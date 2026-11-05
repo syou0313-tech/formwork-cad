@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -249,7 +250,7 @@ export default function ThreeCanvas({ width, height }: ThreeCanvasProps) {
 
                 setNetGeometries(map);
             } catch (e) {
-                console.error("Failed to load net geometries", e);
+                notifyApiError(e, { fallback: '開口を反映した 3D 形状を取得できませんでした' });
             } finally {
                 setIsLoadingGeometries(false);
             }

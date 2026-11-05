@@ -11,6 +11,7 @@
  * - タイムアウトなし。代わりに「5分間更新なし」を stall として可視化（判定は量）
  * - sessionStorage に taskId を残し、リロード後も resume() で追跡復帰
  */
+import { notifyApiError, taskFailureMessage } from '@/constants/errorMessages';
 import { toast } from 'sonner';
 import { spatialCalcApi } from '@/services/api';
 import { useProjectStore, type ActiveImportTask } from '@/store/useProjectStore';
@@ -115,7 +116,7 @@ async function finish(task: any, ctx: StartCtx) {
         }
     } else {
         // FAILED 系: rejected（受け入れゲート却下）/ cancelled / failed
-        const msg = r.message || task.error || 'AI解析に失敗しました';
+        const msg = taskFailureMessage(task, 'AI解析に失敗しました');
         if (r.status === 'cancelled' && r.data_may_be_partial) {
             if (store.currentProject?.id === ctx.projectId) {
                 try {
@@ -178,7 +179,7 @@ export const importTaskWatcher = {
             try {
                 let task;
                 try {
-                    task = await spatialCalcApi.getTaskStatus(ctx.taskId, { suppressErrorToast: true });
+                    task = await spatialCalcApi.getTaskStatus(ctx.taskId);
                 } catch {
                     if (generation !== watcherGeneration) return;
                     // 通信断でも最後の進捗は保つ。失敗表示で再取込を誘導しない。
@@ -225,7 +226,7 @@ export const importTaskWatcher = {
             await spatialCalcApi.cancelTask(taskId);
             // 終了検知はポーリング側が拾う（status=FAILED + cancelled）
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '中止リクエストに失敗しました');
+            notifyApiError(e, { fallback: '中止リクエストに失敗しました' });
         }
     },
 

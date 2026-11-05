@@ -1,3 +1,4 @@
+import { formatApiError } from '@/constants/errorMessages';
 import { useState, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
@@ -110,8 +111,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
             else setSaveError('保存できませんでした。表示された理由を確認してください。');
         } catch (error) {
             console.error('Update failed:', error);
-            const msg = error instanceof Error ? error.message : '更新に失敗しました';
-            setSaveError(msg);
+            setSaveError(formatApiError(error, '更新に失敗しました'));
         } finally {
             setIsSaving(false);
         }

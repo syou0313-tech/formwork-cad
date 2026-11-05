@@ -8,6 +8,7 @@
  * 実案件で通り芯7箇所の誤読（25〜50mm）を検出できた唯一の方法の製品化。
  * 検出=機械／判断=人間（自動修正はしない）／再計算=幾何。
  */
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
@@ -65,8 +66,7 @@ export const DimensionOracleModal: React.FC<{ onClose: () => void }> = ({ onClos
                 toast.warning(`図面に無い入力値が ${data.entered_not_in_cad.length} 件あります（誤読の可能性）`);
             }
         } catch (e: unknown) {
-            const err = e as { response?: { data?: { error?: { message?: string } } } };
-            toast.error(err.response?.data?.error?.message || '照合に失敗しました');
+            notifyApiError(e, { fallback: '照合に失敗しました' });
             setResult(null);
         } finally {
             setBusy(false);

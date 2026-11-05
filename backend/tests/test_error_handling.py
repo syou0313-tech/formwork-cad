@@ -198,3 +198,110 @@ class TestErrorModalIntegration:
         err = NotFoundError("プロジェクト未存在")
         assert err.code == "NOT_FOUND"
         assert err.status_code == 404
+
+
+class TestUnifiedErrorResponses:
+    """画面が読む {error: {code, message, details}} の形を、実 API で確かめる"""
+
+    @staticmethod
+    def _assert_no_pydantic_english(message: str):
+        for english in ("Field required", "Input should", "value is not", "String should", "body"):
+            assert english not in message
+
+    async def test_validation_error_is_japanese_and_has_no_input(self, client):
+        secret = "my-secret-password-do-not-echo"
+        res = await client.post("/api/auth/login", json={"email": 123, "password": secret, "extra": secret})
+        assert res.status_code == 422
+        assert secret not in res.text
+        body = res.json()
+        assert "detail" not in body
+        assert body["error"]["code"] == "VALIDATION_ERROR"
+        assert body["error"]["message"].startswith("入力内容を確認してください: メールアドレス: ")
+        self._assert_no_pydantic_english(body["error"]["message"])
+
+    async def test_validation_error_lists_labels_and_count(self, client):
+        res = await client.post("/api/auth/login", json={})
+        assert res.status_code == 422
+        body = res.json()
+        assert body["error"]["message"] == "入力内容を確認してください: メールアドレス: 入力してください（ほか 1 件）"
+        assert body["error"]["details"]["errors"] == [
+            {"field": "email", "label": "メールアドレス", "reason": "入力してください"},
+            {"field": "password", "label": "パスワード", "reason": "入力してください"},
+        ]
+
+    async def test_broken_json_is_validation_error(self, client):
+        res = await client.post(
+            "/api/auth/login", content=b"{not json", headers={"Content-Type": "application/json"},
+        )
+        assert res.status_code == 422
+        assert res.json()["error"]["code"] == "VALIDATION_ERROR"
+        assert res.json()["error"]["details"]["errors"][0]["label"] == "入力項目"
+
+    async def test_validation_reason_table(self):
+        from src.core.error_handlers import _validation_reason as reason
+        assert reason({"type": "missing"}) == "入力してください"
+        assert reason({"type": "int_parsing"}) == "形式が正しくありません"
+        assert reason({"type": "float_type"}) == "形式が正しくありません"
+        assert reason({"type": "greater_than_equal"}) == "範囲外です"
+        assert reason({"type": "string_too_short"}) == "文字数を確認してください"
+        assert reason({"type": "literal_error"}) == "選択肢または形式を確認してください"
+        assert reason({"type": "value_error", "msg": "Value error, 幅は正の数です"}) == "幅は正の数です"
+        assert reason({"type": "value_error", "msg": "Value error, bad width"}) == "形式が正しくありません"
+        assert reason({"type": "unknown_type", "msg": "english"}) == "形式が正しくありません"
+
+    async def test_routing_404_and_405_use_error_format(self, client):
+        missing = await client.get("/api/no-such-route")
+        assert missing.status_code == 404
+        assert missing.json()["error"]["code"] == "NOT_FOUND"
+        wrong_method = await client.delete("/api/health")
+        assert wrong_method.status_code == 405
+        assert wrong_method.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+        # Starlette 既定の処理が付ける Allow を落とさない
+        assert "allow" in {key.lower() for key in wrong_method.headers}
+
+    async def test_http_exception_headers_are_kept(self):
+        import json
+        from starlette.exceptions import HTTPException
+        from src.core.error_handlers import http_exception_handler
+
+        res = await http_exception_handler(
+            None, HTTPException(status_code=403, detail="拒否", headers={"X-Probe": "1"}),
+        )
+        assert res.headers["x-probe"] == "1"
+        assert json.loads(res.body)["error"]["message"] == "拒否"
+
+    async def test_db_conflict_and_pool_timeout_handlers_still_apply(self):
+        """B-1 の 409・503 の登録を、ここでの追加が上書きしていない"""
+        from sqlalchemy.exc import DBAPIError
+        from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+        from src.core.error_handlers import db_api_error_handler, pool_timeout_handler
+        from src.main import app
+
+        assert app.exception_handlers[DBAPIError] is db_api_error_handler
+        assert app.exception_handlers[PoolTimeoutError] is pool_timeout_handler
+
+    async def test_restore_failure_does_not_leak_exception_text(
+        self, client, auth_cookies, async_db_session, test_organization, test_user,
+    ):
+        from unittest.mock import AsyncMock, patch
+        import uuid
+        from src.db.models import Project, Snapshot
+
+        project = Project(id=uuid.uuid4(), organization_id=test_organization.id, name="復元試験",
+                          created_by=test_user.id)
+        async_db_session.add(project)
+        await async_db_session.commit()
+        snapshot = Snapshot(id=uuid.uuid4(), project_id=project.id, name="世代1", data={})
+        async_db_session.add(snapshot)
+        await async_db_session.commit()
+
+        secret = "psycopg secret host=10.0.0.1"
+        with patch(
+            "src.services.snapshot_service.SnapshotService.restore_project_data",
+            new=AsyncMock(side_effect=RuntimeError(secret)),
+        ):
+            res = await client.post(f"/api/snapshots/{snapshot.id}/restore", cookies=auth_cookies)
+        assert res.status_code == 500
+        assert secret not in res.text
+        assert res.json()["error"]["message"] == "復元できませんでした。データは変更していません。"
+

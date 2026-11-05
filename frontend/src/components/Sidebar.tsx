@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError, taskFailureMessage } from '@/constants/errorMessages';
 import { useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useProjectStore } from '@/store/useProjectStore';
@@ -26,6 +27,9 @@ import { ImportWizard } from '@/features/import-wizard/ImportWizard';
 import { confirmReadinessGate } from '@/features/readiness/ReadinessChips';
 import { NextActionGuide } from '@/features/readiness/NextActionGuide';
 import { GridEditor } from './GridEditor';
+
+// 確認が続けて失敗したら通信断を画面に出す（2 秒間隔なので 10 秒ほど）
+const CALCULATION_STATUS_FAILURES_TO_SHOW = 5;
 
 function calculationWarningMessage(result: unknown): string | null {
     if (!result || typeof result !== 'object') return null;
@@ -134,7 +138,7 @@ export default function Sidebar() {
                 ? `階「${created.name}」を追加しました`
                 : `階「${created.name}」を作成しました（部材 ${created.member_count} 件を複製）`);
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '階の操作に失敗しました');
+            notifyApiError(e, { fallback: '階の操作に失敗しました' });
         } finally {
             setFloorBusy(false);
         }
@@ -150,7 +154,7 @@ export default function Sidebar() {
             await useProjectStore.getState().fetchProject(currentProject.id);
             toast.success(`階名を「${name.trim()}」に変更しました`);
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '階名の変更に失敗しました');
+            notifyApiError(e, { fallback: '階名の変更に失敗しました' });
         }
     };
 
@@ -180,7 +184,7 @@ export default function Sidebar() {
                 ? `「${currentFloor.name}」の階高を未設定に戻しました`
                 : `「${currentFloor.name}」の階高を ${story_height} m にしました`);
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '階高の変更に失敗しました');
+            notifyApiError(e, { fallback: '階高の変更に失敗しました' });
         }
     };
 
@@ -196,7 +200,7 @@ export default function Sidebar() {
             if (remaining.length > 0) setCurrentFloor(remaining[0].id);
             toast.success(`階「${currentFloor.name}」を削除しました`);
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '階の削除に失敗しました');
+            notifyApiError(e, { fallback: '階の削除に失敗しました' });
         }
     };
 
@@ -230,7 +234,7 @@ export default function Sidebar() {
         // リモート利用時に必ず失敗していた（2026-07-28 監査 0-2）。
         const promise = (async () => {
             // axios 経由（素の fetch は 401→refresh→再送の自動リフレッシュ契約を迂回する）
-            const { calculationApi, spatialCalcApi } = await import('@/services/api');
+            const { apiErrorStatus, calculationApi, spatialCalcApi } = await import('@/services/api');
 
             const startRes = await calculationApi.recalc(currentProject.id);
             const taskId = startRes.data?.task_id;
@@ -248,6 +252,7 @@ export default function Sidebar() {
             // 既に殺されているので、待ち続ける意味がない。
             const TIMEOUT_MS = 35 * 60 * 1000;
             let completedTaskResult: unknown;
+            let statusFailures = 0;
             for (;;) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
                 if (Date.now() - startedAt > TIMEOUT_MS) {
@@ -258,8 +263,16 @@ export default function Sidebar() {
                 let statusData;
                 try {
                     statusData = await spatialCalcApi.getTaskStatus(taskId);
-                } catch {
-                    continue;  // 一時的な通信断はリトライ（タイムアウトが上限）
+                    statusFailures = 0;
+                } catch (e) {
+                    // タスクが無くなった時は待っても戻らない
+                    if (apiErrorStatus(e) === 404) throw new Error('積算の状況を確認できなくなりました。画面を更新して結果を確認してください');
+                    // 一時的な通信断はリトライ（タイムアウトが上限）。積算はサーバーで続いている
+                    statusFailures += 1;
+                    if (statusFailures >= CALCULATION_STATUS_FAILURES_TO_SHOW) {
+                        setCalculationMessage('サーバーに接続できません。接続が戻り次第、続きを確認します');
+                    }
+                    continue;
                 }
                 if (statusData.status === 'COMPLETED') {
                     completedTaskResult = statusData.result;
@@ -270,7 +283,7 @@ export default function Sidebar() {
                     if (statusData.result?.status === 'cancelled') {
                         throw new Error('積算を中止しました');
                     }
-                    throw new Error(statusData.error || '積算に失敗しました');
+                    throw new Error(taskFailureMessage(statusData, '積算に失敗しました'));
                 }
                 // 多階案件は数分〜十数分かかる。経過を出さないと「固まった」と誤解される
                 const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
@@ -323,8 +336,7 @@ export default function Sidebar() {
                 toast.success('積算が完了しました', { id: calculationToastId });
             }
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            toast.error(`エラーが発生しました: ${message}`, { id: calculationToastId });
+            notifyApiError(error, { prefix: 'エラーが発生しました: ', fallback: '積算を完了できませんでした', id: calculationToastId });
         } finally {
             setIsCalculating(false);
             setCalculatingTaskId(null);
@@ -598,8 +610,7 @@ export default function Sidebar() {
                                 }
                                 toast.success('部材を追加しました。一覧表で寸法・位置を入力してください');
                             } catch (e: unknown) {
-                                const message = e instanceof Error ? e.message : String(e);
-                                toast.error(`追加に失敗しました: ${message}`);
+                                notifyApiError(e, { fallback: '追加に失敗しました' });
                             }
                         }}
                         className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-bold transition-colors shadow-lg"
@@ -668,8 +679,8 @@ export default function Sidebar() {
                                     try {
                                         await spatialCalcApi.cancelTask(calculatingTaskId);
                                         // 終了検知はポーリング側が拾う（cancelled → 中止トースト）
-                                    } catch {
-                                        toast.error('中止リクエストに失敗しました');
+                                    } catch (e) {
+                                        notifyApiError(e, { fallback: '中止リクエストに失敗しました' });
                                     }
                                 }}
                                 className="mt-2 w-full text-xs py-1 rounded bg-rose-900/60 hover:bg-rose-800 text-rose-200 border border-rose-800"

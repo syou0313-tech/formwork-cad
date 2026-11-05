@@ -16,6 +16,7 @@
 operation_logs は追記専用。このファイルに DELETE / UPDATE 文を書かない
 （機械確認: tests/test_operation_log.py::TestAppendOnly）。
 """
+import logging
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
@@ -43,6 +44,7 @@ from src.services.operation_log_service import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 ACTION_UNDO = "UNDO"
 # 人の寸法変更に追随した自動調整（api/members.py が記録する）。
@@ -417,9 +419,13 @@ async def undo_last_operation(
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         await db.rollback()
-        return UndoResult(success=False, message=f"エラー: {str(e)}")
+        logger.exception("操作の取り消しに失敗: project_id=%s", project_id)
+        return UndoResult(
+            success=False,
+            message="取り消しを完了できませんでした。時間をおいて再実行し、解決しない場合は管理者に連絡してください。",
+        )
 
 
 from src.services.operation_log_service import log_operation  # noqa: F401

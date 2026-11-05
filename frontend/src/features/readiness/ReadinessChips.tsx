@@ -7,8 +7,9 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { readinessApi, projectsApi, ReadinessItem, NextAction, apiErrorMessage } from '@/services/api';
+import { readinessApi, projectsApi, ReadinessItem, NextAction } from '@/services/api';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 
@@ -171,7 +172,7 @@ function EdgeFacePolicyChoice({ onSaved }: { onSaved: () => void }) {
             await fetchProject(currentProject.id);
             onSaved();
         } catch (e) {
-            toast.error(apiErrorMessage(e, '設定を保存できませんでした'));
+            notifyApiError(e, { fallback: '設定を保存できませんでした' });
         } finally {
             setSaving(null);
         }

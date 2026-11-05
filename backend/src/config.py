@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     # Monitoring
     SENTRY_DSN: str = ""
 
+    # デモ用の架空解析（use_mock）。試用環境は DEBUG=true で動くので DEBUG には連動させない
+    ALLOW_MOCK_AI_IMPORT: bool = False
+
     # AI (Phase 6)
     GEMINI_API_KEY: str = ""
     AI_PROVIDER: Literal["gemini", "anthropic"] = "gemini"

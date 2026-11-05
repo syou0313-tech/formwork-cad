@@ -3,6 +3,7 @@
 /**
  * 招待受諾ページ
  */
+import { messageFromErrorBody } from '@/constants/errorMessages';
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 
@@ -21,25 +22,6 @@ interface InvitationInfo {
 const INVALID_INFO: InvitationInfo = {
     valid: false, email: null, organization_name: null, role: null,
     allow_transfer: false, existing_account: false, reason: null,
-};
-
-/**
- * API のエラー本文を取り出す。
- *
- * このアプリのエラーは `src/core/error_handlers.py` が
- * `{"error": {"code", "message", "details"}}` に統一して返しており、
- * `detail` というキーは存在しない。旧実装は `data.detail` だけを見ていたため、
- * サーバーが返した具体的な理由（「既にアカウントがあります」等）が
- * **常に捨てられ**、利用者には「登録に失敗しました」しか出ていなかった。
- * ここで両方の形に対応する。
- */
-const readApiError = (data: unknown, fallback: string): string => {
-    if (data && typeof data === 'object') {
-        const body = data as { error?: { message?: string }; detail?: unknown };
-        if (body.error?.message) return body.error.message;
-        if (typeof body.detail === 'string') return body.detail;
-    }
-    return fallback;
 };
 
 export default function InviteAcceptPage() {
@@ -101,8 +83,8 @@ export default function InviteAcceptPage() {
             });
 
             if (!response.ok) {
-                const data = await response.json();
-                setError(readApiError(data, '所属の移動に失敗しました'));
+                const data = await response.json().catch(() => null);
+                setError(messageFromErrorBody(response.status, data, '所属の移動に失敗しました'));
                 setSubmitting(false);
                 return;
             }
@@ -152,8 +134,8 @@ export default function InviteAcceptPage() {
             });
 
             if (!response.ok) {
-                const data = await response.json();
-                setError(readApiError(data, '登録に失敗しました'));
+                const data = await response.json().catch(() => null);
+                setError(messageFromErrorBody(response.status, data, '登録に失敗しました'));
                 setSubmitting(false);
                 return;
             }
@@ -327,6 +309,15 @@ export default function InviteAcceptPage() {
                             </div>
                         </>
                     )}
+
+                    {/* 規約への同意（表示のみ。同意の記録は列の追加が要るので別件） */}
+                    <p className="text-xs text-gray-400 leading-relaxed">
+                        登録すると、
+                        <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline underline-offset-2 hover:text-blue-300">利用規約</a>
+                        と
+                        <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline underline-offset-2 hover:text-blue-300">プライバシーポリシー</a>
+                        に同意したものとします。
+                    </p>
 
                     {/* 登録ボタン */}
                     <button

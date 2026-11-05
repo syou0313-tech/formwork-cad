@@ -12,10 +12,10 @@ import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
-import { batchImportApi, drawingsApi, projectsApi, schedulesApi, spatialCalcApi } from '@/services/api';
+import { apiErrorStatus, batchImportApi, drawingsApi, projectsApi, schedulesApi, spatialCalcApi } from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
-import { formatApiError } from '@/constants/errorMessages';
+import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import {
     DRAWING_FILE_ACCEPT,
@@ -26,6 +26,11 @@ import {
     dxfImportUnitWarning,
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
+
+// 頁判定の待ち方。通常は数十秒で終わる
+const CLASSIFY_POLL_INTERVAL_MS = 2000;
+const CLASSIFY_MAX_STATUS_FAILURES = 10;
+const CLASSIFY_MAX_WAIT_MS = 10 * 60 * 1000;
 
 type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
 
@@ -124,11 +129,11 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         try {
             const data = await drawingsApi.list(currentProject.id);
             setDrawings(data.drawings ?? []);
-        } catch { /* 一覧失敗は致命的でない */ }
+        } catch (e) { notifyApiError(e, { fallback: '保管済み図面の一覧を取得できませんでした' }); }
         try {
             const s = await schedulesApi.list(currentProject.id);
             setScheduleTotal(s.total ?? 0);
-        } catch { /* 同上 */ }
+        } catch (e) { notifyApiError(e, { fallback: '断面リストの一覧を取得できませんでした' }); }
     };
     useEffect(() => { refresh(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -171,7 +176,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     toast.error(dxfEmptyImportMessage(res), { id: toastId });
                 }
             } catch (e: any) {
-                toast.error(formatApiError(e), { id: toastId });
+                notifyApiError(e, { id: toastId });
             } finally {
                 setUploading(false);
             }
@@ -186,7 +191,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             dispatch({ type: 'SET_DRAWING', drawingId: res.id });
             toast.success(res.message ?? '図面を保管しました', { id: toastId });
         } catch (e: any) {
-            toast.error(formatApiError(e), { id: toastId });
+            notifyApiError(e, { id: toastId });
         } finally {
             setUploading(false);
         }
@@ -216,16 +221,35 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             if (res.cached_page_roles) applyClassification(res.cached_page_roles);
             if (res.task_id) {
                 // 分類タスクを軽量ポーリング（取込と違い数十秒・完了で頁一覧を更新）
+                // 手動選択へ落とせば取込は続けられるので、確認できない時は待ち続けない
+                const startedAt = Date.now();
+                let statusFailures = 0;
                 for (;;) {
-                    await new Promise(r => setTimeout(r, 2000));
+                    await new Promise(r => setTimeout(r, CLASSIFY_POLL_INTERVAL_MS));
                     let task;
-                    try { task = await spatialCalcApi.getTaskStatus(res.task_id); } catch { continue; }
+                    try {
+                        task = await spatialCalcApi.getTaskStatus(res.task_id);
+                        statusFailures = 0;
+                    } catch (e) {
+                        statusFailures += 1;
+                        if (apiErrorStatus(e) === 404 || statusFailures >= CLASSIFY_MAX_STATUS_FAILURES) {
+                            toast.warning('AI判定の状況を確認できないため、全頁を手動で選択してください');
+                            applyClassification(null);
+                            break;
+                        }
+                        continue;  // 一時的な通信断は待つ
+                    }
                     if (task.status === 'COMPLETED') {
                         applyClassification(task.result?.pages ?? []);
                         break;
                     }
                     if (task.status === 'FAILED') {
                         toast.warning('AI判定に失敗したため、全頁を手動で選択してください');
+                        applyClassification(null);
+                        break;
+                    }
+                    if (Date.now() - startedAt > CLASSIFY_MAX_WAIT_MS) {
+                        toast.warning('AI判定に時間がかかっているため、全頁を手動で選択してください');
                         applyClassification(null);
                         break;
                     }
@@ -303,7 +327,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             });
             dispatch({ type: 'GO', step: 4 });
         } catch (e: any) {
-            toast.error(formatApiError(e), { id: toastId });
+            notifyApiError(e, { id: toastId });
         }
     };
 

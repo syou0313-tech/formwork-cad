@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useMemo, useCallback, useRef } from 'react';
 import {
     useReactTable,
@@ -239,8 +240,7 @@ export const SpreadsheetPanel = () => {
             if (result.failed || result.skipped) toast.warning(`${message}。未確認の部材は原図照合で不足を補ってください。`);
             else { toast.success(message); clearSelection(); }
         } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : String(e);
-            toast.error(`承認に失敗しました: ${message}`);
+            notifyApiError(e, { fallback: '承認に失敗しました' });
         } finally {
             setIsConfirming(false);
         }
@@ -262,8 +262,7 @@ export const SpreadsheetPanel = () => {
                 await fetchProject(currentProject.id);
             }
         } catch (e: unknown) {
-            const message = e instanceof Error ? e.message : String(e);
-            toast.error(`削除に失敗しました: ${message}`);
+            notifyApiError(e, { fallback: '削除に失敗しました' });
         } finally {
             setIsDeleting(false);
         }
@@ -276,12 +275,11 @@ export const SpreadsheetPanel = () => {
     // ＝『N セルに貼り付けました』の N が「保存に成功した数」ではなかった。
     const applyRowUpdates = useCallback(async (
         rowData: RowMember, updates: Record<string, unknown>,
-    ) => {
+    ): Promise<boolean> => {
         if (isGroupMode && rowData._isGroup) {
-            await updateMembersBy({ type: rowData.type, name: rowData.name }, updates);
-            return;
+            return updateMembersBy({ type: rowData.type, name: rowData.name }, updates);
         }
-        await updateMember(rowData.id, updates);
+        return updateMember(rowData.id, updates);
     }, [isGroupMode, updateMember, updateMembersBy]);
 
     // 単一セルの確定（入力・セレクタ）。単位は m ＝ mm 変換はしない（2026-08-03 段階4-7）
@@ -428,11 +426,14 @@ export const SpreadsheetPanel = () => {
             };
         }).temporal;
         const snapshotBefore = useProjectStore.getState().currentProject;
+        let savedCells = 0;
+        let failedRows = 0;
         if (pending.length > 0) {
             temporalStore?.getState().pause();
             try {
                 for (const { rowData, updates } of pending) {
-                    await applyRowUpdates(rowData, updates);
+                    if (await applyRowUpdates(rowData, updates)) savedCells += Object.keys(updates).length;
+                    else failedRows += 1;
                 }
             } finally {
                 if (temporalStore) {
@@ -450,11 +451,12 @@ export const SpreadsheetPanel = () => {
             }
         }
 
-        if (applied > 0) {
-            // 件数は「前段チェックを通したセル数」。保存に失敗した部材があれば
-            // ストア側（updateMember / updateMembersBy）がサーバの理由つきで
-            // 別途トーストを出し、画面をサーバの正へ戻す
-            toast.success(`${applied} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
+        // 件数は保存できたセルの実数。保存に失敗した部材はストア側
+        // （updateMember / updateMembersBy）がサーバの理由つきで通知し、画面をサーバの正へ戻す
+        if (applied > 0 && failedRows === 0) {
+            toast.success(`${savedCells} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
+        } else if (savedCells > 0) {
+            toast.warning(`${savedCells} セルを保存しました。${failedRows} 行は保存できませんでした（理由は別の通知を確認してください）`);
         }
 
         // S8: 超過行の候補があれば確認パネルを開く（勝手には作らない・種別は人が選ぶ）
@@ -788,9 +790,7 @@ export const SpreadsheetPanel = () => {
             setPendingNewRows(null);
         } catch (e) {
             // 全件拒否＝サーバが何件目が範囲外かを名指しで返す。そのまま見せる
-            const err = e as { response?: { data?: { error?: { message?: string }; detail?: string } } };
-            toast.error(err.response?.data?.error?.message
-                || err.response?.data?.detail || '部材の一括追加に失敗しました');
+            notifyApiError(e, { fallback: '部材の一括追加に失敗しました' });
         } finally {
             setCreatingNewRows(false);
         }
@@ -1082,8 +1082,15 @@ export const SpreadsheetPanel = () => {
                             }
                         }
                         if (Object.keys(dimensions).length > 0) {
-                            ids.forEach(id => updateMember(id, dimensions as Partial<Member>));
-                            messages.push(`${ids.length}件の寸法を更新しました`);
+                            const results = await Promise.all(
+                                ids.map(id => updateMember(id, dimensions as Partial<Member>)),
+                            );
+                            const savedCount = results.filter(Boolean).length;
+                            const failedCount = results.length - savedCount;
+                            if (savedCount > 0) messages.push(`${savedCount}件の寸法を更新しました`);
+                            if (failedCount > 0) {
+                                toast.warning(`${failedCount}件の寸法は保存できませんでした（理由は別の通知を確認してください）`);
+                            }
                         }
 
                         if (messages.length > 0) toast.success(messages.join(' / '));

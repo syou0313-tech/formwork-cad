@@ -1,6 +1,7 @@
 /**
  * 認証状態管理 (Zustand)
  */
+import { messageFromErrorBody } from '@/constants/errorMessages';
 import { create } from 'zustand';
 import { api } from '@/services/api';
 
@@ -60,20 +61,12 @@ export const useAuthStore = create<AuthState>((set) => ({
             });
 
             if (!response.ok) {
-                const data = await response.json();
-                let errorMessage = 'ログインに失敗しました';
-                if (data.detail) {
-                    if (typeof data.detail === 'string') {
-                        errorMessage = data.detail;
-                    } else if (Array.isArray(data.detail)) {
-                        // Pydantic validation error
-                        errorMessage = data.detail.map((e: { msg: string }) => e.msg).join(', ');
-                    } else if (typeof data.detail === 'object') {
-                        errorMessage = JSON.stringify(data.detail);
-                    }
-                }
+                // HTML の 502 など本文を読めない時も、通信断と誤って伝えない
+                const data = await response.json().catch(() => null);
                 set({
-                    error: errorMessage,
+                    error: messageFromErrorBody(
+                        response.status, data, 'ログインに失敗しました。時間をおいてもう一度お試しください。',
+                    ),
                     isLoading: false,
                 });
                 return false;

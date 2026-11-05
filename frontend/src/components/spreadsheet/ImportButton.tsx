@@ -4,7 +4,7 @@ import React, { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { projectsApi } from '@/services/api';
-import { formatApiError } from '@/constants/errorMessages';
+import { notifyApiError } from '@/constants/errorMessages';
 import {
     DXF_FILE_ACCEPT,
     drawingFileKind,
@@ -83,7 +83,7 @@ export const ImportButton = () => {
             setStage('done');
             toast.success(`インポート完了: ${res.count} 部材を追加しました`);
         } catch (error: unknown) {
-            toast.error(`インポート失敗: ${formatApiError(error)}`);
+            notifyApiError(error, { prefix: 'インポート失敗: ' });
         } finally {
             setTimeout(() => {
                 setStage('idle');

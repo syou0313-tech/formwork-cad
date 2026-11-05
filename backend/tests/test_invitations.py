@@ -10,6 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.permissions import Role, can_assign_role
 from src.core.security import generate_invitation_token, get_password_hash
 from src.db.models import Invitation, Organization, User
 
@@ -1074,3 +1075,138 @@ class TestCaseInsensitiveEmailIsClosedByTheDatabase:
             select(User).where(func.lower(User.email) == f"{local}@x.jp")
         )).scalars().all()
         assert len(remaining) == 2
+
+
+class TestInvitationRoleCeiling:
+    """招待は作成者の役割まで。所有者の招待は所有者だけ（転籍招待にも適用）"""
+
+    # 製品の順位表を使わず、期待を直に書く（行=作成者、列=与える役割）
+    EXPECTED = {
+        "owner": {"owner": True, "admin": True, "member": True, "viewer": True},
+        "admin": {"owner": False, "admin": True, "member": True, "viewer": True},
+        "member": {"owner": False, "admin": False, "member": True, "viewer": True},
+        "viewer": {"owner": False, "admin": False, "member": False, "viewer": True},
+    }
+
+    @pytest.mark.parametrize("actor", ["owner", "admin", "member", "viewer"])
+    @pytest.mark.parametrize("target", ["owner", "admin", "member", "viewer"])
+    def test_can_assign_role_table(self, actor, target):
+        expected = self.EXPECTED[actor][target]
+        assert can_assign_role(actor, target) is expected
+        assert can_assign_role(actor.upper(), target.upper()) is expected
+        assert can_assign_role(actor, Role(target)) is expected
+
+    @pytest.mark.parametrize("actor,target", [
+        ("owner", "superuser"), ("owner", ""), ("superuser", "viewer"), ("", "viewer"), (None, "viewer"),
+    ])
+    def test_can_assign_role_unknown_is_false(self, actor, target):
+        assert can_assign_role(actor, target) is False
+
+    async def _count_invitations(self, db, org) -> int:
+        return (await db.execute(
+            select(func.count()).select_from(Invitation).where(Invitation.organization_id == org.id)
+        )).scalar_one()
+
+    async def test_admin_cannot_invite_owner(self, client: AsyncClient, async_db_session: AsyncSession):
+        org = await _make_org(async_db_session, "招待上限社")
+        admin = await _make_user(async_db_session, org, f"admin-{uuid4()}@x.com", role="admin")
+        resp = await client.post("/api/invitations", cookies=_auth_cookies_for(admin),
+                                 json={"email": f"new-{uuid4()}@x.com", "role": "owner"})
+        assert resp.status_code == 403
+        assert "オーナーの招待はオーナーだけ" in _message(resp)
+        assert await self._count_invitations(async_db_session, org) == 0
+
+    async def test_uppercase_admin_cannot_invite_owner(self, client: AsyncClient, async_db_session: AsyncSession):
+        org = await _make_org(async_db_session, "大文字社")
+        admin = await _make_user(async_db_session, org, f"admin-{uuid4()}@x.com", role="ADMIN")
+        resp = await client.post("/api/invitations", cookies=_auth_cookies_for(admin),
+                                 json={"email": f"new-{uuid4()}@x.com", "role": "owner"})
+        assert resp.status_code == 403
+        assert await self._count_invitations(async_db_session, org) == 0
+
+    async def test_admin_transfer_owner_invite_does_not_reveal_email(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+    ):
+        """実在するメールでも存在しないメールでも同じ 403 で、存在が分からない"""
+        org_a = await _make_org(async_db_session, "移籍元社")
+        org_b = await _make_org(async_db_session, "移籍先社")
+        existing = f"move-{uuid4()}@x.com"
+        await _make_user(async_db_session, org_a, existing, role="member")
+        admin = await _make_user(async_db_session, org_b, f"admin-{uuid4()}@x.com", role="admin")
+
+        cookies = _auth_cookies_for(admin)
+        real = await client.post("/api/invitations", cookies=cookies,
+                                 json={"email": existing, "role": "owner", "allow_transfer": True})
+        real_no_flag = await client.post("/api/invitations", cookies=cookies,
+                                         json={"email": existing, "role": "owner"})
+        absent = await client.post("/api/invitations", cookies=cookies,
+                                   json={"email": f"none-{uuid4()}@x.com", "role": "owner",
+                                         "allow_transfer": True})
+        assert real.status_code == real_no_flag.status_code == absent.status_code == 403
+        assert _message(real) == _message(real_no_flag) == _message(absent)
+        assert await self._count_invitations(async_db_session, org_b) == 0
+
+    @pytest.mark.parametrize("role", ["admin", "member", "viewer"])
+    async def test_admin_can_invite_up_to_own_role(
+        self, role, client: AsyncClient, async_db_session: AsyncSession,
+    ):
+        org = await _make_org(async_db_session, f"管理者招待社-{role}")
+        admin = await _make_user(async_db_session, org, f"admin-{uuid4()}@x.com", role="admin")
+        resp = await client.post("/api/invitations", cookies=_auth_cookies_for(admin),
+                                 json={"email": f"new-{uuid4()}@x.com", "role": role})
+        assert resp.status_code == 200, resp.text
+
+    async def test_owner_can_invite_owner_normal_and_transfer(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+    ):
+        org_a = await _make_org(async_db_session, "所有者移籍元社")
+        org_b = await _make_org(async_db_session, "所有者社")
+        existing = f"move-{uuid4()}@x.com"
+        await _make_user(async_db_session, org_a, existing, role="member")
+        owner = await _make_user(async_db_session, org_b, f"owner-{uuid4()}@x.com", role="owner")
+
+        cookies = _auth_cookies_for(owner)
+        normal = await client.post("/api/invitations", cookies=cookies,
+                                   json={"email": f"new-{uuid4()}@x.com", "role": "owner"})
+        transfer = await client.post("/api/invitations", cookies=cookies,
+                                     json={"email": existing, "role": "owner", "allow_transfer": True})
+        assert normal.status_code == 200, normal.text
+        assert transfer.status_code == 200, transfer.text
+
+    @pytest.mark.parametrize("role", ["owner", "admin", "member", "viewer"])
+    async def test_member_cannot_invite_anyone(
+        self, role, client: AsyncClient, async_db_session: AsyncSession,
+    ):
+        org = await _make_org(async_db_session, f"担当者社-{role}")
+        member = await _make_user(async_db_session, org, f"member-{uuid4()}@x.com", role="member")
+        resp = await client.post("/api/invitations", cookies=_auth_cookies_for(member),
+                                 json={"email": f"new-{uuid4()}@x.com", "role": role})
+        assert resp.status_code == 403
+
+    async def test_invalid_role_stays_400(self, client: AsyncClient, async_db_session: AsyncSession):
+        org = await _make_org(async_db_session, "不正役割社")
+        owner = await _make_user(async_db_session, org, f"owner-{uuid4()}@x.com", role="owner")
+        resp = await client.post("/api/invitations", cookies=_auth_cookies_for(owner),
+                                 json={"email": f"new-{uuid4()}@x.com", "role": "superuser"})
+        assert resp.status_code == 400
+
+    async def test_admin_cannot_read_owner_invitation_link(
+        self, client: AsyncClient, async_db_session: AsyncSession,
+    ):
+        """所有者が出した所有者招待のリンクを、管理者が一覧から読み取って受諾できない"""
+        org = await _make_org(async_db_session, "一覧社")
+        owner = await _make_user(async_db_session, org, f"owner-{uuid4()}@x.com", role="owner")
+        admin = await _make_user(async_db_session, org, f"admin-{uuid4()}@x.com", role="admin")
+
+        owner_cookies = _auth_cookies_for(owner)
+        owner_invite = await client.post("/api/invitations", cookies=owner_cookies,
+                                         json={"email": f"o-{uuid4()}@x.com", "role": "owner"})
+        member_invite = await client.post("/api/invitations", cookies=owner_cookies,
+                                          json={"email": f"m-{uuid4()}@x.com", "role": "member"})
+        assert owner_invite.status_code == member_invite.status_code == 200
+
+        owner_list = await client.get("/api/invitations", cookies=owner_cookies)
+        admin_list = await client.get("/api/invitations", cookies=_auth_cookies_for(admin))
+        assert {i["id"] for i in owner_list.json()} == {owner_invite.json()["id"], member_invite.json()["id"]}
+        assert [i["id"] for i in admin_list.json()] == [member_invite.json()["id"]]
+        assert owner_invite.json()["invitation_link"] not in admin_list.text

@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState, useEffect, useRef, useId } from 'react';
 import { useProjectStore, Opening } from '@/store/useProjectStore';
 import { openingsApi, apiErrorMessage, type OpeningListResponse, type OpeningPayload } from '@/services/api';
@@ -121,7 +122,7 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
             if (activeMember.current === id) closeForm();
             if (warning) toast.warning(warning);
             await refreshAfterChange(id, projectId);
-        } catch (error) { toast.error(apiErrorMessage(error, '開口部の保存に失敗しました')); }
+        } catch (error) { notifyApiError(error, { fallback: '開口部の保存に失敗しました' }); }
         finally { busyRef.current = false; setBusy(false); }
     };
 
@@ -135,7 +136,7 @@ export function OpeningEditor({ memberId, memberType }: OpeningEditorProps) {
             if (activeMember.current === id && editingId === openingId) closeForm();
             await refreshAfterChange(id, currentProject.id);
             toast.success('開口部を削除しました');
-        } catch (error) { toast.error(apiErrorMessage(error, '開口部の削除に失敗しました')); }
+        } catch (error) { notifyApiError(error, { fallback: '開口部の削除に失敗しました' }); }
         finally { busyRef.current = false; setBusy(false); }
     };
 

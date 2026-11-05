@@ -5,12 +5,13 @@
  */
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { safeRedirectPath } from '@/lib/safeRedirect';
 import { useAuthStore } from '@/store/useAuthStore';
 
 function LoginForm() {
     const router = useRouter();
     const searchParams = useSearchParams();
-    const redirect = searchParams.get('redirect') || '/projects';
+    const redirect = safeRedirectPath(searchParams.get('redirect'));
 
     const { login, isAuthenticated, isLoading, error } = useAuthStore();
 
@@ -21,7 +22,7 @@ function LoginForm() {
     // 既に認証済みならリダイレクト
     useEffect(() => {
         if (isAuthenticated && !isLoading) {
-            router.push(redirect);
+            router.replace(redirect);
         }
     }, [isAuthenticated, isLoading, redirect, router]);
 
@@ -29,12 +30,8 @@ function LoginForm() {
         e.preventDefault();
         setSubmitting(true);
 
-        const success = await login(email, password);
-        if (success) {
-            // router.pushが動作しない場合があるため、window.locationを使用
-            window.location.href = redirect;
-        }
-
+        // 成功すると isAuthenticated が立ち、上の effect が移動する
+        await login(email, password);
         setSubmitting(false);
     };
 

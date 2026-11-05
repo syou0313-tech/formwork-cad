@@ -1,0 +1,56 @@
+=== 画面幅 1920×900 project 4aae6845-68a5-4e14-ad99-e2a58c58c95c
+合格 戻り先 "javascript:alert(1)" | /projects
+合格 戻り先 "JaVaScRiPt:alert(1)" | /projects
+合格 戻り先 "data:text/html,x" | /projects
+合格 戻り先 "//example.com" | /projects
+合格 戻り先 "///example.com" | /projects
+合格 戻り先 "////example.com" | /projects
+合格 戻り先 "https://example.com" | /projects
+合格 戻り先 "/\\example.com" | /projects
+合格 戻り先 "\\\\example.com" | /projects
+合格 戻り先 "/\t/example.com" | /projects
+  （ログイン画面経由は回数制限を共有するので 62 秒待つ）
+合格 戻り先 "/\n/example.com" | /projects
+合格 戻り先 "/.//example.com" | /projects
+合格 戻り先 "/..//example.com" | /projects
+合格 戻り先 "/a/..//example.com" | /projects
+合格 戻り先 "/login" | /projects
+合格 戻り先 "/settings/users" | /settings/users
+合格 戻り先 "/projects/4aae6845-68a5-4e14-ad99-e2a58c58c95c?x=1#y" | /projects/4aae6845-68a5-4e14-ad99-e2a58c58c95c?x=1#y
+合格 管理者→所有者の招待は 403 | {"error":{"code":"FORBIDDEN","message":"ご自身の役割より上の役割では招待できません。オーナーの招待はオーナーだけが作成できます。","details":{}}}
+合格 管理者→所有者の転籍招待も 403 | 403
+合格 表記を変えても所有者を与えられない | 400
+合格 管理者→管理者は可 | 200
+合格 所有者→所有者は可 | 200
+合格 担当者は招待できない | 403
+合格 管理者の一覧に所有者招待は出ない | 2 件
+合格 所有者の一覧には出る
+合格 管理者の招待画面の選択肢 | 管理者/メンバー/閲覧者
+合格 所有者の招待画面の選択肢 | オーナー/管理者/メンバー/閲覧者
+合格 所有者を選ぶと警告
+合格 招待画面に規約の同意文とリンク | リンク 2
+合格 未ログインで /terms
+合格 未ログインで /privacy
+合格 未ログインの案件はログインへ | http://127.0.0.1:3821/login?redirect=%2Fprojects%2F4aae6845-68a5-4e14-ad99-e2a58c58c95c
+合格 use_mock は 403 | 403
+合格 部材は増えていない | 2 本
+合格 画面にデモ用の入力なし（案件画面）
+合格 開くだけで書込なし
+合格 422 は日本語 1 件 | ["入力内容を確認してください: 幅: 形式が正しくありません"]
+合格 通信断は日本語 1 件 | ["サーバーに接続できません。回線を確認してください。"]
+合格 稼働確認の 503 は通知なしで「未接続」 | []
+合格 補正の失敗で「補正中...」が残らず 1 件 | ["補正に失敗しました"]
+合格 401 は案内 1 件 | ["セッションが切れました。再ログインしてください。"]
+合格 ログインへ移動し戻り先を保持 | http://127.0.0.1:3821/login?redirect=%2Fprojects%2F4aae6845-68a5-4e14-ad99-e2a58c58c95c
+合格 ログイン後に元の案件へ | http://127.0.0.1:3821/projects/4aae6845-68a5-4e14-ad99-e2a58c58c95c
+合格 案件の表が描かれる
+合格 ログイン失敗の理由が画面に出る
+合格 回数制限は日本語で案内 | 操作の回数が上限に達しました。1 分ほど待ってからもう一度お試しください。
+合格 頁判定の確認が続けて失敗すると案内して先へ進める | 19 秒 ["AI判定の状況を確認できないため、全頁を手動で選択してください"]
+合格 経路なしの 404 は統一形式
+合格 405 の code | METHOD_NOT_ALLOWED
+合格 422 に入力値を返さない | {"error":{"code":"VALIDATION_ERROR","message":"入力内容を確認してください: メールアドレス: 形式が正しくありません","details":{"errors":[{"field":"email
+書込の内訳 {"POST /api/auth/login 200":18,"POST /api/auth/login 429":4,"PUT /api/members/{id} 422":1,"POST /api/spatial-calc/nudge 500":1,"POST /api/auth/refresh 401":1,"POST /api/auth/login 401":9,"POST /api/projects/{id}/drawings/{id}/classify-pages 200":1}
+合格 想定外の書込なし
+合格 page error 0
+結果 1920×900: 合格 52 不合格 0

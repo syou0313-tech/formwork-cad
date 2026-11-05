@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import { use, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
@@ -87,8 +88,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     const handleNudge = async () => {
         if (!currentProject) return;
         if (!window.confirm('通り芯から10mm以内の部材を吸着させますか？\nこの操作は元に戻せません。')) return;
+        const toastId = toast.loading('補正中...');
         try {
-            const toastId = toast.loading('補正中...');
             const res = await spatialCalcApi.applyNudge(currentProject.id);
             toast.dismiss(toastId);
             toast.success(`補正完了: ${res.snapped_count}個の部材をスナップしました`);
@@ -96,15 +97,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 const membersRes = await membersApi.list(currentFloorId);
                 setFloorMembers(currentFloorId, membersRes.data.members);
             }
-        } catch {
-            toast.error('補正に失敗しました');
+        } catch (e) {
+            notifyApiError(e, { fallback: '補正に失敗しました', id: toastId });
         }
     };
 
     const handleValidate = async () => {
         if (!currentProject) return;
+        const toastId = toast.loading('整合性検証中...');
         try {
-            const toastId = toast.loading('整合性検証中...');
             const res = await spatialCalcApi.validate(currentProject.id);
             toast.dismiss(toastId);
             if (res.isolated_count > 0) {
@@ -116,8 +117,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                 const membersRes = await membersApi.list(currentFloorId);
                 setFloorMembers(currentFloorId, membersRes.data.members);
             }
-        } catch {
-            toast.error('検証に失敗しました');
+        } catch (e) {
+            notifyApiError(e, { fallback: '検証に失敗しました', id: toastId });
         }
     };
 

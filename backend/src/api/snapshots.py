@@ -1,6 +1,7 @@
 """
 スナップショット API (認証・IDOR対策済み)
 """
+import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from src.services.calculation_staleness import mark_stale
 from src.services.operation_log_service import build_entry, log_operations
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 class SnapshotCreate(BaseModel):
@@ -305,9 +307,10 @@ async def restore_snapshot(
                    "（保存されている通り芯・階の識別子が、現在のデータと矛盾しています）。"
                    "データは変更していません。別の世代から復元するか、管理者にご連絡ください。",
         )
-    except Exception as e:
+    except Exception:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=f"復元エラー: {str(e)}")
+        logger.exception("スナップショットの復元に失敗: snapshot_id=%s", snapshot_id)
+        raise HTTPException(status_code=500, detail="復元できませんでした。データは変更していません。")
 
 
 @router.delete("/snapshots/{snapshot_id}")

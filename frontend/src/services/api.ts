@@ -2,7 +2,8 @@
  * API クライアント
  * バックエンドとの通信を一元管理
  */
-import axios, { AxiosError, AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios';
+import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { formatApiError } from '@/constants/errorMessages';
 import type { Opening } from '@/store/useProjectStore';
 
 // API_URLをエクスポートしてコンポーネントで使えるようにする
@@ -41,19 +42,15 @@ function tryRefresh(): Promise<boolean> {
     return refreshPromise;
 }
 
-type ErrorNotificationOptions = { suppressErrorToast?: boolean };
-type RetriableConfig = InternalAxiosRequestConfig & ErrorNotificationOptions & { _retried?: boolean };
+type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean };
 
-// エラーハンドリング
+// 共通処理は 401 の更新と誘導だけ。それ以外の失敗は呼び出し側が
+// constants/errorMessages の notifyApiError か画面内の表示で伝え、
+// catch の無い呼び出しは ApiErrorListener が拾う（通知を 1 か所に集約・二重にしない）
 api.interceptors.response.use(
     (response) => response,
-    async (error: AxiosError<{ error?: { message?: string }; detail?: string }>) => {
+    async (error: AxiosError) => {
         const status = error.response?.status;
-        // 統一エラー形式（新）と従来形式（旧）の両方をサポート
-        const msg = error.response?.data?.error?.message
-            || error.response?.data?.detail
-            || error.message
-            || 'An unexpected error occurred';
 
         console.error('API Error:', error.response?.data || error.message);
 
@@ -76,17 +73,13 @@ api.interceptors.response.use(
             // 無限リダイレクトを避けるため、現在のパスを確認
             if (!window.location.pathname.includes('/login')) {
                 import('sonner').then(({ toast }) => {
-                    toast.error('セッションが切れました。再ログインしてください。');
+                    toast.error('セッションが切れました。再ログインしてください。', { id: 'session-expired' });
                 });
                 // 少し遅延させてトーストを見せてから遷移
                 setTimeout(() => {
                     window.location.href = `/login?redirect=${encodeURIComponent(window.location.pathname)}`;
                 }, 1500);
             }
-        } else if (typeof window !== 'undefined' && !original?.suppressErrorToast) {
-            import('sonner').then(({ toast }) => {
-                toast.error(`System Error: ${msg}`);
-            });
         }
         return Promise.reject(error);
     }
@@ -696,11 +689,9 @@ export const spatialCalcApi = {
         return res.data; // { task_id: '...', message: '...' }
     },
     // Poll task status（AI取込・頁分類・積算タスク共通）
-    getTaskStatus: async (taskId: string, options: ErrorNotificationOptions = {}) => {
-        // 継続監視の復旧案内は進捗カードへ任せる。認証切れの処理は抑制しない。
+    getTaskStatus: async (taskId: string) => {
         // 状態確認の GET だけを有界にする。取込・AI 処理の実行時間は制限しない。
-        const config: AxiosRequestConfig & ErrorNotificationOptions = { ...options, timeout: 15000 };
-        const res = await api.get(`/api/spatial-calc/tasks/${taskId}`, config);
+        const res = await api.get(`/api/spatial-calc/tasks/${taskId}`, { timeout: 15000 });
         return res.data;
     },
     // Cancel a running task (WS-C: celery revoke best-effort + status=cancelled)
@@ -750,11 +741,8 @@ export const auditApi = {
 
 // Health API
 export const healthApi = {
-    check: () => {
-        // 503 は呼び出し側の「未接続」表示で伝える（System Error 通知を重ねない）
-        const config: AxiosRequestConfig & ErrorNotificationOptions = { suppressErrorToast: true };
-        return api.get('/api/health', config);
-    },
+    // 503 は呼び出し側の「未接続」表示で伝える
+    check: () => api.get('/api/health'),
 };
 
 // Grids API
@@ -853,15 +841,7 @@ export const openingsApi = {
 
 /** axios エラーから画面表示用のメッセージを取り出す（各画面の inline 表示を維持するため） */
 export function apiErrorMessage(err: unknown, fallback: string): string {
-    if (axios.isAxiosError(err)) {
-        const data = err.response?.data as
-            { detail?: string; message?: string; error?: { message?: string } } | undefined;
-        const detail = data?.detail;
-        if (typeof detail === 'string' && detail) return detail;
-        if (data?.error?.message) return data.error.message;
-        if (typeof data?.message === 'string' && data.message) return data.message;
-    }
-    return fallback;
+    return formatApiError(err, fallback);
 }
 
 /** axios エラーの HTTP ステータス（ネットワーク断など応答が無い場合は undefined） */

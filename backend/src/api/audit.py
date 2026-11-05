@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +15,7 @@ from ..services.audit_service import AuditService
 # ここに prefix="/audit" を重ねると /api/audit/audit/... になり
 # フロントエンド（/api/audit/members/...）から永遠に 404 だった（2026-06-11 是正）
 router = APIRouter(tags=["audit"])
+logger = logging.getLogger(__name__)
 
 @router.get("/members/{member_id}")
 async def audit_member_deductions(
@@ -36,10 +39,11 @@ async def audit_member_deductions(
     except HTTPException:
         # 内側の 404 等を 500 に変換しない
         raise
-    except Exception as e:
+    except Exception:
+        logger.exception("控除内訳の作成に失敗: member_id=%s", member_id)
         raise HTTPException(
             status_code=500,
-            detail=f"Audit analysis failed: {str(e)}"
+            detail="控除の内訳を作成できませんでした。時間をおいて再実行し、解決しない場合は管理者に連絡してください。",
         )
 
 

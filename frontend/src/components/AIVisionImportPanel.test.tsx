@@ -227,3 +227,39 @@ describe('AIVisionImportPanelの取込元', () => {
         expect(mocks.importDxf).not.toHaveBeenCalled();
     });
 });
+
+describe('デモ用の解析の表示', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.drawingsList.mockResolvedValue({ drawings: [] });
+        mocks.schedulesList.mockResolvedValue({ schedules: [], total: 0 });
+    });
+
+    it('環境変数が無ければチェックを出さない', async () => {
+        vi.stubEnv('NEXT_PUBLIC_ENABLE_MOCK_IMPORT', '');
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        await waitFor(() => expect(mocks.drawingsList).toHaveBeenCalled());
+        expect(screen.queryByLabelText(/デモ用モックモード/)).toBeNull();
+        vi.unstubAllEnvs();
+    });
+
+    it('構築時に明示した時だけ出す', async () => {
+        vi.stubEnv('NEXT_PUBLIC_ENABLE_MOCK_IMPORT', 'true');
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        await waitFor(() => expect(mocks.drawingsList).toHaveBeenCalled());
+        expect(screen.getByLabelText(/デモ用モックモード/)).toBeInTheDocument();
+        vi.unstubAllEnvs();
+    });
+
+    it('一覧を取得できない時は空に見せず、理由を伝える', async () => {
+        mocks.drawingsList.mockRejectedValue({ response: { status: 500, data: {} } });
+        mocks.schedulesList.mockRejectedValue({ response: { status: 500, data: {} } });
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(2));
+        expect(mocks.toastError.mock.calls.map(c => c[0]).sort()).toEqual([
+            '保管済み図面の一覧を取得できませんでした', '断面リストの一覧を取得できませんでした',
+        ].sort());
+    });
+});
+

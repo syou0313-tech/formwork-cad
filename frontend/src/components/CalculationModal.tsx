@@ -1,3 +1,4 @@
+import { formatApiError } from '@/constants/errorMessages';
 import { TERMS } from '@/constants/terms';
 import React, { useState } from 'react';
 import { CalculationResult } from '../types';
@@ -380,8 +381,7 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
             setAuditData(data);
         } catch (error) {
             console.error('Audit failed:', error);
-            const msg = error instanceof Error ? error.message : 'Audit情報の取得に失敗しました';
-            setAuditError(msg);
+            setAuditError(formatApiError(error, 'Audit情報の取得に失敗しました'));
             setExpandedAuditId(null);
         } finally {
             setIsLoadingAudit(false);

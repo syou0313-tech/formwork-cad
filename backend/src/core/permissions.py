@@ -34,6 +34,15 @@ def has_permission(user_role: str, required_role: Role) -> bool:
         return False
 
 
+def can_assign_role(actor_role: str, target_role: str | Role) -> bool:
+    """招待で与えてよい役割か（作成者の役割まで。所有者を与えられるのは所有者だけ）"""
+    try:
+        target = target_role if isinstance(target_role, Role) else Role(str(target_role).lower())
+    except ValueError:
+        return False
+    return has_permission(actor_role or "", target)
+
+
 class Permission:
     """権限定義"""
 

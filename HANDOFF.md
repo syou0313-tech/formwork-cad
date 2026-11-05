@@ -1,5 +1,15 @@
 # formwork-cad ハンドオフ
 
+## 2026-11-05〜06 編集の安定化（進行中・稼働には未反映）
+
+- branch `fix/editing-stability`（`7400933` から）。worktree `~/worktrees/formwork-cad/fix-editing`。main と稼働環境には入れていない。計画 `~/.claude/plans/fuzzy-forging-stardust.md`（翔さん承認）。記録と証跡は `docs/verification/2026-11-05-editing-fix/README.md`。
+- 実測は隔離環境 `fwfix`（画面 127.0.0.1:3821、API 127.0.0.1:8821、合成データのみ）。数量の基準は `docs/verification/2026-11-05-editing-fix/quantity_oracle.py`（製品コードを使わない手計算 42 部材）。
+- 完了: B-1 裏の再計算と接続（`a9223ed`）。B-2 小修正の束（戻り先、招待の上限、規約公開、モック遮断、エラー通知の集約）。両段とも数量は 42/42、修正前と部材別の差 0 件。B-2 時点で Backend 2307 passed / 18 skipped、Frontend tsc・lint・build 0、vitest 338 passed / 5 skipped、実画面 1366 と 1920 で 52/52。
+- 稼働の手当て: 不要アカウントの無効化と檀社長の所有者化は済み。**署名鍵は既定値のまま**（翔さんが実行するスクリプト待ち。スクリプトは本機の作業領域にあり、消えていたら計画 A-1 の手順で作り直す）。**AI は翔さんのキー差し替え待ちで停止中**（差し替え後に backend と celery を作り直して接続確認）。
+- 次の一手: B-3 セル入力 → B-4 保存方式と取り消し → 最終検証 → 稼働反映の承認 → 第 3 項（公開経路の 10MB・30 秒、AI 状態表示、空の階への貼り付け、DXF の関門）→ 第 4 項（数量。小口と接続は檀社長の回答待ち。独立期待値を先に作る）。
+- 稼働へ反映する時に確認すること: 管理者が過去に作った所有者招待と成立済みの所有者（読取）、試用 DB の架空部材の有無（読取）、規約の公開時期（翔さんの判断）、修正前に表から打った寸法の原図との再照合（翔さんへ報告。保存値では見分けられず、自動補正しない）。
+- 未確認: 上記 README の「範囲外として残したもの」。`CURRENT_PLAN` が参照する `~/.claude/plans/formwork-cad-*.md` は本機に無い幽霊参照（再作成していない）。
+
 ## 2026-11-05 製品監査（完成度・UX・脆弱性）
 
 - branch `codex/cad-preflight-bottom-audit` / HEAD `380370b`。製品コードは無変更、commit・push なし。入口は `docs/verification/2026-11-05-product-audit/README.md`（全件は `findings-table.md`）。
@@ -205,6 +215,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
+- active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）
 - completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
 - active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10承認・U1〜U3実装完了・U4準備完了。試用→観測→是正ループとして継続。設計正典=docs/proposals/2026-08-07-ui-simplification.md）
 - **併走の宣言（2026-10-06更新）**: 底受け面積計画は実装完了、ui-simplificationは試用観測を継続。ユーザーの製品精査指示により100tenの品質判定を再開。受入条件・競合比較はdocs/verification/2026-10-04-product-readiness/README.md、継続検証はdocs/verification/2026-10-06-product-refinement/README.mdへ記録し、競合する新規計画は作らない。import-trustのWS-Gは引き続き判断待ち。共有plan原本は変更しない。

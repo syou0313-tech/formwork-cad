@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { snapshotsApi } from '@/services/api';
@@ -34,7 +35,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({ isOpen, onClose })
             const res = await snapshotsApi.list(currentProject.id);
             setSnapshots(res.data);
         } catch (error) {
-            console.error('Failed to load snapshots', error);
+            notifyApiError(error, { fallback: 'スナップショットの一覧を取得できませんでした' });
         } finally {
             setIsLoading(false);
         }
@@ -59,8 +60,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({ isOpen, onClose })
             setNewDesc('');
             loadSnapshots();
         } catch (error) {
-            console.error('Failed to create snapshot', error);
-            alert('スナップショットの作成に失敗しました');
+            notifyApiError(error, { fallback: 'スナップショットの作成に失敗しました' });
         } finally {
             setIsLoading(false);
         }
@@ -78,8 +78,7 @@ export const SnapshotModal: React.FC<SnapshotModalProps> = ({ isOpen, onClose })
             alert('復元が完了しました。ページをリロードします。');
             window.location.reload();
         } catch (error) {
-            console.error('Failed to restore snapshot', error);
-            alert('復元に失敗しました');
+            notifyApiError(error, { fallback: '復元に失敗しました' });
         } finally {
             setIsLoading(false);
         }

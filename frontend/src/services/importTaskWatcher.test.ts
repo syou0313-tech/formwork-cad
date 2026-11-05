@@ -101,8 +101,8 @@ describe('importTaskWatcher', () => {
         });
         expect(recovered.statusUnavailable).not.toBe(true);
         expect(mocks.getTaskStatus.mock.calls).toEqual([
-            ['task-recovered', { suppressErrorToast: true }],
-            ['task-recovered', { suppressErrorToast: true }],
+            ['task-recovered'],
+            ['task-recovered'],
         ]);
     });
 
@@ -189,7 +189,7 @@ describe('importTaskWatcher', () => {
         expect(mocks.setActiveImportTask).toHaveBeenLastCalledWith(
             expect.objectContaining({ taskId: 'task-new', status: 'RUNNING' }),
         );
-        expect(mocks.getTaskStatus).toHaveBeenLastCalledWith('task-new', { suppressErrorToast: true });
+        expect(mocks.getTaskStatus).toHaveBeenLastCalledWith('task-new');
         expect(mocks.fetchProject).not.toHaveBeenCalled();
         expect(sessionStorage.getItem('formwork.activeImportTask')).toContain('task-new');
     });
@@ -250,6 +250,27 @@ describe('importTaskWatcher', () => {
             expect(warning).toContain('復元');
         },
     );
+
+    it('失敗の通知は表示用の文だけを使い、生の例外文を出さない', async () => {
+        mocks.getTaskStatus.mockResolvedValue({
+            status: 'FAILED',
+            error: 'psycopg.errors.Foo host=10.0.0.1',
+            result: { status: 'failed' },
+        });
+
+        importTaskWatcher.start({
+            taskId: 'task-raw-error',
+            projectId: 'project-1',
+            floorId: 'floor-1',
+            toastId: 'toast-raw-error',
+        });
+        await vi.advanceTimersByTimeAsync(2000);
+
+        expect(mocks.toastError).toHaveBeenCalledWith(
+            'AI解析に失敗しました',
+            expect.objectContaining({ id: 'toast-raw-error' }),
+        );
+    });
 
     it('保存後に中止された取込は案件を再取得して再取込禁止を警告する', async () => {
         mocks.fetchProject.mockResolvedValue(true);

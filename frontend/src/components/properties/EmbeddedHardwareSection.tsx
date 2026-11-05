@@ -1,9 +1,9 @@
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState, useEffect } from 'react';
 import { useProjectStore, Project } from '@/store/useProjectStore';
 import { projectsApi } from '@/services/api';
-import { toast } from 'sonner';
 
 const HARDWARE_TYPES = [
     { type: 'タラップ', label: 'タラップ' },
@@ -54,8 +54,8 @@ export const EmbeddedHardwareSection = () => {
                 ...currentProject,
                 settings: newSettings,
             } as Project);
-        } catch {
-            toast.error('金物手間の保存に失敗しました');
+        } catch (e) {
+            notifyApiError(e, { fallback: '金物手間の保存に失敗しました' });
         }
     };
 

@@ -36,6 +36,7 @@ vi.mock('@/services/api', () => ({
         cancelTask: vi.fn(),
         getTaskStatus: mocks.getTaskStatus,
     },
+    apiErrorStatus: (e: { response?: { status?: number } }) => e?.response?.status,
 }));
 
 vi.mock('@/store/useProjectStore', () => {
@@ -217,6 +218,65 @@ describe('Sidebar の積算完了通知', () => {
         expect(mocks.toastWarning).not.toHaveBeenCalled();
         expect(mocks.calculationGet).not.toHaveBeenCalled();
         expect(mocks.fetchProject).not.toHaveBeenCalled();
+    });
+
+    it('FAILEDは表示用の文を出し、生の例外文は出さない', async () => {
+        const secret = '(psycopg.errors.Foo) [SQL: UPDATE 柱A] host=10.0.0.1';
+        await startAndPollCalculation({
+            status: 'FAILED',
+            error: secret,
+            result: { status: 'failed', message: 'エラー: 処理中に内部エラーが発生しました。' },
+        });
+
+        expect(mocks.toastError).toHaveBeenCalledWith(
+            'エラーが発生しました: 処理中に内部エラーが発生しました。',
+            { id: 'calculation-toast' },
+        );
+    });
+
+    it('状況の確認が続けて失敗すると通信断を画面に出し、戻れば続ける', async () => {
+        for (let i = 0; i < 5; i += 1) mocks.getTaskStatus.mockRejectedValueOnce(new Error('Network Error'));
+        mocks.getTaskStatus.mockResolvedValueOnce({ status: 'RUNNING' });
+        mocks.getTaskStatus.mockRejectedValueOnce(new Error('Network Error'));
+        mocks.getTaskStatus.mockResolvedValue({ status: 'RUNNING' });
+        render(<Sidebar />);
+
+        fireEvent.click(screen.getByRole('button', { name: '厳密積算を実行' }));
+        await act(async () => {
+            await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(2_000 * 4);
+        });
+        expect(screen.queryByText(/サーバーに接続できません/)).toBeNull();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(screen.getByText(/サーバーに接続できません/)).toBeInTheDocument();
+        expect(mocks.toastError).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(screen.getAllByText('積算を実行中...').length).toBeGreaterThan(0);
+        expect(screen.queryByText(/サーバーに接続できません/)).toBeNull();
+
+        // 戻った後の 1 回の失敗では出さない（数え直している）
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(screen.queryByText(/サーバーに接続できません/)).toBeNull();
+    });
+
+    it('タスクが無くなった 404 は待ち続けず、結果の確認を案内する', async () => {
+        mocks.getTaskStatus.mockRejectedValue({ response: { status: 404 } });
+        render(<Sidebar />);
+
+        fireEvent.click(screen.getByRole('button', { name: '厳密積算を実行' }));
+        await act(async () => {
+            await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(2_000);
+            await vi.advanceTimersByTimeAsync(500);
+        });
+
+        expect(mocks.getTaskStatus).toHaveBeenCalledOnce();
+        expect(mocks.toastError).toHaveBeenCalledWith(
+            'エラーが発生しました: 積算の状況を確認できなくなりました。画面を更新して結果を確認してください',
+            { id: 'calculation-toast' },
+        );
     });
 
     it('cancelledは従来どおり中止としてerror本文を表示する', async () => {

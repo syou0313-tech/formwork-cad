@@ -96,7 +96,7 @@ async def process_project_openings(
         raise
     except Exception as e:
         logger.error("開口処理失敗", extra={"project_id": str(project_id), "error": str(e)}, exc_info=True)
-        raise CalculationError(message=f"開口処理中にエラーが発生しました: {str(e)}")
+        raise CalculationError(message="開口処理を完了できませんでした。時間をおいて再実行し、解決しない場合は管理者に連絡してください。")
 
 
 # ============================================================
@@ -131,7 +131,7 @@ async def calculate_estimation(
         raise
     except Exception as e:
         logger.error("積算計算失敗", extra={"project_id": str(project_id), "error": str(e)}, exc_info=True)
-        raise CalculationError(message=f"積算計算中にエラーが発生しました: {str(e)}")
+        raise CalculationError(message="積算計算を完了できませんでした。時間をおいて再実行し、解決しない場合は管理者に連絡してください。")
 
 
 # ============================================================
@@ -220,7 +220,7 @@ async def calculate_member_rebar(
         raise
     except Exception as e:
         logger.error("鉄筋計算失敗", extra={"project_id": str(project_id), "member_id": str(request.member_id), "error": str(e)}, exc_info=True)
-        raise CalculationError(message=f"鉄筋計算中にエラーが発生しました: {str(e)}")
+        raise CalculationError(message="鉄筋計算を完了できませんでした。時間をおいて再実行し、解決しない場合は管理者に連絡してください。")
 
 
 # ============================================================

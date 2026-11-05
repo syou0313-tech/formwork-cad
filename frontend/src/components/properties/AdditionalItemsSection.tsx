@@ -26,10 +26,10 @@
  *   ここで比率も入れられる必要がある。空欄のままなら内訳書が理由を明示する。
  */
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore, Project } from '@/store/useProjectStore';
 import { projectsApi } from '@/services/api';
-import { toast } from 'sonner';
 
 interface AdditionalItem {
     name: string;
@@ -90,8 +90,8 @@ export const AdditionalItemsSection: React.FC<Props> = ({ onSaved }) => {
             await projectsApi.update(currentProject.id, { settings: newSettings });
             setProject({ ...currentProject, settings: newSettings } as Project);
             onSaved?.();
-        } catch {
-            toast.error('別途計上の保存に失敗しました');
+        } catch (e) {
+            notifyApiError(e, { fallback: '別途計上の保存に失敗しました' });
         } finally {
             setSaving(false);
         }

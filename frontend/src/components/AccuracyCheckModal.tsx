@@ -11,7 +11,7 @@ import React, { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
 import { accuracyApi } from '@/services/api';
-import { formatApiError } from '@/constants/errorMessages';
+import { notifyApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface Row {
@@ -52,7 +52,7 @@ export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose 
             // 書き換える」経路をやめ、保存値を読むだけになった。未計算の案件は
             // 409（PROJECT_NOT_CALCULATED）で、本文に「何をすれば直るか」が入る。
             // 汎用文言に潰すと、その案内が画面に届かない
-            toast.error(formatApiError(e));
+            notifyApiError(e);
         }
     };
     useEffect(() => { load(); }, [currentProject?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
@@ -75,7 +75,7 @@ export const AccuracyCheckModal: React.FC<{ onClose: () => void }> = ({ onClose 
             setReport(data);
             toast.success('実績を保存して照合しました');
         } catch (e: any) {
-            toast.error(e.response?.data?.detail || '保存に失敗しました');
+            notifyApiError(e, { fallback: '保存に失敗しました' });
         } finally {
             setBusy(false);
         }

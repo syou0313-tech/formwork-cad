@@ -473,6 +473,7 @@ class TestImportApiEntrance:
         )
         assert resp.status_code == 400
 
+    @pytest.mark.usefixtures("allow_mock_ai_import")
     async def test_dispatch_failure_ends_task_and_removes_temporary_input(
         self, client, async_db_session, test_user: User, test_organization: Organization, auth_cookies,
     ):
@@ -501,6 +502,7 @@ class TestImportApiEntrance:
         upload_dir = "/app/uploads" if os.path.exists("/app/uploads") else tempfile.gettempdir()
         assert not os.path.exists(os.path.join(upload_dir, f"import_{row.id}.tmp"))
 
+    @pytest.mark.usefixtures("allow_mock_ai_import")
     async def test_dispatch_cleanup_error_does_not_replace_503(
         self, client, async_db_session, test_user: User,
         test_organization: Organization, auth_cookies,

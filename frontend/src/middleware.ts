@@ -11,6 +11,9 @@ const PUBLIC_PATHS = [
     '/invite',
     '/_next',
     '/favicon.ico',
+    '/favicon.svg',
+    '/terms',
+    '/privacy',
     '/api',  // APIはバックエンドで認証
 ];
 

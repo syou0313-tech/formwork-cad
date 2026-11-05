@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { projectsApi, type CalculationScope } from '@/services/api';
-import { formatApiError } from '@/constants/errorMessages';
+import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { DrawingCoverageReview } from './DrawingCoverageReview';
@@ -93,7 +93,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 `承認しました（安全率 ${factor}・凍結 ${res.locked_member_count ?? 0} 部材）`
             );
         } catch (e) {
-            toast.error(formatApiError(e));
+            notifyApiError(e);
             await loadScope();
         } finally {
             setBusy(false);

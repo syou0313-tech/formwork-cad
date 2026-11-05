@@ -296,6 +296,12 @@ async def client(async_db_session: AsyncSession) -> AsyncGenerator[AsyncClient, 
 # Test Data Fixtures
 # ============================================================
 
+@pytest.fixture
+def allow_mock_ai_import(monkeypatch):
+    """デモ用の解析（use_mock）を許可した環境として試す。既定では 403"""
+    monkeypatch.setattr(settings, "ALLOW_MOCK_AI_IMPORT", True)
+
+
 @pytest_asyncio.fixture
 async def test_organization(async_db_session: AsyncSession) -> Organization:
     """テスト用組織"""

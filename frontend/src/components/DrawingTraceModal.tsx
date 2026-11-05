@@ -8,6 +8,7 @@
  *
  * 数値は縦積みにせず左右に並べる（横並びで同時に見える＝比較が成立する）。
  */
+import { notifyApiError } from '@/constants/errorMessages';
 import { TERMS } from '@/constants/terms';
 import { HYBRID_B_TYPES } from '@/constants/calculation';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -47,7 +48,11 @@ export const DrawingTraceModal: React.FC<Props> = ({ member: initialMember, onCl
         if (!currentProject) return;
         drawingsApi.list(currentProject.id)
             .then(d => setDrawings(d.drawings ?? []))
-            .catch(() => setDrawings([]));  // 図面台帳が引けなくても数値の並置は成立させる
+            .catch(e => {
+                // 図面台帳が引けなくても数値の並置は成立させる。図面が無いのか取れなかったのかは伝える
+                setDrawings([]);
+                notifyApiError(e, { fallback: '図面の一覧を取得できませんでした' });
+            });
     }, [currentProject]);
 
     // Esc で閉じる（モーダルの基本作法）

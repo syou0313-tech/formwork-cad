@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
@@ -66,7 +67,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
             setReasonTotal(data.total ?? (data.reasons?.length ?? 0));
             setReasonTruncated(data.truncated === true);
         } catch (err) {
-            console.error('計算根拠取得エラー:', err);
+            notifyApiError(err, { fallback: '計算根拠を取得できませんでした' });
         } finally {
             setLoading(false);
         }
@@ -85,7 +86,7 @@ export const CalculationDetailPanel: React.FC<CalculationDetailPanelProps> = ({ 
             toast.success(`開口処理完了: 控除${data.total_deduction}m²`);
             fetchReasons(); // 計算根拠も更新
         } catch (err) {
-            toast.error('開口処理に失敗しました');
+            notifyApiError(err, { fallback: '開口処理に失敗しました' });
             console.error(err);
         } finally {
             setLoading(false);

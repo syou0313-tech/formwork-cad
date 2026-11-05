@@ -4,6 +4,7 @@
  */
 'use client';
 
+import { notifyApiError } from '@/constants/errorMessages';
 import { useEffect, useRef, useCallback, useState } from 'react';
 import {
     Canvas,
@@ -16,7 +17,8 @@ import {
     Text
 } from 'fabric';
 import { coordinateService } from '@/services/CoordinateService';
-import { useProjectStore } from '@/store/useProjectStore';
+import { Member, useProjectStore } from '@/store/useProjectStore';
+import { persistMemberPosition } from '@/utils/persistMemberPosition';
 import { toast } from 'sonner';
 import { membersApi } from '@/services/api';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
@@ -385,6 +387,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 if (!obj?.memberId || obj.isEditing) return;
 
                 try {
+                    let updates: Partial<Member>;
                     if (obj.type === 'polygon') {
                         // ポリゴン形状: 変換行列で全頂点をスクリーン→ワールドへ変換し WKT を再構築
                         const poly = obj as Polygon & CustomFabricObject;
@@ -400,21 +403,17 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         const wkt = `POLYGON((${wPts.map(p => `${p.x} ${p.y}`).join(', ')}))`;
                         const c = obj.getCenterPoint();
                         const cw = coordinateService.screenToWorld({ x: c.x, y: c.y });
-                        await useProjectStore.getState().updateMember(obj.memberId, {
-                            pos_x: cw.x, pos_y: cw.y, geometry: wkt,
-                        });
+                        updates = { pos_x: cw.x, pos_y: cw.y, geometry: wkt };
                     } else {
                         // 矩形: 中心座標のみ更新（geometry はバックエンドが pos±寸法/2 で再構築）
                         const c = obj.getCenterPoint();
                         const cw = coordinateService.screenToWorld({ x: c.x, y: c.y });
-                        await useProjectStore.getState().updateMember(obj.memberId, {
-                            pos_x: cw.x, pos_y: cw.y, geometry: undefined,
-                        });
+                        updates = { pos_x: cw.x, pos_y: cw.y, geometry: undefined };
                     }
-                    toast.success('位置を保存しました');
+                    await persistMemberPosition(obj.memberId, updates);
                 } catch (e) {
                     console.error('Move persist failed', e);
-                    toast.error('位置の保存に失敗しました');
+                    notifyApiError(e, { fallback: '位置の保存に失敗しました' });
                 }
             });
 
@@ -506,7 +505,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                             if (saved) toast.success('形状を保存しました。入力確認と積算の更新が必要です。');
                         } catch (e) {
                             console.error('Update failed', e);
-                            toast.error('保存に失敗しました');
+                            notifyApiError(e, { fallback: '保存に失敗しました' });
                         }
                     });
 
@@ -696,7 +695,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                 await useProjectStore.getState().fetchProject(currentProject.id);
                 toast.success(`${drawMode}-${count + 1} を作成しました（${widthM.toFixed(2)}×${depthM.toFixed(2)}m・高さ${h}m）`);
             } catch (e: any) {
-                toast.error(e.response?.data?.detail || '部材の作成に失敗しました');
+                notifyApiError(e, { fallback: '部材の作成に失敗しました' });
             }
         };
         canvas.on('mouse:down', onDown);

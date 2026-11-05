@@ -17,6 +17,7 @@ from src.api.deps import (
     require_member_role,
     require_project_editable,
 )
+from src.config import settings
 from src.db.models import BackgroundTask, Floor, Member, MemberSchedule, Project, TaskStatus, User
 from src.services.calculation_staleness import mark_stale
 from src.services.drawing_preprocess_service import DrawingPreprocessService
@@ -248,6 +249,13 @@ async def import_ai_layout(
     """
     # 1. Access Check
     await _verify_project_and_floor(db, project_id, floor_id, org_id)
+
+    # デモ用の解析は架空の部材を案件へ入れ、入力検査も飛ばす。環境設定で許可した時だけ受ける
+    if use_mock and not settings.ALLOW_MOCK_AI_IMPORT:
+        raise HTTPException(
+            status_code=403,
+            detail="デモ用の解析はこの環境では使えません。図面ファイルを選んで取り込んでください。",
+        )
 
     # 2. 入力の解決: 保管済み図面（大容量PDFの再送回避）を優先
     stored_drawing = None

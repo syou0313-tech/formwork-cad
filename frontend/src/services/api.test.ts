@@ -36,7 +36,7 @@ describe('background task polling error notification', () => {
             requests.push({ url: config.url, timeout: config.timeout });
             return { status: 200, statusText: 'OK', headers: {}, config, data: {} };
         };
-        await spatialCalcApi.getTaskStatus('task-1', { suppressErrorToast: true });
+        await spatialCalcApi.getTaskStatus('task-1');
         await spatialCalcApi.startCalculation('project-1');
         await projectsApi.importAI('project-1', 'floor-1', null, true, 1, 'replace', null);
         await drawingsApi.upload('project-1', new File(['synthetic'], 'synthetic.pdf'));
@@ -46,16 +46,9 @@ describe('background task polling error notification', () => {
         expect(api.defaults.timeout).toBe(0);
     });
 
-    it('keeps the default global error notification for existing callers', async () => {
-        rejectRequest();
-        await expect(spatialCalcApi.getTaskStatus('task-1')).rejects.toThrow('Network Error');
-        await vi.dynamicImportSettled();
-        expect(mocks.toastError).toHaveBeenCalledWith('System Error: Network Error');
-    });
-
-    it.each([undefined, 503])('lets the import card explain a %s polling failure without a second error toast', async status => {
+    it.each([undefined, 409, 422, 503])('does not notify from the shared handler on a %s failure', async status => {
         rejectRequest(status);
-        await expect(spatialCalcApi.getTaskStatus('task-1', { suppressErrorToast: true }))
+        await expect(spatialCalcApi.getTaskStatus('task-1'))
             .rejects.toThrow('Network Error');
         await vi.dynamicImportSettled();
         expect(mocks.toastError).not.toHaveBeenCalled();
@@ -64,13 +57,13 @@ describe('background task polling error notification', () => {
     it('still refreshes an expired session and explains failed authentication', async () => {
         rejectRequest(401);
         const refresh = vi.spyOn(axios, 'post').mockRejectedValue(new Error('Synthetic refresh failure'));
-        await expect(spatialCalcApi.getTaskStatus('task-1', { suppressErrorToast: true }))
+        await expect(spatialCalcApi.getTaskStatus('task-1'))
             .rejects.toThrow('Network Error');
         await vi.dynamicImportSettled();
         expect(refresh).toHaveBeenCalledTimes(1);
         expect(refresh).toHaveBeenCalledWith(expect.stringMatching(/\/api\/auth\/refresh$/), null,
             { withCredentials: true, timeout: 15000 });
-        expect(mocks.toastError).toHaveBeenCalledWith('セッションが切れました。再ログインしてください。');
+        expect(mocks.toastError).toHaveBeenCalledWith('セッションが切れました。再ログインしてください。', { id: 'session-expired' });
     });
 
     it('shares a failed refresh and allows a new refresh attempt afterwards', async () => {
@@ -79,8 +72,8 @@ describe('background task polling error notification', () => {
             .mockRejectedValueOnce(new AxiosError('timeout of 15000ms exceeded', 'ECONNABORTED'))
             .mockResolvedValueOnce({ data: {} });
         const outcomes = await Promise.allSettled([
-            spatialCalcApi.getTaskStatus('task-1', { suppressErrorToast: true }),
-            spatialCalcApi.getTaskStatus('task-2', { suppressErrorToast: true }),
+            spatialCalcApi.getTaskStatus('task-1'),
+            spatialCalcApi.getTaskStatus('task-2'),
         ]);
         expect(outcomes.map(result => result.status)).toEqual(['rejected', 'rejected']);
         expect(refresh).toHaveBeenCalledTimes(1);
@@ -93,7 +86,7 @@ describe('background task polling error notification', () => {
             }
             return { status: 200, statusText: 'OK', headers: {}, config, data: { status: 'PENDING' } };
         };
-        await expect(spatialCalcApi.getTaskStatus('task-3', { suppressErrorToast: true }))
+        await expect(spatialCalcApi.getTaskStatus('task-3'))
             .resolves.toEqual({ status: 'PENDING' });
         expect(refresh).toHaveBeenCalledTimes(2);
     });
@@ -101,7 +94,7 @@ describe('background task polling error notification', () => {
     it('does not retry indefinitely when the refreshed session is still rejected', async () => {
         rejectRequest(401);
         const refresh = vi.spyOn(axios, 'post').mockResolvedValue({ data: {} });
-        await expect(spatialCalcApi.getTaskStatus('task-1', { suppressErrorToast: true }))
+        await expect(spatialCalcApi.getTaskStatus('task-1'))
             .rejects.toThrow('Network Error');
         expect(refresh).toHaveBeenCalledTimes(1);
     });

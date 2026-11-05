@@ -47,7 +47,8 @@
 （作れるだけで、本人がパスワードを入れない限り何も起きない）。
 関係性の要求や「移動先の招待＋移動元の同意」の二段化はアーキテクチャの変更なので
 ここでは行っていない。上の 1. は総当たりの成立可能性を潰す対症であり、
-「誰が転籍招待を出せるか」は未決のまま。
+「誰が転籍招待を出せるか」は未決のまま（役割の上限は 2026-11-05 に適用済み。
+`can_assign_role` が通常招待にも転籍招待にも効く）。
 """
 import logging
 from datetime import datetime, timedelta
@@ -69,7 +70,7 @@ from src.core.security import (
     create_access_token,
     create_refresh_token,
 )
-from src.core.permissions import Role, has_permission
+from src.core.permissions import Role, can_assign_role, has_permission
 from src.db.models import User, Invitation, Organization, RefreshToken
 
 logger = logging.getLogger(__name__)
@@ -257,6 +258,13 @@ async def create_invitation(
             detail=f"無効なロール: {data.role}",
         )
 
+    # 役割の上限。メールの照合より前に置き、権限のない者へメールの存在を返さない
+    if not can_assign_role(current_user.role, role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="ご自身の役割より上の役割では招待できません。オーナーの招待はオーナーだけが作成できます。",
+        )
+
     # ------------------------------------------------------------------
     # 既存ユーザーチェック（**全組織を見る**）
     # 旧実装は自組織だけを見ており、他社に同じメールが居ても招待を作れた。
@@ -401,6 +409,8 @@ async def list_invitations(
             allow_transfer=bool(inv.allow_transfer),
         )
         for inv in invitations
+        # 上位の役割の招待リンクを見せると、読み取った本人が受諾して役割が上がる
+        if can_assign_role(current_user.role, inv.role)
     ]
 
 

@@ -12,6 +12,7 @@
 出力は閲覧専用（VIEWER）にも許す（`Permission.EXPORT_DATA` の定義どおり）。
 役割が判定できないユーザー（role が未設定・未知の値）は拒否する＝fail closed。
 """
+import logging
 from urllib.parse import quote
 from uuid import UUID
 
@@ -38,6 +39,9 @@ from src.services.internal_breakdown_export_service import InternalBreakdownExpo
 from src.services.mlit_export_service import MLITExportService
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+_RETRY_GUIDE = "時間をおいて再実行し、解決しない場合は管理者に連絡してください。"
 
 
 def _stale_headers(project: Project) -> dict[str, str]:
@@ -127,8 +131,9 @@ async def export_calculation_report(
         # 「未計算」「権限なし」等の**意味のあるエラー**を 500 に潰さない。
         # 潰すと利用者には「システムが壊れた」に見え、何をすれば直るか分からない
         raise
-    except Exception as e:
-        raise InternalError(f"レポート生成エラー: {str(e)}")
+    except Exception:
+        logger.exception("レポートの作成に失敗")
+        raise InternalError(f"レポートを作成できませんでした。{_RETRY_GUIDE}")
 
 
 # ============================================================
@@ -177,8 +182,9 @@ async def export_mlit_format(
 
     except AppError:
         raise
-    except Exception as e:
-        raise InternalError(f"エクスポートエラー: {str(e)}")
+    except Exception:
+        logger.exception("エクスポートに失敗")
+        raise InternalError(f"ファイルを出力できませんでした。{_RETRY_GUIDE}")
 
 
 # ============================================================
@@ -221,8 +227,9 @@ async def export_internal_breakdown(
     except AppError:
         # ProjectNotCalculatedError（409・未計算）をそのまま返す
         raise
-    except Exception as e:
-        raise InternalError(f"内訳書出力エラー: {str(e)}")
+    except Exception:
+        logger.exception("内訳書の出力に失敗")
+        raise InternalError(f"内訳書を出力できませんでした。{_RETRY_GUIDE}")
 
 
 @router.get("/projects/{project_id}/export/internal-breakdown/rows")
@@ -249,8 +256,9 @@ async def internal_breakdown_rows(
         return rows
     except AppError:
         raise
-    except Exception as e:
-        raise InternalError(f"内訳書行の取得エラー: {str(e)}")
+    except Exception:
+        logger.exception("内訳書の行の取得に失敗")
+        raise InternalError(f"内訳書の行を取得できませんでした。{_RETRY_GUIDE}")
 
 
 # ============================================================
@@ -295,8 +303,9 @@ async def export_audit_report(
     except AppError:
         # ProjectNotCalculatedError（409・未計算）をそのまま返す
         raise
-    except Exception as e:
-        raise InternalError(f"計算根拠PDF出力エラー: {str(e)}")
+    except Exception:
+        logger.exception("計算根拠PDFの出力に失敗")
+        raise InternalError(f"計算根拠PDFを出力できませんでした。{_RETRY_GUIDE}")
 
 
 # ============================================================
@@ -333,8 +342,9 @@ async def export_calculation(
         result["report_status"] = "approved" if (project.settings or {}).get("status") == "approved" else "draft"
     except AppError:
         raise
-    except Exception as e:
-        raise InternalError(f"計算エラー: {str(e)}")
+    except Exception:
+        logger.exception("帳票用の計算に失敗")
+        raise InternalError(f"帳票用の計算ができませんでした。{_RETRY_GUIDE}")
 
     filename_base = f"calculation_{project_id}"
 

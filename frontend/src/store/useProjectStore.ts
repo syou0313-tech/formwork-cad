@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
-import { formatApiError } from '@/constants/errorMessages';
+import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import type { MemberInputStatus, CalculationCompletion } from '@/types/inputReview';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
 
@@ -200,7 +200,8 @@ interface ProjectState {
     confirmMemberInput: (memberId: string, updates?: Partial<Member>) => Promise<boolean>;
     /** 案件の「要再計算」状態だけを取り直す（部材は差し替えない） */
     refreshProjectStatus: () => Promise<void>;
-    updateMembersBy: (filter: Partial<Member>, updates: Partial<Member>) => Promise<void>;
+    /** 全件保存できれば true（対象なし・ロックの除外は失敗に数えない）。理由はストアが通知する */
+    updateMembersBy: (filter: Partial<Member>, updates: Partial<Member>) => Promise<boolean>;
     softDeleteMember: (memberId: string) => void;
     restoreMember: (memberId: string) => void;
 
@@ -370,9 +371,9 @@ export const useProjectStore = create<ProjectState>()(
                     // 案件移動または積算モード変更後に戻った古い応答で、現在の表示を上書きしない。
                     if (!isCurrentRequestScope()) return;
                     set({ calculationResult: res.data });
-                } catch {
+                } catch (e) {
                     if (isCurrentRequestScope()) {
-                        toast.error("計算データの取得に失敗しました");
+                        notifyApiError(e, { fallback: '計算データの取得に失敗しました' });
                     }
                     // Don't set global error to avoid blocking UI, just log it or show partial data notification
                 } finally {
@@ -463,8 +464,8 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_locked: newLockedState });
                     toast.success(newLockedState ? "部材をロックしました" : "部材のロックを解除しました");
-                } catch {
-                    toast.error("ロック状態の変更に失敗しました");
+                } catch (e) {
+                    notifyApiError(e, { fallback: 'ロック状態の変更に失敗しました' });
                     // Revert on error (optional but recommended for robustness)
                     set((state) => {
                         if (!state.currentProject || !state.currentFloorId) return state;
@@ -594,7 +595,7 @@ export const useProjectStore = create<ProjectState>()(
                     // 部材型別の寸法上限 400 のいずれでも発生）。
                     //
                     // (1) サーバの本文をそのまま出す（何をすれば直るかが書いてある）
-                    toast.error(formatApiError(e));
+                    notifyApiError(e);
                     // (2) 画面をサーバの正へ戻す。個別に元値へ差し替えるのではなく
                     //     案件ごと取り直すのは、拒否の理由（承認済み・ロック）が
                     //     部材以外の状態にも及ぶため（承認バッジ・要再計算の印）
@@ -629,7 +630,7 @@ export const useProjectStore = create<ProjectState>()(
                     void get().refreshProjectStatus();
                     return true;
                 } catch (error) {
-                    toast.error(formatApiError(error));
+                    notifyApiError(error);
                     return false;
                 }
             },
@@ -665,18 +666,18 @@ export const useProjectStore = create<ProjectState>()(
 
             updateMembersBy: async (filter, updates) => {
                 const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
+                if (!state.currentProject || !state.currentFloorId) return true;
 
                 // Find target members in current floor
                 const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
-                if (!currentFloor) return;
+                if (!currentFloor) return true;
 
                 const memberRecord = (m: Member) => m as unknown as Record<string, unknown>;
                 const targetMembers = currentFloor.members.filter(m =>
                     Object.entries(filter).every(([key, value]) => memberRecord(m)[key] === value)
                 );
 
-                if (targetMembers.length === 0) return;
+                if (targetMembers.length === 0) return true;
 
 
                 // Optimistic Update
@@ -732,9 +733,10 @@ export const useProjectStore = create<ProjectState>()(
                         `${failed}件の部材を保存できませんでした: ${formatApiError(firstError)}`
                     );
                     await get().fetchProject(state.currentProject.id);
-                    return;
+                    return false;
                 }
                 void get().refreshProjectStatus();
+                return true;
             },
 
             softDeleteMember: async (memberId) => {
@@ -777,8 +779,8 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_deleted: true });
                     toast.success("部材をゴミ箱に移動しました");
-                } catch {
-                    toast.error("削除に失敗しました");
+                } catch (e) {
+                    notifyApiError(e, { fallback: '削除に失敗しました' });
                     // Revert
                     set((state) => {
                         if (!state.currentProject || !state.currentFloorId) return state;
@@ -833,8 +835,8 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     await membersApi.update(memberId, { ...targetMember, is_deleted: false });
                     toast.success("部材を復元しました");
-                } catch {
-                    toast.error("復元に失敗しました");
+                } catch (e) {
+                    notifyApiError(e, { fallback: '復元に失敗しました' });
                     // Revert
                     set((state) => {
                         if (!state.currentProject || !state.currentFloorId) return state;
@@ -933,10 +935,10 @@ export const useProjectStore = create<ProjectState>()(
                 try {
                     const res = await membersApi.bulkUpdate(floorId, Array.from(targetIds), updates);
                     return res?.updated_count ?? targets.length;
-                } catch {
+                } catch (e) {
                     // 失敗を握りつぶすと画面だけ変わった嘘の状態が残るため、
                     // サーバの正を取り直して表示を戻す
-                    toast.error("型枠区分の一括変更に失敗しました");
+                    notifyApiError(e, { fallback: '型枠区分の一括変更に失敗しました' });
                     await get().fetchProject(state.currentProject.id);
                     return 0;
                 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
+import { ApiErrorListener } from "@/components/ApiErrorListener";
 import { SplashScreen } from "@/components/SplashScreen";
 import { Toaster } from "sonner";
 import "./globals.css";
@@ -23,6 +24,7 @@ export default function RootLayout({
             旧: 2.5秒＋フェード1秒を画面遷移のたびに再生し、実測 3.7 秒ブロックしていた */}
         <SplashScreen minDisplayTime={1200} />
         <Toaster richColors position="top-right" theme="dark" />
+        <ApiErrorListener />
         {children}
       </body>
     </html>

@@ -131,7 +131,7 @@ async def stream_calculation(
                     # エラーイベントを送る試み
                     yield {
                         "event": "error",
-                        "data": json.dumps({"status": "FAILED", "error": f"Internal Serialization Error: {str(e)}"})
+                        "data": json.dumps({"status": "FAILED", "error": "進捗を配信できませんでした"})
                     }
                     break
                 # ポーリング間隔

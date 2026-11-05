@@ -13,6 +13,7 @@
 **開発DBにテーブルが無く**、「誰が何を直したか」の記録が製品として存在しなかった。
 """
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -276,6 +277,25 @@ class TestUndoKeepsHistory:
             text("SELECT width FROM members WHERE id = :id"), {"id": str(member.id)}
         )).scalar_one()
         assert width == 0.6
+
+    async def test_undo_failure_does_not_leak_exception_text(
+        self, client: AsyncClient, auth_cookies: dict, async_db_session, project_floor,
+    ):
+        project, floor = project_floor
+        member = await _make_member(async_db_session, floor.id)
+        put = await client.put(f"/api/members/{member.id}",
+                               json=_member_payload(member, width=0.9),
+                               cookies=auth_cookies)
+        assert put.status_code == 200, put.text
+
+        secret = "psycopg secret host=10.0.0.1"
+        with patch("src.api.operation_log.log_operations", new=AsyncMock(side_effect=RuntimeError(secret))):
+            undo = await client.post(f"/api/operation-logs/undo?project_id={project.id}",
+                                     cookies=auth_cookies)
+        assert undo.status_code == 200, undo.text
+        assert undo.json()["success"] is False
+        assert secret not in undo.text
+        assert undo.json()["message"].startswith("取り消しを完了できませんでした")
 
     async def test_same_operation_is_not_undone_twice(
         self, client: AsyncClient, auth_cookies: dict, async_db_session, project_floor,
