@@ -21,6 +21,7 @@ import {
 } from '@/constants/dimensions';
 import { EditableCell } from './EditableCell';
 import { membersApi } from '@/services/api';
+import { AreaCell, AreaHeader } from './spreadsheet/AreaCell';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
 import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 import { BulkEditModal } from './spreadsheet/BulkEditModal';
@@ -75,6 +76,21 @@ interface CoerceResult {
 }
 
 /**
+ * 数値の入力を半角へそろえる。日本語入力のままでも一意に読める全角の数字・小数点・符号だけ。
+ * 「。」は日本語入力のまま小数点を打つと出る。「，」は桁区切りか小数点か読めないので受けない
+ */
+function normalizeNumericText(raw: unknown): string {
+    return String(raw ?? '')
+        .normalize('NFKC')
+        .replace(/[−‐–—ー]/g, '-')
+        .replace(/。/g, '.')
+        .trim();
+}
+
+// 10 進の普通の数だけ。Number() は 1e3・0x10・Infinity も数にするので先に形を見る
+const PLAIN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/**
  * 表のセルに入った文字列を保存値へ変換する（単位は m）
  *
  * 変換できない値・範囲外の値は **理由つきで拒否**して、元の値を変えない。
@@ -82,14 +98,21 @@ interface CoerceResult {
  * 上限は「物理的にあり得ない値」を弾く暫定値で、部材型ごとの範囲は
  * バックエンド（src/api/members.py）が正典。ここは打った瞬間に気づかせる前段。
  */
-function coerceCellValue(columnId: string, raw: unknown): CoerceResult {
+export function coerceCellValue(columnId: string, raw: unknown): CoerceResult {
+    if (columnId === 'name' && String(raw ?? '').trim() === '') {
+        return { ok: false, reason: '名称を空にはできません' };
+    }
     if (!NUMERIC_COLUMN_IDS.has(columnId)) return { ok: true, value: raw };
 
     const label = COLUMN_LABELS_JA[columnId] ?? columnId;
-    const text = String(raw ?? '').trim();
-    const num = Number(text);
-    if (text === '' || !Number.isFinite(num)) {
+    const text = normalizeNumericText(raw);
+    if (!PLAIN_NUMBER.test(text)) {
         return { ok: false, reason: `${label}「${text}」は数値として読めません` };
+    }
+    const num = Number(text);
+    // 桁が多すぎると Infinity になり、保存本文では null に化ける
+    if (!Number.isFinite(num)) {
+        return { ok: false, reason: `${label} の値が大きすぎます` };
     }
     if (DIMENSION_COLUMN_IDS.has(columnId)) {
         // 座標は負を許す（アンカー基準の相対位置）が、寸法は負を取り得ない
@@ -112,7 +135,28 @@ function coerceCellValue(columnId: string, raw: unknown): CoerceResult {
     return { ok: true, value: num };
 }
 
-export const SpreadsheetPanel = () => {
+// 寸法・位置の表示の値。未入力（null）は 0 と出さず空にする（「未入力」はセルが出す）
+const metersOrEmpty = (value: unknown): number | null =>
+    typeof value === 'number' ? toMetersDisplay(value) : null;
+
+// 寸法は、寸法なしで作ると 0 で保存される（サーバーの部材作成）。0 が正当な部材型もあるので、
+// 「必要なのに未入力か」の判定はサーバーの input_status に任せて、その時だけ空にする
+const dimensionOrEmpty = (member: Member, field: 'width' | 'depth' | 'height', value: unknown): number | null =>
+    member.input_status?.missing_fields.includes(field) ? null : metersOrEmpty(value);
+
+// グループ表示の代表行の id。名称を変えると id も変わる（行が作り直される）
+const groupRowId = (type: string, name: unknown) => `GROUP:${type}:${String(name)}`;
+
+interface SpreadsheetPanelProps {
+    /**
+     * 表の横に置く欄（表を広げている間のプロパティ欄）。操作の帯の下に入れる。
+     * 帯の幅が変わると折り返しの段数が変わって表が上下に動き、ダブルクリックの 2 回目が
+     * 別の部材の行に当たる（2026-11-06 に実測）。帯は常に全幅のままにして表の位置を固定する
+     */
+    sidePanel?: React.ReactNode;
+}
+
+export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
     const [isGroupMode, setIsGroupMode] = React.useState(false);
     const [filterText, setFilterText] = React.useState('');
     const [filterType, setFilterType] = React.useState<string>('');
@@ -205,7 +249,7 @@ export const SpreadsheetPanel = () => {
             const rep = group[0];
             return {
                 ...rep,
-                id: `GROUP:${rep.type}:${rep.name}`, // Virtual ID
+                id: groupRowId(rep.type, rep.name), // Virtual ID
                 _count: group.length, // Store count
                 _isGroup: true
             };
@@ -283,16 +327,26 @@ export const SpreadsheetPanel = () => {
     }, [isGroupMode, updateMember, updateMembersBy]);
 
     // 単一セルの確定（入力・セレクタ）。単位は m ＝ mm 変換はしない（2026-08-03 段階4-7）
-    const handleUpdateData = useCallback((rowIndex: number, columnId: string, value: unknown) => {
-        const rowData = data[rowIndex];
-        if (!rowData) return;
+    // 保存先は行 id で引く。行番号は並べ替え・絞り込み・再取得でずれるので使わない
+    // （別の部材へ保存されるのが一番重い事故）。検証結果は入力欄が編集を続けるかの判断に使う
+    const handleUpdateData = useCallback((rowId: string, columnId: string, value: unknown): CoerceResult & { rowId?: string } => {
+        const rowData = data.find(r => r.id === rowId);
+        if (!rowData) {
+            const reason = 'この行は表示されなくなったため保存していません';
+            toast.error(reason);
+            return { ok: false, reason };
+        }
 
         const coerced = coerceCellValue(columnId, value);
         if (!coerced.ok) {
             toast.error(coerced.reason);
-            return;
+            return coerced;
         }
         void applyRowUpdates(rowData, { [columnId]: coerced.value });
+        // 代表行の名称の確定で行が作り直される。入力欄が移動先を引き直すために新しい id を返す
+        return rowData._isGroup && columnId === 'name'
+            ? { ...coerced, rowId: groupRowId(rowData.type, coerced.value) }
+            : coerced;
     }, [data, applyRowUpdates]);
 
     // 表インスタンスは columns の後に作られるので、貼り付けハンドラからは ref 経由で読む
@@ -311,14 +365,14 @@ export const SpreadsheetPanel = () => {
      * 捨てると「全部入った」と誤認したまま提出まで進む。
      */
     const handlePasteMatrix = useCallback(async (
-        anchor: { rowIndex: number; columnId: string },
+        anchor: { rowId: string; columnId: string },
         matrix: string[][],
     ) => {
         const tableInstance = tableRef.current;
         if (!tableInstance) return;
 
         const visualRows = tableInstance.getRowModel().rows;
-        const startRow = visualRows.findIndex(r => r.index === anchor.rowIndex);
+        const startRow = visualRows.findIndex(r => r.id === anchor.rowId);
         const startCol = PASTE_COLUMN_ORDER.indexOf(
             anchor.columnId as typeof PASTE_COLUMN_ORDER[number]
         );
@@ -491,7 +545,20 @@ export const SpreadsheetPanel = () => {
         }
     }, [applyRowUpdates]);
 
-    const columns = useMemo(() => [
+    // 列定義は一度だけ作る。部材が変わるたびに作り直すと cell 関数の同一性が変わり、
+    // 表の全セルが作り直されて編集中の入力とフォーカスが消える（保存のたびに起きていた）。
+    // そのため **cell の中で画面の値を直接読まない**。必ず cellApi 経由で最新を読む。
+    const memberIndexById = useMemo(() => new Map(rawData.map((m, i) => [m.id, i])), [rawData]);
+    const cellApi = useRef({ handleUpdateData, handlePasteMatrix, memberIndexById, confidenceThreshold });
+    cellApi.current = { handleUpdateData, handlePasteMatrix, memberIndexById, confidenceThreshold };
+
+    const columns = useMemo(() => {
+        const updateData = (rowId: string, columnId: string, value: unknown) =>
+            cellApi.current.handleUpdateData(rowId, columnId, value);
+        const onPasteMatrix: React.ComponentProps<typeof EditableCell>['onPasteMatrix'] = (anchor, matrix) => {
+            void cellApi.current.handlePasteMatrix(anchor, matrix);
+        };
+        return [
         columnHelper.accessor('pickup_order', {
             header: '#',
             size: 50,
@@ -506,7 +573,7 @@ export const SpreadsheetPanel = () => {
         }),
         columnHelper.accessor(row => {
             const prefix = (row.type || 'OTH').charAt(0).toUpperCase();
-            const index = rawData.findIndex(m => m.id === row.id) + 1;
+            const index = (cellApi.current.memberIndexById.get(row.id) ?? -1) + 1;
             return `${prefix}-${index.toString().padStart(3, '0')}`;
         }, {
             id: 'display_code',
@@ -524,8 +591,8 @@ export const SpreadsheetPanel = () => {
                         row={info.row}
                         column={info.column}
                         table={info.table}
-                        updateData={handleUpdateData}
-                        onPasteMatrix={handlePasteMatrix}
+                        updateData={updateData}
+                        onPasteMatrix={onPasteMatrix}
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                     {info.row.original._isGroup && (
@@ -547,13 +614,14 @@ export const SpreadsheetPanel = () => {
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={toMetersDisplay(info.getValue())}
+                        value={dimensionOrEmpty(info.row.original, 'width', info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
-                        updateData={handleUpdateData}
-                        onPasteMatrix={handlePasteMatrix}
+                        updateData={updateData}
+                        onPasteMatrix={onPasteMatrix}
                         type="number"
+                        placeholder="未入力"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
@@ -565,13 +633,14 @@ export const SpreadsheetPanel = () => {
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={toMetersDisplay(info.getValue())}
+                        value={dimensionOrEmpty(info.row.original, 'depth', info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
-                        updateData={handleUpdateData}
-                        onPasteMatrix={handlePasteMatrix}
+                        updateData={updateData}
+                        onPasteMatrix={onPasteMatrix}
                         type="number"
+                        placeholder="未入力"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
@@ -583,13 +652,14 @@ export const SpreadsheetPanel = () => {
             cell: info => (
                 <div className="text-right pr-4">
                     <EditableCell
-                        value={toMetersDisplay(info.getValue())}
+                        value={dimensionOrEmpty(info.row.original, 'height', info.getValue())}
                         row={info.row}
                         column={info.column}
                         table={info.table}
-                        updateData={handleUpdateData}
-                        onPasteMatrix={handlePasteMatrix}
+                        updateData={updateData}
+                        onPasteMatrix={onPasteMatrix}
                         type="number"
+                        placeholder="未入力"
                         editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                     />
                 </div>
@@ -603,13 +673,15 @@ export const SpreadsheetPanel = () => {
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={toMetersDisplay(info.getValue() as number)}
+                            value={metersOrEmpty(info.getValue())}
                             row={info.row}
                             column={info.column}
                             table={info.table}
-                            updateData={handleUpdateData}
-                            onPasteMatrix={handlePasteMatrix}
+                            updateData={updateData}
+                            onPasteMatrix={onPasteMatrix}
                             type="number"
+                            placeholder="未入力"
+                            editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                         />
                     </div>
                 );
@@ -623,13 +695,15 @@ export const SpreadsheetPanel = () => {
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={toMetersDisplay(info.getValue() as number)}
+                            value={metersOrEmpty(info.getValue())}
                             row={info.row}
                             column={info.column}
                             table={info.table}
-                            updateData={handleUpdateData}
-                            onPasteMatrix={handlePasteMatrix}
+                            updateData={updateData}
+                            onPasteMatrix={onPasteMatrix}
                             type="number"
+                            placeholder="未入力"
+                            editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                         />
                     </div>
                 );
@@ -643,13 +717,15 @@ export const SpreadsheetPanel = () => {
                 return (
                     <div className="text-right pr-4 text-zinc-400">
                         <EditableCell
-                            value={toMetersDisplay(info.getValue() as number)}
+                            value={metersOrEmpty(info.getValue())}
                             row={info.row}
                             column={info.column}
                             table={info.table}
-                            updateData={handleUpdateData}
-                            onPasteMatrix={handlePasteMatrix}
+                            updateData={updateData}
+                            onPasteMatrix={onPasteMatrix}
                             type="number"
+                            placeholder="未入力"
+                            editable={!info.row.original.is_locked && !info.row.original.is_deleted}
                         />
                     </div>
                 );
@@ -666,7 +742,7 @@ export const SpreadsheetPanel = () => {
                     <select
                         value={value}
                         disabled={isDisabled}
-                        onChange={(e) => handleUpdateData(info.row.index, 'formwork_type', e.target.value)}
+                        onChange={(e) => updateData(info.row.id, 'formwork_type', e.target.value)}
                         title="型枠区分（普通/打放）"
                         className={`w-full bg-transparent text-center text-sm border-0 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded
                             ${isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-zinc-800'}`}
@@ -689,7 +765,7 @@ export const SpreadsheetPanel = () => {
                     <select
                         value={value}
                         disabled={isDisabled}
-                        onChange={(e) => handleUpdateData(info.row.index, 'location_type', e.target.value)}
+                        onChange={(e) => updateData(info.row.id, 'location_type', e.target.value)}
                         title="部位区分（基礎/地上/設備）"
                         className={`w-full bg-transparent text-center text-sm border-0 focus:outline-none focus:ring-1 focus:ring-blue-500 rounded
                             ${isDisabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-zinc-800'}`}
@@ -712,16 +788,10 @@ export const SpreadsheetPanel = () => {
                 : m.formwork_area;                                // 積算式(A): 特殊型枠・形状特異型
         }, {
             id: 'formwork_area_display',
-            header: '型枠面積 (m²)',
-            size: 140,
-            cell: info => {
-                const value = info.getValue();
-                return (
-                    <div className="text-right pr-4 font-semibold text-accent">
-                        {typeof value === 'number' ? value.toFixed(2) : '-'}
-                    </div>
-                );
-            },
+            header: () => <AreaHeader />,
+            // 「変更前の値」を添えても見出しが切れない幅
+            size: 180,
+            cell: info => <AreaCell value={info.getValue()} member={info.row.original} />,
         }),
         columnHelper.accessor('needs_review', {
             header: '⚠',
@@ -736,7 +806,7 @@ export const SpreadsheetPanel = () => {
                     );
                 }
                 const conf = m.confidence_score ?? m.confidence;
-                if (needsInputReview(m, confidenceThreshold)) {
+                if (needsInputReview(m, cellApi.current.confidenceThreshold)) {
                     return (
                         <div
                             className="text-center text-amber-400 text-xs cursor-help"
@@ -754,7 +824,8 @@ export const SpreadsheetPanel = () => {
             size: 50,
             cell: info => <div className="text-center">{info.getValue() ? <span title="ロック中（人間確定値・再計算で上書きされません）">🔒</span> : ''}</div>,
         }),
-    ], [handleUpdateData, handlePasteMatrix, rawData]);
+        ];
+    }, []);
 
     const [sorting, setSorting] = React.useState<SortingState>([
         { id: 'type', desc: false },
@@ -894,9 +965,12 @@ export const SpreadsheetPanel = () => {
                     >
                         {isTableFocused ? '🖼 図面に戻る' : '⛶ 表を広げる'}
                     </button>
-                    {selectedMemberIds.length > 0 && (
-                        <span className="text-blue-400 font-bold">{selectedMemberIds.length} 件選択中</span>
-                    )}
+                    {/* 選択の有無でツールバーの段数を変えない。1 回目のクリックで表がずれると
+                        2 回目が別の行に当たり、別の部材へ保存される（2026-11-06 に実測で確認）。
+                        幅も件数の桁で変わらないように最小幅を取る */}
+                    <span className={`text-blue-400 font-bold min-w-[5.5rem] ${selectedMemberIds.length === 0 ? 'invisible' : ''}`}>
+                        {selectedMemberIds.length} 件選択中
+                    </span>
                     {activeTab === 'members' && showSelectedOnly && (
                         <button
                             onClick={() => setShowSelectedOnly(false)}
@@ -956,43 +1030,38 @@ export const SpreadsheetPanel = () => {
                         ))}
                     </select>
                     {/* 一括編集ボタン (S1-2) */}
-                    {selectedMemberIds.length > 0 && (
-                        <button
-                            onClick={() => setShowBulkEdit(true)}
-                            aria-label={`選択中の${selectedMemberIds.length}件を一括編集`}
-                            className="px-3 py-1 text-xs bg-blue-900/50 hover:bg-blue-800 text-blue-200 rounded flex items-center gap-1"
-                        >
-                            {`✏️ ${selectedMemberIds.length}件一括編集`}
-                        </button>
-                    )}
+                    <button
+                        onClick={() => setShowBulkEdit(true)}
+                        disabled={selectedMemberIds.length === 0}
+                        aria-label={`選択中の${selectedMemberIds.length}件を一括編集`}
+                        className="px-3 py-1 text-xs bg-blue-900/50 hover:bg-blue-800 text-blue-200 rounded flex items-center justify-center gap-1 min-w-[7.5rem] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {selectedMemberIds.length > 0 ? `✏️ ${selectedMemberIds.length}件一括編集` : '✏️ 一括編集'}
+                    </button>
                     {/* 一括承認ボタン (S1-1) */}
-                    {selectedMemberIds.length > 0 && (
-                        <button
-                            onClick={handleBulkConfirm}
-                            disabled={isConfirming}
-                            aria-label={`選択中の${selectedMemberIds.length}件の入力を確認`}
-                            title="採用根拠と照合チェックが保存済みの部材を確認する。不足する部材は対象外です"
-                            className="px-3 py-1 text-xs bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 rounded flex items-center gap-1 disabled:opacity-50"
-                        >
-                            {isConfirming ? '確認中...' : `✅ ${selectedMemberIds.length}件入力確認`}
-                        </button>
-                    )}
+                    <button
+                        onClick={handleBulkConfirm}
+                        disabled={isConfirming || selectedMemberIds.length === 0}
+                        aria-label={`選択中の${selectedMemberIds.length}件の入力を確認`}
+                        title="採用根拠と照合チェックが保存済みの部材を確認する。不足する部材は対象外です"
+                        className="px-3 py-1 text-xs bg-emerald-900/50 hover:bg-emerald-800 text-emerald-200 rounded flex items-center justify-center gap-1 min-w-[7.5rem] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {isConfirming ? '確認中...' : selectedMemberIds.length > 0 ? `✅ ${selectedMemberIds.length}件入力確認` : '✅ 入力確認'}
+                    </button>
                     {/* 一括削除ボタン */}
-                    {selectedMemberIds.length > 0 && (
-                        <button
-                            onClick={handleBulkDelete}
-                            disabled={isDeleting}
-                            aria-label={`選択中の${selectedMemberIds.length}件を削除`}
-                            className="px-3 py-1 text-xs bg-red-900/50 hover:bg-red-800 text-red-200 rounded flex items-center gap-1 disabled:opacity-50"
-                        >
-                            {isDeleting ? '削除中...' : `🗑️ ${selectedMemberIds.length}件削除`}
-                        </button>
-                    )}
+                    <button
+                        onClick={handleBulkDelete}
+                        disabled={isDeleting || selectedMemberIds.length === 0}
+                        aria-label={`選択中の${selectedMemberIds.length}件を削除`}
+                        className="px-3 py-1 text-xs bg-red-900/50 hover:bg-red-800 text-red-200 rounded flex items-center justify-center gap-1 min-w-[6rem] disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                        {isDeleting ? '削除中...' : selectedMemberIds.length > 0 ? `🗑️ ${selectedMemberIds.length}件削除` : '🗑️ 削除'}
+                    </button>
                     {/* 全選択/解除 */}
                     <button
                         onClick={() => handleSelectAll(selectedMemberIds.length === 0)}
                         aria-label={selectedMemberIds.length > 0 ? '選択を全て解除' : '全て選択'}
-                        className="px-2 py-1 text-xs bg-zinc-700 hover:bg-zinc-600 rounded"
+                        className="px-2 py-1 text-xs bg-zinc-700 hover:bg-zinc-600 rounded min-w-[4.5rem]"
                     >
                         {selectedMemberIds.length > 0 ? '選択解除' : '全選択'}
                     </button>
@@ -1100,34 +1169,40 @@ export const SpreadsheetPanel = () => {
                 />
             )}
 
-            {/* Table (Header + Virtualized Body) */}
-            {activeTab === 'members' ? (
-                <SpreadsheetTable
-                    table={table}
-                    data={data}
-                    selectedMemberIds={selectedMemberIds}
-                    selectMember={selectMember}
-                    isGroupMode={isGroupMode}
-                />
-            ) : activeTab === 'bottom' ? (
-                <BottomFormworkPanel />
-            ) : (
-                <BreakdownPanel
-                    onInspectMembers={(memberIds) => {
-                        // 内訳書の行 → その部材だけを表で確認する。
-                        // 他のフィルタが効いたままだと「行の部材が出てこない」ため同時に解除する
-                        setFilterText('');
-                        setFilterType('');
-                        setFilterFormworkType('');
-                        setFilterLocationType('');
-                        setAiReviewMode(false);
-                        setIsGroupMode(false);
-                        setBreakdownMemberIds(memberIds);
-                        setShowSelectedOnly(true);
-                        setActiveTab('members');
-                    }}
-                />
-            )}
+            {/* 表と、表を広げている間のプロパティ欄。帯の下だけで幅を分ける */}
+            <div className="flex-1 min-h-0 flex">
+                <div className="flex-1 min-w-0 flex flex-col">
+                    {/* Table (Header + Virtualized Body) */}
+                    {activeTab === 'members' ? (
+                        <SpreadsheetTable
+                            table={table}
+                            data={data}
+                            selectedMemberIds={selectedMemberIds}
+                            selectMember={selectMember}
+                            isGroupMode={isGroupMode}
+                        />
+                    ) : activeTab === 'bottom' ? (
+                        <BottomFormworkPanel />
+                    ) : (
+                        <BreakdownPanel
+                            onInspectMembers={(memberIds) => {
+                                // 内訳書の行 → その部材だけを表で確認する。
+                                // 他のフィルタが効いたままだと「行の部材が出てこない」ため同時に解除する
+                                setFilterText('');
+                                setFilterType('');
+                                setFilterFormworkType('');
+                                setFilterLocationType('');
+                                setAiReviewMode(false);
+                                setIsGroupMode(false);
+                                setBreakdownMemberIds(memberIds);
+                                setShowSelectedOnly(true);
+                                setActiveTab('members');
+                            }}
+                        />
+                    )}
+                </div>
+                {sidePanel}
+            </div>
         </div>
     );
 };

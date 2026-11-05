@@ -28,6 +28,7 @@ vi.mock('sonner', () => ({
  */
 const RENDERED_ROW_COUNT = 12;
 vi.mock('@tanstack/react-virtual', () => ({
+    defaultRangeExtractor: () => [],
     useVirtualizer: ({ count }: { count: number }) => ({
         getTotalSize: () => count * 35,
         getVirtualItems: () =>
@@ -108,7 +109,8 @@ const storeState = {
 };
 
 vi.mock('@/store/useProjectStore', () => {
-    const useProjectStore = () => storeState;
+    const useProjectStore = (selector?: (s: typeof storeState) => unknown) =>
+        selector ? selector(storeState) : storeState;
     // 型枠面積の表示ロジックが getState() を使う
     useProjectStore.getState = () => storeState;
     return { useProjectStore };

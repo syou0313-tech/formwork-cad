@@ -1,0 +1,8 @@
+# 貼り付けの回帰（主担当が実行。paste_browser.cjs overlap 3 c）
+貼付 1 回目（値 3.1）: PUT 累計 {"200":29} 滞留の最大 0 稼働確認の最悪 293 ms
+貼付 2 回目（値 3.2）: PUT 累計 {"200":58} 滞留の最大 1 稼働確認の最悪 101 ms
+貼付 3 回目（値 3.3）: PUT 累計 {"200":87} 滞留の最大 2 稼働確認の最悪 137 ms
+通知 []
+終了: 滞留 0 health { ms: 13, code: 200 } 全体の滞留の最大 2 稼働確認の最悪 293 pageerror 0 []
+再計算 COMPLETED 13秒 completion {"status":"complete","calculated_count":29,"excluded_count":0,"unconfirmed_count":0} 合計 754.98
+backend のログ: QueuePool 0 / garbage collector 0 / could not serialize 0 / function unnest 0

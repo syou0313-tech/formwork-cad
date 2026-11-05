@@ -1,14 +1,16 @@
 'use client';
 import { needsInputReview } from '@/utils/memberInputStatus';
 
-import React, { useRef } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
     flexRender,
     Table,
     Row,
 } from '@tanstack/react-table';
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual';
+import { toast } from 'sonner';
 import { Member } from '@/store/useProjectStore';
+import { revealCellHorizontally } from '../EditableCell';
 import tableStyles from './SpreadsheetTable.module.css';
 
 interface SpreadsheetTableProps {
@@ -17,6 +19,15 @@ interface SpreadsheetTableProps {
     selectedMemberIds: string[];
     selectMember: (id: string) => void;
     isGroupMode: boolean;
+}
+
+/**
+ * 描く行の一覧に、フォーカスのある行を足す。スクロールで画面から離れても行を消さない
+ * （消すと編集中の入力とフォーカスが一緒に消える）
+ */
+export function includeActiveRow(base: number[], active: number | null): number[] {
+    if (active === null || active < 0 || base.includes(active)) return base;
+    return [...base, active].sort((a, b) => a - b);
 }
 
 export const SpreadsheetTable = ({
@@ -30,24 +41,56 @@ export const SpreadsheetTable = ({
     const parentRef = useRef<HTMLDivElement>(null);
     const headerRef = useRef<HTMLDivElement>(null);
 
+    const [activeRowId, setActiveRowId] = useState<string | null>(null);
+    const activeIndex = useMemo(
+        () => (activeRowId === null ? null : rows.findIndex(r => r.id === activeRowId)),
+        [rows, activeRowId],
+    );
+    const rangeExtractor = useCallback(
+        (range: Range) => includeActiveRow(defaultRangeExtractor(range), activeIndex),
+        [activeIndex],
+    );
+
     const rowVirtualizer = useVirtualizer({
         count: rows.length,
         getScrollElement: () => parentRef.current,
         estimateSize: () => 35,
         overscan: 10,
+        rangeExtractor,
     });
 
-    // 双方向同期: selectedMemberIds の変更を検知してスクロール
+    // 双方向同期: 図面などで選択が変わった時だけ、その行が見えるようにスクロールする。
+    // rows を監視すると保存のたびに最後に選択した行へ戻り、キーボードで離れた行が消える。
+    // 表の行のクリックではスクロールしない（押された行は見えている。'center' の時は
+    // 1 回目のクリックで行が動き、2 回目が別の行に当たって別の部材へ保存された。
+    // 2026-11-06 に実測で確認）。'auto' は見えていれば動かない
+    const rowsRef = useRef(rows);
+    rowsRef.current = rows;
+    const selectedFromRowRef = useRef(false);
     React.useEffect(() => {
+        if (selectedFromRowRef.current) {
+            selectedFromRowRef.current = false;
+            return;
+        }
         if (selectedMemberIds.length === 0) return;
 
         const lastSelectedId = selectedMemberIds[selectedMemberIds.length - 1];
-        const rowIndex = rows.findIndex(row => row.original.id === lastSelectedId);
+        const rowIndex = rowsRef.current.findIndex(row => row.original.id === lastSelectedId);
 
         if (rowIndex !== -1 && parentRef.current) {
-            rowVirtualizer.scrollToIndex(rowIndex, { align: 'center' });
+            rowVirtualizer.scrollToIndex(rowIndex, { align: 'auto' });
         }
-    }, [selectedMemberIds, rows, rowVirtualizer]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- rowVirtualizer は安定。選択の変化だけで動かす
+    }, [selectedMemberIds]);
+
+    // 選択でプロパティ欄が開くと表の幅が狭まり、右端の押したセルが隠れることがある。
+    // 隠れたまま打たせないように横だけ動かす（縦は動かさない。押した行をずらさない）
+    React.useLayoutEffect(() => {
+        const body = parentRef.current;
+        const box = document.activeElement?.closest('[data-ss-cell]');
+        if (!body || !box || !body.contains(box)) return;
+        revealCellHorizontally(body, box);
+    }, [selectedMemberIds]);
 
     return (
         <>
@@ -81,12 +124,32 @@ export const SpreadsheetTable = ({
             </div>
 
             {/* Virtualized Body */}
-            <div ref={parentRef} className="spreadsheet-body" onScroll={event => {
+            <div ref={parentRef} className="spreadsheet-body outline-none" data-cell-grid tabIndex={-1} onScroll={event => {
                 if (headerRef.current) {
                     // 本体の横位置だけを同期し、縦スクロールは既存の仮想化へ任せる。
                     headerRef.current.style.transform = `translateX(${-event.currentTarget.scrollLeft}px)`;
                 }
-            }}>
+            }}
+                onFocus={event => {
+                    const rowId = event.target.closest('[data-ss-row]')?.getAttribute('data-row-id');
+                    if (rowId) setActiveRowId(rowId);
+                }}
+                onBlur={event => {
+                    const body = parentRef.current;
+                    const next = event.relatedTarget as Node | null;
+                    // 表の中での移動と、別の窓へ移っただけの時は行を保つ
+                    if (next && body?.contains(next)) return;
+                    if (document.activeElement && body?.contains(document.activeElement)) return;
+                    setActiveRowId(null);
+                }}
+                onKeyDown={event => {
+                    // セルを選んでいない時（行が表示から消えた後など）に打った文字は行き先が無い。
+                    // 無言で捨てない。セルの中の打鍵はここへ来ても target が違う
+                    if (event.target !== event.currentTarget || event.key.length !== 1) return;
+                    if (event.ctrlKey || event.metaKey || event.altKey) return;
+                    toast.warning('セルが選ばれていないため、打った文字は保存していません。入力するセルを選んでください', { id: 'cell-no-target' });
+                }}
+            >
                 <div
                     className={`spreadsheet-virtualizer ${tableStyles.tableWidth}`}
                     /* eslint-disable-next-line react/forbid-component-props, react/forbid-dom-props */
@@ -108,12 +171,14 @@ export const SpreadsheetTable = ({
                             <div
                                 key={row.id}
                                 data-ss-row
+                                data-row-id={row.id}
                                 data-index={virtualRow.index}
                                 ref={rowVirtualizer.measureElement}
                                 onClick={() => {
                                     // @ts-expect-error _isGroup is a virtual property
                                     if (!row.original._isGroup) {
                                         if (!selectedMemberIds.includes(row.original.id)) {
+                                            selectedFromRowRef.current = true;
                                             selectMember(row.original.id);
                                         }
                                     }

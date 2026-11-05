@@ -292,6 +292,35 @@ body {
   outline: none;
   font-size: inherit;
   font-family: inherit;
+  /* 表示の値は列の幅に広がらず左に寄るので、確定の前後で位置を揃える */
+  text-align: left;
+}
+
+/* 選択中: 本物の入力欄だが、編集中には見せない（表示の見た目に枠だけ足す） */
+.editable-cell-input[data-mode='select'] {
+  background: rgba(251, 191, 36, 0.1);
+  border-color: transparent;
+  padding: 0;
+  caret-color: transparent;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px rgb(251, 191, 36);
+  cursor: text;
+}
+
+.editable-cell-input[data-mode='select']::selection {
+  background: transparent;
+  color: inherit;
+}
+
+.editable-cell-input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+/* 未入力: 値ではないことが分かる薄い文字 */
+.editable-cell-placeholder,
+.editable-cell-input::placeholder {
+  color: #71717a;
+  font-weight: 400;
 }
 
 /* アニメーション */

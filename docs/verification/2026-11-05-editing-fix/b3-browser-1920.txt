@@ -1,0 +1,53 @@
+OK A 始め方 6 × 間隔 3 × 値 5 の 90 回で打った値がそのまま保存される {"裏と重なった409":0}
+OK B Enter で 1 つ下の同じ列へ移る {"tag":"INPUT","mode":"select","value":"0.3","row":"c807cfb4-de4c-48be-b75b-4851018ecd84","col":2,"invalid":null}
+OK B 保存から 2.3 秒後に打ち始めても 1.2345678 がそのまま保存される 1.2345678
+OK C height の「600」は拒否して編集を続ける "edit"
+OK C height の「1e3」は拒否して編集を続ける "edit"
+OK C height の「1,000」は拒否して編集を続ける "edit"
+OK C height の「-1」は拒否して編集を続ける "edit"
+OK C pos_x の「99999…」は拒否して編集を続ける "edit"
+OK C 拒否の間は保存要求 0 件 0
+OK C 保存値は変わらない [0.7,0]
+OK C 理由の通知が出る ["X の値が大きすぎます","高さ に負の値は指定できません（-1）"]
+OK D 全角の「３．５」は 3.5 として保存される 3.5
+OK D 全角の「３。５」は 3.5 として保存される 3.5
+OK D 変換中は全選択を置き換えて入る "３．５"
+OK D 変換中の Enter では確定も移動もしない {"tag":"INPUT","mode":"edit","value":"３．５","row":"8a0b3f90-5f1d-43e3-a81b-784bc7402964","col":1,"invalid":null}
+OK D 確定の後の Enter で保存して下へ移る [true,3.5]
+OK E width で 6 Escape 7 → 7 7
+OK E depth で End 5 → 5 5
+OK E depth で Home 5 → 5 5
+OK E width で 6 7 → 67 67
+OK E 同じ値だけ打って Enter は保存しない 0
+OK F 通常: Tab で Z 列へ移っても入力欄の全体が見える {"tag":"INPUT","left":1044,"right":1091,"bl":256,"br":1600}
+OK F 通常: その列へ打った値がその部材へ入る 44.5
+OK F 表を広げる: Tab で Z 列へ移っても入力欄の全体が見える {"tag":"INPUT","left":1044,"right":1091,"bl":256,"br":1600}
+OK F 表を広げる: その列へ打った値がその部材へ入る 44.5
+OK G 幅の降順で先頭は R059 "R059"
+OK G 降順の先頭へ打った値はその部材へ true
+OK G スクロール後の末尾の行へ打った値はその部材へ true
+OK G 編集中にホイールで離れても入力は残り、その部材へ 0.93
+OK H 通常: 未選択の行のダブルクリック 8 回で表が動かず、別の部材へ入らない
+OK H 表を広げる: 未選択の行のダブルクリック 8 回で表が動かず、別の部材へ入らない
+  通常表示の本体の高さ 未選択 143.1875 選択 143.1875
+OK H2 選択しても本体の高さが変わらない [143.1875,143.1875]
+OK H2 修正前の未選択時の高さより縮めていない {"修正前":141,"今":143.1875}
+OK I 積算前の面積は「未計算」で 0 や - にしない ["未計算","uncalculated"]
+OK I 寸法が無い部材は 0 と出さず「未入力」 "未入力"
+OK I 未入力のまま確定しても保存しない 0
+OK I 積算後は手計算の 11.20 ["11.20","normal"]
+OK I ロック行に編集セルは無い 0
+OK I 寸法を変えると「変更前の値」として薄く出す（数字は積算まで変わらない） ["11.20","stale"]
+OK I 見出しに「変更前の値」が出る
+OK I ロック行は要再計算でもそのまま ["11.20","normal"]
+OK I 再取得の後も裏で数字が変わらない ["11.20","stale"]
+OK I 積算後は手計算の 12.80 で通常表示へ戻る ["12.80","normal"]
+OK I 見出しの「変更前の値」が消える
+OK J セルから打った 0.8 / 0.8 / 3.5 が完全一致 [0.8,0.8,3.5]
+OK J 積算の面積が手計算 11.20 と一致 11.2
+OK J 体積が手計算 2.240 と一致
+NG page error 0 ["Cannot read properties of null (reading 'toFixed')"]
+OK 部材の保存以外の書込 0 []
+NG 外部への要求 0 ["https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap","https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2","https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&disp
+=== 1920×900: 合格 48 不合格 2
+[ 'page error 0', '外部への要求 0' ]

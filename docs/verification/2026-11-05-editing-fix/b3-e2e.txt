@@ -1,0 +1,10 @@
+# e2e（主担当が実行。隔離環境 3821/8821、組織 c）
+## e2e/cell-editing.spec.ts
+[54/54] [chromium] › e2e/cell-editing.spec.ts:810:13 › 孤立した柱の正確さと面積の表示 › 1920: セルから打った寸法が完全一致し、積算の結果が手計算と合う
+  Slow test file: [chromium] › e2e/cell-editing.spec.ts (10.1m)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  2 skipped
+  52 passed (10.2m)
+## e2e/data-grid.spec.ts
+[5/5] [chromium] › e2e/data-grid.spec.ts:109:9 › データグリッド機能テスト › 編集中にEscでキャンセルできる
+  5 passed (25.3s)

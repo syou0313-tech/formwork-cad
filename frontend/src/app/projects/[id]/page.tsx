@@ -308,8 +308,11 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
                     <div className={`border-t border-border ${isTableFocused
                         ? 'flex-1 min-h-0'                       // 表が主役: 残り全部を使う
-                        : 'min-h-[160px] h-[28%] md:h-[35%]'}`}>
-                        <SpreadsheetPanel />
+                        // 28px は操作の帯を常に 3 段で描く分（選択で段数を変えないため）。表の本体を縮めない
+                        : 'min-h-[188px] h-[calc(28%+28px)] md:h-[calc(35%+28px)]'}`}>
+                        {/* 表を広げている間のプロパティ欄は表の横（操作の帯の下）に置く。
+                            ここで幅を占めると帯が折り返して表が動き、別の部材へ保存された（2026-11-06） */}
+                        <SpreadsheetPanel sidePanel={isTableFocused ? <PropertyPanel /> : null} />
                     </div>
 
                     {isHydrated && isExportPanelOpen && (
@@ -317,7 +320,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     )}
                 </main>
 
-                <PropertyPanel />
+                {!isTableFocused && <PropertyPanel />}
             </div>
 
             {isHydrated && (

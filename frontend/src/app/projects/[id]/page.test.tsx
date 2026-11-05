@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
     handleCalculate: vi.fn(),
@@ -24,8 +24,10 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/components/Canvas2D', () => ({ Canvas2D: () => null }));
 vi.mock('@/components/Canvas3D', () => ({ Canvas3D: () => null }));
-vi.mock('@/components/PropertyPanel', () => ({ PropertyPanel: () => null }));
-vi.mock('@/components/SpreadsheetPanel', () => ({ SpreadsheetPanel: () => null }));
+vi.mock('@/components/PropertyPanel', () => ({ PropertyPanel: () => <aside data-testid="property-panel" /> }));
+vi.mock('@/components/SpreadsheetPanel', () => ({
+    SpreadsheetPanel: ({ sidePanel }: { sidePanel?: React.ReactNode }) => <div data-testid="sheet">{sidePanel}</div>,
+}));
 vi.mock('@/components/MLITExportPanel', () => ({ MLITExportPanel: () => null }));
 vi.mock('@/components/ErrorModal', () => ({ ErrorModal: () => null }));
 vi.mock('@/components/HistoryControl', () => ({ HistoryControl: () => null }));
@@ -100,5 +102,28 @@ describe('ProjectPage 積算buttonの多重起動防止', () => {
         fireEvent.click(button);
         expect(mocks.handleCalculate).not.toHaveBeenCalled();
         expect(mocks.resume).toHaveBeenCalledWith('project-1');
+    });
+});
+
+describe('プロパティ欄の置き場所', () => {
+    const renderPage = async () => {
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+    };
+
+    afterEach(() => {
+        projectState.isTableFocused = false;
+    });
+
+    it('通常は表の外（画面の右）に置く', async () => {
+        await renderPage();
+        expect(screen.getByTestId('sheet')).not.toContainElement(screen.getByTestId('property-panel'));
+    });
+
+    it('表を広げている間は表の中（帯の下）に置き、1 つだけ描く', async () => {
+        projectState.isTableFocused = true;
+        await renderPage();
+        expect(screen.getAllByTestId('property-panel')).toHaveLength(1);
+        expect(screen.getByTestId('sheet')).toContainElement(screen.getByTestId('property-panel'));
     });
 });
