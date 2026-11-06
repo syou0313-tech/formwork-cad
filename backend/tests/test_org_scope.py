@@ -293,6 +293,12 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/members/{member_id}", "PUT", f"/api/members/{m}",
          {"json": {"type": "COL", "name": "HACKED", "width": 5.0, "height": 5.0,
                    "depth": 5.0, "pos_x": 0.0, "pos_y": 0.0, "pos_z": 0.0}}, DENIED),
+        ("PATCH /api/members/{member_id}", "PATCH", f"/api/members/{m}",
+         {"json": {"changes": {"name": "HACKED"}, "expected": {"name": "x"}}}, DENIED),
+        ("PATCH /api/floors/{floor_id}/members/batch", "PATCH",
+         f"/api/floors/{f}/members/batch",
+         {"json": {"items": [{"member_id": m, "changes": {"name": "HACKED"},
+                              "expected": {"name": "x"}}]}}, DENIED),
         ("DELETE /api/members/{member_id}", "DELETE", f"/api/members/{m}", {}, DENIED),
         ("POST /api/members/{member_id}/openings", "POST", f"/api/members/{w}/openings",
          {"json": {"type": "WINDOW", "name": "HACK", "width": 2.0, "height": 2.0}},
@@ -412,6 +418,12 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/members/{member_id}", "PUT", f"/api/members/{am}",
          {"json": {"type": "COL", "name": "MIX2", "width": 1.0, "height": 1.0,
                    "depth": 1.0, "grid_id_x": v["grid_id"]}}, DENIED),
+        ("PATCH /api/members/{member_id}", "PATCH", f"/api/members/{am}",
+         {"json": {"changes": {"grid_id_x": v["grid_id"]}, "expected": {"grid_id_x": None}}}, DENIED),
+        ("PATCH /api/floors/{floor_id}/members/batch", "PATCH",
+         f"/api/floors/{af}/members/batch",
+         {"json": {"items": [{"member_id": m, "changes": {"name": "MIX3"},
+                              "expected": {"name": "x"}}]}}, DENIED),
         ("POST /api/projects/{project_id}/rebar/calculate", "POST",
          f"/api/projects/{ap}/rebar/calculate", {"json": {"member_id": m}}, DENIED),
         ("POST /api/projects/{project_id}/floors/{floor_id}/import/dxf", "POST",
@@ -1023,8 +1035,9 @@ class TestRawSqlWritesAreScoped:
             "得た部材のみ。:s_ids は FIND_CLUSTER_SUBTRAHEND_IDS（同一 floor_id）の結果。"
             ":calc_task_name は案件 ID を含む完全一致の名前、:pid は同じ案件で、再計算と重なる時や"
             "取り込み済みの時に書かないための条件にだけ使う",
-        "src/db/queries/spatial_queries.py::<module>::875b599225":
-            "モジュール定数。:mid は update_member の verify_member_access が組織で検証した部材のみ",
+        "src/db/queries/spatial_queries.py::<module>::e306320cec":
+            "モジュール定数。:ids は update_member の verify_member_access が組織で検証した部材か、"
+            "_save_member_patches が assert_project_editable と require_*_editable で組織を確かめた部材のみ",
         "src/db/queries/spatial_queries.py::<module>::9c0f511a1e":
             "モジュール定数。:member_ids は project_id 絞り込み SELECT の結果",
         "src/db/queries/spatial_queries.py":

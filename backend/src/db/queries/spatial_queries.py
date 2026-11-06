@@ -1105,17 +1105,20 @@ DIFF_CLUSTER_MEMBER = text(f"""
 # （ここだけ elevation を足し忘れると、編集した部材だけが 1F の高さへ落ちる）。
 # 単体編集は寸法変更直後なので旧矩形の寸法一致は要求しない。ただし明示された
 # 非矩形/穴付き輪郭は採用入力そのもの。確認操作のbackgroundで矩形化しない。
+# 面積 0 の輪郭（寸法なしで作った部材）は形として採用されたものではなく、ST_IsValid が偽で
+# 矩形の判定を通らない。3 寸法が揃った時に作り直さないと、立体を作れないまま残る。
 _MEMBER_EDIT_FOOTPRINT_SQL = f"""
-CASE WHEN m.geometry IS NULL OR ({_AXIS_ALIGNED_RECTANGLE_SQL})
+CASE WHEN m.geometry IS NULL OR ST_Area(m.geometry) = 0 OR ({_AXIS_ALIGNED_RECTANGLE_SQL})
      THEN {_CURRENT_PARAMETER_ENVELOPE_SQL}
      ELSE m.geometry END
 """.strip()
 
 # 人の編集と同じ取引で 2D 輪郭を確定する。2D 輪郭は採用値の入力なので、裏の処理の
 # 成否に任せない（式は下の UPDATE_MEMBER_GEOMETRY_FROM_PARAMS の geometry と同じ）。
+# 3 寸法が揃わない部材（片寸法 0 の特殊型枠など）は触らない。
 UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS = text(f"""
     UPDATE members m SET geometry = {_MEMBER_EDIT_FOOTPRINT_SQL}
-    WHERE m.id = :mid AND {solid_dimensions_valid_sql()}
+    WHERE m.id = ANY(CAST(:ids AS uuid[])) AND {solid_dimensions_valid_sql()}
 """)
 
 UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""

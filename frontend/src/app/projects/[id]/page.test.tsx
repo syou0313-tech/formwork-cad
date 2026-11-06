@@ -35,7 +35,9 @@ vi.mock('@/components/ImportProgressCard', () => ({ ImportProgressCard: () => nu
 vi.mock('@/components/Sidebar', () => ({ default: () => null }));
 vi.mock('@/components/CalculationModal', () => ({ CalculationModal: () => null }));
 vi.mock('@/features/readiness/ReadinessChips', () => ({ ReadinessChips: () => null }));
-vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
+vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn(), useUnsavedGuard: vi.fn() }));
+vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
+vi.mock('@/components/SaveStatusIndicator', () => ({ SaveStatusIndicator: () => null }));
 vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: vi.fn() }));
 vi.mock('@/services/importTaskWatcher', () => ({
     importTaskWatcher: { resume: mocks.resume },

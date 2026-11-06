@@ -22,7 +22,9 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
-import { useUndoRedo } from '@/hooks/useUndoRedo';
+import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
+import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
+import { MemberConflictDialog } from '@/components/MemberConflictDialog';
 import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useCalculation } from '@/hooks/useCalculation';
 import { membersApi, spatialCalcApi } from '@/services/api';
@@ -73,6 +75,8 @@ export default function ProjectPage({ params }: ProjectPageProps) {
     useProjectLoading({ projectId });
     // キーボードショートカット (Ctrl+Z/Y)
     useUndoRedo();
+    // 未送信の入力がある間にタブを閉じたら警告する
+    useUnsavedGuard();
     // 積算ロジック（SSE + フォールバック）
     const {
         isCalculating, calculationResult, calculationProgress,
@@ -126,6 +130,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         <div className="h-screen flex flex-col">
             {/* WS-C: AI取込の進捗（右下浮遊・パネルを閉じても追跡が見える） */}
             {activeImportTask && <ImportProgressCard floating />}
+            <MemberConflictDialog />
             <header className="h-12 bg-card border-b border-border flex items-center px-4 gap-4">
                 <Link href="/projects" className="hover:opacity-80 transition-opacity">
                     <h1 className="font-semibold text-lg tracking-tight">
@@ -194,13 +199,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
                     {/* 編集はセル/パネル単位で即時にサーバ保存される（旧「保存」ボタンは
                         onClick が無い死にボタンだったため、誤解を生まない状態表示に置換） */}
-                    <div
-                        className="px-2 py-1.5 text-xs text-muted-foreground flex items-center gap-1.5"
-                        title="編集内容は変更のたびに自動でサーバへ保存されます"
-                    >
-                        <span className="w-2 h-2 rounded-full bg-green-500 inline-block" aria-hidden="true" />
-                        自動保存
-                    </div>
+                    <SaveStatusIndicator />
 
                     <div className="h-6 w-px bg-border mx-1" />
 

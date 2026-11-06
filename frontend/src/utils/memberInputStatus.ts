@@ -9,3 +9,7 @@ export const needsInputReview = (member: Member, confidenceThreshold = 0.7) => {
     return !!member.ai_extracted || !!member.needs_review
         || (member.confidence_score ?? member.confidence ?? 1) < confidenceThreshold;
 };
+
+/** 必要なのに未入力の寸法か。0 が正当な部材型もあるので、判定はサーバーの input_status に任せる */
+export const isMissingDimension = (member: Member, field: 'width' | 'depth' | 'height') =>
+    !!member.input_status?.missing_fields?.includes(field);

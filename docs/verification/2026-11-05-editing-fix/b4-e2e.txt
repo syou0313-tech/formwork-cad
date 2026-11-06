@@ -1,0 +1,5 @@
+# e2e（主担当が実行。隔離環境 3821/8821、組織 c）
+## e2e/cell-editing.spec.ts
+  68 passed (11.1m)
+## e2e/data-grid.spec.ts
+  5 passed (21.6s)

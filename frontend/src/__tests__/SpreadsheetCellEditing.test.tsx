@@ -33,14 +33,15 @@ vi.mock('@tanstack/react-virtual', () => ({
 }));
 
 const api = vi.hoisted(() => ({
-    update: vi.fn(),
+    patch: vi.fn(),
+    batchPatch: vi.fn(),
     get: vi.fn(),
     projectGet: vi.fn(),
     calcGet: vi.fn(),
 }));
 
 vi.mock('@/services/api', () => ({
-    membersApi: { update: api.update, get: api.get, delete: vi.fn(), bulkCreateMembers: vi.fn() },
+    membersApi: { patch: api.patch, batchPatch: api.batchPatch, get: api.get, delete: vi.fn(), bulkCreateMembers: vi.fn() },
     projectsApi: { get: api.projectGet },
     calculationApi: { get: api.calcGet },
 }));
@@ -94,6 +95,19 @@ const setMembers = (members: Member[], extra: Record<string, unknown> = {}) => {
     } as never);
 };
 
+// 保存の要求（単体と一括の両方）を [部材 id, 変更] に開く
+const saveCalls = (): Array<[string, Member]> => [
+    ...api.patch.mock.calls.map(c => [c[0], c[1].changes] as [string, Member]),
+    ...api.batchPatch.mock.calls.flatMap(c => (c[1] as Array<{ member_id: string; changes: Member }>)
+        .map(item => [item.member_id, item.changes] as [string, Member])),
+];
+const clearSaves = () => { api.patch.mockClear(); api.batchPatch.mockClear(); };
+const serverMember = (id: string, changes: Record<string, unknown>) => ({
+    ...useProjectStore.getState().currentProject?.floors.flatMap(f => f.members).find(m => m.id === id),
+    ...changes,
+    id,
+});
+
 const rowOf = (name: string): HTMLElement => {
     const row = Array.from(document.querySelectorAll('[data-ss-row]'))
         .find(r => r.querySelector('[data-editable-cell]')?.textContent === name
@@ -117,7 +131,10 @@ beforeEach(() => {
     vi.stubGlobal('jest', { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
     vi.useFakeTimers({ shouldAdvanceTime: false });
     user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    api.update.mockImplementation(async (id: string, body: Record<string, unknown>) => ({ data: { ...body, id } }));
+    api.patch.mockImplementation(async (id: string, body: { changes: Record<string, unknown> }) => ({ data: serverMember(id, body.changes) }));
+    api.batchPatch.mockImplementation(async (_floorId: string, items: Array<{ member_id: string; changes: Record<string, unknown> }>) => ({
+        data: { members: items.map(item => serverMember(item.member_id, item.changes)) },
+    }));
     api.get.mockImplementation(async (id: string) => ({
         data: useProjectStore.getState().currentProject!.floors[0].members.find(m => m.id === id),
     }));
@@ -145,12 +162,12 @@ describe('保存の後始末で編集が閉じない', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('0.9{Enter}');
         await advance(0);
-        expect(api.update).toHaveBeenCalledTimes(1);
-        expect(api.update.mock.calls[0][0]).toBe('m1');
-        expect(api.update.mock.calls[0][1]).toMatchObject({ width: 0.9 });
+        expect(saveCalls()).toHaveLength(1);
+        expect(saveCalls()[0][0]).toBe('m1');
+        expect(saveCalls()[0][1]).toMatchObject({ width: 0.9 });
 
         await advance(2400);
-        api.update.mockClear();
+        clearSaves();
 
         await user.click(cell('C02', 'depth'));
         await user.keyboard('1.234');
@@ -167,9 +184,9 @@ describe('保存の後始末で編集が閉じない', () => {
 
         await user.keyboard('5678{Enter}');
         await advance(0);
-        expect(api.update).toHaveBeenCalledTimes(1);
-        expect(api.update.mock.calls[0][0]).toBe('m2');
-        expect(api.update.mock.calls[0][1]).toMatchObject({ depth: 1.2345678 });
+        expect(saveCalls()).toHaveLength(1);
+        expect(saveCalls()[0][0]).toBe('m2');
+        expect(saveCalls()[0][1]).toMatchObject({ depth: 1.2345678 });
     });
 
     it('Enter で下へ移った直後に楽観更新と応答が来ても、フォーカスは移動先に残る', async () => {
@@ -182,7 +199,7 @@ describe('保存の後始末で編集が閉じない', () => {
             expect(document.activeElement?.tagName).toBe('INPUT');
             expect(rowOf(`C0${i + 2}`).contains(document.activeElement)).toBe(true);
         }
-        expect(api.update.mock.calls.map(c => [c[0], (c[1] as Member).width])).toEqual([
+        expect(saveCalls().map(c => [c[0], (c[1] as Member).width])).toEqual([
             ['m1', 1.1], ['m2', 1.2], ['m3', 1.3], ['m4', 1.4], ['m5', 1.5],
         ]);
     });
@@ -211,7 +228,7 @@ describe('確定した値は見ていた部材へ届く', () => {
         await user.click(cell('C03', 'width'));
         await user.keyboard('0.91{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0])).toEqual(['m3']);
+        expect(saveCalls().map(c => c[0])).toEqual(['m3']);
     });
 
     it('絞り込み中は絞り込み後の行番号に惑わされない', async () => {
@@ -222,7 +239,7 @@ describe('確定した値は見ていた部材へ届く', () => {
         await user.click(cell('C03', 'width'));
         await user.keyboard('0.92{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0])).toEqual(['m3']);
+        expect(saveCalls().map(c => c[0])).toEqual(['m3']);
     });
 
     it('編集の途中で前の行が増えても、入力中の部材へ届く（行番号で引かない）', async () => {
@@ -236,7 +253,7 @@ describe('確定した値は見ていた部材へ届く', () => {
         expect(active()).toBe(input);
         await user.keyboard('{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0])).toEqual(['m3']);
+        expect(saveCalls().map(c => c[0])).toEqual(['m3']);
     });
 
     it('編集の途中で並びが入れ替わっても、入力中の部材へ届く', async () => {
@@ -250,7 +267,7 @@ describe('確定した値は見ていた部材へ届く', () => {
         });
         await user.keyboard('{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0])).toEqual(['m2']);
+        expect(saveCalls().map(c => c[0])).toEqual(['m2']);
     });
 
     it('グループ表示の代表行は同名・同種別の部材すべてへ届き、他の名前へは届かない', async () => {
@@ -262,8 +279,8 @@ describe('確定した値は見ていた部材へ届く', () => {
         await user.click(cell('G1', 'width'));
         await user.keyboard('0.95{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0]).sort()).toEqual(['m1', 'm2']);
-        expect(api.update.mock.calls.every(c => (c[1] as Member).width === 0.95)).toBe(true);
+        expect(saveCalls().map(c => c[0]).sort()).toEqual(['m1', 'm2']);
+        expect(saveCalls().every(c => (c[1] as Member).width === 0.95)).toBe(true);
     });
 
     it('編集中の行がデータから消えると保存せず、値を添えて伝える', async () => {
@@ -273,7 +290,7 @@ describe('確定した値は見ていた部材へ届く', () => {
         await user.keyboard('0.96');
         act(() => { setMembers([makeMember(1)]); });
         await advance(0);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
         const warned = vi.mocked(toast.warning).mock.calls.map(c => String(c[0])).join('\n');
         expect(warned).toContain('0.96');
         expect(warned).toContain('保存していません');
@@ -298,12 +315,16 @@ describe('確定で行が作り直されても、消えても、フォーカス�
         expect(active().closest('[data-ss-row]')?.getAttribute('data-row-id')).toBe('GROUP:COL:B9');
         expect(active().value).toBe('0.8');   // 幅の列
         await advance(10);
-        api.update.mockClear();
+        clearSaves();
 
         await user.keyboard('7.5{Enter}');
         await advance(0);
-        expect(api.update.mock.calls.map(c => c[0]).sort()).toEqual(['m2', 'm3']);
-        expect(api.update.mock.calls.every(c => (c[1] as Member).width === 7.5 && (c[1] as Member).name === 'B9')).toBe(true);
+        expect(saveCalls().map(c => c[0]).sort()).toEqual(['m2', 'm3']);
+        // 変えた項目だけを 1 回の要求で送る。名称は前の確定で保存済み
+        expect(api.batchPatch).toHaveBeenCalledTimes(1);
+        expect(saveCalls().map(c => c[1])).toEqual([{ width: 7.5 }, { width: 7.5 }]);
+        const members = useProjectStore.getState().currentProject!.floors[0].members;
+        expect(members.filter(m => m.name === 'B9').map(m => m.width)).toEqual([7.5, 7.5]);
     });
 
     it('グループの名称を変えて Shift+Tab: 左にセルが無いので、作り直された行の名称に留まる', async () => {
@@ -327,13 +348,13 @@ describe('確定で行が作り直されても、消えても、フォーカス�
         expect(document.activeElement).toBe(grid());
         expect(vi.mocked(toast.warning).mock.calls.map(c => String(c[0])).join('\n')).toContain('移動していません');
         await advance(10);
-        expect(api.update.mock.calls.map(c => [c[0], (c[1] as Member).name])).toEqual([['m1', 'ZZZ']]);
-        api.update.mockClear();
+        expect(saveCalls().map(c => [c[0], (c[1] as Member).name])).toEqual([['m1', 'ZZZ']]);
+        clearSaves();
         vi.mocked(toast.warning).mockClear();
 
         await user.keyboard('7.5{Enter}');
         await advance(10);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
         expect(vi.mocked(toast.warning).mock.calls.map(c => String(c[0])).join('\n')).toContain('保存していません');
         expect(useProjectStore.getState().currentProject!.floors[0].members.map(m => m.width)).toEqual([0.8, 0.8]);
     });
@@ -347,7 +368,7 @@ describe('確定で行が作り直されても、消えても、フォーカス�
         expect(document.activeElement).toBe(grid());
         expect(toast.warning).not.toHaveBeenCalled();
         await user.keyboard('5');
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
         expect(vi.mocked(toast.warning).mock.calls.map(c => String(c[0])).join('\n')).toContain('保存していません');
     });
 
@@ -426,7 +447,7 @@ describe('打った文字列の検証（手書きの独立期待値）', () => {
         await user.click(cell('C01', 'height'));
         await user.keyboard('600{Enter}');
         await advance(0);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
         const input = active();
         expect(input.value).toBe('600');
         expect(input.getAttribute('data-mode')).toBe('edit');
@@ -434,7 +455,7 @@ describe('打った文字列の検証（手書きの独立期待値）', () => {
         expect(toast.error).toHaveBeenCalledTimes(1);
         await user.keyboard('{Escape}');
         expect(active().value).toBe('3');
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
     });
 });
 
@@ -448,7 +469,7 @@ describe('未入力の寸法と位置', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('{F2}{Tab}');
         await advance(0);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
     });
 
     it('本当の 0 は 0 と出す', () => {
@@ -471,7 +492,7 @@ describe('未入力の寸法と位置', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('{Tab}');
         await advance(0);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
     });
 
     it('サーバーが未入力としていない寸法の 0 は 0 と出す（0 が正当な部材型）', () => {
@@ -487,7 +508,7 @@ describe('未入力の寸法と位置', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('{F2}{Enter}');
         await advance(0);
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
     });
 
     it('ロック行と削除済みの行は寸法も位置も編集に入らない', () => {
@@ -518,9 +539,9 @@ describe('貼り付けとの共存', () => {
         await user.click(cell('C01', 'width'));
         const input = active();
         await paste(input, '0.5\t0.6\n0.7\t0.8');
-        expect(api.update.mock.calls.map(c => [c[0], (c[1] as Member).width, (c[1] as Member).depth])).toEqual([
+        expect(saveCalls().map(c => [c[0], (c[1] as Member).width, (c[1] as Member).depth])).toEqual([
             ['m1', 0.5, 0.6],
-            ['m2', 0.7, 0.8],
+            ['m2', 0.7, undefined],   // 奥行は今の 0.8 と同じなので送らない
         ]);
         expect(active()).toBe(input);
         expect(input.getAttribute('data-mode')).toBe('select');
@@ -533,8 +554,8 @@ describe('貼り付けとの共存', () => {
         expect(rowNames()).toEqual(['C03', 'C02', 'C01']);
         await user.click(cell('C02', 'width'));
         await paste(active(), '0.5\n0.7');
-        expect(api.update.mock.calls.map(c => c[0]).sort()).toEqual(['m1', 'm2'].sort());
-        const byId = Object.fromEntries(api.update.mock.calls.map(c => [c[0], (c[1] as Member).width]));
+        expect(saveCalls().map(c => c[0]).sort()).toEqual(['m1', 'm2'].sort());
+        const byId = Object.fromEntries(saveCalls().map(c => [c[0], (c[1] as Member).width]));
         // 逆順の並びは C03, C02, C01。C02 を起点に C02=0.5, C01=0.7
         expect(byId).toEqual({ m2: 0.5, m1: 0.7 });
     });
@@ -545,7 +566,7 @@ describe('貼り付けとの共存', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('{F2}');
         await paste(active(), '0.5');
-        expect(api.update).not.toHaveBeenCalled();
+        expect(saveCalls()).toEqual([]);
     });
 
     it('編集中に TSV を貼ると行列の経路へ行く', async () => {
@@ -554,7 +575,7 @@ describe('貼り付けとの共存', () => {
         await user.click(cell('C01', 'width'));
         await user.keyboard('{F2}');
         await paste(active(), '0.5\n0.7');
-        expect(api.update.mock.calls.map(c => c[0])).toEqual(['m1', 'm2']);
+        expect(saveCalls().map(c => c[0])).toEqual(['m1', 'm2']);
     });
 });
 

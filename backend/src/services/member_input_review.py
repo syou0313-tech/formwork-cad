@@ -95,7 +95,9 @@ def build_input_status(member, quantity_basis=None) -> dict:
     confirmed = bool(confirmed and not issues)
     return {"required_fields": list(required_dimension_fields(kind, properties)),
             "missing_fields": missing, "issues": issues, "confirmation_required": required,
-            "can_confirm": not issues, "is_confirmed": confirmed}
+            "can_confirm": not issues, "is_confirmed": confirmed,
+            # 画面が入力確認の時に expected_input_fingerprint として送り返す
+            "input_fingerprint": input_fingerprint(member)}
 
 
 def confirm_input(member, user_id, quantity_basis) -> None:

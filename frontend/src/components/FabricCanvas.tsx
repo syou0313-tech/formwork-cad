@@ -496,8 +496,7 @@ export default function FabricCanvas({ width, height }: FabricCanvasProps) {
                         const coordStr = wPoints.map((p: { x: number; y: number }) => `${p.x} ${p.y}`).join(', ');
                         const wkt = `POLYGON((${coordStr}))`;
 
-                        // 部分PUT（geometryのみ送信）は他フィールドを既定値で潰すため、
-                        // store の updateMember（全フィールドマージ + ロック保護）経由で保存する
+                        // store の updateMember（変えた項目だけ送る・ロック保護）経由で保存する
                         try {
                             const saved = await useProjectStore.getState().updateMember(poly.memberId!, {
                                 geometry: wkt

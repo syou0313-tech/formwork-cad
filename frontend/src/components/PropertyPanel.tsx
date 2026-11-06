@@ -18,6 +18,7 @@ import { OpeningEditor } from './OpeningEditor';
 import { EmbeddedHardwareSection } from './properties/EmbeddedHardwareSection';
 import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
 import { DrawingTraceSection } from './properties/DrawingTraceSection';
+import { CommitField } from './properties/CommitField';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
 
 // 正典: backend calculation_constants.py / special_formwork_service.py と一致させる
@@ -99,13 +100,14 @@ export function PropertyPanel() {
                     <div className="flex items-center gap-2">
                         <div className="flex-1">
                             <label className="text-[10px] text-gray-500 block mb-0.5">符号 (Name)</label>
-                            <input
+                            <CommitField
+                                key={selectedMember.id}
+                                kind="text"
+                                emptyAs="revert"
+                                aria-label="符号"
                                 className="w-full bg-secondary border border-transparent hover:border-border focus:border-primary rounded px-2 py-1 font-semibold text-lg focus:outline-none transition-colors"
                                 value={selectedMember.name}
-                                onChange={(e) => updateMember(selectedMember.id, { name: e.target.value })}
-                                onBlur={() => {
-                                    // Optional: Trigger specific save toast or validation if needed
-                                }}
+                                onCommit={(value) => updateMember(selectedMember.id, { name: value as string })}
                             />
                         </div>
                         {selectedMember.is_deleted && <span className="text-xs bg-red-900/50 text-red-400 px-2 py-0.5 rounded shrink-0">削除済み</span>}

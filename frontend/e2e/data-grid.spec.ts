@@ -15,7 +15,17 @@ test.describe('データグリッド機能テスト', () => {
     // 既定の 1280×720 だと通常表示の表の本体の高さが 0 になり、行が描かれない案件がある
     test.use({ viewport: { width: 1366, height: 900 } });
 
+    // 画面から部材への PUT は 0 件。部材の保存は PATCH だけ
+    let memberPuts: string[] = [];
+    test.afterEach(() => {
+        expect(memberPuts, '画面から部材への PUT').toEqual([]);
+    });
+
     test.beforeEach(async ({ page }) => {
+        memberPuts = [];
+        page.on('request', r => {
+            if (r.method() === 'PUT' && r.url().includes('/api/members/')) memberPuts.push(r.url());
+        });
         // 1. ログイン
         await page.goto('/login');
         await page.getByRole('textbox', { name: 'メールアドレス' }).fill(EMAIL);

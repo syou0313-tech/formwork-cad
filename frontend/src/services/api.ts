@@ -4,7 +4,7 @@
  */
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { formatApiError } from '@/constants/errorMessages';
-import type { Opening } from '@/store/useProjectStore';
+import type { Member, Opening } from '@/store/useProjectStore';
 
 // API_URLをエクスポートしてコンポーネントで使えるようにする
 // デフォルトを空文字にすることで、Next.jsのRewriteプロキシ（/api -> localhost:8000）を経由させる
@@ -572,32 +572,37 @@ export interface DrawingCoverage {
     review: { note: string } | null;
 }
 
+export interface MemberPatchBody {
+    changes: Record<string, unknown>;
+    expected: Record<string, unknown>;
+    confirm_input?: boolean;
+    expected_input_fingerprint?: string | null;
+}
+
+export interface MemberBatchItem extends MemberPatchBody {
+    member_id: string;
+}
+
+export interface MemberBatchResponse {
+    members: Member[];
+    updated_count: number;
+    no_change_count: number;
+}
+
 export const membersApi = {
     list: (floorId: string) => api.get(`/api/floors/${floorId}/members`),
     create: (floorId: string, data: unknown) => api.post(`/api/floors/${floorId}/members`, data),
     get: (id: string) => api.get(`/api/members/${id}`),
-    update: (id: string, data: unknown) => api.put(`/api/members/${id}`, data),
-    confirmInput: (id: string, data: object) => api.put(`/api/members/${id}`, { ...data, confirm_input: true }),
+    // 変えた項目と、その項目について画面が見ていた値だけを送る。画面から部材への PUT は使わない
+    patch: (id: string, body: MemberPatchBody) => api.patch(`/api/members/${id}`, body),
+    // 同じ階の複数部材を 1 回で保存する。全部か無か
+    batchPatch: (floorId: string, items: MemberBatchItem[]) =>
+        api.patch<MemberBatchResponse>(`/api/floors/${floorId}/members/batch`, { items }),
     delete: (id: string) => api.delete(`/api/members/${id}`),
     // Bulk Create Members
     bulkCreateMembers: async (floorId: string, members: unknown[]) => {
         const res = await api.post(`/api/floors/${floorId}/members/bulk`, members);
         return res.data;
-    },
-    // 型枠区分などを選択部材へまとめて適用する（1リクエスト）。
-    // 1件ずつ PUT すると部材数だけ再計算が走るため、区分のような
-    // 「面積を変えない値」はこちらを使う
-    bulkUpdate: async (floorId: string, memberIds: string[], updates: Record<string, unknown>) => {
-        const res = await api.patch(`/api/floors/${floorId}/members/bulk-update`, {
-            member_ids: memberIds,
-            updates,
-        });
-        return res.data as {
-            message: string;
-            updated_count: number;
-            skipped_count: number;
-            updated_fields: string[];
-        };
     },
 };
 

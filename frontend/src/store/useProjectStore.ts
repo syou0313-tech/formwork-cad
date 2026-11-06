@@ -6,8 +6,14 @@ import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
+import { memberFieldLabel } from '@/constants/memberFieldLabels';
 import type { MemberInputStatus, CalculationCompletion } from '@/types/inputReview';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
+import {
+    applyChanges, expectedFor, GEOMETRY_FIELDS, historyValues, memberDiff, sendableChanges,
+    type MemberChanges,
+} from './memberChanges';
+import { createMemberSaveQueue, type SaveHint, type SaveResult, type SentPayload } from './memberSaveQueue';
 
 export type FormworkType = 'NORMAL' | 'EXPOSED';
 export type LocationType = 'FOUNDATION' | 'ABOVE_GROUND' | 'EQUIPMENT_FOUNDATION';
@@ -196,8 +202,17 @@ interface ProjectState {
 
     // Safety Actions
     toggleLock: (memberId: string) => void;
+    /** 保存できれば true。理由の通知と画面の巻き戻しはストアが行う */
     updateMember: (memberId: string, updates: Partial<Member>) => Promise<boolean>;
+    /** 複数部材を 1 回の要求で保存する。全部か無か。取り消しは 1 段 */
+    updateMembersBatch: (items: MemberBatchEdit[], options?: { label?: string }) => Promise<MemberBatchResult>;
     confirmMemberInput: (memberId: string, updates?: Partial<Member>) => Promise<boolean>;
+    /**
+     * 入力確認フォームの保存。フォームが見せていた値と入力の指紋で照合する。
+     * フォームが見ていない他の人の値を、確認なしで上書きしたり確認済みにしたりしない。
+     * 保存できた時だけサーバーの部材を返す。
+     */
+    submitMemberReview: (memberId: string, updates: Partial<Member>, options: { confirm: boolean; seen?: MemberReviewSeen }) => Promise<Member | null>;
     /** 案件の「要再計算」状態だけを取り直す（部材は差し替えない） */
     refreshProjectStatus: () => Promise<void>;
     /** 全件保存できれば true（対象なし・ロックの除外は失敗に数えない）。理由はストアが通知する */
@@ -220,21 +235,88 @@ interface ProjectState {
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<{ confirmed: number; failed: number; skipped: number }>;
-    // 段階1-3: 型枠区分（仕上げ・部位）の一括変更。1リクエストで確定させる。
-    // bottom_face_policy は null が「自動へ戻す」の実値なので、省略(undefined)と区別する
-    bulkUpdateClassification: (
-        memberIds: string[],
-        updates: {
-            formwork_type?: FormworkType;
-            location_type?: LocationType;
-            bottom_face_policy?: 'exclude' | null;
-        },
-    ) => Promise<number>;
+
+    // 保存の状態
+    /** 未送信または応答待ちの部材の保存がある */
+    hasPendingSaves: boolean;
+    /** 直前の保存の失敗の理由。次の保存が成功するまで残す */
+    lastSaveError: string | null;
+    /** 他の人の変更と重なって止まった保存。利用者が選ぶまで残す */
+    memberConflicts: MemberConflictGroup[];
+    resolveMemberConflict: (groupId: number, choice: MemberConflictChoice) => Promise<void>;
+
+    // 取り消し（1 操作 1 段。保存が成功した時だけ積む。再読込で消える）
+    historyPast: MemberHistoryEntry[];
+    historyFuture: MemberHistoryEntry[];
+    historyBusy: boolean;
+    undoMemberEdit: () => Promise<void>;
+    redoMemberEdit: () => Promise<void>;
+    /** 物理削除した部材を履歴から外す */
+    dropMemberHistory: (memberIds: string[]) => void;
 
     // WS-C（2026-07-30）: 実行中のAI取込タスク。パネルを閉じても・リロードしても
     // importTaskWatcher が追跡を続けるため、UI state でなく store に置く（undo対象外）
     activeImportTask: ActiveImportTask | null;
     setActiveImportTask: (task: ActiveImportTask | null) => void;
+}
+
+export interface MemberBatchEdit {
+    memberId: string;
+    updates: Partial<Member> | Record<string, unknown>;
+}
+
+export interface MemberBatchResult {
+    ok: boolean;
+    /** 実際に変わる部材の数（今の値と同じ部材は数えない） */
+    updated: number;
+    /** ロック中・削除済みなどで対象から外した数 */
+    skipped: number;
+    /** 他の人の変更と重なり、確認画面で選ぶのを待っている */
+    conflict?: boolean;
+}
+
+export interface MemberConflictRow {
+    memberId: string;
+    memberName: string;
+    field: string;
+    propertyKey: string | null;
+    expected: unknown;
+    current: unknown;
+    requested: unknown;
+    /** サーバーの判定で今の値が未入力（保存値 0 を「0」と見せない） */
+    currentMissing?: boolean;
+}
+
+export interface MemberConflictItem {
+    memberId: string;
+    memberName: string;
+    changes: MemberChanges;
+}
+
+export interface MemberConflictGroup {
+    id: number;
+    label: string;
+    /** 止まった要求の全部（1 行でも重なると全部止まるので、選んだ後に全部を送り直す） */
+    items: MemberConflictItem[];
+    conflicts: MemberConflictRow[];
+    /** 入力確認は上書きで進めない（他の人の変更を見て確認し直す） */
+    allowOverwrite: boolean;
+}
+
+export type MemberConflictChoice = 'overwrite' | 'keep-others' | 'discard';
+
+export interface MemberHistoryItem {
+    memberId: string;
+    memberName: string;
+    before: MemberChanges;
+    after: MemberChanges;
+}
+
+export interface MemberHistoryEntry {
+    seq: number;
+    projectId: string;
+    floorId: string;
+    items: MemberHistoryItem[];
 }
 
 export interface ActiveImportTask {
@@ -263,388 +345,832 @@ export interface ActiveImportTask {
 }
 
 
-import { temporal } from 'zundo';
+const HISTORY_LIMIT = 50;
+const BATCH_LIMIT = 1000;
+const GEOMETRY_REFRESH_MS = 2500;
 
-export const useProjectStore = create<ProjectState>()(
-    temporal(
-        (set, get) => ({
-            // Initial State
-            currentProject: null,
-            currentFloorId: null,
-            selectedMemberIds: [],
-            viewMode: '2d',
-            isTableFocused: false,
-            isMeasurementMode: false,
-            drawMode: null,
-            isLoading: false,
-            error: null,
+// サーバーが受ける 1 回の一括の上限を超えると全部か無かにできない
+const BATCH_TOO_LARGE = `一度に保存できるのは ${BATCH_LIMIT} 件までです。対象を分けてください。`;
 
-            // Actions
-            setProject: (project) => {
-                set({ currentProject: project });
-                // Reset calculation state when project changes
-                if (project) {
-                    void get().fetchCalculation(project.id);
-                } else {
-                    set({ calculationResult: null, isLoading: false });
-                }
-            },
+/** ロックや要確認の印だけの変更は、案件の要再計算の状態を読み直さない */
+const NON_QUANTITY_FIELDS = new Set(['is_locked', 'needs_review', 'review_reason']);
 
-            setCurrentFloor: (floorId) => set({ currentFloorId: floorId }),
+interface ConflictDetails {
+    conflicts: Array<{
+        member_id: string; member_name?: string; field: string; property_key?: string | null;
+        expected?: unknown; current?: unknown; requested?: unknown;
+    }>;
+    members: Member[];
+}
 
-            // キャンバスからの選択は「置き換え」（クリックのたびに増える追加式は
-            // 2026-07-28 監査で選択破綻の一因と確定。リスト側の追加選択は selectMember を継続使用）
-            setSelection: (memberIds) =>
-                set({ selectedMemberIds: Array.from(new Set(memberIds)) }),
-            selectMember: (memberId) =>
-                set((state) => ({
-                    selectedMemberIds: [...state.selectedMemberIds, memberId],
-                })),
+/** 入力確認フォームが見せていた値。保存の「見ていた値」と入力確認の前提に使う */
+export interface MemberReviewSeen {
+    values?: Record<string, unknown>;
+    properties?: Record<string, unknown>;
+    inputFingerprint?: string | null;
+}
 
-            deselectMember: (memberId) =>
-                set((state) => ({
-                    selectedMemberIds: state.selectedMemberIds.filter((id) => id !== memberId),
-                })),
+/** フォームが見せていた値があれば、基準の代わりにそれを見ていた値として送る */
+function reviewExpected(baseline: Member, changes: MemberChanges, seen?: MemberReviewSeen): MemberChanges {
+    const expected = expectedFor(baseline, changes);
+    if (!seen) return expected;
+    for (const field of Object.keys(expected)) {
+        if (field === 'properties') {
+            const props = expected.properties as Record<string, unknown>;
+            for (const key of Object.keys(props)) {
+                if (seen.properties && key in seen.properties) props[key] = seen.properties[key] ?? null;
+            }
+        } else if (seen.values && field in seen.values) {
+            expected[field] = seen.values[field] ?? null;
+        }
+    }
+    return expected;
+}
 
-            clearSelection: () => set({ selectedMemberIds: [] }),
+function memberConflictOf(error: unknown): ConflictDetails | null {
+    const response = (error as { response?: { status?: number; data?: { error?: { code?: string; details?: Partial<ConflictDetails> } } } } | null)?.response;
+    const body = response?.data?.error;
+    if (response?.status !== 409 || body?.code !== 'MEMBER_CHANGE_CONFLICT') return null;
+    return { conflicts: body.details?.conflicts ?? [], members: body.details?.members ?? [] };
+}
 
-            toggleViewMode: () =>
-                set((state) => ({
-                    viewMode: state.viewMode === '2d' ? '3d' : '2d',
-                })),
+function historyMessage(entry: MemberHistoryEntry, done: string): string {
+    if (entry.items.length > 1) return `${entry.items.length} 件を${done}`;
+    const [item] = entry.items;
+    const fields = Object.keys(item.before);
+    if (fields.length === 1) {
+        const propertyKeys = fields[0] === 'properties' ? Object.keys(item.before.properties as object) : [];
+        if (fields[0] !== 'properties' || propertyKeys.length === 1) {
+            return `${item.memberName} の${memberFieldLabel(fields[0], propertyKeys[0])}を${done}`;
+        }
+    }
+    return `${item.memberName} を${done}`;
+}
 
-            setViewMode: (mode) => set({ viewMode: mode }),
+/** 階の中の部材をまとめて書き換える。変わらない階と部材は同じ参照のまま返す（785 部材で再描画を増やさない） */
+function replaceMembers(project: Project, updaters: Map<string, (member: Member) => Member>): Project {
+    let changed = false;
+    const floors = project.floors.map(floor => {
+        if (!floor.members?.some(m => updaters.has(m.id))) return floor;
+        changed = true;
+        return { ...floor, members: floor.members.map(m => updaters.get(m.id)?.(m) ?? m) };
+    });
+    return changed ? { ...project, floors } : project;
+}
 
-            // 表を主役にする/戻す。図面側の一時モード（計測・作図）は畳む
-            // ＝図面が見えないのにモードだけ生きている、を作らない
-            setTableFocused: (focused) => set(
-                focused
-                    ? { isTableFocused: true, isMeasurementMode: false, drawMode: null }
-                    : { isTableFocused: false }
-            ),
+export const useProjectStore = create<ProjectState>()((set, get) => {
+    // 取得の応答が、取得を始めた後に確定した保存を古い値で戻さないように、確定の順番を控える
+    const savedEpochs = new Map<string, number>();
+    let saveEpoch = 0;
+    let historySeq = 0;
+    let conflictSeq = 0;
+    let statusInFlight = false;
+    let statusAgain = false;
+    const geometryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-            setMeasurementMode: (enabled) => set({ isMeasurementMode: enabled, drawMode: null }),
-            setDrawMode: (type) => set({ drawMode: type, isMeasurementMode: false }),
+    const locate = (memberId: string): { member: Member; floorId: string } | null => {
+        for (const floor of get().currentProject?.floors ?? []) {
+            const member = floor.members?.find(m => m.id === memberId);
+            if (member) return { member, floorId: floor.id };
+        }
+        return null;
+    };
 
-            setLoading: (loading) => set({ isLoading: loading }),
+    const patchDisplay = (updaters: Map<string, (member: Member) => Member>) => {
+        if (updaters.size === 0) return;
+        set(s => {
+            if (!s.currentProject) return s;
+            const next = replaceMembers(s.currentProject, updaters);
+            return next === s.currentProject ? s : { currentProject: next };
+        });
+    };
 
-            setError: (error) => set({ error }),
+    const showOptimistic = (items: Array<{ memberId: string; changes: MemberChanges }>) => {
+        patchDisplay(new Map(items.map(({ memberId, changes }) => [memberId, (m: Member) => {
+            const shapeChanged = Object.keys(changes).some(key => GEOMETRY_FIELDS.has(key));
+            return { ...applyChanges(m, changes), isDirty: shapeChanged ? true : m.isDirty };
+        }])));
+    };
 
-            // AI Preview State
-            isAiPreviewMode: false,
-            aiBackgroundImage: null,
-            aiAnalysisResult: null,
+    /** サーバーの確定値を反映する。未送信の変更は上に重ねるので、入力中の値は消えない */
+    const applyServerMembers = (members: Member[]) => {
+        saveEpoch += 1;
+        const updaters = new Map<string, (member: Member) => Member>();
+        for (const server of members) {
+            if (!server?.id) continue;
+            savedEpochs.set(server.id, saveEpoch);
+            updaters.set(server.id, (m: Member) => queue.overlay(server.id, { ...m, ...server }));
+        }
+        patchDisplay(updaters);
+    };
 
-            setAiPreviewMode: (enabled, image, result) => set({
-                isAiPreviewMode: enabled,
-                aiBackgroundImage: image || null,
-                aiAnalysisResult: result || null
-            }),
+    /** 拒否された値を表示に残さない。続きの編集が残っていれば、その分は重ねたまま */
+    const revertToBaseline = (memberIds: string[]) => {
+        patchDisplay(new Map(memberIds.map(id => [id, (m: Member) => {
+            const baseline = queue.baselineOf(id);
+            return baseline ? queue.overlay(id, { ...m, ...baseline }) : m;
+        }])));
+    };
 
-            // Global View State
-            showAllFloors: false,
-            toggleShowAllFloors: () => set((state) => ({ showAllFloors: !state.showAllFloors })),
+    const scheduleGeometryRefresh = (memberId: string) => {
+        const running = geometryTimers.get(memberId);
+        if (running) clearTimeout(running);
+        geometryTimers.set(memberId, setTimeout(async () => {
+            geometryTimers.delete(memberId);
+            // 入力の続きがある間は読まない。応答で打ち始めた値を戻さないため
+            if (queue.isPending(memberId)) {
+                scheduleGeometryRefresh(memberId);
+                return;
+            }
+            const startedAt = saveEpoch;
+            try {
+                const fresh = (await membersApi.get(memberId))?.data as Member | undefined;
+                if (!fresh?.id || (savedEpochs.get(memberId) ?? 0) > startedAt) return;
+                patchDisplay(new Map([[memberId, (m: Member) => queue.overlay(memberId, { ...m, ...fresh, isDirty: false })]]));
+            } catch {
+                // 再取得の失敗は致命的でない（次の積算か再読込で揃う）
+            }
+        }, GEOMETRY_REFRESH_MS));
+    };
 
-            // Calculation Mode Implementation
-            calculationMode: 'standard',
-            calculationResult: null,
+    const afterSaved = (changesList: MemberChanges[]) => {
+        if (get().lastSaveError) set({ lastSaveError: null });
+        // 要再計算の印はサーバーが立てる。面積の「変更前の値」の表示はこれを読む
+        if (changesList.some(changes => Object.keys(changes).some(key => !NON_QUANTITY_FIELDS.has(key)))) {
+            void get().refreshProjectStatus();
+        }
+    };
 
-            setCalculationMode: (mode) => {
-                set({ calculationMode: mode });
-                void get().fetchCalculation();
-            },
-
-            fetchCalculation: async (projectId) => {
-                const state = get();
-                const requestedProjectId = projectId ?? state.currentProject?.id;
-                if (!requestedProjectId) return;
-                const requestedMode = state.calculationMode;
-                const isCurrentRequestScope = () => {
-                    const current = get();
-                    return current.currentProject?.id === requestedProjectId
-                        && current.calculationMode === requestedMode;
-                };
-
-                try {
-                    set({ isLoading: true });
-                    const res = await calculationApi.get(requestedProjectId, requestedMode);
-                    // 案件移動または積算モード変更後に戻った古い応答で、現在の表示を上書きしない。
-                    if (!isCurrentRequestScope()) return;
-                    set({ calculationResult: res.data });
-                } catch (e) {
-                    if (isCurrentRequestScope()) {
-                        notifyApiError(e, { fallback: '計算データの取得に失敗しました' });
-                    }
-                    // Don't set global error to avoid blocking UI, just log it or show partial data notification
-                } finally {
-                    // 新しい案件・モードの通信中表示を、古い要求の完了で消さない。
-                    if (isCurrentRequestScope()) set({ isLoading: false });
-                }
-            },
-
-            fetchProject: async (projectId, options) => {
-                const onlyIfCurrent = options?.onlyIfCurrent === true;
-                const isCurrentProject = () => get().currentProject?.id === projectId;
-                if (onlyIfCurrent && !isCurrentProject()) return false;
-
-                try {
-                    set({ isLoading: true });
-                    const res = await projectsApi.get(projectId);
-                    // 取込中に案件AからBへ移動した場合、遅れて戻ったAの応答を適用しない。
-                    if (onlyIfCurrent && !isCurrentProject()) return false;
-                    set({ currentProject: res.data, error: null });
-                    // Also refresh calculation
-                    void get().fetchCalculation(projectId);
-                    return true;
-                } catch {
-                    if (!onlyIfCurrent || isCurrentProject()) {
-                        set({ error: "プロジェクトデータの再読み込みに失敗しました。ページを再読み込みしてください。" });
-                    }
-                    return false;
-                } finally {
-                    if (!onlyIfCurrent || isCurrentProject()) set({ isLoading: false });
-                }
-            },
-
-            setFloorMembers: (floorId, members) => set((state) => {
-                if (!state.currentProject) return state;
-
-                const updatedFloors = state.currentProject.floors.map(floor => {
-                    if (floor.id === floorId) {
-                        return { ...floor, members };
-                    }
-                    return floor;
-                });
-
+    /**
+     * 保存の失敗の共通処理。項目の競合は確認画面へ（通知だけで済ませない）。
+     * それ以外は理由を通知して、画面をサーバーの正へ戻す。
+     */
+    const handleSaveFailure = async (
+        items: MemberConflictItem[],
+        error: unknown,
+        options: { label: string; allowOverwrite?: boolean; fallback?: string; refetch?: boolean },
+    ): Promise<{ conflict: boolean }> => {
+        const conflict = memberConflictOf(error);
+        if (conflict) {
+            const currentById = new Map(conflict.members.map(m => [m.id, m]));
+            patchDisplay(new Map(items.map(({ memberId }) => [memberId, (m: Member) => {
+                const baseline = queue.baselineOf(memberId) ?? m;
+                const current = currentById.get(memberId);
+                // 続きの編集が残っている時は基準を進めない（memberSaveQueue の説明を参照）
+                if (!current || queue.hasQueuedWork(memberId)) return queue.overlay(memberId, { ...m, ...baseline });
+                return { ...m, ...baseline, ...current };
+            }])));
+            const rows: MemberConflictRow[] = conflict.conflicts.map(row => {
+                const current = currentById.get(row.member_id);
+                const field = row.field;
                 return {
-                    currentProject: {
-                        ...state.currentProject,
-                        floors: updatedFloors
-                    }
+                    memberId: row.member_id,
+                    memberName: row.member_name ?? current?.name ?? '',
+                    field,
+                    propertyKey: row.property_key ?? null,
+                    expected: row.expected ?? null,
+                    current: row.current ?? null,
+                    requested: row.requested ?? null,
+                    currentMissing: !!current?.input_status?.missing_fields?.includes(field),
                 };
-            }),
+            });
+            conflictSeq += 1;
+            set(s => ({
+                memberConflicts: [...s.memberConflicts, {
+                    id: conflictSeq,
+                    label: options.label,
+                    items,
+                    conflicts: rows,
+                    allowOverwrite: options.allowOverwrite !== false,
+                }],
+            }));
+            return { conflict: true };
+        }
+        notifyApiError(error, { fallback: options.fallback });
+        set({ lastSaveError: formatApiError(error, options.fallback) });
+        const ids = items.map(item => item.memberId);
+        revertToBaseline(ids);
+        const projectId = get().currentProject?.id;
+        // 拒否の理由（承認済み・ロック）が部材以外にも及ぶので案件ごと取り直す
+        if (projectId && options.refetch !== false) await get().fetchProject(projectId);
+        return { conflict: false };
+    };
 
-            // Safety Actions Implementation
-            // Safety Actions Implementation
-            toggleLock: async (memberId) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
+    const queue = createMemberSaveQueue<Member>({
+        send: async (memberId, payload) => {
+            const res = await membersApi.patch(memberId, {
+                changes: sendableChanges(payload.changes),
+                expected: payload.expected,
+            });
+            return res.data as Member;
+        },
+        settle: async (memberId, result, hint) => {
+            if (result.ok && result.member) {
+                applyServerMembers([result.member]);
+                afterSaved([result.sent.changes]);
+                if (Object.keys(result.sent.changes).some(key => GEOMETRY_FIELDS.has(key))) {
+                    scheduleGeometryRefresh(memberId);
+                }
+                return;
+            }
+            const memberName = locate(memberId)?.member.name ?? '';
+            await handleSaveFailure(
+                [{ memberId, memberName, changes: result.sent.changes }],
+                result.error,
+                { label: hint?.label ?? '編集', fallback: hint?.fallback },
+            );
+        },
+        onPendingChange: pending => set({ hasPendingSaves: pending }),
+    });
 
-                // Find member to get current state
-                let targetMember: Member | undefined;
-                state.currentProject.floors.some(f => {
-                    if (f.id === state.currentFloorId) {
-                        targetMember = f.members.find(m => m.id === memberId);
-                        return true;
-                    }
-                    return false;
-                });
+    /** 入力確認フォームと入力確認の保存。順番を待って 1 要求で送り、失敗は共通の処理へ */
+    const saveReviewedInput = async (
+        memberId: string,
+        updates: Partial<Member>,
+        options: { confirm: boolean; seen?: MemberReviewSeen },
+    ): Promise<Member | null> => {
+        const { confirm, seen } = options;
+        const project = get().currentProject;
+        const found = locate(memberId);
+        if (!project || !found || found.member.is_deleted) return null;
+        if (found.member.is_locked) {
+            if (!confirm) toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
+            return null;
+        }
+        const { member, floorId } = found;
+        const changes = memberDiff(member, updates);
+        if (!confirm && Object.keys(changes).length === 0) return member;
+        historySeq += 1;
+        const seq = historySeq;
 
-                if (!targetMember) return;
-
-                const newLockedState = !targetMember.is_locked;
-
-                // Optimistic Update
-                set((state) => {
-                    if (!state.currentProject || !state.currentFloorId) return state;
-                    const updatedFloors = state.currentProject.floors.map(floor => {
-                        if (floor.id === state.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                if (m.id === memberId) return { ...m, is_locked: newLockedState };
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-                    return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                });
-
-                // API Call
+        interface ReviewOutcome { saved?: Member; error?: unknown; sent: SentPayload }
+        let result: Member | null = null;
+        const promise = queue.runExclusive<ReviewOutcome>(
+            [{ id: memberId, changes, baseline: member }],
+            async baselines => {
+                const baseline = baselines.get(memberId) as Member;
+                const sent: SentPayload = { changes, expected: reviewExpected(baseline, changes, seen) };
+                // 確認は画面が見ていた入力に対して行う。他の人の変更を見ないまま確認済みにしない。
+                // 確認の指定がない通常の保存は、フォームから来た時だけ指紋で照合する
+                const fingerprint = seen?.inputFingerprint
+                    ?? (confirm ? baseline.input_status?.input_fingerprint ?? null : null);
                 try {
-                    await membersApi.update(memberId, { ...targetMember, is_locked: newLockedState });
-                    toast.success(newLockedState ? "部材をロックしました" : "部材のロックを解除しました");
-                } catch (e) {
-                    notifyApiError(e, { fallback: 'ロック状態の変更に失敗しました' });
-                    // Revert on error (optional but recommended for robustness)
-                    set((state) => {
-                        if (!state.currentProject || !state.currentFloorId) return state;
-                        const updatedFloors = state.currentProject.floors.map(floor => {
-                            if (floor.id === state.currentFloorId) {
-                                const updatedMembers = floor.members.map(m => {
-                                    if (m.id === memberId) return { ...m, is_locked: !newLockedState };
-                                    return m;
-                                });
-                                return { ...floor, members: updatedMembers };
-                            }
-                            return floor;
-                        });
-                        return { currentProject: { ...state.currentProject, floors: updatedFloors } };
+                    const res = await membersApi.patch(memberId, {
+                        changes: sendableChanges(changes),
+                        expected: sent.expected,
+                        ...(confirm ? { confirm_input: true } : {}),
+                        ...(confirm || fingerprint ? { expected_input_fingerprint: fingerprint } : {}),
                     });
-                }
-            },
-
-            updateMember: async (memberId, updates) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return false;
-
-                // Find member
-                let targetMember: Member | undefined;
-                state.currentProject.floors.some(f => {
-                    if (f.id === state.currentFloorId) {
-                        targetMember = f.members.find(m => m.id === memberId);
-                        return true;
-                    }
-                    return false;
-                });
-
-                if (!targetMember) return false;
-
-                // Verified Lock Check（無通知 return は phantom 値の温床なので必ず通知する）
-                if (targetMember.is_locked) {
-                    toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
-                    return false;
-                }
-
-                // Stale Data Pattern: Mark as dirty if geometry-affecting properties changed
-                const geometryKeys = ['pos_x', 'pos_y', 'pos_z', 'width', 'height', 'depth', 'geometry', 'offset_x', 'offset_y', 'offset_z', 'grid_id_x', 'grid_id_y', 'properties'];
-                const isGeometryChange = geometryKeys.some(key => key in updates);
-
-                const updatedMember = {
-                    ...targetMember,
-                    ...updates,
-                    isDirty: isGeometryChange ? true : targetMember.isDirty // Preserve existing dirty state if not a geometry change
-                };
-
-                // Optimistic Update
-                set((state) => {
-                    if (!state.currentProject || !state.currentFloorId) {
-                        return state;
-                    }
-
-                    const updatedFloors = state.currentProject.floors.map(floor => {
-                        if (floor.id === state.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                if (m.id === memberId) {
-                                    return updatedMember;
-                                }
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-
-                    return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                });
-
-                // API Call
-                try {
-                    const res = await membersApi.update(memberId, { ...updatedMember, confirm_input: false });
-                    // サーバ確定値で store を上書きする:
-                    // - resolve_dimensions のマスター値補完（0入力→マスター値）を画面に反映
-                    // - バックエンドの増分再計算（recalculate_member_cluster）後の面積を拾う
-                    const serverMember = res?.data;
-                    if (serverMember && serverMember.id) {
-                        const apply = (m: Member) => (m.id === memberId ? { ...m, ...serverMember } : m);
-                        set((s) => {
-                            if (!s.currentProject) return s;
-                            return {
-                                currentProject: {
-                                    ...s.currentProject,
-                                    floors: s.currentProject.floors.map(f => ({
-                                        ...f, members: f.members.map(apply),
-                                    })),
-                                },
-                            };
-                        });
-                    }
-                    // 寸法・座標変更時はバックエンドが background で周辺クラスタを
-                    // 再計算するため、少し待ってから該当部材だけ再取得して面積を最新化する
-                    if (isGeometryChange) {
-                        setTimeout(async () => {
-                            try {
-                                const fresh = await membersApi.get(memberId);
-                                const freshMember = fresh?.data;
-                                if (!freshMember?.id) return;
-                                set((s) => {
-                                    if (!s.currentProject) return s;
-                                    return {
-                                        currentProject: {
-                                            ...s.currentProject,
-                                            floors: s.currentProject.floors.map(f => ({
-                                                ...f,
-                                                members: f.members.map(m =>
-                                                    m.id === memberId ? { ...m, ...freshMember, isDirty: false } : m
-                                                ),
-                                            })),
-                                        },
-                                    };
-                                });
-                            } catch {
-                                // 再取得失敗は致命的でない（次回の積算実行/リロードで整合する）
-                            }
-                        }, 2500);
-                    }
-                } catch (e) {
-                    // 2026-08-03 段階4 是正: 旧実装は `toast.error("部材の更新に失敗しました")`
-                    // だけで、コード内コメントのとおり "Revert logic omitted for brevity"
-                    // ＝**楽観更新を巻き戻さなかった**。DB は拒否したのに画面には
-                    // 編集後の値が残る＝「黙って動いたように見える」という、この製品が
-                    // 潰そうとした沈黙の裏返しが起きていた（承認済み 409・人手ロック・
-                    // 部材型別の寸法上限 400 のいずれでも発生）。
-                    //
-                    // (1) サーバの本文をそのまま出す（何をすれば直るかが書いてある）
-                    notifyApiError(e);
-                    // (2) 画面をサーバの正へ戻す。個別に元値へ差し替えるのではなく
-                    //     案件ごと取り直すのは、拒否の理由（承認済み・ロック）が
-                    //     部材以外の状態にも及ぶため（承認バッジ・要再計算の印）
-                    await get().fetchProject(state.currentProject.id);
-                    return false;
-                }
-
-                // 寸法を直したらサーバ側で「要再計算」が立つ。
-                // 旧実装は成功時に fetchProject を呼ばなかったため、
-                // 表計算のセル編集（最も多い変更経路）ではバッジが画面に出なかった
-                // ＝『寸法を直す → そのまま内訳書/PDF を出す』で古い数量が無警告で出た。
-                // 数量に効く変更のときだけ案件の状態を取り直す（毎回だと重い）。
-                if (isGeometryChange) {
-                    void get().refreshProjectStatus();
-                }
-                return true;
-            },
-
-            confirmMemberInput: async (memberId, updates = {}) => {
-                const project = get().currentProject;
-                const member = project?.floors.flatMap(f => f.members).find(m => m.id === memberId);
-                if (!project || !member || member.is_locked || member.is_deleted) return false;
-                try {
-                    const response = await membersApi.confirmInput(memberId, { ...member, ...updates });
-                    const saved = response.data as Member;
-                    if (!saved?.id || !isInputConfirmed(saved)) throw new Error('入力確認が保存されませんでした。部材を再取得して確認してください。');
-                    set(s => !s.currentProject || s.currentProject.id !== project.id ? s : ({
-                        currentProject: { ...s.currentProject, floors: s.currentProject.floors.map(f => ({
-                            ...f, members: f.members.map(m => m.id === memberId ? { ...m, ...saved } : m),
-                        })) },
-                    }));
-                    void get().refreshProjectStatus();
-                    return true;
+                    const saved = res.data as Member;
+                    return { value: { saved, sent }, members: saved?.id ? [saved] : [] };
                 } catch (error) {
-                    notifyApiError(error);
-                    return false;
+                    return { value: { error, sent } };
                 }
             },
+            async outcome => {
+                if (outcome.saved?.id) {
+                    applyServerMembers([outcome.saved]);
+                    afterSaved([changes]);
+                    if (Object.keys(changes).some(key => GEOMETRY_FIELDS.has(key))) scheduleGeometryRefresh(memberId);
+                    const values = historyValues(changes, outcome.sent, outcome.saved);
+                    if (values) {
+                        pushHistory({
+                            seq, projectId: project.id, floorId,
+                            items: [{ memberId, memberName: outcome.saved.name ?? member.name, ...values }],
+                        });
+                    }
+                    if (confirm && !isInputConfirmed(outcome.saved)) {
+                        notifyApiError(new Error('入力確認が保存されませんでした。部材を再取得して確認してください。'));
+                        return;
+                    }
+                    result = outcome.saved;
+                    return;
+                }
+                await handleSaveFailure(
+                    [{ memberId, memberName: member.name, changes }],
+                    outcome.error ?? new Error('入力確認が保存されませんでした。部材を再取得して確認してください。'),
+                    confirm
+                        ? { label: '入力確認', allowOverwrite: false, refetch: false }
+                        : { label: '入力の保存' },
+                );
+            },
+        );
+        showOptimistic([{ memberId, changes }]);
+        await promise;
+        return result;
+    };
 
-            /** 案件の「要再計算」状態だけを取り直す（部材は触らない）
-             *
-             * fetchProject は案件全体を差し替えるため、編集直後に呼ぶと
-             * 入力中の状態やカーソルが飛ぶ。バッジ（calculation_stale_at）が
-             * 見ているのは案件の2列だけなので、そこだけ更新する。
-             */
-            refreshProjectStatus: async () => {
-                const project = get().currentProject;
-                if (!project) return;
+    const pushHistory = (entry: MemberHistoryEntry) => {
+        set(s => ({
+            // 別の部材の応答は前後するので、操作の順に並べる
+            historyPast: [...s.historyPast, entry].sort((a, b) => a.seq - b.seq).slice(-HISTORY_LIMIT),
+            historyFuture: [],
+        }));
+    };
+
+    const clearHistory = () => set({ historyPast: [], historyFuture: [], memberConflicts: [] });
+
+    const saveMember = (
+        memberId: string,
+        member: Member,
+        changes: MemberChanges,
+        options: { history: boolean; hint?: SaveHint; floorId: string },
+    ): Promise<SaveResult<Member>> => {
+        historySeq += 1;
+        const seq = historySeq;
+        const projectId = get().currentProject?.id ?? '';
+        const promise = queue.enqueue(memberId, changes, member, options.hint, result => {
+            if (!options.history || !result.ok || !result.member) return;
+            const values = historyValues(changes, result.sent, result.member);
+            if (values) {
+                pushHistory({
+                    seq, projectId, floorId: options.floorId,
+                    items: [{ memberId, memberName: result.member.name ?? member.name, ...values }],
+                });
+            }
+        });
+        showOptimistic([{ memberId, changes }]);
+        return promise;
+    };
+
+    interface BatchOutcome {
+        ok: boolean;
+        members?: Member[];
+        error?: unknown;
+        payloads: Map<string, SentPayload>;
+    }
+
+    /** 1 回の一括要求。対象の部材の順番を待ち、終わるまで個別の送信を止める */
+    const runBatch = (
+        floorId: string,
+        items: Array<{ memberId: string; member: Member; changes: MemberChanges; expected?: MemberChanges }>,
+        settle: (outcome: BatchOutcome) => void | Promise<void>,
+    ): Promise<BatchOutcome> => {
+        const promise = queue.runExclusive<BatchOutcome>(
+            items.map(item => ({ id: item.memberId, changes: item.changes, baseline: item.member })),
+            async baselines => {
+                const payloads = new Map<string, SentPayload>(items.map(item => [item.memberId, {
+                    changes: item.changes,
+                    expected: item.expected ?? expectedFor(baselines.get(item.memberId) as Member, item.changes),
+                }]));
                 try {
+                    const res = await membersApi.batchPatch(floorId, items.map(item => {
+                        const payload = payloads.get(item.memberId) as SentPayload;
+                        return {
+                            member_id: item.memberId,
+                            changes: sendableChanges(payload.changes),
+                            expected: payload.expected,
+                        };
+                    }));
+                    const members = res.data.members ?? [];
+                    return { value: { ok: true, members, payloads }, members };
+                } catch (error) {
+                    return { value: { ok: false, error, payloads } };
+                }
+            },
+            async outcome => {
+                if (outcome.ok) applyServerMembers(outcome.members ?? []);
+                await settle(outcome);
+            },
+        );
+        showOptimistic(items);
+        return promise;
+    };
+
+    /** 差分を作り終えた編集を 1 回の要求で保存する。取り消しは 1 段 */
+    const saveBatch = async (
+        floorId: string,
+        items: Array<{ memberId: string; member: Member; changes: MemberChanges }>,
+        label: string,
+        skipped: number,
+    ): Promise<MemberBatchResult> => {
+        if (items.length === 0) return { ok: true, updated: 0, skipped };
+        if (items.length > BATCH_LIMIT) {
+            toast.error(BATCH_TOO_LARGE);
+            set({ lastSaveError: BATCH_TOO_LARGE });
+            return { ok: false, updated: 0, skipped };
+        }
+        historySeq += 1;
+        const seq = historySeq;
+        const projectId = get().currentProject?.id ?? '';
+        let conflict = false;
+        const outcome = await runBatch(floorId, items, async result => {
+            if (result.ok) {
+                const saved = new Map((result.members ?? []).map(m => [m.id, m]));
+                const historyItems: MemberHistoryItem[] = [];
+                for (const item of items) {
+                    const server = saved.get(item.memberId);
+                    const values = server && historyValues(item.changes, result.payloads.get(item.memberId) as SentPayload, server);
+                    if (server && values) historyItems.push({ memberId: item.memberId, memberName: server.name ?? item.member.name, ...values });
+                }
+                if (historyItems.length > 0) pushHistory({ seq, projectId, floorId, items: historyItems });
+                afterSaved(items.map(item => item.changes));
+                return;
+            }
+            const failure = await handleSaveFailure(
+                items.map(item => ({ memberId: item.memberId, memberName: item.member.name, changes: item.changes })),
+                result.error,
+                { label },
+            );
+            conflict = failure.conflict;
+        });
+        return { ok: outcome.ok, updated: outcome.ok ? items.length : 0, skipped, conflict };
+    };
+
+    const applyHistory = async (direction: 'undo' | 'redo') => {
+        if (get().historyBusy) return;
+        const isUndo = direction === 'undo';
+        set({ historyBusy: true });
+        try {
+            // 未送信の分を待つ。入力欄の確定（blur）がここで履歴に積まれてから戻す
+            await queue.whenIdle();
+            const stack = isUndo ? get().historyPast : get().historyFuture;
+            const entry = stack[stack.length - 1];
+            const empty = isUndo ? '戻せる変更がありません' : 'やり直せる変更がありません';
+            if (!entry) {
+                toast.info(empty);
+                return;
+            }
+            const projectId = get().currentProject?.id;
+            if (entry.projectId !== projectId) {
+                clearHistory();
+                toast.info(empty);
+                return;
+            }
+            set(isUndo ? { historyPast: stack.slice(0, -1) } : { historyFuture: stack.slice(0, -1) });
+
+            const located = entry.items.map(item => ({ item, found: locate(item.memberId) }));
+            const missing = located.filter(l => !l.found);
+            if (missing.length > 0) {
+                toast.error(`${missing[0].item.memberName} はすでに削除されているため戻せません`);
+                return;
+            }
+            const confirmedBefore = new Set(
+                located.filter(l => isInputConfirmed(l.found!.member)).map(l => l.item.memberId),
+            );
+            const done = isUndo ? '元に戻しました' : 'やり直しました';
+            await runBatch(
+                entry.floorId,
+                located.map(({ item, found }) => ({
+                    memberId: item.memberId,
+                    member: found!.member,
+                    changes: isUndo ? item.before : item.after,
+                    expected: isUndo ? item.after : item.before,
+                })),
+                async result => {
+                    if (result.ok) {
+                        const saved = new Map((result.members ?? []).map(m => [m.id, m]));
+                        const lost = entry.items.some(item => {
+                            const server = saved.get(item.memberId);
+                            return confirmedBefore.has(item.memberId) && !!server && !isInputConfirmed(server);
+                        });
+                        // 通知は保存の成功を見てから出す。入力確認は人の明示操作なので戻さない
+                        toast.success(`${historyMessage(entry, done)}${lost ? '。入力確認はやり直してください' : ''}`);
+                        set(s => (isUndo
+                            ? { historyFuture: [...s.historyFuture, entry] }
+                            : { historyPast: [...s.historyPast, entry] }));
+                        afterSaved(entry.items.map(item => (isUndo ? item.before : item.after)));
+                        return;
+                    }
+                    const status = (result.error as { response?: { status?: number } } | null)?.response?.status;
+                    if (memberConflictOf(result.error)) {
+                        toast.error(isUndo ? '他の変更があるため戻せません' : '他の変更があるためやり直せません');
+                    }
+                    await handleSaveFailure(
+                        entry.items.map(item => ({
+                            memberId: item.memberId,
+                            memberName: item.memberName,
+                            changes: isUndo ? item.before : item.after,
+                        })),
+                        result.error,
+                        { label: isUndo ? '元に戻す' : 'やり直し' },
+                    );
+                    // 通信の失敗はもう一度押せるように戻す。サーバーの拒否は押し直しても通らないので捨てる
+                    const retryable = status === undefined || status === 401 || status >= 500;
+                    if (retryable) {
+                        set(s => (isUndo
+                            ? { historyPast: [...s.historyPast, entry] }
+                            : { historyFuture: [...s.historyFuture, entry] }));
+                    }
+                },
+            );
+        } finally {
+            set({ historyBusy: false });
+        }
+    };
+
+    /**
+     * 再取得の結果を反映する前に、未送信の入力を重ね、取得を始めた後に確定した保存を古い値で戻さない。
+     * どちらも無い時は取得値をそのまま使う。
+     */
+    function mergeFetched(fetched: Project, startedAt: number): Project {
+        const current = get().currentProject;
+        if (!current || current.id !== fetched.id) return fetched;
+        const shown = new Map<string, Member>();
+        for (const floor of current.floors ?? []) for (const m of floor.members ?? []) shown.set(m.id, m);
+        return {
+            ...fetched,
+            floors: (fetched.floors ?? []).map(floor => ({
+                ...floor,
+                members: (floor.members ?? []).map(m => {
+                    const onScreen = shown.get(m.id);
+                    if (onScreen && (savedEpochs.get(m.id) ?? 0) > startedAt) return onScreen;
+                    return queue.isPending(m.id) ? queue.overlay(m.id, { ...onScreen, ...m }) : m;
+                }),
+            })),
+        };
+    }
+
+    return {
+        // Initial State
+        currentProject: null,
+        currentFloorId: null,
+        selectedMemberIds: [],
+        viewMode: '2d',
+        isTableFocused: false,
+        isMeasurementMode: false,
+        drawMode: null,
+        isLoading: false,
+        error: null,
+        hasPendingSaves: false,
+        lastSaveError: null,
+        memberConflicts: [],
+        historyPast: [],
+        historyFuture: [],
+        historyBusy: false,
+
+        // Actions
+        setProject: (project) => {
+            if (project?.id !== get().currentProject?.id) clearHistory();
+            set({ currentProject: project });
+            // Reset calculation state when project changes
+            if (project) {
+                void get().fetchCalculation(project.id);
+            } else {
+                set({ calculationResult: null, isLoading: false });
+            }
+        },
+
+        setCurrentFloor: (floorId) => set({ currentFloorId: floorId }),
+
+        // キャンバスからの選択は「置き換え」（クリックのたびに増える追加式は
+        // 2026-07-28 監査で選択破綻の一因と確定。リスト側の追加選択は selectMember を継続使用）
+        setSelection: (memberIds) =>
+            set({ selectedMemberIds: Array.from(new Set(memberIds)) }),
+        selectMember: (memberId) =>
+            set((state) => ({
+                selectedMemberIds: [...state.selectedMemberIds, memberId],
+            })),
+
+        deselectMember: (memberId) =>
+            set((state) => ({
+                selectedMemberIds: state.selectedMemberIds.filter((id) => id !== memberId),
+            })),
+
+        clearSelection: () => set({ selectedMemberIds: [] }),
+
+        toggleViewMode: () =>
+            set((state) => ({
+                viewMode: state.viewMode === '2d' ? '3d' : '2d',
+            })),
+
+        setViewMode: (mode) => set({ viewMode: mode }),
+
+        // 表を主役にする/戻す。図面側の一時モード（計測・作図）は畳む
+        // ＝図面が見えないのにモードだけ生きている、を作らない
+        setTableFocused: (focused) => set(
+            focused
+                ? { isTableFocused: true, isMeasurementMode: false, drawMode: null }
+                : { isTableFocused: false }
+        ),
+
+        setMeasurementMode: (enabled) => set({ isMeasurementMode: enabled, drawMode: null }),
+        setDrawMode: (type) => set({ drawMode: type, isMeasurementMode: false }),
+
+        setLoading: (loading) => set({ isLoading: loading }),
+
+        setError: (error) => set({ error }),
+
+        // AI Preview State
+        isAiPreviewMode: false,
+        aiBackgroundImage: null,
+        aiAnalysisResult: null,
+
+        setAiPreviewMode: (enabled, image, result) => set({
+            isAiPreviewMode: enabled,
+            aiBackgroundImage: image || null,
+            aiAnalysisResult: result || null
+        }),
+
+        // Global View State
+        showAllFloors: false,
+        toggleShowAllFloors: () => set((state) => ({ showAllFloors: !state.showAllFloors })),
+
+        // Calculation Mode Implementation
+        calculationMode: 'standard',
+        calculationResult: null,
+
+        setCalculationMode: (mode) => {
+            set({ calculationMode: mode });
+            void get().fetchCalculation();
+        },
+
+        fetchCalculation: async (projectId) => {
+            const state = get();
+            const requestedProjectId = projectId ?? state.currentProject?.id;
+            if (!requestedProjectId) return;
+            const requestedMode = state.calculationMode;
+            const isCurrentRequestScope = () => {
+                const current = get();
+                return current.currentProject?.id === requestedProjectId
+                    && current.calculationMode === requestedMode;
+            };
+
+            try {
+                set({ isLoading: true });
+                const res = await calculationApi.get(requestedProjectId, requestedMode);
+                // 案件移動または積算モード変更後に戻った古い応答で、現在の表示を上書きしない。
+                if (!isCurrentRequestScope()) return;
+                set({ calculationResult: res.data });
+            } catch (e) {
+                if (isCurrentRequestScope()) {
+                    notifyApiError(e, { fallback: '計算データの取得に失敗しました' });
+                }
+                // Don't set global error to avoid blocking UI, just log it or show partial data notification
+            } finally {
+                // 新しい案件・モードの通信中表示を、古い要求の完了で消さない。
+                if (isCurrentRequestScope()) set({ isLoading: false });
+            }
+        },
+
+        fetchProject: async (projectId, options) => {
+            const onlyIfCurrent = options?.onlyIfCurrent === true;
+            const isCurrentProject = () => get().currentProject?.id === projectId;
+            if (onlyIfCurrent && !isCurrentProject()) return false;
+
+            const startedAt = saveEpoch;
+            try {
+                set({ isLoading: true });
+                const res = await projectsApi.get(projectId);
+                // 取込中に案件AからBへ移動した場合、遅れて戻ったAの応答を適用しない。
+                if (onlyIfCurrent && !isCurrentProject()) return false;
+                if (!isCurrentProject()) clearHistory();
+                set({ currentProject: mergeFetched(res.data as Project, startedAt), error: null });
+                // Also refresh calculation
+                void get().fetchCalculation(projectId);
+                return true;
+            } catch {
+                if (!onlyIfCurrent || isCurrentProject()) {
+                    set({ error: "プロジェクトデータの再読み込みに失敗しました。ページを再読み込みしてください。" });
+                }
+                return false;
+            } finally {
+                if (!onlyIfCurrent || isCurrentProject()) set({ isLoading: false });
+            }
+        },
+
+        setFloorMembers: (floorId, members) => set((state) => {
+            if (!state.currentProject) return state;
+
+            const updatedFloors = state.currentProject.floors.map(floor => {
+                if (floor.id === floorId) {
+                    // 未送信の入力は上に重ねる（再取得で消さない）
+                    return { ...floor, members: members.map(m => queue.overlay(m.id, m)) };
+                }
+                return floor;
+            });
+
+            return {
+                currentProject: {
+                    ...state.currentProject,
+                    floors: updatedFloors
+                }
+            };
+        }),
+
+        // ロックは取り消しの対象にしない（サーバーの操作の取り消しと同じ）。
+        // ロック中の更新を止める確認も、ロックの解除には当てない
+        toggleLock: async (memberId) => {
+            const found = locate(memberId);
+            if (!found) return;
+            const locked = !found.member.is_locked;
+            const result = await saveMember(memberId, found.member, { is_locked: locked }, {
+                history: false, floorId: found.floorId,
+                hint: { fallback: 'ロック状態の変更に失敗しました', label: 'ロック' },
+            });
+            if (result.ok) toast.success(locked ? "部材をロックしました" : "部材のロックを解除しました");
+        },
+
+        updateMember: async (memberId, updates) => {
+            const found = locate(memberId);
+            if (!found) return false;
+
+            // Verified Lock Check（無通知 return は phantom 値の温床なので必ず通知する）
+            if (found.member.is_locked) {
+                toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
+                return false;
+            }
+
+            const changes = memberDiff(found.member, updates);
+            if (Object.keys(changes).length === 0) return true;
+
+            const result = await saveMember(memberId, found.member, changes, { history: true, floorId: found.floorId });
+            return result.ok;
+        },
+
+        updateMembersBatch: async (edits, options) => {
+            const project = get().currentProject;
+            const floor = project?.floors.find(f => f.id === get().currentFloorId);
+            if (!project || !floor) return { ok: false, updated: 0, skipped: edits.length };
+            const byId = new Map(floor.members.map(m => [m.id, m]));
+            const merged = new Map<string, Record<string, unknown>>();
+            for (const edit of edits) merged.set(edit.memberId, { ...merged.get(edit.memberId), ...edit.updates });
+
+            let skipped = 0;
+            const items: Array<{ memberId: string; member: Member; changes: MemberChanges }> = [];
+            merged.forEach((updates, memberId) => {
+                const member = byId.get(memberId);
+                if (!member || member.is_locked || member.is_deleted) {
+                    skipped += 1;
+                    return;
+                }
+                const changes = memberDiff(member, updates);
+                if (Object.keys(changes).length > 0) items.push({ memberId, member, changes });
+            });
+            if (skipped > 0) toast.warning(`${skipped} 件はロック中／削除済みのため変更していません`);
+            return saveBatch(floor.id, items, options?.label ?? '一括の編集', skipped);
+        },
+
+        resolveMemberConflict: async (groupId, choice) => {
+            const group = get().memberConflicts.find(g => g.id === groupId);
+            if (!group) return;
+            set(s => ({ memberConflicts: s.memberConflicts.filter(g => g.id !== groupId) }));
+            if (choice === 'discard') return;
+
+            const conflicted = new Set(group.conflicts.map(row =>
+                `${row.memberId}:${row.field}:${row.propertyKey ?? ''}`));
+            const floorIds = new Set<string>();
+            const items: Array<{ memberId: string; member: Member; changes: MemberChanges }> = [];
+            for (const item of group.items) {
+                const found = locate(item.memberId);
+                if (!found) continue;
+                floorIds.add(found.floorId);
+                let changes = item.changes;
+                if (choice === 'keep-others') {
+                    changes = {};
+                    for (const [field, value] of Object.entries(item.changes)) {
+                        if (field !== 'properties') {
+                            if (!conflicted.has(`${item.memberId}:${field}:`)) changes[field] = value;
+                            continue;
+                        }
+                        const kept = Object.fromEntries(Object.entries(value as object).filter(([key]) =>
+                            !conflicted.has(`${item.memberId}:properties:${key}`)));
+                        if (Object.keys(kept).length > 0) changes.properties = kept;
+                    }
+                }
+                const diff = memberDiff(found.member, changes, { partialProperties: true });
+                if (Object.keys(diff).length > 0) items.push({ memberId: item.memberId, member: found.member, changes: diff });
+            }
+            const [floorId] = Array.from(floorIds);
+            if (!floorId) return;
+            const result = await saveBatch(floorId, items, group.label, 0);
+            if (result.ok && result.updated > 0) toast.success(`${result.updated} 件を保存しました`);
+        },
+
+        undoMemberEdit: () => applyHistory('undo'),
+        redoMemberEdit: () => applyHistory('redo'),
+
+        dropMemberHistory: (memberIds) => {
+            const removed = new Set(memberIds);
+            const prune = (entries: MemberHistoryEntry[]) => entries
+                .map(entry => ({ ...entry, items: entry.items.filter(item => !removed.has(item.memberId)) }))
+                .filter(entry => entry.items.length > 0);
+            set(s => ({ historyPast: prune(s.historyPast), historyFuture: prune(s.historyFuture) }));
+        },
+
+        confirmMemberInput: async (memberId, updates = {}) =>
+            (await saveReviewedInput(memberId, updates, { confirm: true })) !== null,
+
+        submitMemberReview: saveReviewedInput,
+
+        /** 案件の「要再計算」状態だけを取り直す（部材は触らない）
+         *
+         * fetchProject は案件全体を差し替えるため、編集直後に呼ぶと
+         * 入力中の状態やカーソルが飛ぶ。バッジ（calculation_stale_at）が
+         * 見ているのは案件の2列だけなので、そこだけ更新する。
+         * 続けて保存した時は 1 本にまとめ、最後の保存の後に必ず読み直す。
+         */
+        refreshProjectStatus: async () => {
+            if (statusInFlight) {
+                statusAgain = true;
+                return;
+            }
+            statusInFlight = true;
+            try {
+                do {
+                    statusAgain = false;
+                    const project = get().currentProject;
+                    if (!project) return;
                     const res = await projectsApi.get(project.id);
                     const fresh = res?.data;
                     if (!fresh) return;
@@ -659,298 +1185,91 @@ export const useProjectStore = create<ProjectState>()(
                             },
                         };
                     });
-                } catch {
-                    // 状態表示の更新失敗は編集そのものを止めない（次の操作で整合する）
-                }
-            },
+                } while (statusAgain);
+            } catch {
+                // 状態表示の更新失敗は編集そのものを止めない（次の操作で整合する）
+            } finally {
+                statusInFlight = false;
+            }
+        },
 
-            updateMembersBy: async (filter, updates) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return true;
+        updateMembersBy: async (filter, updates) => {
+            const state = get();
+            const currentFloor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
+            if (!currentFloor) return true;
 
-                // Find target members in current floor
-                const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
-                if (!currentFloor) return true;
+            const memberRecord = (m: Member) => m as unknown as Record<string, unknown>;
+            const targets = currentFloor.members.filter(m =>
+                Object.entries(filter).every(([key, value]) => memberRecord(m)[key] === value)
+            );
+            if (targets.length === 0) return true;
 
-                const memberRecord = (m: Member) => m as unknown as Record<string, unknown>;
-                const targetMembers = currentFloor.members.filter(m =>
-                    Object.entries(filter).every(([key, value]) => memberRecord(m)[key] === value)
-                );
+            const result = await get().updateMembersBatch(
+                targets.map(m => ({ memberId: m.id, updates })),
+                { label: 'グループの編集' },
+            );
+            return result.ok;
+        },
 
-                if (targetMembers.length === 0) return true;
+        softDeleteMember: async (memberId) => {
+            const found = locate(memberId);
+            if (!found) return;
+            if (found.member.is_locked) {
+                toast.warning("この部材はロック中のため変更できません（🔒を解除してください）");
+                return;
+            }
+            const result = await saveMember(memberId, found.member, { is_deleted: true }, {
+                history: true, floorId: found.floorId,
+                hint: { fallback: '削除に失敗しました', label: '削除' },
+            });
+            if (result.ok) toast.success("部材をゴミ箱に移動しました");
+        },
 
+        restoreMember: async (memberId) => {
+            const found = locate(memberId);
+            if (!found) return;
+            const result = await saveMember(memberId, found.member, { is_deleted: false }, {
+                history: true, floorId: found.floorId,
+                hint: { fallback: '復元に失敗しました', label: '復元' },
+            });
+            if (result.ok) toast.success("部材を復元しました");
+        },
 
-                // Optimistic Update
-                set((state) => {
-                    if (!state.currentProject || !state.currentFloorId) return state;
-
-                    const updatedFloors = state.currentProject.floors.map(floor => {
-                        if (floor.id === state.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                // Check if this member is one of the targets
-                                if (targetMembers.some(t => t.id === m.id)) {
-                                    // Lock check inside optimistic update to prevent UI flicker
-                                    if (m.is_locked) return m;
-                                    return { ...m, ...updates, isDirty: true };
-                                }
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-                    return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                });
-
-                // API Calls (Parallel)
-                // Note: For large datasets, this should be a bulk API endpoint.
-                // Current approach is OK for < 100 items.
-                // 2026-08-03 段階4 是正: 旧実装は個別失敗を
-                // `catch { /* 個別失敗はサイレント（全体トーストで通知済み） */ }` と
-                // していたが、呼び出し側（貼り付け）が出すのは**成功トーストだけ**で、
-                // 失敗を伝えるトーストは存在しなかった。グループ表示の貼り付けは
-                // 代表行1行が同名・同種別の全部材へ波及するため、
-                // 無音のまま多数の部材が拒否されても『N セルに貼り付けました』
-                // だけが出て、値も画面に残っていた。
-                let failed = 0;
-                let firstError: unknown = null;
-                const promises = targetMembers.map(async (member) => {
-                    if (member.is_locked) return;
-                    try {
-                        await membersApi.update(member.id, { ...member, ...updates });
-                    } catch (e) {
-                        failed += 1;
-                        if (firstError === null) firstError = e;
-                    }
-                });
-
-                await Promise.all(promises);
-
-                if (failed > 0) {
-                    // 何件・なぜ失敗したかを出し、画面をサーバの正へ戻す
-                    // （拒否された値が画面に残るのが一番危ない）
-                    toast.error(
-                        `${failed}件の部材を保存できませんでした: ${formatApiError(firstError)}`
-                    );
-                    await get().fetchProject(state.currentProject.id);
-                    return false;
-                }
-                void get().refreshProjectStatus();
-                return true;
-            },
-
-            softDeleteMember: async (memberId) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
-
-                // Find member
-                let targetMember: Member | undefined;
-                state.currentProject.floors.some(f => {
-                    if (f.id === state.currentFloorId) {
-                        targetMember = f.members.find(m => m.id === memberId);
-                        return true;
-                    }
-                    return false;
-                });
-
-                if (!targetMember) return;
-
-                if (targetMember.is_locked) {
-                    return;
-                }
-
-                // Optimistic Update
-                set((state) => {
-                    if (!state.currentProject || !state.currentFloorId) return state;
-                    const updatedFloors = state.currentProject.floors.map(floor => {
-                        if (floor.id === state.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                if (m.id === memberId) return { ...m, is_deleted: true };
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-                    return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                });
-
-                // API Call
-                try {
-                    await membersApi.update(memberId, { ...targetMember, is_deleted: true });
-                    toast.success("部材をゴミ箱に移動しました");
-                } catch (e) {
-                    notifyApiError(e, { fallback: '削除に失敗しました' });
-                    // Revert
-                    set((state) => {
-                        if (!state.currentProject || !state.currentFloorId) return state;
-                        const updatedFloors = state.currentProject.floors.map(floor => {
-                            if (floor.id === state.currentFloorId) {
-                                const updatedMembers = floor.members.map(m => {
-                                    if (m.id === memberId) return { ...m, is_deleted: false };
-                                    return m;
-                                });
-                                return { ...floor, members: updatedMembers };
-                            }
-                            return floor;
-                        });
-                        return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                    });
-                }
-            },
-
-            restoreMember: async (memberId) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return;
-
-                // Find member
-                let targetMember: Member | undefined;
-                state.currentProject.floors.some(f => {
-                    if (f.id === state.currentFloorId) {
-                        targetMember = f.members.find(m => m.id === memberId);
-                        return true;
-                    }
-                    return false;
-                });
-
-                if (!targetMember) return;
-
-                // Optimistic Update
-                set((state) => {
-                    if (!state.currentProject || !state.currentFloorId) return state;
-                    const updatedFloors = state.currentProject.floors.map(floor => {
-                        if (floor.id === state.currentFloorId) {
-                            const updatedMembers = floor.members.map(m => {
-                                if (m.id === memberId) return { ...m, is_deleted: false };
-                                return m;
-                            });
-                            return { ...floor, members: updatedMembers };
-                        }
-                        return floor;
-                    });
-                    return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                });
-
-                // API Call
-                try {
-                    await membersApi.update(memberId, { ...targetMember, is_deleted: false });
-                    toast.success("部材を復元しました");
-                } catch (e) {
-                    notifyApiError(e, { fallback: '復元に失敗しました' });
-                    // Revert
-                    set((state) => {
-                        if (!state.currentProject || !state.currentFloorId) return state;
-                        const updatedFloors = state.currentProject.floors.map(floor => {
-                            if (floor.id === state.currentFloorId) {
-                                const updatedMembers = floor.members.map(m => {
-                                    if (m.id === memberId) return { ...m, is_deleted: true };
-                                    return m;
-                                });
-                                return { ...floor, members: updatedMembers };
-                            }
-                            return floor;
-                        });
-                        return { currentProject: { ...state.currentProject, floors: updatedFloors } };
-                    });
-                }
-            },
-
-            // Visibility Control
-            hiddenTypes: [],
-            toggleMemberTypeVisibility: (type) => set((state) => {
-                const isHidden = state.hiddenTypes.includes(type);
-                return {
-                    hiddenTypes: isHidden
-                        ? state.hiddenTypes.filter(t => t !== type)
-                        : [...state.hiddenTypes, type]
-                };
-            }),
-            showAllMemberTypes: () => set({ hiddenTypes: [] }),
-
-            // S1-1: AI Vision 確信度レビュー
-            isAiReviewMode: false,
-            confidenceThreshold: 0.7,
-            setAiReviewMode: (enabled) => set({ isAiReviewMode: enabled }),
-            setConfidenceThreshold: (threshold) => set({ confidenceThreshold: threshold }),
-
-            // WS-C: 実行中AI取込タスクの追跡（書き込み元は importTaskWatcher のみ）
-            activeImportTask: null,
-            setActiveImportTask: (task) => set({ activeImportTask: task }),
-            bulkConfirmMembers: async (memberIds) => {
-                const state = get();
-                const requested = [...new Set(memberIds)];
-                const currentFloor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
-                const targets = currentFloor?.members.filter(m => requested.includes(m.id)
-                    && !m.is_locked && !m.is_deleted && !isInputConfirmed(m)
-                    && (!m.input_status || m.input_status.can_confirm)) ?? [];
-                let confirmed = 0;
-                // 同時に大量の増分再計算を起こさず、各サーバ応答を確定してから次へ進む。
-                for (const member of targets) {
-                    if (await get().confirmMemberInput(member.id)) confirmed++;
-                }
-                return { confirmed, failed: targets.length - confirmed, skipped: requested.length - targets.length };
-            },
-
-            bulkUpdateClassification: async (memberIds, updates) => {
-                const state = get();
-                if (!state.currentProject || !state.currentFloorId) return 0;
-                if (memberIds.length === 0) return 0;
-                // bottom_face_policy は null（自動へ戻す）が有効値なので、
-                // 値の真偽でなくキーの有無で「指定された」ことを判定する
-                if (!updates.formwork_type && !updates.location_type
-                    && !('bottom_face_policy' in updates)) return 0;
-
-                const currentFloor = state.currentProject.floors.find(f => f.id === state.currentFloorId);
-                if (!currentFloor) return 0;
-
-                // ロック中（人間確定値）はサーバ側でも除外される。
-                // 画面だけ変わって保存されない状態を作らないよう、ここでも同じ条件で外す
-                const targets = currentFloor.members.filter(m =>
-                    memberIds.includes(m.id) && !m.is_locked && !m.is_deleted
-                );
-                if (targets.length === 0) return 0;
-
-                const floorId = state.currentFloorId;
-                const targetIds = new Set(targets.map(m => m.id));
-
-                // Optimistic Update（区分は面積を変えないので isDirty にしない）
-                set((s) => {
-                    if (!s.currentProject) return s;
-                    return {
-                        currentProject: {
-                            ...s.currentProject,
-                            floors: s.currentProject.floors.map(f =>
-                                f.id === floorId
-                                    ? {
-                                        ...f,
-                                        members: f.members.map(m =>
-                                            targetIds.has(m.id) ? { ...m, ...updates } : m),
-                                    }
-                                    : f
-                            ),
-                        },
-                    };
-                });
-
-                try {
-                    const res = await membersApi.bulkUpdate(floorId, Array.from(targetIds), updates);
-                    return res?.updated_count ?? targets.length;
-                } catch (e) {
-                    // 失敗を握りつぶすと画面だけ変わった嘘の状態が残るため、
-                    // サーバの正を取り直して表示を戻す
-                    notifyApiError(e, { fallback: '型枠区分の一括変更に失敗しました' });
-                    await get().fetchProject(state.currentProject.id);
-                    return 0;
-                }
-            },
+        // Visibility Control
+        hiddenTypes: [],
+        toggleMemberTypeVisibility: (type) => set((state) => {
+            const isHidden = state.hiddenTypes.includes(type);
+            return {
+                hiddenTypes: isHidden
+                    ? state.hiddenTypes.filter(t => t !== type)
+                    : [...state.hiddenTypes, type]
+            };
         }),
-        {
-            // Only track changes to the project data (ignore UI state like selection, viewMode, visibility)
-            partialize: (state) => ({
-                currentProject: state.currentProject,
-                // Don't persist hiddenTypes for now, or maybe we should? reset on reload is safer UX for now.
-            }),
-            limit: 50, // Keep last 50 changes
-        }
-    )
-);
+        showAllMemberTypes: () => set({ hiddenTypes: [] }),
+
+        // S1-1: AI Vision 確信度レビュー
+        isAiReviewMode: false,
+        confidenceThreshold: 0.7,
+        setAiReviewMode: (enabled) => set({ isAiReviewMode: enabled }),
+        setConfidenceThreshold: (threshold) => set({ confidenceThreshold: threshold }),
+
+        // WS-C: 実行中AI取込タスクの追跡（書き込み元は importTaskWatcher のみ）
+        activeImportTask: null,
+        setActiveImportTask: (task) => set({ activeImportTask: task }),
+        bulkConfirmMembers: async (memberIds) => {
+            const state = get();
+            const requested = [...new Set(memberIds)];
+            const currentFloor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
+            const targets = currentFloor?.members.filter(m => requested.includes(m.id)
+                && !m.is_locked && !m.is_deleted && !isInputConfirmed(m)
+                && (!m.input_status || m.input_status.can_confirm)) ?? [];
+            let confirmed = 0;
+            // 同時に大量の増分再計算を起こさず、各サーバ応答を確定してから次へ進む。
+            for (const member of targets) {
+                if (await get().confirmMemberInput(member.id)) confirmed++;
+            }
+            return { confirmed, failed: targets.length - confirmed, skipped: requested.length - targets.length };
+        },
+
+    };
+});

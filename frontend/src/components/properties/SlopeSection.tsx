@@ -23,6 +23,7 @@
 
 import React from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
+import { CommitField, type CommitValue } from './CommitField';
 
 interface SlopeSectionProps {
     member: Member;
@@ -46,9 +47,9 @@ export const SlopeSection: React.FC<SlopeSectionProps> = ({ member, readOnly = f
 
     const isBeam = BEAM_TYPES.includes(member.type);
 
-    const handleChange = (key: string, value: number | undefined) => {
+    const handleChange = (key: string, value: CommitValue) => {
         const next = { ...props };
-        if (value === undefined || Number.isNaN(value)) {
+        if (value === null) {
             delete next[key];
         } else {
             next[key] = value;
@@ -78,15 +79,17 @@ export const SlopeSection: React.FC<SlopeSectionProps> = ({ member, readOnly = f
             <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                     <span className="text-sm text-gray-300 flex-1">立ち上がり</span>
-                    <input
-                        type="number"
-                        min="0"
-                        step="1"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="立ち上がり"
+                        aria-label="立ち上がり"
                         disabled={isDisabled}
-                        value={rise ?? ''}
+                        value={rise}
                         placeholder="未入力"
-                        onChange={(e) => handleChange('slope_rise',
-                            e.target.value === '' ? undefined : parseFloat(e.target.value))}
+                        onCommit={(value) => handleChange('slope_rise', value)}
                         className="w-24 px-2 py-1 text-right text-sm bg-zinc-800 border border-zinc-600 rounded
                                    focus:border-sky-500 focus:outline-none disabled:opacity-50"
                     />
@@ -95,15 +98,17 @@ export const SlopeSection: React.FC<SlopeSectionProps> = ({ member, readOnly = f
 
                 <div className="flex items-center justify-between gap-2">
                     <span className="text-sm text-gray-300 flex-1">水平長さ</span>
-                    <input
-                        type="number"
-                        min="0"
-                        step="1"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="水平長さ"
+                        aria-label="水平長さ"
                         disabled={isDisabled}
-                        value={run ?? ''}
+                        value={run}
                         placeholder="未入力"
-                        onChange={(e) => handleChange('slope_run',
-                            e.target.value === '' ? undefined : parseFloat(e.target.value))}
+                        onCommit={(value) => handleChange('slope_run', value)}
                         className="w-24 px-2 py-1 text-right text-sm bg-zinc-800 border border-zinc-600 rounded
                                    focus:border-sky-500 focus:outline-none disabled:opacity-50"
                     />
@@ -113,16 +118,17 @@ export const SlopeSection: React.FC<SlopeSectionProps> = ({ member, readOnly = f
                 {isBeam && (
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-sm text-gray-300 flex-1">面数</span>
-                        <input
-                            type="number"
-                            min="1"
-                            max="2"
-                            step="1"
+                        <CommitField
+                            key={member.id}
+                            kind="integer"
+                            emptyAs="remove"
+                            min={1}
+                            label="面数"
+                            aria-label="面数"
                             disabled={isDisabled}
-                            value={faces ?? ''}
+                            value={faces}
                             placeholder="2（両側）"
-                            onChange={(e) => handleChange('slope_faces',
-                                e.target.value === '' ? undefined : parseInt(e.target.value, 10))}
+                            onCommit={(value) => handleChange('slope_faces', value)}
                             className="w-24 px-2 py-1 text-right text-sm bg-zinc-800 border border-zinc-600 rounded
                                        focus:border-sky-500 focus:outline-none disabled:opacity-50"
                         />

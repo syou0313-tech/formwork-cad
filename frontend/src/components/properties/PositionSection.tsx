@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
+import { CommitField } from './CommitField';
 
 interface PositionSectionProps {
     member: Member;
@@ -79,33 +80,42 @@ export const PositionSection: React.FC<PositionSectionProps> = ({ member, readOn
             <div className="grid grid-cols-3 gap-2 mb-2">
                 <div>
                     <label className="text-xs text-gray-500">Offset X</label>
-                    <input
-                        type="number"
-                        step="0.001"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="revert"
+                        label="Offset X"
+                        aria-label="Offset X"
                         value={member.offset_x || 0}
-                        onChange={(e) => updateMember(member.id, { offset_x: parseFloat(e.target.value) })}
+                        onCommit={(value) => updateMember(member.id, { offset_x: value as number })}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm"
                     />
                 </div>
                 <div>
                     <label className="text-xs text-gray-500">Offset Y</label>
-                    <input
-                        type="number"
-                        step="0.001"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="revert"
+                        label="Offset Y"
+                        aria-label="Offset Y"
                         value={member.offset_y || 0}
-                        onChange={(e) => updateMember(member.id, { offset_y: parseFloat(e.target.value) })}
+                        onCommit={(value) => updateMember(member.id, { offset_y: value as number })}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm"
                     />
                 </div>
                 <div>
                     <label className="text-xs text-gray-500">Offset Z</label>
-                    <input
-                        type="number"
-                        step="0.001"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="revert"
+                        label="Offset Z"
+                        aria-label="Offset Z"
                         value={member.offset_z || 0}
-                        onChange={(e) => updateMember(member.id, { offset_z: parseFloat(e.target.value) })}
+                        onCommit={(value) => updateMember(member.id, { offset_z: value as number })}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm"
                     />
@@ -120,11 +130,8 @@ export const PositionSection: React.FC<PositionSectionProps> = ({ member, readOn
                     <input
                         type="number"
                         value={member.pos_x.toFixed(3)}
-                        readOnly={true} // Always ReadOnly if driven by backend/grid
-                        // If we allow Absolute editing when NO grid is selected, we can condition this.
-                        // For now, let's allow editing if NO grid is selected.
+                        readOnly={true} // 表示だけ。位置は表のセルと図面の移動で変える
                         disabled={isDisabled || !!member.grid_id_x}
-                        onChange={(e) => !member.grid_id_x && updateMember(member.id, { pos_x: parseFloat(e.target.value) })}
                         className={`w-full bg-secondary border border-border rounded px-2 py-1 text-sm ${member.grid_id_x ? 'cursor-not-allowed bg-gray-100 text-gray-400' : ''}`}
                     />
                 </div>
@@ -135,18 +142,20 @@ export const PositionSection: React.FC<PositionSectionProps> = ({ member, readOn
                         value={member.pos_y.toFixed(3)}
                         readOnly={true}
                         disabled={isDisabled || !!member.grid_id_y}
-                        onChange={(e) => !member.grid_id_y && updateMember(member.id, { pos_y: parseFloat(e.target.value) })}
                         className={`w-full bg-secondary border border-border rounded px-2 py-1 text-sm ${member.grid_id_y ? 'cursor-not-allowed bg-gray-100 text-gray-400' : ''}`}
                     />
                 </div>
                 <div>
                     <label className="text-xs text-gray-500">中心 Z (階基準)</label>
-                    <input
-                        type="number"
-                        step="0.001"
+                    {/* 天端・下端の原図表記は原図照合フォームで基準を指定して換算する。 */}
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="revert"
+                        label="中心 Z"
+                        aria-label="中心 Z"
                         value={member.pos_z}
-                        // 天端・下端の原図表記は原図照合フォームで基準を指定して換算する。
-                        onChange={(e) => updateMember(member.id, { pos_z: parseFloat(e.target.value) })}
+                        onCommit={(value) => updateMember(member.id, { pos_z: value as number })}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className={`w-full bg-secondary border rounded px-2 py-1 text-sm transition-colors ${isDisabled ? 'cursor-not-allowed opacity-50' : 'hover:border-primary focus:border-primary focus:outline-none'

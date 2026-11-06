@@ -28,7 +28,8 @@ import { BulkEditModal } from './spreadsheet/BulkEditModal';
 import { BreakdownPanel } from './spreadsheet/BreakdownPanel';
 import { BottomFormworkPanel } from './spreadsheet/BottomFormworkPanel';
 import toolbarStyles from './spreadsheet/SpreadsheetToolbar.module.css';
-import { needsInputReview } from '@/utils/memberInputStatus';
+import { isMissingDimension, needsInputReview } from '@/utils/memberInputStatus';
+import { normalizeNumericText, PLAIN_NUMBER } from '@/utils/numericText';
 
 type RowMember = Member & { _isGroup?: boolean; _count?: number };
 const columnHelper = createColumnHelper<RowMember>();
@@ -74,21 +75,6 @@ interface CoerceResult {
     /** ok=false のときの拒否理由（そのまま人に見せる） */
     reason?: string;
 }
-
-/**
- * 数値の入力を半角へそろえる。日本語入力のままでも一意に読める全角の数字・小数点・符号だけ。
- * 「。」は日本語入力のまま小数点を打つと出る。「，」は桁区切りか小数点か読めないので受けない
- */
-function normalizeNumericText(raw: unknown): string {
-    return String(raw ?? '')
-        .normalize('NFKC')
-        .replace(/[−‐–—ー]/g, '-')
-        .replace(/。/g, '.')
-        .trim();
-}
-
-// 10 進の普通の数だけ。Number() は 1e3・0x10・Infinity も数にするので先に形を見る
-const PLAIN_NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 
 /**
  * 表のセルに入った文字列を保存値へ変換する（単位は m）
@@ -142,7 +128,7 @@ const metersOrEmpty = (value: unknown): number | null =>
 // 寸法は、寸法なしで作ると 0 で保存される（サーバーの部材作成）。0 が正当な部材型もあるので、
 // 「必要なのに未入力か」の判定はサーバーの input_status に任せて、その時だけ空にする
 const dimensionOrEmpty = (member: Member, field: 'width' | 'depth' | 'height', value: unknown): number | null =>
-    member.input_status?.missing_fields.includes(field) ? null : metersOrEmpty(value);
+    isMissingDimension(member, field) ? null : metersOrEmpty(value);
 
 // グループ表示の代表行の id。名称を変えると id も変わる（行が作り直される）
 const groupRowId = (type: string, name: unknown) => `GROUP:${type}:${String(name)}`;
@@ -185,6 +171,9 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
         clearSelection,
         updateMember,
         updateMembersBy,
+        updateMembersBatch,
+        dropMemberHistory,
+        deselectMember,
         fetchProject,
         // S1-1: AI Vision 確信度レビュー（store 経由・AIVisionImportPanel と共有）
         isAiReviewMode,
@@ -192,7 +181,6 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
         setAiReviewMode,
         setConfidenceThreshold,
         bulkConfirmMembers,
-        bulkUpdateClassification,
         // 表を画面いっぱいに広げる（2026-08-12 UX検査）
         isTableFocused,
         setTableFocused,
@@ -290,33 +278,43 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
         }
     }, [selectedMemberIds, bulkConfirmMembers, clearSelection]);
 
-    // 一括削除
+    // 一括削除（物理削除）。途中で失敗しても消した分は戻らないので、結果を数えて伝え、必ず取り直す
     const handleBulkDelete = useCallback(async () => {
-        if (selectedMemberIds.length === 0) return;
-        if (!confirm(`${selectedMemberIds.length}件の部材を削除しますか？`)) return;
+        const ids = [...selectedMemberIds];
+        if (ids.length === 0) return;
+        if (!confirm(`${ids.length}件の部材を削除しますか？\nこの操作は取り消せません。`)) return;
 
         setIsDeleting(true);
+        const deleted: string[] = [];
+        let firstError: unknown = null;
         try {
-            for (const id of selectedMemberIds) {
-                await membersApi.delete(id);
+            for (const id of ids) {
+                try {
+                    await membersApi.delete(id);
+                    deleted.push(id);
+                } catch (e: unknown) {
+                    firstError = firstError ?? e;
+                }
             }
-            toast.success(`${selectedMemberIds.length}件の部材を削除しました`);
-            clearSelection();
-            if (currentProject) {
-                await fetchProject(currentProject.id);
+            // 消した部材の取り消しの履歴を残すと、戻す操作が必ず失敗する
+            if (deleted.length > 0) dropMemberHistory(deleted);
+            if (firstError) {
+                notifyApiError(firstError, {
+                    prefix: `${ids.length} 件中 ${deleted.length} 件を削除しました。残りは削除できませんでした: `,
+                    fallback: '削除に失敗しました',
+                });
+                deleted.forEach(deselectMember);
+            } else {
+                toast.success(`${ids.length} 件中 ${deleted.length} 件を削除しました`);
+                clearSelection();
             }
-        } catch (e: unknown) {
-            notifyApiError(e, { fallback: '削除に失敗しました' });
+            if (currentProject) await fetchProject(currentProject.id);
         } finally {
             setIsDeleting(false);
         }
-    }, [selectedMemberIds, clearSelection, currentProject, fetchProject]);
+    }, [selectedMemberIds, clearSelection, deselectMember, dropMemberHistory, currentProject, fetchProject]);
 
     // 検証済みの値を1行へ反映する。グループ化中の代表行は同名・同種別の全部材へ
-    //
-    // await できるようにした（2026-08-03 段階4 是正）。旧実装は戻り値を捨てており、
-    // 貼り付けが API 応答を待たずに成功トーストを出していた
-    // ＝『N セルに貼り付けました』の N が「保存に成功した数」ではなかった。
     const applyRowUpdates = useCallback(async (
         rowData: RowMember, updates: Record<string, unknown>,
     ): Promise<boolean> => {
@@ -458,59 +456,27 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
             }
         });
 
-        // 貼り付け全体を **取り消し1回ぶん** として記録する（2026-08-03 段階4 是正）。
-        //
-        // 旧実装は1行につき1回 set() が走るため、50行の貼り付けだけで
-        // zundo の履歴（limit: 50）を丸ごと使い切っていた。結果、
-        //   (1) 貼り付け前の作業が Ctrl+Z で戻せなくなる
-        //   (2) 貼り付け自体を戻すには Ctrl+Z を50回（そのたびに PUT が飛ぶ）
-        //   (3) 51行以上貼ると貼り付け開始前の状態には戻れない
-        // ＝「列を1つずらして50行貼った」事故から復帰する手段が実質無かった。
-        // 記録を止めて一括で当て、終わってから **貼り付け直前の状態を1件だけ**積む。
-        // temporal は zundo ミドルウェアが付ける拡張。テスト等でストアを差し替えると
-        // 存在しないことがあるので、無ければ履歴の束ね方だけを諦めて貼り付けは通す
-        // （履歴の都合で保存そのものを落とさない）
-        const temporalStore = (useProjectStore as unknown as {
-            temporal?: {
-                getState: () => {
-                    pause: () => void; resume: () => void;
-                    pastStates: Array<Record<string, unknown>>;
-                };
-                setState: (s: Record<string, unknown>) => void;
-            };
-        }).temporal;
-        const snapshotBefore = useProjectStore.getState().currentProject;
-        let savedCells = 0;
-        let failedRows = 0;
+        // 貼り付け全体を 1 回の要求で保存する。全部か無か、取り消しは 1 段。
+        // グループの代表行は同名・同種別の全部材へ広げる
         if (pending.length > 0) {
-            temporalStore?.getState().pause();
-            try {
-                for (const { rowData, updates } of pending) {
-                    if (await applyRowUpdates(rowData, updates)) savedCells += Object.keys(updates).length;
-                    else failedRows += 1;
-                }
-            } finally {
-                if (temporalStore) {
-                    temporalStore.getState().resume();
-                    if (snapshotBefore) {
-                        temporalStore.setState({
-                            pastStates: [
-                                ...temporalStore.getState().pastStates,
-                                { currentProject: snapshotBefore },
-                            ],
-                            futureStates: [],
-                        });
-                    }
-                }
+            const members = useProjectStore.getState().currentProject?.floors
+                .find(f => f.id === useProjectStore.getState().currentFloorId)?.members ?? [];
+            const items = pending.flatMap(({ rowData, updates }) => (rowData._isGroup
+                ? members
+                    .filter(m => m.type === rowData.type && m.name === rowData.name)
+                    .map(m => ({ memberId: m.id, updates }))
+                : [{ memberId: rowData.id, updates }]));
+            const result = await updateMembersBatch(items, { label: '貼り付け' });
+            // 成功の通知は結果を見てから。失敗の理由はストアが通知する
+            if (result.conflict) {
+                toast.warning(`貼り付けた ${applied} セルはまだ保存していません。他の人の変更と重なったので、確認画面で選んでください`);
+            } else if (!result.ok) {
+                toast.warning(`貼り付けた ${applied} セルは保存していません（理由は別の通知を確認してください）`);
+            } else if (result.updated > 0) {
+                toast.success(`${applied} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
+            } else {
+                toast.info('貼り付けた値は今の値と同じです。変更はありません');
             }
-        }
-
-        // 件数は保存できたセルの実数。保存に失敗した部材はストア側
-        // （updateMember / updateMembersBy）がサーバの理由つきで通知し、画面をサーバの正へ戻す
-        if (applied > 0 && failedRows === 0) {
-            toast.success(`${savedCells} セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）`);
-        } else if (savedCells > 0) {
-            toast.warning(`${savedCells} セルを保存しました。${failedRows} 行は保存できませんでした（理由は別の通知を確認してください）`);
         }
 
         // S8: 超過行の候補があれば確認パネルを開く（勝手には作らない・種別は人が選ぶ）
@@ -543,7 +509,7 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
         } else if (applied === 0) {
             toast.info('貼り付ける値がありませんでした');
         }
-    }, [applyRowUpdates]);
+    }, [updateMembersBatch]);
 
     // 列定義は一度だけ作る。部材が変わるたびに作り直すと cell 関数の同一性が変わり、
     // 表の全セルが作り直されて編集中の入力とフォーカスが消える（保存のたびに起きていた）。
@@ -1121,48 +1087,31 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                         const ids = [...selectedMemberIds];
                         setShowBulkEdit(false);
 
-                        // 型枠区分（仕上げ・部位）・底面型枠ポリシーと寸法で経路を分ける。
-                        // 区分・ポリシーは一括APIで1回にまとめ、
-                        // 寸法は幾何再計算が要るので従来どおり1件ずつ確定させる。
-                        // bottom_face_policy は null（指定解除）が有効値なので
-                        // キーの有無で判定し、寸法経路（updateMember）へ流さない
-                        const { formwork_type, location_type, bottom_face_policy, ...dimensions } = updates as {
-                            formwork_type?: FormworkType;
-                            location_type?: LocationType;
-                            bottom_face_policy?: 'exclude' | null;
-                        } & Record<string, unknown>;
+                        // 寸法も区分も 1 回の要求でまとめて保存する。全部か無か。
+                        // bottom_face_policy は null（指定解除）が有効値なのでキーの有無で判定する
                         const hasBottomPolicy = 'bottom_face_policy' in updates;
-
-                        const messages: string[] = [];
-                        if (formwork_type || location_type || hasBottomPolicy) {
-                            const changed = await bulkUpdateClassification(ids, {
-                                ...(formwork_type ? { formwork_type } : {}),
-                                ...(location_type ? { location_type } : {}),
-                                ...(hasBottomPolicy ? { bottom_face_policy } : {}),
-                            });
-                            // 件数はサーバの実績を出す（ロック済みは変更されない）
-                            if (changed > 0) {
-                                const label = (formwork_type || location_type)
-                                    ? '型枠区分' : '底面型枠の扱い';
-                                messages.push(`${changed}件の${label}を変更しました`);
-                                if (hasBottomPolicy) {
-                                    messages.push('数量への反映は次回の積算実行から');
-                                }
-                            }
+                        const hasClassification = 'formwork_type' in updates || 'location_type' in updates;
+                        const hasDimensions = ['width', 'depth', 'height'].some(key => key in updates);
+                        const result = await updateMembersBatch(
+                            ids.map(memberId => ({ memberId, updates })),
+                            { label: '一括編集' },
+                        );
+                        if (result.conflict) {
+                            toast.warning('まだ保存していません。他の人の変更と重なったので、確認画面で選んでください');
+                            return;
                         }
-                        if (Object.keys(dimensions).length > 0) {
-                            const results = await Promise.all(
-                                ids.map(id => updateMember(id, dimensions as Partial<Member>)),
-                            );
-                            const savedCount = results.filter(Boolean).length;
-                            const failedCount = results.length - savedCount;
-                            if (savedCount > 0) messages.push(`${savedCount}件の寸法を更新しました`);
-                            if (failedCount > 0) {
-                                toast.warning(`${failedCount}件の寸法は保存できませんでした（理由は別の通知を確認してください）`);
-                            }
+                        if (!result.ok) {
+                            toast.warning(`${ids.length}件とも保存していません（理由は別の通知を確認してください）`);
+                            return;
                         }
-
-                        if (messages.length > 0) toast.success(messages.join(' / '));
+                        if (result.updated > 0) {
+                            const what = [hasDimensions && '寸法', hasClassification && '型枠区分', hasBottomPolicy && '底面型枠の扱い']
+                                .filter(Boolean).join('・');
+                            toast.success(`${result.updated}件の${what}を更新しました`
+                                + (hasBottomPolicy ? ' / 数量への反映は次回の積算実行から' : ''));
+                        } else if (result.skipped === 0) {
+                            toast.info('今の値と同じです。変更はありません');
+                        }
                         clearSelection();
                     }}
                     onClose={() => setShowBulkEdit(false)}

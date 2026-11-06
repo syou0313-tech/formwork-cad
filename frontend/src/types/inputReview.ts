@@ -5,6 +5,8 @@ export interface MemberInputStatus {
     confirmation_required: boolean;
     can_confirm: boolean;
     is_confirmed: boolean;
+    /** 入力確認の前提。この値のまま確認する時だけサーバーが確認済みにする */
+    input_fingerprint?: string;
 }
 
 export interface MemberInputReview {

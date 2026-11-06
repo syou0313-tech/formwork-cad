@@ -1,25 +1,33 @@
 """
 部材 API (認証・IDOR対策済み)
 """
+import asyncio
 import json
 import math
 import functools
-from typing import Literal, get_args
+import random
+import time
+import weakref
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from typing import Any, Literal, TypeVar, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from geoalchemy2 import WKTElement
 from geoalchemy2.shape import to_shape
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from shapely import wkt as shapely_wkt
 from shapely.affinity import translate
 from shapely.geometry import box
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import selectinload
 
 from src.api.deps import (
+    assert_project_editable,
     get_current_org_id,
     get_current_user,
     get_db,
@@ -27,6 +35,7 @@ from src.api.deps import (
     require_member_editable,
 )
 from src.config import settings
+from src.core.error_handlers import is_concurrent_db_error
 from src.core.permissions import Role, has_permission
 from src.db.models import Drawing, Floor, Grid, Member, Project, User
 from src.db.queries.spatial_queries import (
@@ -38,6 +47,7 @@ from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
 )
+from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_input_review import (
     build_input_status, confirm_input, human_properties, input_fingerprint,
     requires_input_review, review_center_z,
@@ -52,6 +62,18 @@ from src.services.operation_log_service import (
 router = APIRouter()
 
 
+def _has_concurrent_db_error(exc: BaseException) -> bool:
+    """例外の原因をたどり、DB の競合が元なら真を返す（HTTPException へ変えられた経路も拾う）"""
+    error: BaseException | None = exc
+    for _ in range(8):
+        if error is None:
+            return False
+        if is_concurrent_db_error(error):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
+
 def _translate_member_conflict(fn):
     """保存直後の背景計算等との競合は、500ではなく再読込可能な409にする。
 
@@ -62,20 +84,62 @@ def _translate_member_conflict(fn):
         try:
             return await fn(*args, **kwargs)
         except Exception as exc:
-            error = exc
-            for _ in range(8):
-                if error is None:
-                    break
-                if isinstance(error, DBAPIError):
-                    original = error.orig
-                    if (getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)) in ("40001", "40P01"):
-                        raise HTTPException(status_code=409, detail=(
-                            "別の計算・編集と処理が重なりました。現在の保存状態を読み直し、"
-                            "入力を確認してから再試行してください。古い入力を自動で上書きしていません"
-                        )) from exc
-                error = error.__cause__ or error.__context__
+            if _has_concurrent_db_error(exc):
+                raise HTTPException(status_code=409, detail=(
+                    "別の計算・編集と処理が重なりました。現在の保存状態を読み直し、"
+                    "入力を確認してから再試行してください。古い入力を自動で上書きしていません"
+                )) from exc
             raise
     return wrapper
+
+
+_T = TypeVar("_T")
+
+# PATCH の再試行の間隔（秒）。実際の待ちは 1〜2 倍に散らす
+_RETRY_DELAYS = (0.05, 0.15, 0.4)
+# 行ロック待ち（lock_timeout 15 秒）が続く時に、利用者を何十秒も待たせない
+_RETRY_DEADLINE_SECONDS = 20.0
+
+
+# 案件ごとの書き込みの順番。部材の保存は同じ取引で案件行（要再計算の印）を UPDATE するので、
+# REPEATABLE READ では後から確定する側が別の部材でも 40001 になる。再試行だけでは 4 並列 348 件で
+# 利用者に見える 409 が 7 件残った（b4-parallel.txt）。1 プロセス内の順番待ちで競合そのものを
+# 減らす。uvicorn は 1 プロセスで動かしている。複数プロセスにしたらプロセス間では効かず、再試行が
+# 残りの防御になる。印の時刻を毎回上書きする契約（clear_stale の条件）は変えない。
+_project_write_locks: "weakref.WeakValueDictionary[UUID, asyncio.Lock]" = weakref.WeakValueDictionary()
+
+
+def _project_write_lock(project_id: UUID) -> asyncio.Lock:
+    lock = _project_write_locks.get(project_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _project_write_locks[project_id] = lock
+    return lock
+
+
+async def _run_member_write(db: AsyncSession, work: Callable[[], Awaitable[_T]]) -> _T:
+    """DB の競合なら読み取りからやり直して work を実行する。
+
+    再試行してよい理由: 古い全項目 PUT は再適用できないが、PATCH は再試行のたびに新しい
+    読み取り時点で expected を照合し直す。他の人が同じ項目を変えていれば再試行は項目の競合になり、
+    要再計算の印の案件行や裏の派生列だけの衝突なら成功する。人の値を黙って上書きしない。
+
+    他の例外でも rollback する。一括の途中で弾いた時に、代入済みの部材を残さないため。
+    work の中で ORM の値を読み直すこと（rollback で全部失効する）。
+    """
+    started = time.monotonic()
+    attempt = 0
+    while True:
+        try:
+            return await work()
+        except Exception as exc:
+            await db.rollback()
+            if not _has_concurrent_db_error(exc) or attempt >= len(_RETRY_DELAYS) \
+                    or time.monotonic() - started > _RETRY_DEADLINE_SECONDS:
+                raise
+        await asyncio.sleep(_RETRY_DELAYS[attempt] * (1 + random.random()))
+        attempt += 1
+
 
 # 監査ログ（operation_logs）の target_table / action_type。
 # 人が数量を直した記録が残らない経路を作らないため、部材の書き込みは
@@ -391,6 +455,86 @@ class MemberCreate(BaseModel):
                                   or value[0] >= value[2] or value[1] >= value[3]):
             raise ValueError("図面範囲は0〜1の [左,上,右,下] で指定してください")
         return value
+
+
+class MemberChanges(MemberCreate):
+    """部分更新で変える項目。送った項目だけが変わる（寸法・輪郭・属性の検査は MemberCreate と同じ）。
+
+    明示の null の意味: width・depth・height は未入力（0.0 で保存）、properties のキーは削除、
+    geometry は寸法から作り直す、bottom_face_policy は自動。他の項目の null は受けない。
+    """
+    model_config = ConfigDict(allow_inf_nan=False, extra="forbid")
+
+    type: MemberType | None = None
+    name: str | None = None
+
+    @model_validator(mode="after")
+    def reject_unusable_values(self):
+        sent = self.model_fields_set
+        if "confirm_input" in sent:
+            raise ValueError("入力確認は changes の外の confirm_input で指定してください")
+        if "is_confirmed" in sent and self.is_confirmed:
+            raise ValueError("確認済みにするには confirm_input を使ってください")
+        for name in ("type", "name", "formwork_type", "location_type", "needs_review"):
+            if name in sent and getattr(self, name) is None:
+                raise ValueError(f"{_CHANGE_LABELS_JA[name]}は空にできません")
+        if "name" in sent and not (self.name or "").strip():
+            raise ValueError("名称を入力してください")
+        return self
+
+
+_CHANGE_LABELS_JA = {
+    "type": "部材種別", "name": "名称", "formwork_type": "型枠区分",
+    "location_type": "部位区分", "needs_review": "要確認の印",
+}
+
+
+class _MemberPatchFields(BaseModel):
+    """1 部材ぶんの要求。expected は変更する項目について画面が見ていた値。"""
+    model_config = ConfigDict(extra="forbid")
+
+    changes: MemberChanges
+    expected: dict
+    confirm_input: bool = False
+    expected_input_fingerprint: str | None = None
+
+    @model_validator(mode="after")
+    def require_expected_for_every_change(self):
+        missing = [name for name in self.changes.model_fields_set
+                   if name != "properties" and name not in self.expected]
+        if "properties" in self.changes.model_fields_set:
+            seen = self.expected.get("properties")
+            if not isinstance(seen, dict):
+                missing.append("properties")
+            else:
+                missing += [f"properties.{key}" for key in (self.changes.properties or {}) if key not in seen]
+        if missing:
+            raise ValueError("変更する項目の元の値（expected）を送ってください")
+        if self.confirm_input and not self.expected_input_fingerprint:
+            raise ValueError("入力確認には確認した時点の指紋（expected_input_fingerprint）が必要です")
+        return self
+
+
+class MemberPatchRequest(_MemberPatchFields):
+    """PATCH /members/{id}"""
+
+
+class MemberBatchPatchItem(_MemberPatchFields):
+    member_id: UUID
+
+
+class MemberBatchPatchRequest(BaseModel):
+    """PATCH /floors/{id}/members/batch。全部か無か。"""
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[MemberBatchPatchItem] = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def reject_duplicates(self):
+        ids = [item.member_id for item in self.items]
+        if len(ids) != len(set(ids)):
+            raise ValueError("同じ部材が重複しています")
+        return self
 
 
 class MemberResponse(BaseModel):
@@ -885,7 +1029,7 @@ async def get_member(
     return _member_to_response(member, member.floor.project.quantity_basis)
 
 
-@router.put("/members/{member_id}", response_model=MemberResponse)
+@router.put("/members/{member_id}", response_model=MemberResponse, deprecated=True)
 @_translate_member_conflict
 async def update_member(
     member_id: UUID,
@@ -1137,7 +1281,7 @@ async def update_member(
     await db.flush()
     # 2D 輪郭は採用値の入力なので、寸法と同じ取引で確定させる。裏の処理の成否に任せると、
     # 格子に紐付く部材は再計算で古い輪郭から立体が作られる
-    await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"mid": str(member.id)})
+    await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"ids": [str(member.id)]})
     await log_operations(db, [build_entry(
         user_id=current_user.id,
         project_id=member_project_id,
@@ -1273,7 +1417,413 @@ async def update_member(
     return _member_to_response(member, quantity_basis)
 
 
+# ============================================================
+# 部分更新（PATCH）
+# ============================================================
+# 項目単位の照合で別の人の値を守る。PUT の規則を移したものなので、PUT を消すまでは規則を
+# 変える時に両方を直す。自動追随（PUT の Parametric Deformation）は移さない。old_* を寸法の
+# 代入後に計算していて has_deformation が常に偽の死にコードで、直すと隣の梁の寸法が動き始める。
+
+# 形に関わる入力。これ以外（名称・ロック・要確認・出所・型枠区分・属性など）だけの変更では
+# 3D の形状更新を予約しない。数量の正は積算実行なので、予約しなくても数量は変わらない
+_SHAPE_INPUT_FIELDS = frozenset({
+    "type", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
+    "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z", "geometry", "is_deleted",
+})
+# 2D 輪郭に関わる入力（height は 3 寸法が揃ったかの判定に要る）
+_OUTLINE_INPUT_FIELDS = frozenset({
+    "width", "depth", "height", "pos_x", "pos_y", "grid_id_x", "grid_id_y", "offset_x", "offset_y", "geometry",
+})
+_OUTLINE_POSITION_FIELDS = frozenset({
+    "width", "depth", "pos_x", "pos_y", "grid_id_x", "grid_id_y", "offset_x", "offset_y",
+})
+# そのまま代入する項目（寸法・属性・要確認・輪郭・確認は規則があるので別に扱う）
+_DIRECT_FIELDS = (
+    "type", "name", "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z", "pos_x", "pos_y", "pos_z",
+    "is_locked", "is_deleted", "formwork_type", "location_type", "bottom_face_policy",
+    "source_drawing_id", "source_page", "source_bbox",
+)
+_CONFLICT_MESSAGE = "他の変更と重なったため保存していません。値を確認してください"
+
+
+class MemberChangeConflict(Exception):
+    """expected と今の値が違う。何も保存していない状態で送出する。"""
+
+    def __init__(self, conflicts: list[dict], members: list[MemberResponse]):
+        super().__init__("member change conflict")
+        self.conflicts = conflicts
+        self.members = members
+
+
+def _member_conflict_response(conflict: MemberChangeConflict) -> JSONResponse:
+    # HTTPException は detail を文字列にする（core/error_handlers.py）ので直接返す
+    return JSONResponse(status_code=409, content={
+        "error": {
+            "code": "MEMBER_CHANGE_CONFLICT",
+            "message": _CONFLICT_MESSAGE,
+            "details": {
+                "conflicts": conflict.conflicts,
+                "members": [m.model_dump(mode="json") for m in conflict.members],
+            },
+        },
+    })
+
+
+@dataclass
+class _PatchIntent:
+    """_finish_input_edit が読む項目だけを持つ。全項目送信の MemberCreate の代わり。"""
+    confirm_input: bool
+    is_confirmed: bool = False
+    # 標高→中心の換算を毎回走らせる（今の画面は properties を常に送るので毎回走っている。
+    # 省くと高さの変更で pos_z が古いまま残り、立体の高さ位置と接触判定がずれる）
+    model_fields_set: set[str] = dataclass_field(default_factory=lambda: {"properties"})
+
+
+@dataclass
+class _AppliedPatch:
+    member: Member
+    before: dict
+    shape_changed: bool
+    outline_refresh: bool
+
+
+def _requested_changes(item: _MemberPatchFields) -> dict[str, Any]:
+    """送られた項目の値。寸法の null は未入力として 0.0 に揃える（保存値と同じ形で比べる）"""
+    requested = {name: getattr(item.changes, name) for name in item.changes.model_fields_set}
+    for name in _DIMENSION_FIELDS:
+        if name in requested and requested[name] is None:
+            requested[name] = 0.0
+    return requested
+
+
+def _reject_locked(member: Member, requested: dict, confirm: bool) -> None:
+    """ロックの判定。解除だけの要求はここを通して、競合の照合へ進める。"""
+    if member.is_locked_by_approval:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="この部材は承認（確定）済みの案件に属するため変更できません。"
+                   "変更するには先に承認を取り消してください",
+        )
+    if member.is_locked and not confirm and (not requested or set(requested) == {"is_locked"}):
+        return
+    if member.is_locked:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="この部材はロックされています（解除するにはロックを外してください）",
+        )
+
+
+def _member_patch_conflicts(member: Member, item: _MemberPatchFields, requested: dict) -> list[dict]:
+    conflicts = find_conflicts(member, requested, item.expected)
+    if item.expected_input_fingerprint is not None:
+        current = input_fingerprint(member)
+        if current != item.expected_input_fingerprint:
+            conflicts.append({"field": "input_fingerprint", "property_key": None,
+                              "expected": item.expected_input_fingerprint, "current": current, "requested": None})
+    return [{"member_id": str(member.id), "member_name": member.name, **entry} for entry in conflicts]
+
+
+def _read_saved_outline(member: Member) -> tuple[Any, bool]:
+    """(保存済みの輪郭, 明示の輪郭か) を返す。
+
+    面積 0 や空の輪郭は寸法なしで作った時の仮の形で、採用された形ではないので「輪郭なし」と同じに扱う。
+    shapely の equals(box) は面積 0 で偽を返し、明示の輪郭と誤って判定する（実測）。読めない輪郭は
+    保存だけで矩形へ置き換えない。
+    """
+    if member.geometry is None:
+        return None, False
+    try:
+        shape = shapely_wkt.loads(get_wkt(member.geometry))
+        if shape.is_empty or shape.area == 0:
+            return None, False
+        return shape, not shape.equals(box(*shape.bounds))
+    except Exception:
+        return None, True
+
+
+def _reject_dimensions_mismatching_outline(shape, effective: dict) -> None:
+    bounds = shape.bounds if shape is not None else None
+    for index, name in enumerate(("width", "depth")):
+        requested = effective.get(name)
+        # 未入力へ戻す訂正は保存できる。確認・積算は必要寸法検査で止まる。
+        if requested is None or requested <= 0:
+            continue
+        extent = bounds[index + 2] - bounds[index] if bounds else None
+        if extent is None or abs(float(requested) - float(extent)) > 1e-7:
+            raise HTTPException(status_code=422, detail=(
+                "L字形・穴付き・回転形状の幅と奥行は、数値だけでは輪郭を変更できません。"
+                "輪郭を編集するか、対応する矩形部材へ分割してから寸法を確認してください"
+            ))
+
+
+async def _apply_member_patch(
+    db: AsyncSession, member: Member, item: _MemberPatchFields, requested: dict,
+    *, actor_id: UUID, project_id: UUID, index: int | None,
+) -> _AppliedPatch | None:
+    """照合済みの 1 部材へ変更を代入する。変更がなければ何もせず None を返す。"""
+    effective = changed_values(member, requested)
+    confirm = item.confirm_input
+    if not effective and not confirm:
+        return None
+    before = member_snapshot(member)
+
+    if member.is_locked:
+        # _reject_locked を通った解除だけの要求。PUT と同じく属性には触らない
+        member.is_locked = False
+        return _AppliedPatch(member, before, shape_changed=False, outline_refresh=False)
+
+    # 変えた項目だけ検査する。保存済みの古い値で別の項目の編集を止めない（sec-input-04）
+    if "grid_id_x" in effective or "grid_id_y" in effective:
+        await verify_grid_refs(db, member.floor_id, effective.get("grid_id_x"), effective.get("grid_id_y"))
+    if {"source_drawing_id", "source_page", "source_bbox"} & effective.keys():
+        await _verify_source(db, project_id, item.changes, member)
+    kind = str(getattr(effective.get("type", member.type), "value", effective.get("type", member.type)))
+    if "type" in effective:
+        _validate_dimensions(kind, *(effective.get(name, getattr(member, name)) for name in _DIMENSION_FIELDS),
+                             index=index)
+    elif effective.keys() & set(_DIMENSION_FIELDS):
+        _validate_dimensions(kind, *(effective.get(name) for name in _DIMENSION_FIELDS), index=index)
+
+    saved_shape, explicit_outline = _read_saved_outline(member)
+    outline_changed = "geometry" in effective
+    if explicit_outline and not outline_changed:
+        _reject_dimensions_mismatching_outline(saved_shape, effective)
+
+    previous_fingerprint = input_fingerprint(member)
+    saved_properties = member.properties
+    previous_z = (member.pos_z, member.offset_z)
+
+    for name in _DIRECT_FIELDS:
+        if name in effective:
+            setattr(member, name, effective[name])
+    for name in _DIMENSION_FIELDS:
+        if name in effective:
+            setattr(member, name, effective[name])
+    member.properties = human_properties(
+        merge_properties(saved_properties, effective["properties"]) if "properties" in effective
+        else saved_properties,
+        saved_properties,
+    )
+
+    # 要確認。人がこの経路で立てた/書いたら出所 'human' を刻み、閉じたら理由と出所を下ろす（PUT と同じ規則）。
+    # 変えていない要確認を送り返しても 'human' にしない（システム由来の要確認が消えなくなるため）
+    if "needs_review" in effective:
+        member.needs_review = effective["needs_review"]
+        if effective["needs_review"]:
+            member.review_source = "human"
+        else:
+            member.review_source = None
+            member.review_reason = None
+    if "review_reason" in effective and requested.get("needs_review") is not False:
+        member.review_reason = effective["review_reason"]
+        if effective["review_reason"] is not None:
+            member.review_source = "human"
+
+    intent = _PatchIntent(confirm_input=confirm)
+    if "is_confirmed" in effective:
+        intent.model_fields_set = {"properties", "is_confirmed"}
+    await _finish_input_edit(db, member, intent, actor_id, project_id, previous_fingerprint)
+
+    if outline_changed or (explicit_outline and effective.keys() & _OUTLINE_POSITION_FIELDS):
+        # 偏心/通り芯のDBトリガで解決した実座標に合わせて輪郭も移動する。
+        await db.flush()
+        await db.refresh(member, attribute_names=["pos_x", "pos_y", "pos_z"])
+        if outline_changed:
+            submitted = effective["geometry"]
+            adopted_shape = shapely_wkt.loads(submitted) if submitted else None
+            member.geometry = WKTElement(adopted_shape.wkt, srid=0) if adopted_shape is not None else None
+            # 輪郭は入力の指紋に入らないので、ここで確認を外す
+            if not confirm:
+                member.is_confirmed = False
+        else:
+            if saved_shape is None:
+                raise HTTPException(status_code=422, detail="輪郭を解釈できないため移動できません。形状を確認してください")
+            minx, miny, maxx, maxy = saved_shape.bounds
+            dx, dy = member.pos_x - (minx + maxx) / 2, member.pos_y - (miny + maxy) / 2
+            adopted_shape = saved_shape
+            if abs(dx) > 1e-9 or abs(dy) > 1e-9:
+                adopted_shape = translate(saved_shape, xoff=dx, yoff=dy)
+                member.geometry = WKTElement(adopted_shape.wkt, srid=0)
+        # 未入力への訂正は保存できるが、正寸法と輪郭の不一致は残さない。
+        if adopted_shape is not None and (member.width or 0) > 0 and (member.depth or 0) > 0:
+            _verify_outline_bounds(adopted_shape, member)
+    elif (effective.keys() & _OUTLINE_POSITION_FIELDS and not explicit_outline
+            and not member.grid_id_x and not member.grid_id_y
+            and not all((getattr(member, name) or 0) > 0 for name in _DIMENSION_FIELDS)):
+        # 3 寸法が揃わない間は輪郭 SQL の対象外。画面はこの輪郭で部材を描くので、位置と寸法に追随させる
+        # （PUT と同じ。揃った時に SQL が作り直す）
+        width, depth = member.width or 0, member.depth or 0
+        member.geometry = WKTElement(box(
+            member.pos_x - width / 2, member.pos_y - depth / 2,
+            member.pos_x + width / 2, member.pos_y + depth / 2,
+        ).wkt, srid=0)
+
+    return _AppliedPatch(
+        member, before,
+        shape_changed=bool(effective.keys() & _SHAPE_INPUT_FIELDS) or previous_z != (member.pos_z, member.offset_z),
+        outline_refresh=bool(effective.keys() & _OUTLINE_INPUT_FIELDS),
+    )
+
+
+async def _save_member_patches(
+    db: AsyncSession,
+    background_tasks: BackgroundTasks,
+    *,
+    project_id: UUID,
+    org_id: UUID,
+    actor_id: UUID,
+    items: list[tuple[UUID, _MemberPatchFields, int | None]],
+    floor_id: UUID | None = None,
+) -> tuple[list[MemberResponse], int]:
+    """部材の部分更新の本体。全部か無か。(応答, 実際に変えた件数) を返す。
+
+    記録は N 行、要再計算の印は 1 回、確定も 1 回。単体も 1 件の一括として同じ処理を通す。
+    """
+    prepared = {member_id: (item, _requested_changes(item), index) for member_id, item, index in items}
+    # ID 順に書く。2 つの一括が互いを待ち合う並びを作らない
+    ordered_ids = sorted(prepared, key=str)
+
+    async def load_members() -> list[Member]:
+        query = select(Member).where(Member.id.in_(ordered_ids)).order_by(Member.id)
+        if floor_id is not None:
+            query = query.where(Member.floor_id == floor_id)
+        return list((await db.execute(query.execution_options(populate_existing=True))).scalars().all())
+
+    async def work() -> tuple[list[MemberResponse], int, set[UUID]]:
+        # 承認の確定を見落とさないように、再試行のたびに読み直す
+        project = await assert_project_editable(db, project_id, org_id)
+        quantity_basis = project.quantity_basis
+        members = await load_members()
+        if len(members) != len(ordered_ids):
+            raise HTTPException(status_code=404, detail="指定の部材が見つかりません")
+
+        conflicts: list[dict] = []
+        conflicted: list[Member] = []
+        for member in members:
+            item, requested, _ = prepared[member.id]
+            _reject_locked(member, requested, item.confirm_input)
+            found = _member_patch_conflicts(member, item, requested)
+            if found:
+                conflicts.extend(found)
+                conflicted.append(member)
+        if conflicts:
+            raise MemberChangeConflict(conflicts, [_member_to_response(m, quantity_basis) for m in conflicted])
+
+        applied: list[_AppliedPatch] = []
+        for member in members:
+            item, requested, index = prepared[member.id]
+            result = await _apply_member_patch(
+                db, member, item, requested, actor_id=actor_id, project_id=project_id, index=index,
+            )
+            if result is not None:
+                applied.append(result)
+
+        if not applied:
+            # 読むだけで終わる。記録も要再計算の印も作らない（rollback は値を失効させるので応答を先に作る）
+            unchanged = [_member_to_response(m, quantity_basis) for m in members]
+            await db.rollback()
+            return unchanged, 0, set()
+
+        await db.flush()
+        outline_ids = [str(entry.member.id) for entry in applied if entry.outline_refresh]
+        if outline_ids:
+            # 2D 輪郭は採用値の入力なので寸法と同じ取引で確定する。応答も新しい輪郭を返す
+            await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"ids": outline_ids})
+        # 輪郭 SQL と DB 側の変更を読み直す（1 文にまとめ、部材ごとに refresh しない）
+        members = await load_members()
+        await log_operations(db, [build_entry(
+            user_id=actor_id,
+            project_id=project_id,
+            action_type=ACTION_UPDATE,
+            target_table=AUDIT_TABLE,
+            target_id=entry.member.id,
+            target_name=entry.member.name,
+            old_value=entry.before,
+            new_value=member_snapshot(entry.member),
+        ) for entry in applied])
+        return (
+            [_member_to_response(m, quantity_basis) for m in members],
+            len(applied),
+            {entry.member.id for entry in applied if entry.shape_changed},
+        )
+
+    # 待つ前に取引を閉じる。接続を持ったまま順番を待たず（接続枯渇を防ぐ）、順番が来てから
+    # 新しい読み取り時点で照合する。認証などで読んだ ORM の値はここで失効する
+    await db.rollback()
+    async with _project_write_lock(project_id):
+        responses, updated_count, shape_changed_ids = await _run_member_write(db, work)
+    if shape_changed_ids:
+        schedule_geometry_refresh(background_tasks, project_id, shape_changed_ids)
+    return responses, updated_count
+
+
+@router.patch("/members/{member_id}", response_model=MemberResponse)
+@_translate_member_conflict
+async def patch_member(
+    member_id: UUID,
+    body: MemberPatchRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable: Project = Depends(require_member_editable),
+):
+    """部材の変更した項目だけを保存する。expected と今の値が違う項目があれば 409 で何も保存しない。"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="部材を編集する権限がありません",
+        )
+    # rollback で ORM の値が失効するので、再試行の外で控える
+    actor_id, project_id = current_user.id, _editable.id
+    try:
+        responses, _ = await _save_member_patches(
+            db, background_tasks, project_id=project_id, org_id=org_id, actor_id=actor_id,
+            items=[(member_id, body, None)],
+        )
+    except MemberChangeConflict as conflict:
+        return _member_conflict_response(conflict)
+    return responses[0]
+
+
+@router.patch("/floors/{floor_id}/members/batch")
+@_translate_member_conflict
+async def patch_members_batch(
+    floor_id: UUID,
+    body: MemberBatchPatchRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable: Project = Depends(require_floor_editable),
+):
+    """同じ階の複数の部材を 1 回で保存する。全部か無か。
+
+    bulk-update を広げない理由: あちらは全部材に共通の値で expected を部材別に持てず、
+    許可列に寸法がなく、ロック分を飛ばして成功を返す。型枠区分の一括用にそのまま残す。
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="部材を編集する権限がありません",
+        )
+    actor_id, project_id = current_user.id, _editable.id
+    try:
+        responses, updated_count = await _save_member_patches(
+            db, background_tasks, project_id=project_id, org_id=org_id, actor_id=actor_id, floor_id=floor_id,
+            items=[(item.member_id, item, index) for index, item in enumerate(body.items)],
+        )
+    except MemberChangeConflict as conflict:
+        return _member_conflict_response(conflict)
+    return {
+        "members": [response.model_dump(mode="json") for response in responses],
+        "updated_count": updated_count,
+        "no_change_count": len(responses) - updated_count,
+    }
+
+
 @router.delete("/members/{member_id}")
+@_translate_member_conflict
 async def delete_member(
     member_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -1287,34 +1837,43 @@ async def delete_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="部材を削除する権限がありません"
         )
+    # rollback で ORM の値が失効するので、再試行の外で控える
+    actor_id, editable_project_id = current_user.id, _editable.id
 
-    member = await verify_member_access(db, member_id, org_id)
+    async def work():
+        member = await verify_member_access(db, member_id, org_id)
 
-    # 人手ロック・承認由来ロックのどちらでも削除させない（2026-08-03 段階4-4）
-    if member.is_locked or member.is_locked_by_approval:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="この部材はロックされています（確定済みの数量は削除できません）"
-        )
+        # 人手ロック・承認由来ロックのどちらでも削除させない（2026-08-03 段階4-4）
+        if member.is_locked or member.is_locked_by_approval:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="この部材はロックされています（確定済みの数量は削除できません）"
+            )
 
-    # 削除も「消えた事実」と消えた値を残す。削除された部材は後から参照できないので、
-    # ここで前の値を残さないと「何本あったはずか」を誰も確かめられなくなる
-    removed = member_snapshot(member)
-    project_id = member.floor.project_id
-    member_name = member.name
+        # 削除も「消えた事実」と消えた値を残す。削除された部材は後から参照できないので、
+        # ここで前の値を残さないと「何本あったはずか」を誰も確かめられなくなる
+        removed = member_snapshot(member)
+        project_id = member.floor.project_id
+        member_name = member.name
 
-    await db.delete(member)
-    await db.flush()
-    await log_operations(db, [build_entry(
-        user_id=current_user.id,
-        project_id=project_id,
-        action_type=ACTION_DELETE,
-        target_table=AUDIT_TABLE,
-        target_id=member_id,
-        target_name=member_name,
-        old_value=removed,
-        new_value=None,
-    )])
+        await db.delete(member)
+        await db.flush()
+        await log_operations(db, [build_entry(
+            user_id=actor_id,
+            project_id=project_id,
+            action_type=ACTION_DELETE,
+            target_table=AUDIT_TABLE,
+            target_id=member_id,
+            target_name=member_name,
+            old_value=removed,
+            new_value=None,
+        )])
+
+    # 編集の直後は裏の形状更新と重なる。部材の保存と同じ順番待ちと再試行で、
+    # DB の競合（40001）を利用者の失敗にしない（編集してすぐ消すと 409 になっていた）
+    await db.rollback()
+    async with _project_write_lock(editable_project_id):
+        await _run_member_write(db, work)
 
     return {"message": "削除しました"}
 

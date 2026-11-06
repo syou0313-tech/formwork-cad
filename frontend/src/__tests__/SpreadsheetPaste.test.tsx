@@ -41,9 +41,10 @@ vi.mock('@tanstack/react-virtual', () => ({
 }));
 
 const bulkCreateMembers = vi.fn().mockResolvedValue([]);
+const deleteMember = vi.fn().mockResolvedValue({});
 vi.mock('@/services/api', () => ({
     membersApi: {
-        delete: vi.fn(), update: vi.fn(), get: vi.fn(),
+        delete: (...args: unknown[]) => deleteMember(...args), get: vi.fn(),
         bulkCreateMembers: (...args: unknown[]) => bulkCreateMembers(...args),
     },
 }));
@@ -63,6 +64,14 @@ vi.mock('@/components/spreadsheet/BulkEditModal', () => ({
 
 const updateMember = vi.fn().mockResolvedValue(true);
 const updateMembersBy = vi.fn().mockResolvedValue(true);
+const batchOk = (items: unknown[]): { ok: boolean; updated: number; skipped: number; conflict?: boolean } =>
+    ({ ok: true, updated: items.length, skipped: 0 });
+const updateMembersBatch = vi.fn(async (items: unknown[]) => batchOk(items));
+const dropMemberHistory = vi.fn();
+const deselectMember = vi.fn();
+// 1 回の要求に入った部材の変更
+const pastedItems = () => updateMembersBatch.mock.calls.flatMap(c => c[0] as Array<{ memberId: string; updates: Record<string, unknown> }>);
+const pastedUpdates = () => pastedItems().map(item => item.updates);
 
 const MEMBER_COUNT = 60;
 
@@ -98,13 +107,15 @@ const storeState = {
     clearSelection: vi.fn(),
     updateMember,
     updateMembersBy,
+    updateMembersBatch,
+    dropMemberHistory,
+    deselectMember,
     fetchProject: vi.fn(),
     isAiReviewMode: false,
     confidenceThreshold: 0.8,
     setAiReviewMode: vi.fn(),
     setConfidenceThreshold: vi.fn(),
     bulkConfirmMembers: vi.fn(),
-    bulkUpdateClassification: vi.fn(),
     calculationMode: 'standard',
 };
 
@@ -122,11 +133,7 @@ import { parsePasteMatrix } from '@/components/EditableCell';
 
 /** 起点セル（1行目の「幅」列）へ貼り付ける
  *
- * 2026-08-03 段階4 是正で、貼り付けは
- *   (1) 取り消し1回ぶんに束ねるため zundo の記録を止め
- *   (2) 各行の保存を **await** し
- *   (3) 終わってから結果のトーストを出す
- * 形になった。同期の直後に assert すると1件目しか走っていないため、
+ * 貼り付けは 1 回の一括要求で保存し、結果を見てから通知するので、
  * マイクロタスクを流し切ってから確かめる。
  */
 const pasteInto = async (cell: Element, text: string) => {
@@ -152,6 +159,7 @@ const firstWidthCell = (): Element => {
 describe('部材表への複数行貼り付け', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        updateMembersBatch.mockImplementation(async (items: unknown[]) => batchOk(items));
         storeState.currentProject.floors[0].members =
             Array.from({ length: MEMBER_COUNT }, (_, i) => makeMember(i));
     });
@@ -165,19 +173,21 @@ describe('部材表への複数行貼り付け', () => {
         const pasted = Array.from({ length: 50 }, (_, i) => `${1.0 + i / 100}`).join('\n');
         await pasteInto(firstWidthCell(), pasted);
 
-        expect(updateMember).toHaveBeenCalledTimes(50);
+        // 50 行が 1 回の要求に入る。行ごとの保存はしない
+        expect(updateMembersBatch).toHaveBeenCalledTimes(1);
+        expect(updateMember).not.toHaveBeenCalled();
+        expect(pastedItems()).toHaveLength(50);
         // 1行目と50行目が、貼った値そのままで届いている（m 単位・mm 変換なし）
-        expect(updateMember.mock.calls[0][1]).toEqual({ width: 1.0 });
-        expect(updateMember.mock.calls[49][1]).toEqual({ width: 1.49 });
+        expect(pastedItems()[0]).toEqual({ memberId: 'm0', updates: { width: 1.0 } });
+        expect(pastedItems()[49]).toEqual({ memberId: 'm49', updates: { width: 1.49 } });
     });
 
-    it('複数列（TSV）は右方向にも展開され、1行ぶんは1回にまとめて送られる', async () => {
+    it('複数列（TSV）は右方向にも展開され、全部が 1 回の要求に入る', async () => {
         render(<SpreadsheetPanel />);
         await pasteInto(firstWidthCell(), '0.5\t0.6\t2.5\n0.7\t0.8\t2.6');
 
-        // セル単位で送ると 50行×7列で PUT が 350 本飛ぶため、行単位にまとめる
-        expect(updateMember).toHaveBeenCalledTimes(2);
-        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+        expect(updateMembersBatch).toHaveBeenCalledTimes(1);
+        expect(pastedUpdates()).toEqual([
             { width: 0.5, depth: 0.6, height: 2.5 },
             { width: 0.7, depth: 0.8, height: 2.6 },
         ]);
@@ -187,7 +197,7 @@ describe('部材表への複数行貼り付け', () => {
         render(<SpreadsheetPanel />);
         await pasteInto(firstWidthCell(), '0.5,0.6,2.5');
 
-        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+        expect(pastedUpdates()).toEqual([
             { width: 0.5, depth: 0.6, height: 2.5 },
         ]);
     });
@@ -197,7 +207,7 @@ describe('部材表への複数行貼り付け', () => {
         const pasted = Array.from({ length: MEMBER_COUNT + 5 }, () => '1.2').join('\n');
         await pasteInto(firstWidthCell(), pasted);
 
-        expect(updateMember).toHaveBeenCalledTimes(MEMBER_COUNT);
+        expect(pastedItems()).toHaveLength(MEMBER_COUNT);
         const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
         expect(reported).toContain('5 行');
         expect(reported).toContain('表の行数を超えた');
@@ -251,7 +261,7 @@ describe('部材表への複数行貼り付け', () => {
         render(<SpreadsheetPanel />);
         await pasteInto(firstWidthCell(), '900');
 
-        expect(updateMember).not.toHaveBeenCalled();
+        expect(updateMembersBatch).not.toHaveBeenCalled();
         const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
         expect(reported).toContain('900');
         expect(reported).toContain('mm で入力していませんか');
@@ -261,7 +271,7 @@ describe('部材表への複数行貼り付け', () => {
         render(<SpreadsheetPanel />);
         await pasteInto(firstWidthCell(), '0.5\nあ\n-1\n0.9');
 
-        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+        expect(pastedUpdates()).toEqual([
             { width: 0.5 }, { width: 0.9 },
         ]);
         const reported = vi.mocked(toast.error).mock.calls.map(c => String(c[0])).join('\n');
@@ -273,7 +283,7 @@ describe('部材表への複数行貼り付け', () => {
         await pasteInto(firstWidthCell(), '0.5\t\t2.5');
 
         // 奥行は空欄なので updates に入らない（0 で上書きしない）
-        expect(updateMember.mock.calls.map(c => c[1])).toEqual([
+        expect(pastedUpdates()).toEqual([
             { width: 0.5, height: 2.5 },
         ]);
     });
@@ -286,29 +296,41 @@ describe('部材表への複数行貼り付け', () => {
             expect(toast.warning).not.toHaveBeenCalled();
         });
 
-        it('1 行失敗したら成功を出さず、保存数と失敗数を警告で伝える', async () => {
-            updateMember.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        it('今の値と同じなら「戻せます」と言わない', async () => {
+            updateMembersBatch.mockResolvedValueOnce({ ok: true, updated: 0, skipped: 0 });
             render(<SpreadsheetPanel />);
-            await pasteInto(firstWidthCell(), '0.5\t0.6\n0.7\t0.8\n0.9\t1.0');
+            await pasteInto(firstWidthCell(), '0.8');
             expect(toast.success).not.toHaveBeenCalled();
-            expect(toast.warning).toHaveBeenCalledWith(
-                '4 セルを保存しました。1 行は保存できませんでした（理由は別の通知を確認してください）',
-            );
-            // 送信順と各行の引数は失敗があっても変わらない
-            expect(updateMember.mock.calls.map(c => [c[0], c[1]])).toEqual([
-                ['m0', { width: 0.5, depth: 0.6 }],
-                ['m1', { width: 0.7, depth: 0.8 }],
-                ['m2', { width: 0.9, depth: 1.0 }],
-            ]);
+            expect(toast.info).toHaveBeenCalledWith('貼り付けた値は今の値と同じです。変更はありません');
         });
 
-        it('全行失敗したら成功も警告も出さない（理由はストアが通知する）', async () => {
-            updateMember.mockResolvedValue(false);
+        it('保存できなかったら成功を出さず、1 セルも保存していないと伝える', async () => {
+            updateMembersBatch.mockResolvedValueOnce({ ok: false, updated: 0, skipped: 0 });
+            render(<SpreadsheetPanel />);
+            await pasteInto(firstWidthCell(), '0.5\t0.6\n0.7\t0.8');
+            expect(toast.success).not.toHaveBeenCalled();
+            expect(toast.warning).toHaveBeenCalledWith('貼り付けた 4 セルは保存していません（理由は別の通知を確認してください）');
+        });
+
+        it('他の人の変更と重なったら成功を出さず、確認画面で選ぶと伝える', async () => {
+            updateMembersBatch.mockResolvedValueOnce({ ok: false, updated: 0, skipped: 0, conflict: true });
             render(<SpreadsheetPanel />);
             await pasteInto(firstWidthCell(), '0.5\n0.7');
             expect(toast.success).not.toHaveBeenCalled();
-            expect(toast.warning).not.toHaveBeenCalled();
-            updateMember.mockResolvedValue(true);
+            expect(vi.mocked(toast.warning).mock.calls[0][0]).toContain('確認画面で選んでください');
+        });
+    });
+
+    describe('グループ表示の貼り付け', () => {
+        it('代表行は同名・同種別の全部材へ広げて 1 回で送る', async () => {
+            storeState.currentProject.floors[0].members = [
+                { ...makeMember(0), name: 'S' }, { ...makeMember(1), name: 'S' }, { ...makeMember(2), name: 'T' },
+            ];
+            render(<SpreadsheetPanel />);
+            fireEvent.click(screen.getByText('名前でグループ化'));
+            await pasteInto(firstWidthCell(), '1.5');
+            expect(updateMembersBatch).toHaveBeenCalledTimes(1);
+            expect(pastedItems().map(item => item.memberId)).toEqual(['m0', 'm1']);
         });
     });
 
@@ -325,19 +347,62 @@ describe('部材表への複数行貼り付け', () => {
             storeState.selectedMemberIds = [];
         };
 
-        it('一部失敗なら成功は実数、失敗は警告で伝え、開始順は変えない', async () => {
-            updateMember.mockResolvedValueOnce(true).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+        it('1 回の要求で保存し、成功は結果を見てから出す', async () => {
             await applyBulkEdit();
-            expect(toast.success).toHaveBeenCalledWith('2件の寸法を更新しました');
-            expect(toast.warning).toHaveBeenCalledWith('1件の寸法は保存できませんでした（理由は別の通知を確認してください）');
-            expect(updateMember.mock.calls.map(c => c[0])).toEqual(['m0', 'm1', 'm2']);
+            expect(updateMembersBatch).toHaveBeenCalledTimes(1);
+            expect(updateMember).not.toHaveBeenCalled();
+            expect(pastedItems().map(item => item.memberId)).toEqual(['m0', 'm1', 'm2']);
+            expect(toast.success).toHaveBeenCalledWith('3件の寸法を更新しました');
+            expect(storeState.clearSelection).toHaveBeenCalled();
         });
 
-        it('全件失敗なら成功を出さない', async () => {
-            updateMember.mockResolvedValueOnce(false).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+        it('保存できなければ成功を出さず、選択を残す', async () => {
+            updateMembersBatch.mockResolvedValueOnce({ ok: false, updated: 0, skipped: 0 });
             await applyBulkEdit();
             expect(toast.success).not.toHaveBeenCalled();
-            expect(toast.warning).toHaveBeenCalledWith('3件の寸法は保存できませんでした（理由は別の通知を確認してください）');
+            expect(toast.warning).toHaveBeenCalledWith('3件とも保存していません（理由は別の通知を確認してください）');
+            expect(storeState.clearSelection).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('一覧からの削除', () => {
+        const clickDelete = async () => {
+            storeState.selectedMemberIds = ['m0', 'm1', 'm2'];
+            render(<SpreadsheetPanel />);
+            await act(async () => {
+                fireEvent.click(screen.getByLabelText('選択中の3件を削除'));
+                for (let i = 0; i < 50; i++) await Promise.resolve();
+            });
+            storeState.selectedMemberIds = [];
+        };
+
+        it('確認文に取り消せないと書き、やめたら何も消さない', async () => {
+            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+            await clickDelete();
+            expect(confirmSpy.mock.calls[0][0]).toContain('この操作は取り消せません');
+            expect(deleteMember).not.toHaveBeenCalled();
+            confirmSpy.mockRestore();
+        });
+
+        it('途中で失敗したら数を伝え、消した分の履歴を消し、必ず取り直す', async () => {
+            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+            deleteMember.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+            await clickDelete();
+            expect(deleteMember).toHaveBeenCalledTimes(3);
+            expect(toast.success).not.toHaveBeenCalled();
+            expect(String(vi.mocked(toast.error).mock.calls[0][0])).toContain('3 件中 2 件を削除しました');
+            expect(dropMemberHistory).toHaveBeenCalledWith(['m0', 'm2']);
+            expect(storeState.fetchProject).toHaveBeenCalledWith('p1');
+            confirmSpy.mockRestore();
+        });
+
+        it('全部消せたら数を伝え、履歴を消し、取り直す', async () => {
+            const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+            await clickDelete();
+            expect(toast.success).toHaveBeenCalledWith('3 件中 3 件を削除しました');
+            expect(dropMemberHistory).toHaveBeenCalledWith(['m0', 'm1', 'm2']);
+            expect(storeState.fetchProject).toHaveBeenCalledWith('p1');
+            confirmSpy.mockRestore();
         });
     });
 

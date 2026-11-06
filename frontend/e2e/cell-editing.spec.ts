@@ -8,7 +8,8 @@ import { test, expect, type Page, type Locator, type Request } from '@playwright
  *   PLAYWRIGHT_BASE_URL=http://127.0.0.1:3821 E2E_API_URL=http://127.0.0.1:8821 \
  *   E2E_EMAIL=... E2E_PASSWORD=... E2E_XFF=198.51.100.66 npx playwright test e2e/cell-editing.spec.ts
  *
- * 期待値はすべて手書き。部材の保存要求は PUT と PATCH の両方を数える（保存方式が変わっても動く）。
+ * 期待値はすべて手書き。部材の保存は PATCH だけ（単体と一括）。PUT が 1 件でも出たら、
+ * 確認画面を見る試験以外で 409 が出たら、どの試験でも失敗にする（afterEach）。
  */
 const API = process.env.E2E_API_URL ?? '';
 const UI = process.env.PLAYWRIGHT_BASE_URL ?? '';
@@ -80,41 +81,74 @@ const columns = (i: number, n = 'R'): Json => ({
 const COL = { name: 0, width: 1, depth: 2, height: 3, pos_x: 4 } as const;
 type ColName = keyof typeof COL;
 
+interface Save {
+    memberId: string;
+    /** 変えた項目 */
+    changes: Json;
+    /** 見ていた値 */
+    expected: Json;
+    batch: boolean;
+    url: string;
+}
 interface Monitor {
-    saves: Array<{ method: string; memberId: string; body: Json; url: string }>;
+    /** 部材ごとの保存（一括は部材ごとに開く） */
+    saves: Save[];
+    /** 部材の保存の要求の数（一括は 1 回） */
+    requests: number;
+    batches: number;
+    puts: string[];
     others: string[];
     errors: string[];
     responses: number[];
-    statusByMember: Record<string, number>;
     failures: string[];
+    /** 確認画面を見る試験だけ true にする */
+    allowConflict: boolean;
 }
+const monitors: Monitor[] = [];
 const watch = (page: Page): Monitor => {
-    const m: Monitor = { saves: [], others: [], errors: [], responses: [], statusByMember: {}, failures: [] };
+    const m: Monitor = { saves: [], requests: 0, batches: 0, puts: [], others: [], errors: [], responses: [], failures: [], allowConflict: false };
+    monitors.push(m);
     page.on('pageerror', e => m.errors.push(e.message.slice(0, 200)));
     page.on('request', (r: Request) => {
         const method = r.method();
         const url = r.url();
         if (!url.includes('/api/') || method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
-        if (/\/api\/members\/|\/members\/batch/.test(url) && (method === 'PUT' || method === 'PATCH')) {
-            const memberId = url.split('/api/members/')[1]?.split(/[/?]/)[0] ?? '';
-            m.saves.push({ method, memberId, body: (r.postDataJSON() as Json) ?? {}, url });
+        const single = /\/api\/members\/([^/?]+)/.exec(url);
+        const batch = /\/api\/floors\/[^/]+\/members\/batch/.test(url);
+        if (method === 'PUT' && single) {
+            m.puts.push(url);
+        } else if (method === 'PATCH' && batch) {
+            m.requests += 1;
+            m.batches += 1;
+            for (const item of (r.postDataJSON() as Json).items as Json[]) {
+                m.saves.push({ memberId: item.member_id, changes: item.changes, expected: item.expected, batch: true, url });
+            }
+        } else if (method === 'PATCH' && single) {
+            m.requests += 1;
+            const body = r.postDataJSON() as Json;
+            m.saves.push({ memberId: single[1], changes: body.changes, expected: body.expected, batch: false, url });
         } else {
             m.others.push(`${method} ${url.replace(UI, '')}`);
         }
     });
     page.on('response', r => {
         const method = r.request().method();
-        if ((method === 'PUT' || method === 'PATCH') && /\/members/.test(r.url())) {
-            m.responses.push(r.status());
-            const memberId = r.url().split('/api/members/')[1]?.split(/[/?]/)[0];
-            if (memberId) m.statusByMember[memberId] = r.status();
-            if (r.status() >= 400) {
-                void r.text().then(t => m.failures.push(`${r.status()} ${t.slice(0, 160)}`)).catch(() => undefined);
-            }
+        if (method !== 'PATCH' || !/\/api\/members\/|\/members\/batch/.test(r.url())) return;
+        m.responses.push(r.status());
+        if (r.status() >= 400) {
+            void r.text().then(t => m.failures.push(`${r.status()} ${t.slice(0, 160)}`)).catch(() => undefined);
         }
     });
     return m;
 };
+
+// どの試験でも: 部材への PUT は 0 件。連続編集で 409 と 422 を出さない
+test.afterEach(() => {
+    for (const m of monitors.splice(0)) {
+        expect(m.puts, '画面から部材への PUT').toEqual([]);
+        if (!m.allowConflict) expect(m.responses.filter(st => st === 409), m.failures.join(' / ')).toEqual([]);
+    }
+});
 
 const open = async (page: Page, pid: string, opts: { wide?: boolean } = {}) => {
     const list = await login();
@@ -165,27 +199,18 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
                     ['width', '3.5', 3.5], ['width', '12', 12], ['width', '1.2', 1.2], ['width', '0.6', 0.6],
                     ['name', 'G12', 'G12'],
                 ] as const) {
-                    let before = m.saves.length;
-                    const enter = async () => {
-                        await cell(page, 'R001', col).click();
-                        await page.keyboard.type(text, { delay });
-                        expect(await activeValue(page), `${text} ${delay}ms`).toBe(text);
-                        await page.keyboard.press('Enter');
-                        await settled(m, before + 1);
-                        expect(m.saves.length, `${text} ${delay}ms`).toBe(before + 1);
-                        expect(m.saves[before].memberId).toBe(byName.R001);
-                        expect(m.saves[before].body[col]).toBe(expected);
-                    };
-                    await enter();
-                    if (m.responses[before] === 409) {
-                        // 裏の形状更新と重なると 409 になることがある（再試行は保存方式の段）。
-                        // 無言で失わず、知らせて画面を戻すことだけここで確かめ、打ち直す
-                        console.log(`[409] ${text} ${delay}ms`);
-                        await expect(page.locator('[data-sonner-toast]').first()).toBeVisible();
-                        await sleep(1000);
-                        before = m.saves.length;
-                        await enter();
-                    }
+                    const before = m.saves.length;
+                    await cell(page, 'R001', col).click();
+                    await page.keyboard.type(text, { delay });
+                    expect(await activeValue(page), `${text} ${delay}ms`).toBe(text);
+                    await page.keyboard.press('Enter');
+                    await settled(m, before + 1);
+                    expect(m.saves.length, `${text} ${delay}ms`).toBe(before + 1);
+                    expect(m.saves[before].memberId).toBe(byName.R001);
+                    // 変えた項目だけと、その項目について見ていた値だけを送る
+                    expect(Object.keys(m.saves[before].changes)).toEqual([col]);
+                    expect(m.saves[before].changes[col]).toBe(expected);
+                    expect(Object.keys(m.saves[before].expected)).toEqual([col]);
                     expect(m.responses[before], `${text} ${delay}ms ${m.failures.join(' / ')}`).toBe(200);
                     expect((await memberById(pid, byName.R001))[col]).toBe(expected);
                     // 名称を変えたら次の周のために戻す
@@ -317,7 +342,8 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
             await page.keyboard.press('Tab');
             await page.keyboard.type('0.75', { delay: 40 });
             await page.keyboard.press('Shift+Tab');
-            await settled(m, 3);
+            // 応答待ちの間の別の項目は 1 回の送信に重なるので、要求の数でなく保存値を待つ
+            await expect.poll(async () => (await memberById(pid, byName.R000)).height, { timeout: 15000 }).toBe(0.75);
             expect(await activeValue(page)).toBe('0.35');
             const saved = await memberById(pid, byName.R000);
             expect([saved.width, saved.depth, saved.height]).toEqual([6.5, 0.35, 0.75]);
@@ -625,10 +651,13 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
                 dt.setData('text/plain', t);
                 document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
             }, text);
-            // 1 行ずつ順に保存するので、混み合った環境では時間がかかる（保存方式の段で 1 要求にまとまる）
-            await settled(m, 50, 120_000);
+            // 50 行が 1 回の一括要求にまとまる
+            await settled(m, 1, 60_000);
+            expect(m.batches).toBe(1);
+            expect(m.requests).toBe(1);
             expect(m.saves.length).toBe(50);
-            expect(m.responses.every(s => s === 200), `応答 ${m.responses.join(',')}`).toBe(true);
+            expect(m.saves.every(save => save.batch && Object.keys(save.changes).join() === 'width' && save.expected.width === 6)).toBe(true);
+            expect(m.responses, m.failures.join(' / ')).toEqual([200]);
             const members = await fetchMembers(pid);
             for (let i = 0; i < 50; i++) {
                 const id = byName[`R${String(5 + i).padStart(3, '0')}`];
@@ -649,9 +678,365 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
             expectClean(m);
         });
 
-        // 貼り付けの後は 2.5 秒の再取得のたびに取り消しの履歴が積まれ、1 回の Ctrl+Z が貼り付けまで届かない。
-        // 履歴はストアの作りの問題で、取り消しの段（B-4）で作り直す。その時にこの fixme を外す
-        test.fixme('50 行の貼り付けが Ctrl+Z 1 回で戻る', async () => undefined);
+        test('50 行の貼り付けが Ctrl+Z 1 回で戻り、サーバーにも反映され、もう 1 回で手前の編集が戻る', async ({ page }) => {
+            test.setTimeout(180_000);
+            const { pid, byName } = await mkProject('貼付の取消', Array.from({ length: 60 }, (_, i) => columns(i)));
+            const m = watch(page);
+            await open(page, pid, { wide: true });
+
+            // 手前の編集（貼り付けの前の段）
+            await cell(page, 'R000', 'height').click();
+            await page.keyboard.type('0.95', { delay: 30 });
+            await page.keyboard.press('Enter');
+            await settled(m, 1);
+
+            await cell(page, 'R005', 'width').click();
+            await sleep(200);
+            const text = Array.from({ length: 50 }, (_, i) => (3 + i / 100).toFixed(2)).join('\n');
+            await page.evaluate(t => {
+                const dt = new DataTransfer();
+                dt.setData('text/plain', t);
+                document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+            }, text);
+            await settled(m, 2, 60_000);
+            await expect(page.locator('[data-sonner-toast]', { hasText: '50 セルに貼り付けました（取り消しは Ctrl+Z 一回で戻せます）' })).toBeVisible();
+            // 再取得の時間を越えても段は増えない
+            await sleep(3200);
+            expect((await memberById(pid, byName.R020)).width).toBe(3.15);
+
+            // フォーカスは起点のセル（選択中）にある。入力欄の取り消しでなく部材の取り消しになる
+            expect(await activeMode(page)).toBe('select');
+            const before = m.requests;
+            await page.keyboard.press('Control+z');
+            await settled(m, before + 1, 60_000);
+            await expect(page.locator('[data-sonner-toast]', { hasText: '50 件を元に戻しました' })).toBeVisible();
+            expect(m.requests).toBe(before + 1);
+            expect(m.batches).toBe(2);
+            const undone = await fetchMembers(pid);
+            for (let i = 0; i < 50; i++) {
+                const id = byName[`R${String(5 + i).padStart(3, '0')}`];
+                expect(undone.find(x => x.id === id)?.width, `${i} 行目`).toBe(6);
+            }
+            // 貼り付けの手前の編集はそのまま
+            expect(undone.find(x => x.id === byName.R000)?.height).toBe(0.95);
+
+            // やり直し（Ctrl+Shift+Z）で 50 行が戻る
+            const beforeRedo = m.requests;
+            await page.keyboard.press('Control+Shift+z');
+            await settled(m, beforeRedo + 1, 60_000);
+            expect((await memberById(pid, byName.R020)).width).toBe(3.15);
+            // 2 回戻すと手前の編集まで戻る
+            await page.keyboard.press('Control+z');
+            await settled(m, beforeRedo + 2, 60_000);
+            await page.keyboard.press('Control+z');
+            await settled(m, beforeRedo + 3, 60_000);
+            await expect.poll(async () => (await memberById(pid, byName.R000)).height).toBe(0.7);
+            expect(m.responses.filter(st => st !== 200), m.failures.join(' / ')).toEqual([]);
+            expectClean(m);
+        });
+
+        test('＋追加と同じ寸法なしの部材へ、幅→奥→高を Tab で続けて入れて全部 200、輪郭も寸法どおり', async ({ page }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('寸法なし', [
+                { type: 'COL', name: 'N1', pos_x: 10, pos_y: 5, pos_z: 0 },
+                { type: 'COL', name: 'N2', pos_x: 20, pos_y: 5, pos_z: 0 },
+            ]);
+            const m = watch(page);
+            await open(page, pid);
+            await expect(cell(page, 'N1', 'width')).toHaveText('未入力');
+            await cell(page, 'N1', 'width').click();
+            await page.keyboard.type('0.8', { delay: 20 });
+            await page.keyboard.press('Tab');
+            await page.keyboard.type('0.4', { delay: 20 });
+            await page.keyboard.press('Tab');
+            await page.keyboard.type('3', { delay: 20 });
+            await page.keyboard.press('Enter');
+            await expect.poll(async () => (await memberById(pid, byName.N1)).height, { timeout: 15000 }).toBe(3);
+            await sleep(300);
+            const saved = await memberById(pid, byName.N1);
+            expect([saved.width, saved.depth, saved.height]).toEqual([0.8, 0.4, 3]);
+            expect(m.responses.every(st => st === 200), `${m.responses.join(',')} ${m.failures.join(' / ')}`).toBe(true);
+            // 手計算: 10±0.4, 5±0.2
+            const nums = String(saved.geometry).match(/-?\d+(\.\d+)?/g)!.map(Number);
+            const xs = nums.filter((_, i) => i % 2 === 0);
+            const ys = nums.filter((_, i) => i % 2 === 1);
+            expect(Math.min(...xs)).toBeCloseTo(9.6, 9);
+            expect(Math.max(...xs)).toBeCloseTo(10.4, 9);
+            expect(Math.min(...ys)).toBeCloseTo(4.8, 9);
+            expect(Math.max(...ys)).toBeCloseTo(5.2, 9);
+            expectClean(m);
+        });
+
+        test('2 つの画面: 別の項目はどちらも残り、同じ項目は確認画面で値を並べて選ぶ', async ({ browser }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('2 画面', [columns(0), columns(1), columns(2)]);
+            const list = await login();
+            const mkPage = async () => {
+                const ctx = await browser.newContext({ viewport, locale: 'ja-JP', baseURL: UI, extraHTTPHeaders: { 'X-Forwarded-For': XFF } });
+                const p = await ctx.newPage();
+                await ctx.addCookies(list.map(c => ({ name: c.name, value: c.value, domain: new URL(UI).hostname, path: '/' })));
+                await p.goto(`/projects/${pid}`, { waitUntil: 'networkidle', timeout: 60000 });
+                await p.waitForSelector('[data-editable-cell]');
+                await sleep(500);
+                return p;
+            };
+            const a = await mkPage();
+            const b = await mkPage();
+            const mb = watch(b);
+            mb.allowConflict = true;
+
+            // A が高さ、B が古い画面のまま幅。どちらも残る
+            await cell(a, 'R000', 'height').click();
+            await a.keyboard.type('0.9', { delay: 20 });
+            await a.keyboard.press('Enter');
+            await expect.poll(async () => (await memberById(pid, byName.R000)).height).toBe(0.9);
+            await cell(b, 'R000', 'width').click();
+            await b.keyboard.type('6.5', { delay: 20 });
+            await b.keyboard.press('Enter');
+            await settled(mb, 1);
+            let saved = await memberById(pid, byName.R000);
+            expect([saved.width, saved.height]).toEqual([6.5, 0.9]);
+            expect(mb.responses).toEqual([200]);
+            await sleep(300);
+
+            // 同じ項目。B は 0.3 を見たまま 0.45 を打つ。A は 0.35 を保存済み
+            await cell(a, 'R001', 'depth').click();
+            await a.keyboard.type('0.35', { delay: 20 });
+            await a.keyboard.press('Enter');
+            await expect.poll(async () => (await memberById(pid, byName.R001)).depth).toBe(0.35);
+            const dialog = b.getByRole('alertdialog');
+            await cell(b, 'R001', 'depth').click();
+            await b.keyboard.type('0.45', { delay: 20 });
+            await b.keyboard.press('Enter');
+            await expect(dialog).toBeVisible({ timeout: 15000 });
+            // 黙って上書きしない。部材名・項目名は日本語、寸法は m
+            expect((await memberById(pid, byName.R001)).depth).toBe(0.35);
+            await expect(dialog.locator('[data-conflict-row] td')).toHaveText(['R001', '奥行', '0.3 m', '0.35 m', '0.45 m']);
+            // 表は現在の保存値へ戻っている
+            await expect(b.locator('[data-save-status]')).toHaveAttribute('data-save-status', 'waiting');
+
+            // 「保存しない」: 他の人の値が残る
+            await dialog.getByRole('button', { name: /保存しない/ }).click();
+            await expect(dialog).toHaveCount(0);
+            expect((await memberById(pid, byName.R001)).depth).toBe(0.35);
+            await expect(b.locator('[data-save-status]')).toHaveAttribute('data-save-status', 'saved');
+
+            // もう一度重ねて「上書き」: 見ていた値は現在の保存値で送る
+            await cell(a, 'R001', 'depth').click();
+            await a.keyboard.type('0.36', { delay: 20 });
+            await a.keyboard.press('Enter');
+            await expect.poll(async () => (await memberById(pid, byName.R001)).depth).toBe(0.36);
+            await cell(b, 'R001', 'depth').click();
+            await b.keyboard.type('0.55', { delay: 20 });
+            await b.keyboard.press('Enter');
+            await expect(dialog).toBeVisible({ timeout: 15000 });
+            await dialog.getByRole('button', { name: '自分の入力で上書きして保存' }).click();
+            await expect.poll(async () => (await memberById(pid, byName.R001)).depth).toBe(0.55);
+            const last = mb.saves[mb.saves.length - 1];
+            expect(last.changes).toEqual({ depth: 0.55 });
+            expect(last.expected).toEqual({ depth: 0.36 });
+            saved = await memberById(pid, byName.R002);
+            expect(saved.depth).toBe(0.3);
+            expect(mb.errors).toEqual([]);
+            await a.context().close();
+            await b.context().close();
+        });
+
+        test('一括の貼り付けは 1 行でも重なると全部止まり、確認画面で選ぶ', async ({ browser }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('一括の競合', [columns(0), columns(1), columns(2)]);
+            const list = await login();
+            const ctx = await browser.newContext({ viewport, locale: 'ja-JP', baseURL: UI, extraHTTPHeaders: { 'X-Forwarded-For': XFF } });
+            const page = await ctx.newPage();
+            await ctx.addCookies(list.map(c => ({ name: c.name, value: c.value, domain: new URL(UI).hostname, path: '/' })));
+            const m = watch(page);
+            m.allowConflict = true;
+            await page.goto(`/projects/${pid}`, { waitUntil: 'networkidle', timeout: 60000 });
+            await page.waitForSelector('[data-editable-cell]');
+            await sleep(500);
+            // 画面を開いた後に他の人が R001 の幅を変える
+            const other = await api('PATCH', `/api/members/${byName.R001}`, { changes: { width: 6.2 }, expected: { width: 6 } });
+            expect(other.status).toBe(200);
+            await cell(page, 'R000', 'width').click();
+            await sleep(100);
+            await page.evaluate(t => {
+                const dt = new DataTransfer();
+                dt.setData('text/plain', t);
+                document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+            }, '7.1\n7.2\n7.3');
+            const dialog = page.getByRole('alertdialog');
+            await expect(dialog).toBeVisible({ timeout: 15000 });
+            expect(m.responses).toEqual([409]);
+            await expect(dialog.locator('[data-conflict-row] td')).toHaveText(['R001', '幅', '6 m', '6.2 m', '7.2 m']);
+            await expect(dialog).toContainText('3 件の部材のどれも保存していません');
+            // 全部止まっている
+            let ms = await fetchMembers(pid);
+            expect([byName.R000, byName.R001, byName.R002].map(id => ms.find(x => x.id === id)?.width)).toEqual([6, 6.2, 6]);
+            await expect(page.locator('[data-sonner-toast]', { hasText: '貼り付けました' })).toHaveCount(0);
+
+            // 「残りを保存」: 重なった項目は保存値を残す
+            await dialog.getByRole('button', { name: /残りを保存/ }).click();
+            await expect.poll(async () => (await memberById(pid, byName.R002)).width).toBe(7.3);
+            ms = await fetchMembers(pid);
+            expect([byName.R000, byName.R001, byName.R002].map(id => ms.find(x => x.id === id)?.width)).toEqual([7.1, 6.2, 7.3]);
+            expect(m.errors).toEqual([]);
+            await ctx.close();
+        });
+
+        test('プロパティ欄の階段: 応答が遅くても打った値がそのまま残り、確定で 1 回だけ保存する。空欄は未入力', async ({ page }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('階段', [
+                { type: 'STR', name: 'ST1', width: 1.2, depth: 3, height: 3, pos_x: 0, pos_y: 0, pos_z: 1.5, properties: { riser: 180, tread: 260, step_count: 16 } },
+            ]);
+            const m = watch(page);
+            // 応答を 300ms 遅らせる（打鍵ごとの保存なら入力が崩れる条件）
+            await page.route(`**/api/members/${byName.ST1}`, async route => {
+                if (route.request().method() === 'PATCH') await sleep(300);
+                await route.continue();
+            });
+            await open(page, pid);
+            await cell(page, 'ST1', 'width').click();
+            await sleep(400);
+            const panel = page.getByRole('complementary');
+            const riser = panel.getByLabel('蹴上');
+            await riser.click();
+            await riser.fill('');
+            await page.keyboard.type('195.5', { delay: 60 });
+            expect(await riser.inputValue()).toBe('195.5');
+            expect(m.saves).toEqual([]);
+            const tread = panel.getByLabel('踏面');
+            await tread.click();
+            await expect.poll(() => m.saves.length).toBe(1);
+            expect(m.saves[0].changes).toEqual({ properties: { riser: 195.5 } });
+            expect(m.saves[0].expected).toEqual({ properties: { riser: 180 } });
+            await tread.fill('');
+            await page.keyboard.type('275', { delay: 60 });
+            await page.keyboard.press('Enter');
+            expect(await tread.inputValue()).toBe('275');
+            // 段数を空にすると 0 でなくキーの削除
+            const steps = panel.getByLabel('段数');
+            await steps.fill('');
+            await steps.blur();
+            await expect.poll(async () => (await memberById(pid, byName.ST1)).properties?.step_count, { timeout: 10000 }).toBeUndefined();
+            await sleep(500);
+            const saved = await memberById(pid, byName.ST1);
+            expect(saved.properties.riser).toBe(195.5);
+            expect(saved.properties.tread).toBe(275);
+            // 応答待ちの間の編集は次の要求にまとまるので、要求の数は 2 か 3（値は上で確かめた）
+            expect(m.saves.length).toBeGreaterThanOrEqual(2);
+            expect(m.saves.length).toBeLessThanOrEqual(3);
+            expect(m.responses.every(st => st === 200), m.failures.join(' / ')).toBe(true);
+            expectClean(m);
+        });
+
+        test('ゴミ箱へ移して Ctrl+Z で戻り、再読込しても戻っている。入力欄の Ctrl+Z は入力欄のまま', async ({ page }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('ゴミ箱', [columns(0), columns(1)]);
+            const m = watch(page);
+            await open(page, pid);
+            await cell(page, 'R000', 'width').click();
+            await sleep(300);
+            await page.getByTitle('ゴミ箱へ移動').click();
+            await expect.poll(async () => (await memberById(pid, byName.R000)).is_deleted).toBe(true);
+            expect(m.saves[0].changes).toEqual({ is_deleted: true });
+            // ボタンにフォーカスがある状態の Ctrl+Z
+            await page.keyboard.press('Control+z');
+            await expect.poll(async () => (await memberById(pid, byName.R000)).is_deleted).toBe(false);
+            await expect(page.locator('[data-sonner-toast]', { hasText: '元に戻しました' })).toBeVisible();
+            await page.reload({ waitUntil: 'networkidle' });
+            await page.waitForSelector('[data-editable-cell]');
+            expect((await memberById(pid, byName.R000)).is_deleted).toBe(false);
+
+            // プロパティ欄で打っている間の Ctrl+Z は入力欄のもの。部材へ書かない
+            await cell(page, 'R001', 'width').click();
+            await sleep(300);
+            const before = m.requests;
+            const name = page.getByRole('complementary').getByLabel('符号');
+            await name.fill('');
+            await page.keyboard.type('X', { delay: 20 });
+            await page.keyboard.press('Control+z');
+            await sleep(400);
+            expect(m.requests).toBe(before);
+            await page.keyboard.press('Escape');
+            expectClean(m);
+        });
+
+        test('一覧からの削除は確認文に取り消せないと書き、削除の後の Ctrl+Z は他の部材を戻さない', async ({ page }) => {
+            test.setTimeout(120_000);
+            const { pid, byName } = await mkProject('削除', [columns(0), columns(1), columns(2)]);
+            const m = watch(page);
+            await open(page, pid);
+            // 消す部材を編集してから消す（履歴に残っていると取り消しが必ず失敗する）
+            await cell(page, 'R000', 'depth').click();
+            await page.keyboard.type('0.41', { delay: 20 });
+            await page.keyboard.press('Enter');
+            await settled(m, 1);
+            await rowOf(page, 'R000').locator('[data-editable-cell]').first().click();
+            await sleep(200);
+            const messages: string[] = [];
+            page.on('dialog', async d => { messages.push(d.message()); await d.accept(); });
+            await page.getByRole('button', { name: '選択中の1件を削除' }).click();
+            await expect(page.locator('[data-sonner-toast]', { hasText: '1 件中 1 件を削除しました' })).toBeVisible();
+            expect(messages.join()).toContain('この操作は取り消せません');
+            await expect(rowOf(page, 'R000')).toHaveCount(0);
+            const ms = await fetchMembers(pid);
+            expect(ms.find(x => x.id === byName.R000)).toBeUndefined();
+            // 消した部材の段は履歴から外れているので、戻す先がない
+            const before = m.requests;
+            await page.locator('body').click({ position: { x: 2, y: 2 } });
+            await page.keyboard.press('Control+z');
+            await expect(page.locator('[data-sonner-toast]', { hasText: '戻せる変更がありません' })).toBeVisible();
+            expect(m.requests).toBe(before);
+            // others の DELETE は想定どおりの操作
+            expect(m.others.filter(o => !o.startsWith('DELETE'))).toEqual([]);
+            expect(m.errors).toEqual([]);
+        });
+
+        test('未送信の間は保存中と出し、タブを閉じる時に警告する。失敗中は緑のままにしない', async ({ page }) => {
+            test.setTimeout(90_000);
+            const { pid, byName } = await mkProject('保存の状態', [columns(0), columns(1)]);
+            const m = watch(page);
+            let release: () => void = () => undefined;
+            await page.route(`**/api/members/${byName.R000}`, async route => {
+                if (route.request().method() === 'PATCH') await new Promise<void>(done => { release = done; });
+                await route.continue();
+            });
+            await open(page, pid);
+            const status = page.locator('[data-save-status]');
+            await expect(status).toHaveAttribute('data-save-status', 'saved');
+            await cell(page, 'R000', 'width').click();
+            await page.keyboard.type('6.6', { delay: 20 });
+            await page.keyboard.press('Enter');
+            await expect(status).toHaveAttribute('data-save-status', 'pending');
+            const prevented = await page.evaluate(() => {
+                const e = new Event('beforeunload', { cancelable: true });
+                window.dispatchEvent(e);
+                return e.defaultPrevented;
+            });
+            expect(prevented).toBe(true);
+            release();
+            await expect(status).toHaveAttribute('data-save-status', 'saved');
+            const after = await page.evaluate(() => {
+                const e = new Event('beforeunload', { cancelable: true });
+                window.dispatchEvent(e);
+                return e.defaultPrevented;
+            });
+            expect(after).toBe(false);
+            await page.unroute(`**/api/members/${byName.R000}`);
+
+            // サーバーの拒否（梁せいの上限 5m）: 緑のままにせず、次の成功で戻る
+            await cell(page, 'R001', 'height').click();
+            await page.keyboard.type('19', { delay: 20 });
+            await page.keyboard.press('Enter');
+            await expect(status).toHaveAttribute('data-save-status', 'failed', { timeout: 15000 });
+            await expect(status).toContainText('保存できませんでした');
+            expect((await memberById(pid, byName.R001)).height).toBe(0.7);
+            await cell(page, 'R001', 'height').click();
+            await page.keyboard.type('0.75', { delay: 20 });
+            await page.keyboard.press('Enter');
+            await expect(status).toHaveAttribute('data-save-status', 'saved', { timeout: 15000 });
+            expectClean(m);
+        });
 
         test('日本語入力の模擬: 変換中の Enter で保存せず、確定後の Enter で下へ移る', async ({ page }) => {
             const { pid, byName } = await mkProject('変換', [columns(0), columns(1)]);
@@ -674,7 +1059,8 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
             await settled(m, 1);
             expect(m.saves.length).toBe(1);
             expect(m.saves[0].memberId).toBe(byName.R000);
-            expect(m.saves[0].body.name).toBe('頭');
+            expect(m.saves[0].changes).toEqual({ name: '頭' });
+            expect(m.saves[0].expected).toEqual({ name: 'R000' });
             expect(await activeValue(page)).toBe('R001');
             expectClean(m);
         });
@@ -769,27 +1155,21 @@ for (const viewport of [{ width: 1366, height: 900 }, { width: 1920, height: 900
             await page.getByLabel('部材名称で検索').fill('');
             await sleep(200);
 
-            // グループ表示の代表行は同名の 2 件へ届き、他へは届かない
+            // グループ表示の代表行は同名の 2 件へ 1 回の要求で届き、他へは届かない
             await page.getByLabel('名前でグループ化').check();
             await sleep(200);
             await cell(page, 'S3', 'width').click();
             await page.keyboard.type('3.25', { delay: 40 });
             await page.keyboard.press('Enter');
-            await settled(m, 4);
+            await settled(m, 3);
+            expect(m.batches).toBe(1);
+            expect(m.responses, m.failures.join(' / ')).toEqual([200, 200, 200]);
             expect(m.saves.slice(2).map(s => s.memberId).sort()).toEqual([ids[2], ids[3]].sort());
-            expect(m.saves.slice(2).every(s => s.body.width === 3.25)).toBe(true);
+            expect(m.saves.slice(2).every(s => s.changes.width === 3.25 && s.expected.width === 3)).toBe(true);
             await sleep(500);
             const members = await fetchMembers(pid);
-            // 代表行は同名の部材へ並列に保存するので、片方が 409 になることがある（保存方式の段で
-            // 1 回の要求へ直す。B-1 の記録を参照）。無言にせず知らせて、画面を保存値へ戻すことを見る
-            const groupStatuses = [ids[2], ids[3]].map(id => m.statusByMember[id]);
-            console.log(`[グループ] 応答 ${groupStatuses.join(',')}`);
-            for (const [i, id] of [ids[2], ids[3]].entries()) {
-                expect(members.find(x => x.id === id)?.width, `応答 ${groupStatuses[i]}`).toBe(groupStatuses[i] === 200 ? 3.25 : 3);
-            }
-            if (groupStatuses.some(st => st !== 200)) {
-                await expect(page.locator('[data-sonner-toast]', { hasText: '保存できませんでした' })).toBeVisible();
-            }
+            expect(members.find(x => x.id === ids[2])?.width).toBe(3.25);
+            expect(members.find(x => x.id === ids[3])?.width).toBe(3.25);
             expect(members.find(x => x.id === ids[0])?.width).toBe(1.25);
             expect(members.find(x => x.id === ids[1])?.width).toBe(2.25);
             expectClean(m);
@@ -814,8 +1194,7 @@ test.describe('孤立した柱の正確さと面積の表示', () => {
             const pid = project.id as string;
             const fid = project.floors[0].id as string;
             await api('PUT', `/api/projects/${pid}`, { settings: { edge_face_policy: 'exclude' } });
-            // 寸法なしで作るとサーバーが 0 を入れ、その後の保存が 422 になる（保存方式の段で扱う）。
-            // ここでは 1m 角から打ち直す
+            // 1m 角から打ち直す（寸法なしの部材へ入れる経路は別の試験で見る）
             const created = await api('POST', `/api/floors/${fid}/members`, {
                 type: 'COL', name: 'K1', width: 1, depth: 1, height: 1, pos_x: 0, pos_y: 0, pos_z: 1.75,
             });
@@ -835,7 +1214,7 @@ test.describe('孤立した柱の正確さと面積の表示', () => {
             await page.keyboard.press('Tab');
             await page.keyboard.type('3.5', { delay: 60 });
             await page.keyboard.press('Enter');
-            await settled(m, 3);
+            await expect.poll(async () => (await memberById(pid, id)).height, { timeout: 15000 }).toBe(3.5);
             await sleep(500);
             const saved = await memberById(pid, id);
             expect([saved.width, saved.depth, saved.height]).toEqual([0.8, 0.8, 3.5]);

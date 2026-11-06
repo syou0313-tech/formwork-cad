@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useProjectStore, Member } from '@/store/useProjectStore';
 import { getMasterDimensions } from '@/constants/masterData';
+import { isMissingDimension } from '@/utils/memberInputStatus';
+import { CommitField } from './CommitField';
 
 interface DimensionSectionProps {
     member: Member;
@@ -12,37 +14,6 @@ interface DimensionSectionProps {
 export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, readOnly = false }) => {
     const { updateMember } = useProjectStore();
     const isDisabled = readOnly || member.is_locked || member.is_deleted;
-
-    // Local state for inputs to allow smooth typing
-    const [localValues, setLocalValues] = useState<{ [key: string]: string | number | undefined }>({});
-
-    // Sync local state when member changes
-    useEffect(() => {
-        setLocalValues({
-            width: member.width,
-            height: member.height,
-            depth: member.depth
-        });
-    }, [member.id, member.width, member.height, member.depth]);
-
-    const handleChange = (field: string, val: string) => {
-        setLocalValues(prev => ({ ...prev, [field]: val }));
-    };
-
-    const handleBlur = (field: string, val: string) => {
-        const numVal = parseFloat(val);
-        if (!Number.isFinite(numVal)) return;
-
-        // Only update if changed
-        const currentMemberValue = member[field as keyof Member];
-        if (typeof currentMemberValue === 'number') {
-            if (numVal !== currentMemberValue) {
-                updateMember(member.id, { [field]: numVal });
-            }
-        } else if (currentMemberValue === undefined || currentMemberValue === null) {
-            updateMember(member.id, { [field]: numVal });
-        }
-    };
 
     const getStandard = (key: 'width' | 'height' | 'depth') => {
         const defaults = getMasterDimensions(member.name, member.type) as Record<string, number | null>;
@@ -54,15 +25,14 @@ export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, read
     };
 
     const renderInput = (label: string, field: 'width' | 'height' | 'depth') => {
-        // Always render input even if value is undefined (allow creation/fixing)
-
-        const currentValue = localValues[field] ?? '';
+        // 必要なのに未入力の寸法は、保存値が 0 でも 0 と出さない（表のセルと同じ判定）
+        const currentValue = isMissingDimension(member, field) ? null : (member[field] ?? null);
         const standardValue = getStandard(field);
 
         // Check difference against the COMMITTED member value, not local value (to show "unsaved" vs "non-standard")
         // But here we want to show if it differs from Standard
         const isDiff = standardValue !== undefined && standardValue !== null && (
-            currentValue === '' || Math.abs(Number(currentValue) - standardValue) > 0.001
+            currentValue === null || Math.abs(currentValue - standardValue) > 0.001
         );
 
         const inputId = `dimension-${field}-${member.id}`;
@@ -82,22 +52,19 @@ export const DimensionSection: React.FC<DimensionSectionProps> = ({ member, read
                         </button>
                     )}
                 </div>
-                <input
+                <CommitField
+                    key={member.id}
                     id={inputId}
+                    kind="number"
+                    emptyAs="revert"
+                    min={0}
+                    label={label}
                     title={label}
                     placeholder="未入力"
-                    type="number"
-                    step="0.001"
                     value={currentValue}
                     readOnly={isDisabled}
                     disabled={isDisabled}
-                    onChange={(e) => handleChange(field, e.target.value)}
-                    onBlur={(e) => handleBlur(field, e.target.value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                            e.currentTarget.blur();
-                        }
-                    }}
+                    onCommit={(value) => updateMember(member.id, { [field]: value as number })}
                     className={`w-full bg-secondary border rounded px-2 py-1 text-sm transition-colors
                         ${isDisabled ? 'cursor-not-allowed opacity-50' : 'hover:border-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'}
                         ${isDiff ? 'border-blue-500/30 bg-blue-900/5' : 'border-border'}

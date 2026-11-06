@@ -59,6 +59,10 @@ describe('傾斜上面の入力UI', () => {
         render(<SlopeSection member={member()} />);
         const inputs = screen.getAllByPlaceholderText('未入力');
         fireEvent.change(inputs[0], { target: { value: '300' } });
+        // 打っている間は保存しない。確定した時に 1 回だけ保存する
+        expect(updateMemberMock).not.toHaveBeenCalled();
+        fireEvent.blur(inputs[0]);
+        expect(updateMemberMock).toHaveBeenCalledTimes(1);
         expect(updateMemberMock).toHaveBeenCalledWith('m1', {
             properties: { slope_rise: 300 },
         });
@@ -70,6 +74,7 @@ describe('傾斜上面の入力UI', () => {
         render(<SlopeSection member={member({ properties: { slope_rise: 300 } })} />);
         const inputs = screen.getAllByPlaceholderText('未入力');
         fireEvent.change(inputs[0], { target: { value: '' } });
+        fireEvent.blur(inputs[0]);
         expect(updateMemberMock).toHaveBeenCalledWith('m1', { properties: {} });
     });
 

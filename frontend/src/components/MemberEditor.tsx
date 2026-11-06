@@ -1,6 +1,7 @@
 import { formatApiError } from '@/constants/errorMessages';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { isMissingDimension } from '@/utils/memberInputStatus';
 import { toast } from 'sonner';
 
 interface MemberEditorProps {
@@ -10,17 +11,20 @@ interface MemberEditorProps {
 type AnchorX = 'left' | 'center' | 'right';
 type AnchorY = 'top' | 'center' | 'bottom';
 type AnchorZ = 'bottom' | 'center' | 'top';
+type DimensionField = 'width' | 'depth' | 'height';
+const DIMENSION_FIELDS: DimensionField[] = ['width', 'depth', 'height'];
 
 export function MemberEditor({ memberId }: MemberEditorProps) {
-    const { currentProject, currentFloorId, updateMember } = useProjectStore();
+    const { currentProject, currentFloorId, submitMemberReview } = useProjectStore();
     const currentFloor = currentProject?.floors.find(f => f.id === currentFloorId);
     const member = currentFloor?.members.find(m => m.id === memberId);
 
     const [formData, setFormData] = useState({
         name: '',
-        width: 0,
-        depth: 0,
-        height: 0,
+        // null は未入力（欄は空欄）。保存値の 0 と区別する
+        width: null as number | null,
+        depth: null as number | null,
+        height: null as number | null,
         pos_x: 0,
         pos_y: 0,
         pos_z: 0,
@@ -36,20 +40,46 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
     const [isSaving, setIsSaving] = useState(false);
     const [saveError, setSaveError] = useState<string | null>(null);
 
+    // フォームを開いた時の値。これと違う項目だけを保存する。全部を渡すと、開いた後に
+    // 他の人が変えた項目を「自分の変更」として黙って送り返してしまう（見ていた値では検知できない）
+    // raw はその時の保存値で、見ていた値として送る（打っている間に届いた他の人の値を確認なしで上書きしない）
+    const seededRef = useRef<{ memberId: string; values: typeof formData; raw: Record<string, unknown> } | null>(null);
+    // 基準点で位置をずらす元の寸法。途中で空欄を挟んでも差分がずれないように控える。未入力の寸法は null のまま
+    const anchorBase = useRef<Record<DimensionField, number | null>>({ width: null, depth: null, height: null });
+
     useEffect(() => {
-        if (member) {
-            setFormData({
-                name: member.name,
-                width: member.width || 0,
-                depth: member.depth || 0,
-                height: member.height || 0,
-                pos_x: member.pos_x,
-                pos_y: member.pos_y,
-                pos_z: member.pos_z || 0,
-                type: member.type as string,
-                geometry: member.geometry // Initialize geometry from member
-            });
-        }
+        if (!member) return;
+        const seeded = seededRef.current;
+        // 打っている間は保存の応答や再取得で入力を崩さない
+        const isDirty = seeded?.memberId === member.id
+            && JSON.stringify(seeded.values) !== JSON.stringify(formData);
+        if (isDirty) return;
+        const dimensionOf = (field: DimensionField) =>
+            isMissingDimension(member, field) ? null : (member[field] ?? null);
+        const values = {
+            name: member.name,
+            width: dimensionOf('width'),
+            depth: dimensionOf('depth'),
+            height: dimensionOf('height'),
+            pos_x: member.pos_x,
+            pos_y: member.pos_y,
+            pos_z: member.pos_z || 0,
+            type: member.type as string,
+            geometry: member.geometry,
+        };
+        seededRef.current = {
+            memberId: member.id,
+            values,
+            raw: {
+                name: member.name, type: member.type, geometry: member.geometry ?? null,
+                width: member.width ?? null, depth: member.depth ?? null, height: member.height ?? null,
+                pos_x: member.pos_x, pos_y: member.pos_y, pos_z: member.pos_z ?? null,
+            },
+        };
+        anchorBase.current = { width: values.width, depth: values.depth, height: values.height };
+        setFormData(values);
+        // formData は打鍵のたびに変わる。読み直しの契機は部材の変化だけ
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [member]);
 
     if (!member) return null;
@@ -60,14 +90,19 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
 
     // Smart Dimension Change Logic
     // When Dimension changes, Pos shifts based on Anchor
-    const handleDimChange = (dim: 'width' | 'depth' | 'height', newValueStr: string) => {
-        const newVal = parseFloat(newValueStr);
-        if (isNaN(newVal)) return;
+    // 空欄は「この寸法を変えない」（プロパティ欄の寸法と同じ）。未入力の寸法には端の位置がないので、位置はずらさない
+    const handleDimChange = (dim: DimensionField, newValueStr: string) => {
+        const blank = newValueStr.trim() === '';
+        const parsed = parseFloat(newValueStr);
+        if (!blank && isNaN(parsed)) return;
+        const newVal = blank ? null : parsed;
+
+        const base = anchorBase.current[dim];
+        const target = blank ? (seededRef.current?.values[dim] ?? null) : parsed;
+        const diff = base !== null && target !== null ? target - base : 0;
+        if (base !== null && target !== null) anchorBase.current[dim] = target;
 
         setFormData(prev => {
-            const oldVal = prev[dim];
-            const diff = newVal - oldVal;
-
             const updates: Partial<typeof prev> = { [dim]: newVal };
 
             if (dim === 'width') {
@@ -95,6 +130,13 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                 else if (anchorZ === 'top') updates.pos_z = prev.pos_z - diff / 2;
             }
 
+            // 空欄へ戻したら位置も保存値へ戻す（差分の足し引きだと端数が残り、変えていない位置を送ってしまう）
+            const seeded = seededRef.current?.values;
+            if (blank && seeded) {
+                const axis = ({ width: 'pos_x', depth: 'pos_y', height: 'pos_z' } as const)[dim];
+                updates[axis] = seeded[axis];
+            }
+
             return { ...prev, ...updates };
         });
     };
@@ -103,11 +145,22 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
         setIsSaving(true);
         setSaveError(null);
         try {
-            const saved = await updateMember(memberId, {
-                ...formData,
-                geometry: formData.geometry
-            });
-            if (saved) toast.success('入力を保存しました。原図照合から明示確認してください。');
+            const seeded = seededRef.current?.values;
+            // 空欄のままの寸法は送らない（0 にも未入力にもしない。保存値のまま）
+            const submitted = { ...formData };
+            for (const dim of DIMENSION_FIELDS) {
+                if (submitted[dim] === null) submitted[dim] = seeded?.[dim] ?? null;
+            }
+            const changed = Object.fromEntries(Object.entries(submitted).filter(([key, value]) =>
+                seeded?.[key as keyof typeof formData] !== value));
+            const raw = seededRef.current?.raw ?? {};
+            const saved = await submitMemberReview(memberId, changed, { confirm: false, seen: { values: raw } });
+            if (saved) {
+                // 保存した値を次の比較の元にする（同じ値へ戻す編集も保存できるように）
+                seededRef.current = { memberId, values: submitted, raw: { ...raw, ...changed } };
+                setFormData(submitted);
+                toast.success('入力を保存しました。原図照合から明示確認してください。');
+            }
             else setSaveError('保存できませんでした。表示された理由を確認してください。');
         } catch (error) {
             console.error('Update failed:', error);
@@ -131,8 +184,7 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
 
     return (
         <div
-            role="dialog"
-            aria-modal="true"
+            role="group"
             aria-labelledby="member-editor-title"
             className="p-4 border-b border-gray-700 bg-slate-800/50"
         >
@@ -170,7 +222,8 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                         type="number"
                         step="0.001"
                         title="部材幅(m)"
-                        value={formData.width}
+                        value={formData.width ?? ''}
+                        placeholder="未入力"
                         onChange={(e) => handleDimChange('width', e.target.value)}
                         className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:border-blue-500 outline-none font-mono"
                     />
@@ -191,7 +244,8 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                         type="number"
                         step="0.001"
                         title="部材奥行(m)"
-                        value={formData.depth}
+                        value={formData.depth ?? ''}
+                        placeholder="未入力"
                         onChange={(e) => handleDimChange('depth', e.target.value)}
                         className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:border-blue-500 outline-none font-mono"
                     />
@@ -212,7 +266,8 @@ export function MemberEditor({ memberId }: MemberEditorProps) {
                         type="number"
                         step="0.001"
                         title="部材高さ(m)"
-                        value={formData.height}
+                        value={formData.height ?? ''}
+                        placeholder="未入力"
                         onChange={(e) => handleDimChange('height', e.target.value)}
                         className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-sm text-white focus:border-blue-500 outline-none font-mono"
                     />

@@ -368,21 +368,71 @@ describe('移動', () => {
 });
 
 describe('再描画の間も編集中の値が残る', () => {
-    it('編集中に元の値が変わっても入力欄は同じ要素のまま打った値を保ち、Enter で届く', async () => {
-        const user = userEvent.setup();
+    // 打ち始めた後に届いた他の人の値を、確認なしで上書きしない
+    const changedWhileTyping = async (user: ReturnType<typeof userEvent.setup>) => {
         const { rerender } = render(<Grid />);
         await user.click(cellOf(1, 'b'));
         await user.keyboard('1.2');
         const input = active();
-
         const changed = defaultValues();
         changed[1].b = 9.99;
         rerender(<Grid values={changed} />);
+        return input;
+    };
 
+    it('編集中に元の値が変わっても入力欄は同じ要素のまま打った値を保つ', async () => {
+        const user = userEvent.setup();
+        const input = await changedWhileTyping(user);
         expect(active()).toBe(input);
         expect(input.value).toBe('1.2');
+    });
+
+    it('編集中に元の値が変わると、1 回目の確定は今の値を伝えて止まり、2 回目で保存する', async () => {
+        const user = userEvent.setup();
+        await changedWhileTyping(user);
         await user.keyboard('3{Enter}');
+        expect(updateData).not.toHaveBeenCalled();
+        expect(active().getAttribute('data-mode')).toBe('edit');
+        expect(active().getAttribute('aria-invalid')).toBe('true');
+        expect(inCell(1, 'b')).toBe(true);
+        expect(vi.mocked(toast.warning).mock.calls.at(-1)?.[0]).toContain('9.99');
+        await user.keyboard('{Enter}');
+        expect(updateData).toHaveBeenCalledTimes(1);
         expect(updateData).toHaveBeenCalledWith('r1', 'b', '1.23');
+    });
+
+    it('編集中に元の値が変わった後の Esc は、今の値へ戻して保存しない', async () => {
+        const user = userEvent.setup();
+        await changedWhileTyping(user);
+        await user.keyboard('{Enter}{Escape}');
+        expect(updateData).not.toHaveBeenCalled();
+        expect(active().value).toBe('9.99');
+        expect(active().getAttribute('data-mode')).toBe('select');
+    });
+
+    it('編集中に元の値が変わったまま別の場所へ移ると、保存せず打った値と今の値を伝える', async () => {
+        const user = userEvent.setup();
+        await changedWhileTyping(user);
+        await user.click(document.body);
+        expect(updateData).not.toHaveBeenCalled();
+        expect(toast.warning).toHaveBeenCalledTimes(1);
+        const message = vi.mocked(toast.warning).mock.calls[0][0] as string;
+        expect(message).toContain('1.2');
+        expect(message).toContain('9.99');
+        expect(cellOf(1, 'b').textContent).toBe('9.99');
+    });
+
+    it('編集中に届いた値と同じ値を打って確定しても、保存も通知もしない', async () => {
+        const user = userEvent.setup();
+        const { rerender } = render(<Grid />);
+        await user.click(cellOf(1, 'b'));
+        await user.keyboard('9.9');
+        const changed = defaultValues();
+        changed[1].b = 9.99;
+        rerender(<Grid values={changed} />);
+        await user.keyboard('9{Enter}');
+        expect(updateData).not.toHaveBeenCalled();
+        expect(toast.warning).not.toHaveBeenCalled();
     });
 
     it('選択中に元の値が変わると表示が更新され、次の打鍵は全体の置き換えになる', async () => {

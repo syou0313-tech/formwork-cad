@@ -264,11 +264,28 @@ export const EditableCell: React.FC<EditableCellProps> = ({
         setMode('display');
     }, [editable, setMode]);
 
-    /** 確定する。ok:false は拒否（保存していない）。値は呼び出し側が入力欄の DOM から渡す */
-    const commit = (text: string): { ok: boolean; rowId?: string } => {
-        if (text === originRef.current) return { ok: true };
+    /**
+     * 確定する。ok:false は拒否（保存していない）。値は呼び出し側が入力欄の DOM から渡す。
+     * leaving は別の場所へ移る時で、編集を続けられない。notified は理由を伝え済みの印。
+     */
+    const commit = (text: string, leaving = false): { ok: boolean; rowId?: string; notified?: boolean } => {
+        const current = displayTextRef.current;
+        if (text === originRef.current || text === current) return { ok: true };
         // 未入力のまま確定しても何も保存しない
         if (originRef.current === '' && text.trim() === '') return { ok: true };
+        // 打ち始めてから確定までの間に、この項目の保存値が変わった（他の人の保存など）。
+        // そのまま送ると、見ていない値を確認なしで上書きする。今の値を伝えて止め、
+        // もう一度確定した時は、今の値を見た上での変更として保存する
+        if (current !== originRef.current) {
+            const shown = current === '' ? '未入力' : current;
+            if (leaving) {
+                toast.warning(`入力中に他の変更が届いたため「${text}」は保存していません（今の値 ${shown}）`);
+            } else {
+                originRef.current = current;
+                toast.warning(`入力中に他の変更が届きました（今の値 ${shown}）。「${text}」で保存するならもう一度確定し、やめるなら Esc を押してください`);
+            }
+            return { ok: false, notified: true };
+        }
         const result = updateData(row.id, column.id, text) || {};
         return { ok: result.ok !== false, rowId: result.rowId };
     };
@@ -413,8 +430,9 @@ export const EditableCell: React.FC<EditableCellProps> = ({
     const onInputBlur = (e: React.FocusEvent<HTMLInputElement>) => {
         // 別の窓へ移っただけ（Alt+Tab 等）。戻れば同じ入力欄で続けられるので何もしない
         if (document.activeElement === e.currentTarget) return;
-        if (modeRef.current === 'edit' && !commit(e.currentTarget.value).ok) {
-            toast.warning('値を保存していません。元の値に戻しました');
+        if (modeRef.current === 'edit') {
+            const result = commit(e.currentTarget.value, true);
+            if (!result.ok && !result.notified) toast.warning('値を保存していません。元の値に戻しました');
         }
         // フォーカスは奪い返さない。移った先の操作を優先する
         setInvalid(false);

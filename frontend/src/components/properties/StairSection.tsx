@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Member, useProjectStore } from '@/store/useProjectStore';
+import { CommitField, type CommitValue } from './CommitField';
 
 interface StairSectionProps {
     member: Member;
@@ -27,9 +28,9 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
     const landingWidth = props.landing_width as number | undefined;
     const landingDepth = props.landing_depth as number | undefined;
 
-    const handlePropChange = (key: string, value: number) => {
-        const newProps = { ...props, [key]: value };
-        updateMember(member.id, { properties: newProps });
+    // 空欄は未入力（キーの削除）。0 で保存しない（段数の 0 はサーバーが拒否する）
+    const handlePropChange = (key: string, value: CommitValue) => {
+        updateMember(member.id, { properties: { ...props, [key]: value } });
     };
 
     if (member.type !== 'STR') return null;
@@ -56,11 +57,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
             <div className="grid grid-cols-3 gap-2">
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">段数 (Steps)</label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="integer"
+                        emptyAs="remove"
+                        min={1}
+                        label="段数"
+                        aria-label="段数"
                         placeholder="-"
-                        value={stepCount ?? ''}
-                        onChange={(e) => handlePropChange('step_count', parseInt(e.target.value) || 0)}
+                        value={stepCount}
+                        onCommit={(value) => handlePropChange('step_count', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
@@ -68,11 +74,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 </div>
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">蹴上 <span className="text-amber-400 font-bold">[mm]</span></label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="蹴上"
+                        aria-label="蹴上"
                         placeholder="mm"
-                        value={riser ?? ''}
-                        onChange={(e) => handlePropChange('riser', parseFloat(e.target.value) || 0)}
+                        value={riser}
+                        onCommit={(value) => handlePropChange('riser', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
@@ -80,11 +91,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 </div>
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">踏面 <span className="text-amber-400 font-bold">[mm]</span></label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="踏面"
+                        aria-label="踏面"
                         placeholder="mm"
-                        value={tread ?? ''}
-                        onChange={(e) => handlePropChange('tread', parseFloat(e.target.value) || 0)}
+                        value={tread}
+                        onCommit={(value) => handlePropChange('tread', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
@@ -95,11 +111,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
             <div className="grid grid-cols-3 gap-2 mt-2">
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">側板のせい <span className="text-amber-400 font-bold">[mm]</span></label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="側板のせい"
+                        aria-label="側板のせい"
                         placeholder="mm"
-                        value={sideDepth ?? ''}
-                        onChange={(e) => handlePropChange('side_depth', parseFloat(e.target.value) || 0)}
+                        value={sideDepth}
+                        onCommit={(value) => handlePropChange('side_depth', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
@@ -107,11 +128,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 </div>
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">踊り場 幅 <span className="text-sky-400 font-bold">[m]</span></label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="踊り場 幅"
+                        aria-label="踊り場 幅"
                         placeholder="m"
-                        value={landingWidth ?? ''}
-                        onChange={(e) => handlePropChange('landing_width', parseFloat(e.target.value) || 0)}
+                        value={landingWidth}
+                        onCommit={(value) => handlePropChange('landing_width', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
@@ -119,11 +145,16 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 </div>
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">踊り場 奥行 <span className="text-sky-400 font-bold">[m]</span></label>
-                    <input
-                        type="number"
+                    <CommitField
+                        key={member.id}
+                        kind="number"
+                        emptyAs="remove"
+                        min={0}
+                        label="踊り場 奥行"
+                        aria-label="踊り場 奥行"
                         placeholder="m"
-                        value={landingDepth ?? ''}
-                        onChange={(e) => handlePropChange('landing_depth', parseFloat(e.target.value) || 0)}
+                        value={landingDepth}
+                        onCommit={(value) => handlePropChange('landing_depth', value)}
                         readOnly={isDisabled}
                         disabled={isDisabled}
                         className="w-full bg-secondary border border-border rounded px-2 py-1 text-sm focus:border-yellow-500 focus:outline-none"
