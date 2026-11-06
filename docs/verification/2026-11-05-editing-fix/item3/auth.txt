@@ -1,0 +1,37 @@
+--- ログイン（http の時）
+HTTP/1.1 200 OK
+set-cookie: access_token=***; HttpOnly; Max-Age=3600; Path=/; SameSite=lax
+set-cookie: refresh_token=***; HttpOnly; Max-Age=604800; Path=/; SameSite=lax
+--- ログイン（https の時。ngrok が付ける X-Forwarded-Proto）
+HTTP/1.1 200 OK
+set-cookie: access_token=***; HttpOnly; Max-Age=3600; Path=/; SameSite=lax; Secure
+set-cookie: refresh_token=***; HttpOnly; Max-Age=604800; Path=/; SameSite=lax; Secure
+--- me
+200
+--- me（未ログイン）
+{"error":{"code":"UNAUTHORIZED","message":"認証が必要です","details":{}}} 401
+--- 更新
+HTTP/1.1 200 OK
+set-cookie: access_token=***; HttpOnly; Max-Age=3600; Path=/; SameSite=lax
+set-cookie: refresh_token=***; HttpOnly; Max-Age=604800; Path=/; SameSite=lax
+--- 誤ったパスワード
+{"error":{"code":"UNAUTHORIZED","message":"メールアドレスまたはパスワードが正しくありません","details":{}}} 401
+--- ログアウト
+HTTP/1.1 200 OK
+set-cookie: access_token=***; expires=Fri, 06 Nov 2026 08:02:28 GMT; Max-Age=0; Path=/; SameSite=lax
+set-cookie: refresh_token=***; expires=Fri, 06 Nov 2026 08:02:28 GMT; Max-Age=0; Path=/; SameSite=lax
+--- ログアウト後の me
+401
+--- 招待の受諾
+verify 200
+HTTP/1.1 200 OK
+set-cookie: access_token=***; HttpOnly; Max-Age=3600; Path=/; SameSite=lax
+set-cookie: refresh_token=***; HttpOnly; Max-Age=604800; Path=/; SameSite=lax
+--- 回数制限: 同じ右端で左側を変えても 11 回目で止まる（存在しないアドレス）
+401 401 401 401 401 401 401 401 401 401 429 
+--- 別の右端は別の枠
+401
+--- backend へ直接: 見出しを変えても枠は増えない（接続元の枠）
+401 401 401 401 401 401 401 401 401 401 429 
+--- メールアドレス単位: 接続元を変えても 11 回目で止まる
+401 401 401 401 401 401 401 401 401 401 401 

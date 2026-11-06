@@ -9,6 +9,17 @@ const nextConfig = {
         // 既存のlint負債は別途検査し、型検査はビルドで必須とする。
         ignoreDuringBuilds: true,
     },
+    experimental: {
+        // rewrite の応答待ち（既定 30 秒）。画面の最長の待ちはアップロードの 600 秒
+        // （services/api.ts）なので、それを超える 15 分にする。超えたら切れる
+        proxyTimeout: 15 * 60 * 1000,
+        // rewrite の本文の上限（既定 10MB）。名前と違い middleware の対象外でも効く
+        // （next/dist/server/lib/router-utils/resolve-routes.js）。本文は認証の前に Next.js のメモリへ
+        // 溜まる（実測: 未認証の 280MB を 3 本で最大 992MiB）ので、画面の上限 100MB
+        //（lib/drawing-file-formats.ts）に multipart の枠の余裕 1MB を足すだけにする。
+        // backend の上限 300MB まで受けるには、入口に振り分け役を置いて Next.js を通さない形が要る
+        middlewareClientMaxBodySize: 101 * 1024 * 1024,
+    },
     async rewrites() {
         // Docker環境: backend コンテナの内部ホスト名を使用
         // NEXT_PUBLIC_API_URL が設定されていればそれを使い、なければ Docker 内部通信

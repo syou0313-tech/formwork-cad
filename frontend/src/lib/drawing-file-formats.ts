@@ -1,6 +1,7 @@
 export type DrawingFileKind = 'ai' | 'dxf' | 'unsupported';
 
-export const MAX_DRAWING_FILE_BYTES = 300 * 1024 * 1024;
+// 公開経路の中継の本文の上限（next.config.mjs の middlewareClientMaxBodySize）に合わせる
+export const MAX_DRAWING_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_JWW_FILE_BYTES = 64 * 1024 * 1024;
 
 export const AI_DRAWING_FILE_ACCEPT = [
@@ -78,6 +79,16 @@ export function dxfEmptyImportMessage(result: {
     if (typeof result.warning === 'string') return result.warning;
     if (result.warning?.message) return result.warning.message;
     return result.message || DXF_NO_MEMBERS_MESSAGE;
+}
+
+/** DXF は平面形状だけ。高さが未入力の部材があることを取込の結果として伝える */
+export function dxfHeightMissingMessage(result: {
+    diagnostics?: { height_missing?: number | null } | null;
+}): string | null {
+    const count = Number(result.diagnostics?.height_missing ?? 0);
+    if (count <= 0) return null;
+    return `高さが未入力の部材 ${count} 件。DXF に高さが無いので、入力するまで数量に入りません。`
+        + '部材一覧の下の案内からまとめて入力できます。';
 }
 
 export function dxfImportUnitWarning(result: {

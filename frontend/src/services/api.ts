@@ -589,6 +589,19 @@ export interface MemberBatchResponse {
     no_change_count: number;
 }
 
+export interface AiStatus {
+    available: boolean;
+    reason: 'valid' | 'not_configured' | 'expired' | 'invalid_expiry';
+    message: string;
+    source: 'organization' | 'environment' | 'none';
+    expires_at: string | null;
+    expires_soon: boolean;
+}
+
+export const aiStatusApi = {
+    get: async () => (await api.get<AiStatus>('/api/ai/status')).data,
+};
+
 export const membersApi = {
     list: (floorId: string) => api.get(`/api/floors/${floorId}/members`),
     create: (floorId: string, data: unknown) => api.post(`/api/floors/${floorId}/members`, data),
@@ -841,7 +854,7 @@ export const openingsApi = {
 // 素の fetch は上の interceptor を通らないため、アクセストークンが切れた瞬間に
 // 401 がそのまま画面へ出る＝作業中に強制ログアウトになる（7/28・7/30 と同じ類型の再発）。
 // 認証が要るブラウザ側の呼び出しは、以下のモジュール経由で必ず共有 api を通す。
-// ※ Next.js の route handler（src/app/api/auth/*）はサーバー側で動くため対象外。
+// ※ 認証の要求も next.config.mjs の rewrite で backend へそのまま届く。
 // ============================================================
 
 /** axios エラーから画面表示用のメッセージを取り出す（各画面の inline 表示を維持するため） */

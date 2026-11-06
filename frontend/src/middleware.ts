@@ -54,10 +54,12 @@ export const config = {
     matcher: [
         /*
          * Match all request paths except for the ones starting with:
+         * - api/ (backend への rewrite。ここを通すと Next.js が要求の本文を 10MB で打ち切る。
+         *   認証は backend が見るので middleware で見るものがない)
          * - _next/static (static files)
          * - _next/image (image optimization files)
          * - favicon.ico (favicon file)
          */
-        '/((?!_next/static|_next/image|favicon.ico).*)',
+        '/((?!api/|_next/static|_next/image|favicon.ico).*)',
     ],
 };

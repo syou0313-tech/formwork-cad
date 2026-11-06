@@ -1,0 +1,45 @@
+=== 画面幅 1366×900
+合格 空の階に貼り付けの入口が出る
+合格 不正な行は行番号と理由が出る
+合格 不正な行があると追加できない
+合格 種別を選ぶまで追加できない
+合格 確認表に空欄の寸法が未入力と出る
+合格 確認の間は書込が 0
+合格 横のはみ出しなし（貼り付け）
+合格 確定で一括作成を 1 回 | POST /api/floors/f9c38b6c-17cd-431c-b1a5-f8dcc84df60d/members/bulk 200
+合格 追加後は表へ移る
+合格 空欄の寸法は未入力のまま | ["depth"]
+合格 未入力のセルへ入力して保存できる | 奥行=1.2 PATCH /api/members/9a1e868d-e864-499f-817b-bc8e4d1d8240 200
+合格 取り消しで未入力へ戻る | 奥行=0
+合格 状態の API は未設定を返す | {"available":false,"reason":"not_configured","message":"AI のキーが設定されていません","source":"none","expires_at":null,"expires_soon":false}
+合格 一般の利用者も読める
+合格 取込の入口で最初から理由が出る
+合格 代わりの手段が出る
+合格 AI を始めるボタンが押せない
+合格 横のはみ出しなし（取込）
+合格 管理画面は未設定と出す
+不合格 取込の結果で未入力の件数を伝える | 高さが未入力の部材 4 件。DXF に高さが無いので、入力するまで数量に入りません。部材一覧の下の案内からまとめて入力できます。 / DXFから4部材を追加しました
+不合格 表の下に案内が出る
+合格 全部材の高さが未入力
+合格 表は未入力と出す | 見えている行で 4 セル
+合格 横のはみ出しなし（DXF）
+不合格 積算は確定しない | COMPLETED {"status":"partial","calculated_count":0,"excluded_count":4,"unconfirmed_count":0} 型枠=0
+合格 承認が止まる
+合格 承認の要求も拒否される | status=422
+合格 柱: 既定値なしで開く
+合格 大梁: 既定値なしで開く
+合格 壁: 既定値なしで開く
+合格 スラブ: 既定値なしで開く
+合格 入れ終えると案内が消える
+不合格 手計算と一致 Imp-COLUMN-1 | 面積=10.24（手計算 6.4） 体積=2.016（手計算 0.768）
+不合格 手計算と一致 Imp-BEAM-2 | 面積=14.4（手計算 10.2） 体積=2.24（手計算 1.26）
+不合格 手計算と一致 Imp-SLAB-4 | 面積=15（手計算 20） 体積=2.25（手計算 3）
+不合格 手計算と一致 Imp-WALL-3 | 面積=22.4（手計算 28） 体積=2.8（手計算 2.8）
+合格 合計も確定 | COMPLETED {"status":"complete","calculated_count":4,"excluded_count":0,"unconfirmed_count":0}
+合格 中心は高さの半分 | SLB:0.075,COL:1.6,WAL:1.4,GIR:0.35
+合格 12.6MB の PDF を画面経由で保管できる | status=200 0.4秒 経路=127.0.0.1:3821
+合格 失敗の表示が無い | 図面「p12_6.pdf」を保管しました（全1頁）
+合格 page error 0
+合格 書込の失敗なし
+書込の内訳: POST /api/floors/*/members/bulk 200 ; PATCH /api/members/* 200 ; PATCH /api/floors/*/members/batch 200 ; POST /api/projects/*/drawings 200 ; POST /api/projects/*/floors/*/import/dxf 200
+結果: 35/42

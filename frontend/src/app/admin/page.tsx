@@ -35,6 +35,8 @@ interface AiConfigStatus {
     configured: boolean;
     provider?: string;
     expires_at?: string | null;
+    status?: 'valid' | 'not_configured' | 'expired' | 'invalid_expiry';
+    expires_soon?: boolean;
     source: string;          // "organization" | "environment" | "none"
     masked: string | null;
     // S11: 組織別モデル名上書き（null=未設定＝既定へフォールバック）
@@ -626,7 +628,15 @@ export default function AdminPage() {
                         <div className="lg:col-span-2 bg-gray-800 rounded-lg p-6 space-y-4">
                             <div className="flex items-center justify-between">
                                 <h3 className="text-lg font-bold text-amber-400">図面AI読み取りの設定（APIキー）</h3>
-                                {aiConfig?.configured ? (
+                                {aiConfig?.status === 'expired' ? (
+                                    <span className="px-3 py-1 rounded-full text-sm bg-red-700 text-red-100">
+                                        ● 期限切れ
+                                    </span>
+                                ) : aiConfig?.status === 'invalid_expiry' ? (
+                                    <span className="px-3 py-1 rounded-full text-sm bg-red-700 text-red-100">
+                                        ● 期限の設定が不正
+                                    </span>
+                                ) : aiConfig?.configured ? (
                                     <span className="px-3 py-1 rounded-full text-sm bg-green-700 text-green-100">
                                         ● 設定済み
                                     </span>
@@ -644,6 +654,8 @@ export default function AdminPage() {
                             {aiConfig?.expires_at && (
                                 <p className="text-sm text-amber-300">
                                     システム既定キーの期限: {new Date(aiConfig.expires_at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} JST
+                                    {aiConfig.status === 'expired' && '（期限切れのため AI の読み取りは止まっています）'}
+                                    {aiConfig.expires_soon && '（14 日以内に切れます。更新してください）'}
                                 </p>
                             )}
 

@@ -10,12 +10,16 @@ from uuid import UUID, uuid4
 from ezdxf import recover, units
 from shapely.geometry import Polygon
 
+from src.services.member_input_review import DXF_Z_BOTTOM_AT_FLOOR
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_UNIT_TO_METERS = 0.001
 _POLYLINE_TYPES = frozenset({"LWPOLYLINE", "POLYLINE"})
 _SKIPPED_LAYERS = frozenset({"0", "TEXT", "DIM", "DIMS", "DEFPOINTS"})
 _MAX_INSERT_DEPTH = 8
+# 図面に無い高さを作らない。人が入れるまで未入力のままにし、積算と承認の既存の不足判定に乗せる
+DXF_HEIGHT_REVIEW_REASON = "DXF は平面形状だけです。高さを入力してください"
 
 
 def _member_type_for_layer(layer: str) -> str:
@@ -173,6 +177,7 @@ class ImportService:
             "skipped_layers": 0,
             "skipped_layer_zero": 0,
             "invalid_polygons": 0,
+            "height_missing": 0,
         }
         members: list[dict[str, Any]] = []
 
@@ -224,18 +229,24 @@ class ImportService:
                 "type": member_type,
                 "name": f"Imp-{layer}-{len(members) + 1}",
                 "width": width,
-                "height": 3.0,
+                # 0.0 は未入力の保存形（部材の更新と同じ）。missing_required_dimensions が不足と判定する
+                "height": 0.0,
                 "depth": depth,
                 # アプリ共通規約: posは部材中心、底面をFL(0)に置く。
+                # 高さが入るまで中心は決まらない。入った時に高さの半分へ動く（follow_dxf_floor_z）
                 "pos_x": (min_x + max_x) / 2.0,
                 "pos_y": (min_y + max_y) / 2.0,
-                "pos_z": 1.5,
+                "pos_z": 0.0,
                 "geometry": polygon.wkt,
+                "properties": {"dxf_import": {"layer": layer, "z_basis": DXF_Z_BOTTOM_AT_FLOOR}},
+                "needs_review": True,
+                "review_reason": DXF_HEIGHT_REVIEW_REASON,
                 "is_confirmed": False,
                 "is_locked": False,
             })
 
         diagnostics["members"] = len(members)
+        diagnostics["height_missing"] = len(members)
         diagnostics["message"] = _empty_import_message(diagnostics) if not members else None
         if auditor.errors or auditor.fixes:
             logger.info(

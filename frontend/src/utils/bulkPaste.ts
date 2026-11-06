@@ -145,3 +145,94 @@ export function parseSchedulePaste(text: string): ParseResult<ParsedScheduleRow>
     });
     return { rows, errors };
 }
+
+export interface ParsedMemberRow {
+    /** 貼り付けた内容の何行目か（確認表と理由に出す） */
+    lineNo: number;
+    name: string;
+    width?: number;
+    depth?: number;
+    height?: number;
+    pos_x?: number;
+    pos_y?: number;
+    pos_z?: number;
+}
+
+const MEMBER_HEADER_PATTERNS: Record<string, RegExp> = {
+    name: /名称|符号|名前|部材/,
+    width: /幅/,
+    depth: /奥/,
+    height: /高|せい|厚/,
+    pos_x: /^x/i,
+    pos_y: /^y/i,
+    pos_z: /^z/i,
+};
+const POSITIVE_DIMENSIONS = new Set(['width', 'depth', 'height']);
+
+/** 列の位置を保って分ける。空欄を詰めると寸法が隣の列へずれて数量を誤る */
+function splitMemberLine(line: string): string[] {
+    if (line.includes('\t')) return line.split('\t').map(s => s.trim());
+    if (/[,、]/.test(line)) return line.split(/[,、]/).map(s => s.trim());
+    return line.trim().split(/\s+/);
+}
+
+/**
+ * 空の階へ貼り付ける部材の表。1 行 = 名称 幅 奥行 高さ X Y Z（X 以降は省略可、単位は m）。
+ * 空欄の寸法は未入力のまま返す。0 は未入力と区別できないので拒否し、空欄にしてもらう。
+ * 値の検査は表のセルと同じ coerce に任せる。
+ */
+export function parseMemberPaste(
+    text: string,
+    columns: readonly string[],
+    coerce: (columnId: string, raw: unknown) => { ok: boolean; value?: unknown; reason?: string },
+): ParseResult<ParsedMemberRow> {
+    const rows: ParsedMemberRow[] = [];
+    const errors: string[] = [];
+    let seenFirstLine = false;
+    text.split(/\r?\n/).forEach((line, idx) => {
+        if (line.trim() === '') return;
+        const no = idx + 1;
+        const cells = splitMemberLine(line);
+        const isFirst = !seenFirstLine;
+        seenFirstLine = true;
+        if (isFirst && /名称|符号|名前|部材/.test(cells[0] ?? '')) {
+            // 見出しの行。並びが説明と違えば、数字を別の列へ入れないよう止める
+            cells.forEach((label, i) => {
+                const columnId = columns[i];
+                if (label === '') return;
+                if (!columnId || !MEMBER_HEADER_PATTERNS[columnId].test(label)) {
+                    errors.push(`${no}行目: 見出し「${label}」が ${i + 1} 列目の想定と違います。列の順を説明のとおりに並べてください`);
+                }
+            });
+            return;
+        }
+        if (cells.length > columns.length) {
+            errors.push(`${no}行目: 列が多すぎます（${columns.length} 列までです）`);
+            return;
+        }
+        const row: Record<string, unknown> = { lineNo: no };
+        let bad = false;
+        cells.forEach((cell, i) => {
+            const columnId = columns[i];
+            if (cell === '') return;  // 空欄は未入力のまま
+            const coerced = coerce(columnId, cell);
+            if (!coerced.ok) {
+                errors.push(`${no}行目: ${coerced.reason}`);
+                bad = true;
+                return;
+            }
+            if (POSITIVE_DIMENSIONS.has(columnId) && coerced.value === 0) {
+                errors.push(`${no}行目: ${i + 1} 列目の寸法が 0 です。未入力なら空欄にしてください`);
+                bad = true;
+                return;
+            }
+            row[columnId] = coerced.value;
+        });
+        if (String(row.name ?? '').trim() === '') {
+            if (!bad) errors.push(`${no}行目: 名称が空です`);
+            return;
+        }
+        if (!bad) rows.push(row as unknown as ParsedMemberRow);
+    });
+    return { rows, errors };
+}

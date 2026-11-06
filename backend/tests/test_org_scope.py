@@ -1745,6 +1745,8 @@ class TestReadRouteCoverage:
     """全読み取りルートが上の行列に載っていることを走査で確認する"""
 
     NOT_IN_MATRIX: dict[str, str] = {
+        "GET /api/ai/status":
+            "URL に他組織を指定する口が無い。組織はログイン中の利用者から決まり、自組織の状態だけを返す",
         "GET /": "API のバージョン文字列を返すだけで、組織に属する行を読まない",
         "GET /api/health": "死活監視。SELECT 1 だけで業務データのテーブルを読まない",
         "GET /api/master-data": "部材種別・優先度の組み込み定数。組織に属さない",

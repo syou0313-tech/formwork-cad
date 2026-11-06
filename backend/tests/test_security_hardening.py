@@ -167,6 +167,29 @@ class TestRateLimit:
             limiter.enabled = False
             limiter.reset()
 
+    async def test_login_failures_are_also_counted_per_email(self, client: AsyncClient):
+        """接続元を変えても同じアドレスへの総当たりは止まる。別のアドレスは巻き込まない"""
+        limiter.enabled = True
+        try:
+            # 1 つの接続元の枠（10 回/分）だけでは本人を締め出せない
+            for _ in range(10):
+                rate_limit.record_login_failure("Target@Example.com ")
+            assert not rate_limit.login_email_blocked("target@example.com")
+            for _ in range(10):
+                rate_limit.record_login_failure("Target@Example.com ")
+            blocked = await client.post("/api/auth/login", json={
+                "email": "target@example.com", "password": "wrong",
+            })
+            assert blocked.status_code == 429, blocked.text
+            assert "1分ほど待って" in blocked.text
+            other = await client.post("/api/auth/login", json={
+                "email": "other@example.com", "password": "wrong",
+            })
+            assert other.status_code == 401, other.text
+        finally:
+            limiter.enabled = False
+            limiter.reset()
+
     async def test_default_limit_through_middleware_has_same_shape(
         self, client: AsyncClient, monkeypatch,
     ):
@@ -342,6 +365,8 @@ class TestAiAgentScope:
 
 from types import SimpleNamespace  # noqa: E402
 
+from src.config import settings  # noqa: E402
+from src.core import rate_limit  # noqa: E402
 from src.core.rate_limit import client_ip_key  # noqa: E402
 
 
@@ -353,10 +378,35 @@ class TestClientIpKey:
         headers = {"x-forwarded-for": xff} if xff else {}
         return SimpleNamespace(client=SimpleNamespace(host=peer), headers=headers)
 
-    def test_private_peer_uses_xff_first(self):
-        """信頼プロキシ（dockerネット内）経由は XFF 先頭＝実クライアントを鍵にする"""
-        req = self._req("172.19.0.7", "203.0.113.10, 172.19.0.9")
-        assert client_ip_key(req) == "203.0.113.10"
+    def test_right_end_is_the_client_behind_one_relay(self, monkeypatch):
+        """ngrok が右端に足した値だけを使う。利用者が書いた左側では枠が増えない"""
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOST", "")
+        assert client_ip_key(self._req("172.19.0.7", "198.51.100.1, 203.0.113.10")) == "203.0.113.10"
+        assert client_ip_key(self._req("172.19.0.7", "198.51.100.2, 203.0.113.10")) == "203.0.113.10"
+
+    def test_hops_are_counted_from_the_right(self, monkeypatch):
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOST", "")
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOPS", 2)
+        assert client_ip_key(self._req("172.19.0.7", "198.51.100.1, 203.0.113.10, 10.0.0.5")) == "203.0.113.10"
+        # 段数より少ない見出しは中継を通っていないので読まない
+        assert client_ip_key(self._req("172.19.0.7", "203.0.113.10")) == "172.19.0.7"
+
+    def test_zero_hops_never_reads_the_header(self, monkeypatch):
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOST", "")
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOPS", 0)
+        assert client_ip_key(self._req("172.19.0.7", "203.0.113.10")) == "172.19.0.7"
+
+    def test_only_the_named_relay_is_trusted(self, monkeypatch):
+        """公開ポートへ直接届いた要求（接続元が別のプライベート IP）は見出しで枠を増やせない"""
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOST", "frontend")
+        monkeypatch.setattr(rate_limit, "_resolve_proxy_host", lambda host: "172.19.0.7")
+        assert client_ip_key(self._req("172.19.0.7", "203.0.113.10")) == "203.0.113.10"
+        assert client_ip_key(self._req("172.19.0.1", "203.0.113.10")) == "172.19.0.1"
+        assert client_ip_key(self._req("172.19.0.1", "203.0.113.11")) == "172.19.0.1"
+
+    def test_garbage_in_the_header_does_not_make_a_new_bucket(self, monkeypatch):
+        monkeypatch.setattr(settings, "RATE_LIMIT_TRUSTED_PROXY_HOST", "")
+        assert client_ip_key(self._req("172.19.0.7", "not-an-ip")) == "172.19.0.7"
 
     def test_public_peer_ignores_xff(self):
         """直接アクセスの XFF は偽装可能なので無視して peer を使う

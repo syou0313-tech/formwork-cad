@@ -20,6 +20,7 @@ from ezdxf import units
 
 from src.db.models import Floor, Organization, Project, User
 from src.services.import_service import ImportService
+from src.services.member_input_requirements import missing_required_dimensions
 
 FIXTURE_PATH = os.path.join(os.path.dirname(__file__), 'fixtures', 'test_simple.dxf')
 
@@ -123,11 +124,15 @@ class TestDxfDimensions:
         assert abs(slab['width'] - 7.0) < 0.01
         assert abs(slab['depth'] - 4.0) < 0.01
 
-    def test_default_height(self, dxf_content, project_id, floor_id):
-        """高さはDXFに情報がないのでデフォルト3.0m"""
-        result = ImportService.parse_dxf(dxf_content, project_id, floor_id)
-        for m in result:
-            assert m['height'] == 3.0
+    def test_height_is_not_invented(self, dxf_content, project_id, floor_id):
+        """DXFに高さの情報は無いので未入力のまま（旧: 全部材に 3.0m を入れて数量へ流れていた）"""
+        members, diagnostics = ImportService.parse_dxf_with_diagnostics(dxf_content, project_id, floor_id)
+        assert diagnostics['height_missing'] == 5
+        for m in members:
+            assert m['height'] == 0.0
+            assert m['pos_z'] == 0.0
+            assert m['needs_review'] is True
+            assert missing_required_dimensions(m['type'], m['width'], m['depth'], m['height']) == ['height']
 
 
 class TestDxfGeometry:

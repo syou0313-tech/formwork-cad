@@ -11,7 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_user, get_db
 from src.config import settings
-from src.core.rate_limit import LOGIN_RATE_LIMIT, REFRESH_RATE_LIMIT, limiter
+from src.core.rate_limit import (
+    LOGIN_RATE_LIMIT,
+    REFRESH_RATE_LIMIT,
+    limiter,
+    login_email_blocked,
+    record_login_failure,
+)
 from src.core.security import (
     create_access_token,
     create_refresh_token,
@@ -78,8 +84,15 @@ async def login_access_token(
     """ログイン
 
     メール/パスワードで認証し、JWTをHttpOnly Cookieにセット
-    （ブルートフォース対策: 10回/分/IP・2026-06-11 セキュリティ第2弾）
+    （ブルートフォース対策: 10回/分/IP・2026-06-11 セキュリティ第2弾。
+    メールアドレス単位の失敗回数も別に数える）
     """
+    if login_email_blocked(login_data.email):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="ログインの失敗が続いたため、しばらく受け付けません。1分ほど待ってからお試しください",
+        )
+
     # ユーザー検索
     #
     # `scalar_one_or_none()` を使わない理由（2026-08-03 段階5-1）:
@@ -126,6 +139,7 @@ async def login_access_token(
         is_match = False
 
     if not user or not is_match:
+        record_login_failure(login_data.email)
         # print("DEBUG: Login failed - Invalid credentials")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

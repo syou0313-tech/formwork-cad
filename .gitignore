@@ -89,3 +89,7 @@ docs/customer-materials/handover/
 # Claude Code のセッション worktree（WS-G 等の並行実装作業場・コミット対象外）
 /.claude/*
 !/.claude/settings.json
+
+# Playwright の実行結果
+frontend/test-results/
+frontend/playwright-report/

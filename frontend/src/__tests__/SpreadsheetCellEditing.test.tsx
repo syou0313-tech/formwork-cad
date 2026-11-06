@@ -459,6 +459,23 @@ describe('打った文字列の検証（手書きの独立期待値）', () => {
     });
 });
 
+describe('空の階への貼り付け', () => {
+    it('空の階どうしを切り替えると貼り付けた本文を捨てる（前の階の内容を切替先へ追加しない）', () => {
+        useProjectStore.setState({
+            currentProject: { id: 'p1', name: 'P', floors: [{ id: 'f1', name: '1F', members: [] }, { id: 'f2', name: '2F', members: [] }] } as never,
+            currentFloorId: 'f1',
+            selectedMemberIds: [],
+        } as never);
+        render(<SpreadsheetPanel />);
+        fireEvent.change(screen.getByLabelText('貼り付ける表'), { target: { value: 'C1\t0.9\t1.0\t3.3' } });
+        fireEvent.change(screen.getByLabelText('貼り付ける部材の種別'), { target: { value: 'COL' } });
+        expect((screen.getByLabelText('貼り付ける表') as HTMLTextAreaElement).value).toContain('C1');
+        act(() => { useProjectStore.setState({ currentFloorId: 'f2' } as never); });
+        expect((screen.getByLabelText('貼り付ける表') as HTMLTextAreaElement).value).toBe('');
+        expect((screen.getByLabelText('貼り付ける部材の種別') as HTMLSelectElement).value).toBe('');
+    });
+});
+
 describe('未入力の寸法と位置', () => {
     it('寸法が null の行は 0 と出さず「未入力」を出し、空のまま確定しても保存しない', async () => {
         setMembers([makeMember(1, { width: null as never, depth: undefined, pos_x: null as never })]);

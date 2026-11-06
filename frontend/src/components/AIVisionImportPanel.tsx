@@ -5,6 +5,8 @@
  */
 'use client';
 
+import { AiStatusNotice } from '@/components/AiStatusNotice';
+import { useAiStatus } from '@/hooks/useAiStatus';
 import React, { useState, useRef, useEffect } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
 import { toast } from 'sonner';
@@ -23,6 +25,7 @@ import {
     drawingFileValidationError,
     dxfEmptyImportMessage,
     dxfImportUnitWarning,
+    dxfHeightMissingMessage,
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
 
@@ -35,6 +38,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     useEscapeToClose(onClose);
 
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
+    const aiStatus = useAiStatus();
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [useMock, setUseMock] = useState(false);
@@ -307,6 +311,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                 }
                 const unitWarning = dxfImportUnitWarning(result);
                 if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+                const heightMissing = dxfHeightMissingMessage(result);
+                if (heightMissing) toast.warning(heightMissing, { duration: 15000 });
                 const refreshed = await fetchProject(
                     currentProject.id,
                     { onlyIfCurrent: true },
@@ -400,6 +406,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
             {/* Content */}
             <div className="space-y-4">
+                <AiStatusNotice state={aiStatus} />
                 {/* 実行中タスクの進捗（WS-C。パネルを開き直した時もここに出る） */}
                 {activeImportTask && <ImportProgressCard />}
                 <div className="p-3 bg-indigo-900/30 border border-indigo-500/50 rounded text-sm text-indigo-200">
@@ -444,7 +451,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         />
                         <button
                             onClick={handleImportSchedule}
-                            disabled={scheduleBusy || !scheduleFile}
+                            disabled={scheduleBusy || !scheduleFile || aiStatus.blocked}
                             className="px-2 py-1 text-xs rounded bg-amber-700 hover:bg-amber-600 disabled:opacity-40"
                         >
                             {scheduleBusy ? '読取中…' : '読み込む'}
@@ -719,7 +726,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
 
                 <button
                     onClick={handleImport}
-                    disabled={loading || importInProgress || (!file && !useMock && !selectedDrawingId)}
+                    disabled={loading || importInProgress || (!file && !useMock && !selectedDrawingId)
+                        || (aiStatus.blocked && !useMock && !(file && drawingFileKind(file.name) === 'dxf'))}
                     className={`w-full py-3 rounded font-bold text-sm shadow-lg flex items-center justify-center gap-2 transition-all
                         ${loading || importInProgress
                             ? 'bg-gray-600 cursor-not-allowed'

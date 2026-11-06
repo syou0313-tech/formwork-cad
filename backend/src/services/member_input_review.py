@@ -17,6 +17,10 @@ INPUT_FIELDS = (
 _NUMERIC_FIELDS = {"width", "depth", "height", "pos_x", "pos_y", "pos_z", "offset_x", "offset_y", "offset_z"}
 
 
+# DXF は高さも標高も持たない。底面を階基準に置く取込の規約を、高さが入った時に中心へ換算する印
+DXF_Z_BOTTOM_AT_FLOOR = "bottom_at_floor"
+
+
 def value(member, key, default=None):
     return member.get(key, default) if hasattr(member, "get") else getattr(member, key, default)
 
@@ -57,6 +61,23 @@ def review_center_z(review: dict, height) -> float | None:
     if reference not in ("top", "bottom") or not height or not math.isfinite(float(height)) or float(height) <= 0:
         return None
     return float(raw) + (-1 if reference == "top" else 1) * float(height) / 2
+
+
+def follow_dxf_floor_z(member, explicit_z: bool) -> None:
+    """DXF 取込の部材の中心高さを、人が入れた高さへ追従させる。
+
+    人が Z を直接入れたら印を下ろし、以後は動かさない。高さが未入力へ戻れば中心も 0 へ戻す。
+    """
+    properties = _dict(value(member, "properties"))
+    info = _dict(properties.get("dxf_import"))
+    if info.get("z_basis") != DXF_Z_BOTTOM_AT_FLOOR:
+        return
+    if explicit_z:
+        member.properties = {**properties, "dxf_import": {k: v for k, v in info.items() if k != "z_basis"}}
+        return
+    height = value(member, "height")
+    valid = height is not None and math.isfinite(float(height)) and float(height) > 0
+    member.pos_z = member.offset_z = float(height) / 2 if valid else 0.0
 
 
 def build_input_status(member, quantity_basis=None) -> dict:

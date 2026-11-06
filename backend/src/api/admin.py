@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_user, get_db
 from src.db.models import User, Project, Organization, Member, CalculationHistory, Floor
 from src.config import settings
+from src.services.ai_status import evaluate_ai_status
 from src.services.settings_service import (
     SettingsService, GEMINI_API_KEY, GEMINI_MODEL_FLASH, GEMINI_MODEL_PRO,
 )
@@ -326,6 +327,9 @@ class GeminiKeyStatus(BaseModel):
     expires_at: str | None = None
     source: str            # "organization" | "environment" | "none"
     masked: str | None     # 例: "AIza••••••••1a2b"（末尾のみ）
+    # 画面が「設定済み」と出してよいかの判定。valid | not_configured | expired | invalid_expiry
+    status: str = "not_configured"
+    expires_soon: bool = False
     # S11（2026-08-07）: 組織別モデル名上書き。None=未設定＝既定へフォールバック。
     # 読み経路（取込・頁分類）は実装済みで、書込API/UIが無く死んでいたキーの蘇生
     model_pro: str | None = None
@@ -361,6 +365,10 @@ async def get_ai_config(
     """自組織の Gemini APIキー設定状態を取得（鍵本体は返さない）"""
     org_key = await SettingsService.get_ai_api_key(db, admin.organization_id)
     env_key, default_pro, default_flash = _ai_environment()
+    state = evaluate_ai_status(
+        provider=settings.AI_PROVIDER, org_key_set=bool(org_key), env_key_set=bool(env_key),
+        expires_at_raw=settings.ANTHROPIC_API_KEY_EXPIRES_AT,
+    )
     # S11: モデル名上書きの現在値（未設定は None＝既定へフォールバック）
     model_pro, model_flash = await SettingsService.get_ai_models(
         db, admin.organization_id)
@@ -371,6 +379,8 @@ async def get_ai_config(
         provider=settings.AI_PROVIDER,
         expires_at=(settings.ANTHROPIC_API_KEY_EXPIRES_AT or None)
                    if settings.AI_PROVIDER == "anthropic" and not org_key else None,
+        status=state["reason"],
+        expires_soon=state["expires_soon"],
     )
     if org_key:
         return GeminiKeyStatus(configured=True, source="organization",

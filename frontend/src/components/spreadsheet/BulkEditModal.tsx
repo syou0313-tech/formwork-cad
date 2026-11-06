@@ -8,6 +8,8 @@ import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface BulkEditModalProps {
     selectedCount: number;
+    /** 開いた理由の説明（高さの案内から開いた時） */
+    hint?: string | null;
     onApply: (updates: Record<string, unknown>) => void;
     onClose: () => void;
 }
@@ -30,7 +32,7 @@ const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'auto'; label: string }[] = [
     { value: 'auto', label: '指定を解除（計上する・既定）' },
 ];
 
-export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModalProps) => {
+export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEditModalProps) => {
     // Esc で閉じる（2026-08-11 UX検査）
     useEscapeToClose(onClose);
 
@@ -111,6 +113,7 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
                 <h3 className="text-lg font-bold text-white mb-4">
                     一括編集 ({selectedCount}件)
                 </h3>
+                {hint && <p className="text-xs text-amber-300 mb-2">{hint}</p>}
                 <p className="text-xs text-gray-400 mb-4">
                     空欄のフィールドは変更されません
                 </p>
@@ -135,6 +138,7 @@ export const BulkEditModal = ({ selectedCount, onApply, onClose }: BulkEditModal
                             min="0"
                             step="any"
                             value={height}
+                            autoFocus={!!hint}
                             onChange={(e) => setHeight(e.target.value)}
                             placeholder="変更しない"
                             className="w-full px-3 py-2 bg-zinc-800 border border-zinc-600 rounded text-sm focus:border-blue-500 focus:outline-none"

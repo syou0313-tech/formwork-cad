@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveImportTask } from '@/store/useProjectStore';
 
 const mocks = vi.hoisted(() => ({
+    aiStatus: vi.fn(),
     importAI: vi.fn(),
     importDxf: vi.fn(),
     inspectImportFile: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
+    aiStatusApi: { get: () => mocks.aiStatus() },
     projectsApi: {
         importAI: mocks.importAI,
         importDxf: mocks.importDxf,
@@ -89,6 +91,23 @@ beforeEach(() => {
     mocks.importAI.mockResolvedValue({ task_id: 'task-1' });
     mocks.importDxf.mockResolvedValue({ count: 3 });
     mocks.fetchProject.mockResolvedValue(true);
+});
+
+describe('AI が使えない時の AI窓口', () => {
+    it('理由を最初から出し、読み取りを始められない', async () => {
+        mocks.aiStatus.mockResolvedValueOnce({
+            available: false, reason: 'expired', message: 'AI のキーの有効期限が切れています',
+            source: 'environment', expires_at: '2026-10-30T15:43:00+09:00', expires_soon: false,
+        });
+        render(<AIVisionImportPanel onClose={mocks.onClose} />);
+        expect((await screen.findByRole('alert')).textContent).toContain('有効期限が切れています');
+        const storedOption = await screen.findByRole('option', { name: /stored\.pdf/ });
+        fireEvent.change(storedOption.parentElement!, { target: { value: 'drawing-1' } });
+        const button = screen.getByRole('button', { name: /AI解析を開始/ });
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+        expect(mocks.importAI).not.toHaveBeenCalled();
+    });
 });
 
 describe('AIVisionImportPanelの取込元', () => {

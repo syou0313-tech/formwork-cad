@@ -6,6 +6,8 @@
  * - 符号表: 「符号 種別 [幅mm] [せいmm] [高さmm]」。種別は日本語名/コード両対応
  * - 解釈できない行は黙って捨てず行番号つきで errors に入る
  */
+import { parseMemberPaste } from '@/utils/bulkPaste';
+import { coerceCellValue } from '@/components/SpreadsheetPanel';
 import { describe, expect, it } from 'vitest';
 import { parseGridPaste, parseSchedulePaste } from '@/utils/bulkPaste';
 
@@ -69,5 +71,54 @@ describe('parseSchedulePaste', () => {
         expect(r.rows).toEqual([]);
         expect(r.errors[0]).toContain('1行目');
         expect(r.errors[0]).toContain('謎種別');
+    });
+});
+
+describe('parseMemberPaste（空の階への貼り付け）', () => {
+    const columns = ['name', 'width', 'depth', 'height', 'pos_x', 'pos_y', 'pos_z'] as const;
+
+    it('Excel のタブ区切りを列の順に読む', () => {
+        const { rows, errors } = parseMemberPaste('C1\t0.9\t1.0\t3.3\t1\t2\t1.65', columns, coerceCellValue);
+        expect(errors).toEqual([]);
+        expect(rows).toEqual([{ lineNo: 1, name: 'C1', width: 0.9, depth: 1, height: 3.3, pos_x: 1, pos_y: 2, pos_z: 1.65 }]);
+    });
+
+    it.each([['タブ', 'C1\t0.9\t\t3.3'], ['カンマ', 'C1,0.9,,3.3']])(
+        '%s区切りの空欄は未入力のまま。隣の列へずらさない',
+        (_label, text) => {
+            const { rows, errors } = parseMemberPaste(text, columns, coerceCellValue);
+            expect(errors).toEqual([]);
+            expect(rows[0]).toEqual({ lineNo: 1, name: 'C1', width: 0.9, height: 3.3 });
+            expect('depth' in rows[0]).toBe(false);
+        },
+    );
+
+    it('見出しの行は読み飛ばし、行番号は貼った内容のまま', () => {
+        const { rows, errors } = parseMemberPaste('名称\t幅\t奥行\t高さ\nC1\t0.9\t1.0\t3.3', columns, coerceCellValue);
+        expect(errors).toEqual([]);
+        expect(rows).toHaveLength(1);
+        expect(rows[0].lineNo).toBe(2);
+    });
+
+    it('見出しの並びが違えば止める（高さが幅へ入るのを防ぐ）', () => {
+        const { errors } = parseMemberPaste('名称\t高さ\t幅\nC1\t3.3\t0.9', columns, coerceCellValue);
+        expect(errors[0]).toContain('1行目');
+        expect(errors[0]).toContain('高さ');
+    });
+
+    it('不正な行は行番号と理由を出す', () => {
+        const { rows, errors } = parseMemberPaste('C1\tabc\nC2\t900\t0.5\t3\n\t0.5\t0.5\t3\nC3\t0\t0.5\t3', columns, coerceCellValue);
+        expect(rows).toEqual([]);
+        expect(errors).toHaveLength(4);
+        expect(errors[0]).toMatch(/^1行目: 幅「abc」/);
+        expect(errors[1]).toMatch(/^2行目: .*mm で入力していませんか/);
+        expect(errors[2]).toBe('3行目: 名称が空です');
+        expect(errors[3]).toMatch(/^4行目: .*0 です/);
+    });
+
+    it('列が多すぎる行は読まない', () => {
+        const { rows, errors } = parseMemberPaste('C1\t1\t1\t1\t1\t1\t1\t9', columns, coerceCellValue);
+        expect(rows).toEqual([]);
+        expect(errors[0]).toContain('列が多すぎます');
     });
 });

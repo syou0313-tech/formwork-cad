@@ -8,6 +8,8 @@
  */
 'use client';
 
+import { AiStatusNotice } from '@/components/AiStatusNotice';
+import { useAiStatus } from '@/hooks/useAiStatus';
 import React, { useEffect, useMemo, useReducer, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
@@ -24,6 +26,7 @@ import {
     drawingFileValidationError,
     dxfEmptyImportMessage,
     dxfImportUnitWarning,
+    dxfHeightMissingMessage,
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
 
@@ -105,6 +108,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     useEscapeToClose(onClose);
 
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
+    const aiStatus = useAiStatus();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const importInProgress = !!activeImportTask
         && activeImportTask.projectId === currentProject?.id
@@ -162,6 +166,8 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 if (count > 0) {
                     const unitWarning = dxfImportUnitWarning(res);
                     if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+                    const heightMissing = dxfHeightMissingMessage(res);
+                    if (heightMissing) toast.warning(heightMissing, { duration: 15000 });
                     const refreshed = await fetchProject(
                         currentProject.id,
                         { onlyIfCurrent: true },
@@ -444,6 +450,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                     <div className="flex-1 min-w-0 p-4 overflow-y-auto">
                         {visibleStep === 1 && (
                             <div className="h-full flex flex-col items-center justify-center gap-4 text-center">
+                                <AiStatusNotice state={aiStatus} />
                                 <div className="text-4xl">🗂️</div>
                                 <div className="text-sm text-gray-300">
                                     左の一覧から図面を選ぶか、新しいファイルを選択・ドロップしてください。<br />
@@ -453,7 +460,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                     </span>
                                 </div>
                                 <button
-                                    disabled={!state.drawingId}
+                                    disabled={!state.drawingId || aiStatus.blocked}
                                     onClick={startClassify}
                                     className="px-4 py-2 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
                                     選択した図面の頁を判定する →
@@ -632,7 +639,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                     <button onClick={() => dispatch({ type: 'GO', step: 2 })}
                                         className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
                                     <button
-                                        disabled={plan.plans.length === 0 && plan.schedules.length === 0}
+                                        disabled={(plan.plans.length === 0 && plan.schedules.length === 0) || aiStatus.blocked}
                                         onClick={handleRun}
                                         className="px-5 py-2 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-bold">
                                         🚀 一括取込を実行

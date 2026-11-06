@@ -365,7 +365,9 @@ class Project(Base):
     # Relationships
     organization = relationship("Organization", back_populates="projects")
     creator = relationship("User", back_populates="created_projects")
+    # 階の順は標高の低い順で固定する（順の指定が無いと実行ごとに変わり、最初に開く階も変わる）
     floors = relationship("Floor", back_populates="project",
+                          order_by="(Floor.elevation, Floor.name)",
                           cascade="all, delete-orphan")
     histories = relationship("CalculationHistory", back_populates="project",
                              cascade="all, delete-orphan")

@@ -198,6 +198,10 @@ app.include_router(auxiliary_items.router, prefix="/api", tags=["Auxiliary Items
 from src.api import dimension_oracle
 app.include_router(dimension_oracle.router, prefix="/api", tags=["Dimension Oracle"])
 
+# AI の読み取りが使えるかの状態（取込の入口と管理画面が読む）
+from src.api import ai_status
+app.include_router(ai_status.router, prefix="/api", tags=["AI Status"])
+
 
 @app.get("/")
 def read_root():

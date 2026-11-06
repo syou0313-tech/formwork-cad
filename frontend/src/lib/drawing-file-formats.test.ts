@@ -57,10 +57,10 @@ describe('drawing-file-formats', () => {
             .toContain('対応していません');
     });
 
-    it('空ファイルと300MB超を拒否する', () => {
+    it('空ファイルと100MB超を拒否する', () => {
         expect(drawingFileValidationError(file('empty.pdf', 0))).toContain('空のファイル');
         expect(drawingFileValidationError(file('huge.pdf', MAX_DRAWING_FILE_BYTES + 1)))
-            .toContain('300MB以下');
+            .toContain('100MB以下');
     });
 
     it('JWWは展開要素数の増大に備えて64MBで止める', () => {

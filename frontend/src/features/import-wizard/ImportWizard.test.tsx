@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveImportTask } from '@/store/useProjectStore';
 
 const mocks = vi.hoisted(() => ({
+    aiStatus: vi.fn(),
     importDxf: vi.fn(),
     fetchProject: vi.fn(),
     onClose: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock('sonner', () => ({
 }));
 
 vi.mock('@/services/api', () => ({
+    aiStatusApi: { get: () => mocks.aiStatus() },
     projectsApi: { importDxf: mocks.importDxf },
     drawingsApi: {
         list: mocks.drawingsList,
@@ -65,6 +67,9 @@ import { ImportWizard } from './ImportWizard';
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.aiStatus.mockResolvedValue({
+        available: true, reason: 'valid', message: '', source: 'environment', expires_at: null, expires_soon: false,
+    });
     storeState.activeImportTask = null;
     mocks.drawingsList.mockResolvedValue({ drawings: [] });
     mocks.schedulesList.mockResolvedValue({ total: 0 });
@@ -144,6 +149,20 @@ describe('ImportWizardの頁判定の待ち方', () => {
     };
     const advancePolls = (count: number) => act(async () => {
         await vi.advanceTimersByTimeAsync(POLL_MS * count);
+    });
+
+    it('AI が使えない時は理由を最初から出し、判定を始められない', async () => {
+        mocks.aiStatus.mockResolvedValue({
+            available: false, reason: 'not_configured', message: 'AI のキーが設定されていません',
+            source: 'none', expires_at: null, expires_soon: false,
+        });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/plan\.pdf/));
+        expect((await screen.findByRole('alert')).textContent).toContain('AI のキーが設定されていません');
+        const start = screen.getByText('選択した図面の頁を判定する →');
+        expect(start).toBeDisabled();
+        fireEvent.click(start);
+        expect(mocks.classifyPages).not.toHaveBeenCalled();
     });
 
     it('状況の確認が 10 回続けて失敗すると、案内して手動選択へ進める', async () => {

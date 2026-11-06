@@ -25,6 +25,7 @@ import { AreaCell, AreaHeader } from './spreadsheet/AreaCell';
 import { CalculationSummaryPanel } from './spreadsheet/CalculationSummaryPanel';
 import { SpreadsheetTable } from './spreadsheet/SpreadsheetTable';
 import { BulkEditModal } from './spreadsheet/BulkEditModal';
+import { EmptyFloorPaste, MEMBER_TYPE_OPTIONS } from './spreadsheet/EmptyFloorPaste';
 import { BreakdownPanel } from './spreadsheet/BreakdownPanel';
 import { BottomFormworkPanel } from './spreadsheet/BottomFormworkPanel';
 import toolbarStyles from './spreadsheet/SpreadsheetToolbar.module.css';
@@ -149,6 +150,8 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
     const [isDeleting, setIsDeleting] = React.useState(false);
     const [isConfirming, setIsConfirming] = React.useState(false);
     const [showBulkEdit, setShowBulkEdit] = React.useState(false);
+    // 高さの案内から開いた時の説明。ふつうの一括編集では出さない
+    const [bulkEditHint, setBulkEditHint] = React.useState<string | null>(null);
     const [filterFormworkType, setFilterFormworkType] = React.useState<string>('');
     const [filterLocationType, setFilterLocationType] = React.useState<string>('');
     // 3-3 視覚トレーサビリティ: 内訳書タブと、内訳書の行から辿ってきた絞り込み
@@ -168,6 +171,7 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
         currentFloorId,
         selectedMemberIds,
         selectMember,
+        setSelection,
         clearSelection,
         updateMember,
         updateMembersBy,
@@ -810,6 +814,23 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
     // 貼り付けハンドラが並べ替え後の行順を読むための参照（render 中に差し替える）
     tableRef.current = table;
 
+    const currentFloor = currentProject?.floors.find(f => f.id === currentFloorId);
+    const isProjectApproved = (currentProject?.settings as Record<string, unknown> | undefined)?.status === 'approved';
+    const floorIsEmpty = !!currentFloor && currentFloor.members.length === 0;
+    // 高さが必要なのに未入力の部材。判定はサーバーの input_status に任せる（種別ごとの要否を二重に持たない）
+    const missingHeightGroups = useMemo(() => {
+        const groups = new Map<string, string[]>();
+        for (const member of currentFloor?.members ?? []) {
+            if (member.is_locked || member.is_deleted) continue;
+            if (!member.input_status?.missing_fields?.includes('height')) continue;
+            groups.set(member.type, [...(groups.get(member.type) ?? []), member.id]);
+        }
+        return Array.from(groups, ([type, ids]) => ({
+            type, ids, label: MEMBER_TYPE_OPTIONS.find(option => option.value === type)?.label ?? type,
+        }));
+    }, [currentFloor]);
+    const missingHeightCount = missingHeightGroups.reduce((sum, group) => sum + group.ids.length, 0);
+
     const createPendingRows = async () => {
         if (!pendingNewRows || !currentFloorId || !currentProject) return;
         setCreatingNewRows(true);
@@ -851,20 +872,9 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                             value={pendingNewType}
                             onChange={e => setPendingNewType(e.target.value)}
                             className="bg-zinc-800 border border-zinc-600 rounded px-1 py-0.5">
-                            <option value="COL">柱</option>
-                            <option value="GIR">大梁</option>
-                            <option value="BEM">小梁</option>
-                            <option value="WAL">壁</option>
-                            <option value="SLB">スラブ</option>
-                            <option value="FND">基礎</option>
-                            <option value="FGB">地中梁</option>
-                            <option value="STR">階段</option>
-                            <option value="PIT">ピット</option>
-                            <option value="RWL">擁壁</option>
-                            <option value="PAR">パラペット</option>
-                            <option value="DOM">土間</option>
-                            <option value="EVE">庇</option>
-                            <option value="HRW">腰壁</option>
+                            {MEMBER_TYPE_OPTIONS.map(option => (
+                                <option key={option.value} value={option.value}>{option.label}</option>
+                            ))}
                         </select>
                     </label>
                     <button
@@ -1083,9 +1093,11 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
             {showBulkEdit && (
                 <BulkEditModal
                     selectedCount={selectedMemberIds.length}
+                    hint={bulkEditHint}
                     onApply={async (updates) => {
                         const ids = [...selectedMemberIds];
                         setShowBulkEdit(false);
+                        setBulkEditHint(null);
 
                         // 寸法も区分も 1 回の要求でまとめて保存する。全部か無か。
                         // bottom_face_policy は null（指定解除）が有効値なのでキーの有無で判定する
@@ -1114,7 +1126,7 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                         }
                         clearSelection();
                     }}
-                    onClose={() => setShowBulkEdit(false)}
+                    onClose={() => { setShowBulkEdit(false); setBulkEditHint(null); }}
                 />
             )}
 
@@ -1122,7 +1134,17 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
             <div className="flex-1 min-h-0 flex">
                 <div className="flex-1 min-w-0 flex flex-col">
                     {/* Table (Header + Virtualized Body) */}
-                    {activeTab === 'members' ? (
+                    {activeTab === 'members' && floorIsEmpty && !isProjectApproved && currentProject && currentFloorId ? (
+                        <EmptyFloorPaste
+                            // 空の階どうしの切替でも作り直す。前の階の本文が切替先へ追加されないように
+                            key={currentFloorId}
+                            floorId={currentFloorId}
+                            floorName={currentFloor?.name}
+                            columns={PASTE_COLUMN_ORDER}
+                            coerce={coerceCellValue}
+                            onCreated={() => fetchProject(currentProject.id)}
+                        />
+                    ) : activeTab === 'members' ? (
                         <SpreadsheetTable
                             table={table}
                             data={data}
@@ -1148,6 +1170,31 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                                 setActiveTab('members');
                             }}
                         />
+                    )}
+                    {/* 表の下に 1 行で置く。上に置くと、入れ終えて消えた時に行がずれて次のクリックが別の行に当たる。
+                        折り返すと 1366 幅で表の行が見えなくなる */}
+                    {activeTab === 'members' && missingHeightCount > 0 && !isProjectApproved && (
+                        <div role="status" aria-label="高さが未入力の部材"
+                            className="shrink-0 flex items-center gap-2 px-3 py-0.5 border-t border-amber-700 bg-amber-950/40 text-xs whitespace-nowrap overflow-x-auto">
+                            <span className="text-amber-200 font-bold">
+                                高さが未入力の部材 {missingHeightCount} 件（数量に入りません）
+                            </span>
+                            <span className="text-amber-300">まとめて指定:</span>
+                            {missingHeightGroups.map(group => (
+                                <button key={group.type} type="button"
+                                    aria-label={`${group.label} ${group.ids.length} 件の高さをまとめて指定`}
+                                    title={`${group.label} ${group.ids.length} 件の高さをまとめて指定`}
+                                    onClick={() => {
+                                        setSelection(group.ids);
+                                        setBulkEditHint(`${group.label} ${group.ids.length} 件の高さをまとめて指定します。`
+                                            + '図面に無い値なので既定値は入りません。入力した値を保存します。');
+                                        setShowBulkEdit(true);
+                                    }}
+                                    className="px-2 bg-amber-700 hover:bg-amber-600 text-white rounded">
+                                    {group.label} {group.ids.length} 件
+                                </button>
+                            ))}
+                        </div>
                     )}
                 </div>
                 {sidePanel}

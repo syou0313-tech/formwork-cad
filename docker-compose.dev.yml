@@ -102,6 +102,9 @@ services:
       dockerfile: Dockerfile
     container_name: formwork-frontend-dev
     restart: unless-stopped
+    # 中継は本文を認証の前にメモリへ溜める。大きな要求が並んでも DB と同じ機械を巻き込まない
+    # （超えたら画面だけが再起動する）。普段の使用量は 200MiB 前後
+    mem_limit: 1536m
     ports:
       - "3800:3000"
     environment:

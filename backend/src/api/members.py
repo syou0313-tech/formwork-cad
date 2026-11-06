@@ -49,7 +49,7 @@ from src.services.formwork_classification_service import (
 )
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_input_review import (
-    build_input_status, confirm_input, human_properties, input_fingerprint,
+    build_input_status, confirm_input, follow_dxf_floor_z, human_properties, input_fingerprint,
     requires_input_review, review_center_z,
 )
 from src.services.operation_log_service import (
@@ -1618,6 +1618,8 @@ async def _apply_member_patch(
         member.review_reason = effective["review_reason"]
         if effective["review_reason"] is not None:
             member.review_source = "human"
+
+    follow_dxf_floor_z(member, explicit_z=bool({"pos_z", "offset_z"} & effective.keys()))
 
     intent = _PatchIntent(confirm_input=confirm)
     if "is_confirmed" in effective:

@@ -70,6 +70,8 @@ export const WarningList = () => {
     };
 
     const getSeverityLabel = (member: Member) => {
+        // 寸法の不足は計算の失敗ではない。人が入力すれば済むことをそのまま伝える
+        if (member.needs_review && member.input_status?.missing_fields?.length) return '入力不足';
         if (member.needs_review && (member.formwork_area === 0 || member.formwork_area === null)) return '計算エラー';
         switch (member.integrity_status) {
             case 'INVALID': return '致命的';
@@ -140,7 +142,7 @@ export const WarningList = () => {
                                 <span className="font-medium text-white truncate">{member.name}</span>
                                 <span className="text-xs bg-zinc-700 px-1.5 rounded">{member.type}</span>
                                 <span className={`text-xs ${
-                                    getSeverityLabel(member) === '計算エラー' ? 'text-red-400' :
+                                    getSeverityLabel(member) === '計算エラー' || getSeverityLabel(member) === '入力不足' ? 'text-red-400' :
                                     member.integrity_status === 'INVALID' ? 'text-red-400' : 'text-yellow-400'
                                 }`}>
                                     {getSeverityLabel(member)}

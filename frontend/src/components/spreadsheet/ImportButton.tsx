@@ -11,6 +11,7 @@ import {
     drawingFileValidationError,
     dxfEmptyImportMessage,
     dxfImportUnitWarning,
+    dxfHeightMissingMessage,
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
 
@@ -72,6 +73,8 @@ export const ImportButton = () => {
             setStage('saving');
             const unitWarning = dxfImportUnitWarning(res);
             if (unitWarning) toast.warning(unitWarning, { duration: 12000 });
+            const heightMissing = dxfHeightMissingMessage(res);
+            if (heightMissing) toast.warning(heightMissing, { duration: 15000 });
             const refreshed = await fetchProject(
                 currentProject.id,
                 { onlyIfCurrent: true },

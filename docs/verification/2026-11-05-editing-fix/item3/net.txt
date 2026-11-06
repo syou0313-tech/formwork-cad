@@ -1,0 +1,8 @@
+small upload 200 4244B 0.057479s
+p12_6 upload 200 13212209B 0.523484s
+p100 upload 200 104857752B 2.320783s
+frontend の最大メモリ（アップロード中の標本）: 184.5MiB / 11.68GiB
+--- 遅い応答: backend を 40 秒止める。30 秒で切れないこと
+health 200 41.225022s
+delete 200
+frontend の打ち切りログ件数: 0
