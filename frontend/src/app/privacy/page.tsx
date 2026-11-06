@@ -16,7 +16,7 @@ export default function PrivacyPage() {
 
             <main className="max-w-3xl mx-auto px-6 py-12">
                 <h2 className="text-2xl font-bold mb-2">プライバシーポリシー</h2>
-                <p className="text-sm text-muted-foreground mb-8">最終更新日: 2026年4月21日</p>
+                <p className="text-sm text-muted-foreground mb-8">最終更新日: 2026年11月6日</p>
 
                 <section className="space-y-8 text-sm leading-7 text-foreground/90">
                     <div>
