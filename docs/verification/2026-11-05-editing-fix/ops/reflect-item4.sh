@@ -6,7 +6,7 @@
 set -euo pipefail
 cd /home/syou/Projects/formwork-cad
 COMPOSE="docker compose -f docker-compose.dev.yml"
-TARGET=__TARGET__
+TARGET=f4bd009
 CHECK_ONLY="${1:-}"
 Q() { docker exec formwork-db-dev psql -U postgres -d formwork_dev -At -c "$1"; }
 
