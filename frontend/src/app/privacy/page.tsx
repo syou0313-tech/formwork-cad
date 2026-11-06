@@ -50,13 +50,13 @@ export default function PrivacyPage() {
                         <p>本サービスは以下の外部サービスを利用する場合があります:</p>
                         <ul className="list-disc pl-5 mt-2 space-y-1">
                             <li>Anthropic Claude / Google Gemini API（設定された提供元でAI図面解析）</li>
-                            <li>Amazon Web Services（インフラ。日本リージョン）</li>
+                            <li>ngrok（通信の中継）</li>
                         </ul>
                     </div>
 
                     <div>
                         <h3 className="font-semibold text-base mb-2">5. データの保管・セキュリティ</h3>
-                        <p>取得したデータは暗号化した上で国内データセンターに保管します。アクセスは最小権限の原則に従い管理し、定期的にセキュリティ監査を実施します。</p>
+                        <p>試用期間中は、取得したデータを当社が国内で管理するコンピューターに保管します。アクセスは最小権限の原則に従い管理します。</p>
                     </div>
 
                     <div>
