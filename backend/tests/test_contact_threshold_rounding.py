@@ -32,7 +32,7 @@ async def test_general_contact_display_boundary(area, deducted, mode):
         return result
 
     db.execute = AsyncMock(side_effect=execute)
-    areas, breakdown = await Spatial.compute_formwork_breakdown(db, uuid4(), mode, edge_face_policy="include")
+    areas, breakdown = await Spatial.compute_formwork_breakdown(db, uuid4(), mode)
     expected = deducted if mode == CalculationMode.STANDARD else True
     assert breakdown[str(mid)]["contacts"][0]["deducted"] is expected
     assert areas[mid] == pytest.approx(5 if not expected else round(5-area, 2), abs=.01)

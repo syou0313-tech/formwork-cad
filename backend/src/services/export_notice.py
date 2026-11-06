@@ -11,7 +11,8 @@ def row_review_note(row: dict) -> str:
         parts.append("未計算（小計対象外）")
     fields = row.get("missing_fields") or []
     if fields:
-        labels = {"width": "幅", "depth": "奥行", "height": "高さ・厚さ"}
+        labels = {"width": "幅", "depth": "奥行", "height": "高さ・厚さ",
+                  "step_count": "段数", "riser": "蹴上", "tread": "踏面"}
         parts.append("不足: " + "、".join(labels.get(str(v), str(v)) for v in fields))
     parts.extend(str(v) for v in row.get("calculation_errors", []) if v)
     status = row.get("input_status") or {}

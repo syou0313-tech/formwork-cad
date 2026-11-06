@@ -61,7 +61,7 @@ async def _seed(db, org, user, count=6):
     floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
     members = [
         Member(id=uuid4(), floor_id=floor.id, type="COL", name=f"C{i}", width=0.6, depth=0.6, height=3.0,
-               pos_x=float(i * 10), pos_y=0.0, pos_z=1.5)
+               pos_x=float(i * 10), pos_y=0.0, pos_z=1.5, formwork_area=7.2, concrete_volume=1.08)
         for i in range(count)
     ]
     db.add_all([project, floor, *members])

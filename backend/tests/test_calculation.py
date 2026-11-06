@@ -151,8 +151,8 @@ class TestCalculationService:
         col_res = next(d for d in details if d["type"] == "COL")
         wall_res = next(d for d in details if d["type"] == "WAL")
 
-        # 柱: 1.2 x 4面 x 3.2m = 15.36m²
-        assert col_res["formwork_area"] > 15.0
+        # 柱: 1.2 x 4面 x 3.2m = 15.36m² − 壁との接続 1.0 x 3.0 = 3.00（1.0㎡ 超。順序に関係なく判定）
+        assert col_res["formwork_area"] == pytest.approx(12.36)
 
         # 壁:
         #   Gross: (5.0+5.0+1.0+1.0)*3.0 = 36.0m² (側面全体)

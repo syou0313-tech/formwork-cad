@@ -20,13 +20,29 @@ REQUIRED_DIMENSIONS_BY_TYPE.update({
     "LAS": ("width", "height"),
     "UCH": ("width", "height"),
 })
-DIMENSION_LABELS_JA = {"width": "幅", "depth": "奥行", "height": "高さ"}
+DIMENSION_LABELS_JA = {
+    "width": "幅", "depth": "奥行", "height": "高さ",
+    "step_count": "段数", "riser": "蹴上", "tread": "踏面",
+}
+# 階段の数量に必須の入力。基準 (6)2) の踏面と蹴上げは段数が無いと計算できない。
+# 値は member.properties にある（画面の階段詳細と AI の取込が入れる）
+STAIR_REQUIRED_PROPERTIES = ("step_count", "riser", "tread")
 
 
 def required_dimension_fields(member_type: str, properties: dict | None = None) -> list[str]:
     """階段の追加属性は基本寸法の代替ではないため、推測による免除をしない。"""
     kind = str(getattr(member_type, "value", member_type) or "").upper()
-    return list(REQUIRED_DIMENSIONS_BY_TYPE.get(kind, _SOLID_DIMENSIONS))
+    fields = list(REQUIRED_DIMENSIONS_BY_TYPE.get(kind, _SOLID_DIMENSIONS))
+    if kind == "STR":
+        fields.extend(STAIR_REQUIRED_PROPERTIES)
+    return fields
+
+
+def _positive_finite(value) -> bool:
+    try:
+        return not isinstance(value, bool) and math.isfinite(float(value)) and float(value) > 0
+    except (TypeError, ValueError, OverflowError):
+        return False
 
 
 def missing_required_dimensions(
@@ -37,17 +53,11 @@ def missing_required_dimensions(
     properties: dict | None = None,
 ) -> list[str]:
     """未入力・0・負数・非有限値を必要寸法の不足として返す。"""
-    dimensions = {"width": width, "depth": depth, "height": height}
-    missing = []
-    for field in required_dimension_fields(member_type, properties):
-        value = dimensions[field]
-        try:
-            valid = not isinstance(value, bool) and math.isfinite(float(value)) and float(value) > 0
-        except (TypeError, ValueError, OverflowError):
-            valid = False
-        if not valid:
-            missing.append(field)
-    return missing
+    values = {"width": width, "depth": depth, "height": height}
+    if isinstance(properties, dict):
+        values.update({key: properties.get(key) for key in STAIR_REQUIRED_PROPERTIES})
+    return [field for field in required_dimension_fields(member_type, properties)
+            if not _positive_finite(values.get(field))]
 
 
 def dimension_issue_message(fields: list[str]) -> str:

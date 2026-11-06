@@ -336,7 +336,7 @@ class Project(Base):
     #     この食い違いは黙って提出物へ乗るので、事実として記録する。
     #
     # なぜ部材単位（members.is_dirty）ではなく案件単位か:
-    #     立てる契機の半分は案件設定（小口の扱い・安全率）で、部材の列では表せない。
+    #     立てる契機の半分は案件設定（安全率）で、部材の列では表せない。
     #     設定変更のたびに全部材へ UPDATE を打つのは、意味も性能も悪い。
     #     「この案件の保存値は古い」は案件単位の事実である。
     #
@@ -344,7 +344,7 @@ class Project(Base):
     # （計算中に人が部材を触ったら、その印は残す。消すと最も危ない沈黙になる）。
     # 正典: src/services/calculation_staleness.py
     calculation_stale_at = Column(DateTime, nullable=True)
-    # 何をしたから再計算が要るのか（人が読む短い日本語。例「部材の削除」「小口の扱いの変更」）。
+    # 何をしたから再計算が要るのか（人が読む短い日本語。例「部材の削除」「安全率の変更」）。
     # 理由を出さないバッジは「とりあえず押しておく」になって形骸化する。
     calculation_stale_reason = Column(String(200), nullable=True)
 
@@ -554,7 +554,7 @@ class Member(Base):
     #   'exclude' … 底面の型枠を計上しない（捨てコン直打ち・人が部材ごとに選ぶ）
     #   NULL     … 自動＝従来どおり計上する（基準は檀社長未決のため既定を変えない）
     # A式(_calc_slab)・B式(面SQL is_excluded_bottom)の両方が読む。concrete_volume は不変。
-    # nullable ポリシー列は edge_face_policy(案件設定)に続き2つ目。3つ目が要る時は
+    # nullable ポリシー列。2つ目が要る時は
     # 面ポリシーの一般化リファクタを先に払う（プラン明記の宿題）
     bottom_face_policy = Column(String(10), nullable=True)
 

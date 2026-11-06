@@ -8,6 +8,7 @@ import ezdxf
 from shapely import wkt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
+from src.services.calculation_constants import EDGE_FACE_RULE_NOTE
 from src.services.export_notice import report_notice, row_is_excluded, row_review_note
 
 class ExportService:
@@ -20,11 +21,11 @@ class ExportService:
             if row_is_excluded(item):
                 row["formwork_area"] = None
                 row["concrete_volume"] = None
-            row.update({"帳票状態": state["label"], "注意": state["notice"],
+            row.update({"帳票状態": state["label"], "注意": state["notice"], "小口の扱い": EDGE_FACE_RULE_NOTE,
                         "計算状態・理由": row_review_note(item) or "計算済み"})
             rows.append(row)
         if not rows:
-            rows.append({"帳票状態": state["label"], "注意": state["notice"],
+            rows.append({"帳票状態": state["label"], "注意": state["notice"], "小口の扱い": EDGE_FACE_RULE_NOTE,
                          "計算状態・理由": "部材なし"})
         df = pd.DataFrame(rows)
         return df
@@ -45,9 +46,9 @@ class ExportService:
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
             summary_data = {
                 "Item": ["Total Formwork Area" + ("（計算済み小計）" if state["is_partial"] else ""),
-                         "Total Concrete Volume" + ("（計算済み小計）" if state["is_partial"] else ""), "帳票状態", "注意"],
-                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"], state["label"], state["notice"]],
-                "Unit": ["m2", "m3", "", ""]
+                         "Total Concrete Volume" + ("（計算済み小計）" if state["is_partial"] else ""), "帳票状態", "注意", "小口の扱い"],
+                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"], state["label"], state["notice"], EDGE_FACE_RULE_NOTE],
+                "Unit": ["m2", "m3", "", "", ""]
             }
             pd.DataFrame(summary_data).to_excel(writer, sheet_name="Summary", index=False)
             df.to_excel(writer, sheet_name="Details", index=False)
@@ -90,8 +91,9 @@ class ExportService:
             c.drawString(50, height - 65, state["label"])
             c.setFont(FONT, 9)
             c.drawString(50, height - 82, state["notice"])
-            c.drawString(50, height - 98, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
-            return height - 125
+            c.drawString(50, height - 98, EDGE_FACE_RULE_NOTE)
+            c.drawString(50, height - 114, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
+            return height - 141
 
         def table_header(y):
             c.setFont(FONT, 9)
@@ -152,7 +154,7 @@ class ExportService:
         state = report_notice(data)
         text = msp.add_text(f"型枠面積{state['quantity_label']}: {total_area:.2f} m2", dxfattribs={'height': 500, 'layer': 'TEXT'})
         text.dxf.insert = (0, -2000)
-        notices = [state["label"], state["notice"]]
+        notices = [state["label"], state["notice"], EDGE_FACE_RULE_NOTE]
         notices += [f"{item.get('name', '')}: {row_review_note(item)}" for item in data.get('details', []) if row_review_note(item)]
         notice_y = -2700
         for notice in notices:

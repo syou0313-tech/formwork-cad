@@ -418,7 +418,8 @@ async def _seed_mixed_source_project(
     # estimation_a: HYBRID_B対象外の形状特異型 → 積算式Aが採用される
     stair = Member(id=uuid4(), floor_id=floor.id, type="STR", name="ST1",
                    width=1.2, height=3.0, depth=1.0,
-                   pos_x=10.0, pos_y=0.0, pos_z=1.5)
+                   pos_x=10.0, pos_y=0.0, pos_z=1.5,
+                   properties={"step_count": 10, "riser": 300, "tread": 100, "side_depth": 150, "landing_width": 1.2, "landing_depth": 1.5})
 
     db.add_all([project, floor, col, wall, stair])
     await db.commit()

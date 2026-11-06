@@ -56,7 +56,7 @@ class TestGirderFormwork:
         assert jis_round(net, 2) == 9.80
 
     def test_y_girder_area(self):
-        """梁Y方向1本: 片側の床板接続0.6㎡も控除 → 5.60㎡"""
+        """梁Y方向1本: 片側の床板接続0.6㎡も控除 → 6.02㎡"""
         gir_w = 0.350
         gir_h = 0.600
         span = 4.0
@@ -67,8 +67,9 @@ class TestGirderFormwork:
                                height=slb_t, pos_x=2 + gir_w / 2, pos_y=0, pos_z=0)
         result = EstimationService._calc_beam(beam, gir_w, gir_h, span, [slab])
         assert not result.has_error
-        assert result.gross_area == pytest.approx(gross)
-        assert result.net_area == pytest.approx(5.60)
+        # 空いた両端 0.35×0.6×2＝0.42 を足す
+        assert result.gross_area == pytest.approx(gross + 0.42)
+        assert result.net_area == pytest.approx(6.02)
 
 
 class TestWallFormwork:
@@ -177,24 +178,24 @@ class TestStairFormwork:
             assert jis_round(r.gross_area, 2) == 4.83, props
 
     def test_with_step_count_matches_hand_calculation(self):
-        """12段・蹴上150・踏面300 = 6.99 m²（側板のせい未入力なので側板は 0）
+        """12段・蹴上150・踏面300 = 11.31 m²（側板のせい未入力なので側板は 0）
 
         手計算の内訳:
             斜長      = √(3.6² + 1.8²) = 4.024922 m
             底板斜面  = 幅1.2 × 4.024922         = 4.829907 m²
             蹴上      = 蹴上0.15 × 幅1.2 × 12段  = 2.160000 m²
+            踏面      = 踏面0.30 × 幅1.2 × 12段  = 4.320000 m²（基準 (6)2)、通則(2)5)）
             側板ささら= せい未入力のため 0
             踊り場    = 寸法未入力のため 0
-            合計      = 6.989907 → 6.99 m²
-        旧実装（底板斜面のみ 4.83）に対し +2.16 m²。
+            合計      = 11.309907 → 11.31 m²
         ※ 2026-08-01 以前はここで 8.20 を期待していたが、その 1.207477 m² の差は
           「側板のせい ← 蹴上を流用」という出典の無い式によるもので、削除した。
         """
         props = {"step_count": 12, "riser": 150, "tread": 300}
         r = EstimationService._calc_stairs(_StairStub(props), self.W, self.H, self.D)
-        assert jis_round(r.gross_area, 2) == 6.99
-        assert jis_round(r.net_area, 2) == 6.99
-        assert round(r.gross_area, 6) == round(4.829907 + 2.16, 6)
+        assert jis_round(r.gross_area, 2) == 11.31
+        assert jis_round(r.net_area, 2) == 11.31
+        assert round(r.gross_area, 6) == round(4.829907 + 2.16 + 4.32, 6)
 
     def test_side_board_is_not_counted_without_its_own_depth(self):
         """側板は「せい」の入力が無ければ計上しない（蹴上・踏面から推測しない）
@@ -205,9 +206,9 @@ class TestStairFormwork:
         props = {"step_count": 12, "riser": 150, "tread": 300}
         r = EstimationService._calc_stairs(_StairStub(props), self.W, self.H, self.D)
         side_area_if_riser_were_reused = self.SLOPE * 0.15 * 2   # 1.207477
-        assert round(r.gross_area, 6) == round(4.829907 + 2.16, 6)
+        assert round(r.gross_area, 6) == round(4.829907 + 2.16 + 4.32, 6)
         assert round(r.gross_area, 6) != round(
-            4.829907 + 2.16 + side_area_if_riser_were_reused, 6)
+            4.829907 + 2.16 + 4.32 + side_area_if_riser_were_reused, 6)
         assert any("側板のせいが未入力" in s for s in r.reasons), r.reasons
 
     def test_side_board_uses_the_entered_side_depth(self):
@@ -222,8 +223,8 @@ class TestStairFormwork:
         r500 = EstimationService._calc_stairs(
             _StairStub({**base, "side_depth": 500}), self.W, self.H, self.D)
 
-        assert round(r250.gross_area, 6) == round(4.829907 + 2.16 + self.SLOPE * 0.25 * 2, 6)
-        assert jis_round(r250.gross_area, 2) == 9.00
+        assert round(r250.gross_area, 6) == round(4.829907 + 2.16 + 4.32 + self.SLOPE * 0.25 * 2, 6)
+        assert jis_round(r250.gross_area, 2) == 13.32
         # せいを倍にすると側板だけが倍になる（他の面は動かない）
         assert round(r500.gross_area - r250.gross_area, 6) == round(self.SLOPE * 0.25 * 2, 6)
         assert any("側板（ささら）" in s and "せい0.250" in s for s in r250.reasons), r250.reasons
@@ -247,7 +248,7 @@ class TestStairFormwork:
         assert "底板斜面" in joined
         assert "蹴上（段型枠）" in joined
         assert "側板（ささら）" in joined
-        assert "階段型枠 合計 = 9.0 m²" in joined
+        assert "階段型枠 合計 = 13.32 m²" in joined
 
     def test_riser_tread_and_side_depth_are_millimetres(self):
         """蹴上・踏面・側板のせいは mm で受ける（画面も AI も mm で入れる契約）
@@ -259,8 +260,8 @@ class TestStairFormwork:
             _StairStub({"step_count": 12, "riser": 150, "tread": 300}), self.W, self.H, self.D)
         as_m = EstimationService._calc_stairs(
             _StairStub({"step_count": 12, "riser": 0.15, "tread": 0.3}), self.W, self.H, self.D)
-        assert jis_round(mm.gross_area, 2) == 6.99
-        assert jis_round(as_m.gross_area, 2) == 4.83   # 単位違いは面積が増えない
+        assert jis_round(mm.gross_area, 2) == 11.31
+        assert jis_round(as_m.gross_area, 2) == 4.84   # 単位違いは面積がほとんど増えない（底面 4.83）
         assert any("mm で入力する欄" in s and "蹴上" in s for s in as_m.reasons), as_m.reasons
         assert not any("mm で入力する欄" in s for s in mm.reasons), mm.reasons
 
@@ -278,14 +279,14 @@ class TestStairFormwork:
         """
         props = {"step_count": 10, "riser": 150, "tread": 300}
         r = EstimationService._calc_stairs(_StairStub(props), self.W, self.H, self.D)
-        # 底板斜面 4.829907 ＋ 蹴上 0.15×1.2×10 = 1.8（側板はせい未入力のため 0）
-        assert round(r.gross_area, 6) == round(4.829907 + 1.8, 6)
+        # 底板斜面 4.829907 ＋ 蹴上 0.15×1.2×10 = 1.8 ＋ 踏面 0.30×1.2×10 = 3.6（側板はせい未入力のため 0）
+        assert round(r.gross_area, 6) == round(4.829907 + 1.8 + 3.6, 6)
         assert any("要確認" in s and "段数×蹴上" in s for s in r.reasons), r.reasons
 
     def test_landing_is_added_only_when_entered(self):
         """踊り場は寸法が入っている時だけ加える（無ければ計上せず根拠文に書く）
 
-        踊り場 1.2 × 1.5 = 1.80 m² を底面として加算 → 6.989907 + 1.8 = 8.789907 → 8.79
+        踊り場 1.2 × 1.5 = 1.80 m² を底面として加算 → 11.309907 + 1.8 = 13.109907 → 13.11
         入力欄は画面（StairSection の「踊り場 幅 / 奥行」）にある＝
         計算だけあって誰も入れられない片肺ではない。
         """
@@ -297,7 +298,7 @@ class TestStairFormwork:
             _StairStub({"step_count": 12, "riser": 150, "tread": 300,
                         "landing_width": 1.2, "landing_depth": 1.5}),
             self.W, self.H, self.D)
-        assert jis_round(with_landing.gross_area, 2) == 8.79
+        assert jis_round(with_landing.gross_area, 2) == 13.11
         assert round(with_landing.gross_area - without.gross_area, 6) == 1.8
         # 拾ったのは底面だけ＝側面は拾っていないことを根拠文で明示する
         assert any("踊り場（底面のみ・側面は未計上）" in s for s in with_landing.reasons), \

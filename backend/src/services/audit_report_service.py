@@ -25,7 +25,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import quantity_basis_label
+from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
 from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
@@ -452,6 +452,8 @@ class AuditReportService:
         y -= 8 * mm
         # どちらの図面から拾った数字か（組へ出すのは設計図ベース＝出し先の取り違え防止）
         c.drawString(margin_left, y, f"数量の基準: {data['quantity_basis_label']}")
+        y -= 8 * mm
+        c.drawString(margin_left, y, EDGE_FACE_RULE_NOTE)
         y -= 12 * mm
 
         # === 承認情報 ===

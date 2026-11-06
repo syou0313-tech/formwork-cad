@@ -77,7 +77,7 @@ async def test_review_fingerprint_expires_when_inputs_or_quantity_change(
     elif change == "opening":
         db.add(Opening(id=uuid4(), member_id=member.id, type="OTHER", width=.1, height=.1))
     elif change == "settings":
-        project.settings = {"edge_face_policy": "exclude"}
+        project.settings = {"small_opening_threshold_m2": 0.3}
     elif change == "confirmed":
         member.is_confirmed = True
     else:
@@ -177,7 +177,7 @@ async def test_scope_fingerprint_rejects_quantity_change_even_without_scope_issu
     client, async_db_session, test_organization, test_user, auth_cookies,
 ):
     db = async_db_session
-    project, member = await seed(db, test_organization, test_user, "STR")
+    project, member = await seed(db, test_organization, test_user, "STR", properties={"step_count": 10, "riser": 200, "tread": 300, "side_depth": 150, "landing_width": 1.2, "landing_depth": 1.5})
     before = await scope(client, project.id, auth_cookies)
     assert before["issues"] == []
     member.formwork_area = 9

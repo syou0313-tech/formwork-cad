@@ -32,7 +32,7 @@
 | 通り芯の変更 | 同上 |
 | 取り消し（undo） | 同上（undo も値を書き換える＝保存値は古くなる） |
 | 階の追加・複製・削除・階高の変更 | `api/floors.py` |
-| 案件設定（小口の扱い・安全率・打込み金物）の変更 | `api/projects.py` の update_project |
+| 案件設定（安全率・打込み金物）の変更 | `api/projects.py` の update_project |
 | 図面取込（部材の総入れ替え） | `services/import_pipeline_service.py` |
 
 ### なぜ監査ログに相乗りするのか（choke point ではない・2026-08-03 段階4 是正）
@@ -83,11 +83,9 @@ QUANTITY_INPUT_TABLES: dict[str, str] = {
 }
 
 # 案件設定のうち、数量計算の入力になるキー。
-#   edge_face_policy  … 小口（端部の見付け面）を型枠に拾うか。B系統の集計を直接変える
 #   safety_factor     … 承認時に保存値へ乗る係数（段階4-3 の保存値方式）
 #   embedded_hardware … 打込み金物の手間（estimation_service が settings から読む）
 QUANTITY_SETTING_KEYS: dict[str, str] = {
-    "edge_face_policy": "小口の扱い",
     "safety_factor": "安全率",
     "embedded_hardware": "打込み金物の設定",
     # S9（2026-08-07）で追加された小開口控除の下限。B系統の加算戻しと
@@ -123,6 +121,27 @@ STALE_EXPORT_MESSAGE = (
 )
 
 
+def _is_lock_only(entry: dict) -> bool:
+    """部材をロックしただけの記録か。
+
+    ロックは数量の入力ではない。再計算の後でしかロックできないので（api/members.py）、
+    ここで要再計算を立てると、1 件ロックしただけで次の部材をロックできなくなる。
+    解除は含めない。ロック中の部材は再計算が書き換えないので、解除の後は数量が古い場合がある。
+    """
+    old, new = entry.get("old_value"), entry.get("new_value")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+    def inputs(snapshot: dict) -> dict:
+        # 人が保存した印（human_modified）は保存のたびに付く。数量の入力ではない
+        properties = {key: value for key, value in (snapshot.get("properties") or {}).items()
+                      if key != "human_modified"}
+        return {**snapshot, "properties": properties}
+
+    before, after = inputs(old), inputs(new)
+    changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+    return changed == {"is_locked"} and after.get("is_locked") is True
+
+
 def _reason_from_entries(entries: list[dict]) -> str | None:
     """監査ログの記録から「なぜ古いのか」の短い日本語を作る
 
@@ -137,7 +156,7 @@ def _reason_from_entries(entries: list[dict]) -> str | None:
         # Enum で渡ってくる経路がある（services/ai_agent.py の ActionType）。
         # str() すると "ActionType.UPDATE" になって判定を外すので value を優先する
         action = str(getattr(raw_action, "value", raw_action) or "").upper()
-        if action in NON_MUTATING_ACTIONS:
+        if action in NON_MUTATING_ACTIONS or _is_lock_only(e):
             continue
         label = f"{QUANTITY_INPUT_TABLES[table]}の{_ACTION_LABELS.get(action, '変更')}"
         if label not in labels:
@@ -152,7 +171,7 @@ async def mark_stale(db: AsyncSession, project_id: UUID | str, reason: str) -> d
     """「この案件の保存値は古い」を立てる（commit はしない＝呼び出し側の変更と同じ取引で確定）
 
     既に古い場合も**時刻と理由を最新に上書きする**。理由が古いままだと
-    「部材を消した」と出続けて、その後に変えた小口の設定が画面から消える。
+    「部材を消した」と出続けて、その後に変えた設定が画面から消える。
 
     Returns:
         立てた時刻。セッションは expire_on_commit=False で走っているため、

@@ -25,7 +25,8 @@ def stub(type_='GIR', **props):
 def test_beam_bottom_excludes_sides_and_column_penetration_is_separate():
     beam = stub()
     result = EstimationService._calc_beam(beam, .3, .5, 4, [])
-    assert result.net_area == pytest.approx(5.2)
+    # 底 1.2＋側 4.0＋空いた両端 .3×.5×2＝.3
+    assert result.net_area == pytest.approx(5.5)
     assert result.bottom_formwork['net_area_m2'] == pytest.approx(1.2)
     column = SimpleNamespace(id=uuid4(), name='C1', type='COL', width=.3, depth=2,
                              height=3, pos_x=0, pos_y=1, pos_z=0)
@@ -64,11 +65,25 @@ def test_stairs_use_slope_and_landing_only_and_missing_landing_is_unknown():
     assert result.bottom_formwork['net_area_m2'] is None
 
 
-@pytest.mark.parametrize('method,type_', [('_calc_pit', 'PIT'), ('_calc_eave', 'EVE'),
-                                         ('_calc_foundation_beam', 'FGB')])
+@pytest.mark.parametrize('method,type_', [('_calc_pit', 'PIT'), ('_calc_eave', 'EVE')])
 def test_formula_bottom_types(method, type_):
     result = getattr(EstimationService, method)(stub(type_), 2, .5, 4)
     assert result.bottom_formwork['net_area_m2'] == 8
+
+
+def test_foundation_beam_bottom_counts_only_when_specified():
+    """基準 (1)3)②: 基礎梁は側面。底面は必要な部材だけ指定して拾う"""
+    default = EstimationService._calc_foundation_beam(stub('FGB'), 2, .5, 4)
+    # 側 .5×4×2＝4、空いた両端 2×.5×2＝2
+    assert default.net_area == pytest.approx(6)
+    assert default.bottom_formwork['net_area_m2'] == 0
+    assert default.bottom_formwork['excluded_area_m2'] == 8
+    assert default.bottom_formwork['reason_codes'] == ['FOUNDATION_BEAM_BOTTOM_NOT_COUNTED']
+    member = stub('FGB')
+    member.bottom_face_policy = 'include'
+    specified = EstimationService._calc_foundation_beam(member, 2, .5, 4)
+    assert specified.net_area == pytest.approx(14)
+    assert specified.bottom_formwork['net_area_m2'] == 8
 
 
 @pytest.mark.parametrize('method,type_', [('_calc_miz', 'MIZ'), ('_calc_kmb', 'KMB')])
@@ -112,7 +127,7 @@ async def test_geometry_bottom_contact_threshold_and_opening_clamp(contact, open
         return result
 
     db.execute = AsyncMock(side_effect=execute)
-    areas, bd = await Spatial.compute_formwork_breakdown(db, uuid4(), edge_face_policy='include')
+    areas, bd = await Spatial.compute_formwork_breakdown(db, uuid4())
     assert areas[mid] == pytest.approx(total)
     assert bd[str(mid)]['bottom_formwork']['net_area_m2'] == (None if expected is None else pytest.approx(expected))
     if opening > 10:

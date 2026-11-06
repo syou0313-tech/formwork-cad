@@ -1,6 +1,6 @@
 """合成モデルの採用数量を、保存→API→生成Excel/PDF→承認後まで独立検算する。
 
-梁: (0.3 + 2*0.6)*2 - 2*0.2 = 2.60㎡、床板: 2*1 = 2.00㎡。
+梁: (0.3 + 2*0.6)*2 + 空いた両端 0.3*0.6*2 - 2*0.2 = 2.96㎡、床板: 2*1 = 2.00㎡。
 別階の柱2本: 各4*0.125*2.5 = 1.25㎡、各0.125²*2.5 → 0.039㎥。
 承認係数1.1では柱ごとに1.375→1.38㎡、柱合計2.76㎡（2.75ではない）。
 製品の出力値を期待値へ転記せず、帳票バイトを実際に読み戻す。AI/実案件は使わない。
@@ -27,12 +27,12 @@ MEMBERS = {
     "QA_COL_B": ("COL", "2F", .039),
 }
 EXPECTED = {
-    "draft": {"QA_GIR": 2.60, "QA_SLAB": 2.00, "QA_COL_A": 1.25, "QA_COL_B": 1.25},
-    "manual_locked": {"QA_GIR": 2.60, "QA_SLAB": 2.00, "QA_COL_A": 1.24, "QA_COL_B": 1.25},
-    "approved": {"QA_GIR": 2.86, "QA_SLAB": 2.20, "QA_COL_A": 1.38, "QA_COL_B": 1.38},
-    "manual_approved": {"QA_GIR": 2.86, "QA_SLAB": 2.20, "QA_COL_A": 1.36, "QA_COL_B": 1.38},
+    "draft": {"QA_GIR": 2.96, "QA_SLAB": 2.00, "QA_COL_A": 1.25, "QA_COL_B": 1.25},
+    "manual_locked": {"QA_GIR": 2.96, "QA_SLAB": 2.00, "QA_COL_A": 1.24, "QA_COL_B": 1.25},
+    "approved": {"QA_GIR": 3.26, "QA_SLAB": 2.20, "QA_COL_A": 1.38, "QA_COL_B": 1.38},
+    "manual_approved": {"QA_GIR": 3.26, "QA_SLAB": 2.20, "QA_COL_A": 1.36, "QA_COL_B": 1.38},
 }
-TOTALS = {"draft": 7.10, "manual_locked": 7.09, "approved": 7.82, "manual_approved": 7.80}
+TOTALS = {"draft": 7.46, "manual_locked": 7.45, "approved": 8.22, "manual_approved": 8.20}
 
 
 @pytest.fixture
@@ -62,7 +62,7 @@ async def acceptance_project(async_db_session, test_organization, test_user):
         async_db_session, project.id, force_recalc=True)
     result = await EstimationService.calculate_project(async_db_session, project.id)
     assert {r["member_name"]: r["adopted_area"] for r in result["results"]} == EXPECTED["draft"]
-    assert result["summary"]["total_formwork"] == 7.10
+    assert result["summary"]["total_formwork"] == 7.46
     assert result["summary"]["total_concrete"] == .838
     return project, members
 
@@ -309,5 +309,5 @@ async def test_mlit_preserves_empty_floors_and_excludes_deleted_members(
     summary_book = load_workbook(BytesIO((await _get(
         client, project.id, "export/mlit/summary", auth_cookies)).content), data_only=True)
     summary = {r[0]: r for r in summary_book["数量集計表（総括）"].iter_rows(min_row=6, values_only=True)}
-    assert summary["合計"][1:4] == (4, 7.10, .838)
+    assert summary["合計"][1:4] == (4, 7.46, .838)
     assert await _saved_state(async_db_session, project.id) == before

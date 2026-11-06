@@ -112,7 +112,7 @@ class TestQuantitiesFromRealSections:
 
     def test_small_beam_b4_between_x2_x3(self):
         """b4 = 400×800、X2→X3 = 9,000
-        底面 0.4×9.0 = 3.6 ／ 側面 0.8×9.0×2 = 14.4 ／ 計 18.0 m²
+        底面 0.4×9.0 = 3.6 ／ 側面 0.8×9.0×2 = 14.4 ／ 空いた両端 0.4×0.8×2 = 0.64 ／ 計 18.64 m²
         """
         _, x_map, y_map, x_coords, y_coords = _maps()
         b, d = G.SMALL_BEAM_SECTIONS["b4"]
@@ -122,7 +122,7 @@ class TestQuantitiesFromRealSections:
              "width": b, "depth": d, "height": d},
             x_coords, y_coords, x_map=x_map, y_map=y_map)
         r = EstimationService._calc_beam(_Stub(), out["width"], out["height"], out["depth"], [])
-        assert round(r.gross_area, 6) == 18.0
+        assert round(r.gross_area, 6) == 18.64
 
     def test_beam_records_both_columns_it_frames_into(self):
         """b4（400×800）の両端に C1（900×1000）がある。柱を接続部として評価する
@@ -153,7 +153,7 @@ class TestQuantitiesFromRealSections:
         r = EstimationService._calc_beam(
             _Stub(), out["width"], out["height"], out["depth"], cols)
 
-        assert round(r.gross_area, 6) == 18.0          # 拾い基準は変えていない
+        assert round(r.gross_area, 6) == 18.0           # 両端は柱に接するので拾わない
         assert r.deduction == 0.0                      # 0.90 m²/箇所 ≤ 1.0 m²
         col_reasons = [s for s in r.reasons if s.startswith("柱(")]
         assert len(col_reasons) == 2, r.reasons        # 柱を「見ていない」状態に戻さない
@@ -328,8 +328,8 @@ class TestQuantitiesFromRealSections:
 
     def test_deep_small_beam_b8_is_not_confused_with_width(self):
         """b8 = 450×900。幅とせいの取り違えは面積差として現れる
-        正: 底面 0.45×9.0 = 4.05 ／ 側面 0.9×9.0×2 = 16.2 ／ 計 20.25 m²
-        誤（幅に せい を使う）: 8.1 + 16.2 = 24.3 m²
+        正: 底面 0.45×9.0 = 4.05 ／ 側面 0.9×9.0×2 = 16.2 ／ 空いた両端 0.45×0.9×2 = 0.81 ／ 計 21.06 m²
+        誤（幅に せい を使う）: 8.1 + 16.2 + 1.62 = 25.92 m²
         """
         _, x_map, y_map, x_coords, y_coords = _maps()
         b, d = G.SMALL_BEAM_SECTIONS["b8"]
@@ -339,12 +339,12 @@ class TestQuantitiesFromRealSections:
              "width": b, "depth": d, "height": d},
             x_coords, y_coords, x_map=x_map, y_map=y_map)
         r = EstimationService._calc_beam(_Stub(), out["width"], out["height"], out["depth"], [])
-        assert round(r.gross_area, 6) == 20.25
-        assert round(r.gross_area, 6) != 24.3
+        assert round(r.gross_area, 6) == 21.06
+        assert round(r.gross_area, 6) != 25.92
 
     def test_wall_ew28_length_from_grid(self):
         """EW28（t=280）が Y1→Y2（6,900）に立つ。高さは階高不明のため 3.0 を仮定
-        6.9 × 3.0 × 2面 = 41.4 m²（厚み 0.28 は長さに使わない）
+        6.9 × 3.0 × 2面 ＋ 空いた両端 0.28 × 3.0 × 2 = 43.08 m²（厚み 0.28 は長さに使わない）
         """
         _, x_map, y_map, x_coords, y_coords = _maps()
         t = G.WALL_THICKNESS["EW28"]
@@ -356,7 +356,7 @@ class TestQuantitiesFromRealSections:
         assert out["depth"] == 6.9      # 長さ
         assert out["width"] == 0.28     # 厚み
         r = EstimationService._calc_wall(_Stub(), out["width"], 3.0, out["depth"], [])
-        assert round(r.gross_area, 6) == 41.4
+        assert round(r.gross_area, 6) == 43.08
 
     def test_column_c1_perimeter_from_section_list(self):
         """C1（2F）= 900×1000。周長 (0.9+1.0)×2 = 3.8 → 階高 3.0 で 11.4 m²"""
@@ -365,13 +365,11 @@ class TestQuantitiesFromRealSections:
         assert round(r.gross_area, 6) == 11.4
 
     def test_stair_picks_up_the_faces_whose_dimensions_are_entered(self):
-        """階段は底板斜面だけでなく蹴上も拾う。側板は「せい」入力があるときだけ（段階1-2）
+        """階段は底板斜面・蹴上・踏面を拾う。側板は「せい」入力があるときだけ
 
         何を固定する仕様か:
-            拾う面は檀社長ヒアリング F-1「階段は全て拾う＝底面・蹴上げ・側板・踊り場」。
-            ただし各面の算式（F-2 拾いに使う寸法）は未回答＝未確定のため、
-            入力された寸法だけで拾える面を計上する。
-            段数・蹴上・踏面が入っていれば底板斜面＋蹴上 = 6.99 m² と一致し、
+            基準 (6)2)「底面、他の部分に接続しない側面、踏面及び蹴上げの面積」。
+            段数・蹴上・踏面が入っていれば底板斜面＋蹴上＋踏面 = 11.31 m² と一致し、
             旧実装の底板斜面のみ 4.83 m² には戻らないこと。
             側板のせいは未入力なので側板は 0（推測で足さない）。
         ※ この寸法だけは原図読み取りではない（tests/golden/uacj_2f.py の注記参照）
@@ -389,7 +387,7 @@ class TestQuantitiesFromRealSections:
         # 面ごとの内訳（どこを拾ったか）も固定する。合計だけ合わせても
         # 「別の面を足して偶然一致」を見逃す
         assert round(r.gross_area, 6) == round(
-            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA, 6)
+            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA + G.STAIR_TREAD_AREA, 6)
         assert any("側板のせいが未入力" in s and "計上していない" in s for s in r.reasons), r.reasons
 
     def test_stair_side_board_uses_the_entered_depth_not_the_riser(self):
@@ -397,7 +395,7 @@ class TestQuantitiesFromRealSections:
 
         何を固定する仕様か:
             せい 250mm を入れたら 斜長 × 0.25 × 2面 が加わること。
-            蹴上 150mm を流用する旧式なら 1.207477 m² にしかならず 9.00 にならない。
+            蹴上 150mm を流用する旧式なら 1.207477 m² にしかならず 13.32 にならない。
         """
         c = G.STAIR_CASE
 
@@ -410,7 +408,7 @@ class TestQuantitiesFromRealSections:
         r = EstimationService._calc_stairs(_Stair(), c["width"], c["rise"], c["run"])
         assert jis_round(r.gross_area, 2) == G.STAIR_TOTAL_AREA_WITH_SIDE
         assert round(r.gross_area, 6) == round(
-            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA + G.STAIR_SIDE_AREA_FOR_EXAMPLE, 6)
+            G.STAIR_SOFFIT_AREA + G.STAIR_RISER_AREA + G.STAIR_TREAD_AREA + G.STAIR_SIDE_AREA_FOR_EXAMPLE, 6)
 
     def test_stair_without_step_count_keeps_legacy_area(self):
         """段数が未入力の階段は現行値（底板斜面のみ）のまま＝推測で増やさない"""

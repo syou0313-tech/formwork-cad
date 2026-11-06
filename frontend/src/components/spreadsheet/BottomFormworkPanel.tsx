@@ -15,6 +15,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 const REASONS: Record<string, string> = {
     BOTTOM_FACE_EXCLUDED: '底面型枠不要の指定',
+    FOUNDATION_BEAM_BOTTOM_NOT_COUNTED: '基礎梁の底面は基準により計上しません（必要な部材は指定します）',
     NO_BOTTOM_IN_FORMULA: 'この部材の積算式は下面を計上しません',
     NO_BOTTOM_IN_GEOMETRY: 'この部材は下面を計上しません',
     MANUAL_LOCK: '手動ロック中です。下面を確認するにはロックを解除して再計算してください',

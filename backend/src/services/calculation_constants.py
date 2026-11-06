@@ -35,7 +35,6 @@ def resolve_small_opening_threshold(settings) -> float:
     """小開口の控除下限（m²）を案件設定から解決する（S9・2026-08-07）
 
     Project.settings.small_opening_threshold_m2。未設定・不正値は既定 0.5
-    （edge_face_policy と同じ「基準の中身は檀社長未決＝器だけ用意」の扱い）。
     A式・B式の両方がこの1関数を通る＝閾値の二重定義を作らない。
     """
     raw = (settings or {}).get("small_opening_threshold_m2")
@@ -57,6 +56,9 @@ def opening_deduction_area(width, height, area=None) -> float:
         return float(area)
     return float(width or 0) * float(height or 0)
 CONNECTION_THRESHOLD = 1.0          # m² - 1.0m²以下の接続部は控除しない
+
+# 帳票に印字する小口の扱い。案件ごとの選択は廃止した（基準 第4編第2章第2節 (3)2)、(4)2)、(5)2)）
+EDGE_FACE_RULE_NOTE = "小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上"
 FINISH_TOLERANCE = 0.05             # m  - 0.05m以下の仕上げ凹凸は無視
 
 # 法線ベクトル判定閾値

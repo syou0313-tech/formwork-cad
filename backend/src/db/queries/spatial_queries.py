@@ -1045,6 +1045,45 @@ SELECT_SLAB_OPENINGS = text("""
     GROUP BY o.member_id
 """)
 
+# 床板と柱・壁の取り合い: 床の立体（net_geometry）は相手で切られるので底面が減っている。
+# 通則(2)2) で 1 か所 1.0㎡ 以下は「欠除はない」ため、切られた面積を補正層が足し戻す。
+# 体積は切られたまま（優先順位の規則は変えない）。
+# 梁・基礎と重なる範囲は(2)2)・(4)1) の内法の扱いで常に底面から除くので、面積に入れない。
+# 床の底面の高さを相手が実際に横切っている時だけが対象（上に載るだけの相手は底面を切らない）。
+SELECT_SLAB_BOTTOM_CONNECTIONS = text(f"""
+    SELECT s.id AS slab_id, c.id AS other_id, c.type AS other_type, c.name AS other_name,
+           ST_Area(ST_Force2D(s.geometry)) AS footprint_area,
+           ST_Area(ST_Difference(
+               ST_Intersection(ST_Force2D(s.geometry), ST_Force2D(c.geometry)),
+               COALESCE((
+                   SELECT ST_Union(ST_Force2D(b.geometry))
+                   FROM members b
+                   WHERE b.floor_id = s.floor_id
+                     AND b.type IN ('GIR', 'BEM', 'FGB', 'FND')
+                     AND COALESCE(b.is_deleted, false) = false
+                     AND b.solid_geometry IS NOT NULL
+                     AND {solid_dimensions_valid_sql("b")}
+                     AND b.geometry && s.geometry
+                     AND ST_ZMin(b.solid_geometry) <= ST_ZMin(s.solid_geometry) + 1e-6
+                     AND ST_ZMax(b.solid_geometry) > ST_ZMin(s.solid_geometry) + 1e-6
+               ), ST_GeomFromText('POLYGON EMPTY', ST_SRID(s.geometry)))
+           )) AS overlap_area
+    FROM members s
+    JOIN floors f ON f.id = s.floor_id
+    JOIN members c ON c.floor_id = s.floor_id AND c.id <> s.id
+    WHERE f.project_id = CAST(:project_id AS uuid)
+      AND s.type IN ('SLB', 'SLA')
+      AND c.type IN ('COL', 'WAL', 'HRW')
+      AND COALESCE(s.is_deleted, false) = false
+      AND COALESCE(c.is_deleted, false) = false
+      AND s.solid_geometry IS NOT NULL AND c.solid_geometry IS NOT NULL
+      AND {solid_dimensions_valid_sql("s")}
+      AND {solid_dimensions_valid_sql("c")}
+      AND s.geometry && c.geometry
+      AND ST_ZMin(c.solid_geometry) <= ST_ZMin(s.solid_geometry) + 1e-6
+      AND ST_ZMax(c.solid_geometry) > ST_ZMin(s.solid_geometry) + 1e-6
+""")
+
 # === Cluster Recalculation ===
 IDENTIFY_VICTIM_MEMBERS = text("""
     SELECT id FROM members 
@@ -1975,12 +2014,12 @@ side_faces AS (
         fp.is_box,
         fp.is_uncut_box,
         CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind,
-        -- 小口（こぐち）＝部材の「端部の見付け面」。
-        --   スラブ: 板の外周の厚み部分（側面すべて）
-        --   梁・地中梁・壁: 長手方向の両端にある面（法線が長手軸と平行）
+        -- 小口（こぐち）＝部材の「端部の見付け面」。積算の補正層が次のように扱う
+        -- （公共建築数量積算基準 第4編第2章第2節。案件ごとの選択は無い）:
+        --   床板: 外周の厚み部分。(4)2)「型枠の数量は、コンクリートの底面の面積」なので拾わない
+        --   梁・基礎梁・壁: 長手方向の両端にある面（法線が長手軸と平行）。
+        --     他の部材に接している部分は拾わず、空いている部分は拾う
         --   柱: 4側面はいずれも型枠であって小口ではない
-        -- 拾うか拾わないかは現場によって変わるため、案件設定で切り替える
-        -- （檀社長ヒアリング回答「現場による」・2026-07-31）
         CASE
             WHEN ST_Z(fp.outward_normal) < -0.9 THEN false
             WHEN fp.type IN ('SLB', 'SLA') THEN true
@@ -1990,13 +2029,15 @@ side_faces AS (
                      ELSE ABS(ST_Y(fp.outward_normal)) > 0.9 END
             ELSE false
         END as is_edge_face,
-        -- 耐圧盤・土間の底面（2026-08-06 S3）: 実務は捨てコン直打ちで底面型枠を
-        -- 組まないのが通例だが、どの板を「不要」とするかは檀社長未決のため
-        -- ソフトに固定しない。人が部材ごとに 'exclude' を選んだ底面だけ
-        -- 集計から外す（未指定 NULL は現状維持＝計上する。数量は減る方向にしか動かない）
+        -- 底面を集計から外す部材。'exclude' は人が部材ごとに選ぶ（耐圧盤・土間など）。
+        -- 基礎梁は基準 (1)3)②「型枠の数量は、コンクリートの側面の面積とする。
+        -- なお、必要があるときは基礎梁の底面型枠を計測・計算の対象とする」により、
+        -- 'include' を指定した部材だけ拾う。NET/DIFF は基準の補正層を使わない
         CASE
             WHEN ST_Z(fp.outward_normal) < -0.9
-                 AND fp.bottom_face_policy = 'exclude'
+                 AND (fp.bottom_face_policy = 'exclude'
+                      OR (:include_mlit_contacts AND fp.type = 'FGB'
+                          AND fp.bottom_face_policy IS DISTINCT FROM 'include'))
             THEN true ELSE false
         END as is_excluded_bottom,
         -- 面が「軸に平行な矩形」か（接触面積の高速経路の適用条件・2026-08-06）。
@@ -2057,7 +2098,7 @@ mlit_side_regions AS MATERIALIZED (
             AS supported
     FROM side_faces sf
     WHERE :include_mlit_contacts AND sf.is_box AND sf.face_kind='side'
-      AND sf.type IN ('GIR','BEM','SLB','SLA')
+      AND sf.type IN ('GIR','BEM','FGB','SLB','SLA')
       AND ((ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) AND ABS(ST_X(sf.outward_normal))>0.999999)
         OR (ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom) AND ABS(ST_Y(sf.outward_normal))>0.999999))
 ),
@@ -2075,7 +2116,7 @@ mlit_beam_contacts AS MATERIALIZED (
                  ELSE ST_MakeEnvelope(ST_XMin(s.solid_geometry),ST_ZMin(s.solid_geometry),
                  ST_XMax(s.solid_geometry),ST_ZMax(s.solid_geometry),ST_SRID(b.solid)) END),3) AS geom
     ) clipped
-    WHERE b.type IN ('GIR','BEM') AND NOT b.is_edge_face
+    WHERE b.type IN ('GIR','BEM','FGB') AND NOT b.is_edge_face
       -- Only an original long outside face; a notch/cut face is not certified.
       AND ((b.axis='x' AND b.plane=CASE WHEN b.direction>0 THEN ST_XMax(b.solid) ELSE ST_XMin(b.solid) END)
         OR (b.axis='y' AND b.plane=CASE WHEN b.direction>0 THEN ST_YMax(b.solid) ELSE ST_YMin(b.solid) END))
@@ -2151,8 +2192,18 @@ SELECT
              WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
                   AND ST_YMin(sf.face_geom)=ST_YMax(sf.solid) THEN 'y:max'
         END
+    -- それ以外の面も、同じ平面×同じ相手を 1 か所として 1.0㎡ を判定する。面は三角形に分割される
+    -- ことがあり、断片ごとに判定すると引くべき接続を引かない（2026-11-06 反証。丸柱に切られた梁の
+    -- 底×壁 1.04㎡ が 12 個の断片に分かれ、どれも 1.0㎡ 以下になった）。NET/DIFF はこの列を使わない
+    WHEN :include_mlit_contacts THEN
+        'n:'||round(ST_X(sf.outward_normal)::numeric,3)::text||':'
+            ||round(ST_Y(sf.outward_normal)::numeric,3)::text||':'
+            ||round(ST_Z(sf.outward_normal)::numeric,3)::text||':'
+            ||round((ST_X(sf.outward_normal)*ST_X(ST_StartPoint(ST_ExteriorRing(sf.face_geom)))
+                     +ST_Y(sf.outward_normal)*ST_Y(ST_StartPoint(ST_ExteriorRing(sf.face_geom)))
+                     +ST_Z(sf.outward_normal)*ST_Z(ST_StartPoint(ST_ExteriorRing(sf.face_geom))))::numeric,3)::text
     END AS contact_plane,
-    -- 開口見込は外周小口の設定とは別（MLIT 第4編第2章第2節1(2)3）。
+    -- 開口見込は外周の小口とは別（MLIT 第4編第2章第2節1(2)3）。
     -- 開口solidに面全体が含まれ、元の部材外周面ではない切断面だけを対象にする。
     -- 外から壁端へ接するだけの開口で、元の外周を誤って除外しない。
     CASE WHEN :include_mlit_contacts AND sf.type = 'WAL'
@@ -2249,14 +2300,17 @@ LEFT JOIN LATERAL (
     CROSS JOIN LATERAL (
         -- MLIT R5 第4編第2章第2節1(2)2。1㎡免除は「その他」の接続だけ。
         -- 体積切除のpriorityは変更せず、確認できる軸平行の側面接触だけ追加する。
-        -- 壁式/基礎底盤の分類や不整形の同幅をここで推測しない。
+        -- 壁式の分類や不整形の同幅をここで推測しない。
         SELECT CASE
-            WHEN sf.type IN ('GIR','BEM') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL
+            -- (5)2)「階段スラブによる壁の型枠の欠除はないものとする」。面積によらず引かない
+            WHEN sf.type = 'WAL' AND m2.type = 'STR' THEN 'mlit_stair_wall'
+            WHEN sf.type IN ('GIR','BEM','FGB') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL
                 THEN CASE WHEN verified.verified THEN 'mlit_beam_slab_first' ELSE 'mlit_beam_slab_unverified' END
-            WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM') AND verified.verified
+            WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM','FGB') AND verified.verified
                 THEN 'mlit_later_part'
+            -- 相手の梁が柱で切られていても（梁を柱芯まで入力）元の立体の幅で同幅を判定する
             WHEN sf.is_axis_rect AND sf.is_box AND bf.is_box
-                         AND sf.is_uncut_box AND bf.is_uncut_box
+                         AND sf.is_uncut_box
                          AND sf.face_kind = 'side' THEN
             CASE
             WHEN sf.type = 'COL' AND m2.type IN ('GIR', 'BEM') AND (
@@ -2296,9 +2350,13 @@ LEFT JOIN LATERAL (
       AND m2.solid_geometry IS NOT NULL
       AND {other_solid_dimensions_valid}
       AND m2.solid_geometry &&& sf.face_geom
+      -- STANDARD は通則(2)1)2) の「接続部」を部材の順序に関係なく見る。先の部材の面に後の部材が
+      -- 接する行も候補にする（柱の面×梁・壁、梁の底×壁など）。1.0㎡ の判定は補正層で行う。
+      -- 特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない。階段は実際の形を持たず
+      -- 箱で接触を測るので、相手にすると段スラブの帯でなく箱の面積を引いてしまう（2026-11-06 反証）。
+      -- NET/DIFF は従来どおり優先順位の高い相手だけ。
       AND (pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
-           OR (:include_mlit_contacts AND rules.deduction_rule IN (
-               'mlit_beam_slab_first', 'mlit_beam_slab_unverified', 'mlit_equal_width_column_beam_first')))
+           OR (:include_mlit_contacts AND m2.type NOT IN ({special_types_sql}, 'OPN', 'OTH', 'STR')))
 ) m2 ON true
 LEFT JOIN LATERAL (
     -- 同じ箱形壁外周の三角片と、箱形相手の接触は2D輪郭を保持する。
@@ -2334,7 +2392,8 @@ LEFT JOIN LATERAL (
 # 案件まるごと1回で引く版（従来どおり。単発の検証・ベンチで使う）
 CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
     floor_filter="", solid_dimensions_valid=solid_dimensions_valid_sql(),
-    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"))).bindparams(
+    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
+    special_types_sql=_SPECIAL_TYPES_SQL)).bindparams(
     include_mlit_contacts=True)
 
 # 階を1つだけ引く版（2026-08-02 段階2-4）。
@@ -2345,7 +2404,8 @@ CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
 CALC_FACE_CONTACTS_ONE_FLOOR = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
     floor_filter="AND m.floor_id = CAST(:floor_id AS uuid)",
     solid_dimensions_valid=solid_dimensions_valid_sql(),
-    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"))).bindparams(
+    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
+    special_types_sql=_SPECIAL_TYPES_SQL)).bindparams(
         include_mlit_contacts=True)
 
 # 階の一覧（下から順・名前つき）。階単位に分けて回す側が使う

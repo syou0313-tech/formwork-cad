@@ -28,8 +28,8 @@ from src.utils.jis_round import jis_round
 
 # 梁: スパン6.0 × 梁幅0.4 × せい0.7
 BEAM_W, BEAM_H, BEAM_D = 6.0, 0.7, 0.4
-# A式の梁 = 底面(0.4×6.0) + 側面(0.7×6.0×2) = 2.4 + 8.4 = 10.8
-BEAM_BASE = 10.8
+# A式の梁 = 底面(0.4×6.0) + 側面(0.7×6.0×2) + 空いた両端(0.4×0.7×2) = 2.4 + 8.4 + 0.56 = 11.36
+BEAM_BASE = 11.36
 # ハンチ 300/600（勾配 0.5 > 3/10）→ 斜面√(0.3²+0.6²)=0.67082 × 6.0 × 2面 = 8.04984
 HAUNCH_ADD = 8.05
 
@@ -62,7 +62,7 @@ async def _estimate(db_session, properties, settings=None) -> dict:
 async def test_haunch_reaches_the_quantity_through_the_db(async_db_session):
     """★主目的: DB に保存したハンチが積算の数量まで届く
 
-    合流点から加算を外すと 18.85 期待に対し 10.8 になって赤くなる。
+    合流点から加算を外すと 19.41 期待に対し 11.36 になって赤くなる。
     """
     row = await _estimate(async_db_session, {"slope_rise": 300, "slope_run": 600})
     assert row["gross_area"] == jis_round(BEAM_BASE + HAUNCH_ADD, 2), (

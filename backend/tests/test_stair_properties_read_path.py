@@ -13,7 +13,7 @@
       6.99 期待に対し 4.83 で失敗する。
 
 固定する仕様:
-    (1) DB に保存した step_count / riser が積算の数量に効く（読込経路が生きている）
+    (1) DB に保存した step_count / riser / tread が積算の数量に効く（読込経路が生きている）
     (2) DB に保存した side_depth が側板として数量に効く
     (3) 未入力の面は数量に入らず、根拠文に「計上していない」と出る（沈黙を作らない）
 """
@@ -27,9 +27,8 @@ from src.utils.jis_round import jis_round
 
 # 幅1.2 × 水平長3.6 × 高さ1.8 の階段（製品監査 docs/2026-07-31-product-audit.md の事例）
 STAIR_W, STAIR_H, STAIR_D = 1.2, 1.8, 3.6
-SOFFIT_ONLY = 4.83          # 底板斜面のみ = 1.2 × √(3.6²+1.8²)
-SOFFIT_PLUS_RISERS = 6.99   # ＋ 蹴上0.15 × 幅1.2 × 12段
-WITH_SIDE_BOARDS = 9.00     # ＋ 側板 斜長 × せい0.25 × 2面
+SOFFIT_PLUS_RISERS = 11.31  # 底板斜面 1.2 × √(3.6²+1.8²)＝4.83 ＋ 蹴上0.15 × 幅1.2 × 12段 ＋ 踏面0.30 × 幅1.2 × 12段
+WITH_SIDE_BOARDS = 13.32    # ＋ 側板 斜長 × せい0.25 × 2面
 
 
 async def _make_stair_project(db_session, properties):
@@ -61,7 +60,7 @@ async def test_stair_properties_reach_the_quantity_through_the_db(async_db_sessi
     """DB に保存した段数・蹴上が積算の数量まで届く
 
     ★これが本テストの主目的。calculate_project の SELECT から m.properties が
-    落ちると、ここが 6.99 期待に対し 4.83 になって赤くなる。
+    落ちると、段数などの不足として計算対象外になって赤くなる。
     スタブ部材で _calc_stairs を直接呼ぶテストでは、この事故を検出できない。
     """
     with_steps = await _estimate_stair(
@@ -74,15 +73,12 @@ async def test_stair_properties_reach_the_quantity_through_the_db(async_db_sessi
 
 
 @pytest.mark.asyncio
-async def test_stair_without_properties_is_soffit_only(async_db_session):
-    """properties が NULL の階段は底板斜面だけ＝比較対象（識別力の基準線）
-
-    上のテストと合わせて「properties の有無で数量が変わる」ことを固定する。
-    両方が同じ値になったら、読込経路が死んでいる。
-    """
-    no_props = await _estimate_stair(async_db_session, None)
-    assert no_props["gross_area"] == SOFFIT_ONLY
-    assert SOFFIT_ONLY != SOFFIT_PLUS_RISERS, "基準線と期待値が同じでは識別力が無い"
+async def test_stair_without_properties_is_not_calculated(async_db_session):
+    """段数・蹴上・踏面が無い階段は入力不足で計算対象外（基準 (6)2)。0 や底面だけで確定させない）"""
+    row = await _estimate_stair(async_db_session, None)
+    assert row["calculation_status"] == "excluded"
+    assert row["missing_fields"] == ["step_count", "riser", "tread"]
+    assert row["has_error"] is True
 
 
 @pytest.mark.asyncio
@@ -102,7 +98,7 @@ async def test_stair_side_depth_reaches_the_quantity_through_the_db(async_db_ses
 @pytest.mark.asyncio
 async def test_uncounted_faces_are_stated_in_the_reasons_through_the_db(async_db_session):
     """入力の無い面は数量に入らず、根拠文に「計上していない」と出る（沈黙禁止）"""
-    row = await _estimate_stair(async_db_session, {"step_count": 12, "riser": 150})
+    row = await _estimate_stair(async_db_session, {"step_count": 12, "riser": 150, "tread": 300})
     joined = "\n".join(row["reasons"])
     assert "側板のせいが未入力のため側板（ささら）を計上していない" in joined, row["reasons"]
     assert "踊り場の寸法（幅・奥行）が未入力のため踊り場を計上していない" in joined, row["reasons"]
@@ -119,6 +115,6 @@ async def test_landing_entered_by_hand_reaches_the_quantity(async_db_session):
     """
     row = await _estimate_stair(
         async_db_session,
-        {"step_count": 12, "riser": 150, "landing_width": 1.2, "landing_depth": 1.5})
-    assert row["gross_area"] == jis_round(SOFFIT_PLUS_RISERS + 1.8, 2)   # 8.79
+        {"step_count": 12, "riser": 150, "tread": 300, "landing_width": 1.2, "landing_depth": 1.5})
+    assert row["gross_area"] == jis_round(SOFFIT_PLUS_RISERS + 1.8, 2)   # 13.11
     assert any("踊り場（底面のみ・側面は未計上）" in s for s in row["reasons"]), row["reasons"]

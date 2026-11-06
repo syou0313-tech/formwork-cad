@@ -42,6 +42,12 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
         updateMember(member.id, { location_type: e.target.value as LocationType });
     };
 
+    // 基礎梁の底面は既定で計上しない。必要な部材だけ人が指定する（基準 第4編第2章第2節 (1)3)②）
+    const handleBottomPolicyChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+        updateMember(member.id, { bottom_face_policy: e.target.value === 'include' ? 'include' : null });
+    };
+
+    const bottomPolicyInputId = `classification-bottom-${member.id}`;
     const formworkInputId = `classification-formwork-${member.id}`;
     const locationInputId = `classification-location-${member.id}`;
 
@@ -101,6 +107,30 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
                         ))}
                     </select>
                 </div>
+                {member.type === 'FGB' && (
+                    <div>
+                        <label
+                            htmlFor={bottomPolicyInputId}
+                            className="text-[10px] text-gray-500 block mb-0.5"
+                        >
+                            基礎梁の底面型枠
+                        </label>
+                        <select
+                            id={bottomPolicyInputId}
+                            value={member.bottom_face_policy === 'include' ? 'include' : 'default'}
+                            disabled={isDisabled}
+                            onChange={handleBottomPolicyChange}
+                            className={`w-full bg-secondary border rounded px-2 py-1 text-sm appearance-none transition-colors
+                                ${isDisabled
+                                    ? 'cursor-not-allowed opacity-50 border-border'
+                                    : 'cursor-pointer border-border hover:border-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+                                }`}
+                        >
+                            <option value="default">計上しない（既定）</option>
+                            <option value="include">計上する</option>
+                        </select>
+                    </div>
+                )}
             </div>
             {isDisabled && !readOnly && (
                 <div className="mt-2 text-[10px] text-gray-500 px-1">

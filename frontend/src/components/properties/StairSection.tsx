@@ -54,6 +54,15 @@ export const StairSection: React.FC<StairSectionProps> = ({ member, readOnly = f
                 <span className="font-bold"> 踊り場は m</span>
             </div>
 
+            {member.input_status?.missing_fields?.some(field => ['step_count', 'riser', 'tread'].includes(field)) && (
+                <div role="alert" className="mb-2 text-[11px] rounded border border-red-500/50 bg-red-500/10 px-2 py-1 text-red-300 font-bold">
+                    入力不足: {member.input_status.missing_fields
+                        .filter(field => ['step_count', 'riser', 'tread'].includes(field))
+                        .map(field => ({ step_count: '段数', riser: '蹴上', tread: '踏面' } as Record<string, string>)[field])
+                        .join('、')}が未入力のため、この階段は計算対象外です
+                </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2">
                 <div>
                     <label className="text-[10px] text-gray-500 block mb-1">段数 (Steps)</label>

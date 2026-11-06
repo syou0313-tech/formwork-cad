@@ -52,7 +52,7 @@ from src.services.operation_log_service import (
 router = APIRouter()
 
 # 案件全体に効く操作の action_type（2026-08-03 段階4 是正）。
-# 提出する数字を最も大きく動かす操作（承認・取消・安全率や小口の扱いの変更）が
+# 提出する数字を最も大きく動かす操作（承認・取消・安全率の変更）が
 # 監査ログに1行も残っていなかった。settings は JSON の上書きなので、
 # 承認→取消→再承認を繰り返すと過去の承認者・時刻がどこにも残らない。
 ACTION_APPROVE = "APPROVE"
@@ -277,6 +277,8 @@ class ProjectUpdate(BaseModel):
                 if isinstance(threshold, bool) or not math.isfinite(numeric) or numeric < 0:
                     raise ValueError(f"{label}は0以上の有限の数値で指定してください")
                 value[key] = numeric
+        # 小口の選択は廃止した（数量は基準で決まり、この値を読まない）。古い画面が送っても
+        # 失敗させない。ただし壊れた値は入れない
         if value.get("edge_face_policy") not in (None, "include", "exclude"):
             raise ValueError("小口の扱いは「拾う」または「拾わない」を選択してください")
         return value
@@ -549,7 +551,7 @@ async def update_project(
     """プロジェクトを更新（S1-E: settings 含む）"""
     # 権限チェック: MEMBER以上（2026-08-10 敵対レビュー是正）。
     # 作成・削除・承認には元からあるのに更新だけ無く、閲覧専用ユーザーが
-    # 名前・案件設定（小口の扱い等）・拾いの基準を書き換えられる状態だった
+    # 名前・案件設定・拾いの基準を書き換えられる状態だった
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -626,9 +628,8 @@ async def update_project(
         }
         project.related_project_id = project_in.related_project_id
 
-    # 案件設定のうち **数量計算の入力**（小口の扱い・安全率・打込み金物）が変わったら
+    # 案件設定のうち **数量計算の入力**（安全率・打込み金物）が変わったら
     # 「要再計算」を立てる（2026-08-03 段階4-6）。
-    # 小口の扱いは B系統の面集計を直接変えるのに、保存済みの数量は変わらない。
     # ここで印を立てないと、画面は「✓ 計算済み」のまま古い数量を出し続ける。
     # 名前・説明だけの変更や、同じ値での保存し直しでは立てない
     # （意味の無いバッジを出すと、本物の警告まで無視されるようになる）。
@@ -639,7 +640,7 @@ async def update_project(
         project.settings = {**before, **project_in.settings}
         stale_reason = stale_reason_for_settings(before, project.settings)
 
-        # 数量計算の入力になる設定（小口の扱い・安全率・打込み金物）の変更は
+        # 数量計算の入力になる設定（安全率・打込み金物）の変更は
         # 監査対象（2026-08-03 段階4 是正）。部材1本の幅の変更は記録されるのに、
         # 全体に効く設定が「誰が・いつ・いくつからいくつへ」を残さないのは
         # 監査として筋が通らない。値が変わったキーだけを前後で記録する。

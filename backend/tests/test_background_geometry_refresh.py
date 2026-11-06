@@ -297,7 +297,7 @@ class TestDoesNotCompeteWithCalculation:
 
     期待値の手計算:
       梁 G1 の solid 体積 = 6.0×0.3×0.7 = 1.260m³、柱を引いた net 体積 = 0.3×0.7×5.4 = 1.134m³。
-      壁 W1（6.0×3.0、厚 0.2、開口 2.0×1.0）= 面積 2×18−2×2 = 32.00㎡、体積 3.6−0.4 = 3.200m³。
+      壁 W1（6.0×3.0、厚 0.2、開口 2.0×1.0）= 面積 2×18−2×2＋空いた両端（開口に接する分を除く）1.0 = 33.00㎡、体積 3.6−0.4 = 3.200m³。
     """
 
     @pytest.mark.parametrize("status", [TaskStatus.PENDING, TaskStatus.RUNNING])
@@ -396,7 +396,7 @@ class TestDoesNotCompeteWithCalculation:
     async def test_refresh_landing_after_opening_cut_keeps_hand_value(
         self, async_db_session, async_db_engine, test_organization, test_user, monkeypatch,
     ):
-        """再計算の開口切り抜きの後・面積計算の前に割り込んでも、壁は手計算の 32.00㎡"""
+        """再計算の開口切り抜きの後・面積計算の前に割り込んでも、壁は手計算の 33.00㎡"""
         db = async_db_session
         project = Project(id=uuid4(), name="順序", organization_id=test_organization.id,
                           created_by=test_user.id, quantity_basis="design",
@@ -434,10 +434,10 @@ class TestDoesNotCompeteWithCalculation:
         finally:
             await other.dispose()
 
-        assert per_member == {"W1": (32.00, 3.2)}
+        assert per_member == {"W1": (33.00, 3.2)}
         assert [r["status"] for r in results] == ["stopped_for_calculation"]
         await db.commit()
-        assert (await _column(db, "W1", wall.id, "formwork_area_sfcgal")) == pytest.approx(32.0)
+        assert (await _column(db, "W1", wall.id, "formwork_area_sfcgal")) == pytest.approx(33.0)
 
 
 class TestRefreshAfterCalculationFinished:
@@ -445,9 +445,10 @@ class TestRefreshAfterCalculationFinished:
 
     期待値の手計算（壁 W1 = 6.0×3.0、厚 0.2、開口 2.0×1.0）:
       切り抜きありの net 体積 = 3.6 − 0.4 = 3.200m³、切り抜きなしの net 体積 = 3.600m³。
-      面積 = 2×18 − 2×2 = 32.00㎡。
+      面積 = 2×18 − 2×2 ＋ 空いた両端 1.0 = 33.00㎡。
     """
 
+    # 壁 6×3 の両面 36 − 開口 2×1 の両面 4 ＋ 空いた両端。開口は左端に接するので左端は .2×2、右端は .2×3 → 33.0
     async def _seed_wall(self, db, organization, user):
         project = Project(id=uuid4(), name="完了後の順序", organization_id=organization.id,
                           created_by=user.id, quantity_basis="design",
@@ -470,7 +471,7 @@ class TestRefreshAfterCalculationFinished:
     ):
         db = async_db_session
         project, wall = await self._seed_wall(db, test_organization, test_user)
-        assert _per_member(await _recalculate(db, project.id)) == {"W1": (32.00, 3.2)}
+        assert _per_member(await _recalculate(db, project.id)) == {"W1": (33.00, 3.2)}
         await db.commit()
         assert await _net_volume(db, wall.id) == 3.2
         assert (await db.execute(text(

@@ -5,21 +5,26 @@
     python3 quantity_oracle.py <結果 JSON の保存先> [--label 修正前]
 
 期待値は docs/formwork_calculation_explanation.md（以下「正典」）と、そこから参照する
-docs/verification/2026-10-06-product-refinement/rule-coverage.md（以下「規則表」）の規則から
-Decimal で手計算する。製品の出力を期待値に使わない。判定は部材別だけで行い、総量の一致では判定しない。
+docs/verification/2026-10-06-product-refinement/rule-coverage.md（以下「規則表」）の規則、および
+公共建築数量積算基準（令和5年改定）第4編第2章（docs/verification/2026-11-06-standard-quantities/
+standard-excerpt.txt）から Decimal で手計算する。2026-11-06 の期待値の変更は同じ場所の
+oracle-42-changes.md に部材ごとに記録する。製品の出力を期待値に使わない。判定は部材別だけで行い、総量の一致では判定しない。
 
 使う規則:
   R1 丸め: 面積 0.01㎡・体積 0.001m³、四捨五入（正典 2.6）。部材ごとに丸めてから合算（正典 2.6）。
   R2 開口: 1 箇所 0.5㎡以下は控除しない、0.5㎡超は控除する（正典 2.1）。
      体積は開口面積×厚さを 1 回だけ控除し、壁の両面で 2 倍にしない（正典 2.1）。
   R3 開口見込: 型枠に加算しない（正典 2.2）。
-  R4 接続: 梁と床板、同幅柱と梁は先側（梁・柱）の接続面を面積によらず控除する。
-     それ以外は 1.0㎡以下を控除しない（正典 2.3、規則表「1㎡例外」「COL」「GIR」）。
-     1.0㎡ 超の接続は扱いが未解決なので、このモデルでは使わない。
+  R4 接続（基準 通則(2)2)）: 梁と床板、同幅柱と梁は先側（梁・柱）の接続面を面積によらず控除する。
+     それ以外は測る面に他の部材が接する面積が 1 か所 1.0㎡ を超えたら控除し、1.0㎡ 以下は控除しない。
+     部材の順序に関係なく判定する。床板の底面と柱の重なりにも同じ判定を使う。
+     1.0㎡ 超の接続はこのモデルでは使わない（2026-11-06-standard-quantities/oracle.py で確かめる）。
   R5 対象面（規則表 部材別の検証表）: 柱=周長×高さ、梁=(幅+せい×2)×長さ、壁=長さ×高さ×2、
      床板=底面。上面は計上しない（正典 2.5 の通常の柱・梁等）。
-  R6 小口: settings.edge_face_policy="exclude" で外周小口を拾わない。小口を拾う場合の扱いは
-     仕様判断待ちなので、このモデルでは使わない。
+  R6 端（基準 通則(2)1)、(3)2)、(4)2)、(5)2)）: 案件ごとの選択は無い。settings.edge_face_policy は
+     案件に残っていても読まない（下の build_project は読まれないことの確認を兼ねて残す）。
+     床板は底面だけで外周の厚みを拾わない。梁・壁の端は他の部材に接している部分を拾わず、
+     空いている部分を拾う（このモデルでは E の独立した壁の両端だけが該当する）。
   R7 体積の重なり: 柱に重なった梁・床の部分は柱側に属し、二重に数えない（正典 2.3 の
      「体積の部材優先順位」、規則表 第4編第1章第2節の内法）。柱と重なる入力の梁の長さは内法で数える。
 
@@ -132,16 +137,18 @@ for key, x in (("D-COL-1", 100), ("D-COL-2", 106)):
         "R4 同幅柱と梁は先側（柱）を面積によらず控除")
 add("D-GIR-SAME-WIDTH", "1F", "GIR", CLEAR, WIDE_B, THIN_H, 103, 40, BEAM_Z,
     WIDE_AREA, WIDE_VOLUME, "(0.6+0.7×2)×5.4=10.80 / 0.6×0.7×5.4=2.268",
-    "R5。同幅の接続は柱側で控除し、梁の端面はもともと対象外")
+    "R5。同幅の接続は柱側で控除し、梁の端は柱に接するので拾わない（R6）")
 
 # --- 壁 5.0×0.2×3.0 と開口の境界 -----------------------------------
 WALL_L, WALL_T, WALL_H = D("5.0"), D("0.2"), D("3.0")
-WALL_GROSS = WALL_L * WALL_H * 2   # 5.0 × 3.0 × 2 面 = 30.00㎡（端面は小口なので exclude で数えない）
+WALL_END = WALL_T * WALL_H         # 0.2 × 3.0 = 0.60㎡（端）
+# 5.0 × 3.0 × 2 面 = 30.00㎡ ＋ 空いている両端 0.60 × 2 = 31.20㎡（R6）
+WALL_GROSS = WALL_L * WALL_H * 2 + WALL_END * 2
 WALL_VOLUME = WALL_L * WALL_T * WALL_H  # 5.0 × 0.2 × 3.0 = 3.000m³
 for key, y, ow, oh, deducted in (
     # 0.50㎡ ちょうど → 控除しない
     ("E-WAL-OPEN-050", 60, "1.0", "0.5", False),
-    # 0.51㎡ → 控除する: 面積 30.00 − 0.51×2 = 28.98、体積 3.000 − 0.51×0.2 = 2.898
+    # 0.51㎡ → 控除する: 面積 31.20 − 0.51×2 = 30.18、体積 3.000 − 0.51×0.2 = 2.898
     ("E-WAL-OPEN-051", 70, "1.0", "0.51", True),
     # 0.49㎡ → 控除しない
     ("E-WAL-OPEN-049", 80, "0.7", "0.7", False),
@@ -149,8 +156,8 @@ for key, y, ow, oh, deducted in (
     opening_area = D(ow) * D(oh)
     area = WALL_GROSS - (opening_area * 2 if deducted else 0)
     volume = WALL_VOLUME - (opening_area * WALL_T if deducted else 0)
-    formula = (f"30.00 − 開口{opening_area}×2面={area} / 3.000 − {opening_area}×0.2={volume}" if deducted
-               else f"30.00（開口{opening_area}㎡ ≤0.5 は控除なし）/ 3.000")
+    formula = (f"30.00＋両端0.60×2=31.20 − 開口{opening_area}×2面={area} / 3.000 − {opening_area}×0.2={volume}" if deducted
+               else f"30.00＋両端0.60×2=31.20（開口{opening_area}㎡ ≤0.5 は控除なし）/ 3.000")
     add(key, "1F", "WAL", WALL_L, WALL_T, WALL_H, 0, y, WALL_H / 2,
         area, volume, formula, "R2・R3・R6",
         # 壁の開口は下端から 1.0m、長辺の始点から 2.0m（壁の範囲内で、端や上下に接しない位置）
@@ -204,10 +211,11 @@ for key, kw, kd, x, y in (
     add(key, "1F", "GIR", kw, kd, THIN_H, x, y, BEAM_Z,
         THIN_AREA - H_SLAB_CONTACT, THIN_VOLUME,
         "9.18 − 床の接続 5.4×0.15=0.81 → 8.37 / 1.134", "R4 梁と床板は先側（梁）を控除")
-H_SLAB_AREA = H_SLAB_L * H_SLAB_L - H_CORNER * 4  # 32.49 − 0.09 = 32.40㎡
+H_SLAB_AREA = H_SLAB_L * H_SLAB_L  # 32.49㎡。隅の重なりは 1 か所 0.0225㎡ で 1.0㎡ 以下なので底面を減らさない（R4）
+H_SLAB_VOLUME = (H_SLAB_AREA - H_CORNER * 4) * SLAB_T  # (32.49 − 0.09) × 0.15 = 4.860m³（R7。体積は今回変えない）
 add("H-SLB-ON-BEAMS", "1F", "SLB", H_SLAB_L, H_SLAB_L, SLAB_T, 303, 3, SLAB_Z,
-    H_SLAB_AREA, H_SLAB_AREA * SLAB_T,
-    "底面 5.7×5.7 − 柱の重なり 0.15×0.15×4=32.40 / 32.40×0.15=4.860", "R4・R5・R7")
+    H_SLAB_AREA, H_SLAB_VOLUME,
+    "底面 5.7×5.7=32.49（柱の重なり 0.0225㎡×4 は各 ≤1.0 で控除なし）/ (32.49−0.09)×0.15=4.860", "R4・R5・R7")
 
 # --- 2 階建て（1F elevation=0、2F elevation=3.0。pos_z は階の床からの相対）------
 for key, x in (("I-1F-COL-1", 400), ("I-1F-COL-2", 406)):

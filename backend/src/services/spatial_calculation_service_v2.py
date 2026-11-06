@@ -625,7 +625,6 @@ class SpatialCalculationServiceV2:
         db: AsyncSession,
         project_id: UUID,
         mode: CalculationMode = CalculationMode.STANDARD,
-        edge_face_policy: str | None = None,
         on_floor_progress=None,
     ) -> tuple:
         """[Core Logic] v5.0 面単位接触面積 × 積算基準補正層（第2段）
@@ -633,7 +632,11 @@ class SpatialCalculationServiceV2:
         ① 3D幾何で面と接触の実態を取得（CALC_FACE_CONTACTS・SFCGAL交差で実接触面積）
         ② 積算基準補正層を Python で適用:
            - 梁床板・同幅柱梁の確認可能な側面接触は先側で控除
-           - その他の接続は CONNECTION_THRESHOLD(1.0㎡) 超のみ控除
+           - その他の接続は部材の順序に関係なく CONNECTION_THRESHOLD(1.0㎡) 超のみ控除
+             （1 か所＝測る面×相手の部材）。階段×壁は引かない（基準 (5)2)）
+           - 床板は底面だけ（基準 (4)2)）。外周の厚みは拾わない。柱・壁に切られた底面は
+             1 か所 1.0㎡ 以下なら足し戻す（幾何の立体は切られたまま）
+           - 梁・基礎梁・壁の端は、他の部材に接している部分を面積によらず除き、空いている部分だけ拾う
            - 小開口戻し: SMALL_OPENING_THRESHOLD(0.5㎡) 以下の壁開口は控除しない
              （幾何側で全開口が減算済みのため両面分を加算で戻す）
            - 上面除外・底面は梁/スラブ系のみ計上（SQL側で適用済み）
@@ -721,28 +724,12 @@ class SpatialCalculationServiceV2:
         else:
             logger.info(f"接触面積: 全 {fast_pairs} 件を区間演算で算出（SFCGAL 3D交差 0 件）")
 
-        # 面ごとに接触を集約（同一面に複数の上位部材が接触し得る）
-        # 小口（端部の見付け面）を計上するかは案件ごとの人間の判断。
-        # 未指定は現状維持＝計上する（選ぶまで数字を勝手に動かさない）。
-        # 「拾わない」を選んだ案件だけ、小口面を集計から外す（2026-07-31 翔さん指示）
-        if edge_face_policy is None:
-            # 案件ごとの人間の判断（Project.settings.edge_face_policy）を読む。
-            # 未設定なら現状維持＝小口を計上する（選ぶまで数字を勝手に動かさない）
-            row = (await db.execute(
-                text("SELECT settings FROM projects WHERE id = :pid"),
-                {"pid": str(project_id)})).first()
-            settings_json = (row[0] if row else None) or {}
-            if isinstance(settings_json, dict):
-                edge_face_policy = settings_json.get("edge_face_policy")
-
-        exclude_edge = (edge_face_policy == "exclude")
+        # 面ごとに接触を集約（同一面に複数の部材が接触し得る）
+        standard = mode == CalculationMode.STANDARD
         planar_wall_members = {
             r.member_id for r in rows if getattr(r, "is_planar_wall_face", False)
         }
-        excluded_edge_area = 0.0
-        excluded_edge_faces: set = set()   # 同一面が接触相手ごとに複数行来るため重複を除く
-        # 耐圧盤・土間の底面（2026-08-06 S3）。小口と違い案件設定でなく部材ごとの
-        # 人間の判断（members.bottom_face_policy）で、SQL 側が判定済みのフラグを読むだけ
+        # 底面を拾わない部材（人の指定 'exclude' と、基礎梁の既定）。SQL 側が判定済みのフラグを読むだけ
         excluded_bottom_area = 0.0
         excluded_bottom_faces: set = set()
         # 部材ごとの除外面積。根拠（breakdown）に残すのと、全面が除外で消えた部材を
@@ -750,6 +737,9 @@ class SpatialCalculationServiceV2:
         bottom_excluded_members: dict = {}
         opening_reveal_excluded_members: dict = {}
         excluded_opening_reveal_faces: set = set()
+        # 床板は底面だけ拾うので、外周の厚み（柱や梁に切られた面も含む）は集計に入れない。
+        # 全部が切られて底面が残らない床も B=0 を書くために、見たことだけは覚える
+        slab_members_seen: set = set()
 
         faces = {}
         member_types = {}
@@ -763,11 +753,9 @@ class SpatialCalculationServiceV2:
                         + float(r.face_area))
                 member_types[r.member_id] = r.member_type
                 continue
-            if exclude_edge and getattr(r, "is_edge_face", False):
-                fkey = (r.member_id, r.face_idx)
-                if fkey not in excluded_edge_faces:
-                    excluded_edge_faces.add(fkey)
-                    excluded_edge_area += float(r.face_area)
+            if standard and r.member_type in ('SLB', 'SLA') and getattr(r, "is_edge_face", False):
+                slab_members_seen.add(r.member_id)
+                member_types[r.member_id] = r.member_type
                 continue
             if getattr(r, "is_excluded_bottom", False):
                 fkey = (r.member_id, r.face_idx)
@@ -784,6 +772,8 @@ class SpatialCalculationServiceV2:
                 "face_kind": r.face_kind,
                 "face_area": float(r.face_area),
                 "is_planar_wall_face": bool(getattr(r, "is_planar_wall_face", False)),
+                # STANDARD の端の面（梁・基礎梁・壁）。接している部分はしきい値なしで除く
+                "is_edge_face": standard and bool(getattr(r, "is_edge_face", False)),
                 "contact_plane": (getattr(r, "contact_plane", None)
                                   if mode == CalculationMode.STANDARD else None),
                 "contacts": [],
@@ -810,20 +800,16 @@ class SpatialCalculationServiceV2:
                     "polygon": getattr(r, "contact_polygon", None),
                 })
 
-        if exclude_edge:
-            logger.info(
-                f"小口を計上しない設定のため {len(excluded_edge_faces)} 面 "
-                f"（合計 {excluded_edge_area:.2f} m²）を集計から除外した")
         if excluded_bottom_faces:
             logger.info(
-                f"底面型枠不要（耐圧盤指定）の部材があるため {len(excluded_bottom_faces)} 面 "
+                f"底面を拾わない部材があるため {len(excluded_bottom_faces)} 面 "
                 f"（合計 {excluded_bottom_area:.2f} m²）を集計から除外した")
 
         # 箱形壁の元外周・同一平面×同一相手を1接続として1㎡を判定。
         # triangulationの違いで[1.2]と[.6,.6]の控除資格が変わらないようにする。
         wall_contact_groups = {}
         for (mid, _idx), face in faces.items():
-            if not face["contact_plane"]:
+            if not face["contact_plane"] or face["is_edge_face"]:
                 continue
             for contact in face["contacts"]:
                 if contact["contact_area"] > 0 and not contact["deduction_rule"]:
@@ -869,7 +855,15 @@ class SpatialCalculationServiceV2:
                     continue
                 rule = c.get("deduction_rule")
                 group_area = wall_contact_groups.get((mid, f["contact_plane"], c["other_id"]))
-                if mode == CalculationMode.STANDARD and rule == 'mlit_later_part':
+                if rule == 'mlit_stair_wall':
+                    # 基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」
+                    deducted = False
+                elif f["is_edge_face"]:
+                    # 端の面の接している部分は接続部なので拾わない。1.0㎡ の判定は測る面の規則で、
+                    # 端そのものは接していない部分だけが型枠になる
+                    rule = 'mlit_edge_contact'
+                    deducted = True
+                elif rule == 'mlit_later_part':
                     deducted = False
                 elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
                     deducted = True
@@ -927,6 +921,49 @@ class SpatialCalculationServiceV2:
                 bottom_acc["contact"] += min(face_ded, f["face_area"])
                 bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
 
+        # 床板の底面: 柱・壁に切られた 1 か所 1.0㎡ 以下の取り合いを足し戻す（通則(2)2)）。
+        # 立体が実際に切られた分を超えて足さない（切られていない床に足すと底面の面積を超える）
+        if standard:
+            kept_by_slab: dict = {}
+            for conn in (await db.execute(sq.SELECT_SLAB_BOTTOM_CONNECTIONS, {
+                "project_id": str(project_id),
+            })).all():
+                area = float(conn.overlap_area or 0.0)
+                if (area <= 1e-9 or jis_round(area, 2) > contact_threshold
+                        or conn.slab_id in bottom_excluded_members):
+                    continue
+                kept_by_slab.setdefault(conn.slab_id, []).append(conn)
+            for slab_id, connections in kept_by_slab.items():
+                bottom_acc = bottom_raw.setdefault(slab_id, {"gross": 0.0, "contact": 0.0, "unknown": False})
+                room = max(float(connections[0].footprint_area) - bottom_acc["gross"], 0.0)
+                acc = raw.setdefault(slab_id, {
+                    "gross": 0.0, "deduction": 0.0, "faces": 0,
+                    "contacts": [], "unknown": 0,
+                })
+                kept_total = 0.0
+                for conn in connections:
+                    kept = min(float(conn.overlap_area), room - kept_total)
+                    if kept <= 1e-9:
+                        continue
+                    kept_total += kept
+                    acc["contacts"].append({
+                        "other_type": conn.other_type,
+                        "other_id": str(conn.other_id),
+                        "other_name": conn.other_name,
+                        "face_idx": None,
+                        "contact_area": jis_round(kept, 3),
+                        "deducted": False,
+                        "undetermined": False,
+                        "method": "fast",
+                        "deduction_rule": "mlit_small_connection_kept",
+                        "contact_group_area": None,
+                        "contact_threshold_unit": "slab_bottom_same_member",
+                        "contact_plane": None,
+                    })
+                acc["gross"] += kept_total
+                bottom_acc["gross"] += kept_total
+                acc["slab_connection_kept"] = kept_total
+
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
         opn_map = {}
         if opening_threshold > 0:
@@ -955,12 +992,12 @@ class SpatialCalculationServiceV2:
             slab_opn_map = {}
             slab_openings_available = False
 
-        # 底面除外で面が1つも残らなかった部材（例: 底面exclude＋小口も案件設定でexclude の
-        # 耐圧盤）も B=0 を明示的に書く。raw に居ないと area_map から落ち、
+        # 底面除外で面が1つも残らなかった部材（例: 底面 exclude の耐圧盤）も
+        # B=0 を明示的に書く。raw に居ないと area_map から落ち、
         # 旧 formwork_area_sfcgal が無言残置されて採用され続ける（1b の0確定は
         # 減算消滅＝空ジオメトリしか拾わない）。旧値が NULL の部材は A式=0 と合わさって
         # FLAG_UNQUANTIFIABLE が「計算不可」を誤って立てる（人が選んだ0は計算済みの0）
-        for mid in bottom_excluded_members.keys() | opening_reveal_excluded_members.keys():
+        for mid in bottom_excluded_members.keys() | opening_reveal_excluded_members.keys() | slab_members_seen:
             raw.setdefault(mid, {
                 "gross": 0.0, "deduction": 0.0, "faces": 0,
                 "contacts": [], "unknown": 0,
@@ -1018,7 +1055,8 @@ class SpatialCalculationServiceV2:
             # 食い尽くした正当な値。脱落させると開口控除前の旧値が無言で残る）。
             # 底面除外（耐圧盤指定）の部材も同じ理由で net=0 を必ず書き込む
             if (net > 0.0 or acc["deduction"] > 0.0 or slab_opn > 0.0
-                    or mid in bottom_excluded_members or mid in opening_reveal_excluded_members):
+                    or mid in bottom_excluded_members or mid in opening_reveal_excluded_members
+                    or mid in slab_members_seen):
                 net = max(net, 0.0)
                 area_map[mid] = jis_round(net, 2)
                 breakdown[str(mid)] = {
@@ -1030,6 +1068,8 @@ class SpatialCalculationServiceV2:
                     "small_opening_addback": jis_round(addback, 2),
                     "opening_reveal_excluded_area": jis_round(
                         opening_reveal_excluded_members.get(mid, 0.0), 2),
+                    # 面合計に含めた、柱・壁との取り合い（1 か所 1.0㎡ 以下・通則(2)2)）
+                    "slab_connection_kept_area": jis_round(acc.get("slab_connection_kept", 0.0), 2),
                     "slab_opening_deduction": jis_round(slab_opn, 2),
                     # 傾斜上面（勾配 n/10 超・ハンチ）。0 でも欄を出す
                     # ＝「足されていない」ことが検算で見える
@@ -1053,13 +1093,14 @@ class SpatialCalculationServiceV2:
                     'geometry_b', bottom_acc["gross"], contact=bottom_acc["contact"],
                     opening=slab_opn_map.get(str(mid), 0.0),
                     excluded=bottom_excluded_members.get(mid, 0.0),
-                    reason=('BOTTOM_FACE_EXCLUDED' if mid in bottom_excluded_members else
+                    reason=(('FOUNDATION_BEAM_BOTTOM_NOT_COUNTED' if member_types.get(mid) == 'FGB'
+                             else 'BOTTOM_FACE_EXCLUDED') if mid in bottom_excluded_members else
                             'NO_BOTTOM_IN_GEOMETRY' if member_types.get(mid) not in ('GIR', 'BEM', 'SLA', 'SLB', 'FGB') else None),
                     unavailable=bottom_issue,
                 )
                 if slab_opn > breakdown[str(mid)]["bottom_formwork"]["opening_deduction_m2"] + 1e-8:
                     breakdown[str(mid)]["bottom_formwork"]["reason_codes"].append('OPENING_EXCEEDS_BOTTOM')
-                # 人が「底面型枠不要」を選んだ部材は、除外した面積を根拠に残す。
+                # 底面を拾わなかった部材は、除外した面積を根拠に残す。
                 # 残さないと「面合計 0」だけが出て、人が検算するとき
                 # 「なぜ0なのか」を図面と突き合わせられない
                 if mid in bottom_excluded_members:
@@ -1132,6 +1173,12 @@ class SpatialCalculationServiceV2:
                     rule = c.get("deduction_rule")
                     if c.get("undetermined"):
                         mark = "判定不能・控除なし"
+                    elif rule == 'mlit_stair_wall':
+                        mark = "控除なし(階段スラブによる壁の欠除なし)"
+                    elif rule == 'mlit_small_connection_kept':
+                        mark = "控除なし(≤1.0㎡・底面に含める)"
+                    elif rule == 'mlit_edge_contact':
+                        mark = "端の接続部は拾わない"
                     elif rule == 'mlit_later_part':
                         mark = "控除なし(先側で控除)"
                     elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
@@ -1145,8 +1192,11 @@ class SpatialCalculationServiceV2:
                 if bd.get("undetermined_contacts"):
                     note += f"、判定不能{bd['undetermined_contacts']}件は控除せず計上(安全側)"
                 if bd.get("bottom_excluded_area"):
-                    note += (f"、耐圧盤指定: 底面 {bd['bottom_excluded_area']}㎡ は"
-                             f"型枠不要（捨てコン直打ち）のため除外")
+                    note += ((f"、基礎梁の底面 {bd['bottom_excluded_area']}㎡ は基準により拾わない"
+                              "（必要な部材は底面型枠を「計上する」に指定）")
+                             if bd.get("member_type") == 'FGB' else
+                             (f"、耐圧盤指定: 底面 {bd['bottom_excluded_area']}㎡ は"
+                              f"型枠不要（捨てコン直打ち）のため除外"))
                 if bd.get("opening_reveal_excluded_area"):
                     note += (f"、開口見込 {bd['opening_reveal_excluded_area']}㎡ は"
                              "基準により面合計から除外")
@@ -1165,7 +1215,7 @@ class SpatialCalculationServiceV2:
                     "project_id": str(project_id),
                     "member_id": str(mid),
                     "calculation_type": "formwork_b",
-                    "rule_applied": "3D幾何接触×積算基準補正層(梁床板・同幅柱梁は先側控除・その他接続1.0㎡以下控除なし・小開口補正)",
+                    "rule_applied": "3D幾何接触×積算基準補正層(梁床板・同幅柱梁は先側控除・その他接続1.0㎡以下控除なし・床板は底面のみ・端は接続部を除く・小開口補正)",
                     "input_values": json.dumps(bd, ensure_ascii=False),
                     "output_value": area,
                     "reasoning": reasoning[:500],

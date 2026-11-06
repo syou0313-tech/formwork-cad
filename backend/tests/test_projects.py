@@ -200,7 +200,7 @@ class TestPermissions:
         """viewerはプロジェクト更新不可（2026-08-10 敵対レビュー是正の回帰）
 
         作成・削除・承認には権限チェックが元からあるのに更新だけ無く、
-        閲覧専用ユーザーが名前・案件設定（小口の扱い＝数量に効く）・
+        閲覧専用ユーザーが名前・案件設定・
         拾いの基準を書き換えられる状態だった。
         """
         from src.core.security import create_access_token, get_password_hash
@@ -280,6 +280,7 @@ async def _seed_approvable_project(
     # estimation_a: HYBRID_B対象外 → 採用値は formwork_area
     stair = Member(id=uuid4(), floor_id=floor.id, type="STR", name="ST1",
                    width=1.2, height=3.0, depth=1.0, pos_x=10.0, pos_y=0.0, pos_z=1.5,
+                   properties={"step_count": 10, "riser": 300, "tread": 100, "side_depth": 150, "landing_width": 1.2, "landing_depth": 1.5},
                    formwork_area=7.77, formwork_area_sfcgal=None, concrete_volume=3.6)
     db.add_all([project, floor, col, wall, stair])
     await db.commit()
@@ -957,13 +958,13 @@ class TestCalculationStalenessIsDetected:
         assert at is not None, "開口を足しても要再計算が立たない"
         assert "開口" in reason, reason
 
-    async def test_edge_face_policy_change_marks_stale(
+    async def test_quantity_setting_change_marks_stale(
         self, client: AsyncClient, async_db_session: AsyncSession,
         test_organization: Organization, test_user: User, auth_cookies: dict,
     ):
-        """小口の扱いを変えたら立つ
+        """小開口の控除下限を変えたら立つ
 
-        ここが最も危ない経路。小口の扱いは B系統の面集計を直接変えるのに
+        ここが最も危ない経路。この設定は B系統の面集計を直接変えるのに
         **部材は1つも変わらない**ため、幾何ハッシュのキャッシュ判定では
         「変更なし」に見える。印が立たなければ画面は「計算済み」のままで、
         設定を変えた本人も気づけない。
@@ -974,11 +975,16 @@ class TestCalculationStalenessIsDetected:
         resp = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
                                 json={"settings": {"edge_face_policy": "exclude"}})
         assert resp.status_code == 200, resp.text
+        assert resp.json()["calculation_stale_at"] is None, "読まなくなった小口の設定で要再計算が立った"
+
+        resp = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {"small_opening_threshold_m2": 0.3}})
+        assert resp.status_code == 200, resp.text
         assert resp.json()["calculation_stale_at"] is not None, "応答が古い状態を返していない"
 
         at, reason = await _stale(async_db_session, project.id)
-        assert at is not None, "小口の扱いを変えても要再計算が立たない"
-        assert "小口" in reason, reason
+        assert at is not None, "数量の設定を変えても要再計算が立たない"
+        assert "小開口" in reason, reason
 
     async def test_safety_factor_change_marks_stale(
         self, client: AsyncClient, async_db_session: AsyncSession,
@@ -1005,7 +1011,7 @@ class TestCalculationStalenessIsDetected:
         S9（2026-08-07）で閾値の器を作った際、QUANTITY_SETTING_KEYS への登録が
         漏れていた。このキーは小開口の加算戻しとスラブ開口控除の両方に効く
         数量入力なのに、変更しても要再計算バッジが立たず監査ログにも残らない＝
-        edge_face_policy と同じ「部材は1つも変わらないのに数量が変わる」最も
+        「部材は1つも変わらないのに数量が変わる」最も
         気づきにくい経路が無防備だった。
         """
         project, _, _ = await _seed_approvable_project(
@@ -1037,13 +1043,13 @@ class TestCalculationStalenessIsDetected:
         assert (await _stale(async_db_session, project.id))[0] is None, "名称変更で立った"
 
         await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
-                         json={"settings": {"edge_face_policy": "include"}})
+                         json={"settings": {"small_opening_threshold_m2": 0.3}})
         first_at, _ = await _stale(async_db_session, project.id)
         assert first_at is not None
 
         # 同じ値で保存し直し → 立て直さない（理由も時刻も変えない）
         await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
-                         json={"settings": {"edge_face_policy": "include"}})
+                         json={"settings": {"small_opening_threshold_m2": 0.3}})
         again_at, _ = await _stale(async_db_session, project.id)
         assert again_at == first_at, "同じ値の保存で印を立て直した"
 
@@ -1137,7 +1143,7 @@ class TestCalculationStalenessIsCleared:
             async_db_session, test_organization, test_user)
 
         assert await is_stale(async_db_session, project.id) is False
-        await mark_stale(async_db_session, project.id, "小口の扱いの変更")
+        await mark_stale(async_db_session, project.id, "安全率の変更")
         await async_db_session.commit()
         assert await is_stale(async_db_session, project.id) is True
 
@@ -1147,7 +1153,7 @@ class TestCalculationStalenessIsCleared:
     ):
         """古い案件の再計算はキャッシュで素通りさせない（実際にパイプラインを回す）
 
-        キャッシュ判定の材料は部材の幾何ハッシュだけ。小口の扱いを変えても
+        キャッシュ判定の材料は部材の幾何ハッシュだけ。案件設定を変えても
         部材は変わらないので全件キャッシュヒットし、旧実装は
         「計算完了」と返しながら数量を1 m² も動かさなかった。
 
@@ -1182,7 +1188,7 @@ class TestCalculationStalenessIsCleared:
             "前提が崩れている: 変更が無ければキャッシュヒットするはず", cached)
         assert cached.get("skipped") is True
 
-        await mark_stale(async_db_session, project.id, "小口の扱いの変更")
+        await mark_stale(async_db_session, project.id, "安全率の変更")
         await async_db_session.commit()
 
         after_mark = await SpatialCalculationServiceV2.run_optimized_pipeline(
@@ -1213,14 +1219,14 @@ class TestStaleProjectWarnsBeforeExport:
         assert not [i for i in before["items"] if i["key"] == "calculation_stale"]
 
         await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
-                         json={"settings": {"edge_face_policy": "exclude"}})
+                         json={"settings": {"small_opening_threshold_m2": 0.3}})
 
         after = (await client.get(
             f"/api/projects/{project.id}/readiness", cookies=auth_cookies)).json()
         item = next((i for i in after["items"] if i["key"] == "calculation_stale"), None)
         assert item is not None, "古いまま出力しようとしても警告が出ない"
         assert item["level"] == "warning"
-        assert "小口" in (item["hint_ja"] or ""), item
+        assert "小開口" in (item["hint_ja"] or ""), item
         # 積算の実行自体は止めない（止めると古い状態から抜け出せなくなる）
         assert after["summary"]["can_calculate"] is True
 
@@ -1659,7 +1665,7 @@ class TestUncalculatedLockedMemberErrorNamesTheFix:
 class TestApprovalLifecycleIsAudited:
     """major: 提出する数字を最も大きく動かす操作が監査ログに残らなかった
 
-    承認・承認取消・案件設定（安全率／小口の扱い／打込み金物）の変更は
+    承認・承認取消・案件設定（安全率／打込み金物）の変更は
     operation_logs へ1行も入っていなかった。settings は JSON の上書きなので、
     承認→取消→再承認を繰り返すと過去の承認者・時刻がどこにも残らない。
     """
@@ -1693,12 +1699,12 @@ class TestApprovalLifecycleIsAudited:
         self, client: AsyncClient, async_db_session: AsyncSession,
         test_organization: Organization, test_user: User, auth_cookies: dict,
     ):
-        """小口の扱い（数量計算の入力）の変更が「いくつから・いくつへ」で残る"""
+        """小開口の控除下限（数量計算の入力）の変更が「いくつから・いくつへ」で残る"""
         project, _, _ = await _seed_approvable_project(
             async_db_session, test_organization, test_user)
 
         assert (await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
-                                 json={"settings": {"edge_face_policy": "exclude"}}
+                                 json={"settings": {"small_opening_threshold_m2": 0.3}}
                                  )).status_code == 200
 
         rows = (await async_db_session.execute(text("""
@@ -1707,7 +1713,7 @@ class TestApprovalLifecycleIsAudited:
         """), {"p": str(project.id)})).fetchall()
         row = next((r for r in rows if r.action_type == "SETTINGS_UPDATE"), None)
         assert row is not None, ("案件設定の変更が監査ログに残っていない", rows)
-        assert row.new_value["edge_face_policy"] == "exclude"
+        assert row.new_value["small_opening_threshold_m2"] == 0.3
 
         # 名前だけの変更では記録しない（意味の無い記録で履歴を埋めない）
         before = len(rows)

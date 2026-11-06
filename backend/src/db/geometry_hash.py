@@ -8,7 +8,7 @@ import hashlib
 from decimal import ROUND_HALF_UP, Decimal
 
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v10-shared-net-beam-slab-contacts"
+    "geometry-v11-standard-connections-edge-faces"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

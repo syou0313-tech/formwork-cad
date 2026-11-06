@@ -284,7 +284,7 @@ async def test_unsupported_type_opening_is_reported_not_silently_ignored(async_d
     )
 
     before = await _estimate_one(db_session, project_id, fgb_id)
-    assert before["adopted_area"] == 12.00  # 底面 0.4×6 + 側面 0.8×6×2
+    assert before["adopted_area"] == 10.24  # 側面 0.8×6×2 + 空いた両端 0.4×0.8×2（底面は指定した時だけ）
     assert not any("反映していない" in r for r in before["reasons"])
 
     db_session.add(Opening(

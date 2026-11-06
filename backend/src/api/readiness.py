@@ -133,20 +133,6 @@ async def get_readiness(
             add("needs_review", "warning", f"要確認部材 {needs_review} 件",
                 needs_review, "AI検査官モードで確信度の低い部材を確認してください")
 
-        # --- 小口（端部の見付け面）の扱い ---
-        # スラブ小口・梁端部小口を型枠に計上するかは「現場による」（檀社長ヒアリング回答）。
-        # 会社の固定ルールにせず、**図面を読み込んで解析した後に人間へ問う**（翔さん指示 2026-07-31）。
-        # 部材が入って初めて意味を持つ問いなので、解析済み（total > 0）のときだけ出す。
-        settings = project.settings or {}
-        policy = settings.get("edge_face_policy")
-        if policy not in ("include", "exclude"):
-            add("edge_face_policy", "warning", "小口の扱いが未確定です", None,
-                "スラブ・梁の端部（小口）を型枠に拾うかは現場によって変わります。"
-                "この案件でどちらにするかを選んでください")
-        else:
-            add("edge_face_policy", "ok",
-                f"小口: {'拾う' if policy == 'include' else '拾わない'}", None)
-
     # --- 通り芯ラベルの重複 ---
     # 通り芯は梁・壁の長さを決める正典。同じラベルが2本あるとラベル→座標の解決が
     # 後勝ちになり、**間違った長さのまま計算が完走する**（エラーにならず気づけない）。
@@ -272,10 +258,11 @@ async def get_readiness(
         add("openings_missing", "ok", f"開口 {opening_count} 件", opening_count)
 
     # --- 小開口の控除下限（S9・開口がある案件だけに問う） ---
-    # 基準の中身（0.5m²のままでよいか）は檀社長未決＝器だけ用意（edge_face と同じ扱い）。
+    # 既定は基準の 0.5m²（第4編第2章第2節 1(2)3)）。案件設定で上書きした時に印を出す。
     # 既定 0.5m² でも積算は正しく走るため warning でなく ok 表示に留め、
     # 案件で上書きした場合はその値を明示する（黙って違う閾値で計算しない）
     if opening_count > 0:
+        settings = project.settings or {}
         threshold_raw = settings.get("small_opening_threshold_m2")
         from src.services.calculation_constants import (
             resolve_small_opening_threshold)

@@ -42,3 +42,10 @@ def test_construction_examples():
 def test_default_digits():
     # デフォルト digits=2
     assert jis_round(1.2345) == 1.23
+
+
+def test_binary_noise_does_not_split_exact_half_values():
+    """2 進の誤差で 22.995 が 22.99499… になっても、ちょうど半分の値は切り上げる（手書きの期待値）"""
+    assert jis_round(24.0 - 0.67 * 1.5, 2) == 23.0
+    assert jis_round(0.67 * 1.5, 2) == 1.01
+    assert jis_round(4.0 * 0.67 + 4.0 * 1.5 * 2 + 0.67 * 1.5, 2) == 15.69

@@ -173,7 +173,7 @@ class CalculationService:
                 "missing_fields": missing,
                 "calculation_errors": errors,
                 "input_status": input_status,
-                "quantity_notes": quantity_review_notes(row.properties),
+                "quantity_notes": quantity_review_notes(row.properties, row.type),
             }
             details.append(detail)
 

@@ -638,7 +638,7 @@ class TestUndoDoesNotLieAboutWhatItRestored:
     ):
         """ロックの掛け外しは「戻せない」と言って止まる（黙って成功と言わない）"""
         project, floor = project_floor
-        member = await _make_member(async_db_session, floor.id, name="C-LOCK")
+        member = await _make_member(async_db_session, floor.id, name="C-LOCK", formwork_area=6.84)
 
         resp = await client.patch(
             f"/api/floors/{floor.id}/members/bulk-update", cookies=auth_cookies,

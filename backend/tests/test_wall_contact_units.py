@@ -60,7 +60,7 @@ async def _from_rows(rows, mode=CalculationMode.STANDARD):
             result.all.return_value = rows
         return result
     db.execute = AsyncMock(side_effect=execute)
-    return await Spatial.compute_formwork_breakdown(db, uuid4(), mode, edge_face_policy="include")
+    return await Spatial.compute_formwork_breakdown(db, uuid4(), mode)
 
 
 def _row(mid, other, index, area, contact, plane="y:max", kind="WAL"):

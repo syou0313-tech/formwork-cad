@@ -9,7 +9,7 @@ interface Props {
     drawings?: { id: string; filename: string; page_count: number }[];
 }
 
-const labels: Record<string, string> = { width: '幅（X寸法）', depth: '奥行（Y寸法）', height: '高さ・厚さ（Z寸法）', pos_x: '中心 X', pos_y: '中心 Y', offset_x: 'X 偏心', offset_y: 'Y 偏心' };
+const labels: Record<string, string> = { width: '幅（X寸法）', depth: '奥行（Y寸法）', height: '高さ・厚さ（Z寸法）', pos_x: '中心 X', pos_y: '中心 Y', offset_x: 'X 偏心', offset_y: 'Y 偏心', step_count: '段数', riser: '蹴上', tread: '踏面' };
 const numericFields = ['width', 'depth', 'height', 'pos_x', 'pos_y', 'offset_x', 'offset_y'] as const;
 const reviewFields = ['basis', 'reference', 'level', 'note', 'shapeNote'] as const;
 const sourceFields = ['drawingId', 'page'] as const;

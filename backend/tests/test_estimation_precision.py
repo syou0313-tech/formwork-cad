@@ -118,7 +118,8 @@ class TestMlitContactExceptions:
 
     @pytest.mark.parametrize("along_y", [False, True])
     @pytest.mark.parametrize("slab_type", ["SLB", "SLA"])
-    @pytest.mark.parametrize("thickness,expected", [(0.2, 2.6), (0.6, 3.4)])
+    # 底 .6＋側 h×2×2＋空いた両端 .3×h×2−接続 2×厚さ
+    @pytest.mark.parametrize("thickness,expected", [(0.2, 2.96), (0.6, 4.0)])
     def test_beam_slab_source_examples(self, along_y, slab_type, thickness, expected):
         height = max(0.6, thickness + 0.4)
         beam = _m("GIR", "G1", 2, height, 0.3, 1, 0, height / 2)

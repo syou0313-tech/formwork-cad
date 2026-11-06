@@ -109,7 +109,8 @@ STAIR_CASE = {
 # 手計算の内訳（m²）。斜長 = √(3.6² + 1.8²) = √16.2 = 4.024922 m
 STAIR_SOFFIT_AREA = 4.829907   # 底板斜面 = 幅1.2 × 斜長4.024922
 STAIR_RISER_AREA = 2.160000    # 蹴上     = 蹴上0.15 × 幅1.2 × 12段
-STAIR_TOTAL_AREA = 6.99        # 底板斜面 + 蹴上 = 6.989907 → 6.99
+STAIR_TREAD_AREA = 4.320000    # 踏面     = 踏面0.30 × 幅1.2 × 12段（基準 (6)2)、通則(2)5)）
+STAIR_TOTAL_AREA = 11.31       # 底板斜面 + 蹴上 + 踏面 = 11.309907 → 11.31
 STAIR_LEGACY_SOFFIT_ONLY_AREA = 4.83   # 段階1-2 以前（底板斜面のみ）
 
 # ⚠ 2026-08-01 変更: STAIR_TOTAL_AREA を 8.20 → 6.99 に下げた。理由:
@@ -126,4 +127,4 @@ STAIR_LEGACY_SOFFIT_ONLY_AREA = 4.83   # 段階1-2 以前（底板斜面のみ�
 # 「入力された側板のせい」を使っていることを確かめるためだけの入力例）。
 STAIR_SIDE_DEPTH_MM_EXAMPLE = 250
 STAIR_SIDE_AREA_FOR_EXAMPLE = 2.012461   # 斜長4.024922 × せい0.25 × 2面
-STAIR_TOTAL_AREA_WITH_SIDE = 9.00        # 6.989907 + 2.012461 = 9.002368 → 9.00
+STAIR_TOTAL_AREA_WITH_SIDE = 13.32       # 11.309907 + 2.012461 = 13.322368 → 13.32

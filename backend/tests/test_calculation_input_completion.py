@@ -62,12 +62,12 @@ async def test_missing_beam_axis_excludes_old_b_then_corrected_dimensions_calcul
     await db.execute(text("UPDATE members SET width=:w, depth=:d WHERE id=:mid"),
                      {"mid": mid, "w":7.4 if width else .3, "d":.3 if width else 7.4})
     fixed = await EstimationService.calculate_project(db, pid)
-    # 底面0.3×7.4=2.22、両側面3×7.4×2=44.4。体積0.3×7.4×3=6.66。
-    assert fixed["results"][0]["adopted_area"] == 46.62
+    # 基礎梁は側面（基準 (1)3)②）。両側面3×7.4×2=44.4＋空いた両端.3×3×2=1.8。体積0.3×7.4×3=6.66。
+    assert fixed["results"][0]["adopted_area"] == 46.2
     assert fixed["results"][0]["concrete_volume"] == 6.66
     assert fixed["completion"] == dict(status="complete", calculated_count=1, excluded_count=0, unconfirmed_count=0)
     read = await CalculationService.calculate_project_formwork(db, pid, save_history=False)
-    assert read["total_formwork_area"] == 46.62
+    assert read["total_formwork_area"] == 46.2
     assert read["completion"] == fixed["completion"]
 
 

@@ -173,9 +173,15 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
                 "採用した寸法と区画分割を原図で確認し、単純柱状の計算式を使える根拠を記録してください", row)
 
         properties = row["properties"] if isinstance(row["properties"], dict) else {}
-        for note in quantity_review_notes(properties):
-            add("PARTITION_FORMWORK_REVIEW", "review", note,
-                "体積の一致だけで型枠を確定せず、施工する面と切断面の扱いを検算し、採用根拠を記録してください", row)
+        if row["type"] == "STR":
+            if not missing:
+                for note in quantity_review_notes(properties, "STR"):
+                    add("STAIR_FACE_NOT_COUNTED", "review", note,
+                        "階段詳細で入力するか、計上しない根拠を記録してください", row)
+        else:
+            for note in quantity_review_notes(properties):
+                add("PARTITION_FORMWORK_REVIEW", "review", note,
+                    "体積の一致だけで型枠を確定せず、施工する面と切断面の扱いを検算し、採用根拠を記録してください", row)
         try:
             repeated = (row["type"] in ("BEM", "GIR") and not isinstance(properties.get("count"), bool)
                         and float(properties.get("count", 1)) > 1)

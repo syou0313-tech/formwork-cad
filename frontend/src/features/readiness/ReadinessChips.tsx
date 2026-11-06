@@ -7,10 +7,8 @@
  */
 'use client';
 
-import { notifyApiError } from '@/constants/errorMessages';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { readinessApi, projectsApi, ReadinessItem, NextAction } from '@/services/api';
-import { toast } from 'sonner';
+import { readinessApi, ReadinessItem, NextAction } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
 export function useReadiness(projectId: string | null) {
@@ -107,11 +105,6 @@ export const ReadinessChips: React.FC = () => {
                             {i.hint_ja && i.level !== 'ok' && (
                                 <div className="mt-1 text-gray-400 leading-relaxed">{i.hint_ja}</div>
                             )}
-                            {/* 小口の扱いは「現場による」ため、図面を解析した後にここで人間が決める
-                                （会社の固定ルールにしない・翔さん指示 2026-07-31） */}
-                            {i.key === 'edge_face_policy' && i.level !== 'ok' && (
-                                <EdgeFacePolicyChoice onSaved={refresh} />
-                            )}
                         </div>
                     ))}
                 </div>
@@ -146,48 +139,4 @@ export async function confirmReadinessGate(projectId: string): Promise<boolean> 
     } catch {
         return true;  // チェック取得の失敗で業務を止めない
     }
-}
-
-
-/**
- * 小口（スラブ・梁の端部の見付け面）を型枠に拾うかを、この案件について人間が決める。
- * 檀社長ヒアリングの回答は「現場による」だったため、会社共通の固定値にせず
- * 案件ごとの設定として保持する（自動値は既定であって固定でない）。
- */
-function EdgeFacePolicyChoice({ onSaved }: { onSaved: () => void }) {
-    const { currentProject, fetchProject } = useProjectStore();
-    const [saving, setSaving] = useState<string | null>(null);
-
-    const save = async (policy: 'include' | 'exclude') => {
-        if (!currentProject) return;
-        setSaving(policy);
-        try {
-            const settings = {
-                ...(currentProject.settings as Record<string, unknown> | undefined ?? {}),
-                edge_face_policy: policy,
-            };
-            await projectsApi.update(currentProject.id, { settings });
-            toast.success(policy === 'include'
-                ? '小口を「拾う」に設定しました' : '小口を「拾わない」に設定しました');
-            await fetchProject(currentProject.id);
-            onSaved();
-        } catch (e) {
-            notifyApiError(e, { fallback: '設定を保存できませんでした' });
-        } finally {
-            setSaving(null);
-        }
-    };
-
-    return (
-        <div className="mt-2 flex gap-2">
-            <button onClick={() => save('include')} disabled={saving !== null}
-                className="px-2 py-1 rounded bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold disabled:opacity-50">
-                {saving === 'include' ? '保存中…' : 'この現場では拾う'}
-            </button>
-            <button onClick={() => save('exclude')} disabled={saving !== null}
-                className="px-2 py-1 rounded bg-gray-700 hover:bg-gray-600 text-white text-[11px] font-bold disabled:opacity-50">
-                {saving === 'exclude' ? '保存中…' : '拾わない'}
-            </button>
-        </div>
-    );
 }

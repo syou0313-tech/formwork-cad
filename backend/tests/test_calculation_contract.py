@@ -19,16 +19,16 @@ def _box_member(kind, run, cross, height, run_position=0, cross_position=0, z=0,
 
 
 @pytest.mark.parametrize("swap", [False, True])
-@pytest.mark.parametrize("case,expected_deduction,expected_bottom_deduction", [
-    ("z_gap", 0, 0),
-    ("duplicate_columns", 1.8, .36),
-    ("partial_height", 1.8, 0),
-    ("partial_width", 1.5, .3),
-    ("inside_length", 0, 0),
-    ("column_and_slab_same_face", 1.8, .36),
+@pytest.mark.parametrize("case,expected_deduction,expected_bottom_deduction,expected_gross", [
+    ("z_gap", 0, 0, 7.86),
+    ("duplicate_columns", 1.8, .36, 7.86),
+    ("partial_height", 1.8, 0, 7.86),
+    ("partial_width", 1.5, .3, 7.86),
+    ("inside_length", 0, 0, 7.68),  # 片方の端が柱に接するので、空いた端 .18 だけ足す
+    ("column_and_slab_same_face", 1.8, .36, 7.86),
 ])
-def test_beam_actual_face_coverage_is_xyz_clipped_and_unioned(case, expected_deduction, expected_bottom_deduction, swap):
-    """梁5×0.3×0.6=7.5㎡。側面は長さ×実重なり高さ、底面は長さ×実重なり幅。"""
+def test_beam_actual_face_coverage_is_xyz_clipped_and_unioned(case, expected_deduction, expected_bottom_deduction, expected_gross, swap):
+    """梁5×0.3×0.6: 底＋両側面 7.5㎡＋空いた両端 .3×.6×2=.36。側面は長さ×実重なり高さ、底面は長さ×実重なり幅。"""
     beam = _box_member("GIR", 5, .3, .6, swap=swap)
     column = _box_member("COL", 1.2, 1.2, 1.2, swap=swap)
     adjacent = [column]
@@ -46,16 +46,17 @@ def test_beam_actual_face_coverage_is_xyz_clipped_and_unioned(case, expected_ded
         adjacent.append(_box_member("SLB", 1.2, .85, .6, cross_position=.575, swap=swap))
     result = EstimationService._calc_beam(beam, beam.width, beam.height, beam.depth, adjacent)
     assert not result.has_error
-    assert result.gross_area == pytest.approx(7.5)
+    assert result.gross_area == pytest.approx(expected_gross)
     assert result.deduction == pytest.approx(expected_deduction)
-    assert result.net_area == pytest.approx(7.5 - expected_deduction)
+    assert result.net_area == pytest.approx(expected_gross - expected_deduction)
     assert result.bottom_formwork["contact_deduction_m2"] == pytest.approx(expected_bottom_deduction)
     assert result.bottom_formwork["net_area_m2"] == pytest.approx(1.5 - expected_bottom_deduction)
     assert result.concrete_volume == pytest.approx(.9)
 
 
 @pytest.mark.parametrize("width,depth", [(5, .3), (.3, 5)])
-@pytest.mark.parametrize("policy,expected_area,expected_bottom", [(None, 7.5, 1.5), ("exclude", 6, 0)])
+# 基準 (1)3)②: 既定は側面 6＋空いた両端 .36。指定した部材だけ底面 1.5 を足す
+@pytest.mark.parametrize("policy,expected_area,expected_bottom", [(None, 6.36, 0), ("exclude", 6.36, 0), ("include", 7.86, 1.5)])
 def test_fgb_explicit_bottom_policy_preserves_default_and_volume(width, depth, policy, expected_area, expected_bottom):
     member = SimpleNamespace(id=uuid4(), name="FGB-contract", type="FGB", bottom_face_policy=policy)
     result = EstimationService._calc_foundation_beam(member, width, .6, depth)
@@ -65,15 +66,16 @@ def test_fgb_explicit_bottom_policy_preserves_default_and_volume(width, depth, p
     assert result.concrete_volume == pytest.approx(.9)
     bottom = result.bottom_formwork
     assert bottom["net_area_m2"] == pytest.approx(expected_bottom)
-    assert bottom["excluded_area_m2"] == pytest.approx(1.5 if policy else 0)
-    assert bottom["status"] == ("excluded" if policy else "complete")
-    if policy:
-        assert bottom["reason_codes"] == ["BOTTOM_FACE_EXCLUDED"]
-        assert any("底面" in reason and "計上しない" in reason for reason in result.reasons)
+    included = policy == "include"
+    assert bottom["excluded_area_m2"] == pytest.approx(0 if included else 1.5)
+    assert bottom["status"] == ("complete" if included else "excluded")
+    if not included:
+        assert bottom["reason_codes"] == ["FOUNDATION_BEAM_BOTTOM_NOT_COUNTED"]
+        assert any("底面" in reason and "拾わない" in reason for reason in result.reasons)
 
 
 @pytest.mark.parametrize("state,b_area,expected_adopted,expected_source", [
-    ("editable", None, 6, "estimation_a"),
+    ("editable", None, 6.36, "estimation_a"),
     ("editable", 8, 8, "geometry_b"),
     ("manual_lock", 8, 17, "locked"),
     ("approval_lock", None, 17, "estimation_a"),
@@ -99,7 +101,7 @@ async def test_fgb_policy_saved_reason_adoption_and_lock_contract(
 
     result = await EstimationService.calculate_project(db, project.id)
     row = result["results"][0]
-    assert row["net_area"] == 6
+    assert row["net_area"] == 6.36
     assert row["adopted_area"] == expected_adopted
     assert row["area_source"] == expected_source
     stored = (await db.execute(text(
@@ -110,13 +112,13 @@ async def test_fgb_policy_saved_reason_adoption_and_lock_contract(
         "SELECT input_values, reasoning FROM calculation_reasons WHERE member_id=:id AND calculation_type='formwork'"
     ), {"id": member.id})).all()
     if state == "editable":
-        assert stored.formwork_area == 6
+        assert stored.formwork_area == 6.36
         assert stored.concrete_volume == pytest.approx(.9)
-        assert stored.effective_area == 6
+        assert stored.effective_area == 6.36
         assert reasons
         assert all(item.input_values["bottom_formwork"]["net_area_m2"] == 0 for item in reasons)
         assert all(item.input_values["bottom_formwork"]["excluded_area_m2"] == 1.5 for item in reasons)
-        assert any("計上しない" in item.reasoning for item in reasons)
+        assert any("拾わない" in item.reasoning for item in reasons)
     else:
         assert tuple(stored) == (17, b_area, 2, 17)
         assert len(reasons) == 1

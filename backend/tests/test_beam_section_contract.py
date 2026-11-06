@@ -57,8 +57,8 @@ class TestSectionSurvivesSpanOverwrite:
             r = EstimationService._calc_beam(
                 _Stub(), out["width"], out["height"], out["depth"], [])
             areas[direction] = round(r.gross_area, 6)
-        # 底面(0.4×6.0)=2.4 + 側面(0.7×6.0×2)=8.4 = 10.8
-        assert areas["X"] == areas["Y"] == 10.8
+        # 底面(0.4×6.0)=2.4 + 側面(0.7×6.0×2)=8.4 + 空いた両端(0.4×0.7×2)=0.56 = 11.36
+        assert areas["X"] == areas["Y"] == 11.36
 
     def test_foundation_beam_same_contract(self):
         """地中梁(FGB)も同じ経路を通るため同様に一致する"""
@@ -160,7 +160,7 @@ class TestWallLengthFromGrid:
     def test_wall_area_matches_grid_span(self):
         out = self._wall("Y", width=0.18)
         r = EstimationService._calc_wall(_Stub(), out["width"], out["height"], out["depth"], [])
-        assert round(r.gross_area, 6) == 36.0    # 6.0 × 3.0 × 2面
+        assert round(r.gross_area, 6) == 37.08    # 6.0 × 3.0 × 2面 ＋ 空いた両端 0.18 × 3.0 × 2
 
     def test_legacy_payload_with_length_in_depth_still_works(self):
         """旧流儀（長さを depth に入れる応答）でも厚みと長さが取り違わらない"""

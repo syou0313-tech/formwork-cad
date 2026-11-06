@@ -136,11 +136,16 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
         if undetermined:
             judgement = "判定不能（面積を求められず控除していません＝多めの側。図面で確認）"
         elif deducted:
+            rule = c.get("deduction_rule")
             judgement = (
                 "先側で控除（梁床板・同幅柱梁は1㎡免除の対象外）"
-                if c.get("deduction_rule") in (
-                    "mlit_beam_slab_first", "mlit_equal_width_column_beam_first")
+                if rule in ("mlit_beam_slab_first", "mlit_equal_width_column_beam_first")
+                else "端の接続部は拾わない" if rule == "mlit_edge_contact"
                 else "控除")
+        elif c.get("deduction_rule") == "mlit_stair_wall":
+            judgement = "控除しない（階段スラブによる壁の型枠の欠除はない）"
+        elif c.get("deduction_rule") == "mlit_small_connection_kept":
+            judgement = f"控除しない（接触 {area} m² ≤ 閾値 {threshold} m²。床の底面に含める）"
         elif c.get("deduction_rule") == "mlit_later_part":
             judgement = "控除しない（接続面は先側部材で控除）"
         else:

@@ -16,7 +16,8 @@ from sqlalchemy import select
 
 EXPECTED = {
     "COL": {"height": 3.2, "formwork": 6.40, "volume": 0.768, "pos_z": 1.6},
-    "GIR": {"height": 0.7, "formwork": 10.20, "volume": 1.260, "pos_z": 0.35},
+    # 底 .3×6＋側 .7×6×2＋空いた両端 .3×.7×2
+    "GIR": {"height": 0.7, "formwork": 10.62, "volume": 1.260, "pos_z": 0.35},
 }
 
 

@@ -7,7 +7,7 @@ set -euo pipefail
 cd /home/syou/Projects/formwork-cad
 COMPOSE="docker compose -f docker-compose.dev.yml"
 # 第 2 項と第 3 項まで。第 4 項（数量の規則の変更）は差を確かめてから別に反映する
-TARGET=46ae541
+TARGET=2cb5a6f
 CHECK_ONLY="${1:-}"
 Q() { docker exec formwork-db-dev psql -U postgres -d formwork_dev -At -c "$1"; }
 

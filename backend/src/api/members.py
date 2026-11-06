@@ -48,6 +48,7 @@ from src.services.formwork_classification_service import (
     FormworkClassificationService,
 )
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
+from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
 from src.services.member_input_review import (
     build_input_status, confirm_input, follow_dxf_floor_z, human_properties, input_fingerprint,
     requires_input_review, review_center_z,
@@ -435,8 +436,9 @@ class MemberCreate(BaseModel):
     # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
     # 'exclude'=底面の型枠を計上しない（捨てコン直打ち・人間の判断）。
     # 未指定(None)は「今回は触っていない」＝既存値を残す（更新経路）／NULL=自動（新規作成）。
-    # 自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
-    bottom_face_policy: Literal['exclude'] | None = None
+    # 'include'=底面の型枠を計上する（基礎梁は既定で拾わないので、必要な部材だけ指定する。
+    # 基準 第4編第2章第2節 (1)3)②）。自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
+    bottom_face_policy: Literal['exclude', 'include'] | None = None
     source_drawing_id: UUID | None = None
     source_page: int | None = None
     source_bbox: list[float] | None = None
@@ -1155,6 +1157,8 @@ async def update_member(
     member.pos_z = member_in.pos_z
     
     # 確認は入力に結び付く。全体PUTに含まれる確認印をそのまま採用しない。
+    if member_in.is_locked:
+        _reject_premature_lock(member, member.floor.project, _put_changes_quantity_input(member, member_in, outline_changed))
     member.is_locked = member_in.is_locked
 
     # ソフト削除（2026-08-11 是正）。旧実装はこの列を**一度も代入していなかった**ため、
@@ -1513,6 +1517,47 @@ def _reject_locked(member: Member, requested: dict, confirm: bool) -> None:
         )
 
 
+def _reject_premature_lock(member: Member, project: Project, changes_input: bool) -> None:
+    """古い数量や計算できていない数量をロックで確定させない。
+
+    ロックした部材は再計算が書き換えないので、寸法を変えた直後にロックすると古い数量のまま残る
+    （高さ 3.0→4.0 の直後のロックで 7.20㎡ のまま、正しくは 9.60㎡）。解除はいつでもできる。
+    """
+    if changes_input:
+        reason = "入力の変更と同時にはロックできません。保存して再計算してからロックしてください"
+    elif project.calculation_stale_at is not None:
+        reason = "入力の変更がまだ数量に反映されていません。再計算してからロックしてください"
+    else:
+        missing = missing_required_dimensions(
+            member.type, member.width, member.depth, member.height, member.properties)
+        if missing:
+            reason = f"{dimension_issue_message(missing)}のため計算できていません。入力して再計算してからロックしてください"
+        elif member.formwork_area_sfcgal is None and not member.formwork_area:
+            reason = "数量がまだ計算できていない部材です。再計算してからロックしてください"
+        else:
+            return
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=reason)
+
+
+def _put_changes_quantity_input(member: Member, member_in: MemberCreate, outline_changed: bool) -> bool:
+    """全体 PUT は値を送り返すので、送られた値が保存値と違う項目だけを変更として数える。"""
+    if outline_changed or member_in.type != member.type:
+        return True
+    for field in ("width", "depth", "height", "pos_x", "pos_y", "pos_z", "offset_x", "offset_y", "offset_z"):
+        if field in member_in.model_fields_set:
+            sent, saved = getattr(member_in, field), getattr(member, field)
+            if abs(float(sent or 0) - float(saved or 0)) > 1e-9:
+                return True
+    if str(member_in.grid_id_x or "") != str(member.grid_id_x or ""):
+        return True
+    if str(member_in.grid_id_y or "") != str(member.grid_id_y or ""):
+        return True
+    if member_in.properties is not None and member_in.properties != (member.properties or {}):
+        return True
+    return (member_in.bottom_face_policy is not None
+            and member_in.bottom_face_policy != member.bottom_face_policy)
+
+
 def _member_patch_conflicts(member: Member, item: _MemberPatchFields, requested: dict) -> list[dict]:
     conflicts = find_conflicts(member, requested, item.expected)
     if item.expected_input_fingerprint is not None:
@@ -1704,6 +1749,8 @@ async def _save_member_patches(
         for member in members:
             item, requested, _ = prepared[member.id]
             _reject_locked(member, requested, item.confirm_input)
+            if requested.get("is_locked") is True and not member.is_locked:
+                _reject_premature_lock(member, project, bool(set(changed_values(member, requested)) - {"is_locked"}))
             found = _member_patch_conflicts(member, item, requested)
             if found:
                 conflicts.extend(found)
@@ -1897,8 +1944,8 @@ _BULK_BOOL_FIELDS = ("is_confirmed", "confirm_input", "is_deleted", "is_locked",
 _BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
     "formwork_type": get_args(FormworkTypeLiteral),
     "location_type": get_args(LocationTypeLiteral),
-    # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。数量が減る方向にだけ効く
-    "bottom_face_policy": ("exclude",),
+    # 底面型枠の指定。'exclude'=計上しない（耐圧盤・土間）、'include'=計上する（基礎梁）
+    "bottom_face_policy": ("exclude", "include"),
 }
 # NULL（=自動へ戻す）を受け付ける列。formwork_type/location_type は NOT NULL 列なので
 # None を通すと DB エラーになる＝nullable な列だけを明示的に列挙する
@@ -1993,6 +2040,10 @@ async def bulk_update_members(
     before_by_id = {m.id: member_snapshot(m) for m in before_rows}
     basis = (await db.execute(select(Project.quantity_basis).where(Project.id == floor.project_id))).scalar_one()
     editable = [m for m in before_rows if not m.is_locked and not m.is_locked_by_approval]
+    if safe_updates.get("is_locked") is True:
+        project = await db.get(Project, floor.project_id)
+        for member in editable:
+            _reject_premature_lock(member, project, False)
     explicit = safe_updates.get("confirm_input") is True or safe_updates.get("is_confirmed") is True
     # 検証を含む変更を同じトランザクションに収める。一部だけ確認済みにしない。
     for member in editable:

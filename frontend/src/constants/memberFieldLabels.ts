@@ -28,7 +28,7 @@ const MILLIMETER_PROPERTIES = new Set(['riser', 'tread', 'side_depth', 'slope_ri
 const ENUM_LABELS: Record<string, Record<string, string>> = {
     formwork_type: { NORMAL: '普通', EXPOSED: '打放' },
     location_type: { FOUNDATION: '基礎', ABOVE_GROUND: '地上', EQUIPMENT_FOUNDATION: '設備' },
-    bottom_face_policy: { exclude: '計上しない' },
+    bottom_face_policy: { exclude: '計上しない', include: '計上する' },
 };
 
 export function memberFieldLabel(field: string, propertyKey?: string | null): string {

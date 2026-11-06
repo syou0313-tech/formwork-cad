@@ -121,8 +121,9 @@ class TestCalcBeam:
         # span=7.0, beam_w=0.35
         # bottom = 0.35 × 7.0 = 2.45
         # sides = 0.6 × 7.0 × 2 = 8.4
-        # gross = 10.85
-        assert abs(r.gross_area - 10.85) < 0.01
+        # 空いた両端 = 0.35 × 0.6 × 2 = 0.42
+        # gross = 11.27
+        assert abs(r.gross_area - 11.27) < 0.01
         assert r.deduction == 0
 
     def test_y_direction_beam(self):
@@ -130,8 +131,8 @@ class TestCalcBeam:
         m = make_member(type="BEM", width=0.35, height=0.6, depth=4.0)
         r = EstimationService._calc_beam(m, 0.35, 0.6, 4.0, [])
         # span=4.0, beam_w=0.35
-        # bottom=1.4, sides=4.8, gross=6.2
-        assert abs(r.gross_area - 6.2) < 0.01
+        # bottom=1.4, sides=4.8, 空いた両端=0.42, gross=6.62
+        assert abs(r.gross_area - 6.62) < 0.01
 
     def test_beam_concrete_volume(self):
         """コンクリート体積: beam_w × h × span"""
@@ -171,12 +172,12 @@ class TestCalcWall:
     """壁型枠面積: 両面 × 面積。開口 0.5m² 以下は控除なし"""
 
     def test_basic_wall_no_openings(self):
-        """開口なし壁: 長さ5.0 × 高さ3.0 × 2面 = 30.0 m²"""
+        """開口なし壁: 長さ5.0 × 高さ3.0 × 2面 ＋ 空いた両端 0.2 × 3.0 × 2 = 31.2 m²"""
         m = make_member(type="WAL", width=5.0, height=3.0, depth=0.2)
         r = EstimationService._calc_wall(m, 5.0, 3.0, 0.2, [])
-        assert abs(r.gross_area - 30.0) < 0.01
+        assert abs(r.gross_area - 31.2) < 0.01
         assert r.deduction == 0
-        assert abs(r.net_area - 30.0) < 0.01
+        assert abs(r.net_area - 31.2) < 0.01
 
     def test_wall_concrete_volume(self):
         """コンクリート体積: 長さ × 高さ × 厚さ"""
@@ -229,8 +230,8 @@ class TestCalcWall:
         """depth > width の場合、depth が長手方向（壁長さ）になる"""
         m = make_member(type="WAL", width=0.2, height=3.0, depth=5.0)
         r = EstimationService._calc_wall(m, 0.2, 3.0, 5.0, [])
-        # length=5.0, gross = 5.0 × 3.0 × 2 = 30.0
-        assert abs(r.gross_area - 30.0) < 0.01
+        # length=5.0, gross = 5.0 × 3.0 × 2 ＋ 空いた両端 0.2 × 3.0 × 2 = 31.2
+        assert abs(r.gross_area - 31.2) < 0.01
 
 
 # ============================================================
@@ -302,23 +303,23 @@ class TestCalcFoundation:
 # ============================================================
 
 class TestCalcFoundationBeam:
-    """地中梁型枠面積: 底面 + 両側面"""
+    """基礎梁型枠面積: 両側面 + 空いた両端。底面は指定した部材だけ（基準 (1)3)②）"""
 
     def test_basic_foundation_beam(self):
         """基本: span=6.0, beam_w=0.4, h=0.8"""
         m = make_member(type="FGB", width=6.0, height=0.8, depth=0.4)
         r = EstimationService._calc_foundation_beam(m, 6.0, 0.8, 0.4)
-        # bottom = 0.4 × 6.0 = 2.4
         # sides = 0.8 × 6.0 × 2 = 9.6
-        # gross = 12.0
-        assert abs(r.gross_area - 12.0) < 0.01
+        # 空いた両端 = 0.4 × 0.8 × 2 = 0.64
+        # gross = 10.24（底面 2.4 は指定した部材だけ）
+        assert abs(r.gross_area - 10.24) < 0.01
         assert r.member_type == "FGB"
 
     def test_foundation_beam_depth_is_span(self):
         """depth > width の場合、depth がスパン"""
         m = make_member(type="FGB", width=0.4, height=0.8, depth=6.0)
         r = EstimationService._calc_foundation_beam(m, 0.4, 0.8, 6.0)
-        assert abs(r.gross_area - 12.0) < 0.01
+        assert abs(r.gross_area - 10.24) < 0.01
 
     def test_foundation_beam_no_deduction(self):
         """地中梁は控除なし"""

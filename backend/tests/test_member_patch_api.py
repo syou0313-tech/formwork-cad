@@ -590,7 +590,7 @@ class TestLocksAndPermissions:
         self, client, auth_cookies, async_db_session, seeded, monkeypatch,
     ):
         _, floor_id = seeded
-        member_id = await _member(async_db_session, floor_id)
+        member_id = await _member(async_db_session, floor_id, formwork_area=7.2, concrete_volume=1.08)
         calls = []
         monkeypatch.setattr("src.api.members.schedule_geometry_refresh",
                             lambda tasks, project_id, ids: calls.append(set(ids)))
@@ -862,7 +862,8 @@ class TestStairBlankField:
 
     def test_entered_riser_adds_the_risers(self):
         result = self._result({**self.BASE, "riser": 200})
-        assert jis_round(result.net_area, 2) == 10.69
+        # 底面 8.29 に 蹴上 0.2×1.2×10＝2.4 と 踏面 0.3×1.2×10＝3.6 を足す
+        assert jis_round(result.net_area, 2) == 14.29
 
 
 class TestChangeRules:

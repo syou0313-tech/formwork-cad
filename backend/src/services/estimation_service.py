@@ -79,6 +79,119 @@ def _exceeds_connection_threshold(area: float) -> bool:
     """
     return jis_round(area, 2) > CONNECTION_THRESHOLD
 
+
+# B 式の接触の候補と同じ。階段は箱でしか形を持たないので相手にしない。特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない
+_NOT_CONNECTION_TYPES = frozenset(SPECIAL_TYPES) | {"OPN", "OTH", "STR"}
+_CONTACT_NUDGE = 0.001  # 面を法線方向へ 1mm 押し込む（B 式の fast_contact_area と同じ）
+_EPS = 1e-9
+
+
+def _member_box(m, w=None, h=None, d=None) -> tuple[float, float, float, float, float, float]:
+    """部材の矩形範囲 (x0, x1, y0, y1, z0, z1)。pos_z は階内の部材中心。"""
+    w, d, h = (float((m.width if w is None else w) or 0), float((m.depth if d is None else d) or 0),
+               float((m.height if h is None else h) or 0))
+    x, y, z = (float(getattr(m, "pos_x", 0) or 0), float(getattr(m, "pos_y", 0) or 0),
+               float(getattr(m, "pos_z", 0) or 0))
+    return x - w / 2, x + w / 2, y - d / 2, y + d / 2, z - h / 2, z + h / 2
+
+
+def _side_contacts(mine, other) -> dict:
+    """側面ごとに相手が接する矩形を返す。キーは ('X'|'Y', '-'|'+')、矩形は面内の（横, 高さ）。"""
+    x0, x1, y0, y1, z0, z1 = mine
+    ox0, ox1, oy0, oy1, oz0, oz1 = other
+    zlow, zhigh = max(z0, oz0), min(z1, oz1)
+    if zhigh - zlow <= _EPS:
+        return {}
+    faces = {}
+    ylow, yhigh = max(y0, oy0), min(y1, oy1)
+    if yhigh - ylow > _EPS:
+        if ox0 <= x0 - _CONTACT_NUDGE <= ox1:
+            faces[('X', '-')] = box(ylow, zlow, yhigh, zhigh)
+        if ox0 <= x1 + _CONTACT_NUDGE <= ox1:
+            faces[('X', '+')] = box(ylow, zlow, yhigh, zhigh)
+    xlow, xhigh = max(x0, ox0), min(x1, ox1)
+    if xhigh - xlow > _EPS:
+        if oy0 <= y0 - _CONTACT_NUDGE <= oy1:
+            faces[('Y', '-')] = box(xlow, zlow, xhigh, zhigh)
+        if oy0 <= y1 + _CONTACT_NUDGE <= oy1:
+            faces[('Y', '+')] = box(xlow, zlow, xhigh, zhigh)
+    return faces
+
+
+def _bottom_contact(mine, other):
+    """底面に相手が接する（または横切る）矩形（x, y）。接していなければ None。"""
+    x0, x1, y0, y1, z0, _ = mine
+    ox0, ox1, oy0, oy1, oz0, oz1 = other
+    if not (oz0 <= z0 - _CONTACT_NUDGE <= oz1):
+        return None
+    xlow, xhigh, ylow, yhigh = max(x0, ox0), min(x1, ox1), max(y0, oy0), min(y1, oy1)
+    if xhigh - xlow <= _EPS or yhigh - ylow <= _EPS:
+        return None
+    return box(xlow, ylow, xhigh, yhigh)
+
+
+def _connection_neighbors(m, adjacent):
+    """同じ階の接続相手（自分自身と、躯体でない部材を除く）。"""
+    return [adj for adj in (adjacent or ())
+            if adj.id != m.id and adj.type not in _NOT_CONNECTION_TYPES]
+
+
+def _free_end_area(m, w, h, d, along_x: bool, adjacent) -> tuple[float, list[str]]:
+    """長手の両端のうち、他の部材に接していない部分の面積（基準 通則(2)1)、(3)2)、(5)2)）。
+
+    接している部分は接続部なので面積によらず拾わない。階段は壁の端の接続部に数えない
+    （基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」）。
+    """
+    mine = _member_box(m, w, h, d)
+    x0, x1, y0, y1, z0, z1 = mine
+    axis = 'X' if along_x else 'Y'
+    end = box(y0, z0, y1, z1) if along_x else box(x0, z0, x1, z1)
+    total = 0.0
+    reasons = []
+    for side in ('-', '+'):
+        covered = []
+        for adj in _connection_neighbors(m, adjacent):
+            if getattr(m, "type", None) == 'WAL' and adj.type == 'STR':
+                continue
+            rect = _side_contacts(mine, _member_box(adj)).get((axis, side))
+            if rect is not None:
+                covered.append(rect)
+        hidden = unary_union(covered).area if covered else 0.0
+        free = max(end.area - hidden, 0.0)
+        total += free
+        reasons.append(
+            f"端({side}側) {jis_round(end.area, 2)} m² − 接続部 {jis_round(hidden, 2)} m²"
+            f" = 計上 {jis_round(free, 2)} m²"
+        )
+    return total, reasons
+
+
+def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset()) -> tuple[dict, list[str]]:
+    """長手の側面への接続を 1 か所（面×相手）ごとに 1.0㎡ で判定し、引く矩形を面ごとに返す。
+
+    端の面は _free_end_area が扱うので、ここでは長手に沿う 2 面だけを見る。
+    """
+    mine = _member_box(m, w, h, d)
+    long_x = w > d
+    long_faces = (('Y', '-'), ('Y', '+')) if long_x else (('X', '-'), ('X', '+'))
+    deducted: dict = {}
+    reasons = []
+    for adj in _connection_neighbors(m, adjacent):
+        if adj.type in skip_types:
+            continue
+        contacts = _side_contacts(mine, _member_box(adj))
+        for face in long_faces:
+            rect = contacts.get(face)
+            if rect is None:
+                continue
+            label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rect.area, 2)} m²"
+            if _exceeds_connection_threshold(rect.area):
+                deducted.setdefault(face, []).append(rect)
+                reasons.append(f"{label} > {CONNECTION_THRESHOLD}m² → 控除対象")
+            else:
+                reasons.append(f"{label} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
+    return deducted, reasons
+
 logger = logging.getLogger(__name__)
 
 
@@ -202,13 +315,9 @@ def _horizontal_length(m) -> float:
 # 階段の段情報（2026-08-01 段階1-2）
 # ============================================================
 #
-# 出典の整理（ここを誤読すると根拠のない式が復活する）:
-#   確定している = **どの面を拾うか**。檀社長ヒアリング F-1 の回答
-#   「階段は全て拾う＝底面（斜面）・蹴上げ板・側板（ささら）・踊り場」。
-#   未確定 = **各面をどう計算するか**。ヒアリング票 F-2「拾いに使う寸法」は
-#   未回答のまま（docs/customer-materials/hearing-sheet.html F-2）。
-#   したがって各面の算式は、図面から一意に決まる寸法だけで組み、
-#   決まらない寸法は入力として人に出させる。入力が無い面は計上しない。
+# 出典: 基準 第4編第2章第2節 (6)2)「底面、他の部分に接続しない側面、踏面及び蹴上げの面積」。
+#   各面の算式は図面から一意に決まる寸法だけで組み、決まらない寸法は入力として人に出させる。
+#   段数・蹴上・踏面は必須（不足は計算対象外）。側板のせいと踊り場は入力が無ければ計上しない。
 #   （踏面・蹴上から側板のせいを導く等、寸法どうしの流用はしない）
 
 # member.properties に入れるキー名。画面（StairSection.tsx）と AI 抽出プロンプト
@@ -676,14 +785,14 @@ class EstimationService:
                 r = EstimationService._calc_beam(m, w, h, d, adjacent)
             elif m.type == 'WAL':
                 r = EstimationService._calc_wall(m, w, h, d, openings,
-                                                 opening_threshold)
+                                                 opening_threshold, adjacent)
             elif m.type == 'SLB':
                 r = EstimationService._calc_slab(m, w, h, d, openings,
-                                                 opening_threshold)
+                                                 opening_threshold, adjacent)
             elif m.type in ('FND',):
                 r = EstimationService._calc_foundation(m, w, h, d)
             elif m.type in ('FGB',):
-                r = EstimationService._calc_foundation_beam(m, w, h, d)
+                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
             elif m.type == 'PAR':
                 r = EstimationService._calc_parapet(m, w, h, d)
             elif m.type == 'STR':
@@ -982,7 +1091,8 @@ class EstimationService:
         - 高さ = 梁下まで（seed データでは既に梁下高さ）
         - 梁取付部は XYZ の実接触面積を評価し、同幅・同じ横断位置の柱梁は
           面積にかかわらず控除する（基準 第4編第2章第2節1(2)2）。
-        - その他の梁接続は1接続部あたり 1.0m² 以下なら控除しない。
+        - その他の接続（梁以外の壁・床板なども含む）は部材の順序に関係なく、
+          1 か所（面×相手）あたり 1.0m² 以下なら控除しない。
           通し梁は2面を評価し、同一面の重複接続は一度だけ控除する。
         """
         try:
@@ -1041,9 +1151,22 @@ class EstimationService:
                     else:
                         reasons.append(f"{label} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
 
+            # 梁以外の接続（壁・床板など）。柱の 4 面すべてを 1.0㎡ で判定する
+            column_box = _member_box(m, w, h, d)
+            for adj in _connection_neighbors(m, adjacent):
+                if adj.type in ('GIR', 'BEM'):
+                    continue
+                for face, rectangle in _side_contacts(column_box, _member_box(adj)).items():
+                    label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rectangle.area, 2)} m²"
+                    if _exceeds_connection_threshold(rectangle.area):
+                        contact_faces.setdefault(face, []).append(rectangle)
+                        reasons.append(f"{label} > {CONNECTION_THRESHOLD}m² → 控除対象")
+                    else:
+                        reasons.append(f"{label} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
+
             deduction = sum(unary_union(rectangles).area for rectangles in contact_faces.values())
             if contact_faces:
-                reasons.append(f"重複を除いた梁接続部控除 {jis_round(deduction, 2)} m²")
+                reasons.append(f"重複を除いた接続部控除 {jis_round(deduction, 2)} m²")
 
             net = max(gross - deduction, 0.0)
             return FormworkResult(
@@ -1083,10 +1206,11 @@ class EstimationService:
             引くことになる。柱が全断面を覆う場合は貫入長×(梁幅+梁せい×2)となる。
             部分高さ・部分幅の場合は、各面で柱が覆う範囲だけを計測する。
 
-        拾い基準は変えていない: 梁のスパンを通り芯フルスパンで取るか柱内法で取るかは
-        会社の拾い基準の問題（檀社長ヒアリング未確定）。この控除は伏図の梁AABBが
-        柱AABBへ実際に食い込んでいる分だけを引くので、梁が柱面で切られている図面
-        （内法で入力された図面）では貫入長 0 ＝控除 0 になり、拾い基準を推測しない。
+        拾い基準: この控除は伏図の梁AABBが柱AABBへ実際に食い込んでいる分だけを引くので、
+        梁が柱面で切られている図面（内法で入力された図面）では貫入長 0 ＝控除 0 になる。
+
+        両端（基準 通則(2)1)、(3)2)）: 他の部材に接している部分は面積によらず拾わず、
+        空いている部分（片持梁の先など）を足す。
 
         この是正が届く範囲（数量への経路）:
             GIR/BEM は HYBRID_B_TYPES のため、幾何Bの保存値があればそちらを採用する。
@@ -1237,6 +1361,35 @@ class EstimationService:
                         f" ≤ {CONNECTION_THRESHOLD}m² → 控除なし"
                     )
 
+            # 床板・柱以外（壁など）の接続。底面と長手の側面を 1 か所ごとに 1.0㎡ で判定する。
+            # 面の呼び名と矩形の座標は上の柱・床板の処理と同じ（長手, 高さ／長手, 幅）に揃える
+            beam_box = _member_box(m, w, h, d)
+            for adj in _connection_neighbors(m, adjacent):
+                if adj.type in ('SLB', 'SLA', 'COL'):
+                    continue
+                other_box = _member_box(adj)
+                contacts = _side_contacts(beam_box, other_box)
+                touched = {}
+                for label, face in (("-", ('Y', '-') if w > d else ('X', '-')),
+                                    ("+", ('Y', '+') if w > d else ('X', '+'))):
+                    if face in contacts:
+                        touched[label] = contacts[face]
+                bottom_rect = _bottom_contact(beam_box, other_box)
+                if bottom_rect is not None:
+                    rx0, ry0, rx1, ry1 = bottom_rect.bounds
+                    touched["bottom"] = (box(rx0, ry0, rx1, ry1) if w > d else box(ry0, rx0, ry1, rx1))
+                for label, rectangle in touched.items():
+                    text_ = f"{adj.type}({adj.name})接続({label}面) {jis_round(rectangle.area, 2)} m²"
+                    if _exceeds_connection_threshold(rectangle.area):
+                        contact_faces.setdefault(label, []).append(rectangle)
+                        reasons.append(f"{text_} > {CONNECTION_THRESHOLD}m² → 控除対象")
+                    else:
+                        reasons.append(f"{text_} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
+
+            free_ends, end_reasons = _free_end_area(m, w, h, d, w > d, adjacent)
+            gross += free_ends
+            reasons.extend(end_reasons)
+
             face_deductions = {side: unary_union(rectangles).area for side, rectangles in contact_faces.items()}
             deduction = sum(face_deductions.values())
             bottom_deduction = face_deductions.get("bottom", 0.0)
@@ -1262,11 +1415,15 @@ class EstimationService:
 
     @staticmethod
     def _calc_wall(m, w, h, d, openings,
-                   opening_threshold: float = SMALL_OPENING_THRESHOLD) -> FormworkResult:
+                   opening_threshold: float = SMALL_OPENING_THRESHOLD,
+                   adjacent=()) -> FormworkResult:
         """
         壁: 両面 × 面積
 
         - 面積 = 壁長さ × 壁高さ × 2（両面）
+        - 両端: 他の部材に接している部分は拾わず、空いている部分（袖壁の端など）を足す
+        - 長手の面への接続は 1 か所 1.0m² を超えたら控除する。
+          階段は引かない（基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」）
         - 開口: 閾値（既定 0.5m²・案件設定で上書き可）以下は控除しない。
           控除面積は opening_deduction_area（円形は area=π/4·d² が SSoT）
         """
@@ -1314,6 +1471,13 @@ class EstimationService:
                 if opening_exceeds_area:
                     reasons.insert(0, "開口面積が部材面積を超えるため体積控除は総体積を上限とした。開口の寸法・箇所数を要確認")
 
+            free_ends, end_reasons = _free_end_area(m, w, h, d, w > d, adjacent)
+            gross += free_ends
+            reasons.extend(end_reasons)
+            side_deductions, side_reasons = _threshold_side_deductions(m, w, h, d, adjacent, skip_types={'STR'})
+            reasons.extend(side_reasons)
+            deduction += sum(unary_union(rectangles).area for rectangles in side_deductions.values())
+
             net = gross - deduction
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='WAL',
@@ -1330,12 +1494,14 @@ class EstimationService:
 
     @staticmethod
     def _calc_slab(m, w, h, d, openings,
-                   opening_threshold: float = SMALL_OPENING_THRESHOLD) -> FormworkResult:
+                   opening_threshold: float = SMALL_OPENING_THRESHOLD,
+                   adjacent=()) -> FormworkResult:
         """
-        スラブ: 底面のみ
+        スラブ: 底面のみ（基準 (4)2)「型枠の数量は、コンクリートの底面の面積とする」）
 
-        - 面積 = 梁内法で囲まれた面積（≒ 幅 × 奥行）
-        - 側面の型枠は計上しない（梁の一部として扱う）
+        - 面積 = 幅 × 奥行から、梁・基礎と重なる範囲を除いた内法
+        - 柱・壁などとの取り合いは 1 か所 1.0m² を超えたら控除する（通則(2)2)）
+        - 外周の厚みは拾わない
         - 開口（階段穴・マンホール等）: 1箇所あたり閾値（既定 0.5m²・案件設定で
           上書き可）以下は控除しない。控除面積は opening_deduction_area
           （円形は area=π/4·d² が SSoT）で底面1面分のみ控除する
@@ -1395,13 +1561,31 @@ class EstimationService:
                 )
 
             reasons = volume_reasons + reasons
-            net = max(area - deduction, 0.0)
+            slab_box = _member_box(m, w, h, d)
+            connected = []
+            for adj in _connection_neighbors(m, adjacent):
+                other_box = _member_box(adj)
+                rectangle = _bottom_contact(slab_box, other_box)
+                if rectangle is None:
+                    continue
+                crosses = other_box[4] <= slab_box[4] + 1e-6 < other_box[5]
+                label = f"{adj.type}({adj.name})取り合い {jis_round(rectangle.area, 2)} m²"
+                if crosses and adj.type in ('GIR', 'BEM', 'FGB', 'FND'):
+                    connected.append(rectangle)
+                    reasons.append(f"{label} → 内法の外なので底面から除く")
+                elif _exceeds_connection_threshold(rectangle.area):
+                    connected.append(rectangle)
+                    reasons.append(f"{label} > {CONNECTION_THRESHOLD}m² → 控除対象")
+                else:
+                    reasons.append(f"{label} ≤ {CONNECTION_THRESHOLD}m² → 控除なし")
+            contact = unary_union(connected).area if connected else 0.0
+            net = max(area - contact - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='SLB',
-                gross_area=area, deduction=deduction, net_area=net,
+                gross_area=area, deduction=contact + deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
                 has_error=opening_exceeds_area,
-                bottom_formwork=bottom_formwork('formula_a', area, opening=deduction),
+                bottom_formwork=bottom_formwork('formula_a', area, contact=contact, opening=deduction),
             )
         except Exception as e:
             return FormworkResult(
@@ -1431,8 +1615,11 @@ class EstimationService:
             )
 
     @staticmethod
-    def _calc_foundation_beam(m, w, h, d) -> FormworkResult:
-        """地中梁: 両側面と、明示的に不要指定されていない底面。"""
+    def _calc_foundation_beam(m, w, h, d, adjacent=()) -> FormworkResult:
+        """基礎梁: 両側面と、空いている端（基準 (1)3)②「型枠の数量は、コンクリートの側面の面積」）。
+
+        底面は「必要があるとき」だけ対象なので、'include' を指定した部材だけ足す。
+        """
         try:
             if w > d:
                 span, beam_w = w, d
@@ -1440,23 +1627,31 @@ class EstimationService:
                 span, beam_w = d, w
             bottom = beam_w * span
             sides = h * span * 2
-            gross = bottom + sides
             concrete_vol = beam_w * h * span
-            reasons = [f"地中梁型枠 = 底面({beam_w:.3f}×{span:.3f}) + 側面({h:.3f}×{span:.3f}×2) = {jis_round(gross, 2)} m²"]
-            excluded_bottom = getattr(m, "bottom_face_policy", None) == "exclude"
-            if excluded_bottom:
-                gross = sides
-                reasons = [
-                    f"地中梁型枠 = 両側面({h:.3f}×{span:.3f}×2) = {jis_round(sides, 2)} m²",
-                    f"底面型枠不要の指定により、底面 {beam_w:.3f}×{span:.3f}"
-                    f" = {jis_round(bottom, 2)} m² は計上しない",
-                ]
+            include_bottom = getattr(m, "bottom_face_policy", None) == "include"
+            reasons = [f"基礎梁型枠 = 両側面({h:.3f}×{span:.3f}×2) = {jis_round(sides, 2)} m²"]
+            gross = sides
+            if include_bottom:
+                gross += bottom
+                reasons.append(f"底面を計上する指定: 底面 {beam_w:.3f}×{span:.3f} = {jis_round(bottom, 2)} m²")
+            else:
+                reasons.append(
+                    f"底面 {beam_w:.3f}×{span:.3f} = {jis_round(bottom, 2)} m² は基準により拾わない"
+                    "（必要な部材は底面型枠を「計上する」に指定）")
+            free_ends, end_reasons = _free_end_area(m, w, h, d, w > d, adjacent)
+            gross += free_ends
+            reasons.extend(end_reasons)
+            side_deductions, side_reasons = _threshold_side_deductions(m, w, h, d, adjacent)
+            reasons.extend(side_reasons)
+            deduction = sum(unary_union(rectangles).area for rectangles in side_deductions.values())
+            net = max(gross - deduction, 0.0)
             return FormworkResult(
                 member_id=str(m.id), member_name=m.name, member_type='FGB',
-                gross_area=gross, deduction=0, net_area=gross,
+                gross_area=gross, deduction=deduction, net_area=net,
                 concrete_volume=concrete_vol, reasons=reasons,
-                bottom_formwork=(bottom_formwork('formula_a', excluded=bottom, reason='BOTTOM_FACE_EXCLUDED')
-                                 if excluded_bottom else bottom_formwork('formula_a', bottom)),
+                bottom_formwork=(bottom_formwork('formula_a', bottom) if include_bottom else
+                                 bottom_formwork('formula_a', excluded=bottom,
+                                                 reason='FOUNDATION_BEAM_BOTTOM_NOT_COUNTED')),
             )
         except Exception as e:
             return FormworkResult(
@@ -1548,30 +1743,30 @@ class EstimationService:
                     "（入力値のまま計算）"
                 )
         else:
-            warnings.append("踏面が未入力（数量には効かないが段数・蹴上の検算ができない）")
+            warnings.append("踏面が未入力のため踏面の型枠を計上していない")
         return warnings
 
     @staticmethod
     def _calc_stairs(m, w, h, d) -> FormworkResult:
-        """階段: 底板斜面 ＋ 蹴上（段型枠）＋ 側板（ささら）＋ 踊り場
+        """階段: 底板斜面 ＋ 蹴上 ＋ 踏面 ＋ 側板（ささら）＋ 踊り場
 
-        **どの面を拾うか**は檀社長ヒアリング F-1 の回答
-        「階段は全て拾う＝底面（斜面）・蹴上げ板・側板（ささら）・踊り場」に従う。
-        **各面の算式**はヒアリング F-2（拾いに使う寸法）が未回答＝未確定のため、
-        図面から一意に決まる寸法だけで組み、決まらない寸法は人の入力から取る。
-        入力が無い面は計上せず、計上していない事実を根拠文に必ず書く
-        ＝黙って 0 にも、黙って推測値にもしない。
+        基準 (6)2)「型枠の数量は、コンクリートの底面、他の部分に接続しない側面、踏面及び
+        蹴上げの面積とする」、通則(2)5)「階段の踏面…の上面型枠を計測・計算の対象とする」。
+        段数・蹴上・踏面は必須の入力で、足りない階段は計算対象外になる
+        （member_input_requirements。ここへは届かない）。側板のせいと踊り場は入力が無ければ
+        計上せず、計上していない事実を根拠文と帳票の注記に残す＝黙って 0 にも、推測値にもしない。
 
         面ごとの根拠:
           底板斜面 = 幅 × 斜長。部材寸法（width/height/depth）だけで決まる
-          蹴上     = 蹴上 × 幅 × 段数。段数・蹴上の入力が要る
+          蹴上     = 蹴上 × 幅 × 段数
+          踏面     = 踏面 × 幅 × 段数
           側板     = 斜長 × 側板のせい × 2面。側板のせい（side_depth）の入力が要る。
                      ★蹴上をせいに流用しない。ささらのせいは蹴上とは別の寸法で、
                        踏面・蹴上から導く根拠はない（2026-08-01 是正。旧実装は
                        監査レポートの総額 8.2 m² に合わせるための逆算だった）
           踊り場   = 幅 × 奥行（底面のみ）。踊り場寸法の入力が要る
 
-        段数・蹴上・側板のせい・踊り場寸法は寸法3列に入らないため
+        段数・蹴上・踏面・側板のせい・踊り場寸法は寸法3列に入らないため
         member.properties から取る（人が画面 StairSection で入力／AI が STEP11 で読む）。
         """
         try:
@@ -1596,6 +1791,13 @@ class EstimationService:
                     f"蹴上（段型枠） = 蹴上{riser:.3f} × 幅{w:.3f} × {step_count}段 "
                     f"= {jis_round(risers_area, 2)} m²"
                 )
+                if tread:
+                    treads_area = tread * w * step_count
+                    gross += treads_area
+                    reasons.append(
+                        f"踏面 = 踏面{tread:.3f} × 幅{w:.3f} × {step_count}段 "
+                        f"= {jis_round(treads_area, 2)} m²"
+                    )
                 reasons.extend(
                     EstimationService._stair_input_warnings(step_count, riser, tread, h, d)
                 )

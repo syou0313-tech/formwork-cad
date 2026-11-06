@@ -25,11 +25,12 @@ const LOCATION_TYPE_OPTIONS: { value: LocationType; label: string }[] = [
     { value: 'EQUIPMENT_FOUNDATION', label: '設備基礎' },
 ];
 
-// 耐圧盤・土間の底面型枠（2026-08-06 S3）。'auto' は「指定を解除して既定
-// （計上する）へ戻す」＝サーバへは null を送る。誤操作から人が戻れる道を残す
-const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'auto'; label: string }[] = [
+// 底面型枠の指定。'auto' は「指定を解除して既定へ戻す」＝サーバへは null を送る。
+// 既定は基礎梁が計上しない、それ以外が計上する。誤操作から人が戻れる道を残す
+const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'include' | 'auto'; label: string }[] = [
     { value: 'exclude', label: '不要（捨てコン直打ち・計上しない）' },
-    { value: 'auto', label: '指定を解除（計上する・既定）' },
+    { value: 'include', label: '計上する（基礎梁で必要な時）' },
+    { value: 'auto', label: '指定を解除（既定に戻す）' },
 ];
 
 export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEditModalProps) => {
@@ -94,7 +95,7 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
         if (formworkType) updates.formwork_type = formworkType;
         if (locationType) updates.location_type = locationType;
         // 底面型枠: 'auto' は指定解除＝null を明示的に送る（undefined だと「変更しない」）
-        if (bottomFacePolicy === 'exclude') updates.bottom_face_policy = 'exclude';
+        if (bottomFacePolicy === 'exclude' || bottomFacePolicy === 'include') updates.bottom_face_policy = bottomFacePolicy;
         else if (bottomFacePolicy === 'auto') updates.bottom_face_policy = null;
 
         if (Object.keys(updates).length === 0) {
@@ -184,7 +185,7 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
                     </div>
                     <div>
                         <label className="text-xs text-gray-400 block mb-1">
-                            底面型枠（耐圧盤・土間）
+                            底面型枠（耐圧盤・土間・基礎梁）
                         </label>
                         <select
                             value={bottomFacePolicy}

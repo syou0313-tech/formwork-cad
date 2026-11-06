@@ -60,9 +60,9 @@ export interface Member {
     // 型枠区分（檀社長社内フォーマット用・S1-G）
     formwork_type?: FormworkType;       // 普通(NORMAL) / 打放(EXPOSED)
     location_type?: LocationType;       // 基礎(FOUNDATION) / 地上(ABOVE_GROUND) / 設備基礎(EQUIPMENT_FOUNDATION)
-    // 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
-    // 'exclude'=底面を計上しない（捨てコン直打ち）／null・未設定=自動（計上する）
-    bottom_face_policy?: 'exclude' | null;
+    // 底面型枠の指定。'exclude'=底面を計上しない（耐圧盤・土間）／'include'=計上する（基礎梁）／
+    // null・未設定=自動（基礎梁は計上しない、それ以外は計上する）
+    bottom_face_policy?: 'exclude' | 'include' | null;
     // 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
     // 手入力・DXF取込の部材は未設定＝図面まで辿れない
     source_drawing_id?: string | null;

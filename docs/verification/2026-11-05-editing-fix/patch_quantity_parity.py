@@ -87,6 +87,7 @@ STAIR_SOFFIT = D("1.2") * STAIR_SLANT      # 4.32666153...
 STAIR_RISERS = D("0.2") * D("1.2") * 10    # 2.40
 STAIR_SIDES = STAIR_SLANT * D("0.3") * 2   # 2.16333076...
 STAIR_LANDING = D("1.2") * D("1.5")        # 1.80
+STAIR_TREADS = D("0.3") * D("1.2") * 10    # 3.60（基準「踏面及び蹴上げ」。2026-11-06 に追加）
 
 # 表の 1 行: 名前, 種別, 階の中の位置(x, y, pos_z), 最終の入力, 期待の面積・体積（定数）,
 #            計算し直し（定数の検算）, 式の説明, 始め方, 編集の手順
@@ -130,10 +131,10 @@ MEMBERS = [
     {
         "key": "M-WAL-OPENING", "type": "WAL", "pos": (0, 60, "1.5"),
         "final": {"width": "5.0", "depth": "0.2", "height": "3.0"},
-        "expected_area": Decimal("28.98"), "expected_volume": Decimal("2.898"),
-        "check": (D("5.0") * D("3.0") * 2 - D("1.0") * D("0.51") * 2,
+        "expected_area": Decimal("30.18"), "expected_volume": Decimal("2.898"),
+        "check": (D("5.0") * D("3.0") * 2 + D("0.2") * D("3.0") * 2 - D("1.0") * D("0.51") * 2,
                   D("5.0") * D("0.2") * D("3.0") - D("1.0") * D("0.51") * D("0.2")),
-        "formula": "5.0×3.0×2=30.00 − 開口0.51×2面=28.98 / 3.000 − 0.51×0.2=2.898", "rule": "R2 R4",
+        "formula": "5.0×3.0×2=30.00 + 空いた両端0.2×3.0×2=1.20 − 開口0.51×2面=30.18 / 3.000 − 0.51×0.2=2.898（端は 2026-11-06 の基準どおりの規則）", "rule": "R2 R4",
         # 開口は間違った寸法の時に付け、後から壁の寸法を直す
         "start": {"patch": {"width": 4.0, "depth": 0.2, "height": 2.5}, "put": {"width": 4.0, "depth": 0.2, "height": 2.5}},
         "opening": {"type": "WINDOW", "name": "M-O", "width": 1.0, "height": 0.51, "offset_x": 2.0, "offset_z": 1.0},
@@ -142,21 +143,21 @@ MEMBERS = [
     {
         "key": "N-STR", "type": "STR", "pos": (200, 0, "1.0"),
         "final": {"width": "1.2", "depth": "3.0", "height": "2.0"},
-        "expected_area": Decimal("10.69"), "expected_volume": Decimal("3.600"),
-        "check": (STAIR_SOFFIT + STAIR_RISERS + STAIR_SIDES + STAIR_LANDING, D("1.2") * D("3.0") * D("2.0") / 2),
-        "formula": "底板1.2×√13=4.3267 + 蹴上0.2×1.2×10=2.40 + ささら√13×0.3×2=2.1633 + 踊り場1.2×1.5=1.80 = 10.69 / 1.2×3.0×2.0/2=3.600",
+        "expected_area": Decimal("14.29"), "expected_volume": Decimal("3.600"),
+        "check": (STAIR_SOFFIT + STAIR_RISERS + STAIR_SIDES + STAIR_LANDING + STAIR_TREADS, D("1.2") * D("3.0") * D("2.0") / 2),
+        "formula": "底板1.2×√13=4.3267 + 蹴上0.2×1.2×10=2.40 + 踏面0.3×1.2×10=3.60 + ささら√13×0.3×2=2.1633 + 踊り場1.2×1.5=1.80 = 14.29 / 1.2×3.0×2.0/2=3.600",
         "rule": "R5",
         "start": {"patch": {"no_dimensions": True}, "put": {"width": 1.0, "depth": 2.0, "height": 1.5}},
         "edits": [{"width": 1.2}, {"depth": 3.0}, {"height": 2.0}, {"properties": STAIR_PROPS}],
     },
     {
         # 蹴上の欄を空にする。旧画面は `|| 0` で 0 を保存し、新しい経路はキーを消す。
-        # どちらも蹴上を計上しない: 底板+ささら+踊り場=8.29（手計算）。
+        # 2026-11-06 の基準どおりの規則で、蹴上が未入力の階段は入力不足（計算対象外）。数を 0 や確定値として扱わない。
         "key": "N-STR-RISER-BLANK", "type": "STR", "pos": (210, 0, "1.0"),
         "final": {"width": "1.2", "depth": "3.0", "height": "2.0"},
-        "expected_area": Decimal("8.29"), "expected_volume": Decimal("3.600"),
-        "check": (STAIR_SOFFIT + STAIR_SIDES + STAIR_LANDING, D("1.2") * D("3.0") * D("2.0") / 2),
-        "formula": "底板4.3267 + ささら2.1633 + 踊り場1.80 = 8.29（蹴上は未入力で不計上）/ 3.600", "rule": "R5",
+        "expected_area": Decimal("0"), "expected_volume": Decimal("0"), "expected_status": "excluded",
+        "check": (D("0"), D("0")),
+        "formula": "蹴上が未入力なので計算対象外（状態で判定し、数は比べない）", "rule": "R5",
         "start": {"patch": {"width": 1.2, "depth": 3.0, "height": 2.0, "properties": STAIR_PROPS},
                   "put": {"width": 1.2, "depth": 3.0, "height": 2.0, "properties": STAIR_PROPS}},
         "edits": [{"properties": {"riser": {"put": 0, "patch": None}}}],
@@ -308,9 +309,10 @@ def compare(api, project_id, report, members_after, starts):
         found = by_name.get(key, [])
         row = found[0] if len(found) == 1 else {}
         actual_area, actual_volume = as_decimal(row.get("formwork_area")), as_decimal(row.get("concrete_volume"))
-        calculated = row.get("calculation_status") == "calculated"
-        area_ok = calculated and actual_area == spec["expected_area"]
-        volume_ok = calculated and actual_volume == spec["expected_volume"]
+        expected_status = spec.get("expected_status", "calculated")
+        status_ok = row.get("calculation_status") == expected_status
+        area_ok = status_ok and (expected_status != "calculated" or actual_area == spec["expected_area"])
+        volume_ok = status_ok and (expected_status != "calculated" or actual_volume == spec["expected_volume"])
         member = members_after.get(key) or {}
         reasons = api.must(
             "GET", f"/api/projects/{project_id}/calculation-reasons?member_id={member.get('id')}&limit=200")

@@ -70,7 +70,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import quantity_basis_label
+from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label
 from src.services.breakdown_axes import (
     SUPPORT_HEIGHT_UNSET_LABEL,
     SUPPORT_HEIGHT_UNSET_NOTE,
@@ -1543,6 +1543,7 @@ class InternalBreakdownExportService:
         summary_parts: list[str] = [report_state["label"] + "：" + report_state["notice"]]
         if excluded_members:
             summary_parts[0] += "（理由は「計算対象外」シート）"
+        summary_parts.append(EDGE_FACE_RULE_NOTE)
         if missing_price_count:
             summary_parts.append(
                 f"⚠ {PRICE_ISSUE_NOTE} {missing_price_count} 件 "

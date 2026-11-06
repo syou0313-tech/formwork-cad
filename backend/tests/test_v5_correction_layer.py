@@ -78,7 +78,7 @@ class TestConnectionThreshold:
     """接続部控除の 1.0㎡ 閾値（公共建築数量積算基準）"""
 
     async def test_small_contact_not_deducted(self, async_db_session, v5_project, v5_floor):
-        """壁端面(0.2×2.25=0.45㎡)が柱に接触 → 1.0㎡以下なので控除しない"""
+        """壁の端(0.2×2.25=0.45㎡)が柱に接する。端は接続部を拾わず、柱の面は 1.0㎡ 以下なので引かない"""
         # 柱: 0.6角 h=2.85・中心(0,0)
         col = _member(v5_floor.id, "C1", "COL", 0.6, 2.85, 0.6, 0.0, 0.0, 1.425,
                       "POLYGON((-0.3 -0.3, 0.3 -0.3, 0.3 0.3, -0.3 0.3, -0.3 -0.3))")
@@ -92,11 +92,16 @@ class TestConnectionThreshold:
         area_map, breakdown = await SpatialCalculationServiceV2.compute_formwork_breakdown(
             async_db_session, v5_project.id, CalculationMode.STANDARD
         )
-        # 壁: 側面 4*2.25*2=18.0 + 端面 0.2*2.25*2=0.9 = 18.9（控除なし）
-        assert abs(area_map[wall.id] - 18.9) < 0.01, f"wall={area_map[wall.id]} (期待18.9・0.45㎡接触は控除なし)"
+        # 壁: 側面 4*2.25*2=18.0 + 空いた端 0.2*2.25=0.45 = 18.45
+        assert abs(area_map[wall.id] - 18.45) < 0.01, f"wall={area_map[wall.id]}"
         bd = breakdown[str(wall.id)]
-        assert bd["contact_deduction"] == 0.0
-        assert any(not c["deducted"] for c in bd["contacts"]), "接触は記録されつつ控除なしであること"
+        assert bd["contact_deduction"] == 0.45
+        assert any(c["deducted"] and c["deduction_rule"] == "mlit_edge_contact" for c in bd["contacts"])
+        # 柱: 周長 2.4×2.85=6.84。面に壁 0.45㎡ が接するが 1.0㎡ 以下なので引かない
+        assert abs(area_map[col.id] - 6.84) < 0.01
+        col_bd = breakdown[str(col.id)]
+        assert col_bd["contact_deduction"] == 0.0
+        assert any(not c["deducted"] for c in col_bd["contacts"]), "接触は記録されつつ控除なしであること"
 
     async def test_large_contact_deducted(self, async_db_session, v5_project, v5_floor):
         """壁側面が大壁にベタ付き(2.0×2.0=4.0㎡) → 1.0㎡超なので接触面積を控除"""
