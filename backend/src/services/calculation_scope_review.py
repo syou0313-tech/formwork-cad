@@ -14,7 +14,13 @@ from src.db.queries.spatial_queries import (
     _GEOMETRY_CACHE_VALID_SQL,
     solid_dimensions_valid_sql,
 )
-from src.services.calculation_constants import HYBRID_B_TYPES, OPENING_AWARE_TYPES, PRIORITY_MAP
+from src.services.calculation_constants import (
+    HYBRID_B_TYPES,
+    NO_SUBTRACTION_PAIRS,
+    OPENING_AWARE_TYPES,
+    PRIORITY_MAP,
+    SAME_TYPE_ORDERED_TYPES,
+)
 from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, staleness_of
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
 
@@ -27,6 +33,10 @@ def _priority_sql(alias):
     return "CASE " + alias + ".type " + " ".join(
         f"WHEN '{kind}' THEN {priority}" for kind, priority in PRIORITY_MAP.items()
     ) + " ELSE 99 END"
+
+_NO_SUBTRACTION_SQL = " OR ".join(
+    f"(m.type = '{late}' AND s.type = '{early}')" for late, early in sorted(NO_SUBTRACTION_PAIRS))
+_ORDERED_SQL = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
 
 # Composite text keeps every field (including exact EWKB). to_jsonb(member) would
 # implicitly request GeoJSON, which PostGIS cannot produce for PolyhedralSurface.
@@ -51,7 +61,8 @@ _MEMBERS = text(f"""
               FROM members s WHERE s.floor_id=m.floor_id AND s.id<>m.id
                 AND COALESCE(s.is_deleted,false)=false
                 AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
-                AND ({_priority_sql('s')}) < ({_priority_sql('m')})
+                AND (({_priority_sql('s')}) < ({_priority_sql('m')}) AND NOT ({_NO_SUBTRACTION_SQL})
+                     OR (s.type = m.type AND m.type IN ({_ORDERED_SQL})))
                 AND s.solid_geometry &&& m.solid_geometry
                 AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
                     < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))
@@ -65,6 +76,7 @@ _MEMBERS = text(f"""
                 AND COALESCE(s.is_deleted,false)=false
                 AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
                 AND ({_priority_sql('s')}) = ({_priority_sql('m')})
+                AND NOT (s.type = m.type AND m.type IN ({_ORDERED_SQL}))
                 AND s.solid_geometry &&& m.solid_geometry
                 AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
                     < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))

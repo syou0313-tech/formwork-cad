@@ -24,7 +24,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
-from shapely.geometry import shape
+from shapely.geometry import box, shape
 from shapely.ops import unary_union
 
 from ..db.geometry_hash import compute_geometry_hash as _compute_geometry_hash
@@ -64,22 +64,6 @@ from src.services.calculation_staleness import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _rectangle_union_area(rectangles: list) -> float:
-    """面内矩形の和集合。重複部材で同じ型枠面を二度控除しない。"""
-    edges = sorted({x for x0, _y0, x1, _y1 in rectangles for x in (x0, x1)})
-    area = 0.0
-    for left, right in zip(edges, edges[1:]):
-        intervals = sorted((y0, y1) for x0, y0, x1, y1 in rectangles
-                           if x0 < right and x1 > left)
-        covered = 0.0
-        end = float('-inf')
-        for low, high in intervals:
-            covered += max(0.0, high - max(low, end))
-            end = max(end, high)
-        area += (right - left) * covered
-    return area
 
 
 class SpatialCalculationServiceV2:
@@ -415,6 +399,8 @@ class SpatialCalculationServiceV2:
                       SELECT 1 FROM members s
                       WHERE s.floor_id = m.floor_id
                       AND s.type IN ('{subtrahend_list}')
+                      AND s.id != m.id
+                      AND {sq.same_type_filter_sql("s", "m")}
                       AND s.solid_geometry IS NOT NULL
                       AND {sq.solid_dimensions_valid_sql("s")}
                       AND COALESCE(s.is_deleted, false) = false
@@ -438,6 +424,8 @@ class SpatialCalculationServiceV2:
                                 SELECT array_agg(s.solid_geometry ORDER BY s.id) FROM members s
                                 WHERE s.floor_id = members.floor_id
                                 AND s.type IN ('{subtrahend_list}')
+                                AND s.id != members.id
+                                AND {sq.same_type_filter_sql("s", "members")}
                                 AND s.solid_geometry IS NOT NULL
                                 AND {sq.solid_dimensions_valid_sql("s")}
                                 AND COALESCE(s.is_deleted, false) = false
@@ -520,7 +508,7 @@ class SpatialCalculationServiceV2:
                     FROM members s WHERE s.floor_id=m.floor_id
                         AND COALESCE(s.is_deleted,false)=false AND s.solid_geometry IS NOT NULL
                         AND {sq.solid_dimensions_valid_sql('s')}
-                        AND pg_temp.get_priority(s.type)<pg_temp.get_priority(m.type)
+                        AND s.id<>m.id AND {sq.precedes_sql('s','m')}
                         AND s.solid_geometry &&& m.solid_geometry
                 ) candidates ON true
                 CROSS JOIN LATERAL (SELECT CASE WHEN candidates.generated
@@ -858,6 +846,8 @@ class SpatialCalculationServiceV2:
                 if rule == 'mlit_stair_wall':
                     # 基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」
                     deducted = False
+                elif rule == 'mlit_cut_face':
+                    deducted = True
                 elif f["is_edge_face"]:
                     # 端の面の接している部分は接続部なので拾わない。1.0㎡ の判定は測る面の規則で、
                     # 端そのものは接していない部分だけが型枠になる
@@ -896,15 +886,13 @@ class SpatialCalculationServiceV2:
                         deduction_polygons.append(shape(json.loads(polygon) if isinstance(polygon, str) else polygon))
                     elif c.get("rectangle") is not None:
                         deduction_rectangles.append(c["rectangle"])
-            if deduction_polygons:
-                overlap = max(sum(polygon.area for polygon in deduction_polygons)
-                              - unary_union(deduction_polygons).area, 0.0)
-                face_ded -= overlap
-                acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
-            if mode == CalculationMode.STANDARD and deduction_rectangles:
-                rectangle_sum = sum((x1 - x0) * (y1 - y0)
-                                    for x0, y0, x1, y1 in deduction_rectangles)
-                overlap = max(rectangle_sum - _rectangle_union_area(deduction_rectangles), 0.0)
+            # 床の帯（多角形）と他の部材（長方形）が同じ面で重なる時も、重なりは 1 回だけ引く。
+            # どちらも面の平面の同じ 2 次元座標で持っている
+            if deduction_polygons or (mode == CalculationMode.STANDARD and deduction_rectangles):
+                shapes = list(deduction_polygons)
+                if mode == CalculationMode.STANDARD:
+                    shapes += [box(x0, y0, x1, y1) for x0, y0, x1, y1 in deduction_rectangles]
+                overlap = max(sum(item.area for item in shapes) - unary_union(shapes).area, 0.0)
                 face_ded -= overlap
                 acc["overlap_removed_amount"] = acc.get("overlap_removed_amount", 0.0) + overlap
             # 同一面で複数控除が重なっても面の面積を超えて控除しない。
@@ -920,49 +908,6 @@ class SpatialCalculationServiceV2:
                 bottom_acc["gross"] += f["face_area"]
                 bottom_acc["contact"] += min(face_ded, f["face_area"])
                 bottom_acc["unknown"] |= any(c["contact_area"] < 0 for c in f["contacts"])
-
-        # 床板の底面: 柱・壁に切られた 1 か所 1.0㎡ 以下の取り合いを足し戻す（通則(2)2)）。
-        # 立体が実際に切られた分を超えて足さない（切られていない床に足すと底面の面積を超える）
-        if standard:
-            kept_by_slab: dict = {}
-            for conn in (await db.execute(sq.SELECT_SLAB_BOTTOM_CONNECTIONS, {
-                "project_id": str(project_id),
-            })).all():
-                area = float(conn.overlap_area or 0.0)
-                if (area <= 1e-9 or jis_round(area, 2) > contact_threshold
-                        or conn.slab_id in bottom_excluded_members):
-                    continue
-                kept_by_slab.setdefault(conn.slab_id, []).append(conn)
-            for slab_id, connections in kept_by_slab.items():
-                bottom_acc = bottom_raw.setdefault(slab_id, {"gross": 0.0, "contact": 0.0, "unknown": False})
-                room = max(float(connections[0].footprint_area) - bottom_acc["gross"], 0.0)
-                acc = raw.setdefault(slab_id, {
-                    "gross": 0.0, "deduction": 0.0, "faces": 0,
-                    "contacts": [], "unknown": 0,
-                })
-                kept_total = 0.0
-                for conn in connections:
-                    kept = min(float(conn.overlap_area), room - kept_total)
-                    if kept <= 1e-9:
-                        continue
-                    kept_total += kept
-                    acc["contacts"].append({
-                        "other_type": conn.other_type,
-                        "other_id": str(conn.other_id),
-                        "other_name": conn.other_name,
-                        "face_idx": None,
-                        "contact_area": jis_round(kept, 3),
-                        "deducted": False,
-                        "undetermined": False,
-                        "method": "fast",
-                        "deduction_rule": "mlit_small_connection_kept",
-                        "contact_group_area": None,
-                        "contact_threshold_unit": "slab_bottom_same_member",
-                        "contact_plane": None,
-                    })
-                acc["gross"] += kept_total
-                bottom_acc["gross"] += kept_total
-                acc["slab_connection_kept"] = kept_total
 
         # 小開口の加算戻し（壁のみ。SELECT_WALL_OPENINGS 側で WAL に限定済み）
         opn_map = {}
@@ -1069,7 +1014,6 @@ class SpatialCalculationServiceV2:
                     "opening_reveal_excluded_area": jis_round(
                         opening_reveal_excluded_members.get(mid, 0.0), 2),
                     # 面合計に含めた、柱・壁との取り合い（1 か所 1.0㎡ 以下・通則(2)2)）
-                    "slab_connection_kept_area": jis_round(acc.get("slab_connection_kept", 0.0), 2),
                     "slab_opening_deduction": jis_round(slab_opn, 2),
                     # 傾斜上面（勾配 n/10 超・ハンチ）。0 でも欄を出す
                     # ＝「足されていない」ことが検算で見える
@@ -1177,6 +1121,8 @@ class SpatialCalculationServiceV2:
                         mark = "控除なし(階段スラブによる壁の欠除なし)"
                     elif rule == 'mlit_small_connection_kept':
                         mark = "控除なし(≤1.0㎡・底面に含める)"
+                    elif rule == 'mlit_cut_face':
+                        mark = "切られてできた面は接続部なので拾わない"
                     elif rule == 'mlit_edge_contact':
                         mark = "端の接続部は拾わない"
                     elif rule == 'mlit_later_part':
@@ -1864,6 +1810,7 @@ class SpatialCalculationServiceV2:
                   WHERE s.floor_id = m.floor_id
                     AND s.type IN ('{subtrahend_list}')
                     AND s.id != m.id
+                    AND {sq.same_type_filter_sql("s", "m")}
                     AND {sq.solid_dimensions_valid_sql("s")}
                     AND COALESCE(s.is_deleted, false) = false
                     AND s.solid_geometry &&& m.net_geometry
@@ -1878,9 +1825,11 @@ class SpatialCalculationServiceV2:
         # 正規箱は全切断平面から一度で差分を作る。任意形状はhelper内で逐次処理する。
         pick_subs = text(f"""
             SELECT s.id FROM members s
-            WHERE s.floor_id = (SELECT floor_id FROM members WHERE id = :t_id)
+            JOIN members t ON t.id = :t_id
+            WHERE s.floor_id = t.floor_id
               AND s.type IN ('{subtrahend_list}')
               AND s.id != :t_id
+              AND {sq.same_type_filter_sql("s", "t")}
               AND {sq.solid_dimensions_valid_sql("s")}
               AND COALESCE(s.is_deleted, false) = false
               AND s.solid_geometry IS NOT NULL

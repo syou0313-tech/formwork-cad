@@ -212,10 +212,10 @@ for key, kw, kd, x, y in (
         THIN_AREA - H_SLAB_CONTACT, THIN_VOLUME,
         "9.18 − 床の接続 5.4×0.15=0.81 → 8.37 / 1.134", "R4 梁と床板は先側（梁）を控除")
 H_SLAB_AREA = H_SLAB_L * H_SLAB_L  # 32.49㎡。隅の重なりは 1 か所 0.0225㎡ で 1.0㎡ 以下なので底面を減らさない（R4）
-H_SLAB_VOLUME = (H_SLAB_AREA - H_CORNER * 4) * SLAB_T  # (32.49 − 0.09) × 0.15 = 4.860m³（R7。体積は今回変えない）
+H_SLAB_VOLUME = H_SLAB_AREA * SLAB_T  # 32.49 × 0.15 = 4.8735m³。基準 (4)1)「柱との取り合い部分の床板の欠除はない」（2026-11-07 手で変更）
 add("H-SLB-ON-BEAMS", "1F", "SLB", H_SLAB_L, H_SLAB_L, SLAB_T, 303, 3, SLAB_Z,
     H_SLAB_AREA, H_SLAB_VOLUME,
-    "底面 5.7×5.7=32.49（柱の重なり 0.0225㎡×4 は各 ≤1.0 で控除なし）/ (32.49−0.09)×0.15=4.860", "R4・R5・R7")
+    "底面 5.7×5.7=32.49（柱の重なり 0.0225㎡×4 は各 ≤1.0 で控除なし）/ 32.49×0.15=4.874（柱の分を引かない）", "R4・R5・R7")
 
 # --- 2 階建て（1F elevation=0、2F elevation=3.0。pos_z は階の床からの相対）------
 for key, x in (("I-1F-COL-1", 400), ("I-1F-COL-2", 406)):

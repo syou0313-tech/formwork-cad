@@ -45,7 +45,11 @@ from src.db.geometry_hash import (
     explicit_geometry_hash_sql_expression,
     geometry_hash_sql_expression,
 )
-from src.services.calculation_constants import PRIORITY_MAP
+from src.services.calculation_constants import (
+    NO_SUBTRACTION_PAIRS,
+    PRIORITY_MAP,
+    SAME_TYPE_ORDERED_TYPES,
+)
 from src.services.special_formwork_service import SPECIAL_TYPES
 
 # === Index Creation ===
@@ -589,10 +593,36 @@ def build_priority_chain() -> list:
     types = [t for t in PRIORITY_MAP if t != 'OPN']
     chain = []
     for target in types:
-        subs = [s for s in types if PRIORITY_MAP[s] < PRIORITY_MAP[target]]
+        subs = [s for s in types if PRIORITY_MAP[s] < PRIORITY_MAP[target]
+                and (target, s) not in NO_SUBTRACTION_PAIRS]
+        if target in SAME_TYPE_ORDERED_TYPES:
+            subs.append(target)  # 同じ種類の梁どうしは same_type_filter_sql で順序を絞る
         if subs:
             chain.append((target, subs))
     return chain
+
+
+def _same_type_order_key(alias: str) -> str:
+    solid = f"{alias}.solid_geometry"
+    return (f"ROW(CASE WHEN ST_XMax({solid})-ST_XMin({solid}) >= ST_YMax({solid})-ST_YMin({solid}) "
+            f"THEN 0 ELSE 1 END, ST_YMin({solid}), ST_XMin({solid}), {alias}.id)")
+
+
+def same_type_filter_sql(subtrahend: str, target: str) -> str:
+    """引く相手 subtrahend が、同じ種類の時は target より先の部分である条件。"""
+    return (f"({subtrahend}.type <> {target}.type "
+            f"OR {_same_type_order_key(subtrahend)} < {_same_type_order_key(target)})")
+
+
+def precedes_sql(first: str, second: str) -> str:
+    """first が second から引かれる「さきの部分」である条件。pg_temp.get_priority が要る。"""
+    exempt = " OR ".join(
+        f"({second}.type = '{late}' AND {first}.type = '{early}')"
+        for late, early in sorted(NO_SUBTRACTION_PAIRS))
+    ordered = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
+    return (f"((pg_temp.get_priority({first}.type) < pg_temp.get_priority({second}.type) AND NOT ({exempt})) "
+            f"OR ({first}.type = {second}.type AND {first}.type IN ({ordered}) "
+            f"AND {_same_type_order_key(first)} < {_same_type_order_key(second)}))")
 
 # === Auto Healing（X/Y の通り芯スナップのみ。Zは触らない） ===
 # 旧 HEAL_VERTICAL_ALIGNMENT はここにあったが 2026-08-02 に削除した。
@@ -1050,39 +1080,6 @@ SELECT_SLAB_OPENINGS = text("""
 # 体積は切られたまま（優先順位の規則は変えない）。
 # 梁・基礎と重なる範囲は(2)2)・(4)1) の内法の扱いで常に底面から除くので、面積に入れない。
 # 床の底面の高さを相手が実際に横切っている時だけが対象（上に載るだけの相手は底面を切らない）。
-SELECT_SLAB_BOTTOM_CONNECTIONS = text(f"""
-    SELECT s.id AS slab_id, c.id AS other_id, c.type AS other_type, c.name AS other_name,
-           ST_Area(ST_Force2D(s.geometry)) AS footprint_area,
-           ST_Area(ST_Difference(
-               ST_Intersection(ST_Force2D(s.geometry), ST_Force2D(c.geometry)),
-               COALESCE((
-                   SELECT ST_Union(ST_Force2D(b.geometry))
-                   FROM members b
-                   WHERE b.floor_id = s.floor_id
-                     AND b.type IN ('GIR', 'BEM', 'FGB', 'FND')
-                     AND COALESCE(b.is_deleted, false) = false
-                     AND b.solid_geometry IS NOT NULL
-                     AND {solid_dimensions_valid_sql("b")}
-                     AND b.geometry && s.geometry
-                     AND ST_ZMin(b.solid_geometry) <= ST_ZMin(s.solid_geometry) + 1e-6
-                     AND ST_ZMax(b.solid_geometry) > ST_ZMin(s.solid_geometry) + 1e-6
-               ), ST_GeomFromText('POLYGON EMPTY', ST_SRID(s.geometry)))
-           )) AS overlap_area
-    FROM members s
-    JOIN floors f ON f.id = s.floor_id
-    JOIN members c ON c.floor_id = s.floor_id AND c.id <> s.id
-    WHERE f.project_id = CAST(:project_id AS uuid)
-      AND s.type IN ('SLB', 'SLA')
-      AND c.type IN ('COL', 'WAL', 'HRW')
-      AND COALESCE(s.is_deleted, false) = false
-      AND COALESCE(c.is_deleted, false) = false
-      AND s.solid_geometry IS NOT NULL AND c.solid_geometry IS NOT NULL
-      AND {solid_dimensions_valid_sql("s")}
-      AND {solid_dimensions_valid_sql("c")}
-      AND s.geometry && c.geometry
-      AND ST_ZMin(c.solid_geometry) <= ST_ZMin(s.solid_geometry) + 1e-6
-      AND ST_ZMax(c.solid_geometry) > ST_ZMin(s.solid_geometry) + 1e-6
-""")
 
 # === Cluster Recalculation ===
 IDENTIFY_VICTIM_MEMBERS = text("""
@@ -1122,9 +1119,11 @@ INIT_NET_GEOMETRY_FOR_CLUSTER = text(f"""
 # 減算相手の条件は本計算の差分（spatial_calculation_service_v2 の pick_subs）と揃える。
 FIND_CLUSTER_SUBTRAHEND_IDS = text(f"""
     SELECT s.id FROM members s
-    WHERE s.floor_id = (SELECT floor_id FROM members WHERE id = :tid)
+    JOIN members t ON t.id = :tid
+    WHERE s.floor_id = t.floor_id
       AND s.type = ANY(CAST(:types AS varchar[]))
       AND s.id != :tid
+      AND {same_type_filter_sql("s", "t")}
       AND {solid_dimensions_valid_sql("s")}
       AND COALESCE(s.is_deleted, false) = false
       AND s.solid_geometry IS NOT NULL
@@ -1302,7 +1301,7 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
 # バッチ差分計算（安全版 - SFCGAL例外をキャッチ）
 BATCH_DIFF_BY_TYPE_SAFE = text(f"""
     WITH targets AS (
-        SELECT m.id, m.net_geometry, m.floor_id
+        SELECT m.id, m.type, m.solid_geometry, m.net_geometry, m.floor_id
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
@@ -1312,7 +1311,7 @@ BATCH_DIFF_BY_TYPE_SAFE = text(f"""
           AND COALESCE(m.is_deleted, false) = false
     ),
     subtrahends AS (
-        SELECT m.id, m.solid_geometry, m.floor_id
+        SELECT m.id, m.type, m.solid_geometry, m.floor_id
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
@@ -1334,6 +1333,8 @@ BATCH_DIFF_BY_TYPE_SAFE = text(f"""
                 END as raw_net
         FROM targets t
         LEFT JOIN subtrahends s ON s.floor_id = t.floor_id
+            AND s.id <> t.id
+            AND {same_type_filter_sql("s", "t")}
             AND s.solid_geometry &&& t.net_geometry
         GROUP BY t.id, t.net_geometry
     )
@@ -2159,8 +2160,12 @@ mlit_shared_contacts AS MATERIALIZED (
     ) slab ON true
 ),
 mlit_verified_contacts AS MATERIALIZED (
-    SELECT *, COALESCE(supported AND slab_supported AND ST_Area(shared_region)>0
-        AND ST_Equals(shared_region,beam_region) AND ST_Equals(shared_region,slab_region),false) AS verified
+    -- 接続部は梁の面と床の帯の交わり。床が他の梁で切られていれば床の側の面で測り、床の端が梁の中へ入っていて
+    -- （床を通り芯から通り芯で入力した通常の形）床の側に同じ面が無ければ、床の外形の帯で測る。
+    -- 梁の面に開口がある時や不整形の時（supported=false）だけ判定不能にする。
+    SELECT beam_id,slab_id,axis,plane,direction,beam_solid,supported,beam_region,slab_region,slab_supported,
+        COALESCE(shared_region,beam_region) AS shared_region,
+        COALESCE(supported AND ST_Area(COALESCE(shared_region,beam_region))>0,false) AS verified
     FROM mlit_shared_contacts
 )
 SELECT
@@ -2304,6 +2309,18 @@ LEFT JOIN LATERAL (
         SELECT CASE
             -- (5)2)「階段スラブによる壁の型枠の欠除はないものとする」。面積によらず引かない
             WHEN sf.type = 'WAL' AND m2.type = 'STR' THEN 'mlit_stair_wall'
+            -- さきの部分に切られてできた面は、部材の外形の面ではなく接続部そのもの。面積によらず拾わない
+            WHEN sf.is_box AND pg_temp.get_priority(m2.type) <= pg_temp.get_priority(sf.type)
+                 AND ((ABS(ST_X(sf.outward_normal)) > 0.999999
+                       AND ABS(ST_XMin(sf.face_geom)-ST_XMin(sf.solid)) > 1e-6
+                       AND ABS(ST_XMax(sf.face_geom)-ST_XMax(sf.solid)) > 1e-6)
+                   OR (ABS(ST_Y(sf.outward_normal)) > 0.999999
+                       AND ABS(ST_YMin(sf.face_geom)-ST_YMin(sf.solid)) > 1e-6
+                       AND ABS(ST_YMax(sf.face_geom)-ST_YMax(sf.solid)) > 1e-6)
+                   OR (ABS(ST_Z(sf.outward_normal)) > 0.999999
+                       AND ABS(ST_ZMin(sf.face_geom)-ST_ZMin(sf.solid)) > 1e-6
+                       AND ABS(ST_ZMax(sf.face_geom)-ST_ZMax(sf.solid)) > 1e-6))
+                THEN 'mlit_cut_face'
             WHEN sf.type IN ('GIR','BEM','FGB') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL
                 THEN CASE WHEN verified.verified THEN 'mlit_beam_slab_first' ELSE 'mlit_beam_slab_unverified' END
             WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM','FGB') AND verified.verified

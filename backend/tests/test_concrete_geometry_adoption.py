@@ -245,9 +245,10 @@ async def test_same_priority_overlap_is_explicit_review_not_silent_net_quantity(
     project = Project(id=uuid4(), name='same priority', created_by=test_user.id,
                       organization_id=test_organization.id)
     floor = Floor(id=uuid4(), project_id=project.id, name='1F', elevation=0)
-    foundation = Member(id=uuid4(), floor_id=floor.id, type='FND', name='foundation',
+    # 順序を決めていない組（壁と手摺壁）。基礎と基礎梁は基準の順序で引くので対象ではない
+    foundation = Member(id=uuid4(), floor_id=floor.id, type='WAL', name='foundation',
         width=2, depth=2, height=1, pos_x=0, pos_y=0, pos_z=.5)
-    beam = Member(id=uuid4(), floor_id=floor.id, type='FGB', name='beam',
+    beam = Member(id=uuid4(), floor_id=floor.id, type='HRW', name='beam',
         width=2, depth=1, height=1, pos_x=x, pos_y=0, pos_z=.5)
     db.add_all([project, floor, foundation, beam])
     await db.commit()

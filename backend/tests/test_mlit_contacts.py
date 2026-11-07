@@ -140,29 +140,22 @@ async def test_cut_beam_noncontacts_do_not_create_undetermined_warnings(
     assert not any(c["other_id"] == str(slab.id) for c in bd["contacts"])
 
 
-async def test_partial_shared_contact_requires_saved_scope_review(
+async def test_slab_cut_by_another_beam_deducts_only_the_remaining_band(
     async_db_session, contact_project,
 ):
     project, floor = contact_project
     beam = _member(floor, "GIR", 2, .3, .6, 1, 0, .3)
     slab = _member(floor, "SLB", 2, 1, .2, 1, .65, .5)
-    # WAL is after GIR but before SLB. It removes half of the slab boundary,
-    # while only touching (not cutting) the beam. Gross contact is not proof.
-    wall = _member(floor, "WAL", 1, .5, 1, .5, .4, .5)
-    areas, breakdown = await _calculate(async_db_session, project, [beam, slab, wall])
-    assert areas[beam.id] == 3.36  # 底 .6＋側 2.4＋空いた両端 .36。判定不能の接続は引かない
-    beam_bd = breakdown[str(beam.id)]
-    assert beam_bd["undetermined_contacts"] > 0
-    assert any(c["other_id"] == str(slab.id) and c["undetermined"]
-               for c in beam_bd["contacts"])
-    assert not any(c.get("deduction_rule") == "mlit_later_part"
-                   for c in breakdown[str(slab.id)]["contacts"])
-    # Check the persisted path that approval consumes, not just an SQL flag.
+    # 小梁が床の半分を切る。切られた所に床は無いので、帯は残りの 1.0m×0.2m だけ。
+    # 小梁の接続 1.0×0.6=0.6㎡ は 1.0㎡ 以下で引かない
+    side_beam = _member(floor, "BEM", 1, .5, .6, .5, .4, .3)
+    areas, breakdown = await _calculate(async_db_session, project, [beam, slab, side_beam])
+    assert areas[beam.id] == 3.16  # 底 .6＋側 2.4＋両端 .36−帯 .2
+    assert breakdown[str(beam.id)]["undetermined_contacts"] == 0
     await Spatial.calculate_formwork_areas(async_db_session, project.id)
     scope = await project_calculation_scope(async_db_session, project)
-    assert any(i["member_id"] == str(beam.id) and i["code"] == "UNDETERMINED_CONTACT"
-               for i in scope["issues"])
-    assert scope["summary"]["requires_scope_review"]
+    assert not any(i["member_id"] == str(beam.id) and i["code"] == "UNDETERMINED_CONTACT"
+                   for i in scope["issues"])
 
 
 async def test_internal_column_notch_deducts_only_original_beam_long_face(
@@ -175,7 +168,8 @@ async def test_internal_column_notch_deducts_only_original_beam_long_face(
     areas, breakdown = await _calculate(async_db_session, project, [beam, slab, column])
     # The notch takes .1*1 from the bottom. Two original long-face strips
     # contact the slab: (1+1)*.2. Its internal y=.05 face is not a slab joint.
-    assert areas[beam.id] == 4.36  # 2*3*.6 + (.9-.1) - .4 + 空いた両端 .3*.6*2.
+    # 柱に切られてできた y=.05 の面は接続部なので拾わない（側面は南 3m と北 2m）
+    assert areas[beam.id] == 3.76  # (3+2)*.6 + (.9-.1) - .4 + 空いた両端 .3*.6*2.
     bd = breakdown[str(beam.id)]
     contacts = [c for c in bd["contacts"] if c.get("deduction_rule") == "mlit_beam_slab_first"]
     assert sum(c["contact_area"] for c in contacts) == pytest.approx(.4)
@@ -183,7 +177,30 @@ async def test_internal_column_notch_deducts_only_original_beam_long_face(
     assert bd["undetermined_contacts"] == 0
 
 
-async def test_slab_opening_is_not_certified_as_a_complete_shared_face(
+async def test_small_contact_on_the_outer_face_of_an_l_shaped_wall_is_not_a_cut_face(
+    async_db_session, contact_project,
+):
+    """不整形の部材の入隅の面は外接範囲の内側にあるが、切られた面ではない。1.0㎡ 以下は引かない。"""
+    project, floor = contact_project
+    db = async_db_session
+    wall = _member(floor, "WAL", 3, 3, 3, 1.5, 1.5, 1.5)
+    column = _member(floor, "COL", .3, .3, 3, 1.15, 1.15, 1.5)
+    db.add_all([wall, column])
+    await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await db.execute(text(
+        "UPDATE members SET geometry = ST_GeomFromText('POLYGON((0 0,3 0,3 1,1 1,1 3,0 3,0 0))', ST_SRID(geometry)) "
+        "WHERE id = :id"), {"id": wall.id})
+    await db.commit()
+    await Spatial.generate_solids(db, project.id)
+    await Spatial.calculate_net_geometries_batch(db, project.id)
+    _areas, breakdown = await Spatial.compute_formwork_breakdown(db, project.id, CalculationMode.STANDARD)
+    contacts = breakdown[str(wall.id)]["contacts"]
+    assert any(c["other_id"] == str(column.id) for c in contacts)
+    assert not any(c.get("deduction_rule") == "mlit_cut_face" for c in contacts)
+
+
+async def test_slab_opening_away_from_the_edge_does_not_stop_the_band_deduction(
     async_db_session, contact_project,
 ):
     project, floor = contact_project
@@ -192,11 +209,8 @@ async def test_slab_opening_is_not_certified_as_a_complete_shared_face(
     opening = Opening(id=uuid4(), member_id=slab.id, type="OPN", width=.2, height=.2,
                       offset_x=.5, offset_z=0, shape="rect")
     areas, breakdown = await _calculate(async_db_session, project, [beam, slab, opening])
-    assert areas[beam.id] == 3.36  # 底 .6＋側 2.4＋空いた両端 .36。判定不能の接続は引かない
-    assert any(c["other_id"] == str(slab.id) and c["undetermined"]
-               for c in breakdown[str(beam.id)]["contacts"])
-    assert not any(c.get("deduction_rule") == "mlit_later_part"
-                   for c in breakdown[str(slab.id)]["contacts"])
+    assert areas[beam.id] == 2.96  # 底 .6＋側 2.4＋両端 .36−床の帯 2×.2
+    assert not any(c["undetermined"] for c in breakdown[str(beam.id)]["contacts"])
 
 
 @pytest.mark.parametrize("overlaps_column", [False, True], ids=["disjoint", "partial-shared"])
@@ -211,16 +225,15 @@ async def test_slab_polygon_and_column_rectangle_on_one_face_do_not_double_deduc
     areas, breakdown = await _calculate(async_db_session, project, [beam, column, slab])
     bd = breakdown[str(beam.id)]
     # The column merely touches the beam: a 2m² general deduction. The slab
-    # shares a disjoint .4m² polygon, or is unverified if its original region
-    # also contains the column. It must never deduct that column region twice.
+    # adds its .4m² band beyond the column. It must never deduct that column region twice.
+    # 床が柱に重なる形でも、重なる 1m×0.2m は 1 回だけ引くので同じ 2.4 になる。
     # 空いた両端 .3×1×2＝.6 を足す
-    assert areas[beam.id] == (7.8 if overlaps_column else 7.4)
-    assert bd["contact_deduction"] == (2.0 if overlaps_column else 2.4)
-    assert bool(bd["undetermined_contacts"]) == overlaps_column
+    assert areas[beam.id] == 7.4
+    assert bd["contact_deduction"] == 2.4
+    assert not bd["undetermined_contacts"]
     slab_contacts = [c for c in bd["contacts"] if c["other_id"] == str(slab.id)]
     assert slab_contacts
-    assert all(c["undetermined"] if overlaps_column else c["deducted"]
-               for c in slab_contacts)
+    assert all(c["deducted"] for c in slab_contacts)
 
 
 @pytest.mark.parametrize("swap", [False, True])
