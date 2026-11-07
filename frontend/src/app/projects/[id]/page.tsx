@@ -161,6 +161,10 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     </div>
                     {/* WS-F: 積算準備チェック（足りない物を常時可視化） */}
                     <ReadinessChips />
+                    <Link href={`/projects/${projectId}/review`}
+                        className="shrink-0 rounded border border-emerald-700 bg-emerald-950/60 px-2 py-1 text-xs text-emerald-200 hover:bg-emerald-900/60">
+                        読取確認
+                    </Link>
                     {/* 4-6「要再計算」バッジはここ（ヘッダー）に置かない。
                         1440px でも既にチップと右側の操作ボタン群で埋まっており、
                         足すと重なって読めなくなることを視覚検証で実測した。

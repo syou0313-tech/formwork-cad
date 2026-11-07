@@ -2,6 +2,7 @@
  * プロジェクト状態管理ストア
  * Zustandを使用
  */
+import { confirmationReview } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
@@ -235,6 +236,8 @@ interface ProjectState {
     setAiReviewMode: (enabled: boolean) => void;
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<{ confirmed: number; failed: number; skipped: number }>;
+    /** 読取確認の画面から、AI の原文を根拠にまとめて確認する。全部か無か */
+    confirmReadings: (memberIds: string[]) => Promise<{ confirmed: number; skipped: number }>;
 
     // 保存の状態
     /** 未送信または応答待ちの部材の保存がある */
@@ -703,7 +706,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     /** 1 回の一括要求。対象の部材の順番を待ち、終わるまで個別の送信を止める */
     const runBatch = (
         floorId: string,
-        items: Array<{ memberId: string; member: Member; changes: MemberChanges; expected?: MemberChanges }>,
+        items: Array<{ memberId: string; member: Member; changes: MemberChanges; expected?: MemberChanges; confirmFingerprint?: string }>,
         settle: (outcome: BatchOutcome) => void | Promise<void>,
     ): Promise<BatchOutcome> => {
         const promise = queue.runExclusive<BatchOutcome>(
@@ -720,6 +723,9 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                             member_id: item.memberId,
                             changes: sendableChanges(payload.changes),
                             expected: payload.expected,
+                            ...(item.confirmFingerprint
+                                ? { confirm_input: true, expected_input_fingerprint: item.confirmFingerprint }
+                                : {}),
                         };
                     }));
                     const members = res.data.members ?? [];
@@ -1269,6 +1275,42 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 if (await get().confirmMemberInput(member.id)) confirmed++;
             }
             return { confirmed, failed: targets.length - confirmed, skipped: requested.length - targets.length };
+        },
+
+        confirmReadings: async (memberIds) => {
+            const state = get();
+            const floor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
+            const basis = state.currentProject?.quantity_basis ?? 'design';
+            if (!floor) return { confirmed: 0, skipped: memberIds.length };
+            const requested = new Set(memberIds);
+            const items: Array<{ memberId: string; member: Member; changes: MemberChanges; expected: MemberChanges; confirmFingerprint: string }> = [];
+            for (const member of floor.members as Member[]) {
+                if (!requested.has(member.id) || member.is_locked || member.is_deleted) continue;
+                const review = confirmationReview(member, basis);
+                const fingerprint = member.input_status?.input_fingerprint;
+                const missing = (member.input_status?.missing_fields ?? []).length > 0;
+                if (!review || !fingerprint || missing) continue;
+                const seen = ((member as unknown as { properties?: Record<string, unknown> }).properties ?? {}).input_review ?? null;
+                items.push({
+                    memberId: member.id, member,
+                    changes: { properties: { input_review: review } } as MemberChanges,
+                    expected: { properties: { input_review: seen } } as MemberChanges,
+                    confirmFingerprint: fingerprint,
+                });
+            }
+            if (items.length === 0) return { confirmed: 0, skipped: memberIds.length };
+            let confirmed = 0;
+            const outcome = await runBatch(floor.id, items, async result => {
+                if (result.ok) {
+                    confirmed = items.length;
+                    return;
+                }
+                await handleSaveFailure(
+                    items.map(item => ({ memberId: item.memberId, memberName: item.member.name, changes: item.changes })),
+                    result.error, { label: '読取の確認' },
+                );
+            });
+            return { confirmed: outcome.ok ? confirmed : 0, skipped: memberIds.length - items.length };
         },
 
     };

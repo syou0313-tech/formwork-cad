@@ -35,7 +35,7 @@ class CoordinateResolverService:
 
         1. アンカー部材を特定（is_anchor = TRUE）
         2. アンカーの pos_x/pos_y を (0, 0) に強制設定
-        3. 他の部材: pos_x = relative_x, pos_y = relative_y
+        3. 他の部材: pos_x = relative_x + 読めた偏心, pos_y = relative_y + 読めた偏心
         """
         if member_ids == []:
             return 0
@@ -56,8 +56,8 @@ class CoordinateResolverService:
         # 部材位置を推測して再配置せず、同じ階のアンカーを持つ対象だけを扱う。
         await db.execute(text(f"""
             UPDATE members m
-            SET pos_x = 0.0,
-                pos_y = 0.0,
+            SET pos_x = COALESCE(m.offset_x, 0.0),
+                pos_y = COALESCE(m.offset_y, 0.0),
                 relative_x = 0.0,
                 relative_y = 0.0,
                 integrity_status = 'VALID'
@@ -68,8 +68,8 @@ class CoordinateResolverService:
         update_sql = text(f"""
             UPDATE members m
             SET
-                pos_x = m.relative_x,
-                pos_y = m.relative_y,
+                pos_x = m.relative_x + COALESCE(m.offset_x, 0.0),
+                pos_y = m.relative_y + COALESCE(m.offset_y, 0.0),
                 integrity_status = 'VALID'
             WHERE {scope}
               AND m.is_anchor = FALSE

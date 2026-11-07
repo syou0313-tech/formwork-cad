@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import type { Member } from '@/store/useProjectStore';
+import { buildRows, changesFor, changesForAll, confirmationReview, topOf, valuesOf } from './readingReviewModel';
+
+function member(partial: Record<string, unknown>): Member {
+    return { id: 'm1', type: 'FGB', name: 'FG1', floor_id: 'f', pos_x: 0, pos_y: 0, pos_z: 0, ...partial } as unknown as Member;
+}
+const placed = (direction: string) => ({ ai_extracted: { input_evidence: { placement: { direction } } } });
+
+describe('梁を現場の言葉へ読み替える', () => {
+    it('東西方向の梁は width が長さ、depth が幅', () => {
+        expect(valuesOf(member({ width: 7.4, depth: 0.6, height: 2.55, ...placed('X') })))
+            .toMatchObject({ a: 0.6, b: 7.4, h: 2.55 });
+    });
+    it('南北方向の梁は depth が長さ、width が幅', () => {
+        expect(valuesOf(member({ width: 0.915, depth: 5.6, height: 2.61, ...placed('Y') })))
+            .toMatchObject({ a: 0.915, b: 5.6, h: 2.61 });
+    });
+    it('長さが読めていない梁は長さを空にする（せいを長さに見せない）', () => {
+        expect(valuesOf(member({ width: 0.3, depth: 0, height: 0.65, ...placed('X') })))
+            .toMatchObject({ a: 0.3, b: null, h: 0.65 });
+    });
+    it('東西方向の梁の長さを入れると width が長さ、depth が幅になる', () => {
+        const beam = member({ width: 0.3, depth: 0, height: 0.65, ...placed('X') });
+        expect(changesFor(beam, 'b', 4.25)).toEqual({ width: 4.25, depth: 0.3 });
+    });
+    it('南北方向の梁の幅を直しても長さは変わらない', () => {
+        const beam = member({ width: 0.9, depth: 5.6, height: 2.6, ...placed('Y') });
+        expect(changesFor(beam, 'a', 0.915)).toEqual({ width: 0.915, depth: 5.6 });
+    });
+});
+
+describe('天端', () => {
+    it('読めていない天端は 0 に見せない', () => {
+        const unread = member({ height: 2.4, ai_extracted: { level_source: 'unresolved' } });
+        expect(topOf(unread)).toBeNull();
+    });
+    it('追加した直後の部材の天端は 0 に見せない', () => {
+        expect(topOf(member({ height: 0.35, pos_z: 0 }))).toBeNull();
+    });
+    it('中心と高さから天端を出す', () => {
+        expect(topOf(member({ height: 2.4, pos_z: -1.55 }))).toBeCloseTo(-0.35);
+    });
+    it('高さを変えても天端を保つ', () => {
+        const beam = member({ width: 7.4, depth: 0.6, height: 2.4, pos_z: -1.35, ...placed('X') });
+        const changes = changesFor(beam, 'h', 2.55) as { height: number; properties: { input_review: { level_value_m: number } } };
+        expect(changes.height).toBe(2.55);
+        expect(changes.properties.input_review.level_value_m).toBeCloseTo(-0.15);
+    });
+    it('天端が無いと確認の記録を作らない', () => {
+        const unread = member({ height: 2.4, ai_extracted: { level_source: 'unresolved' } });
+        expect(confirmationReview(unread, 'shop')).toBeNull();
+    });
+});
+
+describe('保存の内容', () => {
+    it('天端を変えても階段の段数などの属性を消さない', () => {
+        const stair = member({ type: 'STR', height: 1.75, pos_z: 0.875, properties: { step_count: 10, riser: 175 } });
+        const changes = changesFor(stair, 'top', 2.0) as { properties: Record<string, unknown> };
+        expect(changes.properties).toMatchObject({ step_count: 10, riser: 175 });
+    });
+    it('貼り付けで幅と長さを同時に入れても両方残る', () => {
+        const beam = member({ width: 7.4, depth: 0.6, height: 2.55, pos_z: -1.275 });
+        expect(changesForAll(beam, [['a', 0.5], ['b', 6]])).toMatchObject({ width: 6, depth: 0.5 });
+    });
+});
+
+describe('同じ符号をまとめる', () => {
+    const a = member({ id: 'a', name: 'F1', type: 'FND', width: 2.3, depth: 2.7, height: 2.4, pos_z: -1.55 });
+    const b = member({ id: 'b', name: 'F1', type: 'FND', width: 2.3, depth: 2.7, height: 2.4, pos_z: -1.55 });
+    const c = member({ id: 'c', name: 'C1', type: 'COL', width: 1, depth: 1 });
+    it('1 行にまとめ、問題のある符号を上に出す', () => {
+        const rows = buildRows([a, b, c], { c: [{ code: 'MISSING', severity: 'error', message: '高さ', field: 'height' }] });
+        expect(rows.map(row => row.name)).toEqual(['C1', 'F1']);
+        expect(rows[1].members).toHaveLength(2);
+        expect(rows[1].values.a).toBe(2.3);
+    });
+    it('値が違う項目は混在の印を付けて値を出さない', () => {
+        const other = member({ id: 'd', name: 'F1', type: 'FND', width: 4.5, depth: 2.3, height: 2.4, pos_z: -1.55 });
+        const [row] = buildRows([a, other], {});
+        expect(row.mixed.a).toBe(true);
+        expect(row.values.a).toBeNull();
+        expect(row.mixed.h).toBe(false);
+    });
+});

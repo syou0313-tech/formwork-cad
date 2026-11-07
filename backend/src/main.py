@@ -201,6 +201,8 @@ app.include_router(dimension_oracle.router, prefix="/api", tags=["Dimension Orac
 # AI の読み取りが使えるかの状態（取込の入口と管理画面が読む）
 from src.api import ai_status
 app.include_router(ai_status.router, prefix="/api", tags=["AI Status"])
+from src.api import reading_review
+app.include_router(reading_review.router, prefix="/api", tags=["Reading Review"])
 
 
 @app.get("/")

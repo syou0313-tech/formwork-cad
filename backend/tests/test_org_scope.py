@@ -968,7 +968,7 @@ class TestRawSqlWritesAreScoped:
             "plan.target_id は find_member_by_name の "
             "『JOIN floors f ON ... WHERE f.project_id = :project_id』から取る。"
             "project_id は API 側 _verify_project_org で組織検証済み",
-        "src/services/coordinate_resolver_service.py::resolve_coordinates::7806ace74f":
+        "src/services/coordinate_resolver_service.py::resolve_coordinates::12f1affe4a":
             "UPDATEの動的scopeは同関数で必ず floor_id IN "
             "(SELECT id FROM floors WHERE project_id=:project_id) と未ロック・未確認・未削除を要求。"
             "任意のfloor_id/member_ids条件はこれにANDで加えるだけで、他案件へ広がらない",
@@ -1607,6 +1607,7 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
         ("GET /api/audit/members/{member_id}", f"/api/audit/members/{m}", DENIED),
         ("GET /api/floors/{floor_id}/grids", f"/api/floors/{f}/grids", DENIED),
         ("GET /api/floors/{floor_id}/members", f"/api/floors/{f}/members", DENIED),
+        ("GET /api/floors/{floor_id}/reading-review", f"/api/floors/{f}/reading-review", DENIED),
         ("GET /api/members/{member_id}", f"/api/members/{m}", DENIED),
         ("GET /api/members/{member_id}/openings", f"/api/members/{w}/openings", DENIED),
         ("GET /api/operation-logs", f"/api/operation-logs?project_id={p}", DENIED),

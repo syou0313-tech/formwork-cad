@@ -23,6 +23,15 @@ from src.services.coordinate_resolver_service import CoordinateResolverService
 from src.services.drawing_preprocess_service import DrawingPreprocessService
 from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.image_tiling_service import DEFAULT_MAX_TILES
+from src.services.import_reading_adoption import (
+    adopt_basis_candidate,
+    anchor_grid_position,
+    apply_span_from_length,
+    center_from_adopted_top,
+    placement_offsets,
+    relative_from_grid,
+    split_variable_members,
+)
 from src.services.jww_preprocess_service import (
     MAX_JWW_LONG_SIDE,
     MAX_JWW_RENDER_ENTITIES,
@@ -64,7 +73,7 @@ def _num(value, default: float) -> float:
 
 
 _TILE_QUANTITY_FIELDS = frozenset({
-    "width", "depth", "height", "pos_z",
+    "width", "depth", "height", "length_m", "pos_z",
     "properties.count", "properties.step_count", "properties.pitch_mm",
     "properties.riser", "properties.tread", "relative_x", "relative_y",
 })
@@ -1166,6 +1175,22 @@ class ImportPipelineService:
             if floor_height:
                 logger.info(f"階高 {floor_height:.3f} m を高さ未申告部材の既定に使用")
 
+            # 案件の拾い基準（構造／施工）。読取の候補から寸法と天端の初期値を選ぶ
+            _project_basis = (await db.execute(text(
+                "SELECT quantity_basis FROM projects WHERE id = :pid"), {"pid": project_id})).scalar()
+
+            def _x_position(label):
+                return ImportPipelineService._resolve_grid_position(label, x_map, x_coords) if label else None
+
+            def _y_position(label):
+                return ImportPipelineService._resolve_grid_position(label, y_map, y_coords) if label else None
+
+            def _grid_position(label, direction):
+                return _x_position(label) if direction == "X" else _y_position(label)
+
+            members_data = split_variable_members(members_data, _grid_position)
+            _anchor_x, _anchor_y = anchor_grid_position(members_data, _x_position, _y_position)
+
             for m in members_data:
                 # 「AIが読んだ寸法」は幾何処理より前に控えておく。
                 # 後段はスパンを width/depth へ代入するため、処理後の値を ai_extracted に
@@ -1178,10 +1203,16 @@ class ImportPipelineService:
                     "height": m.get("height"),
                 }
 
+                adopt_basis_candidate(m, _project_basis)
                 # 梁系(GIR/BEM/FGB)と壁(WAL)で from_grid/to_grid があれば長さ・座標を解決
-                if m.get("type") in GRID_REF_TYPES and m.get("from_grid"):
-                    m = ImportPipelineService._resolve_beam_geometry(
-                        m, x_coords, y_coords, x_map=x_map, y_map=y_map)
+                if m.get("type") in GRID_REF_TYPES:
+                    if m.get("from_grid") and m.get("to_grid"):
+                        m = ImportPipelineService._resolve_beam_geometry(
+                            m, x_coords, y_coords, x_map=x_map, y_map=y_map)
+                    else:
+                        apply_span_from_length(m)
+                relative_from_grid(m, _anchor_x, _anchor_y, _x_position, _y_position)
+                _offset_x, _offset_y = placement_offsets(m)
 
                 # 型枠区分（段階1-3）: 部材型から機械的に決まる部位だけを入れる。
                 # ここは「新規登録する部材の初期値」であり、既存部材の区分は触らない。
@@ -1199,7 +1230,11 @@ class ImportPipelineService:
                 if _h_review:
                     _conf = min(_conf, 0.5)
                 evidence = m["input_evidence"]
-                _z, _z_source = ImportPipelineService._resolve_member_level(evidence, _h)
+                _adopted_center = center_from_adopted_top(m, evidence, _h)
+                if _adopted_center is not None:
+                    _z, _z_source = _adopted_center, "basis_candidate_top"
+                else:
+                    _z, _z_source = ImportPipelineService._resolve_member_level(evidence, _h)
                 if _z_source == "unresolved" and "level.center" not in evidence["unresolved_fields"]:
                     evidence["unresolved_fields"].append("level.center")
 
@@ -1240,6 +1275,11 @@ class ImportPipelineService:
                     pos_x=_num(m.get("_center_x"), 0.0),
                     pos_y=_num(m.get("_center_y"), 0.0),
                     pos_z=_z,
+                    offset_x=_offset_x,
+                    offset_y=_offset_y,
+                    # 地盤や捨てコンの上に打つ床は底盤の扱いで底面を拾わない（基準 (1)4)②）。人が戻せる
+                    bottom_face_policy=("exclude" if m.get("type") in ("SLB", "SLA")
+                                        and (m.get("properties") or {}).get("on_ground") is True else None),
                     # 部位区分（基礎部/地上部/設備基礎）。formwork_type は設定しない
                     # （DB 既定 NORMAL のまま＝打放は人間が決める）
                     location_type=_location_type,

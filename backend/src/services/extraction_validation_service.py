@@ -87,6 +87,8 @@ class ExtractionValidationService:
                 candidate = {"basis": item.get("basis") if item.get("basis") in
                              ("design", "shop", "unknown") else "unknown"}
                 candidate.update({key: number(item.get(key)) for key in ("width", "depth", "height")})
+                if number(item.get("top_m")) is not None:
+                    candidate["top_m"] = number(item.get("top_m"))
                 if label(item.get("source_text")):
                     candidate["source_text"] = label(item["source_text"])
                 candidates.append(candidate)
@@ -128,7 +130,8 @@ class ExtractionValidationService:
             variable = {"source_text": label(variable.get("source_text")),
                         "min_m": number(variable.get("min_m")), "max_m": number(variable.get("max_m")),
                         "segments": [{key: number(segment.get(key)) for key in
-                                      ("start_m", "end_m", "start_height_m", "end_height_m")}
+                                      ("start_m", "end_m", "start_height_m", "end_height_m",
+                                       "start_top_m", "end_top_m")}
                                      for segment in (variable.get("segments") or [])[:32]
                                      if isinstance(segment, dict)]
                         if isinstance(variable.get("segments"), list) else []}
@@ -171,7 +174,7 @@ class ExtractionValidationService:
                 if isinstance(grid, dict):
                     check(grid.get("position"), f"grid_labels_{axis}[{index}].position")
         for index, member in enumerate(extraction_result.get("members") or []):
-            for key in ("width", "depth", "height"):
+            for key in ("width", "depth", "height", "length_m"):
                 check(member.get(key), f"members[{index}].{key}", minimum=0)
             for key in ("relative_x", "relative_y", "pos_z"):
                 check(member.get(key), f"members[{index}].{key}")
@@ -197,6 +200,8 @@ class ExtractionValidationService:
                 if isinstance(candidates, list):
                     for candidate_index, candidate in enumerate(candidates):
                         if isinstance(candidate, dict):
+                            check(candidate.get("top_m"),
+                                  f"{prefix}.dimension_candidates[{candidate_index}].top_m")
                             for key in ("width", "depth", "height"):
                                 check(candidate.get(key), f"{prefix}.dimension_candidates[{candidate_index}].{key}", minimum=0)
                 variable = evidence.get("variable_height")

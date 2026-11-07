@@ -1,0 +1,410 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { toast } from 'sonner';
+import { EditableCell } from '@/components/EditableCell';
+import { MemberConflictDialog } from '@/components/MemberConflictDialog';
+import { notifyApiError } from '@/constants/errorMessages';
+import { useCalculation } from '@/hooks/useCalculation';
+import { useProjectLoading } from '@/hooks/useProjectLoading';
+import { useUndoRedo } from '@/hooks/useUndoRedo';
+import { calculationApi, membersApi, readingReviewApi, type ReadingReviewData } from '@/services/api';
+import { useProjectStore } from '@/store/useProjectStore';
+import type { Member } from '@/store/useProjectStore';
+import { ReadingDrawing, type DrawingMark } from './ReadingDrawing';
+import {
+    buildRows, changesFor, changesForAll, displayNumber, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
+} from './readingReviewModel';
+
+const TYPE_LABELS: Record<string, string> = {
+    FND: '基礎', FGB: '基礎梁', COL: '柱', GIR: '大梁', BEM: '小梁', SLB: '床', WAL: '壁', PIT: 'ピット', STR: '階段',
+};
+const COLUMN_ORDER: ReviewField[] = ['a', 'b', 'h', 'top', 'x', 'y'];
+const SEVERITY_STYLE = ['bg-red-950/50', 'bg-amber-950/40', '', 'opacity-60'];
+const STATUS_LABEL = ['要修正', '注意', '確認待ち', '確認済み'];
+const STATUS_STYLE = ['text-red-300', 'text-amber-300', 'text-sky-300', 'text-emerald-300'];
+
+interface CalculationDetail {
+    id: string;
+    formwork_area: number;
+    concrete_volume: number;
+    calculation_status?: string;
+}
+
+const numberCellClass = 'px-1 py-0.5 text-right tabular-nums';
+// 操作のボタンを隠さないよう、この画面の通知は原図の側に出す
+const TOAST_AT = { position: 'bottom-left' } as const;
+
+function membersOfRowId(rowId: string, rows: ReviewRow[]): Member[] {
+    for (const row of rows) {
+        if (row.id === rowId) return row.members;
+        const member = row.members.find(candidate => `m:${candidate.id}` === rowId);
+        if (member) return [member];
+    }
+    return [];
+}
+
+export function ReadingReview({ projectId }: { projectId: string }) {
+    useProjectLoading({ projectId });
+    useUndoRedo();
+    const project = useProjectStore(s => s.currentProject);
+    const floorId = useProjectStore(s => s.currentFloorId);
+    const setCurrentFloor = useProjectStore(s => s.setCurrentFloor);
+    const setFloorMembers = useProjectStore(s => s.setFloorMembers);
+    const updateMembersBatch = useProjectStore(s => s.updateMembersBatch);
+    const confirmReadings = useProjectStore(s => s.confirmReadings);
+    const softDeleteMember = useProjectStore(s => s.softDeleteMember);
+    const { isCalculating, calculationProgress, handleCalculate } = useCalculation({ projectId });
+
+    const floor = project?.floors.find(candidate => candidate.id === floorId);
+    const members = useMemo(() => (floor?.members ?? []) as Member[], [floor?.members]);
+    const [data, setData] = useState<ReadingReviewData | null>(null);
+    const [selectedKey, setSelectedKey] = useState<string | null>(null);
+    const [expanded, setExpanded] = useState<Set<string>>(new Set());
+    const [wideDrawing, setWideDrawing] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const latestRequest = useRef(0);
+
+    // 値を変えるたびに検査をやり直す。打鍵の連続で何度も走らせない
+    const signature = useMemo(() => members.map(member => [member.id, member.width, member.depth, member.height,
+        member.pos_x, member.pos_y, member.pos_z, member.is_deleted].join(':')).join('|'), [members]);
+    useEffect(() => {
+        if (!floorId || members.length === 0) return;
+        const request = latestRequest.current + 1;
+        latestRequest.current = request;
+        const timer = setTimeout(() => {
+            readingReviewApi.get(floorId).then(result => {
+                if (latestRequest.current === request) setData(result);
+            }).catch(error => notifyApiError(error, { fallback: '検査の結果を読めませんでした' }));
+        }, 400);
+        return () => clearTimeout(timer);
+    }, [floorId, signature, members.length]);
+
+    // 階を変えたら前の階の結果を残さない（前の階の符号を新しい階へ追加してしまう）
+    useEffect(() => {
+        setData(null);
+        setSelectedKey(null);
+        setExpanded(new Set());
+    }, [floorId]);
+
+    const flags = useMemo<Record<string, ReviewFlag[]>>(() => data?.flags ?? {}, [data]);
+    const [quantities, setQuantities] = useState<ReviewQuantities>({});
+    const rows = useMemo(() => buildRows(members, flags, quantities), [members, flags, quantities]);
+    const [refreshing, setRefreshing] = useState(false);
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+    }, []);
+    const loadQuantities = useCallback(() => {
+        return calculationApi.get(projectId).then(result => {
+            const next: ReviewQuantities = {};
+            const details = (result.data?.details ?? []) as CalculationDetail[];
+            for (const detail of details) {
+                if (detail.calculation_status === 'calculated') {
+                    next[detail.id] = { area: detail.formwork_area, volume: detail.concrete_volume };
+                }
+            }
+            setQuantities(next);
+        }).catch(error => notifyApiError(error, { fallback: '数量を読めませんでした' }));
+    }, [projectId]);
+    useEffect(() => { void loadQuantities(); }, [loadQuantities]);
+    const counts = useMemo(() => {
+        const result = [0, 0, 0, 0];
+        for (const row of rows) result[row.severity] += 1;
+        return result;
+    }, [rows]);
+
+    const selected = useMemo(() => (selectedKey ? membersOfRowId(selectedKey, rows) : []), [selectedKey, rows]);
+    const selectedIds = useMemo(() => new Set(selected.map(member => member.id)), [selected]);
+
+    const marks = useMemo<DrawingMark[]>(() => {
+        const severityOf = new Map<string, number>();
+        for (const row of rows) for (const member of row.members) severityOf.set(member.id, row.severity);
+        // 別の図面から取り込んだ部材は、この図面の座標に描けない
+        const onPage = new Set(data?.page_member_ids ?? []);
+        return members.filter(member => !member.is_deleted && onPage.has(member.id)).map(member => ({
+            id: member.id, name: member.name, member, severity: severityOf.get(member.id) ?? 2,
+            selected: selectedIds.has(member.id),
+        }));
+    }, [members, rows, selectedIds, data?.page_member_ids]);
+
+    const updateData = useCallback((rowId: string, columnId: string, raw: unknown) => {
+        const field = columnId as ReviewField;
+        const signed = field === 'top' || field === 'x' || field === 'y';
+        const text = String(raw ?? '').trim();
+        const value = Number(text);
+        if (!COLUMN_ORDER.includes(field) || text === '' || !Number.isFinite(value) || (!signed && value <= 0)) {
+            toast.error(signed ? '数値で入力してください' : '寸法は正の数値で入力してください', TOAST_AT);
+            return { ok: false };
+        }
+        const targets = membersOfRowId(rowId, rows);
+        void updateMembersBatch(targets.map(member => ({
+            memberId: member.id, updates: changesFor(member, field, value),
+        })), { label: '読取の修正' });
+        // 同じ種類で同じ欄が空いている符号へ、もう 1 回の操作で入れられるようにする（柱の高さなど）
+        if (field === 'h' || field === 'top') {
+            const kind = targets[0]?.type;
+            const owner = rowId.startsWith('g:') ? rowId : null;
+            const others = rows.filter(row => row.type === kind && row.id !== owner && row.values[field] === null
+                && !row.mixed[field] && !row.confirmed && !row.members.some(member => targets.includes(member)));
+            if (others.length > 0) {
+                toast(`他の${TYPE_LABELS[kind] ?? ''} ${others.length} 符号にも ${value} を入れますか`, {
+                    ...TOAST_AT,
+                    duration: 12000,
+                    action: {
+                        label: '入れる',
+                        onClick: () => void updateMembersBatch(others.flatMap(row => row.members.map(member => ({
+                            memberId: member.id, updates: changesFor(member, field, value),
+                        }))), { label: '読取の修正' }),
+                    },
+                });
+            }
+        }
+        return { ok: true };
+    }, [rows, updateMembersBatch]);
+
+    const onPasteMatrix = useCallback((anchor: { rowId: string; columnId: string }, matrix: string[][]) => {
+        const flat: string[] = [];
+        document.querySelectorAll<HTMLElement>('[data-review-row]').forEach(el => flat.push(el.dataset.reviewRow ?? ''));
+        const startRow = flat.indexOf(anchor.rowId);
+        const startColumn = COLUMN_ORDER.indexOf(anchor.columnId as ReviewField);
+        if (startRow < 0 || startColumn < 0) return;
+        const edits: { memberId: string; updates: Record<string, unknown> }[] = [];
+        let refused = 0;
+        matrix.forEach((line, rowOffset) => {
+            const rowId = flat[startRow + rowOffset];
+            if (!rowId) return;
+            const targets = membersOfRowId(rowId, rows);
+            const group = rows.find(row => row.id === rowId);
+            if (targets.length === 0 || targets.every(member => member.input_status?.is_confirmed)) {
+                refused += line.length;
+                return;
+            }
+            const fields: Array<[ReviewField, number]> = [];
+            line.forEach((cell, columnOffset) => {
+                const field = COLUMN_ORDER[startColumn + columnOffset];
+                const value = Number(cell);
+                if (!field || cell === '') return;
+                const signed = field === 'top' || field === 'x' || field === 'y';
+                // 値の違う部材をまとめた欄と、不正な値には書かない
+                if (!Number.isFinite(value) || (!signed && value <= 0) || group?.mixed[field]) {
+                    refused += 1;
+                    return;
+                }
+                fields.push([field, value]);
+            });
+            if (fields.length === 0) return;
+            for (const member of targets) edits.push({ memberId: member.id, updates: changesForAll(member, fields) });
+        });
+        if (refused > 0) toast.warning(`${refused} 個の値は貼り付けていません（確認済み、複数の値の欄、不正な値）`, TOAST_AT);
+        if (edits.length > 0) void updateMembersBatch(edits, { label: '読取の貼り付け' });
+    }, [rows, updateMembersBatch]);
+
+    const confirmRows = useCallback(async (targets: ReviewRow[]) => {
+        const ids = targets.flatMap(row => row.members.filter(member => !member.input_status?.is_confirmed)
+            .map(member => member.id));
+        if (ids.length === 0) return;
+        setBusy(true);
+        try {
+            const result = await confirmReadings(ids);
+            if (result.confirmed > 0) toast.success(`${result.confirmed} 部材を確認しました`, TOAST_AT);
+            if (result.skipped > 0) toast.warning(`${result.skipped} 部材は天端や寸法が無いので確認していません`, TOAST_AT);
+        } finally {
+            setBusy(false);
+        }
+    }, [confirmReadings]);
+
+    const addMissing = useCallback(async (symbol: ReadingReviewData['missing_symbols'][number]) => {
+        if (!floorId) return;
+        const sample = members.find(member => member.id === symbol.sample_member_id);
+        try {
+            const created = await membersApi.create(floorId, {
+                type: symbol.type, name: symbol.symbol,
+                width: sample?.width ?? null, depth: sample?.depth ?? null, height: sample?.height ?? null,
+                pos_x: symbol.x, pos_y: symbol.y, pos_z: sample?.pos_z ?? 0,
+            });
+            setFloorMembers(floorId, [...members, created.data as Member]);
+            toast.success(`${symbol.symbol} を追加しました。位置と寸法を確かめてください`, TOAST_AT);
+        } catch (error) {
+            notifyApiError(error, { fallback: '部材を追加できませんでした' });
+        }
+    }, [floorId, members, setFloorMembers]);
+
+    // 進捗の完了の知らせは、体積の書き込みより先に届くことがある。走行中の処理が無くなるまで待って読み直す
+    const reloadAfterTasks = useCallback(async () => {
+        setRefreshing(true);
+        try {
+            for (let attempt = 0; attempt < 300 && mounted.current; attempt += 1) {
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                const active = await calculationApi.listActiveTasks(projectId).catch(() => null);
+                if (!active || active.total === 0) break;
+            }
+            if (mounted.current) await loadQuantities();
+        } finally {
+            if (mounted.current) setRefreshing(false);
+        }
+    }, [projectId, loadQuantities]);
+
+    // 積算が終わったら部材ごとの数量を読み直す
+    const wasCalculating = useRef(false);
+    useEffect(() => {
+        if (wasCalculating.current && !isCalculating && floorId) {
+            membersApi.list(floorId).then(res => setFloorMembers(floorId, res.data.members))
+                .catch(error => notifyApiError(error, { fallback: '部材を読み直せませんでした' }));
+            void reloadAfterTasks();
+        }
+        wasCalculating.current = isCalculating;
+    }, [isCalculating, floorId, setFloorMembers, loadQuantities, reloadAfterTasks]);
+
+    const cleanRows = rows.filter(row => row.severity === 2);
+    const warnRows = rows.filter(row => row.severity === 1);
+    const totalArea = rows.reduce((total, row) => total + (row.area ?? 0), 0);
+    const totalVolume = rows.reduce((total, row) => total + (row.volume ?? 0), 0);
+
+    const renderCell = (row: ReviewRow, field: ReviewField, editable: boolean) => {
+        if (row.mixed[field]) {
+            return <button type="button" className="w-full text-right text-xs text-zinc-400 underline decoration-dotted"
+                onClick={() => setExpanded(current => new Set(current).add(row.id))} title="部材ごとに分けて見る">複数</button>;
+        }
+        return <EditableCell value={displayNumber(row.values[field])} row={{ id: row.id }} column={{ id: field }}
+            updateData={updateData} onPasteMatrix={onPasteMatrix} editable={editable} type="number" placeholder="未入力" />;
+    };
+
+    const renderRow = (row: ReviewRow, child = false) => {
+        const open = expanded.has(row.id);
+        const reason = row.flags.filter(flag => flag.severity !== 'info');
+        const notes = row.flags.filter(flag => flag.severity === 'info');
+        const isSelected = selectedKey === row.id;
+        return <React.Fragment key={row.id}>
+            <tr data-review-row={row.id} aria-selected={isSelected}
+                className={`border-b border-zinc-800 align-top ${SEVERITY_STYLE[row.severity]} ${isSelected ? 'outline outline-1 outline-sky-500' : ''}`}
+                onClick={() => setSelectedKey(row.id)}>
+                <td className={`px-1 py-0.5 text-xs whitespace-nowrap ${STATUS_STYLE[row.severity]}`}>{STATUS_LABEL[row.severity]}</td>
+                <td className="px-1 py-0.5 whitespace-nowrap text-sm">
+                    {row.isGroup && <button type="button" aria-expanded={open} aria-label={`${row.name} を部材ごとに分ける`}
+                        className="mr-1 w-4 text-zinc-400" onClick={event => {
+                            event.stopPropagation();
+                            setExpanded(current => {
+                                const next = new Set(current);
+                                if (next.has(row.id)) next.delete(row.id); else next.add(row.id);
+                                return next;
+                            });
+                        }}>{open ? '▾' : '▸'}</button>}
+                    <span className={child ? 'pl-5 text-zinc-300' : 'font-semibold'}>{row.name}</span>
+                    {row.isGroup && <span className="ml-1 text-xs text-zinc-400">×{row.members.length}</span>}
+                    {!child && <span className="ml-1 text-xs text-zinc-500">{TYPE_LABELS[row.type] ?? row.type}</span>}
+                    {row.shape === 'line' && !row.isGroup && !row.confirmed && <button type="button"
+                        aria-label={`${row.name} の向きを変える`} title="東西と南北を入れ替えます"
+                        className="ml-1 text-xs text-zinc-400 hover:text-sky-300"
+                        onClick={event => {
+                            event.stopPropagation();
+                            const member = row.members[0];
+                            void updateMembersBatch([{ memberId: member.id, updates: { width: member.depth ?? 0, depth: member.width ?? 0 } }],
+                                { label: '向きの修正' });
+                        }}>⇄</button>}
+                </td>
+                {COLUMN_ORDER.map(field => <td key={field} data-ss-cell className={numberCellClass}>
+                    {renderCell(row, field, !row.confirmed)}
+                </td>)}
+                <td className={`${numberCellClass} text-zinc-300`}>{row.area === null ? '' : row.area.toFixed(2)}</td>
+                <td className={`${numberCellClass} text-zinc-300`}>{row.volume === null ? '' : row.volume.toFixed(3)}</td>
+                <td className="max-w-0 px-1 py-0.5 text-xs leading-snug">
+                    {reason.length > 0 && <p className={isSelected ? 'text-amber-100' : 'truncate text-amber-100'}
+                        title={reason.map(flag => flag.message).join('、')}>
+                        {reason.map((flag, index) => <span key={flag.code + flag.message}
+                            className={flag.severity === 'error' ? 'text-red-300' : 'text-amber-200'}>{index > 0 ? '、' : ''}{flag.message}</span>)}
+                    </p>}
+                    <p className={isSelected ? 'break-all text-zinc-300' : 'truncate text-zinc-400'} title={row.sourceText}>{row.sourceText}</p>
+                    {isSelected && notes.map(flag => <p key={flag.message} className="text-zinc-400">{flag.message}</p>)}
+                </td>
+                <td className="px-1 py-0.5 whitespace-nowrap text-right">
+                    {!row.confirmed && <button type="button" disabled={busy || row.severity === 0}
+                        title={row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
+                        className="rounded bg-emerald-800 px-2 py-0.5 text-xs disabled:opacity-30"
+                        onClick={event => { event.stopPropagation(); void confirmRows([row]); }}>確認</button>}
+                    {child && <button type="button" aria-label={`${row.name} を削除`} className="ml-1 text-xs text-zinc-500 hover:text-red-300"
+                        onClick={event => { event.stopPropagation(); softDeleteMember(row.members[0].id); }}>削除</button>}
+                </td>
+            </tr>
+            {open && memberRows(row, flags, quantities).map(detail => renderRow(detail, true))}
+        </React.Fragment>;
+    };
+
+    if (!project) return <main className="flex h-screen items-center justify-center text-zinc-400">読み込んでいます…</main>;
+
+    return <main className="flex h-screen flex-col bg-zinc-950 text-zinc-100" aria-label="読取確認画面">
+        <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-3 py-1.5">
+            <Link href={`/projects/${projectId}`} className="text-sm text-sky-300 underline">← 案件へ戻る</Link>
+            <h1 className="text-sm font-semibold">読取確認 <span className="font-normal text-zinc-400">{project.name}</span></h1>
+            {project.floors.length > 1 && <label className="text-xs text-zinc-400">階
+                <select aria-label="階" className="ml-1 rounded bg-zinc-800 px-1 py-0.5 text-zinc-100" value={floorId ?? ''}
+                    onChange={event => setCurrentFloor(event.target.value)}>
+                    {project.floors.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+            </label>}
+            <span className="text-xs text-zinc-400" role="status">
+                <span className="text-red-300">要修正 {counts[0]}</span> ／ <span className="text-amber-300">注意 {counts[1]}</span>
+                {' ／ '}<span className="text-sky-300">確認待ち {counts[2]}</span> ／ <span className="text-emerald-300">確認済み {counts[3]}</span>
+            </span>
+            <span className="text-xs text-zinc-400 tabular-nums">
+                {isCalculating || refreshing ? '数量を更新しています…' : `型枠 ${totalArea.toFixed(2)}㎡ ／ コンクリート ${totalVolume.toFixed(3)}m³`}
+            </span>
+            <span className="ml-auto flex items-center gap-2">
+                <button type="button" disabled={busy || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
+                    className="rounded bg-emerald-700 px-3 py-1 text-sm disabled:opacity-30">問題のない {cleanRows.length} 符号を確認</button>
+                <button type="button" disabled={busy || warnRows.length === 0} onClick={() => void confirmRows(warnRows)}
+                    className="rounded bg-amber-800 px-2 py-1 text-sm disabled:opacity-30">注意の {warnRows.length} 符号も確認</button>
+                <button type="button" disabled={isCalculating} onClick={() => void handleCalculate()}
+                    className="rounded bg-sky-700 px-3 py-1 text-sm disabled:opacity-50">
+                    {isCalculating ? `積算中 ${calculationProgress?.percent ?? 0}%` : '積算を実行'}
+                </button>
+                <button type="button" onClick={() => setWideDrawing(value => !value)}
+                    className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
+            </span>
+        </header>
+        <div className="flex min-h-0 flex-1">
+            <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>
+                <ReadingDrawing imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
+                    missing={data?.missing_symbols ?? []}
+                    onSelectMember={id => {
+                        const owner = rows.find(row => row.members.some(member => member.id === id));
+                        if (owner) setSelectedKey(owner.id);
+                    }} />
+            </section>
+            <section aria-label="部材の表" className="flex min-w-0 flex-1 flex-col">
+                {data && data.missing_symbols.length > 0 && <div className="max-h-28 shrink-0 overflow-auto border-b border-zinc-800 bg-red-950/30 px-2 py-1 text-xs" role="region" aria-label="読み落としの候補">
+                    <p className="font-semibold text-red-300">図面に符号があるのに部材がありません（{data.missing_symbols.length} か所）</p>
+                    <p className="flex flex-wrap gap-1 pt-1">{data.missing_symbols.map(symbol => <button type="button"
+                        key={`${symbol.symbol}-${symbol.x}-${symbol.y}`} className="rounded bg-red-900/70 px-2 py-0.5"
+                        title={`東西 ${symbol.x}m、南北 ${symbol.y}m の辺り`} onClick={() => void addMissing(symbol)}>
+                        ＋ {symbol.symbol}</button>)}</p>
+                </div>}
+                <div className="min-h-0 flex-1 overflow-auto">
+                    <table className="w-full border-collapse text-sm">
+                        <thead className="sticky top-0 z-10 bg-zinc-900 text-xs text-zinc-300">
+                            <tr>
+                                <th className="px-1 py-1 text-left font-medium">状態</th>
+                                <th className="px-1 py-1 text-left font-medium">符号</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium" title="梁と壁は断面の幅、それ以外は東西の寸法">幅(m)</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium" title="梁と壁は長さ、それ以外は南北の寸法">長さ(m)</th>
+                                <th className="w-16 px-1 py-1 text-right font-medium" title="梁はせい、床は厚さ、それ以外は高さ">高さ(m)</th>
+                                <th className="w-16 px-1 py-1 text-right font-medium" title="基準レベルからの天端">天端(m)</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium" title="基準の柱からの東西の位置（部材の中心）">東西(m)</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium" title="基準の柱からの南北の位置（部材の中心）">南北(m)</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium">型枠(㎡)</th>
+                                <th className="w-14 px-1 py-1 text-right font-medium">体積(m³)</th>
+                                <th className="px-1 py-1 text-left font-medium">理由と図面の文字</th>
+                                <th className="px-1 py-1" aria-label="操作" />
+                            </tr>
+                        </thead>
+                        <tbody>{rows.map(row => renderRow(row))}</tbody>
+                    </table>
+                    {members.length === 0 && <p className="p-4 text-sm text-zinc-400">この階に部材がありません。図面を取り込むと、ここで確認できます。</p>}
+                </div>
+            </section>
+        </div>
+        <MemberConflictDialog />
+    </main>;
+}

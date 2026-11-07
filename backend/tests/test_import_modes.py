@@ -187,6 +187,8 @@ class TestProvenanceIsNotOverwritten:
         assert beams, "モック抽出に梁が含まれる"
 
         for name, width, depth, ai in beams:
+            if not width or not depth:
+                continue  # 長さが読めていない梁はスパンが無い（せいを長さにしない）
             span = max(width or 0, depth or 0)
             read_w = ai.get("width")
             if read_w is not None:

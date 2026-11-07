@@ -66,6 +66,7 @@ _CONTRACT_QUANTITY_FIELDS = frozenset(
         "width",
         "depth",
         "height",
+        "length_m",
         "pos_z",
         "properties.count",
         "properties.step_count",
@@ -75,7 +76,7 @@ _CONTRACT_QUANTITY_FIELDS = frozenset(
     }
 )
 _MEMBER_NUMERIC_FIELDS = (
-    "width", "depth", "height", "pos_z", "relative_x", "relative_y", "confidence",
+    "width", "depth", "height", "length_m", "pos_z", "relative_x", "relative_y", "confidence",
 )
 _PROPERTY_NUMERIC_FIELDS = (
     "step_count", "riser", "tread", "pitch_mm", "count",
@@ -1273,7 +1274,7 @@ class TiledExtractionService:
                 member["_input_evidence_alternatives"] = alternatives[:8]
             meanings = {json.dumps({
                 "level": evidence["level"],
-                "dimensions": [{key: c[key] for key in ("basis", "width", "depth", "height")}
+                "dimensions": [{key: c.get(key) for key in ("basis", "width", "depth", "height", "top_m")}
                                for c in evidence["dimension_candidates"]],
                 "variable_height": evidence["variable_height"],
             }, sort_keys=True) for evidence in alternatives}

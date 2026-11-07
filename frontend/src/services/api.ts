@@ -602,6 +602,27 @@ export const aiStatusApi = {
     get: async () => (await api.get<AiStatus>('/api/ai/status')).data,
 };
 
+export interface ReadingOverlay {
+    x_scale: number;
+    x_offset: number;
+    y_scale: number;
+    y_offset: number;
+    source: 'grid_labels' | 'members';
+}
+
+export interface ReadingReviewData {
+    drawing: { id: string; page: number; image_url: string } | null;
+    overlay: ReadingOverlay | null;
+    quantity_basis: string;
+    flags: Record<string, { code: string; severity: 'error' | 'warn' | 'info'; message: string; field: string | null }[]>;
+    missing_symbols: { symbol: string; type: string; x: number; y: number; bbox_2d: number[]; sample_member_id: string | null }[];
+    page_member_ids: string[];
+}
+
+export const readingReviewApi = {
+    get: async (floorId: string) => (await api.get<ReadingReviewData>(`/api/floors/${floorId}/reading-review`)).data,
+};
+
 export const membersApi = {
     list: (floorId: string) => api.get(`/api/floors/${floorId}/members`),
     create: (floorId: string, data: unknown) => api.post(`/api/floors/${floorId}/members`, data),

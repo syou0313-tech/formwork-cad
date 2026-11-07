@@ -569,6 +569,7 @@ class MemberResponse(BaseModel):
 
     formwork_area: float | None = None
     formwork_area_sfcgal: float | None = None
+    concrete_volume: float | None = None
     effective_area: float | None = None
     geometry: str | None = None  # WKT
     rebar_size: str | None = None
@@ -724,6 +725,7 @@ def _member_to_response(m: Member, quantity_basis=None) -> MemberResponse:
         confidence_score=m.confidence_score,
         formwork_area=m.formwork_area,
         formwork_area_sfcgal=m.formwork_area_sfcgal,
+        concrete_volume=m.concrete_volume,
         effective_area=m.effective_area,
         geometry=get_wkt(m.geometry),
         rebar_size=m.rebar_size,

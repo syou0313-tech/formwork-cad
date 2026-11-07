@@ -17,13 +17,15 @@ _INPUT_EVIDENCE_PROMPT = """
 - dimension_candidatesに構造寸法(design)と施工・増打後の寸法(shop)を別々に残す。
   括弧の意味は凡例で確認し、不明はunknown。別候補の幅・高さ・天端を混ぜない。
   width/depth/heightはm単位。梁のdepthは断面せいであり、平面長さではない。
+  top_mにその候補の天端レベル（m）を記録する。括弧の値しか書かれていない項目は、施工寸法の候補で null にする。
 - levelはreference=top(天端)/bottom(下端)/center(中心)/unknown、value_mは原記載の値。
-  datum=floorは当該階FLからの相対値と明記される場合のみ。絶対標高はglobal、不明はunknown。
+  datum=floorは当該階FLまたは特記の基準レベル（1SL 等）からの相対値と読める場合。絶対標高はglobal、不明はunknown。
   pos_zを天端から暗算して作らない。中心と明記された値だけpos_zへ、他はnull。
 - placementには通り芯・from_grid/to_grid・directionと読めた偏心offset_x_m/offset_y_mを残す。
   通り芯交点は必ずしも部材中心ではない。偏心不明を0と推測しない。
 - 高さが範囲・勾配・段差ならvariable_heightへ原文、min_m/max_m、読めたsegmentsを記録。
-  segmentsはstart_m/end_m/start_height_m/end_height_m。不明区間を推測せず平均高さを作らない。
+  segmentsはstart_m/end_m/start_height_m/end_height_m/start_top_m/end_top_m。start_m は from_grid からの距離。
+  不明区間を推測せず平均高さを作らない。
 - 未読の高さを3m等で埋めない。height=nullとしunresolved_fieldsへheightを入れる。
 - unresolved_fieldsには意味・寸法・位置・本数・適用範囲など人の確認が必要な項目を記録する。
   AIのconfidenceは人の確認済みを意味しない。
@@ -40,7 +42,7 @@ def _input_evidence_schema() -> dict[str, Any]:
             "dimension_candidates": {"type": "ARRAY", "items": {
                 "type": "OBJECT", "properties": {
                     "basis": {"type": "STRING", "enum": ["design", "shop", "unknown"]},
-                    "width": number, "depth": number, "height": number, "source_text": string,
+                    "width": number, "depth": number, "height": number, "top_m": number, "source_text": string,
                 }, "required": ["basis"]}},
             "level": {"type": "OBJECT", "properties": {
                 "reference": {"type": "STRING", "enum": ["top", "bottom", "center", "unknown"]},
@@ -54,7 +56,8 @@ def _input_evidence_schema() -> dict[str, Any]:
             "variable_height": {"type": "OBJECT", "nullable": True, "properties": {
                 "source_text": string, "min_m": number, "max_m": number,
                 "segments": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
-                    key: number for key in ("start_m", "end_m", "start_height_m", "end_height_m")}}},
+                    key: number for key in ("start_m", "end_m", "start_height_m", "end_height_m",
+                                            "start_top_m", "end_top_m")}}},
             }},
             "unresolved_fields": {"type": "ARRAY", "items": {"type": "STRING"}},
         },
@@ -171,6 +174,8 @@ class AIVisionService:
 **from_grid / to_grid は STEP 1 の grid_labels に記したラベル文字列と完全一致で書くこと。**
 grid_labels に載せていないラベルを参照しない（座標を決められない）。
 通り芯ラベルが特定できない場合は null とし confidence を下げる。
+**片端または両端が記号のない線の上にある梁は、length_m に寸法線から読んだ長さ（m）を入れ、relative_x / relative_y を部材の中心にする。**
+depth へ長さを入れない。長さが読めなければ length_m=null とし unresolved_fields へ length を入れる。
 
 ### STEP 5: 小梁の拾い出し（BEM）
 大梁間に架かる小梁を抽出する。
@@ -185,11 +190,13 @@ grid_labels に載せていないラベルを参照しない（座標を決め�
 - from_grid: 始点の通り芯ラベル / to_grid: 終点の通り芯ラベル
 - direction: "X"（東西に延びる壁）or "Y"（南北に延びる壁）
 **from_grid / to_grid は STEP 1 の grid_labels に記したラベル文字列と完全一致で書くこと。**
-通り芯ラベルが特定できない壁のみ、長さを depth に入れて confidence を下げる
+通り芯ラベルが特定できない壁は、長さを length_m に入れて confidence を下げる
 
 ### STEP 7: スラブの拾い出し（SLB）
 梁に囲まれた範囲のスラブを抽出する。
 - スラブ厚は height に記録（m単位）
+- 平面の寸法を width（東西）と depth（南北）に記録する
+- 地盤や捨てコンの上に直接打つ床（土間、耐圧盤、基礎スラブ）は properties.on_ground=true にする。梁に支えられた床は書かない
 
 ### STEP 8: 基礎の拾い出し（FND）
 柱直下の独立基礎を抽出する。基礎伏図がある場合:
@@ -203,6 +210,7 @@ grid_labels に載せていないラベルを参照しない（座標を決め�
 基礎間を結ぶ地中梁を抽出する。
 - from_grid, to_grid, direction を必ず記録
 - width, depth: 断面寸法（m単位）
+- 記号のない線の上の地中梁は STEP 4 と同じく length_m に長さを入れる
 
 ### STEP 10: パラペットの拾い出し（PAR）
 屋上外周のパラペット（立上り壁）を抽出する。
@@ -256,6 +264,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                             "width": {"type": "NUMBER", "nullable": True},
                             "depth": {"type": "NUMBER", "nullable": True},
                             "height": {"type": "NUMBER", "nullable": True},
+                            "length_m": {"type": "NUMBER", "nullable": True},
                             "pos_z": {"type": "NUMBER", "nullable": True},
                             "is_anchor": {"type": "BOOLEAN"},
                             "relative_x": {"type": "NUMBER"},
@@ -280,7 +289,8 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                                     "riser": {"type": "NUMBER", "nullable": True},
                                     "tread": {"type": "NUMBER", "nullable": True},
                                     "pitch_mm": {"type": "NUMBER", "nullable": True},
-                                    "count": {"type": "INTEGER", "nullable": True}
+                                    "count": {"type": "INTEGER", "nullable": True},
+                                    "on_ground": {"type": "BOOLEAN", "nullable": True}
                                 },
                                 "nullable": True
                             }
