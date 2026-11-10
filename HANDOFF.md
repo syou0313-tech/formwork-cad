@@ -1,9 +1,21 @@
-## 2026-11-11 【作業中】数量の過大分の修正と選択肢化（計画 docs/plans/2026-11-11-quantity-options-plan.md）
+## 2026-11-11 06:25 JST: 数量の過大分の修正と選択肢化を公開環境へ反映（計画 docs/plans/2026-11-11-quantity-options-plan.md）
 
-- 翔さん「治し方が分かってるのであれば修正して下さい。イレギュラーが発生する場合は選択肢としてソフトが選択出来る様にすれば良い」→ 計画を承認済み。
-- 作業場所: worktree `~/worktrees/formwork-cad/quantity-options`（branch `feat/quantity-options`、起点 `6fa506a`）。本体の作業ツリーの `backend/` は公開中の API・処理担当が読むので触らない。
-- 退避済み: 手計算のプログラムと入力 → `/home/syou/backups/formwork-cad/trial-live-recovery-20261110/qty-handcalc-assets/`（権限 700、56 ファイル）。
-- 進み具合（段階ごとに更新）: 準備済み。次は独立期待値の作成と、端数・同じ種類・階をまたぐ判定の実装。
+- 翔さん「治し方が分かってるのであれば修正して下さい。イレギュラーが発生する場合は選択肢としてソフトが選択出来る様にすれば良い」→ 計画を承認 → 実装・検証・反映まで完了。branch `feat/quantity-options`（起点 `ddf6a33`）を `codex/cad-preflight-bottom-audit` へ早送りで統合（`49c21f1`）。記録の入口 `docs/verification/2026-11-11-quantity-options/README.md`。
+- **直したもの**: 梁の上の床板の薄い帯（2 進の端数）／壁どうし・床板どうしの重なりの二重計上／別の階に登録した部材との重なり・接続の見落とし（高さが同じ階どうしは判定せず、積算準備と確定前の確認に出す）。
+- **選べるようにしたもの**（案件ごと・既定は基準どおり・帳票と根拠に印字）: 構造の種類（ラーメン／壁式）・同じ種類の部材が交わる所（東西が先／南北が先）・基礎梁と柱の取り合い（**既定は柱を通す**＝基礎梁は柱の面から面まで）・別の階の部材との重なり（判定する／しない）。CAD 画面「その他」→「積算の設定を変える」。床板の底面型枠は部材ごとに自動／計上する／計上しない。積算準備と読取確認に「底盤の可能性がある床板」（床板のうち最も低く高さ 0m 以下・名前に FS 等・地盤上。自動では変えない）。
+- **検証**: 独立期待値（製品コード不使用）678 部材が 6 組の設定すべてで一致（修正前は 120 不一致。実 HTTP → Redis → 処理担当）。実案件の複製（11-10 17:31 の退避）で手計算と部材別に 491 中 486 一致（残る 5 は 11-10 に記録済みの「接続部の面積を相手の元の形で測るか」の読みの違い・製品が計 1.24㎡ 少ない）。全体試験 **4,885 passed / 3 skipped・失敗 0**（`20211d8`）。画面の検証の入口 4 段とも終了 0（試験 1,015 passed）。実画面 1366・1920 とも 19 / 19・page error 0・意図しない書込 0。785 部材の多階の案件の再計算 274.9 秒（上限 1,800 秒。11-10 の計算の約 2 倍）。レビュー 1 回（9 件中 4 件反映・5 件は下の未確認）。
+- **反映**（06:20〜06:22 JST・`deploy.py`）: 直前に DB を退避（非公開 `/home/syou/backups/formwork-cad/quantity-options-20261111/pre-deploy-20261110T211852Z.sql.gz`）→ API と処理担当を止めて早送り統合 → 起動（API の停止 46.7 秒）→ 画面を検証済みのイメージ `sha256:61652cab9108…`（タグ `formwork-cad-frontend:quantity-options-20211d8`）へ → 未承認の 15 案件に要再計算の印。事後確認 16 項目すべて真。API・処理担当のイメージは不変（`e56384681c74`）。戻し先の画面のイメージは `formwork-cad-frontend:trial-live-20261110`（`6bc73ce5`）。
+- **数量の変化**（再計算した場合・11-10 の計算 → 今回）: エースベーカリー　排水処理棟 1,524.04 → 1,479.42㎡、0818排水処理棟 552.31 → 547.91㎡、則武 基礎伏図 644.70 → 647.21㎡、則武 土間伏図 357.90 → 355.65㎡、JWW積算検証 8,152.89 → 8,029.06㎡、基準の 157 部材は不変。檀社長が積算を実行するまで保存値は変わらない。
+- **判断したこと**（条文で読めない所・README に理由）: 同じ幅の柱と基礎梁は「同一幅の柱と梁等」として柱で面積によらず引く（含めない読みなら 11-06 の柱の例は 1.44 でなく 1.92㎡）／同じ種類の順序の既定は東西に長い部材が先／壁式構造の壁は WAL・HRW、床板は SLB・SLA・DOM。
+- お知らせの下書き `docs/customer-materials/notice-update-2026-11-11.md`（送信は翔さん。11-08・11-10 のお知らせが未送信なら 1 通に。冒頭に送る前の確認事項）。
+- 未確認・残したこと:
+  - 要再計算の印のツールチップの時刻が 9 時間ずれる（既存。API が時差の印の無い UTC を返し、画面が日本時間として読む。`frontend/src/features/calculation/RecalcBadge.tsx:40`・`frontend/src/app/projects/page.tsx:137`）。
+  - 文言: 要再計算の理由の文（`calculation_staleness.QUANTITY_SETTING_KEYS` の「同じ種類の部材が交わる所の順序」など）と設定の見出しの言い回しが違う／「基礎梁と柱の取り合い」の基準の箇所だけ「基準」が付かない／読取確認の理由の欄が 1366 幅で縦に長く折り返す／読取確認の種別に土間（DOM）・SLA の名前が無い（既存）。
+  - レビューで記録した 5 件: 0.5mm 未満の部材の輪郭が吸着で空になると前の立体が残る／自己交差のある輪郭の修復で増えた頂点を小数 4 桁に丸めると計算失敗になり得る（失敗は表に出る）／1 回の積算で設定を段ごとに読み直す／設定の画面が積算準備をまるごと読む／積算準備の床板の高さの丸めが立体と最大 0.25mm 違う。
+  - 壁と床板の多い案件の再計算が重くなった（49 部材の案件で 18〜20 秒 → 74 秒。同じ種類どうしの減算と別の階の相手の分）。上限には遠いが、大きい壁式の案件では測り直す。
+  - 公開 URL のログイン後の画面（同じイメージを隔離で確認済み）、帳票（Excel/PDF）の実出力の目視、壁式構造での柱・基礎梁・階またぎの独立期待値、1440 幅。
+  - 前の項目から継続: `tests/conftest.py` の排他、`export_project_excel` の呼び出し元なし、頁分類と一括取込の終了時の Traceback、ngrok の設定ハッシュの不一致。
+- 次の一手: 翔さんがお知らせを送る（送る前に公開 URL で積算準備のチップと「積算の設定を変える」を確かめる）。檀社長が各案件で積算を実行し、底盤の候補を選ぶ。上の未確認のうち時刻のずれと文言は、次の画面の更新でまとめて直す。
 
 ## 2026-11-11 01:00 JST: 「全部着手」の 4 件（commit/push・実 AI 試験・数量の照合・再発防止）
 
@@ -532,7 +544,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-quantity-options-plan.md**（原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md。数量の過大分の修正〔端数・同じ種類の壁と床板・階をまたぐ判定〕と、判断が分かれる扱いの選択肢化〔構造の種類・交わる所の向き・基礎梁と柱・階をまたぐ判定・底盤〕。実装は worktree `~/worktrees/formwork-cad/quantity-options`〔branch feat/quantity-options〕で行う＝公開中の backend は本体の作業ツリーを読むため本体では編集しない）
+- **completed_implementation_plan（2026-11-11 翔さん承認・同日 06:22 JST に公開環境へ反映）: docs/plans/2026-11-11-quantity-options-plan.md**（記録 docs/verification/2026-11-11-quantity-options/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md。数量の過大分の修正〔端数・同じ種類の壁と床板・階をまたぐ判定〕と、判断が分かれる扱いの選択肢化〔構造の種類・交わる所の向き・基礎梁と柱・階をまたぐ判定・底盤〕。実装は worktree `~/worktrees/formwork-cad/quantity-options`〔branch feat/quantity-options〕で行う＝公開中の backend は本体の作業ツリーを読むため本体では編集しない）
 - completed_recovery_record: **docs/verification/2026-11-10-trial-live-recovery/README.md**（公開反映の復旧。2026-11-10 翔さん「前進して復旧」「推奨どおりで実行」で実施・完了。手順は適用前に書面化して反証レビューを通した。plan mode の画面承認は挟んでいない）
 - active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）
 - completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
