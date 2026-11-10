@@ -27,6 +27,7 @@ import {
     dxfImportUnitWarning,
     dxfHeightMissingMessage,
     DXF_REFRESH_FAILED_MESSAGE,
+    MAX_DRAWING_FILE_BYTES,
 } from '@/lib/drawing-file-formats';
 
 interface AIVisionImportPanelProps {
@@ -634,7 +635,7 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                         <div>
                             <div className="text-2xl mb-2">📤</div>
                             <div className="text-sm font-medium">クリックまたはドラッグ＆ドロップ</div>
-                            <div className="text-xs text-gray-500 mt-1">{DRAWING_FORMATS_LABEL}（最大300MB）</div>
+                            <div className="text-xs text-gray-500 mt-1">{DRAWING_FORMATS_LABEL}（最大{Math.floor(MAX_DRAWING_FILE_BYTES / 1024 / 1024)}MB）</div>
                             <div className="text-xs text-gray-500">JWWは原本のままAI読取。DXFは現在の階へ直接取込</div>
                         </div>
                     )}

@@ -33,7 +33,9 @@ import {
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
 const CLASSIFY_MAX_STATUS_FAILURES = 10;
-const CLASSIFY_MAX_WAIT_MS = 10 * 60 * 1000;
+// 頁の判定は 1 頁ずつ進む（100 頁を超える図面では 10 分を超える）。待ち時間そのものに上限は置かず、
+// 進み具合が変わらなくなった時だけ手動の選択へ切り替える（取込の進捗カードと同じ「5 分間更新なし」）。
+const CLASSIFY_STALL_MS = 5 * 60 * 1000;
 
 type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
 
@@ -226,9 +228,10 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             // 過去の判定キャッシュがあれば即時表示し、新判定は完了後に上書き
             if (res.cached_page_roles) applyClassification(res.cached_page_roles);
             if (res.task_id) {
-                // 分類タスクを軽量ポーリング（取込と違い数十秒・完了で頁一覧を更新）
-                // 手動選択へ落とせば取込は続けられるので、確認できない時は待ち続けない
-                const startedAt = Date.now();
+                // 分類タスクを軽量ポーリング（1 頁あたり数秒・完了で頁一覧を更新）
+                // 手動選択へ落とせば取込は続けられるので、進まなくなった時は待ち続けない
+                let lastChangeAt = Date.now();
+                let lastSignature = '';
                 let statusFailures = 0;
                 for (;;) {
                     await new Promise(r => setTimeout(r, CLASSIFY_POLL_INTERVAL_MS));
@@ -254,8 +257,15 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                         applyClassification(null);
                         break;
                     }
-                    if (Date.now() - startedAt > CLASSIFY_MAX_WAIT_MS) {
-                        toast.warning('AI判定に時間がかかっているため、全頁を手動で選択してください');
+                    const signature = JSON.stringify([
+                        task.status, task.result?.progress, task.result?.message, task.result?.ai_note,
+                    ]);
+                    if (signature !== lastSignature) {
+                        lastSignature = signature;
+                        lastChangeAt = Date.now();
+                    }
+                    if (Date.now() - lastChangeAt > CLASSIFY_STALL_MS) {
+                        toast.warning('AI判定が5分間進んでいないため、全頁を手動で選択してください');
                         applyClassification(null);
                         break;
                     }

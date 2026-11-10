@@ -205,14 +205,30 @@ describe('ImportWizardの頁判定の待ち方', () => {
         expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
     });
 
-    it('判定が終わらなければ 10 分で手動選択へ', async () => {
-        mocks.getTaskStatus.mockResolvedValue({ status: 'RUNNING' });
+    it('進み具合が 5 分変わらなければ手動選択へ', async () => {
+        mocks.getTaskStatus.mockResolvedValue({ status: 'RUNNING', result: { progress: 40, message: '3/8頁目' } });
         await startClassify();
 
-        await act(async () => { await vi.advanceTimersByTimeAsync(9 * 60 * 1000); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(4 * 60 * 1000); });
         expect(mocks.toastWarning).not.toHaveBeenCalled();
-        await act(async () => { await vi.advanceTimersByTimeAsync(61 * 1000 + POLL_MS); });
+        // 最初の確認（開始の POLL_MS 後）から数えて 5 分を超えた、次の確認で切り替わる
+        await act(async () => { await vi.advanceTimersByTimeAsync(61 * 1000 + 2 * POLL_MS); });
+        expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('5分間進んでいない'));
         expect(mocks.toastWarning).toHaveBeenCalledWith(MANUAL);
         expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+    });
+
+    it('頁数の多い図面は、進んでいる限り 10 分を超えても待つ', async () => {
+        // 100 頁を超える図面の判定は 10 分を超える。待ち時間そのものでは打ち切らない
+        let page = 0;
+        mocks.getTaskStatus.mockImplementation(async () => {
+            page += 1;
+            return { status: 'RUNNING', result: { progress: Math.min(99, page), message: `${page}/128頁目の種類を判定しています` } };
+        });
+        await startClassify();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(25 * 60 * 1000); });
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+        expect(screen.getByText(/AIが頁の種類を判定中/)).toBeInTheDocument();
     });
 });
