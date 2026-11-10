@@ -207,20 +207,34 @@ def test_tiled_meaning_conflicts_keep_both_evidence_candidates():
     assert ImportPipelineService._resolve_member_level(member["input_evidence"], 2.4) == (0.0, "unresolved")
 
 
-@pytest.mark.parametrize("rotation", [0, 90])
-def test_pdf_word_box_matches_the_rendered_page_rotation(rotation):
+@pytest.mark.parametrize("pagesize", [(200, 200), (300, 200), (200, 300)])
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_pdf_word_box_matches_the_rendered_page_rotation(rotation, pagesize):
+    """文字の枠は、AI へ渡す画像（回転を反映して描いた頁）と同じ向き・同じ縮尺で返ること。
+
+    正方形でない頁を 90・270 度回して持つ PDF（A3 横の図面で普通にある）で、幅と高さを
+    取り違えると位置がずれ、頁の端の文字が欠ける。端に置いた文字まで全部返ることを確かめる。
+    """
     from pdf2image import convert_from_bytes
     from reportlab.pdfgen import canvas
     stream = BytesIO()
-    pdf = canvas.Canvas(stream, pagesize=(200, 200))
+    pdf = canvas.Canvas(stream, pagesize=pagesize)
     pdf.setPageRotation(rotation)
-    pdf.drawString(40, 100, "H2400")
+    # reportlab は 90・270 度の時に用紙の幅と高さを入れ替えて持つ。文字はその枠の中（回す前の座標）に置く
+    box = pagesize if rotation % 180 == 0 else pagesize[::-1]
+    marks = {"H2400": (40, 100), "XA1": (box[0] - 40, box[1] - 30), "YA7": (10, 12)}
+    for text, (x, y) in marks.items():
+        pdf.drawString(x, y, text)
     pdf.save()
     data = stream.getvalue()
-    word = next(w for w in ImportPipelineService._extract_pdf_text_evidence(data, 1) if w["text"] == "H2400")
+    words = {w["text"]: w for w in ImportPipelineService._extract_pdf_text_evidence(data, 1)}
+    assert set(marks) <= set(words)
     image = convert_from_bytes(data, dpi=72, first_page=1, last_page=1)[0].convert("L")
-    bbox = [int(n * (image.width if i % 2 == 0 else image.height)) for i, n in enumerate(word["bbox_2d"])]
-    assert image.crop(tuple(bbox)).getextrema()[0] < 100
+    for text in marks:
+        box = words[text]["bbox_2d"]
+        assert all(0 <= n <= 1 for n in box)
+        bbox = [int(n * (image.width if i % 2 == 0 else image.height)) for i, n in enumerate(box)]
+        assert image.crop(tuple(bbox)).getextrema()[0] < 100, text
 
 
 def test_pdf_text_timeout_preserves_image_only_import(monkeypatch):

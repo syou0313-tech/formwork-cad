@@ -574,10 +574,22 @@ class ImportPipelineService:
                 if target.stat().st_size > 2_000_000:
                     return []
                 document = ET.fromstring(target.read_bytes())
+                info = subprocess.run(
+                    ["pdfinfo", "-f", str(page), "-l", str(page), str(source)],
+                    check=True, timeout=8, capture_output=True, text=True,
+                ).stdout
+                rotation = re.search(r"^Page\s+\d+\s+rot:\s+(-?\d+)", info, re.MULTILINE)
+                rotated_quarter = bool(rotation) and int(rotation.group(1)) % 180 == 90
             page_node = next(node for node in document.iter() if node.tag.rsplit("}", 1)[-1] == "page")
             width, height = float(page_node.attrib["width"]), float(page_node.attrib["height"])
             if width <= 0 or height <= 0:
                 return []
+            # 横向きの図面を「縦置き＋回転」で持つ PDF（Distiller などの既定）は、文字の座標が
+            # 回した後の向きで出るのに、page の幅と高さは回す前のまま出る。そのまま割ると、位置が
+            # 縦横とも別の倍率でずれ、幅をはみ出す右側の文字は捨てられる（実図面の A3 横で実測:
+            # 795 語中 145 語が欠け、通り芯の記号の位置が 0.08〜0.23 ずれた）。画像と同じ向きの枠で割る。
+            if rotated_quarter:
+                width, height = height, width
             words: list[dict[str, Any]] = []
             text_length = 0
             for node in page_node.iter():
