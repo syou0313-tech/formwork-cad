@@ -4,13 +4,14 @@
 この探りは、PDF の文字の層から取り出した符号の一覧（番号・符号・位置）を先に渡し、
 AI には「番号ごとに、種類・向き・両端の位置」だけを短い形で答えさせる。
 
-使い方（外側の lean_probe.py が呼ぶ）: /app/uploads/probe/job.json を読み、結果を同じ場所へ書く。
+使い方（外側の lean_probe.py が呼ぶ）: /app/uploads/probe/ の依頼（環境変数 PROBE_JOB のファイル）を読み、結果を同じ場所へ書く。
 外へ送るのは、頁の画像と符号の一覧だけ。キーは製品の設定から読み、表示しない。
 """
 import asyncio
 import io
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -74,7 +75,7 @@ def overlay(image_bytes, labels, members, path):
 
 
 async def main():
-    job = json.loads((PROBE / "job.json").read_text())
+    job = json.loads((PROBE / os.environ.get("PROBE_JOB", "job.json")).read_text())
     image = (PROBE / job["image"]).read_bytes()
     labels = job["labels"]
     crop = job.get("crop")  # [x0, y0, x1, y1]（頁に対する割合）。一部だけ読ませる時

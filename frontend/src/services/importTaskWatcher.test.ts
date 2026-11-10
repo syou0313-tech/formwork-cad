@@ -82,6 +82,37 @@ describe('importTaskWatcher', () => {
         expect(sessionStorage.getItem('formwork.activeImportTask')).toContain('task-offline');
     });
 
+    it('AI の応答待ちの実況が変わっている間は、進捗が同じでも詰まった扱いにしない', async () => {
+        // 処理担当は AI の応答を受け取っている間、30 秒ごとに ai_note（経過）だけを書き換える。
+        // 進捗の % と文は 10 分近く変わらない。これを「5分間更新なし」と数えると、利用者が読取の途中で中止してしまう
+        let seconds = 0;
+        mocks.getTaskStatus.mockImplementation(async () => {
+            seconds += 2;
+            const note = `AIが図面を読んでいます（${Math.floor(seconds / 30) * 30}秒経過）`;
+            return { status: 'RUNNING', result: { progress: 15, phase: 'AI_EXTRACT', message: '解析しています', ai_note: note } };
+        });
+        importTaskWatcher.start({ taskId: 'task-long', projectId: 'project-1', floorId: 'floor-1' });
+
+        await vi.advanceTimersByTimeAsync(9 * 60 * 1000);
+
+        const last = mocks.setActiveImportTask.mock.lastCall?.[0];
+        expect(last).toEqual(expect.objectContaining({ taskId: 'task-long', status: 'RUNNING', stalledSince: null }));
+        expect(last.lastResult.ai_note).toContain('経過');
+    });
+
+    it('実況も進捗も 5 分変わらなければ、詰まっている可能性として示す', async () => {
+        mocks.getTaskStatus.mockResolvedValue({
+            status: 'RUNNING',
+            result: { progress: 15, phase: 'AI_EXTRACT', message: '解析しています', ai_note: 'AIが図面を読んでいます（30秒経過）' },
+        });
+        importTaskWatcher.start({ taskId: 'task-stuck', projectId: 'project-1', floorId: 'floor-1' });
+
+        await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+        expect(mocks.setActiveImportTask.mock.lastCall?.[0].stalledSince).toBeNull();
+        await vi.advanceTimersByTimeAsync(70 * 1000);
+        expect(mocks.setActiveImportTask.mock.lastCall?.[0].stalledSince).toEqual(expect.any(Number));
+    });
+
     it('通信が戻れば同じタスクの監視へ復帰し、取得不能表示を解除する', async () => {
         mocks.getTaskStatus
             .mockRejectedValueOnce(new Error('offline'))

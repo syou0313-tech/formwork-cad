@@ -51,10 +51,12 @@ def run(args):
             x, y = (x - crop[0]) / (crop[2] - crop[0]), (y - crop[1]) / (crop[3] - crop[1])
         labels.append({"i": index, "s": symbol["text"], "x": round(x, 4), "y": round(y, 4), "r": symbol.get("r", 0)})
     job = {"label": args.label, "image": image_name, "labels": labels, "crop": crop, "use_pro": not args.flash}
-    (shared / "job.json").write_text(json.dumps(job, ensure_ascii=False))
+    job_name = f"job-{args.label}.json"  # 同時に複数を走らせても混ざらないよう、依頼は名前ごとに分ける
+    (shared / job_name).write_text(json.dumps(job, ensure_ascii=False))
     print(json.dumps({"label": args.label, "labels": len(labels), "crop": crop}, ensure_ascii=False), flush=True)
     inner = (HERE / "lean_probe_inner.py").read_text()
-    done = subprocess.run(["docker", "exec", "-i", worker, "python", "-B", "-"], input=inner, capture_output=True, text=True)
+    done = subprocess.run(["docker", "exec", "-i", "-e", f"PROBE_JOB={job_name}", worker, "python", "-B", "-"],
+                          input=inner, capture_output=True, text=True)
     usage = [line for line in done.stderr.splitlines() if "AI usage:" in line]
     print(done.stdout.strip()[-600:])
     for line in usage:
@@ -64,10 +66,10 @@ def run(args):
         return done.returncode
     PRIVATE.mkdir(parents=True, exist_ok=True)
     PRIVATE.chmod(0o700)
-    for name in (f"out-{args.label}.json", f"overlay-{args.label}.png", "job.json"):
+    for name in (f"out-{args.label}.json", f"overlay-{args.label}.png", job_name):
         source = shared / name
         if source.exists():
-            target = PRIVATE / (f"probe-job-{args.label}.json" if name == "job.json" else f"probe-{name}")
+            target = PRIVATE / f"probe-{name}"
             shutil.copyfile(source, target)
             target.chmod(0o600)
     (PRIVATE / f"probe-usage-{args.label}.txt").write_text("\n".join(usage) + "\n")
