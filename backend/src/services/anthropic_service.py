@@ -3,7 +3,9 @@ import asyncio
 import base64
 import json
 import io
+import logging
 import math
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -12,6 +14,21 @@ from PIL import Image
 
 from src.config import settings
 from src.core.error_codes import user_message
+
+logger = logging.getLogger(__name__)
+
+# 使用量として記録する項目（提供元の usage のうち、数え方の決まっているものだけ）
+_USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _merge_usage(usage: dict[str, int], reported: Any) -> None:
+    """提供元が途中で知らせる使用量を上書きで集める（出力は累計で届く）。数でない値は捨てる。"""
+    if not isinstance(reported, dict):
+        return
+    for key in _USAGE_KEYS:
+        value = reported.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            usage[key] = value
 
 
 def normalize_schema(schema: Any) -> dict[str, Any]:
@@ -190,6 +207,8 @@ class AnthropicService:
                     chunks: list[str] = []
                     stop_reason = None
                     message_complete = False
+                    usage: dict[str, int] = {}
+                    started = time.monotonic()
                     async with client.stream("POST", "https://api.anthropic.com/v1/messages",
                                              headers=headers, json=payload) as response:
                         if response.status_code in {429, 529}:
@@ -209,6 +228,9 @@ class AnthropicService:
                             if not isinstance(event, dict):
                                 return self._failure("E_AI_PARSE")
                             kind = event.get("type")
+                            if kind == "message_start":
+                                message = event.get("message")
+                                _merge_usage(usage, message.get("usage") if isinstance(message, dict) else None)
                             if kind == "error":
                                 return self._failure("E_AI_PARSE", "AI応答の途中でエラーが発生しました。再試行してください")
                             if kind in {"content_block_delta", "message_delta"}:
@@ -221,8 +243,15 @@ class AnthropicService:
                                     chunks.append(delta["text"])
                                 elif kind == "message_delta":
                                     stop_reason = delta.get("stop_reason")
+                                    _merge_usage(usage, event.get("usage"))
                             elif kind == "message_stop":
                                 message_complete = True
+                    # 通常の取込には費用の歯止めが無い。少なくとも 1 要求ごとの使用量と所要時間を残す
+                    # （図面の中身・指示文・キーは書かない）。途中で切れた要求も課金されるので、判定の前に書く。
+                    logger.info(
+                        "AI usage: model=%s stop_reason=%s complete=%s elapsed=%.1fs image_bytes=%d usage=%s",
+                        model, stop_reason, message_complete, time.monotonic() - started, len(image_data),
+                        json.dumps(usage, sort_keys=True))
                     if stop_reason == "max_tokens":
                         return self._failure("E_AI_TRUNCATED")
                     if not message_complete or stop_reason != "end_turn":
