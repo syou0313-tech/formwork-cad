@@ -1,0 +1,44 @@
+{
+ "1F-cross_on": {
+  "members": 48,
+  "pipeline_s": 4.18,
+  "face_contacts_s": 0.23,
+  "sum_area": 932.4,
+  "status": "success"
+ },
+ "1F-cross_off": {
+  "members": 48,
+  "pipeline_s": 2.66,
+  "face_contacts_s": 0.21,
+  "sum_area": 932.4,
+  "status": "success"
+ },
+ "3F-cross_on": {
+  "members": 282,
+  "pipeline_s": 59.51,
+  "face_contacts_s": 14.93,
+  "sum_area": 4949.04,
+  "status": "success"
+ },
+ "3F-cross_off": {
+  "members": 282,
+  "pipeline_s": 56.42,
+  "face_contacts_s": 10.33,
+  "sum_area": 4949.04,
+  "status": "success"
+ },
+ "5F-cross_on": {
+  "members": 516,
+  "pipeline_s": 102.18,
+  "face_contacts_s": 22.45,
+  "sum_area": 8965.68,
+  "status": "success"
+ },
+ "5F-cross_off": {
+  "members": 516,
+  "pipeline_s": 107.93,
+  "face_contacts_s": 19.11,
+  "sum_area": 8965.68,
+  "status": "success"
+ }
+}

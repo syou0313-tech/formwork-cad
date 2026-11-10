@@ -1,0 +1,453 @@
+### BATCH_DIFF target=WAL cross_floor=True
+Update on members m  (cost=13224.79..13430.71 rows=0 width=0)
+  CTE diffs
+    ->  GroupAggregate  (cost=13212.14..13224.52 rows=45 width=912)
+          Group Key: m_1.id
+          ->  Sort  (cost=13212.14..13212.26 rows=45 width=1760)
+                Sort Key: m_1.id, m_2.id
+                ->  Nested Loop Left Join  (cost=7.11..13210.91 rows=45 width=1760)
+                      Join Filter: ((m_2.id <> m_1.id) AND (m_2.solid_geometry &&& m_1.net_geometry) AND ((m_2.floor_id = m_1.floor_id) OR (round((COALESCE(f_1.elevation, '0'::double precision))::numeric, 3) <> round((COALESCE(f.elevation, '0'::double precision))::numeric, 3))) AND (((m_2.type)::text <> (m_1.type)::text) OR (ROW(CASE WHEN ((st_xmax((m_2.solid_geometry)::box3d) - st_xmin((m_2.solid_geometry)::box3d)) >= (st_ymax((m_2.solid_geometry)::box3d) - st_ymin((m_2.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_2.solid_geometry)::box3d), st_xmin((m_2.solid_geometry)::box3d), m_2.id) < ROW(CASE WHEN ((st_xmax((m_1.solid_geometry)::box3d) - st_xmin((m_1.solid_geometry)::box3d)) >= (st_ymax((m_1.solid_geometry)::box3d) - st_ymin((m_1.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_1.solid_geometry)::box3d), st_xmin((m_1.solid_geometry)::box3d), m_1.id))))
+                      ->  Hash Join  (cost=5.96..174.51 rows=45 width=1772)
+                            Hash Cond: (m_1.floor_id = f.id)
+                            ->  Bitmap Heap Scan on members m_1  (cost=4.84..173.17 rows=45 width=1764)
+                                  Recheck Cond: ((type)::text = 'WAL'::text)
+                                  Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision))
+                                  ->  Bitmap Index Scan on ix_members_type  (cost=0.00..4.83 rows=90 width=0)
+                                        Index Cond: ((type)::text = 'WAL'::text)
+                            ->  Hash  (cost=1.06..1.06 rows=5 width=24)
+                                  ->  Seq Scan on floors f  (cost=0.00..1.06 rows=5 width=24)
+                                        Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+                      ->  Materialize  (cost=1.15..229.40 rows=179 width=908)
+                            ->  Hash Join  (cost=1.15..228.50 rows=179 width=908)
+                                  Hash Cond: (m_2.floor_id = f_1.id)
+                                  ->  Seq Scan on members m_2  (cost=0.03..226.50 rows=179 width=900)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = ANY ('{FND,FGB,PIT,COL,GIR,BEM,SLA,SLB,DOM,WAL}'::text[])))
+                                  ->  Hash  (cost=1.06..1.06 rows=5 width=24)
+                                        ->  Seq Scan on floors f_1  (cost=0.00..1.06 rows=5 width=24)
+                                              Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+  ->  Nested Loop  (cost=0.28..206.19 rows=45 width=110)
+        ->  CTE Scan on diffs d  (cost=0.00..0.90 rows=45 width=120)
+        ->  Index Scan using members_pkey on members m  (cost=0.28..4.56 rows=1 width=22)
+              Index Cond: (id = d.id)
+
+### BATCH_DIFF target=GIR cross_floor=True
+Update on members m  (cost=27448.74..27668.06 rows=0 width=0)
+  CTE diffs
+    ->  GroupAggregate  (cost=27418.60..27445.55 rows=98 width=912)
+          Group Key: m_1.id
+          ->  Sort  (cost=27418.60..27418.85 rows=98 width=1760)
+                Sort Key: m_1.id, m_2.id
+                ->  Nested Loop Left Join  (cost=1.27..27415.36 rows=98 width=1760)
+                      Join Filter: ((m_2.id <> m_1.id) AND (m_2.solid_geometry &&& m_1.net_geometry) AND ((m_2.floor_id = m_1.floor_id) OR (round((COALESCE(f_1.elevation, '0'::double precision))::numeric, 3) <> round((COALESCE(f.elevation, '0'::double precision))::numeric, 3))) AND (((m_2.type)::text <> (m_1.type)::text) OR (ROW(CASE WHEN ((st_xmax((m_2.solid_geometry)::box3d) - st_xmin((m_2.solid_geometry)::box3d)) >= (st_ymax((m_2.solid_geometry)::box3d) - st_ymin((m_2.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_2.solid_geometry)::box3d), st_xmin((m_2.solid_geometry)::box3d), m_2.id) < ROW(CASE WHEN ((st_xmax((m_1.solid_geometry)::box3d) - st_xmin((m_1.solid_geometry)::box3d)) >= (st_ymax((m_1.solid_geometry)::box3d) - st_ymin((m_1.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_1.solid_geometry)::box3d), st_xmin((m_1.solid_geometry)::box3d), m_1.id))))
+                      ->  Nested Loop  (cost=0.14..228.97 rows=98 width=1772)
+                            ->  Seq Scan on members m_1  (cost=0.00..225.19 rows=98 width=1764)
+                                  Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = 'GIR'::text))
+                            ->  Memoize  (cost=0.14..0.28 rows=1 width=24)
+                                  Cache Key: m_1.floor_id
+                                  Cache Mode: logical
+                                  ->  Index Scan using floors_pkey on floors f  (cost=0.13..0.27 rows=1 width=24)
+                                        Index Cond: (id = m_1.floor_id)
+                                        Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+                      ->  Materialize  (cost=1.12..229.96 rows=173 width=908)
+                            ->  Hash Join  (cost=1.12..229.09 rows=173 width=908)
+                                  Hash Cond: (m_2.floor_id = f_1.id)
+                                  ->  Seq Scan on members m_2  (cost=0.00..227.12 rows=173 width=900)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = ANY ('{FND,FGB,PIT,COL,GIR}'::text[])))
+                                  ->  Hash  (cost=1.06..1.06 rows=5 width=24)
+                                        ->  Seq Scan on floors f_1  (cost=0.00..1.06 rows=5 width=24)
+                                              Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+  ->  Hash Join  (cost=3.19..222.50 rows=98 width=110)
+        Hash Cond: (m.id = d.id)
+        ->  Seq Scan on members m  (cost=0.00..216.16 rows=516 width=22)
+        ->  Hash  (cost=1.96..1.96 rows=98 width=120)
+              ->  CTE Scan on diffs d  (cost=0.00..1.96 rows=98 width=120)
+
+### FACE_CONTACTS_ONE_FLOOR floor=3F cross_floor=True
+Nested Loop Left Join  (cost=7674172.98..7674809.44 rows=1 width=295)
+  CTE opening_faces
+    ->  Nested Loop  (cost=72.69..166.45 rows=4000 width=64)
+          ->  Nested Loop  (cost=72.06..85.82 rows=4 width=64)
+                ->  Seq Scan on floors f  (cost=0.00..1.07 rows=1 width=16)
+                      Filter: ((id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid) AND (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid))
+                ->  Hash Join  (cost=72.06..84.71 rows=4 width=80)
+                      Hash Cond: (o.member_id = m.id)
+                      ->  Seq Scan on openings o  (cost=0.00..12.10 rows=209 width=64)
+                            Filter: (geometry IS NOT NULL)
+                      ->  Hash  (cost=71.94..71.94 rows=10 width=32)
+                            ->  Bitmap Heap Scan on members m  (cost=10.11..71.94 rows=10 width=32)
+                                  Recheck Cond: (((type)::text = 'WAL'::text) AND (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid))
+                                  Filter: (NOT COALESCE(is_deleted, false))
+                                  ->  BitmapAnd  (cost=10.11..10.11 rows=20 width=0)
+                                        ->  Bitmap Index Scan on ix_members_type  (cost=0.00..4.83 rows=90 width=0)
+                                              Index Cond: ((type)::text = 'WAL'::text)
+                                        ->  Bitmap Index Scan on ix_members_floor_id_is_deleted  (cost=0.00..5.03 rows=117 width=0)
+                                              Index Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+          ->  Function Scan on st_dump d  (cost=0.62..10.62 rows=1000 width=32)
+  CTE scope_members
+    ->  Hash Join  (cost=1.12..6425.17 rows=158 width=65)
+          Hash Cond: (m_1.floor_id = f_1.id)
+          Join Filter: ((m_1.floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid) OR EXISTS(SubPlan 2))
+          ->  Seq Scan on members m_1  (cost=0.00..223.90 rows=258 width=896)
+                Filter: ((NOT COALESCE(is_deleted, false)) AND (solid_geometry IS NOT NULL) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision))
+          ->  Hash  (cost=1.06..1.06 rows=5 width=24)
+                ->  Seq Scan on floors f_1  (cost=0.00..1.06 rows=5 width=24)
+                      Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+          SubPlan 2
+            ->  Nested Loop  (cost=5.03..193.68 rows=1 width=0)
+                  ->  Bitmap Heap Scan on members o_1  (cost=5.03..192.54 rows=1 width=16)
+                        Recheck Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+                        Filter: ((NOT COALESCE(is_deleted, false)) AND (solid_geometry &&& m_1.solid_geometry))
+                        ->  Bitmap Index Scan on ix_members_floor_id_is_deleted  (cost=0.00..5.03 rows=117 width=0)
+                              Index Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+                  ->  Seq Scan on floors fo  (cost=0.00..1.14 rows=1 width=16)
+                        Filter: ((id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid) AND (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid) AND (round((COALESCE(elevation, '0'::double precision))::numeric, 3) <> round((COALESCE(f_1.elevation, '0'::double precision))::numeric, 3)))
+  CTE box_flags
+    ->  Hash Join  (cost=5.13..552.66 rows=158 width=67)
+          Hash Cond: (m_2.id = sm.id)
+          ->  Seq Scan on members m_2  (cost=0.00..216.16 rows=516 width=1744)
+          ->  Hash  (cost=3.16..3.16 rows=158 width=65)
+                ->  CTE Scan on scope_members sm  (cost=0.00..3.16 rows=158 width=65)
+  CTE member_face_sources
+    ->  Hash Join  (cost=5.13..3023.32 rows=121 width=3790)
+          Hash Cond: (m_3.id = bf_1.id)
+          Join Filter: (bf_1.is_own OR ((m_3.type)::text = ANY ('{GIR,BEM,FGB,SLB,SLA}'::text[])))
+          ->  Seq Scan on members m_3  (cost=0.00..216.16 rows=516 width=3756)
+          ->  Hash  (cost=3.16..3.16 rows=158 width=50)
+                ->  CTE Scan on box_flags bf_1  (cost=0.00..3.16 rows=158 width=50)
+          SubPlan 6
+            ->  Seq Scan on openings o_2  (cost=0.00..12.10 rows=209 width=16)
+                  Filter: (geometry IS NOT NULL)
+          SubPlan 7
+            ->  Function Scan on st_dumppoints p_1  (cost=12.50..802.50 rows=1000 width=0)
+                  Filter: ((st_x(geom) <> ALL (ARRAY[st_xmin((m_3.solid_geometry)::box3d), st_xmax((m_3.solid_geometry)::box3d)])) OR (st_y(geom) <> ALL (ARRAY[st_ymin((m_3.solid_geometry)::box3d), st_ymax((m_3.solid_geometry)::box3d)])) OR (st_z(geom) <> ALL (ARRAY[st_zmin((m_3.solid_geometry)::box3d), st_zmax((m_3.solid_geometry)::box3d)])))
+          SubPlan 8
+            ->  Function Scan on st_dump d_1  (cost=0.62..788.13 rows=1000 width=0)
+                  Filter: ((geometrytype(geom) <> ALL ('{POLYGON,TRIANGLE}'::text[])) OR ((st_xmin((geom)::box3d) <> st_xmax((geom)::box3d)) AND (st_ymin((geom)::box3d) <> st_ymax((geom)::box3d)) AND (st_zmin((geom)::box3d) <> st_zmax((geom)::box3d))))
+  CTE side_faces
+    ->  Hash Join  (cost=85723.00..7663745.97 rows=1 width=247)
+          Hash Cond: (fd.id = bf_2.id)
+          ->  Subquery Scan on fd  (cost=85717.86..7663645.34 rows=122 width=264)
+                Filter: ((st_geometrytype(fd.face_geom) = ANY ('{ST_Polygon,ST_Triangle}'::text[])) AND (fd.normalize_wall_faces OR (COALESCE(fd.merged_area, pg_temp.calc_3d_polygon_area(fd.face_geom)) > '0.0001'::double precision)) AND CASE WHEN fd.normalize_wall_faces THEN (fd.merged_area > '0'::double precision) ELSE (pg_temp.calc_3d_polygon_area(fd.face_geom) > '0.0001'::double precision) END AND (st_z(COALESCE(fd.merged_normal, (SubPlan 21))) < '0.9'::double precision) AND ((abs(st_z(COALESCE(fd.merged_normal, (SubPlan 19)))) < '0.9'::double precision) OR ((st_z(COALESCE(fd.merged_normal, (SubPlan 20))) < '-0.9'::double precision) AND ((fd.type)::text = ANY ('{GIR,BEM,SLA,SLB,FGB}'::text[])))))
+                ->  WindowAgg  (cost=85717.86..89952.84 rows=242000 width=264)
+                      ->  Sort  (cost=85717.84..86322.84 rows=242000 width=256)
+                            Sort Key: m_4.id
+                            ->  Nested Loop  (cost=0.25..6173.42 rows=242000 width=256)
+                                  ->  CTE Scan on member_face_sources m_4  (cost=0.00..2.42 rows=121 width=216)
+                                  ->  Append  (cost=0.25..31.00 rows=2000 width=72)
+                                        ->  Function Scan on wall_planar_faces w  (cost=0.25..10.25 rows=1000 width=72)
+                                        ->  Function Scan on st_dump d_3  (cost=0.75..10.75 rows=1000 width=72)
+                SubPlan 21
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_11  (cost=0.25..10.25 rows=1000 width=32)
+                SubPlan 19
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_9  (cost=0.25..10.25 rows=1000 width=32)
+                SubPlan 20
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_10  (cost=0.25..10.25 rows=1000 width=32)
+          ->  Hash  (cost=3.16..3.16 rows=158 width=18)
+                ->  CTE Scan on box_flags bf_2  (cost=0.00..3.16 rows=158 width=18)
+          SubPlan 10
+            ->  Function Scan on planar_face_metrics  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 11
+            ->  Function Scan on planar_face_metrics planar_face_metrics_1  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 12
+            ->  Function Scan on planar_face_metrics planar_face_metrics_2  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 13
+            ->  Function Scan on planar_face_metrics planar_face_metrics_3  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 14
+            ->  Function Scan on planar_face_metrics planar_face_metrics_4  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 15
+            ->  Function Scan on planar_face_metrics planar_face_metrics_5  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 16
+            ->  Function Scan on planar_face_metrics planar_face_metrics_6  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 17
+            ->  Function Scan on planar_face_metrics planar_face_metrics_7  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 18
+            ->  Function Scan on planar_face_metrics planar_face_metrics_8  (cost=0.25..10.25 rows=1000 width=32)
+  CTE mlit_side_regions
+    ->  CTE Scan on side_faces sf_1  (cost=0.00..10.64 rows=1 width=328)
+          Filter: (is_box AND (face_kind = 'side'::text) AND ((type)::text = ANY ('{GIR,BEM,FGB,SLB,SLA}'::text[])) AND (((st_xmin((face_geom)::box3d) = st_xmax((face_geom)::box3d)) AND (abs(st_x(outward_normal)) > '0.999999'::double precision)) OR ((st_ymin((face_geom)::box3d) = st_ymax((face_geom)::box3d)) AND (abs(st_y(outward_normal)) > '0.999999'::double precision))))
+          SubPlan 23
+            ->  Index Only Scan using ix_openings_member_id on openings o_3  (cost=0.14..8.16 rows=1 width=0)
+                  Index Cond: (member_id = sf_1.id)
+  CTE mlit_beam_contacts
+    ->  Hash Join  (cost=162.45..181.40 rows=1 width=153)
+          Hash Cond: (sb.id = s.id)
+          Join Filter: ((s.solid_geometry &&& b.face_geom) AND CASE WHEN (b.axis = 'x'::text) THEN CASE WHEN (b.direction > '0'::double precision) THEN ((st_xmax((s.solid_geometry)::box3d) > b.plane) AND (st_xmin((s.solid_geometry)::box3d) <= b.plane)) ELSE ((st_xmin((s.solid_geometry)::box3d) < b.plane) AND (st_xmax((s.solid_geometry)::box3d) >= b.plane)) END ELSE CASE WHEN (b.direction > '0'::double precision) THEN ((st_ymax((s.solid_geometry)::box3d) > b.plane) AND (st_ymin((s.solid_geometry)::box3d) <= b.plane)) ELSE ((st_ymin((s.solid_geometry)::box3d) < b.plane) AND (st_ymax((s.solid_geometry)::box3d) >= b.plane)) END END AND (st_area(st_collectionextract(st_intersection(b.region, CASE WHEN (b.axis = 'x'::text) THEN st_makeenvelope(st_ymin((s.solid_geometry)::box3d), st_zmin((s.solid_geometry)::box3d), st_ymax((s.solid_geometry)::box3d), st_zmax((s.solid_geometry)::box3d), st_srid(b.solid)) ELSE st_makeenvelope(st_xmin((s.solid_geometry)::box3d), st_zmin((s.solid_geometry)::box3d), st_xmax((s.solid_geometry)::box3d), st_zmax((s.solid_geometry)::box3d), st_srid(b.solid)) END, '-1'::double precision), 3)) > '0'::double precision))
+          ->  Nested Loop  (cost=0.00..4.89 rows=59 width=185)
+                Join Filter: ((b.is_own OR sb.is_own) AND ((sb.floor_id = b.floor_id) OR (sb.floor_elevation <> b.floor_elevation)))
+                ->  CTE Scan on mlit_side_regions b  (cost=0.00..0.55 rows=1 width=218)
+                      Filter: ((NOT is_edge_face) AND ((type)::text = ANY ('{GIR,BEM,FGB}'::text[])) AND (((axis = 'x'::text) AND (plane = CASE WHEN (direction > '0'::double precision) THEN st_xmax((solid)::box3d) ELSE st_xmin((solid)::box3d) END)) OR ((axis = 'y'::text) AND (plane = CASE WHEN (direction > '0'::double precision) THEN st_ymax((solid)::box3d) ELSE st_ymin((solid)::box3d) END))))
+                ->  CTE Scan on box_flags sb  (cost=0.00..3.16 rows=79 width=65)
+                      Filter: is_box
+          ->  Hash  (cost=161.95..161.95 rows=40 width=880)
+                ->  Bitmap Heap Scan on members s  (cost=4.76..161.95 rows=40 width=880)
+                      Recheck Cond: ((type)::text = ANY ('{SLB,SLA}'::text[]))
+                      Filter: (NOT COALESCE(is_deleted, false))
+                      ->  Bitmap Index Scan on ix_members_type  (cost=0.00..4.75 rows=80 width=0)
+                            Index Cond: ((type)::text = ANY ('{SLB,SLA}'::text[]))
+  CTE mlit_beam_contact_groups
+    ->  GroupAggregate  (cost=0.03..13.31 rows=1 width=145)
+          Group Key: mlit_beam_contacts.beam_id, mlit_beam_contacts.slab_id, mlit_beam_contacts.axis, mlit_beam_contacts.plane, mlit_beam_contacts.direction
+          ->  Sort  (cost=0.03..0.04 rows=1 width=145)
+                Sort Key: mlit_beam_contacts.beam_id, mlit_beam_contacts.slab_id, mlit_beam_contacts.axis, mlit_beam_contacts.plane, mlit_beam_contacts.direction
+                ->  CTE Scan on mlit_beam_contacts  (cost=0.00..0.02 rows=1 width=145)
+  CTE mlit_shared_contacts
+    ->  Nested Loop Left Join  (cost=28.72..53.88 rows=1 width=210)
+          ->  CTE Scan on mlit_beam_contact_groups b_1  (cost=0.00..0.02 rows=1 width=145)
+          ->  Aggregate  (cost=28.72..41.23 rows=1 width=33)
+                ->  CTE Scan on mlit_side_regions s_1  (cost=0.00..14.06 rows=1 width=33)
+                      Filter: ((id = b_1.slab_id) AND (axis = b_1.axis) AND (plane = b_1.plane) AND (direction = (- b_1.direction)) AND (st_area(st_collectionextract(st_intersection(region, CASE WHEN (b_1.axis = 'x'::text) THEN st_makeenvelope(st_ymin((b_1.beam_solid)::box3d), st_zmin((b_1.beam_solid)::box3d), st_ymax((b_1.beam_solid)::box3d), st_zmax((b_1.beam_solid)::box3d), st_srid(b_1.beam_solid)) ELSE st_makeenvelope(st_xmin((b_1.beam_solid)::box3d), st_zmin((b_1.beam_solid)::box3d), st_xmax((b_1.beam_solid)::box3d), st_zmax((b_1.beam_solid)::box3d), st_srid(b_1.beam_solid)) END, '-1'::double precision), 3)) > '0'::double precision))
+  CTE mlit_verified_contacts
+    ->  CTE Scan on mlit_shared_contacts  (cost=0.00..0.15 rows=1 width=211)
+  ->  CTE Scan on side_faces sf  (cost=0.00..0.02 rows=1 width=246)
+        Filter: is_own
+  ->  Nested Loop Left Join  (cost=0.03..513.88 rows=1 width=956)
+        Join Filter: (((sf.id = p.beam_id) AND (m2.id = p.slab_id) AND (ANY ((m2.id = (hashed SubPlan 33).col1) AND (p.axis = (hashed SubPlan 33).col2) AND (p.plane = (hashed SubPlan 33).col3) AND (p.direction = (hashed SubPlan 33).col4)))) OR ((sf.id = p.slab_id) AND (m2.id = p.beam_id) AND (((p.axis = 'x'::text) AND (st_xmin((sf.face_geom)::box3d) = p.plane) AND (st_xmax((sf.face_geom)::box3d) = p.plane) AND (sign(st_x(sf.outward_normal)) = (- p.direction))) OR ((p.axis = 'y'::text) AND (st_ymin((sf.face_geom)::box3d) = p.plane) AND (st_ymax((sf.face_geom)::box3d) = p.plane) AND (sign(st_y(sf.outward_normal)) = (- p.direction))))))
+        ->  Nested Loop  (cost=0.03..494.29 rows=1 width=892)
+              Join Filter: (m2.id = bf.id)
+              ->  Seq Scan on members m2  (cost=0.03..488.37 rows=1 width=891)
+                    Filter: ((NOT COALESCE(is_deleted, false)) AND (solid_geometry IS NOT NULL) AND (id <> sf.id) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND (solid_geometry &&& sf.face_geom) AND ((pg_temp.get_priority(type) < pg_temp.get_priority(sf.type)) OR ((type)::text <> ALL ('{MIZ,KMB,JTK,YDS,LAS,UCH,SUC,OPN,OTH,STR}'::text[]))))
+              ->  CTE Scan on box_flags bf  (cost=0.00..3.95 rows=157 width=17)
+                    Filter: ((floor_id = sf.floor_id) OR (floor_elevation <> sf.floor_elevation))
+        ->  CTE Scan on mlit_verified_contacts p  (cost=0.00..13.70 rows=1 width=113)
+              Filter: ((sf.id = beam_id) OR ((sf.id = slab_id) AND (((axis = 'x'::text) AND (st_xmin((sf.face_geom)::box3d) = plane) AND (st_xmax((sf.face_geom)::box3d) = plane) AND (sign(st_x(sf.outward_normal)) = (- direction))) OR ((axis = 'y'::text) AND (st_ymin((sf.face_geom)::box3d) = plane) AND (st_ymax((sf.face_geom)::box3d) = plane) AND (sign(st_y(sf.outward_normal)) = (- direction))))))
+        SubPlan 33
+          ->  CTE Scan on mlit_beam_contacts b_2  (cost=0.00..0.03 rows=1 width=64)
+                Filter: ((beam_id = sf.id) AND (face_idx = sf.face_idx))
+  SubPlan 30
+    ->  GroupAggregate  (cost=100.01..100.28 rows=1 width=20)
+          Group Key: oface.opening_id
+          Filter: (sum(pg_temp.coplanar_overlap_area(sf.face_geom, oface.geom)) >= (sf.face_area - '1e-08'::double precision))
+          ->  Sort  (cost=100.01..100.02 rows=1 width=48)
+                Sort Key: oface.opening_id
+                ->  CTE Scan on opening_faces oface  (cost=0.00..100.00 rows=1 width=48)
+                      Filter: ((geom &&& sf.face_geom) AND (member_id = sf.id))
+  SubPlan 31
+    ->  Aggregate  (cost=13.38..13.39 rows=1 width=8)
+          ->  Function Scan on st_dump original  (cost=0.62..13.12 rows=1 width=32)
+                Filter: (geom &&& sf.face_geom)
+JIT:
+  Functions: 270
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+
+### BATCH_DIFF target=WAL cross_floor=False
+Update on members m  (cost=3142.11..3348.03 rows=0 width=0)
+  CTE diffs
+    ->  GroupAggregate  (cost=3129.46..3141.84 rows=45 width=912)
+          Group Key: m_1.id
+          ->  Sort  (cost=3129.46..3129.57 rows=45 width=1760)
+                Sort Key: m_1.id, m_2.id
+                ->  Hash Join  (cost=176.00..3128.22 rows=45 width=1760)
+                      Hash Cond: (m_1.floor_id = f.id)
+                      ->  Hash Right Join  (cost=174.88..3126.88 rows=45 width=1776)
+                            Hash Cond: (m_2.floor_id = m_1.floor_id)
+                            Join Filter: ((m_2.id <> m_1.id) AND (m_2.solid_geometry &&& m_1.net_geometry) AND (((m_2.type)::text <> (m_1.type)::text) OR (ROW(CASE WHEN ((st_xmax((m_2.solid_geometry)::box3d) - st_xmin((m_2.solid_geometry)::box3d)) >= (st_ymax((m_2.solid_geometry)::box3d) - st_ymin((m_2.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_2.solid_geometry)::box3d), st_xmin((m_2.solid_geometry)::box3d), m_2.id) < ROW(CASE WHEN ((st_xmax((m_1.solid_geometry)::box3d) - st_xmin((m_1.solid_geometry)::box3d)) >= (st_ymax((m_1.solid_geometry)::box3d) - st_ymin((m_1.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_1.solid_geometry)::box3d), st_xmin((m_1.solid_geometry)::box3d), m_1.id))))
+                            ->  Hash Join  (cost=1.15..228.50 rows=179 width=900)
+                                  Hash Cond: (m_2.floor_id = f_1.id)
+                                  ->  Seq Scan on members m_2  (cost=0.03..226.50 rows=179 width=900)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = ANY ('{FND,FGB,PIT,COL,GIR,BEM,SLA,SLB,DOM,WAL}'::text[])))
+                                  ->  Hash  (cost=1.06..1.06 rows=5 width=16)
+                                        ->  Seq Scan on floors f_1  (cost=0.00..1.06 rows=5 width=16)
+                                              Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+                            ->  Hash  (cost=173.17..173.17 rows=45 width=1764)
+                                  ->  Bitmap Heap Scan on members m_1  (cost=4.84..173.17 rows=45 width=1764)
+                                        Recheck Cond: ((type)::text = 'WAL'::text)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision))
+                                        ->  Bitmap Index Scan on ix_members_type  (cost=0.00..4.83 rows=90 width=0)
+                                              Index Cond: ((type)::text = 'WAL'::text)
+                      ->  Hash  (cost=1.06..1.06 rows=5 width=16)
+                            ->  Seq Scan on floors f  (cost=0.00..1.06 rows=5 width=16)
+                                  Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+  ->  Nested Loop  (cost=0.28..206.19 rows=45 width=110)
+        ->  CTE Scan on diffs d  (cost=0.00..0.90 rows=45 width=120)
+        ->  Index Scan using members_pkey on members m  (cost=0.28..4.56 rows=1 width=22)
+              Index Cond: (id = d.id)
+
+### BATCH_DIFF target=GIR cross_floor=False
+Update on members m  (cost=6225.01..6444.33 rows=0 width=0)
+  CTE diffs
+    ->  GroupAggregate  (cost=6194.87..6221.82 rows=98 width=912)
+          Group Key: m_1.id
+          ->  Sort  (cost=6194.87..6195.12 rows=98 width=1760)
+                Sort Key: m_1.id, m_2.id
+                ->  Hash Join  (cost=228.66..6191.63 rows=98 width=1760)
+                      Hash Cond: (m_1.floor_id = f.id)
+                      ->  Hash Right Join  (cost=227.54..6190.03 rows=98 width=1776)
+                            Hash Cond: (m_2.floor_id = m_1.floor_id)
+                            Join Filter: ((m_2.id <> m_1.id) AND (m_2.solid_geometry &&& m_1.net_geometry) AND (((m_2.type)::text <> (m_1.type)::text) OR (ROW(CASE WHEN ((st_xmax((m_2.solid_geometry)::box3d) - st_xmin((m_2.solid_geometry)::box3d)) >= (st_ymax((m_2.solid_geometry)::box3d) - st_ymin((m_2.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_2.solid_geometry)::box3d), st_xmin((m_2.solid_geometry)::box3d), m_2.id) < ROW(CASE WHEN ((st_xmax((m_1.solid_geometry)::box3d) - st_xmin((m_1.solid_geometry)::box3d)) >= (st_ymax((m_1.solid_geometry)::box3d) - st_ymin((m_1.solid_geometry)::box3d))) THEN 0 ELSE 1 END, st_ymin((m_1.solid_geometry)::box3d), st_xmin((m_1.solid_geometry)::box3d), m_1.id))))
+                            ->  Hash Join  (cost=1.12..229.09 rows=173 width=900)
+                                  Hash Cond: (m_2.floor_id = f_1.id)
+                                  ->  Seq Scan on members m_2  (cost=0.00..227.12 rows=173 width=900)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = ANY ('{FND,FGB,PIT,COL,GIR}'::text[])))
+                                  ->  Hash  (cost=1.06..1.06 rows=5 width=16)
+                                        ->  Seq Scan on floors f_1  (cost=0.00..1.06 rows=5 width=16)
+                                              Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+                            ->  Hash  (cost=225.19..225.19 rows=98 width=1764)
+                                  ->  Seq Scan on members m_1  (cost=0.00..225.19 rows=98 width=1764)
+                                        Filter: ((solid_geometry IS NOT NULL) AND (NOT COALESCE(is_deleted, false)) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND ((type)::text = 'GIR'::text))
+                      ->  Hash  (cost=1.06..1.06 rows=5 width=16)
+                            ->  Seq Scan on floors f  (cost=0.00..1.06 rows=5 width=16)
+                                  Filter: (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid)
+  ->  Hash Join  (cost=3.19..222.50 rows=98 width=110)
+        Hash Cond: (m.id = d.id)
+        ->  Seq Scan on members m  (cost=0.00..216.16 rows=516 width=22)
+        ->  Hash  (cost=1.96..1.96 rows=98 width=120)
+              ->  CTE Scan on diffs d  (cost=0.00..1.96 rows=98 width=120)
+
+### FACE_CONTACTS_ONE_FLOOR floor=3F cross_floor=False
+Nested Loop Left Join  (cost=2840965.86..2841195.49 rows=1 width=295)
+  CTE opening_faces
+    ->  Nested Loop  (cost=72.69..166.45 rows=4000 width=64)
+          ->  Nested Loop  (cost=72.06..85.82 rows=4 width=64)
+                ->  Seq Scan on floors f  (cost=0.00..1.07 rows=1 width=16)
+                      Filter: ((id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid) AND (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid))
+                ->  Hash Join  (cost=72.06..84.71 rows=4 width=80)
+                      Hash Cond: (o.member_id = m.id)
+                      ->  Seq Scan on openings o  (cost=0.00..12.10 rows=209 width=64)
+                            Filter: (geometry IS NOT NULL)
+                      ->  Hash  (cost=71.94..71.94 rows=10 width=32)
+                            ->  Bitmap Heap Scan on members m  (cost=10.11..71.94 rows=10 width=32)
+                                  Recheck Cond: (((type)::text = 'WAL'::text) AND (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid))
+                                  Filter: (NOT COALESCE(is_deleted, false))
+                                  ->  BitmapAnd  (cost=10.11..10.11 rows=20 width=0)
+                                        ->  Bitmap Index Scan on ix_members_type  (cost=0.00..4.83 rows=90 width=0)
+                                              Index Cond: ((type)::text = 'WAL'::text)
+                                        ->  Bitmap Index Scan on ix_members_floor_id_is_deleted  (cost=0.00..5.03 rows=117 width=0)
+                                              Index Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+          ->  Function Scan on st_dump d  (cost=0.62..10.62 rows=1000 width=32)
+  CTE scope_members
+    ->  Nested Loop  (cost=5.04..196.10 rows=58 width=65)
+          ->  Seq Scan on floors f_1  (cost=0.00..1.07 rows=1 width=24)
+                Filter: ((id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid) AND (project_id = '0a440ba4-9de3-450a-af75-e235b37d66ef'::uuid))
+          ->  Bitmap Heap Scan on members m_1  (cost=5.04..194.01 rows=58 width=32)
+                Recheck Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+                Filter: ((NOT COALESCE(is_deleted, false)) AND (solid_geometry IS NOT NULL) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision))
+                ->  Bitmap Index Scan on ix_members_floor_id_is_deleted  (cost=0.00..5.03 rows=117 width=0)
+                      Index Cond: (floor_id = '913ca047-6698-4007-9885-8a910160a8f1'::uuid)
+  CTE box_flags
+    ->  Hash Join  (cost=1.89..340.91 rows=58 width=67)
+          Hash Cond: (m_2.id = sm.id)
+          ->  Seq Scan on members m_2  (cost=0.00..216.16 rows=516 width=1744)
+          ->  Hash  (cost=1.16..1.16 rows=58 width=65)
+                ->  CTE Scan on scope_members sm  (cost=0.00..1.16 rows=58 width=65)
+  CTE member_face_sources
+    ->  Hash Join  (cost=1.89..1261.32 rows=45 width=3790)
+          Hash Cond: (m_3.id = bf_1.id)
+          Join Filter: (bf_1.is_own OR ((m_3.type)::text = ANY ('{GIR,BEM,FGB,SLB,SLA}'::text[])))
+          ->  Seq Scan on members m_3  (cost=0.00..216.16 rows=516 width=3756)
+          ->  Hash  (cost=1.16..1.16 rows=58 width=50)
+                ->  CTE Scan on box_flags bf_1  (cost=0.00..1.16 rows=58 width=50)
+          SubPlan 5
+            ->  Seq Scan on openings o_1  (cost=0.00..12.10 rows=209 width=16)
+                  Filter: (geometry IS NOT NULL)
+          SubPlan 6
+            ->  Function Scan on st_dumppoints p_1  (cost=12.50..802.50 rows=1000 width=0)
+                  Filter: ((st_x(geom) <> ALL (ARRAY[st_xmin((m_3.solid_geometry)::box3d), st_xmax((m_3.solid_geometry)::box3d)])) OR (st_y(geom) <> ALL (ARRAY[st_ymin((m_3.solid_geometry)::box3d), st_ymax((m_3.solid_geometry)::box3d)])) OR (st_z(geom) <> ALL (ARRAY[st_zmin((m_3.solid_geometry)::box3d), st_zmax((m_3.solid_geometry)::box3d)])))
+          SubPlan 7
+            ->  Function Scan on st_dump d_1  (cost=0.62..788.13 rows=1000 width=0)
+                  Filter: ((geometrytype(geom) <> ALL ('{POLYGON,TRIANGLE}'::text[])) OR ((st_xmin((geom)::box3d) <> st_xmax((geom)::box3d)) AND (st_ymin((geom)::box3d) <> st_ymax((geom)::box3d)) AND (st_zmin((geom)::box3d) <> st_zmax((geom)::box3d))))
+  CTE side_faces
+    ->  Hash Join  (cost=20473.24..2838805.92 rows=1 width=247)
+          Hash Cond: (fd.id = bf_2.id)
+          ->  Subquery Scan on fd  (cost=20471.35..2838708.84 rows=45 width=264)
+                Filter: ((st_geometrytype(fd.face_geom) = ANY ('{ST_Polygon,ST_Triangle}'::text[])) AND (fd.normalize_wall_faces OR (COALESCE(fd.merged_area, pg_temp.calc_3d_polygon_area(fd.face_geom)) > '0.0001'::double precision)) AND CASE WHEN fd.normalize_wall_faces THEN (fd.merged_area > '0'::double precision) ELSE (pg_temp.calc_3d_polygon_area(fd.face_geom) > '0.0001'::double precision) END AND (st_z(COALESCE(fd.merged_normal, (SubPlan 20))) < '0.9'::double precision) AND ((abs(st_z(COALESCE(fd.merged_normal, (SubPlan 18)))) < '0.9'::double precision) OR ((st_z(COALESCE(fd.merged_normal, (SubPlan 19))) < '-0.9'::double precision) AND ((fd.type)::text = ANY ('{GIR,BEM,SLA,SLB,FGB}'::text[])))))
+                ->  WindowAgg  (cost=20471.35..22046.34 rows=90000 width=264)
+                      ->  Sort  (cost=20471.34..20696.34 rows=90000 width=256)
+                            Sort Key: m_4.id
+                            ->  Nested Loop  (cost=0.25..2295.90 rows=90000 width=256)
+                                  ->  CTE Scan on member_face_sources m_4  (cost=0.00..0.90 rows=45 width=216)
+                                  ->  Append  (cost=0.25..31.00 rows=2000 width=72)
+                                        ->  Function Scan on wall_planar_faces w  (cost=0.25..10.25 rows=1000 width=72)
+                                        ->  Function Scan on st_dump d_3  (cost=0.75..10.75 rows=1000 width=72)
+                SubPlan 20
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_11  (cost=0.25..10.25 rows=1000 width=32)
+                SubPlan 18
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_9  (cost=0.25..10.25 rows=1000 width=32)
+                SubPlan 19
+                  ->  Function Scan on planar_face_metrics planar_face_metrics_10  (cost=0.25..10.25 rows=1000 width=32)
+          ->  Hash  (cost=1.16..1.16 rows=58 width=18)
+                ->  CTE Scan on box_flags bf_2  (cost=0.00..1.16 rows=58 width=18)
+          SubPlan 9
+            ->  Function Scan on planar_face_metrics  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 10
+            ->  Function Scan on planar_face_metrics planar_face_metrics_1  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 11
+            ->  Function Scan on planar_face_metrics planar_face_metrics_2  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 12
+            ->  Function Scan on planar_face_metrics planar_face_metrics_3  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 13
+            ->  Function Scan on planar_face_metrics planar_face_metrics_4  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 14
+            ->  Function Scan on planar_face_metrics planar_face_metrics_5  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 15
+            ->  Function Scan on planar_face_metrics planar_face_metrics_6  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 16
+            ->  Function Scan on planar_face_metrics planar_face_metrics_7  (cost=0.25..10.25 rows=1000 width=32)
+          SubPlan 17
+            ->  Function Scan on planar_face_metrics planar_face_metrics_8  (cost=0.25..10.25 rows=1000 width=32)
+  CTE mlit_side_regions
+    ->  CTE Scan on side_faces sf_1  (cost=0.00..10.64 rows=1 width=328)
+          Filter: (is_box AND (face_kind = 'side'::text) AND ((type)::text = ANY ('{GIR,BEM,FGB,SLB,SLA}'::text[])) AND (((st_xmin((face_geom)::box3d) = st_xmax((face_geom)::box3d)) AND (abs(st_x(outward_normal)) > '0.999999'::double precision)) OR ((st_ymin((face_geom)::box3d) = st_ymax((face_geom)::box3d)) AND (abs(st_y(outward_normal)) > '0.999999'::double precision))))
+          SubPlan 22
+            ->  Index Only Scan using ix_openings_member_id on openings o_2  (cost=0.14..8.16 rows=1 width=0)
+                  Index Cond: (member_id = sf_1.id)
+  CTE mlit_beam_contacts
+    ->  Nested Loop  (cost=0.84..116.86 rows=1 width=153)
+          Join Filter: ((s.solid_geometry &&& b.face_geom) AND CASE WHEN (b.axis = 'x'::text) THEN CASE WHEN (b.direction > '0'::double precision) THEN ((st_xmax((s.solid_geometry)::box3d) > b.plane) AND (st_xmin((s.solid_geometry)::box3d) <= b.plane)) ELSE ((st_xmin((s.solid_geometry)::box3d) < b.plane) AND (st_xmax((s.solid_geometry)::box3d) >= b.plane)) END ELSE CASE WHEN (b.direction > '0'::double precision) THEN ((st_ymax((s.solid_geometry)::box3d) > b.plane) AND (st_ymin((s.solid_geometry)::box3d) <= b.plane)) ELSE ((st_ymin((s.solid_geometry)::box3d) < b.plane) AND (st_ymax((s.solid_geometry)::box3d) >= b.plane)) END END AND (st_area(st_collectionextract(st_intersection(b.region, CASE WHEN (b.axis = 'x'::text) THEN st_makeenvelope(st_ymin((s.solid_geometry)::box3d), st_zmin((s.solid_geometry)::box3d), st_ymax((s.solid_geometry)::box3d), st_zmax((s.solid_geometry)::box3d), st_srid(b.solid)) ELSE st_makeenvelope(st_xmin((s.solid_geometry)::box3d), st_zmin((s.solid_geometry)::box3d), st_xmax((s.solid_geometry)::box3d), st_zmax((s.solid_geometry)::box3d), st_srid(b.solid)) END, '-1'::double precision), 3)) > '0'::double precision))
+          ->  Hash Join  (cost=0.56..1.89 rows=5 width=185)
+                Hash Cond: (sb.floor_id = b.floor_id)
+                Join Filter: (b.is_own OR sb.is_own)
+                ->  CTE Scan on box_flags sb  (cost=0.00..1.16 rows=29 width=33)
+                      Filter: is_box
+                ->  Hash  (cost=0.55..0.55 rows=1 width=186)
+                      ->  CTE Scan on mlit_side_regions b  (cost=0.00..0.55 rows=1 width=186)
+                            Filter: ((NOT is_edge_face) AND ((type)::text = ANY ('{GIR,BEM,FGB}'::text[])) AND (((axis = 'x'::text) AND (plane = CASE WHEN (direction > '0'::double precision) THEN st_xmax((solid)::box3d) ELSE st_xmin((solid)::box3d) END)) OR ((axis = 'y'::text) AND (plane = CASE WHEN (direction > '0'::double precision) THEN st_ymax((solid)::box3d) ELSE st_ymin((solid)::box3d) END))))
+          ->  Index Scan using members_pkey on members s  (cost=0.28..5.12 rows=1 width=880)
+                Index Cond: (id = sb.id)
+                Filter: ((NOT COALESCE(is_deleted, false)) AND ((type)::text = ANY ('{SLB,SLA}'::text[])))
+  CTE mlit_beam_contact_groups
+    ->  GroupAggregate  (cost=0.03..13.31 rows=1 width=145)
+          Group Key: mlit_beam_contacts.beam_id, mlit_beam_contacts.slab_id, mlit_beam_contacts.axis, mlit_beam_contacts.plane, mlit_beam_contacts.direction
+          ->  Sort  (cost=0.03..0.04 rows=1 width=145)
+                Sort Key: mlit_beam_contacts.beam_id, mlit_beam_contacts.slab_id, mlit_beam_contacts.axis, mlit_beam_contacts.plane, mlit_beam_contacts.direction
+                ->  CTE Scan on mlit_beam_contacts  (cost=0.00..0.02 rows=1 width=145)
+  CTE mlit_shared_contacts
+    ->  Nested Loop Left Join  (cost=28.72..53.88 rows=1 width=210)
+          ->  CTE Scan on mlit_beam_contact_groups b_1  (cost=0.00..0.02 rows=1 width=145)
+          ->  Aggregate  (cost=28.72..41.23 rows=1 width=33)
+                ->  CTE Scan on mlit_side_regions s_1  (cost=0.00..14.06 rows=1 width=33)
+                      Filter: ((id = b_1.slab_id) AND (axis = b_1.axis) AND (plane = b_1.plane) AND (direction = (- b_1.direction)) AND (st_area(st_collectionextract(st_intersection(region, CASE WHEN (b_1.axis = 'x'::text) THEN st_makeenvelope(st_ymin((b_1.beam_solid)::box3d), st_zmin((b_1.beam_solid)::box3d), st_ymax((b_1.beam_solid)::box3d), st_zmax((b_1.beam_solid)::box3d), st_srid(b_1.beam_solid)) ELSE st_makeenvelope(st_xmin((b_1.beam_solid)::box3d), st_zmin((b_1.beam_solid)::box3d), st_xmax((b_1.beam_solid)::box3d), st_zmax((b_1.beam_solid)::box3d), st_srid(b_1.beam_solid)) END, '-1'::double precision), 3)) > '0'::double precision))
+  CTE mlit_verified_contacts
+    ->  CTE Scan on mlit_shared_contacts  (cost=0.00..0.15 rows=1 width=211)
+  ->  CTE Scan on side_faces sf  (cost=0.00..0.02 rows=1 width=246)
+        Filter: is_own
+  ->  Nested Loop Left Join  (cost=0.31..107.33 rows=1 width=956)
+        Join Filter: (((sf.id = p.beam_id) AND (m2.id = p.slab_id) AND (ANY ((m2.id = (hashed SubPlan 32).col1) AND (p.axis = (hashed SubPlan 32).col2) AND (p.plane = (hashed SubPlan 32).col3) AND (p.direction = (hashed SubPlan 32).col4)))) OR ((sf.id = p.slab_id) AND (m2.id = p.beam_id) AND (((p.axis = 'x'::text) AND (st_xmin((sf.face_geom)::box3d) = p.plane) AND (st_xmax((sf.face_geom)::box3d) = p.plane) AND (sign(st_x(sf.outward_normal)) = (- p.direction))) OR ((p.axis = 'y'::text) AND (st_ymin((sf.face_geom)::box3d) = p.plane) AND (st_ymax((sf.face_geom)::box3d) = p.plane) AND (sign(st_y(sf.outward_normal)) = (- p.direction))))))
+        ->  Nested Loop  (cost=0.31..87.74 rows=1 width=892)
+              ->  CTE Scan on box_flags bf  (cost=0.00..1.30 rows=12 width=17)
+                    Filter: (floor_id = sf.floor_id)
+              ->  Memoize  (cost=0.31..7.19 rows=1 width=891)
+                    Cache Key: bf.id
+                    Cache Mode: logical
+                    ->  Index Scan using members_pkey on members m2  (cost=0.30..7.18 rows=1 width=891)
+                          Index Cond: (id = bf.id)
+                          Filter: ((NOT COALESCE(is_deleted, false)) AND (solid_geometry IS NOT NULL) AND (id <> sf.id) AND (width > '0'::double precision) AND (width < 'Infinity'::double precision) AND (depth > '0'::double precision) AND (depth < 'Infinity'::double precision) AND (height > '0'::double precision) AND (height < 'Infinity'::double precision) AND (solid_geometry &&& sf.face_geom) AND ((pg_temp.get_priority(type) < pg_temp.get_priority(sf.type)) OR ((type)::text <> ALL ('{MIZ,KMB,JTK,YDS,LAS,UCH,SUC,OPN,OTH,STR}'::text[]))))
+        ->  CTE Scan on mlit_verified_contacts p  (cost=0.00..13.70 rows=1 width=113)
+              Filter: ((sf.id = beam_id) OR ((sf.id = slab_id) AND (((axis = 'x'::text) AND (st_xmin((sf.face_geom)::box3d) = plane) AND (st_xmax((sf.face_geom)::box3d) = plane) AND (sign(st_x(sf.outward_normal)) = (- direction))) OR ((axis = 'y'::text) AND (st_ymin((sf.face_geom)::box3d) = plane) AND (st_ymax((sf.face_geom)::box3d) = plane) AND (sign(st_y(sf.outward_normal)) = (- direction))))))
+        SubPlan 32
+          ->  CTE Scan on mlit_beam_contacts b_2  (cost=0.00..0.03 rows=1 width=64)
+                Filter: ((beam_id = sf.id) AND (face_idx = sf.face_idx))
+  SubPlan 29
+    ->  GroupAggregate  (cost=100.01..100.28 rows=1 width=20)
+          Group Key: oface.opening_id
+          Filter: (sum(pg_temp.coplanar_overlap_area(sf.face_geom, oface.geom)) >= (sf.face_area - '1e-08'::double precision))
+          ->  Sort  (cost=100.01..100.02 rows=1 width=48)
+                Sort Key: oface.opening_id
+                ->  CTE Scan on opening_faces oface  (cost=0.00..100.00 rows=1 width=48)
+                      Filter: ((geom &&& sf.face_geom) AND (member_id = sf.id))
+  SubPlan 30
+    ->  Aggregate  (cost=13.38..13.39 rows=1 width=8)
+          ->  Function Scan on st_dump original  (cost=0.62..13.12 rows=1 width=32)
+                Filter: (geom &&& sf.face_geom)
+JIT:
+  Functions: 256
+  Options: Inlining true, Optimization true, Expressions true, Deforming true

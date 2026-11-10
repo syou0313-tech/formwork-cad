@@ -1,0 +1,129 @@
+{
+ "T_ew": {
+  "W1": {
+   "area": 37.2,
+   "net_volume": 3.6,
+   "solid_zmax": "3"
+  },
+  "W2": {
+   "area": 24.6,
+   "net_volume": 2.4,
+   "solid_zmax": "3"
+  }
+ },
+ "T_ns": {
+  "W1": {
+   "area": 37.2,
+   "net_volume": 3.6,
+   "solid_zmax": "3"
+  },
+  "W2": {
+   "area": 24.6,
+   "net_volume": 2.4,
+   "solid_zmax": "3"
+  }
+ },
+ "L": {
+  "W1": {
+   "area": 30.9,
+   "net_volume": 3.0,
+   "solid_zmax": "3"
+  },
+  "W2": {
+   "area": 30.9,
+   "net_volume": 3.0,
+   "solid_zmax": "3"
+  }
+ },
+ "cross": {
+  "W1": {
+   "area": 37.2,
+   "net_volume": 3.6,
+   "solid_zmax": "3"
+  },
+  "W2": {
+   "area": 37.2,
+   "net_volume": 3.6,
+   "solid_zmax": "3"
+  }
+ },
+ "slabs": {
+  "S1": {
+   "area": 12.0,
+   "net_volume": 2.4,
+   "solid_zmax": "3"
+  },
+  "S2": {
+   "area": 12.0,
+   "net_volume": 2.4,
+   "solid_zmax": "3"
+  }
+ },
+ "wall_beam": {
+  "W1": {
+   "area": 43.4,
+   "net_volume": 4.2,
+   "solid_zmax": "3.5"
+  },
+  "G1": {
+   "area": 11.36,
+   "net_volume": 1.68,
+   "solid_zmax": "3.5"
+  }
+ },
+ "slab_on_wall": {
+  "W2": {
+   "area": 41.54,
+   "net_volume": 4.02,
+   "solid_zmax": "3.35"
+  },
+  "S1": {
+   "area": 24.0,
+   "net_volume": 3.6,
+   "solid_zmax": "3.5"
+  }
+ },
+ "wall_beam_off": {
+  "W1": {
+   "area": 43.4,
+   "net_volume": 4.2,
+   "solid_zmax": "3.5"
+  },
+  "G1": {
+   "area": 11.36,
+   "net_volume": 1.68,
+   "solid_zmax": "3.5"
+  }
+ },
+ "same_elevation": {
+  "W1": {
+   "area": 43.4,
+   "net_volume": 4.2,
+   "solid_zmax": "3.5"
+  },
+  "G1": {
+   "area": 11.36,
+   "net_volume": 1.68,
+   "solid_zmax": "3.5"
+  }
+ },
+ "sliver": {
+  "S": {
+   "area": 12.0,
+   "net_volume": 1.665,
+   "solid_zmax": "0.09999999999999999"
+  },
+  "G": {
+   "area": 4.53,
+   "net_volume": 0.63,
+   "solid_zmax": "0.09999999999999998"
+  }
+ },
+ "door": {
+  "W": {
+   "area": 21.6,
+   "net_volume": 2.04,
+   "solid_zmax": "5.8"
+  }
+ }
+}
