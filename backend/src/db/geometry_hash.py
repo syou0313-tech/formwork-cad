@@ -7,8 +7,9 @@ versionは導出geometryのalgorithm契約を表す。入力値が同じでも�
 import hashlib
 from decimal import ROUND_HALF_UP, Decimal
 
+# v13（2026-11-11）: 立体の座標を 0.5mm 格子の 10 進値へ揃える（梁の上端と床板の上端の 2 進のずれ）。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v12-standard-member-order"
+    "geometry-v13-decimal-grid-solids"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

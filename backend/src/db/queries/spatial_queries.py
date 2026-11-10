@@ -776,16 +776,40 @@ INVALIDATE_INCOMPLETE_SOLIDS = text(f"""
 """)
 
 
-def generated_solid_sql(member_alias: str = "m", floor_alias: str = "f") -> str:
-    """The existing generation contract, reused for exact provenance checks."""
-    return f"""ST_MakeSolid(ST_Translate(ST_Extrude(
-        ST_Force3D(ST_MakeValid(ST_SnapToGrid({member_alias}.geometry, 0.0005))), 0, 0,
+def snapped_footprint_sql(footprint_sql: str) -> str:
+    """立体の元になる 2D 輪郭（0.5mm 格子へ揃えて修復したもの）。"""
+    return f"ST_MakeValid(ST_SnapToGrid({footprint_sql}, 0.0005))"
+
+
+def generated_solid_sql(member_alias: str = "m", floor_alias: str = "f",
+                        footprint_sql: str | None = None) -> str:
+    """パラメータから立体を作る唯一の式。全件の生成・部材単体の再生成・体積の根拠の照合が共用する。
+
+    footprint_sql を渡すと m.geometry の代わりにその輪郭から作る（同じ UPDATE の中で輪郭も
+    書き換える部材単体の再生成用。SET の右辺の m.geometry は更新前の値なので）。
+
+    座標を 0.5mm 格子の 10 進の値に最も近い 2 進の値へ揃える（2026-11-11）。
+    押し出しの上端は「高さ + 下端」の 2 進の足し算で、梁（高さ 0.7・下端 -0.6）の上端が
+    0.09999999999999998、床板（高さ 0.15・下端 -0.05）の上端が 0.1 になり、梁の上に厚さ
+    1e-17m の床板の帯が残って床板の底面として数えられていた。輪郭は 0.5mm 格子、下端は
+    numeric で 0.5mm 格子の値なので、正しい座標は小数 4 桁で表せる。小数 4 桁の文字列を経由して
+    読み直す（PostGIS 3.5 の ST_SnapToGrid は POLYHEDRALSURFACE を扱えず
+    「Unsupported geometry type」になる。隔離 DB で確認・docs/verification/2026-11-11-quantity-options）。
+    面の数・頂点の順・向きは変わらない。開口の立体（opening_service が小数 6 桁で書く）とも
+    同じ値になり、戸の下端と壁の下端が 2 進の 1 単位ずれる薄い帯も生じない。
+    減算の結果は丸めない（solid_components・axis_box_difference の規約）。
+    """
+    footprint = footprint_sql or f"{member_alias}.geometry"
+    extruded = f"""ST_Translate(ST_Extrude(
+        ST_Force3D({snapped_footprint_sql(footprint)}), 0, 0,
         GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3)::float, 0.001)
     ), 0, 0, (
         ROUND(COALESCE({member_alias}.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
         + ROUND(COALESCE({floor_alias}.elevation, 0)::numeric, 3)
         - GREATEST(ROUND(COALESCE({member_alias}.height, 3.0)::numeric, 3), 0.001) / 2.0
-    )::float))"""
+    )::float)"""
+    return (f"ST_MakeSolid(ST_GeomFromText(ST_AsText({extruded}, 4), "
+            f"ST_SRID({footprint})))")
 
 
 GENERATE_SOLIDS = text(f"""
@@ -804,7 +828,7 @@ GENERATE_SOLIDS = text(f"""
 UPDATE members m SET solid_geometry = {generated_solid_sql()}
 FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geometry IS NOT NULL
   AND {solid_dimensions_valid_sql()}
-  AND NOT ST_IsEmpty(ST_MakeValid(ST_SnapToGrid(m.geometry, 0.0005)));
+  AND NOT ST_IsEmpty({snapped_footprint_sql("m.geometry")});
 """)
 
 # === Formwork Calculation (v4.0) ===
@@ -1159,19 +1183,15 @@ UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS = text(f"""
     WHERE m.id = ANY(CAST(:ids AS uuid[])) AND {solid_dimensions_valid_sql()}
 """)
 
+# 立体は全件の生成（GENERATE_SOLIDS）と同じ generated_solid_sql で作る（2026-11-11 まで式を
+# 複製していて、0.5mm 格子への輪郭の吸着と座標の揃え方が全件の生成と食い違い得た）。
+# 輪郭が吸着で空になる部材は、全件の生成と同じく立体を作らない（前の立体を残す）。
 UPDATE_MEMBER_GEOMETRY_FROM_PARAMS = text(f"""
     UPDATE members m SET
         geometry = {_MEMBER_EDIT_FOOTPRINT_SQL},
-        solid_geometry = ST_MakeSolid(ST_Translate(ST_Extrude(
-            ST_Force3D(ST_MakeValid({_MEMBER_EDIT_FOOTPRINT_SQL})), 0, 0,
-            GREATEST(ROUND(COALESCE(m.height, 3.0)::numeric, 3)::float, 0.001)
-        ), 0, 0, (
-            ROUND(COALESCE(m.pos_z, 0)::numeric / 0.0005, 0) * 0.0005
-            + ROUND(COALESCE(f.elevation, 0)::numeric, 3)
-            - GREATEST(
-                ROUND(COALESCE(m.height, 3.0)::numeric, 3), 0.001
-            ) / 2.0
-        )::float))
+        solid_geometry = CASE
+            WHEN ST_IsEmpty({snapped_footprint_sql(_MEMBER_EDIT_FOOTPRINT_SQL)}) THEN m.solid_geometry
+            ELSE {generated_solid_sql("m", "f", footprint_sql=_MEMBER_EDIT_FOOTPRINT_SQL)} END
     FROM floors f
     WHERE m.floor_id = f.id AND m.id = :mid
       AND {solid_dimensions_valid_sql()}
