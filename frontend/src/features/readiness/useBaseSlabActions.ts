@@ -4,6 +4,7 @@
  * 底盤・土間など地面に直接打つ床板は底面の型枠が要らない。どれが底盤かは部材のデータだけでは
  * 決まらないので、積算準備が候補を出し、人が図面で確かめて選ぶ（自動では変えない）。
  * 選んだ部材には既存の「底面型枠：計上しない」（bottom_face_policy='exclude'）を付ける。
+ * 床板と確かめた部材は「計上する」（'include'）を付けて候補から外せる（数量は自動と同じ）。
  * 書き込みは階ごとの一括変更（ストアの applyBottomFacePolicy）。積算準備のチップ・次の一手・
  * 読取確認の画面が同じこのフックを使い、知らせの文言を揃える。
  */
@@ -14,6 +15,7 @@ import { toast } from 'sonner';
 import { useProjectStore, type BottomFacePolicyResult, type BottomFacePolicyTarget } from '@/store/useProjectStore';
 
 export const BASE_SLAB_ACTION_LABEL = '底盤として扱う（底面型枠を計上しない）';
+export const SLAB_ACTION_LABEL = '床板として扱う（底面型枠を計上する）';
 
 export function useBaseSlabActions() {
     const applyBottomFacePolicy = useProjectStore(s => s.applyBottomFacePolicy);
@@ -21,14 +23,18 @@ export function useBaseSlabActions() {
     const [busy, setBusy] = useState(false);
     const running = useRef(false);
 
-    const markAsBaseSlab = useCallback(async (targets: BottomFacePolicyTarget[]): Promise<BottomFacePolicyResult | null> => {
+    const apply = useCallback(async (
+        targets: BottomFacePolicyTarget[], policy: 'exclude' | 'include',
+    ): Promise<BottomFacePolicyResult | null> => {
         if (running.current || targets.length === 0) return null;
         running.current = true;
         setBusy(true);
         try {
-            const result = await applyBottomFacePolicy(targets, 'exclude');
+            const result = await applyBottomFacePolicy(targets, policy);
             if (result.updated > 0) {
-                toast.success(`${result.updated} 件を底盤として扱います（底面型枠を計上しません）。次の積算から反映されます`);
+                toast.success(policy === 'exclude'
+                    ? `${result.updated} 件を底盤として扱います（底面型枠を計上しません）。次の積算から反映されます`
+                    : `${result.updated} 件を床板として扱います（底面型枠を計上します）。底盤の候補から外しました`);
             }
             if (result.skipped > 0) {
                 toast.warning(`${result.skipped} 件はロック中などのため変更していません`);
@@ -40,5 +46,11 @@ export function useBaseSlabActions() {
         }
     }, [applyBottomFacePolicy]);
 
-    return { markAsBaseSlab, busy, approved };
+    const markAsBaseSlab = useCallback(
+        (targets: BottomFacePolicyTarget[]) => apply(targets, 'exclude'), [apply]);
+    /** 床板と確かめた部材に「計上する」を付ける（底盤の候補から外す。数量は自動と同じ） */
+    const markAsSlab = useCallback(
+        (targets: BottomFacePolicyTarget[]) => apply(targets, 'include'), [apply]);
+
+    return { markAsBaseSlab, markAsSlab, busy, approved };
 }

@@ -153,6 +153,18 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'exclude');
     });
 
+    it('床板と確かめた行は「床板として扱う」で include を送る。人が選んだ部材には操作を出さない', async () => {
+        state('p1', 'f1', [member, slab('fs1', 'FS1'), slab('fs2', 'FS2', { bottom_face_policy: 'include' })]);
+        const apply = withApply();
+        mocks.readiness.mockResolvedValue(readinessWith(candidates));
+        render(<ReadingReview projectId="p1" />); await tick();
+
+        // FS2 は人が「計上する」を選んだ（積算準備の取り直しの前でも操作を出さない）
+        expect(screen.queryByRole('button', { name: 'FS2 を床板として扱う（底面型枠を計上する）' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'FS1 を床板として扱う（底面型枠を計上する）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }], 'include');
+    });
+
     it('「土間の底面を型枠に数える設定です」の行にも同じ操作を出す（候補に無くても）', async () => {
         const doma = slab('dm1', '土間1');
         const done = slab('dm2', '土間2', { bottom_face_policy: 'exclude' });

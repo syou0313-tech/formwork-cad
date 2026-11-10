@@ -15,7 +15,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import type { Member } from '@/store/useProjectStore';
 import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
 import { useReadiness } from '@/features/readiness/ReadinessChips';
-import { BASE_SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
+import { BASE_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
@@ -120,10 +120,11 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     const floorBaseSlabs = useMemo(
         () => baseSlabCandidates.filter(candidate => candidate.floor_id === floorId), [baseSlabCandidates, floorId]);
     const baseSlabById = useMemo(() => new Map(floorBaseSlabs.map(candidate => [candidate.id, candidate])), [floorBaseSlabs]);
-    const { markAsBaseSlab, busy: markingBaseSlab, approved } = useBaseSlabActions();
-    /** その行で「底面型枠：計上しない」を付けられる部材（候補か、土間の底面を数えている警告の部材） */
+    const { markAsBaseSlab, markAsSlab, busy: markingBaseSlab, approved } = useBaseSlabActions();
+    /** その行で底盤か床板かを選べる部材（候補か、土間の底面を数えている警告の部材で、まだ人が選んでいないもの）。
+     *  人が「計上しない」「計上する」のどちらかを選んだ部材は、積算準備の取り直しを待たずに外す */
     const baseSlabTargetsOf = useCallback((row: ReviewRow) => row.members.filter(member =>
-        SLAB_BOTTOM_TYPES.has(member.type) && member.bottom_face_policy !== 'exclude'
+        SLAB_BOTTOM_TYPES.has(member.type) && (member.bottom_face_policy ?? null) === null
         && !member.is_locked && !member.is_deleted
         && (baseSlabById.has(member.id) || (flags[member.id] ?? []).some(flag => flag.code === 'ON_GROUND'))),
     [baseSlabById, flags]);
@@ -131,6 +132,11 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         if (!floorId || targets.length === 0) return;
         void markAsBaseSlab(targets.map(member => ({ floorId, memberId: member.id })));
     }, [floorId, markAsBaseSlab]);
+    /** 床板と確かめた部材に「計上する」を付ける（底盤の候補・土間の警告から外す。数量は自動と同じ） */
+    const markMembersAsSlab = useCallback((targets: Member[]) => {
+        if (!floorId || targets.length === 0) return;
+        void markAsSlab(targets.map(member => ({ floorId, memberId: member.id })));
+    }, [floorId, markAsSlab]);
     const [quantityResult, setQuantityResult] = useState<{ scope: string; values: ReviewQuantities } | null>(null);
     const quantities = useMemo(() => quantityResult?.scope === scope ? quantityResult.values : {}, [quantityResult, scope]);
     const rows = useMemo(() => buildRows(members, flags, quantities), [members, flags, quantities]);
@@ -396,6 +402,13 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                             className="rounded bg-amber-800 px-2 py-0.5 text-amber-50 hover:bg-amber-700 disabled:opacity-40"
                             onClick={event => { event.stopPropagation(); markMembersAsBaseSlab(baseSlabTargets); }}>
                             {BASE_SLAB_ACTION_LABEL}
+                        </button>
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : '図面で床板（地面に打たないもの）と確かめた時に選んでください'}
+                            aria-label={`${row.name} を${SLAB_ACTION_LABEL}`}
+                            className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
+                            onClick={event => { event.stopPropagation(); markMembersAsSlab(baseSlabTargets); }}>
+                            {SLAB_ACTION_LABEL}
                         </button>
                     </div>}
                     <p className={isSelected ? 'break-all text-zinc-300' : 'truncate text-zinc-400'} title={row.sourceText}>{row.sourceText}</p>

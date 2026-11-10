@@ -1,7 +1,8 @@
 /**
  * 積算準備の項目のうち、一覧や操作を持つものの中身（2026-11-11）
  *
- *   base_slab_candidates   … 底盤とみられる床板。1 件ずつ／まとめて「底面型枠：計上しない」を付ける
+ *   base_slab_candidates   … 底盤とみられる床板。1 件ずつ／まとめて「底面型枠：計上しない」を付ける。
+ *                            床板と確かめたものは 1 件ずつ「計上する」を付けて候補から外す
  *   floors_share_elevation … 高さが同じ階。階をまたぐ判定から外したことを、階の名前で示す
  *   calculation_settings   … 積算の設定の今の扱い。既定と違うものを目立たせ、設定の画面を開く
  *
@@ -16,12 +17,12 @@ import { useProjectStore } from '@/store/useProjectStore';
 import {
     CALCULATION_SETTINGS, choiceText, resolveCalculationSettings,
 } from '@/features/calculation-settings/calculationSettings';
-import { BASE_SLAB_ACTION_LABEL, useBaseSlabActions } from './useBaseSlabActions';
+import { BASE_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from './useBaseSlabActions';
 
 const APPROVED_TITLE = '承認（確定）済みの案件は変更できません';
 
 export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCandidate[] }) {
-    const { markAsBaseSlab, busy, approved } = useBaseSlabActions();
+    const { markAsBaseSlab, markAsSlab, busy, approved } = useBaseSlabActions();
     if (candidates.length === 0) return null;
     const disabled = busy || approved;
     const title = approved ? APPROVED_TITLE : undefined;
@@ -38,16 +39,28 @@ export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCand
                         {candidate.reasons.map(reason => (
                             <p key={reason} className="leading-snug text-gray-300">{reason}</p>
                         ))}
-                        <button
-                            type="button"
-                            disabled={disabled}
-                            title={title}
-                            aria-label={`${candidate.floor_name} の ${candidate.name} を${BASE_SLAB_ACTION_LABEL}`}
-                            onClick={() => void markAsBaseSlab([{ floorId: candidate.floor_id, memberId: candidate.id }])}
-                            className="mt-1 rounded bg-amber-700 px-2 py-0.5 text-left text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                            {BASE_SLAB_ACTION_LABEL}
-                        </button>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                title={title}
+                                aria-label={`${candidate.floor_name} の ${candidate.name} を${BASE_SLAB_ACTION_LABEL}`}
+                                onClick={() => void markAsBaseSlab([{ floorId: candidate.floor_id, memberId: candidate.id }])}
+                                className="rounded bg-amber-700 px-2 py-0.5 text-left text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {BASE_SLAB_ACTION_LABEL}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                title={title}
+                                aria-label={`${candidate.floor_name} の ${candidate.name} を${SLAB_ACTION_LABEL}`}
+                                onClick={() => void markAsSlab([{ floorId: candidate.floor_id, memberId: candidate.id }])}
+                                className="rounded border border-gray-600 px-2 py-0.5 text-left text-gray-100 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {SLAB_ACTION_LABEL}
+                            </button>
+                        </div>
                     </li>
                 ))}
             </ul>
@@ -64,7 +77,7 @@ export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCand
                     {candidates.length} 件とも{BASE_SLAB_ACTION_LABEL}
                 </button>
             )}
-            <p className="leading-snug text-gray-400">図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。</p>
+            <p className="leading-snug text-gray-400">図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。床板として数えるものは「床板として扱う」を選ぶと一覧から外れます。</p>
         </div>
     );
 }

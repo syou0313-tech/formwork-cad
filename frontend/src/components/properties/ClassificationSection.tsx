@@ -162,11 +162,10 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
                                 }`}
                         >
                             <option value="auto">自動（床板として計上）</option>
-                            <option value="exclude">計上しない（底盤・土間など地面に打つもの）</option>
-                            {/* 一括編集で「計上する」を付けた部材は、その値をそのまま見せる（自動と言い換えない） */}
-                            {member.bottom_face_policy === 'include' && (
-                                <option value="include">計上する（個別に指定済み）</option>
-                            )}
+                            {/* 床板と確かめた部材は「計上する」を選ぶと、底盤の候補（積算準備）から外れる。
+                                数量は自動と同じ（床板の底面を数える） */}
+                            <option value="include">計上する（床板として確認済み）</option>
+                            <option value="exclude">計上しない（底盤など地面に打つもの）</option>
                         </select>
                         <p className="mt-0.5 text-[10px] text-gray-500 leading-snug">
                             数量への反映は次の積算からです
