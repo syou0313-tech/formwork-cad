@@ -28,11 +28,13 @@ vi.mock('@/services/api', () => ({
 }));
 
 const setProjectMock = vi.fn();
+const refreshProjectStatusMock = vi.fn();
 let currentProject: Record<string, unknown> | null = null;
 vi.mock('@/store/useProjectStore', () => ({
     useProjectStore: () => ({
         currentProject,
         setProject: setProjectMock,
+        refreshProjectStatus: refreshProjectStatusMock,
     }),
 }));
 
@@ -41,6 +43,7 @@ import { AdditionalItemsSection } from '@/components/properties/AdditionalItemsS
 beforeEach(() => {
     updateMock.mockReset().mockResolvedValue({});
     setProjectMock.mockReset();
+    refreshProjectStatusMock.mockReset().mockResolvedValue(undefined);
     currentProject = { id: 'p1', settings: {} };
 });
 
@@ -83,6 +86,18 @@ describe('別途計上の入力UI', () => {
         expect(body.settings.additional_items[0].name).toBe('アンカーボルト取付');
         // 入れた行がその場で内訳書に出ないと、効いたのか分からず二重入力を招く
         await waitFor(() => expect(onSaved).toHaveBeenCalled());
+        // 保存の後は案件の状態（要再計算の印・settings）をサーバーから読み直す（2026-11-11）
+        expect(refreshProjectStatusMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('保存に失敗した時は案件の状態を読み直さない', async () => {
+        updateMock.mockReset().mockRejectedValue(new Error('offline'));
+        render(<AdditionalItemsSection />);
+        fireEvent.click(screen.getByText('＋ 行を足す'));
+        fireEvent.change(screen.getByPlaceholderText(/項目名/), { target: { value: 'X' } });
+        await waitFor(() => expect(updateMock).toHaveBeenCalled());
+        await waitFor(() => expect(screen.queryByText('保存中…')).toBeNull());
+        expect(refreshProjectStatusMock).not.toHaveBeenCalled();
     });
 
     it('単価と労務比率は行に直接入れられる（単価マスタに無くても金額が出る）', async () => {

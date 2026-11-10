@@ -19,7 +19,7 @@ interface HardwareItem {
 }
 
 export const EmbeddedHardwareSection = () => {
-    const { currentProject, setProject } = useProjectStore();
+    const { currentProject, setProject, refreshProjectStatus } = useProjectStore();
     const [items, setItems] = useState<HardwareItem[]>([]);
 
     useEffect(() => {
@@ -54,6 +54,8 @@ export const EmbeddedHardwareSection = () => {
                 ...currentProject,
                 settings: newSettings,
             } as Project);
+            // 打込み金物は数量の入力（要再計算の対象）。印はサーバーが立てるので読み直してすぐ出す
+            void refreshProjectStatus();
         } catch (e) {
             notifyApiError(e, { fallback: '金物手間の保存に失敗しました' });
         }

@@ -56,7 +56,7 @@ interface Props {
 }
 
 export const AdditionalItemsSection: React.FC<Props> = ({ onSaved }) => {
-    const { currentProject, setProject } = useProjectStore();
+    const { currentProject, setProject, refreshProjectStatus } = useProjectStore();
     const [items, setItems] = useState<AdditionalItem[]>([]);
     const [saving, setSaving] = useState(false);
 
@@ -89,13 +89,15 @@ export const AdditionalItemsSection: React.FC<Props> = ({ onSaved }) => {
         try {
             await projectsApi.update(currentProject.id, { settings: newSettings });
             setProject({ ...currentProject, settings: newSettings } as Project);
+            // 案件の状態（要再計算の印と settings）をサーバーから読み直す。印を立てるかはサーバーが決める
+            void refreshProjectStatus();
             onSaved?.();
         } catch (e) {
             notifyApiError(e, { fallback: '別途計上の保存に失敗しました' });
         } finally {
             setSaving(false);
         }
-    }, [currentProject, setProject, onSaved]);
+    }, [currentProject, setProject, refreshProjectStatus, onSaved]);
 
     const update = (index: number, patch: Partial<AdditionalItem>) => {
         const next = items.map((it, i) => (i === index ? { ...it, ...patch } : it));
