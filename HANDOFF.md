@@ -1,4 +1,286 @@
+## 2026-11-10 18:45 JST: 公開反映の復旧を完了（処理担当・API・画面を検証済みの版へ）
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。未コミット差分を保持、commit/push なし。Codex が 07:32 に週間利用上限で止めた公開反映（`docs/verification/2026-11-10-trial-live/`。`deployment-result.json` は終了 1 のまま未編集）を、翔さんの「前進して復旧」「推奨どおりで実行」に従って完了。記録と証跡の入口は `docs/verification/2026-11-10-trial-live-recovery/README.md`。
+- 止まっていた状態: 07:27 に API の入替と DB 移行（`20261110_local_trial_workflow`）まで済み、07:28 から処理担当が kombu 5.7.0 × redis-py 5.0.1 の非互換で起動失敗（約 10 時間・再起動 800 回超）。API も処理依頼を投入できず、画面は旧版のまま、実 AI 試験フラグは有効だった（送信の記録 0）。この間の利用は公開 URL 経由のログイン失敗 3 回（09:22〜09:23・401・外部アドレス・誰かは未確認）と保守用 Demo User のログイン 1 回・閲覧のみ。
+- やったこと（17:32〜17:34）: `recover.py --apply --trial-flag disable`。処理担当 → API → 画面の順に `up -d --no-deps --no-build <サービス>` で 1 つずつ入替。API・処理担当は `formwork-cad-backend:trial-live-fixed-20261110`（`e5638468…`。`backend/requirements.txt` の `kombu==5.6.2` 固定）、画面は `formwork-cad-frontend:trial-live-20261110`（`6bc73ce5…`）。実 AI 試験フラグは無効へ戻した（`backend/.env.anthropic` は切替前と同一）。DB・Redis・ngrok は作り直していない。公開影響は API 約 17 秒・画面約 5 秒。実 AI 送信・課金・顧客データの変更なし。
+- 検証と結果: 修正版イメージの隔離全体試験 **4,750 成功・2 スキップ・失敗 0・終了 0**（`run_full_backend_fixed.py`）。隔離の実 HTTP→Redis→prefork 処理担当で、再計算・局所試験（合成応答）・取込 3 タスク（模擬）が完走。適用後の確認 **19 項目すべて真**（API から処理担当への無処理タスクの往復 SUCCESS を含む・`recovery-result.json`）。公開 DB 33 表の内容指紋・表定義・`backend/uploads` 238 ファイルは入替と画面確認の前後で不変。実画面は読み取り専用で、ローカルと公開 URL の各 1366×900・1920×900 で 20 項目ずつ合格（page error 0・GET 以外の要求 0）。入替 6・9・15・69 分後に再起動 0・ping 応答（`stability-*.json`）。
+- 隔離の実データ複製でわかったこと（`realdata-drift-result.json`。公開環境は未変更）: (1) 既存案件を再計算すると保存値が大きく変わる（12 案件・2,571 部材。実利用者のいる組織の案件は面積合計 −9.2%〜−36.1%）。コミット済みコード（HEAD）でも同じ値になるので今朝の版ではなく 11-07 の式変更（`f4bd009`、`5719cf3`）による。15 案件すべてに「再計算が必要」の印がある。再計算後の値の正否は未照合。(2) 今朝の版だけの変化は 2 案件: `a01dc7aa…`（66 部材）は表示が 290.06 ㎡ → 0（全部材「原図との対応根拠が未解決」で対象外。再計算で保存値も NULL）、`a356218a…`（9 部材）は表示 608.49 ㎡ → 0 と帳票 6 種 409（再計算で戻る）。(3) 基準 157 部材の CSV は 11-07 の式変更に追随しておらず、`FORMWORK_BASELINE_RECALC=1` の試験は失敗する。
+- この作業で直した既存の不具合: `scripts/ngrok_url_check.sh` の実行権限が 11-06 22:56 から外れ、公開 URL の見張り（cron 15 分毎）が動いていなかった。`chmod +x` で戻し、手動実行で終了 0 を確認（git は `core.fileMode=false` のため差分に出ない。別の機械へ clone した時は付け直す）。
+- この環境でしないこと（詳細は README）: サービス名なしの `docker compose -f docker-compose.dev.yml up -d`・`--build`・`--remove-orphans`（ngrok は設定ハッシュ不一致で作り直され、イメージも変わる。`ngrok_url_check.sh` の通知文はこのコマンドを案内しており未修正）／公開中の db・redis のイメージ ID から隔離コンテナを作ること（compose のラベルが焼き込まれていて公開側と取り違える。`postgis/postgis:17-3.5`・`redis:7-alpine` を使う）／再ビルドでの反映（間接依存が毎回変わる。検証したイメージ ID を `--no-build` で使う）／公開中の `backend/` の編集・切替（bind mount のため再起動時にそのコードと移行ファイルが載る）。
+- 未確認: 実 AI の応答の互換性・読取精度・請求額（通常の取込も、今回変わった指示文と出力スキーマでは実際の提供元へ未送信）。公開環境の実データでの取込・再計算・帳票。再計算後の数量の独立期待値との部材別照合。新しい画面からのパスワードログイン・保存系の操作・進捗表示。全面的な戻し（保持している戻し用は 08-31 のイメージ内のソースで、切替前のコードではない＝前進のみ）。処理担当の停止を検知する仕組みは無い。
+- 範囲外で見つけた既存の問題（未対応）: `export_project_excel` タスクは呼び出し元が無く実行すると必ず失敗する／頁分類と一括取込は成功しても終了時に「Event loop is closed」の Traceback を処理担当のログへ出す／面積 0・体積 0 のまま計算済みになる部材が 1 件（`b4491018…` の FGB）／間接依存が未固定（今回 39 件が変化。`python-dateutil` 4.0.0 は pandas 2.1.4 のタイムゾーン変換で誤値になるが現在のコードは未使用。`pip check` はこの種の不整合を検出しない。Redis へ実際に接続する試験が CI に無い）／`~/backups/formwork-cad/formwork_dev_20261026_120001.sql.gz` が 0 バイトのまま世代に残っている／前段 README（`2026-11-10-trial-live/README.md`）は「作業中」のまま。
+- 次の一手（翔さんの判断待ち）: ①実 AI 試験（1 箇所 3 要求・API 小計の予約上限 22.83968 米ドル）を行うか。今回の証拠のまま行える期限は **2026-11-11 05:10:33 JST**（以後は条件の再確認とコード変更が要る）。行う時はフラグ 2 行を戻して API と処理担当を再作成する。②公開中のコード（未コミット 211 件超）の commit/push。③再計算で数量が下がる件と、表示が 0 になる 2 案件を顧客へ伝えるか。先に代表部材（FGB・GIR・SLB）を独立期待値と照合し、基準 CSV を更新する。④依存の固定（constraints）、処理担当の監視、`ngrok_url_check.sh` の通知文の修正。翌朝の確認は `python3 docs/verification/2026-11-10-trial-live-recovery/stability_check.py next-morning`（終了 0 で安定。取込が走った後は Traceback の件数で 1 になり得る）。
+
+## 2026-11-10 06:06 JST: 原図指定方式の残実装・隔離受入を終了
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。翔さんの「ここで残りを完走」に従い、前項の画像保存・費用上限・承認・取消・永続予算・送信処理の未接続部分を実装。既存差分を保持、commit/push・稼働反映なし。
+- 読取確認で小・中・大（最大1・2・4箇所）を手指定→原本の版検査→縮小しない画像の非公開固定保存→画像/モデル/回数/費用/期限の確認と明示承認→実行→独立再読の相違・不確かさ確認を接続。部材・正式数量へ自動採用しない。
+- 新規 `local_trial_policy/render/storage/workflow`、API・Celery処理、準備/取消記録とAlembic移行、`LocalTrialWorkflow.tsx` を追加。保存先リンク拒否・容量制限・描画の資源制限を実装。共有保存領域の原本識別情報に統一し、別コンテナでも同じ版として照合する。元案件/階/図面の削除は妨げず、削除後の送信を拒否する。
+- 承認を利用者・原本・入力履歴・画像・要求本文・金額へ固定。取消は送信行ロックを待たず記録し、各送信直前に照合する。画面の遅い応答で取消状態を戻さない。送信権利を先に永続記録して重複を防ぎ、結果不明時は予約保持・再送なし。最終検査を通過して送信中の1要求は呼び戻せない。
+- モデルは固定2種の実メタデータを読取取得し、公式の料金・画像条件と照合。入力全容量による保守的なAPI小計上限は1箇所22.83968米ドル、最大4箇所91.35872米ドル。実費予想・税/為替/決済費用込みの請求上限ではない。証拠の再確認期限は **2026-11-11 05:10:33 JST**、承認期限は最大30分かつ証拠期限以内。期限後は時刻だけ延長せず根拠を再取得する。
+- 最終検証: `run_backend.py final` **343成功・終了0**、`render/run.py` **94成功・終了0**、`run_migration.py` 空DB往復 **6工程終了0**。試験予算ありDBの旧版への移行は意図的に拒否し、稼働DBでは未実施。
+- `run_ui.py` は対象142成功・全体 **960成功/5スキップ**、型生成/型検査/依存監査/静的検査/ビルドを含む **7工程終了0**。監査で見つかった既存依存2件を最小更新（Next/eslint-config-next 15.5.29、follow-redirects 1.16.3）して再検証、最終指摘0。`pypdf==7.0.0` をrequirementsへ追加し、試験イメージで検証。公開イメージ未更新。
+- 実HTTP→Redis→Celery→合成HTTPは1箇所3要求・4箇所12要求成功、再配信の追加0、正式部材0・数量採用なし。2幅ブラウザは合成状態74確認・実API14確認・最終Nextビルド14確認、終了0。最終ビルドのAPI応答38件すべて200、画面例外/意図しない書込み0。合成空案件と外部フォントCSS置換の範囲は証跡に明記。
+- 主担当がコード・最終ログ・画像と9種類のソース指紋を照合、相違0。今回の使い捨てサーバー/4コンテナ/ネットワークを片付け、公開6サービスの稼働と開始時刻不変を確認。証跡: `docs/verification/2026-11-10-trial-workflow/README.md`。
+- 未確認: 実AI応答の互換性・読取精度・実請求額・公開環境の最終イメージ。生成要求・図面外部送信・課金は0、顧客DB/数量変更・既存サービス再起動なし。`LOCAL_TRIAL_LIVE_ENABLED=false` が既定。組織別Anthropicキーを使用し、環境キーは明示した組織との一致が必須。
+- 次の一手: 明示依頼があれば稼働反映と実試験へ進む。モデル/料金証拠の期限、対象図面と範囲、送信・費用承認を再確認し、APIと処理担当のイメージ/移行を揃えて反映後の検証を行う。旧記録の「実承認・送信処理が未実装」は本項で解消した履歴として読む。
+
+## 2026-11-10: 原図上の対象指定・読取専用の版検査を接続
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。利用者が「原図上で場所を指定する」を選択。既存未コミット差分を保持して継続。
+- 通常の読取確認画面で、表示中1頁の矩形をドラッグ/割合入力で指定。小・中・大は最大1・2・4箇所の暫定値で、自動補充せず選択数×3工程。画像失敗・範囲/サイズ/入力/案件/利用者変更で選択と検査結果を解除、同じ条件へ戻っても古い応答を破棄。
+- 新規 `POST /api/floors/{floor_id}/local-trial-preview` は閲覧権限・階の組織・図面の案件所属・記録済み版と実原本を照合。DB/原本を書き換えず費用未確定・実承認なし・送信許可0を返す。相関番号は承認世代でない。固定4領域の参照契約/合成送信無効アダプター/永続予算は変更なし。
+- 検証: 隔離サーバー254成功（終了0、HTTP認可/SQL SELECTのみ/原本不変）、画面対象104・全体922成功5スキップ、型生成/型検査/静的検査/build終了0。2幅ブラウザ58確認・page error0・外部/書込要求0。主担当がコードとログ/画像を確認し、証跡指紋8項目一致、diff検査終了0。
+- 変更: frontend既存3+新2、backend既存API/test各1+新service/test各1、証跡・本記録。package/lock、DBモデル/マイグレーションは今回変更なし。初回試験準備エラー等は証跡保持・修正後成功。
+- 未確認: 原本高解像度切出し/不変画像保存、正式な範囲閾値、モデル/費用上限、実承認履歴と取消/永続予算/送信境界接続。ブラウザは合成service/store、HTTPは隔離API試験で、実バックエンドまでの一貫したブラウザ受入は未実施。
+- 実AI・図面外部送信・課金・顧客DB/数量変更・稼働反映・既存サービス再起動・インストール・commit/pushなし。
+- 次: `docs/verification/2026-11-10-trial-selection-integration/README.md` を入口に、手指定範囲から原本の描画座標への変換と縮小しない切出画像の固定保存を隔離検証。その後、正確なモデル/料金/入力上限/対象・回数を実承認と予算へ結合。旧仮定価格を保証額にしない。
+
+## 2026-11-10: 大中小の非課金プレビュー完成・CLI引き継ぎ
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。ユーザー希望でCLIへ引き継ぎ、ソース作業終了。入口 docs/verification/2026-11-10-trial-size-modes/CLI_RESUME.md（開始指示全文あり）。
+- 大中小3択。小1箇所/最大3回、中2箇所/6回、大4箇所/12回の暫定値。全て抽出→独立再読→分類、画質/安全工程共通。大は全域/精度保証でない。
+- UIは対象未指定/費用未確定/実送信不可を明示。auth/project/floor/input/source/image変更時選択破棄。backend新trial_size_modesは参照専用、小は明示ROI、中は基礎0/土間0仮候補、大は既存4。元契約全digestへ結合、実費/上限null。
+- UI/backend/実承認接続・project認可・ABA承認履歴・正式閾値/範囲・実費上限は未完。既存disabled adapter/永続予算を迂回しない。旧cap6/1M仮定価格を保証扱いしない。
+- 最終backend対象回帰1626成功/source一致（新producer22+独立16含む）。UI focused83/全901成功5skip、typegen/tsc/lint/build成功、source/frozen SHA一致。独立review完了。実ブラウザ/E2E/実API/課金/稼働未検証。
+- 今回既存変更frontend5件、新backend service1/test2とfrontend独立test1。その他の未コミット変更/原図を保護。package/lock無変更。実AI/外部送信/課金/本番/インストール/commit/pushなし。
+- 一時WSL新規接続 Wsl/Service/0x8007274c が出たが設定/サービス再起動なしで接続復帰。再発時自動修理せず報告。
+- 次: AGENTS/HANDOFF/CLI_RESUME/証跡を読取→隔離ブラウザUI確認→正式対象/閾値設計→送信無効のまま契約/承認失効統合。過去変更をreset/clean等で消さない。
+
+## 2026-11-10: 実送信無効adapter・局所試験UIの安全連携
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。WSL読取成功、設定/サービス変更なし。
+- 新disabled_ai_adapterを固定synthetic bytes/全契約/範囲/settingsと永続許可・予算へ結合。reserve/claim/最終record時再検証、call固定attempt、DB lock内unknown全run停止・予約保持。実送信は常時拒否。実認可/実snapshot/本番HTTP取消barrier未完。
+- 通常ReadingReviewに今回の局所試験限定の準備情報をlocal-derivedで追加。実契約/上限/実承認未取得を表示、新API/送信ボタン/fixture状態表示なし。従来AI取込停止とは区別。org/actor/project切替の旧応答破棄、useProjectLoading cleanup/readinessを追加。
+- backend全1588成功/source一致、新60含む。UI focused63/全881成功5skip、typegen/tsc/lint/build成功。独立review完了。実browser/E2E未実施、稼働未反映。
+- 既存変更frontend4件、新backend3/frontend5件。既存backend/models/migration変更なし、原図/実DB/AI/送信/課金/keys/インストール/commit/pushなし。現費用cap6や1M仮定案は未証明のまま。
+- 証跡 docs/verification/2026-11-10-disabled-adapter-integration/README.md、ui.md、independent-review.json。次は実snapshot/承認/費用上限/HTTP境界の設計と統合。通常UIの表示を実実行準備完了と扱わない。
+
+## 2026-11-10: 局所試験の上限根拠・参照契約の非課金準備
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。新規local_trial_contract service1/test2、既存source差分なし。
+- 大型原図2件/4局所PNGのSHA・size一致。reference-only契約に対象ROI/endpoint/model/system/prompt/schema/12試行/出力cap/retry0/追加課金機能禁止を固定。実orgactor/期限null、実送信は常時fail-closed。不変file snapshot未保存。
+- fixed fixtureで取消/期限/原本画像差替/改変/並行/unknown予約保持を検証。同一dispatcher instanceのみの保証、既存DB claim後の実HTTP窓・複数worker耐久連携は未完成。
+- 公式・独立調査で入力16384上限未証明、context1Mの厳密整数も未確認。C=1000000仮定で1抽出10.4096/1ROI3回22.83968/4ROI12回91.35872USDは保守予約シナリオで実費予想・保証済みcapではない。従来cap6を実行に用いない。実metadata/適用料金/税等/実認可・送信adapterは未確認。
+- 最終隔離1528成功、source一致、producer22/独立18含む。AST/diff成功。初回1528成功だがUNC修正中source不一致のため再freeze実行済み。独立でUNC/mixed UNC/期限None拒否を修正。
+- 実AI/count/Models API/キー読取/図面外部送信/課金/インストール/稼働/commit/pushなし。
+- 証跡 docs/verification/2026-11-10-local-trial-contract/README.md。次は正規metadataでexact bound/modelを確認、実snapshot/認可/永続予算/送信境界を接続後に具体費用・送信承認。
+
+## 2026-11-10: イエローハット大型版の非課金準備
+
+- 原図2頁SHA/geometry確認、200dpi1792²の4ROIを局所描画、8文字転記を独立再確認。正式版/意味/数量の正解承認ではない。各頁約3.805%のみ。顧客画像はrepo外Temp。
+- 全162tileの座標/core/計画coverageを算術・独立確認。actual全頁render/モデル内部無縮小は未確認。
+- 新規prepared_fake_request/test2のみ、既存ソース変更なし。固定synthetic bytes→prepared digest→4arm→fixture approval/予算→fake recorder結合。実ROI/実料金/実承認を受理する経路ではない。
+- 最終隔離1488成功、source一致、独立17含む。初回テスト記述bytes.encode誤りはtest1行修正、最終凍結再実行成功。費用12test、全座標5test、独立画像/算術/座標、AST/diff成功。
+- 局所12試行は条件付きUSD4.800512/候補cap6、全域486試行USD194.420736/候補200。現行出力65536/retry4なら局所USD121.110528。入力16384token上限証明/税等/実承認未確定で全案実行不可。4方式実総額null。
+- 実AI/外部送信/課金/インストール/稼働/DB変更/commit/pushなし。実HTTP/承認identity/入力費用上限proof/原図正解、claim後取消等の窓は未完。
+- 証跡 docs/verification/2026-11-10-large-drawing-preparation/README.md。
+
+## 2026-11-10 00:56 JST: HTTP直前合成gate・4arm偽HTTP接続
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存models.py許可table追加/persistent_ai_budget lock順変更、新service2/test3/migration1。実HTTP/AI/図面外部送信/課金/稼働/commit/pushなし。
+- synthetic許可recordを固定し、reserve/claim直前に取消/DB時刻期限/org/actor/model/rate/上限/全source manifest/原本byte/親generation/pause/人修正を再照合。base/gate lock順統一。fixture許可≠実承認。
+- 4arm契約→gate→commit後固定recorder、success/429/529/timeout/commit不明を演習。unknown予約保持・自動retryなし、real methods not_run/採用False。
+- 最終隔離統合1446成功・source一致、migration往復6step成功、独立14含む。取消先勝ち/並行/期限/原本差替/DB before_commit例外recorder0など検証。AST/diff成功。
+- 残: real承認API/identity/費用上限証明/送信byte snapshot/実HTTP、claim後取消・差替の窓、拒否時audit rollback（再拒否は継続）。原図版/正解/実料金上限/未確定条件を推測せずblock。実4方式/本番課金制御完成ではない。
+- 証跡 docs/verification/2026-11-10-preflight-dispatch/README.md。
+
+## 2026-11-10 00:45 JST: 永続予算・後半合成adapter・exact metadata clip検証
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存models.py末尾2table追加のみ、新規service2/migration1/tests5。実AI/送信/課金/本番DB/稼働/commit/pushなし。
+- budget行lockの永続reserve/claim/unknown/settle、固定org/session/source/model/rate/auth/上限。commit後claim返却、再claim拒否、未知保持。実HTTP/approval revoke/原本byte/generationは未接続。
+- 4arm同条件契約→ledger→固定mock、stage→明示catalog→supplied geometry→数量proposal→別観測verify。不足/不一致は保留、正式faces/CSG/harness採用なし、実4arm not_run。
+- clipは同DPI/PNG/端1px/回転/CropBox検証。既存Windows pypdf発見・追加installなし、合成metadata→Linux描画接続。actual未検証ならfull coverage False、UserUnit非1拒否。巨大実図面/モデル縮小未確認。
+- 最終隔離backend1401成功・source一致、migration往復6step成功、renderer独立込み22成功。独立review指摘修正、AST/diff成功。source hashes照合済み。
+- 残: HTTP/実承認/原本失効・永続ledger上限証明/組織全体予算、実4arm handlers/正式後段、巨大actual coverageとplanner統合。稼働反映・migration適用なし。
+- 証跡 docs/verification/2026-11-10-persistent-comparison/README.md。
+
+## 2026-11-10 00:29 JST: 非課金比較準備・明示catalog合成接続
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存backend source変更0、新規offline_comparison/ai_usage_budgetと3test。実AI/原図外部送信/課金/稼働/commit/pushなし。
+- 原図3枚をbounded local目視、原本hash不変。A4/巨大基礎は約90度向き差・表題枠差。同版/正解未確定、過去truthのSHA/頁bbox結合不足。巨大200dpi12571×13427、3072/320で25tile>12、画質低下/欠落による回避なし。
+- 4arm同条件manifest、未実行null維持。fixed mock段階→明示catalog→correspondence→独立観測比較を合成接続、不足/不一致拒否、未承認。呼出前予算予約/合成usage、未知保持/超過停止、揮発単一processのみ。
+- 最終隔離統合1305成功・source一致、network-none runner114（重複）、tile13成功、独立25成功。AST/diff成功。未知料金0化/unknown event/Decimal/巨大列挙を修正。
+- 未了: 独立正解/改訂、実clip・model resize、複数実doc一般化、実AI再読/4arm adapters、顔/数量stage後半/DB/Celery/API、永続budget/HTTP once。4方式実比較not_runで第7未完。
+- 証跡 docs/verification/2026-11-10-offline-comparison/README.md。次は原図/モデル条件/独立正解と実予算制御の接続を確定、外部送信・費用判断後に限定liveを検討。
+
+## 2026-11-10 00:11 JST: 依存security候補の隔離検証完了（未採用）
+
+- 公式advisory/実使用経路を確認。現稼働Alpine/muslは画像RCEのglibc条件に該当せず、Server Action manifest0件。followの公式説明ではAxios1.20.0非再現。監査検出を実侵害/悪用成立と断定しない。
+- 隔離候補Next/eslint-config15.5.29、follow-redirects1.16.3。専用cache/node_modules、clean npm ci（scripts有効も別検証）、全体typegen/tsc/lint/build成功、845成功5skip、production audit検出0。lock byte一致。
+- repo package/lock/ソースへの採用なし、元frontend254file変更0、6サービスStartedAt不変。稼働Next15.5.27のまま。候補patch/manifest/lockと公式根拠を保存。
+- 未検証: Docker Alpine再build、実HTTP/browser E2E、画像optimizer機能、稼働反映。全体安全保証ではなくpoint-in-time audit。採用/配備の判断は別途。
+- 証跡 docs/verification/2026-11-09-review-regression/dependency-security-candidate/README.md。
+
+## 2026-11-10 00:07 JST: 既存読取画面のstale/cache修正・第7比較準備
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存4source修正+新規test3、他dirty保護。ReadingReview/ReadingDrawingのrequest/scope世代、空/失敗/ABA/画像reset、未取得数量0化抑止。PDF text cacheを原本検証後SHAキー、画像SHA URL+不一致409/no-storeへ。
+- 隔離backend1252成功・source一致。frontend独立27成功、mock実React2幅6画面成功。宣言済みuser-event欠落を隔離で補い全体typegen/tsc/lint/build成功、845成功5skip。元node_modules未修復、package/lock変更なし。初回overlayの共有.vite結果cache更新を記録し一時側cache分離済み。
+- 第7採点準備: schema/件数/IDを厳密検証する採点器16成功。製品合成12件（独立数量5/保留7/危険0）。実読取精度/確認時間/費用null、4方式not_run。独立レビュー2指摘修正。実図面比較/限定切替は未完。
+- 元lock npm audit失敗（Next critical/follow-redirects high）。公式条件と露出確認・依存修正を別隔離で検証中。repo依存/稼働への反映なし。auditと全体CI未完を混同しない。
+- 残る制約: GET metadata監査更新、他画面の旧unversioned browser cache、実原本即時監視なし、実案件/API-Celery/E2E/実AI/全backend suite未検証。commit/push/配備なし。
+- 証跡 docs/verification/2026-11-09-review-regression/README.md と ../2026-11-09-comparison-benchmark/README.md。
+
+## 2026-11-09 23:56 JST: 第6段階の独立観測照合・未承認確認画面
+
+- 新規backend1service+3test、frontend10fileのみ。既存source hash変更0、既存dirty保護。branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。
+- 別途提供された観測と候補の比較、出典保持、前後の原本/人修正/親状態検査、変更時preview抑止を実装。原図の独立再読そのものは未接続で、常に未承認・採用不可。
+- 開発+明示flag限定の合成preview。未知を0にせず、旧結果を状態変更時に隠す。出典範囲は模式図で原図ではない。既存Member/API/store/採用へ未接続。
+- 最終backend1228成功、UI90成功、対象型/Lint成功、Vite16検証14画像。独立レビュー実施。Next実HTTP gate3件成功。隔離全体typegen/lint/build成功、全体tscのみ既存user-event不足2件で失敗。
+- 未了: 原図独立取得/OCR/モデル精度、API/Celery/既存画面/正式採用、実原図ビューア/即時監視、既存ReadingReviewのstale/cache問題、全体CI/E2E。実案件/公開サービス/外部AI/commit/push変更なし。
+- 証跡 docs/verification/2026-11-09-independent-review-ui/README.md。安全preview完成と製品全体への接続完了を区別する。
+
+## 2026-11-09 23:35 JST: 第5段階の限定数量preview
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更なし、新規bridge/previewと3test。
+- 独立に確認された孤立・軸平行矩形7種の既存積算式Aのみ再利用。階/高さ/XYZ/断面mapping/施工/底面/全隣接inventory必須、接触/開口/傾斜/不明は数量null。2D重なりを接触確定せず、別floorだけでも非接触としない。
+- 式・使用値・出典・rule/doc/code hash・部材丸めを未承認proposalへ保持。専用sidecar inspectを計算前後に実行し、原本/人修正/親状態変更でpreviewを返さない。数量保存/正式採用/後段進行なし。
+- 最終隔離1076成功（既存887+今回189）、独立113を含みsource前後一致、AST/diff成功。初回1049成功は後続修正でSHA変化のため最終扱いしない。
+- 規則監査: 接触閾値の先行丸め/複数面合算/階段体積等の既存差異は未修正で対象外。float丸め境界9403.7625→9403.762の再現は厳密Decimal検算不一致として新bridgeで保留し、正解値へ黙って置換しない。
+- 未了: 接触CSG/幾何B/開口/特殊部材、独立geometry自動生成/認証、quantity/calculation_reasons永続化/採用/API/Celery/UI、原本即時監視/全体CI/E2E/実図面性能/実AI。既存本計算のfloat問題は未修正。
+- 実案件/稼働/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-geometry-quantity/README.md、規則監査/独立期待値も同dir。
+
+## 2026-11-09 23:12 JST: 第4段階の永続化・原本失効・旧観測
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更はimport_harness_service.pyの専用guardのみ。新規3service+4test。
+- 同ImportSessionにcorrespondence checkpointを保存。全linked Drawingと実file SHA/identityを専用操作毎に再検査し、変更時はINVALIDATED保存・payload非表示・親pause。人の候補/正式Memberは編集しない。
+- sidecarありsessionはgeneric経路をlock前後/start再送で拒否。専用persist/inspect/revalidate/controlで冪等再送・停止再開・人修正/親工程変更保護。
+- 旧観測bridgeは全原観測/候補/tile出典保持。明示digest結合mappingのみ、unknown/conflict→observed/NA、型/寸法/軸の意味変更を保留。真の物理同一性未証明のtileは統合しない。
+- 最終隔離887成功（既存622+今回265）、独立77を含みSHA前後一致、AST/diff成功。初回軸不一致4件を修正しNA回帰も追加。
+- 未了: event即時失効/immutable原本保管、意味的revision registry、legacy bridge自動投入、phase3からの自動変換、専用後段/採用/API/Celery/UI、実図面性能/実AI/全体CI/E2E。失効は各操作時の遅延検知で、最後のFS確認後の外部書込みを絶対に防ぐものではない。
+- 実案件/稼働/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-correspondence-persistence/README.md。次は残る接続条件を維持して幾何/計上面を検討する。
+
+## 2026-11-09 22:50 JST: 第4段階の図面間対応候補
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更なし、新規resolver/adapter/testsだけ。
+- 型と個体/観測を分け、階・共通改訂セット・適用範囲を厳密照合。F2/F2Aを区別し、曖昧/不明/重複/未対応と出典を全保持。向きで寸法をswapせず幾何unavailable。
+- 読取専用adapterは初回/明示replayで同org/project/actor/floorと全関連DrawingのDB SHA/page_countを共有lockで確認。結果は未承認候補のみ、保存/採用なし。
+- 最終隔離622成功（既存421+第4段階201）、source前後一致、独立84+UUID11再確認、AST/diff成功。初回UUID派生型拒否24件を修正、DB境界まで再検証済み。
+- 未了: 旧観測から自動変換、永続harness/API/Celery/UI接続、更新時自動失効、実ファイル再hash、scope/revisionの意味検証、タイル自動統合/階範囲展開、幾何/計算、実AI/全体CI/E2E。
+- 実案件/本番/restart/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-drawing-correspondence/README.md。次は第5段階の幾何・計上面を根拠と未確定状態を保持して検討する。
+
+## 2026-11-09 22:37 JST: 第3段階の工程別プロンプトと根拠照合
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。同じcheckoutで既存未コミット変更を保護。
+- prepare/schedule/plan/matchの役割と出力を分離。出典・field観測・依存との照合、null/conflict保持、既知instanceの欠落/重複検査。matchは仮参照候補で正式数量ではない。
+- 保存時context検証を追加。complete直呼び、再開時の検証mode解除、自己整合digest改変を防ぎ、人修正後の旧結果再利用を拒否。旧payload-only構成は互換維持。
+- 最終隔離421成功、source前後一致。独立85件を含み、AST/diff検査成功。初回389成功は並行修正でSHA変化のため最終証跡としない。
+- 未了: 第1段階から独立field catalogへの変換、実AI精度、階/改訂/通り芯/向き/適用範囲、別図面照合、幾何/計算/独立原図検査、API/Celery/UI、全体CI/build/E2E。faces以降は未実装として停止。
+- 実DB/承認済み数量/公開/restart/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-stage-prompts/README.md。次は第4段階の適用範囲と参照対応を原観測保持で進める。
+
+## 2026-11-09 22:18 JST: 第2段階の内部工程ハーネス
+
+- 既存ImportSession/ImportCandidateに工程checkpointを保存。原図/版/入力指紋、依存順、token/lease/generation、再送冪等、停止再開、容量/試行上限を実装。正式Memberは書かず最終もREVIEW_READY。
+- 候補保存は完了と同transaction。人修正後の旧値で下流を進めず停止。保存済み入力からプロセス再起動後も再試行できる。原図変更後も認可済み履歴/停止は可能。
+- 最終独立156成功（純粋118＋DB service33＋schema5）、source前後一致。初回fixture順序不備を修正、後続回帰成功。独立指摘の競合/整合性穴は修正済み。
+- 未接続: 実務handler/validator、工程別prompt、API/Celery/UI、正式採用。容量超過は安全停止で自動分割完遂ではない。token/料金制御、実AI精度、通し検証/全CIは未了。
+- 実案件/公開/再起動/DB schema/commit/push変更なし。証跡 docs/verification/2026-11-09-stage-harness/README.md。次は第3段階の実務prompt/validatorを合成fixtureから接続する。
+
+## 2026-11-09 21:57 JST: 値別根拠v2とPDF分割の限定接続
+
+- 第1段階の続き。値ごとに原文/文字位置/単位/軸/参照注記を保存し、単位換算は候補に限定。不明・複数・矛盾・主値不一致を保持。別図面IDをモデルから採用せず未解決として確認ゲートへ。
+- タイルの文字位置をpageへ変換し全観測の出典を保持。PDF分割を内部明示Trueだけで接続（defaultFalse、API/Celery/UI未公開、縮小フォールバックなし）。
+- 最終純粋/描画258成功、隔離PostGIS関連79成功、最終新保存4件再実行成功（前後source SHA一致）、独立120成功。重複件数は加算しない。
+- 未完: 実AI精度/出力量/費用、別図面ID照合と改訂失効、HTTP→Celery/全体CI/型/build、公開切替。旧根拠欠落は推測せず残す。実案件・稼働変更・commit/pushなし。
+- 証跡: docs/verification/2026-11-09-reading-contract/README.md。次: 工程ごとの容量/検証条件を持つ第2段階ハーネス。局所成功だけで全面公開しない。
+
+## 2026-11-09 21:44 JST: 共通読取契約の初期実装（第0〜1段階）
+
+- 既存branch/HEAD 3ef8316と先行差分を維持。単一/タイル項目共通化、length/on_ground、未知相対位置、元証拠version契約を保存。符号表・幾何採用前の値と導出座標を分離。
+- タイルと通常重複処理の候補消失を修正し、異なる梁長・端点・土間判定を未解決として保持。独立レビューP1/P2を修正・再現確認。
+- read-only/network-none純粋174成功、隔離PostGIS統合78成功（新実保存3件を含む）。初回bbox契約失敗を修正後成功。AST8・diff検査成功、予定既存4ファイル以外は開始時hash一致。
+- 未完: 値別文字位置・軸・別図面参照、PDF分割切替、第2〜7段階、実AI精度、全CI/HTTP→Celery/全体build。第1段階全体完了とは扱わない。実案件訂正・公開反映・再起動・commit/pushなし。
+- 証跡: docs/verification/2026-11-09-reading-contract/README.md。次: 値別根拠と未解決契約を完成させて工程ハーネスへ。
+
+## 2026-11-09 20:01 JST: 寸法と原図対応の2段階根拠ゲート
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存変更維持、未commit/未push/未配備。実案件訂正・AI呼出し・再起動なし。
+- 保存済み入力→項目別原図根拠登録→確認を実装。元AI根拠を保持し、変更・UNDO・通り芯移動・復元・階複製で旧確認を復活させない。未解決部材と同じ階の控除影響未確定数量は小計から保守的に除外し、一覧・積算・承認・帳票・底受けへ伝播。監査PDFの除外0表示も修正。
+- 最終pure332＋7subtests、関連DB/API456成功/3除外、整形AST同値後の新53再実行成功。Frontend Vitest142成功、対象型検査550ソース/Lint0、2幅12表示ケース通過。独立レビュー既知P1/P2は修正確認。
+- 未検証: 全backend CI/全体build/稼働HTTP→Celery/稼働CAD画面。全体tsc既知11件残存。旧AI/原図由来v1確認は再確認が必要。別図面IDのない断面表参照の全追跡は未保証。
+- 専用DB `formwork_test_input_evidence_20261109_103006_8d12fb` と一時合成保存先を保持。削除/接続終了なし。
+- 証跡: `docs/verification/2026-11-09-input-evidence-gate/README.md`。次は全体/ライブ隔離受入れと別原図参照方式。F2実案件値の一括修正は行わない。
+
 # formwork-cad ハンドオフ
+
+## 2026-11-09 17:36 JST 頁別図面照合の安全ゲート・隔離受入
+
+- 既存 `drawing-coverage` を頁別の未確認/確認済み/理由付き対象外/確認不能へ拡張。途中保存と全体照合を分離し、AI分類・旧一括確認・欠落した頁数/内容指紋を推測で完了にしない。出典頁不正、最後の図面削除、旧AI出典欠落も未完了として保持。承認記録・保存数量は読取時に書き換えない。
+- 通常数量/積算応答/案件一覧/CSV・Excel・PDF・DXFへ頁照合状態を伝播。底受け専用APIも総量null/既知小計とし、画面へ件数・理由を表示。頁確認保存後は数量を失効して再取得し、遅い旧complete応答や失敗時の旧合計復活を拒否。
+- 最終backend純粋255 passed、専用PostGIS統合253 passed/3 deselected（216.16秒、新規15を含む）。初回失敗16はエラー包絡キー2・新completion期待5・非書込uploadsへの既存試験9。期待を具体化し、ファイルも新設一時領域へ隔離して再実行成功。初回証拠を保持し、製品保存先の権限変更・再試行なし。
+- WSL既存Node22/Vitest4で対象6ファイル54 passed（8.56秒）。対象型検査555ソース/lint成功、合成DOM23＋保存同期9、1366/1920隔離画面10ケース/14画像成功。全体tscは既存11件（古い生成auth型9・未配置user-event2）で未合格。全体CI/build・稼働アプリ/Celery受入は未了。
+- 実案件や原図66部材の訂正・自動再計算・確定・配備・commit/pushなし。ログイン2ファイル、package/lock、tsconfig、既存生成型の保護SHA一致。専用DB `formwork_test_page_gate_20261109_081142_debf72` は削除せず保持、約36.5MiB、合成snapshot2行、他接続0。
+- 証跡: `docs/verification/2026-11-09-page-coverage-gate/README.md`。次は全体検査環境を整えて公開前受入、続いて参照図面/断面表の矛盾と一般未解決項目の契約を別段階で扱う。今回の局所成功だけでは公開反映しない。
+
+## 2026-11-09 16:52 JST WSL新規接続の復旧・公開ログイン失敗を照合
+
+- branch `codex/cad-preflight-bottom-audit` / `3ef8316` と既存差分を保持。WSLのVMBus通信用512KiB確保失敗・空き領域の断片化を確認し、利用者の改善依頼に基づき清浄ファイルキャッシュの単発解放とメモリ再配置を実行。10秒タイムアウトだった新規WSL接続が0.132秒/終了0、別の新規接続のunameも0.080秒/終了0。永続設定変更・WSL/Docker再起動はしていない。
+- 6サービスのコンテナID・image・起動時刻・再起動回数を主担当が前後照合し一致。公開/ローカルhealthは200/healthy/connected。通常ブラウザ初回にはngrokの確認画面6024があるため、確認ヘッダ付き200と区別した。恒久的な再発防止と旧Relay待機の解消は未確認。
+- 申告は「おおよそ14時」。実ログは12:02〜12:04に10件、13:03:14に1件のログイン401。既存要求とDBをREAD ONLYでメモリ内照合し、主担当も再実行。11件とも登録メール一致・有効な対象1件・パスワード照合false。アカウントと組織は有効、最終成功08:56:09 JST。秘密値・本文の出力保存やパスワード変更なし。14時台の別の公開障害は特定できず、内部healthの200を当時の公開到達証明にしない。
+- 検証: ログイン既存試験6 passed/終了0、公開画面1366/1920×2経路の4ケース成功/終了0、画面エラー0・意図しない書込0（認証・案件APIは合成）。製品コード無変更の復旧のため全体CI/buildは未実施。実案件変更・外部送信・配備・commit/pushなし。
+- 最終確認: `git diff --check`終了0、JSON12件とPython2件の構文検査成功、限定した認証情報パターン0件。最終6サービスも同一性と正常応答を照合。証跡 `docs/verification/2026-11-09-access-recovery/README.md`。次: 利用者側の保存済みパスワードを確認して再入力。再設定は対象と受け渡し方法を決めて別途実施。14時頃の画面文言が分かれば追加照合する。数量安全ゲートの未了検証は下記から継続。
+
+## 2026-11-09 16:50 JST 型検査の原因分離と次段階の設計
+
+- 全体tsc11件は、11/6コミットで削除済みauth routeを10/8の.next型が参照する9件と、package/lock宣言済みuser-eventがnode_modulesに無い2件。利用者の未コミットログイン変更とは無関係。
+- 既存Nextの生成器で現11ページをメモリ内だけ再生成して全ソース/テストを検査。2ファイル更新相当は8件、空の型出力相当は依存2件だけ残る。package/lock・設定・next-env・ログイン2ファイル・既存生成物の前後SHA一致。製品変更・依存インストール・再起動なし。全体未合格は維持。
+- 次の最小案は既存drawing-coverageのページ別確認と、通常数量/一覧/帳票へのpartial伝播。PDF出典無し断面表・後勝ち矛盾消失・一般unresolved_fieldsの非blockerは、別の参照/矛盾契約として続ける。新しい取込器や寸法自動補正は先行させない。
+- 詳細: `docs/verification/2026-11-09-quantity-safety-gate/frontend-typecheck-diagnosis.md` と `next-stage-proposal.md`。設計のみで原図照合・実装は未着手。公開反映は引き続き保留。
+
+## 2026-11-09 16:36 JST 安全ゲートの隔離統合・画面追加検証
+
+- 再起動なしでWindowsから同一WSLリポジトリを検証。localhostのDB転送は無応答だが、現在のWSL内部IPへの直接接続は成功。一意の専用PostGIS DBを新設し、接続先を検証、他接続終了を禁止して実行。実案件DB・稼働サービス・既存変更・commit/pushは変更なし。
+- 新規13件のHTTP/SQL試験は13 passed（68.50秒）。関連既存回帰は166 passed /3 deselected（166.46秒、新規13を含む）。除外3件はWindowsにpdftotextがない既存PDF試験。以前の合成224件も成功・独立レビュー済み。
+- 新規画面テストの凡例混同をカード内検索へ修正。実TSX DOM2件、変更範囲型検査、ESLint、隔離Chrome4画面（1366/1920）が成功。全体tscは完走したが今回差分外の11エラー（古い生成authルート9、未配置user-event2）。標準Vitest/Next build、実アプリ操作、HTTP→Celery、全体CIは未完了。
+- 専用DB `formwork_test_safety_gate_20261109_072725_36c545` は削除せず保持（約50 MiB、残るmember_snapshotsは合成1行、他接続0）。実データなし。WSLコマンド無応答の根因は未特定。WSL停止は他案件やDB/Celery/ngrokにも影響するため無断実施しない。
+- 証跡: `docs/verification/2026-11-09-quantity-safety-gate/diagnostics.md`。公開反映・フェーズ1全体の通過は引き続き保留。原図全ページ照合・既存66部材訂正には未着手。
+
+## 2026-11-09 16:08 JST 数量安全ゲート実装・統合受入は保留
+
+- branch `codex/cad-preflight-bottom-audit` / `3ef8316`。未保存体積のゼロ化、未解決梁長、案件一覧/ロック・凍結再計算の迂回、非有限値の帳票例外を修正。未確定小計と理由を保持し、既存差分を保護。実案件DB・承認・稼働サービス・commit/pushは変更なし。
+- 合成/DB不要の回帰224 passed（13.05秒）。実Excel/PDFは合成入力で空欄・未計算と0.001m³小計を確認。確定scopeの既存blockerも追加試験で確認。
+- 未確認: WSLシェルは `Wsl/Service/0x8007274c`、Frontend tsc/DOMはメモリ割当失敗。実DB/HTTP/Celeryの新規13ケース、全体CI、実画面は未実行。フェーズ1全体の通過・公開反映を許可する結果ではない。
+- 証跡・再開手順: `docs/verification/2026-11-09-quantity-safety-gate/README.md`。次は独立再レビュー、隔離DBで統合受入、Frontend検証。原図全ページ照合・既存66部材の訂正は着手していない。
+
+## 2026-11-09 10:36 実作業の監視終了・寸法誤読と不具合を確認
+
+- branch `codex/cad-preflight-bottom-audit` / `3ef8316`、既存差分を保持。9:34〜10:35の約1時間、読取専用で監視。10:36の最終healthはローカル・公開とも200/healthy、DB読取成功、監視用2プロセスは終了。製品・実案件の入力や数量・承認・稼働サービスは変更していない。commit・pushなし。
+- 成果物は `docs/verification/2026-11-09-live-monitor/findings.md`、詳細入口は同README、終了証跡は `final-monitor-summary.json`。原図・生データはrepo外。監視の中断区間と制約もREADMEに記載し、常時監視とは扱わない。
+- 現行66部材は9:58再計算後から入力指紋不変。保存寸法に基づく独立体積検算41/41件一致・不一致0・終了0、自己試験11件成功。25件は寸法不足で未検算、全66件未確認。原図との比較では基礎13基不一致/5基未読、柱7本断面不一致/20本高さ不足、土間の範囲・厚さ相違、斜め梁の断面600mmを長さ扱いする問題。算術一致を実数量の正解に読み替えない。
+- 未修正の処理不具合は、取り込み後の採用体積欠損とNULL→計算済み0、方向未解決梁の長さ不足保護の迂回、種別・一部表示の体積2桁丸め、分類/一括取込後の非同期接続終了エラー10件。観測7タスクは終了、HTTPサーバー応答エラー0件だが、長時間稼働への接続エラーの影響は未確認。
+- 検証コマンドの結果はREADME。最終確認コマンド終了0、`git diff --check`終了0、JSON21件構文検査成功、限定した認証情報パターンは一致0件（rg終了1）。製品無変更の監視なのでBackend/Frontend全体試験・修正の受入検証は未実施。
+- 次: 未保存/長さ未確定を計算済み数量へしない処理を隔離環境で修正・検証。原図寸法の訂正・確認後に再計算。実案件の確定数量は未採用。今回の継続監視は終了している。
+
+## 2026-11-09 9:34〜 実作業の監視と数量精査（作業中の記録・10:35に終了）
+
+- 利用者の依頼で、作業中の取り込みと計算を読取専用で監視。branch `codex/cad-preflight-bottom-audit` / `3ef8316` + 既存ログイン修正差分を保持。製品コード・入力・数量・承認・稼働サービスに変更なし。
+- 追加指摘: 斜め基礎梁FG12Bのせい成分600mmが長さに残り、幅400×長さ600mmの軸平行矩形として計算対象になっている。原図・現行関数・オフライン再現を主担当が照合。通り芯両端あり＋方向未解決で長さ不足の保護を通らない経路。真の端点・長さは未確定、参考斜辺を自動採用しない。詳細は監視の `findings.md`。
+- 作業処理側ログで接続終了エラー10件も確認。分類・一括取り込みの処理とdisposeが別のasyncioループ（1031/1061/1153/1182行）。観測タスクは終了したが長時間稼働への影響は未確認。数量誤りとの因果関係は未立証。`service-log-summary.json`。
+- まず約1時間を想定し、有限の監視は10:33 JSTまで。`docs/verification/2026-11-09-live-monitor/README.md` が入口。DB READ ONLYの `monitor.py`（約30秒）、APIメタデータだけの `http_watch.py`。前者が9:47:28に終了143で停止し9:51:54に再開、原因不明。HTTP監視は別に継続。原図・生snapshot・詳細数量は `/tmp/formwork-live-monitor-20261109/` にだけ保存。
+- 前案件 `8d523579-4222-4e79-a2dc-6f1b46d3987f` は71部材、9:30に取込完了、9:36〜9:37に削除済み。9:35snapshotでB面積と根拠49/49一致、原形・根拠内控除算術49/49一致。しかし原図との照合で基礎17/17・柱17/19の平面寸法不一致。主担当も17基の拡大cropを全件再確認した。例F2は800×1600×450mmに対し1600×1600×450、原形体積0.576→1.152m³。
+- 現案件 `a01dc7aa-9023-4851-8e38-3f90dfb133ed` は同一図面を再取込、9:49:34完了・66部材（柱20/基礎18/梁26/床2）。9:51:55のprivate snapshotは安定・WKTあり・B面積41件・保存体積66件ともNULL。9:53:23〜9:58:03に通常再計算完了、9:58:53は体積41件が正で保存済み。未入力25件は別扱い、全66件が未確認のまま。
+- 処理不具合: 取込はBだけで終わり、採用体積を書くAを呼ばない。読取サービスのSQLがNULL体積を0へ変換。主担当が現在データを READ ONLY / REPEATABLE READ / save_history=False で読み、41部材が計算済み・体積0、合計0.0になることを再現（終了0）。また種別体積2桁丸めを現行関数で再現。製品修正・公開反映はしていない。
+- 独立検算スクリプト `quantity_audit.py`（主担当の自己試験11成功/終了0）と `quantity_repro.py`（主担当が読んで再実行、終了0）。主担当が新案件を再実行し、矩形差分41/41の根拠一致、通常再計算後の保存体積41/41一致、不一致0、未入力25件は未検算。保存面積と根拠41/41も主担当が照合。
+- 原図担当の新案件レビューは主担当も画像と新旧対応コマンドを再確認。基礎13不一致/5未読、柱13一致/7不一致、旧読取で基礎と柱の各1件拾い漏れ。北側土間は原図寸法鎖26mに対し入力29m、原図180/200mmの区分に対し一律150mm。南側斜辺の範囲、偏心・高さ基準は未確定。正しい入力への修正前に数量を採用しない。
+- HTTP観測コマンドも終了143を検出し、最終観測9:59:22を保存して直前のログへ遡り残時間で再開。現在は両方有限の子プロセス、予定終了10:33。9:56の401→refresh200→元要求200の復帰も実ログで確認。次: 監視プロセスの生存と最新時刻を確認 → 追加操作を追跡 → 10:33までの結果をまとめる。現時点で「問題なし」「全量精度保証」とは判定しない。
+
+## 2026-11-09 9:17 JST ログイン画面修正を公開反映
+
+- 利用者の「承認します」で画面のみ反映。稼働側 branch `codex/cad-preflight-bottom-audit` / `3ef8316` に `fix/editing-stability` の page とテストの差分をコピー、未コミット。既存差分・未追跡ファイルを保持。commit / push なし。
+- トップ画面 → 案件一覧 → ログイン成功でも未認証時の転送が再利用される問題を、Cookie 付きで画面を読み直すことで修正。候補 image `formwork-cad-frontend:login-fix-20261109` / `sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822` を再ビルドせず反映。現在の build ID `Rk8KY4QgJHBVuoqKbwNoh`。
+- 事前に worker active / reserved / scheduled、処理中・待機中タスク、Redis 待機が各 0。frontend だけ再作成、終了 0。backend / worker / DB / Redis / ngrok はコンテナ ID・image・起動日時が不変。DB 版も前後 `20260831_staged_import_sessions`。直前の API キー更新を保持。
+- 検証: 元の関連 60 passed、型検査・lint・build 成功は同一ソース SHA と同一候補 image を照合して再利用。反映後の実画面はローカル 4/4 + 公開 4/4、終了 0（トップ経由 / 直接 × 1366 / 1920）、画面エラー 0、意図しない API 書込 0。ローカル / 公開の login・terms・privacy・health は 8 要求とも 200、health は healthy / connected。認証・案件 API は合成応答で遮断。
+- 戻し先 image `formwork-cad-frontend:before-login-fix-20261109-091721`（`7465d545...`）。`docker image tag <戻し先> formwork-cad-frontend:latest` → 稼働側で `docker compose -p formwork-cad -f docker-compose.dev.yml up -d --no-deps --no-build --force-recreate frontend`。
+- 証跡 `docs/verification/2026-11-09-login-navigation/README.md` / `deployment-final.json`。同じソースと証跡を `~/worktrees/formwork-cad/fix-editing` に保持。未確認は利用者の Windows 実機・実アカウントによる修正後操作。次は開いているログイン画面を一度更新して利用者が再確認する。
+
+## 2026-11-09 Anthropic API キーを稼働へ反映
+
+- 利用者が提示したキーを組み込むよう明示依頼。稼働側 `~/Projects/formwork-cad`、branch `codex/cad-preflight-bottom-audit` / `3ef8316`。製品コードの変更・commit・push なし。既存の未追跡ファイルは保持。
+- 提示キーの認証はモデル一覧 API が 200、既定 2 モデルとも利用可。`backend/.env.anthropic` を更新（権限 600、Git・Docker ビルド対象外）。キーの値をソース・証跡・コマンド引数へ含めていない。有効期限は未提示のため空にし、旧キーの期限を引き継がなかった。
+- worker の active / reserved / scheduled が各 0、DB の処理待ち・処理中 0、Redis の待機 0、schema head 一致を確認して `ops/apply-ai-key.sh` を実行、終了 0。backend と worker を再作成し、両方が提示キーを読み込んだことを照合。
+- 検証: 合成図面の分類・寸法表 1 件（C1 / 600×600 mm）・部材 4 件の実呼び出し成功（`passed: true` / 終了 0）。ローカルと公開の health がともに 200、healthy / connected。署名鍵・Python 依存は両サービスとも前後一致、DB 版は前後 `20260831_staged_import_sessions`、公開画面の image と起動日時も不変。
+- 証跡 `docs/verification/2026-11-09-ai-key/README.md` / `result.json`。顧客図面の外部送信、実案件の再計算や承認はしていない。新キーの実際の有効期限は不明。実案件の読取精度は未確認。
+- 次: 必要ならキーの有効期限を追記。先のログイン画面修正（作業先 `~/worktrees/formwork-cad/fix-editing`、候補 image `formwork-cad-frontend:login-fix-20261109`）の公開反映は引き続き承認待ち。今回のキー反映に含めていない。
 
 ## 2026-11-07 読取確認の画面と、図面から数量までの検証
 
@@ -229,6 +511,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
+- completed_recovery_record: **docs/verification/2026-11-10-trial-live-recovery/README.md**（公開反映の復旧。2026-11-10 翔さん「前進して復旧」「推奨どおりで実行」で実施・完了。手順は適用前に書面化して反証レビューを通した。plan mode の画面承認は挟んでいない）
 - active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）
 - completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
 - active_implementation_plan: **/home/syou/.claude/plans/formwork-cad-ui-simplification.md**（操作簡素化。2026-08-10承認・U1〜U3実装完了・U4準備完了。試用→観測→是正ループとして継続。設計正典=docs/proposals/2026-08-07-ui-simplification.md）

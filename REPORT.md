@@ -1,3 +1,217 @@
+## 2026-11-10 06:06 JST: 原図指定方式の実装・隔離検証を終了
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。引き継ぎで止めず、手指定範囲の原本画像保存・費用上限確認・明示承認・実行・取消・独立再読の結果比較まで接続した。結果を正式部材や数量へ自動採用しない。
+- 承認と原本/入力履歴/画像/要求/費用を固定し、変更後の再利用・重複送信を拒否。取消・結果不明・再配信を永続記録で制御する。上限は1箇所22.83968米ドル、最大4箇所91.35872米ドルの保守的なAPI小計で、実費予想や税等込みの請求上限ではない。
+- 隔離サーバー343成功、画像処理94成功、空DB移行6工程、画面960成功5スキップ、型生成/型検査/依存監査/静的検査/ビルドは終了0。既存依存2件を最小更新して監査指摘0。実HTTP→処理キューは最大4箇所12要求、重複追加0・数量採用なし。
+- 2幅の実画面は合成状態74確認・実API14確認・最終Nextビルド14確認に成功。最終ビルドのAPI応答38件すべて200、画面例外/意図しない書込み0。主担当が最終ログ・画像・9種類の証跡指紋を照合した。
+- 今回の試験環境は片付け、公開6サービスの開始時刻不変を確認。公開反映・実AI送信・課金・顧客DB/数量変更・commit/pushなし。実AIの互換性/精度と稼働イメージは未検証、送信機能は既定で無効。モデル/料金証拠は2026-11-11 05:10:33 JSTに再確認期限を迎える。
+- 証跡: `docs/verification/2026-11-10-trial-workflow/README.md`。稼働反映と実試験は明示依頼後に対象・費用承認と期限を確認して進める。
+
+## 2026-11-10: 原図上の対象指定と読取専用検査
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。翔さんが原図上で場所を指定する方式を選択。既存差分を保持。
+- 表示中の原図1頁をドラッグ/数値入力で最大1・2・4箇所指定し、案件認可・図面の所属・実原本の版を読み取りだけで検査する画面/APIを接続。選択変更や案件切替で古い結果を破棄する。
+- 隔離サーバー254成功、画面922成功5スキップ、型生成/型検査/静的検査/build終了0、2幅ブラウザ58確認成功。主担当がコード・ログ・画像を確認、現在ソースとの証跡指紋8項目一致。
+- 費用未確定・実承認なし・送信不可を維持。原本の高解像度切出し/固定保存、費用上限、実承認・永続予算との結合は次の課題。顧客環境へは未反映。
+- 実AI・外部送信・課金・本番DB変更・既存サービス再起動・インストール・commit/pushなし。
+- 証跡: `docs/verification/2026-11-10-trial-selection-integration/README.md`。次は指定範囲を縮小せず原本から切り出し固定保存する設計・隔離検証。
+
+## 2026-11-10: 大中小の非課金プレビュー完成・CLI引き継ぎ
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。ユーザー希望でCLIへ引き継ぎ、ソース作業終了。入口 docs/verification/2026-11-10-trial-size-modes/CLI_RESUME.md（開始指示全文あり）。
+- 大中小3択。小1箇所/最大3回、中2箇所/6回、大4箇所/12回の暫定値。全て抽出→独立再読→分類、画質/安全工程共通。大は全域/精度保証でない。
+- UIは対象未指定/費用未確定/実送信不可を明示。auth/project/floor/input/source/image変更時選択破棄。backend新trial_size_modesは参照専用、小は明示ROI、中は基礎0/土間0仮候補、大は既存4。元契約全digestへ結合、実費/上限null。
+- UI/backend/実承認接続・project認可・ABA承認履歴・正式閾値/範囲・実費上限は未完。既存disabled adapter/永続予算を迂回しない。旧cap6/1M仮定価格を保証扱いしない。
+- 最終backend対象回帰1626成功/source一致（新producer22+独立16含む）。UI focused83/全901成功5skip、typegen/tsc/lint/build成功、source/frozen SHA一致。独立review完了。実ブラウザ/E2E/実API/課金/稼働未検証。
+- 今回既存変更frontend5件、新backend service1/test2とfrontend独立test1。その他の未コミット変更/原図を保護。package/lock無変更。実AI/外部送信/課金/本番/インストール/commit/pushなし。
+- 一時WSL新規接続 Wsl/Service/0x8007274c が出たが設定/サービス再起動なしで接続復帰。再発時自動修理せず報告。
+- 次: AGENTS/HANDOFF/CLI_RESUME/証跡を読取→隔離ブラウザUI確認→正式対象/閾値設計→送信無効のまま契約/承認失効統合。過去変更をreset/clean等で消さない。
+
+## 2026-11-10: 実送信無効adapter・局所試験UIの安全連携
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。WSL読取成功、設定/サービス変更なし。
+- 新disabled_ai_adapterを固定synthetic bytes/全契約/範囲/settingsと永続許可・予算へ結合。reserve/claim/最終record時再検証、call固定attempt、DB lock内unknown全run停止・予約保持。実送信は常時拒否。実認可/実snapshot/本番HTTP取消barrier未完。
+- 通常ReadingReviewに今回の局所試験限定の準備情報をlocal-derivedで追加。実契約/上限/実承認未取得を表示、新API/送信ボタン/fixture状態表示なし。従来AI取込停止とは区別。org/actor/project切替の旧応答破棄、useProjectLoading cleanup/readinessを追加。
+- backend全1588成功/source一致、新60含む。UI focused63/全881成功5skip、typegen/tsc/lint/build成功。独立review完了。実browser/E2E未実施、稼働未反映。
+- 既存変更frontend4件、新backend3/frontend5件。既存backend/models/migration変更なし、原図/実DB/AI/送信/課金/keys/インストール/commit/pushなし。現費用cap6や1M仮定案は未証明のまま。
+- 証跡 docs/verification/2026-11-10-disabled-adapter-integration/README.md、ui.md、independent-review.json。次は実snapshot/承認/費用上限/HTTP境界の設計と統合。通常UIの表示を実実行準備完了と扱わない。
+
+## 2026-11-10: 局所試験の上限根拠・参照契約の非課金準備
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。新規local_trial_contract service1/test2、既存source差分なし。
+- 大型原図2件/4局所PNGのSHA・size一致。reference-only契約に対象ROI/endpoint/model/system/prompt/schema/12試行/出力cap/retry0/追加課金機能禁止を固定。実orgactor/期限null、実送信は常時fail-closed。不変file snapshot未保存。
+- fixed fixtureで取消/期限/原本画像差替/改変/並行/unknown予約保持を検証。同一dispatcher instanceのみの保証、既存DB claim後の実HTTP窓・複数worker耐久連携は未完成。
+- 公式・独立調査で入力16384上限未証明、context1Mの厳密整数も未確認。C=1000000仮定で1抽出10.4096/1ROI3回22.83968/4ROI12回91.35872USDは保守予約シナリオで実費予想・保証済みcapではない。従来cap6を実行に用いない。実metadata/適用料金/税等/実認可・送信adapterは未確認。
+- 最終隔離1528成功、source一致、producer22/独立18含む。AST/diff成功。初回1528成功だがUNC修正中source不一致のため再freeze実行済み。独立でUNC/mixed UNC/期限None拒否を修正。
+- 実AI/count/Models API/キー読取/図面外部送信/課金/インストール/稼働/commit/pushなし。
+- 証跡 docs/verification/2026-11-10-local-trial-contract/README.md。次は正規metadataでexact bound/modelを確認、実snapshot/認可/永続予算/送信境界を接続後に具体費用・送信承認。
+
+## 2026-11-10: イエローハット大型版の非課金準備
+
+- 原図2頁SHA/geometry確認、200dpi1792²の4ROIを局所描画、8文字転記を独立再確認。正式版/意味/数量の正解承認ではない。各頁約3.805%のみ。顧客画像はrepo外Temp。
+- 全162tileの座標/core/計画coverageを算術・独立確認。actual全頁render/モデル内部無縮小は未確認。
+- 新規prepared_fake_request/test2のみ、既存ソース変更なし。固定synthetic bytes→prepared digest→4arm→fixture approval/予算→fake recorder結合。実ROI/実料金/実承認を受理する経路ではない。
+- 最終隔離1488成功、source一致、独立17含む。初回テスト記述bytes.encode誤りはtest1行修正、最終凍結再実行成功。費用12test、全座標5test、独立画像/算術/座標、AST/diff成功。
+- 局所12試行は条件付きUSD4.800512/候補cap6、全域486試行USD194.420736/候補200。現行出力65536/retry4なら局所USD121.110528。入力16384token上限証明/税等/実承認未確定で全案実行不可。4方式実総額null。
+- 実AI/外部送信/課金/インストール/稼働/DB変更/commit/pushなし。実HTTP/承認identity/入力費用上限proof/原図正解、claim後取消等の窓は未完。
+- 証跡 docs/verification/2026-11-10-large-drawing-preparation/README.md。
+
+## 2026-11-10 00:56 JST: HTTP直前合成gate・4arm偽HTTP接続
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存models.py許可table追加/persistent_ai_budget lock順変更、新service2/test3/migration1。実HTTP/AI/図面外部送信/課金/稼働/commit/pushなし。
+- synthetic許可recordを固定し、reserve/claim直前に取消/DB時刻期限/org/actor/model/rate/上限/全source manifest/原本byte/親generation/pause/人修正を再照合。base/gate lock順統一。fixture許可≠実承認。
+- 4arm契約→gate→commit後固定recorder、success/429/529/timeout/commit不明を演習。unknown予約保持・自動retryなし、real methods not_run/採用False。
+- 最終隔離統合1446成功・source一致、migration往復6step成功、独立14含む。取消先勝ち/並行/期限/原本差替/DB before_commit例外recorder0など検証。AST/diff成功。
+- 残: real承認API/identity/費用上限証明/送信byte snapshot/実HTTP、claim後取消・差替の窓、拒否時audit rollback（再拒否は継続）。原図版/正解/実料金上限/未確定条件を推測せずblock。実4方式/本番課金制御完成ではない。
+- 証跡 docs/verification/2026-11-10-preflight-dispatch/README.md。
+
+## 2026-11-10 00:45 JST: 永続予算・後半合成adapter・exact metadata clip検証
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存models.py末尾2table追加のみ、新規service2/migration1/tests5。実AI/送信/課金/本番DB/稼働/commit/pushなし。
+- budget行lockの永続reserve/claim/unknown/settle、固定org/session/source/model/rate/auth/上限。commit後claim返却、再claim拒否、未知保持。実HTTP/approval revoke/原本byte/generationは未接続。
+- 4arm同条件契約→ledger→固定mock、stage→明示catalog→supplied geometry→数量proposal→別観測verify。不足/不一致は保留、正式faces/CSG/harness採用なし、実4arm not_run。
+- clipは同DPI/PNG/端1px/回転/CropBox検証。既存Windows pypdf発見・追加installなし、合成metadata→Linux描画接続。actual未検証ならfull coverage False、UserUnit非1拒否。巨大実図面/モデル縮小未確認。
+- 最終隔離backend1401成功・source一致、migration往復6step成功、renderer独立込み22成功。独立review指摘修正、AST/diff成功。source hashes照合済み。
+- 残: HTTP/実承認/原本失効・永続ledger上限証明/組織全体予算、実4arm handlers/正式後段、巨大actual coverageとplanner統合。稼働反映・migration適用なし。
+- 証跡 docs/verification/2026-11-10-persistent-comparison/README.md。
+
+## 2026-11-10 00:29 JST: 非課金比較準備・明示catalog合成接続
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存backend source変更0、新規offline_comparison/ai_usage_budgetと3test。実AI/原図外部送信/課金/稼働/commit/pushなし。
+- 原図3枚をbounded local目視、原本hash不変。A4/巨大基礎は約90度向き差・表題枠差。同版/正解未確定、過去truthのSHA/頁bbox結合不足。巨大200dpi12571×13427、3072/320で25tile>12、画質低下/欠落による回避なし。
+- 4arm同条件manifest、未実行null維持。fixed mock段階→明示catalog→correspondence→独立観測比較を合成接続、不足/不一致拒否、未承認。呼出前予算予約/合成usage、未知保持/超過停止、揮発単一processのみ。
+- 最終隔離統合1305成功・source一致、network-none runner114（重複）、tile13成功、独立25成功。AST/diff成功。未知料金0化/unknown event/Decimal/巨大列挙を修正。
+- 未了: 独立正解/改訂、実clip・model resize、複数実doc一般化、実AI再読/4arm adapters、顔/数量stage後半/DB/Celery/API、永続budget/HTTP once。4方式実比較not_runで第7未完。
+- 証跡 docs/verification/2026-11-10-offline-comparison/README.md。次は原図/モデル条件/独立正解と実予算制御の接続を確定、外部送信・費用判断後に限定liveを検討。
+
+## 2026-11-10 00:11 JST: 依存security候補の隔離検証完了（未採用）
+
+- 公式advisory/実使用経路を確認。現稼働Alpine/muslは画像RCEのglibc条件に該当せず、Server Action manifest0件。followの公式説明ではAxios1.20.0非再現。監査検出を実侵害/悪用成立と断定しない。
+- 隔離候補Next/eslint-config15.5.29、follow-redirects1.16.3。専用cache/node_modules、clean npm ci（scripts有効も別検証）、全体typegen/tsc/lint/build成功、845成功5skip、production audit検出0。lock byte一致。
+- repo package/lock/ソースへの採用なし、元frontend254file変更0、6サービスStartedAt不変。稼働Next15.5.27のまま。候補patch/manifest/lockと公式根拠を保存。
+- 未検証: Docker Alpine再build、実HTTP/browser E2E、画像optimizer機能、稼働反映。全体安全保証ではなくpoint-in-time audit。採用/配備の判断は別途。
+- 証跡 docs/verification/2026-11-09-review-regression/dependency-security-candidate/README.md。
+
+## 2026-11-10 00:07 JST: 既存読取画面のstale/cache修正・第7比較準備
+
+- branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。既存4source修正+新規test3、他dirty保護。ReadingReview/ReadingDrawingのrequest/scope世代、空/失敗/ABA/画像reset、未取得数量0化抑止。PDF text cacheを原本検証後SHAキー、画像SHA URL+不一致409/no-storeへ。
+- 隔離backend1252成功・source一致。frontend独立27成功、mock実React2幅6画面成功。宣言済みuser-event欠落を隔離で補い全体typegen/tsc/lint/build成功、845成功5skip。元node_modules未修復、package/lock変更なし。初回overlayの共有.vite結果cache更新を記録し一時側cache分離済み。
+- 第7採点準備: schema/件数/IDを厳密検証する採点器16成功。製品合成12件（独立数量5/保留7/危険0）。実読取精度/確認時間/費用null、4方式not_run。独立レビュー2指摘修正。実図面比較/限定切替は未完。
+- 元lock npm audit失敗（Next critical/follow-redirects high）。公式条件と露出確認・依存修正を別隔離で検証中。repo依存/稼働への反映なし。auditと全体CI未完を混同しない。
+- 残る制約: GET metadata監査更新、他画面の旧unversioned browser cache、実原本即時監視なし、実案件/API-Celery/E2E/実AI/全backend suite未検証。commit/push/配備なし。
+- 証跡 docs/verification/2026-11-09-review-regression/README.md と ../2026-11-09-comparison-benchmark/README.md。
+
+## 2026-11-09 23:56 JST: 第6段階の独立観測照合・未承認確認画面
+
+- 新規backend1service+3test、frontend10fileのみ。既存source hash変更0、既存dirty保護。branch codex/cad-preflight-bottom-audit / HEAD 3ef8316。
+- 別途提供された観測と候補の比較、出典保持、前後の原本/人修正/親状態検査、変更時preview抑止を実装。原図の独立再読そのものは未接続で、常に未承認・採用不可。
+- 開発+明示flag限定の合成preview。未知を0にせず、旧結果を状態変更時に隠す。出典範囲は模式図で原図ではない。既存Member/API/store/採用へ未接続。
+- 最終backend1228成功、UI90成功、対象型/Lint成功、Vite16検証14画像。独立レビュー実施。Next実HTTP gate3件成功。隔離全体typegen/lint/build成功、全体tscのみ既存user-event不足2件で失敗。
+- 未了: 原図独立取得/OCR/モデル精度、API/Celery/既存画面/正式採用、実原図ビューア/即時監視、既存ReadingReviewのstale/cache問題、全体CI/E2E。実案件/公開サービス/外部AI/commit/push変更なし。
+- 証跡 docs/verification/2026-11-09-independent-review-ui/README.md。安全preview完成と製品全体への接続完了を区別する。
+
+## 2026-11-09 23:35 JST: 第5段階の限定数量preview
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更なし、新規bridge/previewと3test。
+- 独立に確認された孤立・軸平行矩形7種の既存積算式Aのみ再利用。階/高さ/XYZ/断面mapping/施工/底面/全隣接inventory必須、接触/開口/傾斜/不明は数量null。2D重なりを接触確定せず、別floorだけでも非接触としない。
+- 式・使用値・出典・rule/doc/code hash・部材丸めを未承認proposalへ保持。専用sidecar inspectを計算前後に実行し、原本/人修正/親状態変更でpreviewを返さない。数量保存/正式採用/後段進行なし。
+- 最終隔離1076成功（既存887+今回189）、独立113を含みsource前後一致、AST/diff成功。初回1049成功は後続修正でSHA変化のため最終扱いしない。
+- 規則監査: 接触閾値の先行丸め/複数面合算/階段体積等の既存差異は未修正で対象外。float丸め境界9403.7625→9403.762の再現は厳密Decimal検算不一致として新bridgeで保留し、正解値へ黙って置換しない。
+- 未了: 接触CSG/幾何B/開口/特殊部材、独立geometry自動生成/認証、quantity/calculation_reasons永続化/採用/API/Celery/UI、原本即時監視/全体CI/E2E/実図面性能/実AI。既存本計算のfloat問題は未修正。
+- 実案件/稼働/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-geometry-quantity/README.md、規則監査/独立期待値も同dir。
+
+## 2026-11-09 23:12 JST: 第4段階の永続化・原本失効・旧観測
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更はimport_harness_service.pyの専用guardのみ。新規3service+4test。
+- 同ImportSessionにcorrespondence checkpointを保存。全linked Drawingと実file SHA/identityを専用操作毎に再検査し、変更時はINVALIDATED保存・payload非表示・親pause。人の候補/正式Memberは編集しない。
+- sidecarありsessionはgeneric経路をlock前後/start再送で拒否。専用persist/inspect/revalidate/controlで冪等再送・停止再開・人修正/親工程変更保護。
+- 旧観測bridgeは全原観測/候補/tile出典保持。明示digest結合mappingのみ、unknown/conflict→observed/NA、型/寸法/軸の意味変更を保留。真の物理同一性未証明のtileは統合しない。
+- 最終隔離887成功（既存622+今回265）、独立77を含みSHA前後一致、AST/diff成功。初回軸不一致4件を修正しNA回帰も追加。
+- 未了: event即時失効/immutable原本保管、意味的revision registry、legacy bridge自動投入、phase3からの自動変換、専用後段/採用/API/Celery/UI、実図面性能/実AI/全体CI/E2E。失効は各操作時の遅延検知で、最後のFS確認後の外部書込みを絶対に防ぐものではない。
+- 実案件/稼働/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-correspondence-persistence/README.md。次は残る接続条件を維持して幾何/計上面を検討する。
+
+## 2026-11-09 22:50 JST: 第4段階の図面間対応候補
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存source変更なし、新規resolver/adapter/testsだけ。
+- 型と個体/観測を分け、階・共通改訂セット・適用範囲を厳密照合。F2/F2Aを区別し、曖昧/不明/重複/未対応と出典を全保持。向きで寸法をswapせず幾何unavailable。
+- 読取専用adapterは初回/明示replayで同org/project/actor/floorと全関連DrawingのDB SHA/page_countを共有lockで確認。結果は未承認候補のみ、保存/採用なし。
+- 最終隔離622成功（既存421+第4段階201）、source前後一致、独立84+UUID11再確認、AST/diff成功。初回UUID派生型拒否24件を修正、DB境界まで再検証済み。
+- 未了: 旧観測から自動変換、永続harness/API/Celery/UI接続、更新時自動失効、実ファイル再hash、scope/revisionの意味検証、タイル自動統合/階範囲展開、幾何/計算、実AI/全体CI/E2E。
+- 実案件/本番/restart/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-drawing-correspondence/README.md。次は第5段階の幾何・計上面を根拠と未確定状態を保持して検討する。
+
+## 2026-11-09 22:37 JST: 第3段階の工程別プロンプトと根拠照合
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。同じcheckoutで既存未コミット変更を保護。
+- prepare/schedule/plan/matchの役割と出力を分離。出典・field観測・依存との照合、null/conflict保持、既知instanceの欠落/重複検査。matchは仮参照候補で正式数量ではない。
+- 保存時context検証を追加。complete直呼び、再開時の検証mode解除、自己整合digest改変を防ぎ、人修正後の旧結果再利用を拒否。旧payload-only構成は互換維持。
+- 最終隔離421成功、source前後一致。独立85件を含み、AST/diff検査成功。初回389成功は並行修正でSHA変化のため最終証跡としない。
+- 未了: 第1段階から独立field catalogへの変換、実AI精度、階/改訂/通り芯/向き/適用範囲、別図面照合、幾何/計算/独立原図検査、API/Celery/UI、全体CI/build/E2E。faces以降は未実装として停止。
+- 実DB/承認済み数量/公開/restart/外部AI/commit/push変更なし。証跡 docs/verification/2026-11-09-stage-prompts/README.md。次は第4段階の適用範囲と参照対応を原観測保持で進める。
+
+## 2026-11-09 22:18 JST: 第2段階の内部工程ハーネス
+
+- 既存ImportSession/ImportCandidateに工程checkpointを保存。原図/版/入力指紋、依存順、token/lease/generation、再送冪等、停止再開、容量/試行上限を実装。正式Memberは書かず最終もREVIEW_READY。
+- 候補保存は完了と同transaction。人修正後の旧値で下流を進めず停止。保存済み入力からプロセス再起動後も再試行できる。原図変更後も認可済み履歴/停止は可能。
+- 最終独立156成功（純粋118＋DB service33＋schema5）、source前後一致。初回fixture順序不備を修正、後続回帰成功。独立指摘の競合/整合性穴は修正済み。
+- 未接続: 実務handler/validator、工程別prompt、API/Celery/UI、正式採用。容量超過は安全停止で自動分割完遂ではない。token/料金制御、実AI精度、通し検証/全CIは未了。
+- 実案件/公開/再起動/DB schema/commit/push変更なし。証跡 docs/verification/2026-11-09-stage-harness/README.md。次は第3段階の実務prompt/validatorを合成fixtureから接続する。
+
+## 2026-11-09 21:57 JST: 値別根拠v2とPDF分割の限定接続
+
+- 第1段階の続き。値ごとに原文/文字位置/単位/軸/参照注記を保存し、単位換算は候補に限定。不明・複数・矛盾・主値不一致を保持。別図面IDをモデルから採用せず未解決として確認ゲートへ。
+- タイルの文字位置をpageへ変換し全観測の出典を保持。PDF分割を内部明示Trueだけで接続（defaultFalse、API/Celery/UI未公開、縮小フォールバックなし）。
+- 最終純粋/描画258成功、隔離PostGIS関連79成功、最終新保存4件再実行成功（前後source SHA一致）、独立120成功。重複件数は加算しない。
+- 未完: 実AI精度/出力量/費用、別図面ID照合と改訂失効、HTTP→Celery/全体CI/型/build、公開切替。旧根拠欠落は推測せず残す。実案件・稼働変更・commit/pushなし。
+- 証跡: docs/verification/2026-11-09-reading-contract/README.md。次: 工程ごとの容量/検証条件を持つ第2段階ハーネス。局所成功だけで全面公開しない。
+
+## 2026-11-09 21:44 JST: 共通読取契約の初期実装（第0〜1段階）
+
+- 既存branch/HEAD 3ef8316と先行差分を維持。単一/タイル項目共通化、length/on_ground、未知相対位置、元証拠version契約を保存。符号表・幾何採用前の値と導出座標を分離。
+- タイルと通常重複処理の候補消失を修正し、異なる梁長・端点・土間判定を未解決として保持。独立レビューP1/P2を修正・再現確認。
+- read-only/network-none純粋174成功、隔離PostGIS統合78成功（新実保存3件を含む）。初回bbox契約失敗を修正後成功。AST8・diff検査成功、予定既存4ファイル以外は開始時hash一致。
+- 未完: 値別文字位置・軸・別図面参照、PDF分割切替、第2〜7段階、実AI精度、全CI/HTTP→Celery/全体build。第1段階全体完了とは扱わない。実案件訂正・公開反映・再起動・commit/pushなし。
+- 証跡: docs/verification/2026-11-09-reading-contract/README.md。次: 値別根拠と未解決契約を完成させて工程ハーネスへ。
+
+## 2026-11-09 20:01 JST: 寸法と原図対応の2段階根拠ゲート
+
+- branch `codex/cad-preflight-bottom-audit` / HEAD `3ef8316`。既存変更維持、未commit/未push/未配備。実案件訂正・AI呼出し・再起動なし。
+- 保存済み入力→項目別原図根拠登録→確認を実装。元AI根拠を保持し、変更・UNDO・通り芯移動・復元・階複製で旧確認を復活させない。未解決部材と同じ階の控除影響未確定数量は小計から保守的に除外し、一覧・積算・承認・帳票・底受けへ伝播。監査PDFの除外0表示も修正。
+- 最終pure332＋7subtests、関連DB/API456成功/3除外、整形AST同値後の新53再実行成功。Frontend Vitest142成功、対象型検査550ソース/Lint0、2幅12表示ケース通過。独立レビュー既知P1/P2は修正確認。
+- 未検証: 全backend CI/全体build/稼働HTTP→Celery/稼働CAD画面。全体tsc既知11件残存。旧AI/原図由来v1確認は再確認が必要。別図面IDのない断面表参照の全追跡は未保証。
+- 専用DB `formwork_test_input_evidence_20261109_103006_8d12fb` と一時合成保存先を保持。削除/接続終了なし。
+- 証跡: `docs/verification/2026-11-09-input-evidence-gate/README.md`。次は全体/ライブ隔離受入れと別原図参照方式。F2実案件値の一括修正は行わない。
+
+## 2026-11-09 17:36 JST 頁別図面照合の安全ゲート・隔離受入
+
+- 既存 `drawing-coverage` を頁別の未確認/確認済み/理由付き対象外/確認不能へ拡張。途中保存と全体照合を分離し、AI分類・旧一括確認・欠落した頁数/内容指紋を推測で完了にしない。出典頁不正、最後の図面削除、旧AI出典欠落も未完了として保持。承認記録・保存数量は読取時に書き換えない。
+- 通常数量/積算応答/案件一覧/CSV・Excel・PDF・DXFへ頁照合状態を伝播。底受け専用APIも総量null/既知小計とし、画面へ件数・理由を表示。頁確認保存後は数量を失効して再取得し、遅い旧complete応答や失敗時の旧合計復活を拒否。
+- 最終backend純粋255 passed、専用PostGIS統合253 passed/3 deselected（216.16秒、新規15を含む）。初回失敗16はエラー包絡キー2・新completion期待5・非書込uploadsへの既存試験9。期待を具体化し、ファイルも新設一時領域へ隔離して再実行成功。初回証拠を保持し、製品保存先の権限変更・再試行なし。
+- WSL既存Node22/Vitest4で対象6ファイル54 passed（8.56秒）。対象型検査555ソース/lint成功、合成DOM23＋保存同期9、1366/1920隔離画面10ケース/14画像成功。全体tscは既存11件（古い生成auth型9・未配置user-event2）で未合格。全体CI/build・稼働アプリ/Celery受入は未了。
+- 実案件や原図66部材の訂正・自動再計算・確定・配備・commit/pushなし。ログイン2ファイル、package/lock、tsconfig、既存生成型の保護SHA一致。専用DB `formwork_test_page_gate_20261109_081142_debf72` は削除せず保持、約36.5MiB、合成snapshot2行、他接続0。
+- 証跡: `docs/verification/2026-11-09-page-coverage-gate/README.md`。次は全体検査環境を整えて公開前受入、続いて参照図面/断面表の矛盾と一般未解決項目の契約を別段階で扱う。今回の局所成功だけでは公開反映しない。
+
+## 2026-11-09 16:50 JST 型検査の原因分離と次段階の設計
+
+- 全体tsc11件は、11/6コミットで削除済みauth routeを10/8の.next型が参照する9件と、package/lock宣言済みuser-eventがnode_modulesに無い2件。利用者の未コミットログイン変更とは無関係。
+- 既存Nextの生成器で現11ページをメモリ内だけ再生成して全ソース/テストを検査。2ファイル更新相当は8件、空の型出力相当は依存2件だけ残る。package/lock・設定・next-env・ログイン2ファイル・既存生成物の前後SHA一致。製品変更・依存インストール・再起動なし。全体未合格は維持。
+- 次の最小案は既存drawing-coverageのページ別確認と、通常数量/一覧/帳票へのpartial伝播。PDF出典無し断面表・後勝ち矛盾消失・一般unresolved_fieldsの非blockerは、別の参照/矛盾契約として続ける。新しい取込器や寸法自動補正は先行させない。
+- 詳細: `docs/verification/2026-11-09-quantity-safety-gate/frontend-typecheck-diagnosis.md` と `next-stage-proposal.md`。設計のみで原図照合・実装は未着手。公開反映は引き続き保留。
+
+## 2026-11-09 16:36 JST 安全ゲートの隔離統合・画面追加検証
+
+- 再起動なしでWindowsから同一WSLリポジトリを検証。localhostのDB転送は無応答だが、現在のWSL内部IPへの直接接続は成功。一意の専用PostGIS DBを新設し、接続先を検証、他接続終了を禁止して実行。実案件DB・稼働サービス・既存変更・commit/pushは変更なし。
+- 新規13件のHTTP/SQL試験は13 passed（68.50秒）。関連既存回帰は166 passed /3 deselected（166.46秒、新規13を含む）。除外3件はWindowsにpdftotextがない既存PDF試験。以前の合成224件も成功・独立レビュー済み。
+- 新規画面テストの凡例混同をカード内検索へ修正。実TSX DOM2件、変更範囲型検査、ESLint、隔離Chrome4画面（1366/1920）が成功。全体tscは完走したが今回差分外の11エラー（古い生成authルート9、未配置user-event2）。標準Vitest/Next build、実アプリ操作、HTTP→Celery、全体CIは未完了。
+- 専用DB `formwork_test_safety_gate_20261109_072725_36c545` は削除せず保持（約50 MiB、残るmember_snapshotsは合成1行、他接続0）。実データなし。WSLコマンド無応答の根因は未特定。WSL停止は他案件やDB/Celery/ngrokにも影響するため無断実施しない。
+- 証跡: `docs/verification/2026-11-09-quantity-safety-gate/diagnostics.md`。公開反映・フェーズ1全体の通過は引き続き保留。原図全ページ照合・既存66部材訂正には未着手。
+
+## 2026-11-09 16:08 JST 数量安全ゲート実装・統合受入は保留
+
+- branch `codex/cad-preflight-bottom-audit` / `3ef8316`。未保存体積のゼロ化、未解決梁長、案件一覧/ロック・凍結再計算の迂回、非有限値の帳票例外を修正。未確定小計と理由を保持し、既存差分を保護。実案件DB・承認・稼働サービス・commit/pushは変更なし。
+- 合成/DB不要の回帰224 passed（13.05秒）。実Excel/PDFは合成入力で空欄・未計算と0.001m³小計を確認。確定scopeの既存blockerも追加試験で確認。
+- 未確認: WSLシェルは `Wsl/Service/0x8007274c`、Frontend tsc/DOMはメモリ割当失敗。実DB/HTTP/Celeryの新規13ケース、全体CI、実画面は未実行。フェーズ1全体の通過・公開反映を許可する結果ではない。
+- 証跡・再開手順: `docs/verification/2026-11-09-quantity-safety-gate/README.md`。次は独立再レビュー、隔離DBで統合受入、Frontend検証。原図全ページ照合・既存66部材の訂正は着手していない。
+
 # 2026-10-06 精密な入力・計算・確定条件への修正
 
 PDF数値に基づく積算でも、部材・階・本数・位置・開口との対応が未確認なら正しい数量を確定できない。その境界を明示し、原読取から計算用寸法までを追跡できるようにした。位置NULLを原点へ推測変換して確信度1で保存する経路、別高さ/方向/断面/微小位置差を重複削除する経路、符号表一致で低確信度を引き上げる経路を再現して修正した。不正数値は保存前に拒否し、m/mmの既定単位を推測せず扱う。
