@@ -65,17 +65,30 @@ export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCand
                 ))}
             </ul>
             {candidates.length > 1 && (
-                <button
-                    type="button"
-                    disabled={disabled}
-                    title={title}
-                    onClick={() => void markAsBaseSlab(candidates.map(candidate => ({
-                        floorId: candidate.floor_id, memberId: candidate.id,
-                    })))}
-                    className="w-full rounded bg-amber-800 px-2 py-1 text-left font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                    {candidates.length} 件とも{BASE_SLAB_ACTION_LABEL}
-                </button>
+                <div className="flex flex-wrap gap-1">
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        title={title}
+                        onClick={() => void markAsBaseSlab(candidates.map(candidate => ({
+                            floorId: candidate.floor_id, memberId: candidate.id,
+                        })))}
+                        className="rounded bg-amber-800 px-2 py-1 text-left font-bold text-white hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        {candidates.length} 件とも{BASE_SLAB_ACTION_LABEL}
+                    </button>
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        title={title}
+                        onClick={() => void markAsSlab(candidates.map(candidate => ({
+                            floorId: candidate.floor_id, memberId: candidate.id,
+                        })))}
+                        className="rounded border border-gray-600 px-2 py-1 text-left font-bold text-gray-100 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        {candidates.length} 件とも{SLAB_ACTION_LABEL}
+                    </button>
+                </div>
             )}
             <p className="leading-snug text-gray-400">図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。床板として数えるものは「床板として扱う」を選ぶと一覧から外れます。</p>
         </div>

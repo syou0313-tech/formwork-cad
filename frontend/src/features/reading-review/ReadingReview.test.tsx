@@ -151,6 +151,9 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
 
         fireEvent.click(screen.getByRole('button', { name: '2 件とも底盤として扱う（底面型枠を計上しない）' }));
         expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'exclude');
+        await tick();
+        fireEvent.click(screen.getByRole('button', { name: '2 件とも床板として扱う（底面型枠を計上する）' }));
+        expect(apply).toHaveBeenLastCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'include');
     });
 
     it('床板と確かめた行は「床板として扱う」で include を送る。人が選んだ部材には操作を出さない', async () => {

@@ -489,6 +489,12 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                             onClick={() => void markAsBaseSlab(floorBaseSlabs.map(candidate => ({ floorId: candidate.floor_id, memberId: candidate.id })))}>
                             {floorBaseSlabs.length > 1 ? `${floorBaseSlabs.length} 件とも${BASE_SLAB_ACTION_LABEL}` : BASE_SLAB_ACTION_LABEL}
                         </button>
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : undefined}
+                            className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
+                            onClick={() => void markAsSlab(floorBaseSlabs.map(candidate => ({ floorId: candidate.floor_id, memberId: candidate.id })))}>
+                            {floorBaseSlabs.length > 1 ? `${floorBaseSlabs.length} 件とも${SLAB_ACTION_LABEL}` : SLAB_ACTION_LABEL}
+                        </button>
                     </p>
                     {baseSlabCandidates.length > floorBaseSlabs.length && <p className="pt-0.5 text-zinc-400">
                         ほかの階にも {baseSlabCandidates.length - floorBaseSlabs.length} 件あります（階を切り替えると出ます）

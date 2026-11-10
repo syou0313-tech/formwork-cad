@@ -163,6 +163,15 @@ describe('積算準備のチップ', () => {
             '3 件を底盤として扱います（底面型枠を計上しません）。次の積算から反映されます'));
     });
 
+    it('まとめて床板として扱うと、階ごとに include を送る', async () => {
+        const list = await openChips();
+        fireEvent.click(within(list.parentElement!).getByRole('button', { name: '3 件とも床板として扱う（底面型枠を計上する）' }));
+
+        await waitFor(() => expect(mocks.bulkUpdate).toHaveBeenCalledTimes(2));
+        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(1, 'f1', ['fs1', 'fs2'], { bottom_face_policy: 'include' });
+        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(2, 'f0', ['fs3'], { bottom_face_policy: 'include' });
+    });
+
     it('ロック中で飛ばされた部材があれば、その件数を知らせる', async () => {
         mocks.bulkUpdate.mockResolvedValue({ message: '', updated_count: 1, skipped_count: 1, updated_fields: [] });
         const list = await openChips();
