@@ -418,7 +418,8 @@ async def test_recalculation_response_cannot_invent_held_volume(
     monkeypatch.setattr(
         service.EstimationService,
         "_calc_column",
-        lambda *a: FormworkResult(
+        # 積算式 A の代わり。2026-11-11 から呼び出しが案件の設定 column_through を名前つきで渡す
+        lambda *a, **k: FormworkResult(
             member_id=str(row.id),
             member_name=row.name,
             member_type="COL",
@@ -498,7 +499,8 @@ async def test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate(are
     monkeypatch.setattr(
         service.EstimationService,
         "_calc_column",
-        lambda *a: FormworkResult(
+        # 積算式 A の代わり。2026-11-11 から呼び出しが案件の設定 column_through を名前つきで渡す
+        lambda *a, **k: FormworkResult(
             member_id=str(row.id),
             member_name=row.name,
             member_type="COL",
