@@ -98,6 +98,10 @@ QUANTITY_SETTING_KEYS: dict[str, str] = {
     # calculation_constants.resolve_same_type_order / resolve_cross_floor
     "same_type_order": "同じ種類の部材が交わる所の順序",
     "cross_floor_contacts": "別の階の部材との重なりの判定",
+    # 2026-11-11: 区分の順序を変える 2 つの選択肢（積算式 A・幾何 B・確定前の確認が読む）。
+    # calculation_constants.resolve_structure_type / resolve_foundation_beam_column
+    "structure_type": "構造の種類",
+    "foundation_beam_column": "基礎梁と柱の取り合い",
 }
 
 # 記録に残る action_type のうち、**データを書き換えない**もの。これだけを除外し、
@@ -256,12 +260,20 @@ def stale_reason_for_settings(before: dict | None, after: dict | None) -> str | 
     """案件設定の変更が数量の入力を変えたか。変えたなら理由、変えていなければ None
 
     値が同じなら None を返す（同じ値で保存し直しただけでバッジを出さない）。
+    積算の設定 4 つ（構造の種類・同じ種類の順序・基礎梁と柱・別の階の判定）は、計算が使う値
+    （calculation_constants.resolve_*）で比べる。既定と同じ値を書いた・既定に戻す（キーを外す）だけでは
+    数量が変わらないので印を立てない（2026-11-11）。書いた値そのものの変更は監査（SETTINGS_UPDATE）に残る。
     """
+    from src.services.calculation_constants import resolve_calculation_options
+
     before = before or {}
     after = after or {}
+    effective_before = resolve_calculation_options(before)
+    effective_after = resolve_calculation_options(after)
     changed = [
         label for key, label in QUANTITY_SETTING_KEYS.items()
-        if before.get(key) != after.get(key)
+        if (effective_before[key] != effective_after[key] if key in effective_before
+            else before.get(key) != after.get(key))
     ]
     if not changed:
         return None

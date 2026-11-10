@@ -6,6 +6,7 @@
 物理的に成立しない」場合のみ。それ以外は warning ＝確認の上で実行可。
 """
 import logging
+import unicodedata
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,13 +15,112 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.db.models import Drawing, MemberSchedule, Project, User
-from src.services.calculation_constants import OPENING_AWARE_TYPES
+from src.services.calculation_constants import (
+    OPENING_AWARE_TYPES,
+    QUANTITY_OPTION_DEFAULTS,
+    calculation_settings_summary,
+    resolve_calculation_options,
+    resolve_cross_floor,
+)
 from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
 from src.services.calculation_scope_review import project_calculation_scope
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+# 底盤（基礎スラブ・耐圧盤・土間など地面に打つ床板）とみられる名前（大文字・全角半角をそろえて含むか）
+BASE_SLAB_NAME_MARKERS = ("FS", "耐圧", "底盤", "基礎スラブ")
+
+# 床板の絶対高さ（下端・上端）と、壁が立つかを読む。読むだけで部材は変えない。
+# 高さは立体を作る時と同じ 1mm に丸める（spatial_queries.floor_elevation_sql と同じ）。
+# 壁が立つ: 壁（WAL）の下端が床板の上端と 1mm 以内で、平面（中心と幅・奥行の矩形）が面積で重なる。
+# 形の計算（PostGIS）は使わない（壊れた輪郭で積算準備ごと失敗させない）。
+_SLAB_CANDIDATE_ROWS = text("""
+    WITH slabs AS (
+        SELECT m.id, m.floor_id, f.name AS floor_name, m.name, m.properties, m.bottom_face_policy,
+               ROUND((COALESCE(f.elevation, 0) + m.pos_z - m.height / 2)::numeric, 3) AS bottom,
+               ROUND((COALESCE(f.elevation, 0) + m.pos_z + m.height / 2)::numeric, 3) AS top,
+               m.pos_x - m.width / 2 AS x0, m.pos_x + m.width / 2 AS x1,
+               m.pos_y - m.depth / 2 AS y0, m.pos_y + m.depth / 2 AS y1,
+               COALESCE(f.elevation, 0) AS floor_elevation
+        FROM members m JOIN floors f ON f.id = m.floor_id
+        WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
+          AND m.type IN ('SLB', 'SLA', 'DOM')
+          AND m.pos_x IS NOT NULL AND m.pos_y IS NOT NULL AND m.pos_z IS NOT NULL
+          AND m.width > 0 AND m.depth > 0 AND m.height > 0
+    )
+    SELECT s.id, s.floor_id, s.floor_name, s.name, s.properties, s.bottom_face_policy, s.bottom,
+           (SELECT min(bottom) FROM slabs) AS lowest_bottom,
+           (SELECT array_agg(w.name ORDER BY w.name, w.id)
+              FROM members w JOIN floors fw ON fw.id = w.floor_id
+             WHERE fw.project_id = :pid AND COALESCE(w.is_deleted, false) = false
+               AND w.type = 'WAL'
+               AND w.pos_x IS NOT NULL AND w.pos_y IS NOT NULL AND w.pos_z IS NOT NULL
+               AND w.width > 0 AND w.depth > 0 AND w.height > 0
+               AND ABS(ROUND((COALESCE(fw.elevation, 0) + w.pos_z - w.height / 2)::numeric, 3) - s.top) <= 0.001
+               AND LEAST(w.pos_x + w.width / 2, s.x1) - GREATEST(w.pos_x - w.width / 2, s.x0) > 0
+               AND LEAST(w.pos_y + w.depth / 2, s.y1) - GREATEST(w.pos_y - w.depth / 2, s.y0) > 0
+           ) AS walls_on_top
+    FROM slabs s
+    ORDER BY s.floor_elevation, s.floor_name, s.name, s.id
+""")
+
+
+def _name_markers(name: str | None) -> list[str]:
+    """名前に含まれる底盤の印（FS・耐圧・底盤・基礎スラブ）。全角・小文字もそろえて比べる"""
+    normalized = unicodedata.normalize("NFKC", name or "").upper()
+    return [marker for marker in BASE_SLAB_NAME_MARKERS if marker in normalized]
+
+
+async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]:
+    """底盤（地面に打つ床板）の可能性がある床板（底面型枠が「自動」のままのものだけ）。
+
+    基準 第4編第2章第2節 (1)4)② 底盤の型枠は「傾斜部分の面積」で、平らな底面は型枠ではない。
+    部材のデータだけでは底盤かどうか決まらないので、候補と理由を示して人に選んでもらう
+    （部材のデータは変えない）。候補の条件（どれか 1 つ）:
+      案件の床板で最も低い位置（下端）／名前に FS・耐圧・底盤・基礎スラブを含む／
+      取込で地盤上と判定（properties.on_ground）／上に壁が立つ
+    """
+    rows = (await db.execute(_SLAB_CANDIDATE_ROWS, {"pid": str(project_id)})).mappings().all()
+    candidates = []
+    for row in rows:
+        if row["bottom_face_policy"] is not None:
+            continue  # 人が「計上しない／計上する」を選んだ床板は問わない
+        reasons = []
+        if row["lowest_bottom"] is not None and row["bottom"] == row["lowest_bottom"]:
+            reasons.append(f"案件の床板で最も低い位置にあります（下端 {float(row['bottom']):.3f}m）")
+        for marker in _name_markers(row["name"]):
+            reasons.append(f"名前に「{marker}」を含みます")
+        properties = row["properties"] if isinstance(row["properties"], dict) else {}
+        if properties.get("on_ground") is True:
+            reasons.append("取込で地盤上の床と判定されています")
+        walls = row["walls_on_top"] or []
+        if walls:
+            shown = "・".join(str(name) for name in walls[:3] if name) or "壁"
+            more = f" ほか {len(walls) - 3} 枚" if len(walls) > 3 else ""
+            reasons.append(f"上に壁が立っています（{shown}{more}）")
+        if reasons:
+            candidates.append({"id": str(row["id"]), "floor_id": str(row["floor_id"]),
+                               "floor_name": row["floor_name"], "name": row["name"],
+                               "reasons": reasons})
+    return candidates
+
+
+async def floors_sharing_elevation(db: AsyncSession, project_id: UUID) -> list[dict]:
+    """高さ（elevation・1mm に丸める）が同じ階。どの階も、同じ高さの別の階があるものだけ"""
+    rows = (await db.execute(text("""
+        SELECT id, name, elevation, ROUND(COALESCE(elevation, 0)::numeric, 3) AS level
+        FROM floors WHERE project_id = :pid
+    """), {"pid": str(project_id)})).mappings().all()
+    groups: dict = {}
+    for row in rows:
+        groups.setdefault(row["level"], []).append(row)
+    shared = [row for level, members in sorted(groups.items()) if len(members) > 1
+              for row in sorted(members, key=lambda r: (str(r["name"]), str(r["id"])))]
+    return [{"id": str(row["id"]), "name": row["name"],
+             "elevation": float(row["elevation"]) if row["elevation"] is not None else 0.0}
+            for row in shared]
 
 
 def derive_next_action(items: list[dict]) -> dict:
@@ -132,6 +232,43 @@ async def get_readiness(
         if needs_review > 0:
             add("needs_review", "warning", f"要確認部材 {needs_review} 件",
                 needs_review, "AI検査官モードで確信度の低い部材を確認してください")
+
+    # --- 積算の設定（2026-11-11） ---
+    # 案件ごとに選ぶ 4 つの扱い。value は計算が使う値（calculation_constants.resolve_* と同じ）、
+    # default は基準どおりの既定。画面の「積算の設定」はこの項目を読む（常に出す）
+    settings_now = project.settings or {}
+    resolved = resolve_calculation_options(settings_now)
+    items.append({
+        "key": "calculation_settings", "level": "ok", "label_ja": "積算の設定", "count": None,
+        "hint_ja": calculation_settings_summary(settings_now),
+        "settings": {key: {"value": resolved[key], "default": default}
+                     for key, default in QUANTITY_OPTION_DEFAULTS.items()},
+    })
+
+    # --- 底盤の可能性がある床板（2026-11-11） ---
+    # 地面に打つ底盤・土間の平らな底面は型枠ではない（基準 第4編第2章第2節 (1)4)②）。
+    # 部材のデータだけでは決まらないので候補を示し、人が「計上しない」を選ぶ（自動では変えない）
+    candidates = await base_slab_candidates(db, project_id)
+    if candidates:
+        items.append({
+            "key": "base_slab_candidates", "level": "warning", "label_ja": "底盤の可能性がある床板",
+            "count": len(candidates),
+            "hint_ja": "地面に打つ底盤・土間は、底面型枠を「計上しない」にしてください（基準 第4編第2章第2節 (1)4)②）",
+            "members": candidates,
+        })
+
+    # --- 高さが同じ階（2026-11-11） ---
+    # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。
+    # 判定しない設定（cross_floor_contacts=false）では、どの階どうしも判定しないので出さない
+    if resolve_cross_floor(settings_now):
+        shared_floors = await floors_sharing_elevation(db, project_id)
+        if shared_floors:
+            items.append({
+                "key": "floors_share_elevation", "level": "warning", "label_ja": "高さが同じ階があります",
+                "count": len(shared_floors),
+                "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+                "floors": shared_floors,
+            })
 
     # --- 通り芯ラベルの重複 ---
     # 通り芯は梁・壁の長さを決める正典。同じラベルが2本あるとラベル→座標の解決が

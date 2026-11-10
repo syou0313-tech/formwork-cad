@@ -2151,4 +2151,7 @@ async def bulk_update_members(
         "updated_count": updated,
         "skipped_count": skipped,
         "updated_fields": list(safe_updates.keys()),
+        # 実際に書き換えた部材（積算準備の「底盤の可能性」から計上しないを付けた時など、
+        # 画面がどの部材に効いたかを応答だけで確かめられるようにする・2026-11-11）
+        "updated_ids": [str(member_id) for member_id in updated_ids],
     }

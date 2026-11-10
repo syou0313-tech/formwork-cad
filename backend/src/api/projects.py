@@ -35,6 +35,7 @@ from src.db.models import (
     User,
 )
 from src.services.member_input_review import build_input_status
+from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -299,6 +300,17 @@ class ProjectUpdate(BaseModel):
         # 失敗させない。ただし壊れた値は入れない
         if value.get("edge_face_policy") not in (None, "include", "exclude"):
             raise ValueError("小口の扱いは「拾う」または「拾わない」を選択してください")
+        # 積算の設定（2026-11-11）。決めた値だけを受け付ける（計算は不正値を既定として読むので、
+        # 保存を許すと画面と計算の扱いが食い違う）。null はそのキーを外して既定に戻す（update_project）。
+        # 別の階の判定は真偽値だけ（1 や "false" は受けない）
+        for key, choices in QUANTITY_OPTION_CHOICES.items():
+            option = value.get(key)
+            if option is None:
+                continue
+            valid = (isinstance(option, bool) if key == "cross_floor_contacts"
+                     else isinstance(option, str) and option in choices)
+            if not valid:
+                raise ValueError(QUANTITY_OPTION_ERRORS[key])
         return value
 
 
@@ -637,7 +649,13 @@ async def update_project(
     quantity_setting_change: dict | None = None
     if project_in.settings is not None:
         before = dict(project.settings or {})
-        project.settings = {**before, **project_in.settings}
+        merged = {**before, **project_in.settings}
+        # 積算の設定の null は「既定に戻す」。キーを外す（null を保存すると、計算は既定で読むのに
+        # 画面には値があるように見える）。要再計算と監査は外した前後を比べる
+        for key in QUANTITY_OPTION_CHOICES:
+            if key in project_in.settings and project_in.settings[key] is None:
+                merged.pop(key, None)
+        project.settings = merged
         stale_reason = stale_reason_for_settings(before, project.settings)
 
         # 数量計算の入力になる設定（安全率・打込み金物）の変更は

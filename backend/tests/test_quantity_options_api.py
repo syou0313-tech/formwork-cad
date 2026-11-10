@@ -1,0 +1,283 @@
+"""積算の設定 4 つ（2026-11-11）の保存・要再計算・監査・承認の指紋・積算準備（底盤の候補・高さが同じ階）。
+
+設定（projects.settings）と既定（基準どおり。基準に定めの無いものは判断した既定）:
+  structure_type          rahmen（既定）/ wall
+  same_type_order         ew_first（既定）/ ns_first
+  foundation_beam_column  column_through（既定）/ beam_through
+  cross_floor_contacts    true（既定）/ false
+PUT /api/projects/{id} は決めた値だけを受け付け、null はキーを外して既定に戻す。不正値は 422（日本語）。
+"""
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select
+
+from src.db.models import Floor, Member, OperationLog, Project
+from src.services.calculation_constants import (
+    QUANTITY_OPTION_DEFAULTS,
+    QUANTITY_OPTION_ERRORS,
+    calculation_settings_summary,
+)
+from src.services.calculation_scope_review import build_scope_review
+from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, stale_reason_for_settings
+
+CHOICES = [("structure_type", "wall"), ("structure_type", "rahmen"),
+           ("same_type_order", "ns_first"), ("same_type_order", "ew_first"),
+           ("foundation_beam_column", "beam_through"), ("foundation_beam_column", "column_through"),
+           ("cross_floor_contacts", False), ("cross_floor_contacts", True)]
+NON_DEFAULT = {"structure_type": "wall", "same_type_order": "ns_first",
+               "foundation_beam_column": "beam_through", "cross_floor_contacts": False}
+LABELS = {"structure_type": "構造の種類", "same_type_order": "同じ種類の部材が交わる所の順序",
+          "foundation_beam_column": "基礎梁と柱の取り合い", "cross_floor_contacts": "別の階の部材との重なりの判定"}
+
+
+async def _project(db, organization, user, settings=None, name="積算の設定"):
+    project = Project(id=uuid4(), name=name, organization_id=organization.id,
+                      created_by=user.id, settings=settings)
+    db.add(project)
+    await db.commit()
+    return project
+
+
+async def _logs(db, project_id):
+    return (await db.execute(select(OperationLog).where(
+        OperationLog.project_id == project_id).order_by(OperationLog.seq))).scalars().all()
+
+
+# ---------------------------------------------------------------------------------------------
+# 保存（PUT /api/projects/{id}）
+# ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("key,value", CHOICES)
+async def test_valid_value_is_saved_marked_stale_and_audited(
+    client, async_db_session, test_organization, test_user, auth_cookies, key, value,
+):
+    db = async_db_session
+    project = await _project(db, test_organization, test_user)
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {key: value}})
+    assert response.status_code == 200, response.text
+    assert response.json()["settings"][key] == value
+    await db.refresh(project)
+    assert project.settings[key] == value
+    # 要再計算は計算が使う値（resolve_*）で比べる。既定と同じ値を書いただけでは数量が変わらない
+    if value == QUANTITY_OPTION_DEFAULTS[key]:
+        assert project.calculation_stale_at is None
+    else:
+        assert project.calculation_stale_at is not None
+        assert project.calculation_stale_reason == f"{LABELS[key]}の変更"
+    # 監査は書いた値そのものの変更を残す（未設定 → 値）
+    entry = [log for log in await _logs(db, project.id) if log.action_type == "SETTINGS_UPDATE"]
+    assert len(entry) == 1
+    assert entry[0].old_value == {key: None} and entry[0].new_value == {key: value}
+
+
+@pytest.mark.parametrize("stored", ["non_default", "default"])
+@pytest.mark.parametrize("key", list(NON_DEFAULT))
+async def test_null_removes_the_key_and_returns_to_the_default(
+    client, async_db_session, test_organization, test_user, auth_cookies, key, stored,
+):
+    db = async_db_session
+    value = NON_DEFAULT[key] if stored == "non_default" else QUANTITY_OPTION_DEFAULTS[key]
+    project = await _project(db, test_organization, test_user, {key: value, "embedded_hardware": []})
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {key: None}})
+    assert response.status_code == 200, response.text
+    await db.refresh(project)
+    assert key not in project.settings  # null を保存しない（計算は既定で読む）
+    assert project.settings == {"embedded_hardware": []}
+    # 既定と違う値を外すと数量が変わる（要再計算）。既定と同じ値を外しても数量は変わらない
+    assert (project.calculation_stale_at is not None) is (stored == "non_default")
+    entry = [log for log in await _logs(db, project.id) if log.action_type == "SETTINGS_UPDATE"]
+    assert entry[0].old_value == {key: value} and entry[0].new_value == {key: None}
+    # 外したキーをもう一度 null で送っても変更なし（要再計算・監査を増やさない）
+    project.calculation_stale_at = None
+    project.calculation_stale_reason = None
+    await db.commit()
+    before = len(await _logs(db, project.id))
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {key: None}})
+    assert response.status_code == 200
+    await db.refresh(project)
+    assert key not in project.settings and project.calculation_stale_at is None
+    assert len(await _logs(db, project.id)) == before
+
+
+@pytest.mark.parametrize("key,value", [
+    ("structure_type", "WALL"), ("structure_type", "壁式"), ("structure_type", ""), ("structure_type", True),
+    ("structure_type", ["wall"]),
+    ("same_type_order", "NS_FIRST"), ("same_type_order", "north"), ("same_type_order", 1),
+    ("foundation_beam_column", "column"), ("foundation_beam_column", False),
+    ("cross_floor_contacts", 1), ("cross_floor_contacts", 0), ("cross_floor_contacts", "false"),
+    ("cross_floor_contacts", "true"), ("cross_floor_contacts", {"on": True}),
+])
+async def test_invalid_value_is_rejected_with_a_japanese_message(
+    client, async_db_session, test_organization, test_user, auth_cookies, key, value,
+):
+    db = async_db_session
+    project = await _project(db, test_organization, test_user, {"same_type_order": "ns_first"})
+    response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies,
+                                json={"settings": {key: value}})
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "VALIDATION_ERROR"
+    assert error["details"]["errors"][0]["label"] == "案件の設定"
+    assert error["details"]["errors"][0]["reason"] == QUANTITY_OPTION_ERRORS[key]
+    assert QUANTITY_OPTION_ERRORS[key] in error["message"]
+    await db.refresh(project)
+    assert project.settings == {"same_type_order": "ns_first"}
+    assert project.calculation_stale_at is None
+    assert not await _logs(db, project.id)
+
+
+def test_new_keys_are_quantity_inputs():
+    """要再計算の印・監査（SETTINGS_UPDATE）・承認の指紋は QUANTITY_SETTING_KEYS で決まる。
+    要再計算は計算が使う値で比べる（既定を書く・外す・不正な値を既定に直すだけでは立てない）"""
+    for key, label in LABELS.items():
+        assert QUANTITY_SETTING_KEYS[key] == label
+        assert stale_reason_for_settings({}, {key: NON_DEFAULT[key]}) == f"{label}の変更"
+        assert stale_reason_for_settings({key: NON_DEFAULT[key]}, {}) == f"{label}の変更"
+        assert stale_reason_for_settings({key: NON_DEFAULT[key]}, {key: NON_DEFAULT[key]}) is None
+        assert stale_reason_for_settings({}, {key: QUANTITY_OPTION_DEFAULTS[key]}) is None
+        assert stale_reason_for_settings({key: QUANTITY_OPTION_DEFAULTS[key]}, {}) is None
+        assert stale_reason_for_settings({key: "bogus"}, {key: QUANTITY_OPTION_DEFAULTS[key]}) is None
+    # ほかの数量の入力（安全率など）は従来どおり書いた値で比べる
+    assert stale_reason_for_settings({}, {"safety_factor": 1.0}) == "安全率の変更"
+
+
+@pytest.mark.parametrize("key", list(NON_DEFAULT))
+def test_approval_fingerprint_includes_each_option(key):
+    """承認時の指紋（確定前の確認の fingerprint）は 4 つの設定の値で変わる"""
+    project_id = uuid4()
+
+    def fingerprint(settings):
+        project = SimpleNamespace(id=project_id, quantity_basis="design", settings=settings,
+                                  calculation_stale_at=None, calculation_stale_reason=None)
+        return build_scope_review(project, [])["fingerprint"]
+
+    assert fingerprint({}) == fingerprint({})
+    assert fingerprint({key: NON_DEFAULT[key]}) != fingerprint({})
+    assert fingerprint({key: NON_DEFAULT[key]}) != fingerprint({key: QUANTITY_OPTION_DEFAULTS[key]})
+
+
+# ---------------------------------------------------------------------------------------------
+# 積算準備（GET /api/projects/{id}/readiness）
+# ---------------------------------------------------------------------------------------------
+async def _readiness(client, cookies, project_id):
+    response = await client.get(f"/api/projects/{project_id}/readiness", cookies=cookies)
+    assert response.status_code == 200, response.text
+    return {item["key"]: item for item in response.json()["items"]}
+
+
+@pytest.mark.parametrize("settings", [None, {"structure_type": "wall", "cross_floor_contacts": False},
+                                      {"same_type_order": "bogus"}])
+async def test_readiness_always_reports_the_calculation_settings(
+    client, async_db_session, test_organization, test_user, auth_cookies, settings,
+):
+    project = await _project(async_db_session, test_organization, test_user, settings)
+    item = (await _readiness(client, auth_cookies, project.id))["calculation_settings"]
+    assert item["level"] == "ok" and item["label_ja"] == "積算の設定"
+    expected_values = dict(QUANTITY_OPTION_DEFAULTS)
+    if settings and "structure_type" in settings:
+        expected_values.update(structure_type="wall", cross_floor_contacts=False)
+    assert item["settings"] == {key: {"value": expected_values[key], "default": default}
+                                for key, default in QUANTITY_OPTION_DEFAULTS.items()}
+    assert list(item["settings"]) == ["structure_type", "same_type_order",
+                                      "foundation_beam_column", "cross_floor_contacts"]
+    assert item["hint_ja"] == calculation_settings_summary(settings)
+    assert ("壁式構造（変更）" in item["hint_ja"]) is bool(settings and "structure_type" in settings)
+
+
+def _slab(floor, name, z, *, policy=None, properties=None, height=.2, x=0.0, width=6.0):
+    return Member(id=uuid4(), floor_id=floor.id, type="SLB", name=name, width=width, depth=5.0,
+                  height=height, pos_x=x, pos_y=0.0, pos_z=z, bottom_face_policy=policy,
+                  properties=properties)
+
+
+async def test_readiness_lists_base_slab_candidates_with_reasons(
+    client, async_db_session, test_organization, test_user, auth_cookies,
+):
+    """底盤の可能性: 最も低い・名前（FS・耐圧・底盤・基礎スラブ）・地盤上・上に壁が立つ。データは変えない"""
+    db = async_db_session
+    project = await _project(db, test_organization, test_user)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    upper = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.0)
+    db.add_all([floor, upper])
+    lowest = _slab(floor, "S0", -0.15, height=.3)                    # 下端 -0.300（最も低い）
+    named = _slab(floor, "ｆｓ１", 0.9, x=20)                          # 全角小文字も FS とみなす
+    pressure = _slab(floor, "耐圧盤A", 0.9, x=40)
+    on_ground = _slab(floor, "S3", 0.9, x=60, properties={"on_ground": True})
+    walled = _slab(upper, "S4", -0.1, x=80)                          # 上端 3.0（2F の床）
+    wall = Member(id=uuid4(), floor_id=upper.id, type="WAL", name="W1", width=4.0, depth=0.2, height=2.8,
+                  pos_x=80, pos_y=0, pos_z=1.4)                     # 下端 3.0 に立つ
+    plain = _slab(floor, "S5", 0.9, x=100)                           # どの条件にも当たらない
+    decided = _slab(floor, "FS9", 0.9, x=120, policy="include")     # 人が「計上する」を選んだ
+    db.add_all([lowest, named, pressure, on_ground, walled, wall, plain, decided])
+    await db.commit()
+    before = {m.id: m.bottom_face_policy for m in (lowest, named, pressure, on_ground, walled, plain, decided)}
+
+    item = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
+    assert item["level"] == "warning" and item["label_ja"] == "底盤の可能性がある床板"
+    assert item["hint_ja"] == ("地面に打つ底盤・土間は、底面型枠を「計上しない」にしてください"
+                               "（基準 第4編第2章第2節 (1)4)②）")
+    members = {m["name"]: m for m in item["members"]}
+    assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3", "S4"}
+    assert item["count"] == 5
+    assert members["S0"]["reasons"] == ["案件の床板で最も低い位置にあります（下端 -0.300m）"]
+    assert members["ｆｓ１"]["reasons"] == ["名前に「FS」を含みます"]
+    assert members["耐圧盤A"]["reasons"] == ["名前に「耐圧」を含みます"]
+    assert members["S3"]["reasons"] == ["取込で地盤上の床と判定されています"]
+    assert members["S4"]["reasons"] == ["上に壁が立っています（W1）"]
+    assert members["S4"]["floor_id"] == str(upper.id) and members["S4"]["floor_name"] == "2F"
+    assert members["S0"]["id"] == str(lowest.id)
+    for member in (lowest, named, pressure, on_ground, walled, plain, decided):
+        await db.refresh(member)
+        assert member.bottom_face_policy == before[member.id]  # 積算準備は部材を変えない
+
+    # 1 クリックの操作（既存の一括変更）で「計上しない」を付けると、候補から外れる
+    response = await client.patch(f"/api/floors/{floor.id}/members/bulk-update", cookies=auth_cookies,
+                                  json={"member_ids": [str(lowest.id), str(named.id)],
+                                        "updates": {"bottom_face_policy": "exclude"}})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["updated_count"] == 2 and body["skipped_count"] == 0
+    assert sorted(body["updated_ids"]) == sorted([str(lowest.id), str(named.id)])
+    for member in (lowest, named):
+        await db.refresh(member)
+        assert member.bottom_face_policy == "exclude"
+    remaining = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
+    # S0 を外しても「最も低い」は人が決めた床板を含めて比べる（S0 が最も低いまま）
+    assert {m["name"] for m in remaining["members"]} == {"耐圧盤A", "S3", "S4"}
+
+
+async def test_lowest_slab_reason_compares_all_slabs(
+    client, async_db_session, test_organization, test_user, auth_cookies,
+):
+    """人が「計上しない」を選んだ底盤が最も低い時、その上の床板を「最も低い」とは言わない"""
+    db = async_db_session
+    project = await _project(db, test_organization, test_user)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    db.add(floor)
+    db.add_all([_slab(floor, "B1", -0.15, height=.3, policy="exclude"), _slab(floor, "S1", 0.9, x=20)])
+    await db.commit()
+    assert "base_slab_candidates" not in await _readiness(client, auth_cookies, project.id)
+
+
+async def test_readiness_names_floors_sharing_an_elevation(
+    client, async_db_session, test_organization, test_user, auth_cookies,
+):
+    db = async_db_session
+    project = await _project(db, test_organization, test_user)
+    db.add_all([Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0),
+                Floor(id=uuid4(), project_id=project.id, name="1F-B", elevation=0.0004),
+                Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.0)])
+    await db.commit()
+    item = (await _readiness(client, auth_cookies, project.id))["floors_share_elevation"]
+    assert item["level"] == "warning" and item["label_ja"] == "高さが同じ階があります"
+    assert item["hint_ja"] == "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください"
+    assert [(f["name"], f["elevation"]) for f in item["floors"]] == [("1F", 0.0), ("1F-B", 0.0004)]
+    assert all(set(f) == {"id", "name", "elevation"} for f in item["floors"])
+    # 別の階との判定をしない設定では、どの階どうしも判定しないので出さない
+    project.settings = {"cross_floor_contacts": False}
+    await db.commit()
+    assert "floors_share_elevation" not in await _readiness(client, auth_cookies, project.id)

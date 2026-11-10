@@ -62,6 +62,7 @@ _FIELD_LABELS = {
     "type": "種別",
     "page": "ページ番号",
     "mode": "取込方法",
+    "settings": "案件の設定",
 }
 _LOCATION_PARTS = {"body", "query", "path", "header", "cookie"}
 _RANGE_ERROR_TYPES = {"greater_than", "greater_than_equal", "less_than", "less_than_equal"}
