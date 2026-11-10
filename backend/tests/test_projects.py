@@ -528,6 +528,11 @@ class TestWriteRouteGuardCoverage:
         "POST /api/projects/{project_id}/dimension-oracle/check":
             "寸法照合のみ。DBにもディスクにも一切書かないステートレス読み取りで、"
             "承認済み案件でも検算できるべき（テストで書き込みゼロを実測済み）",
+        "POST /api/floors/{floor_id}/local-trial-preview":
+            "手指定範囲と原図の版の読取検査のみ。数量・承認・予算を変更せず、"
+            "外部送信しない（test_local_trial_preview でDB書込みゼロと原本不変を検査）",
+        "POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/revoke":
+            "自分の局所試験を取り消すだけ。案件確定後も外部送信を止めるため取消可能にする",
     }
 
     def _write_routes(self) -> dict[str, APIRoute]:

@@ -1,4 +1,6 @@
 """Carry explicit limits of a quantity model through approval and exports."""
+import math
+
 PARTITION_FORMWORK_NOTE = (
     "人工分割・体積のみ検算の部材です。型枠は人工切断面を含む可能性があり、"
     "実際に施工する面・接触控除を別途検算する必要があります"
@@ -29,3 +31,53 @@ def quantity_review_notes(properties, member_type=None) -> list[str]:
             or properties.get("quantity_validation") == "volume_only"):
         return [PARTITION_FORMWORK_NOTE]
     return []
+
+
+def valid_quantity_value(value) -> bool:
+    """数量として利用可能な有限・非負値。未保存とboolは数量ではない。"""
+    try:
+        return (value is not None and not isinstance(value, bool)
+                and math.isfinite(float(value)) and float(value) >= 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+
+
+def stored_quantity_errors(area, concrete_volume) -> list[str]:
+    """保存欠損と実数量0を区別する。読取と凍結値の再計算応答で共用する。"""
+    errors = []
+    for value, missing, invalid in (
+        (area, "保存された数量がありません", "保存された面積が不正です"),
+        (concrete_volume, "保存された体積がありません", "保存された体積が不正です"),
+    ):
+        if value is None:
+            errors.append(missing)
+            continue
+        if not valid_quantity_value(value):
+            errors.append(invalid)
+    return errors
+
+
+def evidence_quantity_errors(rows, statuses: dict) -> dict[str, list[str]]:
+    """Unresolved geometry cannot contribute itself or certify dependent floor quantities.
+
+    Saved contact/overlap deductions do not retain a complete dependency graph. Until
+    the source correspondence is resolved, no member on that floor is a known subtotal.
+    This is deliberately conservative; distance from a provisional position is not proof.
+    """
+    blocked_floors = set()
+    errors = {}
+    for row in rows:
+        mid = str(row["id"])
+        state = statuses[mid]
+        if not state.get("quantity_blocking"):
+            continue
+        blocked_floors.add(str(row.get("floor_id")))
+        pending = [issue["message"] for issue in state.get("evidence_review", {}).get("issues", [])
+                   if not issue.get("resolved")]
+        errors[mid] = ["原図との対応根拠が未解決です: " + " / ".join(pending)]
+    for row in rows:
+        mid = str(row["id"])
+        if mid not in errors and str(row.get("floor_id")) in blocked_floors:
+            errors[mid] = ["同じ階の部材に原図との対応が未解決の入力があります。"
+                           "接触・重複控除への影響を確定できないため、根拠確認後に再計算してください"]
+    return errors

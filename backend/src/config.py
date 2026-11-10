@@ -58,6 +58,10 @@ class Settings(BaseSettings):
 
     # デモ用の架空解析（use_mock）。試用環境は DEBUG=true で動くので DEBUG には連動させない
     ALLOW_MOCK_AI_IMPORT: bool = False
+    # Explicit deployment switch for the separately approved local trial flow.
+    LOCAL_TRIAL_LIVE_ENABLED: bool = False
+    # Environment credentials may only be used by this explicit organization.
+    LOCAL_TRIAL_ENV_ORGANIZATION_ID: str = ""
 
     # 回数制限の鍵。ngrok → Next.js → backend では X-Forwarded-For に足すのは ngrok の 1 段だけ。
     # 0 は見出しを読まず接続元を鍵にする。HOST はこの名前の接続元からの見出しだけを信頼する

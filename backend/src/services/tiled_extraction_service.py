@@ -73,6 +73,7 @@ _CONTRACT_QUANTITY_FIELDS = frozenset(
         "properties.pitch_mm",
         "properties.riser",
         "properties.tread",
+        "properties.on_ground",
     }
 )
 _MEMBER_NUMERIC_FIELDS = (
@@ -478,6 +479,9 @@ class TiledExtractionService:
             return
         if not isinstance(properties, dict):
             raise _InvalidMemberNumeric("properties")
+        on_ground = properties.get("on_ground")
+        if on_ground is not None and type(on_ground) is not bool:
+            raise _InvalidMemberNumeric("properties.on_ground")
         for field_name in _PROPERTY_NUMERIC_FIELDS:
             value = properties.get(field_name)
             if value is not None and cls._finite_number(value) is None:
@@ -708,6 +712,118 @@ class TiledExtractionService:
             score += sum(value is not None for value in properties.values())
         return int(score)
 
+    @staticmethod
+    def _map_field_readings(
+        member: dict[str, Any], tile: TileDescriptor, item_index: int
+    ) -> None:
+        """Map only current-tile evidence; never reinterpret another view's box."""
+        evidence = member.get("input_evidence")
+        if not isinstance(evidence, dict) or "field_readings" not in evidence:
+            return
+        readings = evidence["field_readings"]
+        # Nullable evidence is a legacy/missing observation, not malformed.
+        if readings is None:
+            return
+        markers: list[str] = []
+        if not isinstance(readings, list):
+            markers.append("field_readings.malformed")
+        else:
+            for index, reading in enumerate(readings):
+                if not isinstance(reading, dict):
+                    markers.append("field_readings.malformed")
+                    continue
+                # These are server annotations, not claims accepted from the AI.
+                reading.pop("tile_sources", None)
+                reading.pop("bbox_coordinate_space", None)
+                raw_bbox = copy.deepcopy(reading.get("bbox_2d"))
+                reading["tile_sources"] = [{
+                    "tile_id": tile.tile_id,
+                    "item_index": item_index,
+                    "field_reading_index": index,
+                    "local_bbox_2d": raw_bbox if reading.get("source_scope") == "current_view" else None,
+                    "reported_bbox_2d": raw_bbox,
+                }]
+                scope = reading.get("source_scope")
+                if scope == "current_view":
+                    try:
+                        reading["bbox_2d"] = list(
+                            ImageTilingService.map_bbox_to_page(raw_bbox, tile)
+                        )
+                        reading["bbox_coordinate_space"] = "page"
+                    except (TypeError, ValueError, OverflowError):
+                        # Keep the invalid original for review; do not invent a box.
+                        reading["bbox_coordinate_space"] = "invalid_tile"
+                        markers.append("field_readings.bbox")
+                else:
+                    reading["bbox_coordinate_space"] = (
+                        "unresolved_reference" if scope == "referenced_view" else "unknown"
+                    )
+        if markers:
+            unresolved = evidence.get("unresolved_fields")
+            if not isinstance(unresolved, list):
+                unresolved = [] if unresolved is None else [unresolved]
+            evidence["unresolved_fields"] = [*unresolved, *dict.fromkeys(markers)]
+
+    @staticmethod
+    def _merge_field_readings(
+        member: dict[str, Any], cluster: Sequence[_Observation]
+    ) -> None:
+        """Retain losing observations, deduplicating only identical evidence."""
+        readings: list[Any] = []
+        by_content: dict[str, dict[str, Any]] = {}
+        markers: list[str] = []
+        found = False
+        for observation in sorted(cluster, key=lambda item: item.stable_key):
+            evidence = observation.member.get("input_evidence")
+            if not isinstance(evidence, dict):
+                continue
+            values = evidence.get("field_readings")
+            if "field_readings" not in evidence:
+                continue
+            found = True
+            if values is None:
+                continue
+            if not isinstance(values, list):
+                # Preserve malformed original, visibly unresolved.
+                values = [values]
+                markers.append("field_readings.malformed")
+            for reading in values:
+                if not isinstance(reading, dict):
+                    readings.append(copy.deepcopy(reading))
+                    markers.append("field_readings.malformed")
+                    continue
+                content = {key: value for key, value in reading.items()
+                           if key != "tile_sources"}
+                signature = json.dumps(content, sort_keys=True, ensure_ascii=False)
+                existing = by_content.get(signature)
+                if existing is None:
+                    existing = copy.deepcopy(reading)
+                    readings.append(existing)
+                    by_content[signature] = existing
+                else:
+                    for source in reading.get("tile_sources", []):
+                        if source not in existing["tile_sources"]:
+                            existing["tile_sources"].append(copy.deepcopy(source))
+            unresolved_markers = evidence.get("unresolved_fields")
+            if not isinstance(unresolved_markers, list):
+                unresolved_markers = [unresolved_markers]
+            for marker in unresolved_markers:
+                if isinstance(marker, str) and marker.startswith("field_readings."):
+                    markers.append(marker)
+        if not found:
+            return
+        evidence = member.get("input_evidence")
+        if not isinstance(evidence, dict):
+            evidence = {}
+            member["input_evidence"] = evidence
+        evidence["field_readings"] = readings
+        unresolved = evidence.get("unresolved_fields")
+        if not isinstance(unresolved, list):
+            unresolved = [] if unresolved is None else [unresolved]
+        evidence["unresolved_fields"] = [
+            *unresolved, *(marker for marker in dict.fromkeys(markers) if marker not in unresolved)
+        ]
+
     @classmethod
     def _observation(
         cls,
@@ -739,6 +855,7 @@ class TiledExtractionService:
         confidence = cls._finite_number(member.get("confidence"))
         mapped_member = copy.deepcopy(member)
         mapped_member["bbox_2d"] = list(global_bbox)
+        cls._map_field_readings(mapped_member, tile, item_index)
         return _Observation(
             tile=tile,
             item_index=item_index,
@@ -1011,9 +1128,9 @@ class TiledExtractionService:
         locator_source: _Observation | None,
     ) -> dict[str, Any] | None:
         field_names = (
-            "width", "depth", "height", "pos_z",
+            "width", "depth", "height", "length_m", "pos_z",
             "properties.count", "properties.step_count", "properties.pitch_mm",
-            "properties.riser", "properties.tread",
+            "properties.riser", "properties.tread", "properties.on_ground",
             "relative_x", "relative_y", "grid_x", "grid_y", "grid_location",
             "direction", "endpoints",
         )
@@ -1297,7 +1414,23 @@ class TiledExtractionService:
                 cluster, winner, grids, member, locator_source
             )
             if finding is not None:
+                # Candidate selection is not conflict resolution. Retain every
+                # quantity/locator alternative for the shared reading contract,
+                # and block ordinary confirmation until the source is checked.
+                conflicts = finding["detail"]["conflicts"]
+                fields = [conflict["field"] for conflict in conflicts]
+                member["_reading_conflict_fields"] = fields
+                member["_reading_conflicts"] = copy.deepcopy(conflicts)
+                evidence = ExtractionValidationService.normalize_input_evidence(member)
+                evidence["unresolved_fields"] = list(dict.fromkeys([
+                    *evidence["unresolved_fields"],
+                    *(f"tile.{field_name}" for field_name in fields),
+                ]))
+                member["input_evidence"] = evidence
                 findings.append(finding)
+            # Normalization above may retain only its known legacy keys. Attach
+            # the union last so field-level source evidence cannot disappear.
+            cls._merge_field_readings(member, cluster)
 
         findings.sort(
             key=lambda finding: (

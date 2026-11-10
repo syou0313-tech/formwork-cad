@@ -6,10 +6,13 @@ import hashlib
 import json
 import math
 
+from src.services.member_evidence_review import (
+    RESOLUTIONS_KEY, REVISION_KEY, build_evidence_review, reject_evidence_property_write,
+)
 from src.services.member_input_requirements import DIMENSION_LABELS_JA, missing_required_dimensions, required_dimension_fields
 
 INPUT_FIELDS = (
-    "name", "type", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
+    "id", "floor_id", "name", "type", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
     "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z",
     "formwork_type", "location_type", "bottom_face_policy",
     "source_drawing_id", "source_page", "source_bbox",
@@ -42,10 +45,37 @@ def input_fingerprint(member) -> str:
             raw = float(raw)
         data[key] = getattr(raw, "value", raw)
     data["properties"] = {k: v for k, v in _dict(value(member, "properties")).items()
-                          if k not in ("input_confirmation", "human_modified")}
-    data["evidence"] = _dict(value(member, "ai_extracted")).get("input_evidence")
+                          if k not in ("input_confirmation", "human_modified", RESOLUTIONS_KEY)}
+    review = _dict(data["properties"].get("input_review"))
+    if review:
+        data["properties"]["input_review"] = {k: v for k, v in review.items()
+                                                 if k not in ("dimensions_checked", "position_checked")}
+    data["evidence"] = value(member, "ai_extracted")
+    data["source_context"] = value(member, "_evidence_source_context")
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
         default=str, separators=(",", ":")).encode()).hexdigest()
+
+
+def _legacy_manual_confirmation_matches(member, confirmation) -> bool:
+    """Only source-free manual v1 proofs have a complete old evidence baseline."""
+    if (confirmation.get("version") != 1 or value(member, "ai_extracted")
+            or value(member, "source_drawing_id")
+            or _dict(value(member, "properties")).get(RESOLUTIONS_KEY)):
+        return False
+    data = {}
+    for key in INPUT_FIELDS:
+        if key in ("id", "floor_id"):
+            continue
+        raw = value(member, key)
+        if key in _NUMERIC_FIELDS and raw is not None:
+            raw = float(raw)
+        data[key] = getattr(raw, "value", raw)
+    data["properties"] = {k: v for k, v in _dict(value(member, "properties")).items()
+                          if k not in ("input_confirmation", "human_modified")}
+    data["evidence"] = None
+    fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False,
+        default=str, separators=(",", ":")).encode()).hexdigest()
+    return confirmation.get("fingerprint") == fingerprint
 
 
 def review_center_z(review: dict, height) -> float | None:
@@ -58,7 +88,8 @@ def review_center_z(review: dict, height) -> float | None:
     reference = review.get("level_reference")
     if reference == "center":
         return float(raw)
-    if reference not in ("top", "bottom") or not height or not math.isfinite(float(height)) or float(height) <= 0:
+    if (reference not in ("top", "bottom") or isinstance(height, bool)
+            or not isinstance(height, (int, float)) or not math.isfinite(height) or height <= 0):
         return None
     return float(raw) + (-1 if reference == "top" else 1) * float(height) / 2
 
@@ -107,10 +138,14 @@ def build_input_status(member, quantity_basis=None) -> dict:
         evidence = _dict(_dict(value(member, "ai_extracted")).get("input_evidence"))
         if evidence.get("variable_height") and not str(review.get("shape_note") or "").strip():
             issues.append("可変断面です。部材を分割するか、採用形状と別途検算の根拠を記録してください")
+    fingerprint = input_fingerprint(member)
+    evidence_review = build_evidence_review(member, fingerprint)
+    issues.extend(issue["message"] for issue in evidence_review["issues"] if not issue["resolved"])
     confirmation = _dict(properties.get("input_confirmation"))
     confirmed = bool(value(member, "is_confirmed"))
     if required:
-        confirmed = confirmed and confirmation.get("fingerprint") == input_fingerprint(member)
+        confirmed = confirmed and (confirmation.get("fingerprint") == fingerprint
+                                   or _legacy_manual_confirmation_matches(member, confirmation))
         if quantity_basis:
             confirmed = confirmed and confirmation.get("quantity_basis") == quantity_basis
     confirmed = bool(confirmed and not issues)
@@ -118,7 +153,8 @@ def build_input_status(member, quantity_basis=None) -> dict:
             "missing_fields": missing, "issues": issues, "confirmation_required": required,
             "can_confirm": not issues, "is_confirmed": confirmed,
             # 画面が入力確認の時に expected_input_fingerprint として送り返す
-            "input_fingerprint": input_fingerprint(member)}
+            "input_fingerprint": fingerprint, "evidence_review": evidence_review,
+            "quantity_blocking": evidence_review["quantity_blocking"]}
 
 
 def confirm_input(member, user_id, quantity_basis) -> None:
@@ -128,7 +164,7 @@ def confirm_input(member, user_id, quantity_basis) -> None:
     if not state["can_confirm"]:
         raise HTTPException(status_code=422, detail="入力を確認できません: " + " / ".join(state["issues"]))
     member.properties = {**_dict(value(member, "properties")), "human_modified": True,
-                         "input_confirmation": {"version": 1, "fingerprint": input_fingerprint(member),
+                         "input_confirmation": {"version": 2, "fingerprint": input_fingerprint(member),
                              "quantity_basis": quantity_basis, "user_id": str(user_id),
                              "confirmed_at": datetime.now(timezone.utc).isoformat()}}
     member.is_confirmed = True
@@ -140,7 +176,12 @@ def confirm_input(member, user_id, quantity_basis) -> None:
 
 def human_properties(incoming, saved=None) -> dict:
     """確認印はクライアントから作成・改ざんできない。編集保護とは別の情報。"""
+    reject_evidence_property_write(incoming, saved)
     result = dict(_dict(incoming))
+    for key in (RESOLUTIONS_KEY, REVISION_KEY):
+        result.pop(key, None)
+        if key in _dict(saved):
+            result[key] = saved[key]
     result.pop("input_confirmation", None)
     if _dict(saved).get("input_confirmation"):
         result["input_confirmation"] = saved["input_confirmation"]

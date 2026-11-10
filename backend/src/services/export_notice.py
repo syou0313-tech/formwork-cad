@@ -37,6 +37,12 @@ def report_notice(data: dict) -> dict:
                        for row in data.get("results", data.get("details", [])))
     if review_count:
         notice += f"／型枠の検証範囲注記 {review_count}件（部材別の注記を確認）"
+    coverage = completion.get("drawing_coverage") or {}
+    if coverage:
+        notice += (f"／図面照合: 未確認 {coverage.get('pending_page_count', 0)}頁"
+                   f"・処理失敗 {coverage.get('failed_page_count', 0)}頁"
+                   f"・対象外確認 {coverage.get('excluded_page_count', 0)}頁")
+        notice += "".join("／" + str(reason) for reason in coverage.get("issues", []))
     if stale:
         notice += "／再計算待ち（表示数量は変更前の保存値です）"
     return {

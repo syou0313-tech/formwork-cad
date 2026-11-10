@@ -14,12 +14,14 @@
 """
 from __future__ import annotations
 
+from copy import deepcopy
 import json
 import logging
 import math
 from dataclasses import dataclass, field
 
 from src.config import settings
+from src.services.field_reading_evidence import member_field_readings
 from src.core.error_codes import user_message
 
 logger = logging.getLogger(__name__)
@@ -56,9 +58,11 @@ class ExtractionValidationService:
     @staticmethod
     def normalize_input_evidence(member: dict) -> dict:
         """読取候補を数量入力へ昇格させず、表示可能な有限・有限長の根拠にする。"""
-        raw = member.get("input_evidence")
-        raw = raw if isinstance(raw, dict) else {}
+        original = member.get("input_evidence")
+        raw = original if isinstance(original, dict) else {}
         unresolved = []
+        if original is not None and not isinstance(original, dict):
+            unresolved.append("input_evidence.malformed")
 
         def label(value, limit=4096):
             return value.strip()[:limit] or None if isinstance(value, str) else None
@@ -74,15 +78,26 @@ class ExtractionValidationService:
 
         raw_unresolved = raw.get("unresolved_fields")
         if isinstance(raw_unresolved, list):
+            if len(raw_unresolved) > 32 or any(isinstance(item, str) and len(item.strip()) > 100 for item in raw_unresolved):
+                unresolved.append("unresolved_fields.truncated")
+            if any(not isinstance(item, str) or not item.strip() for item in raw_unresolved):
+                unresolved.append("unresolved_fields.malformed")
             unresolved.extend(text for item in raw_unresolved[:32]
                               if (text := label(item, 100)))
+        elif raw_unresolved is not None:
+            unresolved.append("unresolved_fields.malformed")
+            if isinstance(raw_unresolved, str) and label(raw_unresolved, 100):
+                unresolved.append(label(raw_unresolved, 100))
         candidates = []
         raw_candidates = raw.get("dimension_candidates")
+        if raw_candidates is not None and not isinstance(raw_candidates, list):
+            unresolved.append("dimension_candidates.malformed")
         if isinstance(raw_candidates, list):
             if len(raw_candidates) > 8:
                 unresolved.append("dimension_candidates.truncated")
             for item in raw_candidates[:8]:
                 if not isinstance(item, dict):
+                    unresolved.append("dimension_candidates.malformed")
                     continue
                 candidate = {"basis": item.get("basis") if item.get("basis") in
                              ("design", "shop", "unknown") else "unknown"}
@@ -95,6 +110,12 @@ class ExtractionValidationService:
         if not candidates:
             candidates = [{"basis": "unknown", **{
                 key: number(member.get(key)) for key in ("width", "depth", "height")}}]
+        basis_variants = {}
+        for candidate in candidates:
+            basis_variants.setdefault(candidate["basis"], set()).add(
+                tuple(candidate.get(k) for k in ("width", "depth", "height", "top_m")))
+        if any(len(variants) > 1 for variants in basis_variants.values()):
+            unresolved.append("dimensions.same_basis_conflict")
         variants = {(c["width"], c["depth"], c["height"]) for c in candidates}
         if any(c["basis"] == "unknown" for c in candidates) or len(variants) > 1:
             unresolved.append("dimensions.basis")
@@ -140,7 +161,11 @@ class ExtractionValidationService:
             if variable is not None:
                 variable = {"source_text": label(variable), "min_m": None, "max_m": None, "segments": []}
                 unresolved.append("variable_height")
-        return {"version": 1, "source_text": label(raw.get("source_text")),
+        field_readings, field_issues = member_field_readings(member)
+        unresolved.extend(field_issues)
+        return {"version": 1, "raw_input_evidence": deepcopy(original),
+                "field_readings": field_readings,
+                "source_text": label(raw.get("source_text")),
                 "dimension_candidates": candidates, "level": level, "placement": placement,
                 "variable_height": variable, "unresolved_fields": list(dict.fromkeys(unresolved))}
 
@@ -181,6 +206,8 @@ class ExtractionValidationService:
             check(member.get("confidence"), f"members[{index}].confidence", minimum=0, maximum=1)
             properties = member.get("properties") or {}
             if isinstance(properties, dict):
+                if properties.get("on_ground") is not None and type(properties["on_ground"]) is not bool:
+                    invalid.append(f"members[{index}].properties.on_ground")
                 for key in ("count", "step_count"):
                     check(properties.get(key), f"members[{index}].properties.{key}",
                           positive=True, integer=True)
@@ -349,7 +376,8 @@ class ExtractionValidationService:
         for m in members:
             key = ExtractionValidationService._member_position_key(m)
             signature = json.dumps(
-                {field: m.get(field) for field in ("width", "depth", "height", "properties", "input_evidence")},
+                {field: m.get(field) for field in ("width", "depth", "height", "length_m", "properties", "input_evidence",
+                                                        "from_grid", "to_grid", "grid_x", "grid_y", "direction")},
                 sort_keys=True, ensure_ascii=False,
             )
             candidates = seen.setdefault(key, {}) if key is not None else {}
@@ -365,6 +393,11 @@ class ExtractionValidationService:
                     candidate["_input_review_reason"] = (
                         "同じ位置・符号で寸法や個数の異なる候補があります。図面と照合してください"
                     )
+                    evidence = ExtractionValidationService.normalize_input_evidence(candidate)
+                    evidence["unresolved_fields"] = list(dict.fromkeys([
+                        *evidence["unresolved_fields"], "member.duplicate_conflict",
+                    ]))
+                    candidate["input_evidence"] = evidence
             candidates[signature] = m
             cleaned.append(m)
         if dropped:

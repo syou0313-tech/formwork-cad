@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.db.models import Anchor, Floor, Grid, IntegrityStatus, Member, Opening, Project
+from src.services.member_evidence_review import invalidate_source_input
 
 logger = logging.getLogger(__name__)
 
@@ -353,6 +354,7 @@ class SnapshotService:
                     source_bbox=m_data.get("source_bbox"),
                     ai_extracted=m_data.get("ai_extracted"),
                 )
+                invalidate_source_input(member)
                 db.add(member)
                 member_objs[m_data["id"]] = member
                 if m_data.get("parent_member_id"):

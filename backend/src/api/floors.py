@@ -3,6 +3,7 @@
 2026-07-28 フェーズ1-1 で新設。従来はプロジェクト作成時の 1F 固定生成のみで
 階を増やす手段が存在せず、RC9階の実案件（UACJ）を入力できなかった。
 """
+from copy import deepcopy
 import logging
 from uuid import UUID, uuid4
 
@@ -22,6 +23,7 @@ from src.api.deps import (
 from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Grid, Member, Opening, Project, User
 from src.services.calculation_staleness import mark_stale
+from src.services.member_evidence_review import invalidate_source_input
 from src.services.operation_log_service import (
     build_entry,
     log_operations,
@@ -276,6 +278,11 @@ async def duplicate_floor(
     for m in members:
         new_id = uuid4()
         id_map[m.id] = new_id
+        # A copied physical member keeps its original observations. Otherwise an
+        # unresolved AI member would become an apparently source-free manual row.
+        copied_properties = deepcopy(m.properties)
+        if isinstance(copied_properties, dict):
+            copied_properties.pop("input_confirmation", None)
         nm = Member(
             id=new_id,
             floor_id=new_floor.id,
@@ -300,10 +307,17 @@ async def duplicate_floor(
             concrete_volume=m.concrete_volume,
             effective_area=m.effective_area,
             needs_review=m.needs_review, review_reason=m.review_reason,
+            review_source=m.review_source,
+            properties=copied_properties,
+            ai_extracted=deepcopy(m.ai_extracted),
+            source_drawing_id=m.source_drawing_id,
+            source_page=m.source_page,
+            source_bbox=deepcopy(m.source_bbox),
             offset_from_parent_x=m.offset_from_parent_x,
             offset_from_parent_y=m.offset_from_parent_y,
             offset_from_parent_z=m.offset_from_parent_z,
         )
+        invalidate_source_input(nm)
         db.add(nm)
         new_members[new_id] = nm
         member_count += 1

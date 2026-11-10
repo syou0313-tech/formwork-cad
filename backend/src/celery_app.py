@@ -23,7 +23,7 @@ celery_app = Celery(
     "formwork_cad",
     broker=REDIS_URL,
     backend=REDIS_URL,
-    include=["src.tasks.calculation_tasks"]
+    include=["src.tasks.calculation_tasks", "src.tasks.local_trial_tasks"]
 )
 
 # 設定

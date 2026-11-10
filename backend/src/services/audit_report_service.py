@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
+from src.services.export_notice import report_notice, row_is_excluded, row_review_note
 from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
 
@@ -42,6 +43,7 @@ AREA_SOURCE_LABELS = {
     "locked": "確定値（人が確定・ロック済）",
     "geometry_b": "幾何B（3D幾何接触×積算基準補正）",
     "estimation_a": "積算式A（公共建築数量積算基準の式）",
+    "excluded": "未計算（小計対象外）",
 }
 
 # 出所が判別できない場合に使う既定値。採用値を出したのに出所欄が空、という
@@ -183,21 +185,27 @@ class AuditReportService:
 
         for r in results:
             member_id = str(r.get("member_id", ""))
-            # 採用値が欠けている結果（旧形式・モック）でも数量列を空にしない。
-            # その場合の実体は積算式Aの値なので出所もAとして正直に出す
+            # 読取サービスの 0 は除外行を集計しないための内部値であり、
+            # 確定したゼロ数量ではない。旧参考値へのフォールバックもしない。
+            excluded = (row_is_excluded(r) or r.get("area_source") == "excluded"
+                        or bool((r.get("input_status") or {}).get("quantity_blocking")))
             adopted = r.get("adopted_area")
             source = r.get("area_source")
-            if adopted is None:
-                adopted = r.get("net_area", 0) or 0
-                source = source or DEFAULT_AREA_SOURCE
-            if source not in AREA_SOURCE_LABELS:
-                source = DEFAULT_AREA_SOURCE
-
-            adopted = jis_round(float(adopted), 2)
+            if excluded:
+                adopted = None
+                source = "excluded"
+            else:
+                # 旧形式の正常行だけは、従来どおり積算式Aとして扱う。
+                if adopted is None:
+                    adopted = r.get("net_area", 0) or 0
+                    source = source or DEFAULT_AREA_SOURCE
+                if source not in AREA_SOURCE_LABELS:
+                    source = DEFAULT_AREA_SOURCE
+                adopted = jis_round(float(adopted), 2)
             net_area = r.get("net_area", 0)
             gross = r.get("gross_area", 0)
             deduction = r.get("deduction", 0)
-            has_error = bool(r.get("has_error", False))
+            has_error = excluded
             a_reasons = list(r.get("reasons", []) or [])
             b_reasons = list(geometry_reasons.get(member_id, []))
 
@@ -206,7 +214,11 @@ class AuditReportService:
             basis: list[str] = []
             reference: list[str] = []
 
-            if source == "geometry_b":
+            if excluded:
+                basis.append(row_review_note({**r, "calculation_status": "excluded"}))
+                if not r.get("calculation_errors"):
+                    basis.extend(a_reasons)
+            elif source == "geometry_b":
                 if b_reasons:
                     basis.extend(b_reasons)
                 else:
@@ -254,12 +266,13 @@ class AuditReportService:
             # estimation_a のままになる。この行が無いと、明細の数量（13.57）と
             # 根拠に書かれた算出値（12.34）が食い違ったまま、両者を結ぶ算式が
             # 文書のどこにも無い状態が復活する（本タスクが潰した欠陥の再発）。
-            if source != "locked":
+            if not excluded and source != "locked":
                 _factor_line = _safety_factor_line(adopted, safety_factor)
                 if _factor_line:
                     basis.insert(0, _factor_line)
 
-            basis.extend(f"数量の検証範囲: {note}" for note in r.get("quantity_notes", []) if note)
+            if not excluded:
+                basis.extend(f"数量の検証範囲: {note}" for note in r.get("quantity_notes", []) if note)
 
             members.append({
                 "member_id": member_id,
@@ -269,6 +282,7 @@ class AuditReportService:
                 "area_source": source,
                 "area_source_label": AREA_SOURCE_LABELS[source],
                 "has_error": has_error,
+                "calculation_status": "excluded" if excluded else r.get("calculation_status", "calculated"),
                 "gross_area": gross,
                 "deduction": deduction,
                 "net_area": net_area,
@@ -276,10 +290,23 @@ class AuditReportService:
                 "reference_lines": reference,
             })
 
-            detail_total += adopted
             agg = source_counts.setdefault(source, {"count": 0, "area": 0.0})
             agg["count"] += 1
-            agg["area"] += adopted
+            if adopted is not None:
+                detail_total += adopted
+                agg["area"] += adopted
+
+        completion = dict(calc_result.get("completion") or {})
+        excluded_count = source_counts.get("excluded", {}).get("count", 0)
+        if excluded_count:
+            completion["excluded_count"] = max(excluded_count, completion.get("excluded_count") or 0)
+            completion["status"] = "partial"
+        notice = report_notice({
+            **calc_result,
+            "completion": completion,
+            "report_status": calc_result.get("report_status", approval["status"]),
+            "stale_warning": stale_warning or calc_result.get("stale_warning"),
+        })
 
         detail_total = jis_round(detail_total, 2)
         cover_total = summary.get("total_formwork", 0) or 0
@@ -313,6 +340,8 @@ class AuditReportService:
             "generated_at": datetime.now(),
             "standard": calc_result.get("standard", "公共建築数量積算基準"),
             "summary": summary,
+            "completion": completion,
+            "report_notice": notice,
             "members": members,
             "cover_total": cover_total,
             "detail_total": detail_total,
@@ -322,7 +351,7 @@ class AuditReportService:
                     "area_source": src,
                     "label": AREA_SOURCE_LABELS[src],
                     "count": v["count"],
-                    "area": jis_round(v["area"], 2),
+                    "area": None if src == "excluded" else jis_round(v["area"], 2),
                 }
                 for src, v in sorted(source_counts.items())
             ],
@@ -425,6 +454,7 @@ class AuditReportService:
         """
         data = await AuditReportService.build_report_data(db, project_id, project_name)
         summary = data["summary"]
+        notice = data["report_notice"]
 
         buffer = io.BytesIO()
         c = canvas.Canvas(buffer, pagesize=A4)
@@ -498,22 +528,34 @@ class AuditReportService:
                 y -= line_height
             y -= 6 * mm
 
+        # 不足・未確認・図面照合の状態を数量と一緒に渡す。
+        c.setFont(FONT_GOTHIC, 10)
+        for line in _wrap(f"帳票状態: {notice['label']}／{notice['notice']}", 48):
+            if y < 25 * mm:
+                y = new_page()
+                c.setFont(FONT_GOTHIC, 10)
+            c.drawString(margin_left, y, line)
+            y -= line_height
+        y -= 6 * mm
+        if y < 65 * mm:
+            y = new_page()
+
         # === サマリー ===
         c.setFont(FONT_GOTHIC, 14)
         c.drawString(margin_left, y, "集計結果")
         y -= 8 * mm
 
         c.setFont(FONT_GOTHIC, 10)
-        c.drawString(margin_left + 5 * mm, y, f"型枠面積合計（採用値）: {data['cover_total']} m²")
+        c.drawString(margin_left + 5 * mm, y, f"型枠面積{notice['quantity_label']}（採用値）: {data['cover_total']} m²")
         y -= line_height
-        c.drawString(margin_left + 5 * mm, y, f"コンクリート体積合計: {summary.get('total_concrete', 0)} m³")
+        c.drawString(margin_left + 5 * mm, y, f"コンクリート体積{notice['quantity_label']}: {summary.get('total_concrete', 0)} m³")
         y -= line_height
         c.drawString(margin_left + 5 * mm, y, f"部材数: {len(data['members'])} 件")
         y -= line_height
         c.setFont(FONT_GOTHIC, 9)
         c.drawString(
             margin_left + 5 * mm, y,
-            f"明細（部材別採用値）の合計: {data['detail_total']} m²"
+            f"明細（部材別採用値）の{notice['quantity_label']}: {data['detail_total']} m²"
             + ("（表紙合計と一致）" if data["totals_match"] else "【要確認】表紙合計と不一致"),
         )
         y -= 8 * mm
@@ -527,7 +569,9 @@ class AuditReportService:
             for item in data["by_source"]:
                 c.drawString(
                     margin_left + 10 * mm, y,
-                    f"{item['label']}: {item['area']} m² ({item['count']}件)",
+                    (f"{item['label']}: {item['count']}件（数量未確定）"
+                     if item["area"] is None else
+                     f"{item['label']}: {item['area']} m² ({item['count']}件)"),
                 )
                 y -= line_height
                 if y < 30 * mm:
@@ -576,7 +620,9 @@ class AuditReportService:
                     c.setFont(FONT_GOTHIC, 9)
             c.drawString(margin_left + 10 * mm, y, f"小計: {data['special_total']} m²")
         else:
-            c.drawString(margin_left + 10 * mm, y, "該当なし（0 件・0 m²）")
+            c.drawString(margin_left + 10 * mm, y,
+                         ("計算済み対象内: " if notice["is_partial"] else "")
+                         + "該当なし（0 件・0 m²）")
         y -= line_height
         if y < 30 * mm:
             y = new_page()
@@ -605,7 +651,9 @@ class AuditReportService:
         if y < 50 * mm:
             y = new_page()
         c.setFont(FONT_GOTHIC, 14)
-        c.drawString(margin_left, y, "部材別 計算根拠（数量＝採用値）")
+        c.drawString(margin_left, y,
+                     "部材別 計算根拠（未計算は小計対象外）" if notice["is_partial"]
+                     else "部材別 計算根拠（数量＝採用値）")
         y -= 10 * mm
 
         for m in data["members"]:
@@ -614,7 +662,9 @@ class AuditReportService:
                 y = new_page()
 
             c.setFont(FONT_GOTHIC, 11)
-            head = f"{m['member_name']} ({m['member_type']}) — {m['adopted_area']} m²"
+            quantity = ("未計算（小計対象外）" if m["adopted_area"] is None
+                        else f"{m['adopted_area']} m²")
+            head = f"{m['member_name']} ({m['member_type']}) — {quantity}"
             if m["has_error"]:
                 head = f"[エラー] {head}"
             c.drawString(margin_left, y, head)
@@ -644,11 +694,14 @@ class AuditReportService:
 
         # === フッター ===
         c.setFont(FONT_GOTHIC, 8)
-        c.drawString(
-            margin_left, 10 * mm,
+        footer = (
+            "本報告書は未確定の計算済み小計です。未計算の数量は含みません。"
+            if notice["is_partial"] else
+            "本報告書の数量は未確定です。「参考」表記の値は集計に含みません。"
+            if notice["is_draft"] else
             "本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。"
-            " — formwork-cad v1.0",
         )
+        c.drawString(margin_left, 10 * mm, footer + " — formwork-cad v1.0")
 
         c.save()
         buffer.seek(0)

@@ -7,6 +7,8 @@ from uuid import UUID
 from src.services.gemini_service import GeminiService
 from src.config import settings
 from src.services.anthropic_service import AnthropicService
+from src.services.reading_contract import member_reading_schema
+from src.services.field_reading_evidence import field_readings_schema
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +31,12 @@ _INPUT_EVIDENCE_PROMPT = """
 - 未読の高さを3m等で埋めない。height=nullとしunresolved_fieldsへheightを入れる。
 - unresolved_fieldsには意味・寸法・位置・本数・適用範囲など人の確認が必要な項目を記録する。
   AIのconfidenceは人の確認済みを意味しない。
+- field_readingsは値ごとの観測。fieldにwidth/depth/height/length_m等の項目名、numeric_valueまたはboolean_value、unit、axis、basisを記録する。
+  source_textはその値に対応する原文、bbox_2dはその文字・寸法注記の矩形。部材全体の矩形を文字位置の代用にしない。
+  axisは図面のX/Y/Zか部材ローカル幅/奥行/長さ(local_width/local_depth/local_length)を区別し、不明はunknown。近傍の別部材の寸法を混ぜない。
+  同じ項目に複数候補があれば別々に出す。numeric_valueはunitに記載する元単位の値とし、m/mmを混同しない。boolean_valueはtrue/false/nullのみ。
+  source_scope=current_viewはこの画像内で実際に読めた根拠。別図面への参照注記だけならreferenced_viewとしてreference_textに原文を残し、参照先の値・bboxは推測せずnull。
+  bboxは入力画像の左上(0,0)右下(1,1)。タイル画像ならtile-local。読めない文字位置はnull。証拠がない項目を架空の根拠で埋めない。
 """
 
 
@@ -39,6 +47,7 @@ def _input_evidence_schema() -> dict[str, Any]:
         "type": "OBJECT", "nullable": True,
         "properties": {
             "version": {"type": "INTEGER"}, "source_text": string,
+            "field_readings": field_readings_schema(),
             "dimension_candidates": {"type": "ARRAY", "items": {
                 "type": "OBJECT", "properties": {
                     "basis": {"type": "STRING", "enum": ["design", "shop", "unknown"]},
@@ -226,7 +235,7 @@ depth へ長さを入れない。長さが読めなければ length_m=null と�
 ## 座標の考え方
 - 座標はアンカーからの「距離」であり、絶対位置ではない
 - 通り芯間の寸法（図面に明記されている値）を使って計算する
-- 推測で座標を出さない。読み取れない場合は最も近い通り芯からの距離で推定し、confidence を下げる
+- 推測で座標を出さない。読み取れない座標は null とし、input_evidence.unresolved_fields に relative_x / relative_y を記録する。近い通り芯への推定配置は禁止
 
 ## Z座標（高さ方向）
 - 天端・下端・中心を区別し、input_evidence.levelへ原記載を残す。
@@ -256,53 +265,13 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             "properties": {
                 "members": {
                     "type": "ARRAY",
-                    "items": {
-                        "type": "OBJECT",
-                        "properties": {
-                            "type": {"type": "STRING"},
-                            "name": {"type": "STRING"},
-                            "width": {"type": "NUMBER", "nullable": True},
-                            "depth": {"type": "NUMBER", "nullable": True},
-                            "height": {"type": "NUMBER", "nullable": True},
-                            "length_m": {"type": "NUMBER", "nullable": True},
-                            "pos_z": {"type": "NUMBER", "nullable": True},
-                            "is_anchor": {"type": "BOOLEAN"},
-                            "relative_x": {"type": "NUMBER"},
-                            "relative_y": {"type": "NUMBER"},
-                            "pickup_order": {"type": "INTEGER"},
-                            "confidence": {"type": "NUMBER", "nullable": True},
-                            "from_grid": {"type": "STRING", "nullable": True},
-                            "to_grid": {"type": "STRING", "nullable": True},
-                            "grid_location": {"type": "STRING", "nullable": True},
-                            "direction": {"type": "STRING", "nullable": True},
-                            "input_evidence": _input_evidence_schema(),
-                            # 図面上の外接矩形（正規化 0.0-1.0・視覚トレーサビリティ 3-3）
-                            "bbox_2d": {
-                                "type": "ARRAY",
-                                "items": {"type": "NUMBER"},
-                                "nullable": True,
-                            },
-                            "properties": {
-                                "type": "OBJECT",
-                                "properties": {
-                                    "step_count": {"type": "NUMBER", "nullable": True},
-                                    "riser": {"type": "NUMBER", "nullable": True},
-                                    "tread": {"type": "NUMBER", "nullable": True},
-                                    "pitch_mm": {"type": "NUMBER", "nullable": True},
-                                    "count": {"type": "INTEGER", "nullable": True},
-                                    "on_ground": {"type": "BOOLEAN", "nullable": True}
-                                },
-                                "nullable": True
-                            }
-                        },
-                        "required": ["type", "name", "is_anchor", "relative_x", "relative_y", "pickup_order"]
-                    }
+                    "items": member_reading_schema(_input_evidence_schema())
                 },
                 "building_dimensions": {
                     "type": "OBJECT",
                     "properties": {
-                        "width": {"type": "NUMBER"},
-                        "depth": {"type": "NUMBER"},
+                        "width": {"type": "NUMBER", "nullable": True},
+                        "depth": {"type": "NUMBER", "nullable": True},
                         "grid_spacings_x": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True},
                         "grid_spacings_y": {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True},
                         # ラベル×座標の対応表（WS-D・2026-07-31）。「X5=5番目」の暗黙変換を廃し、
@@ -502,7 +471,9 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 - X方向の線形部材は from_grid / to_grid にX通り、grid_yに直交するY通りを書く。
 - Y方向の線形部材は from_grid / to_grid にY通り、grid_xに直交するX通りを書く。
 - 通り芯を特定できなければnullとし、推測でラベルを作らない。
-- width / depth / height / pos_z / relative_x / relative_y はm単位で返す。
+- width / depth / height / length_m / pos_z / relative_x / relative_y はm単位で返す。
+- length_m は梁・壁の平面長さであり断面せいとは別。原図から読めない場合はnull。
+- properties.on_ground は土間・地盤上床の明記がある場合true、地盤上でない根拠がある場合false、不明はnull。
   properties 内の riser / tread / pitch_mm はmm単位で返す。
 - bbox_2d はこのタイル左上=(0,0)、右下=(1,1)のtile-local座標で返す。
 
@@ -518,51 +489,12 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             key: tile_metadata.get(key)
             for key in ("tile_id", "row", "col", "page_size", "window_px", "core_px")
         }
-        member_properties = {
-            "type": {"type": "STRING"},
-            "name": {"type": "STRING"},
-            "width": {"type": "NUMBER", "nullable": True},
-            "depth": {"type": "NUMBER", "nullable": True},
-            "height": {"type": "NUMBER", "nullable": True},
-            "pos_z": {"type": "NUMBER", "nullable": True},
-            "is_anchor": {"type": "BOOLEAN", "nullable": True},
-            "relative_x": {"type": "NUMBER", "nullable": True},
-            "relative_y": {"type": "NUMBER", "nullable": True},
-            "pickup_order": {"type": "INTEGER", "nullable": True},
-            "confidence": {"type": "NUMBER", "nullable": True},
-            "grid_x": {"type": "STRING", "nullable": True},
-            "grid_y": {"type": "STRING", "nullable": True},
-            "grid_location": {"type": "STRING", "nullable": True},
-            "from_grid": {"type": "STRING", "nullable": True},
-            "to_grid": {"type": "STRING", "nullable": True},
-            "direction": {"type": "STRING", "nullable": True},
-            "input_evidence": _input_evidence_schema(),
-            "bbox_2d": {
-                "type": "ARRAY",
-                "items": {"type": "NUMBER"},
-            },
-            "properties": {
-                "type": "OBJECT",
-                "properties": {
-                    "step_count": {"type": "NUMBER", "nullable": True},
-                    "riser": {"type": "NUMBER", "nullable": True},
-                    "tread": {"type": "NUMBER", "nullable": True},
-                    "pitch_mm": {"type": "NUMBER", "nullable": True},
-                    "count": {"type": "INTEGER", "nullable": True},
-                },
-                "nullable": True,
-            },
-        }
         response_schema = {
             "type": "OBJECT",
             "properties": {
                 "members": {
                     "type": "ARRAY",
-                    "items": {
-                        "type": "OBJECT",
-                        "properties": member_properties,
-                        "required": ["type", "name", "bbox_2d"],
-                    },
+                    "items": member_reading_schema(_input_evidence_schema(), tile=True),
                 }
             },
             "required": ["members"],
@@ -676,7 +608,7 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
   梁は b（幅）を width_mm、D（せい）を depth_mm に）
 - 壁は厚み t を width_mm に、スラブは厚み t を width_mm に入れ、depth_mm は null
 - remarks: 寸法表記の原文（例: "600×600"、"t=180"）
-- confidence: 読み取りの確信度 0.0-1.0。表が不鮮明・値が推測なら低く
+- confidence: 読み取りの確信度 0.0-1.0。表が不鮮明なら低く。読めない寸法は null とし、推測値を作らない
 - 配筋（主筋・帯筋・あばら筋）の情報は抽出不要
 - 同一符号が階別に複数載る場合は全行を出力する（例: 2C1 と 3C1 は別行）
 - 表以外の部分（凡例・注記）から符号を創作しない"""

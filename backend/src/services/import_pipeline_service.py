@@ -1,5 +1,6 @@
 
 import asyncio
+import hashlib
 import logging
 import math
 import re
@@ -18,9 +19,12 @@ from src.config import settings
 from src.db.models import Anchor, Floor, Member
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
 from src.services.ai_vision_service import AIVisionService
+from src.services.reading_contract import reading_observation
 from src.services.calculation_staleness import mark_stale
 from src.services.coordinate_resolver_service import CoordinateResolverService
-from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.drawing_preprocess_service import (
+    DrawingPreprocessService, MAX_PDF_TILED_LONG_SIDE,
+)
 from src.services.formwork_classification_service import FormworkClassificationService
 from src.services.image_tiling_service import DEFAULT_MAX_TILES
 from src.services.import_reading_adoption import (
@@ -81,7 +85,7 @@ _TILE_LOCATOR_FIELDS = frozenset({
     "grid_x", "grid_y", "grid_location", "direction",
 })
 _TILE_CONFLICT_FIELDS = (
-    _TILE_QUANTITY_FIELDS | _TILE_LOCATOR_FIELDS | {"endpoints"}
+    _TILE_QUANTITY_FIELDS | _TILE_LOCATOR_FIELDS | {"endpoints", "properties.on_ground"}
 )
 _MAX_TILE_CONFLICT_QUANTITY_ABS = MAX_JWW_RENDER_ENTITIES
 _MAX_TILE_LOCATOR_LENGTH = 80
@@ -114,6 +118,8 @@ def _safe_diagnostic_text(value: Any, *, max_length: int) -> str | None:
 def _safe_diagnostic_value(field: str, value: Any) -> Any:
     """Allow only the documented value shape for each tile-conflict field."""
 
+    if field == "properties.on_ground":
+        return value if value is None or type(value) is bool else _UNSAFE_DIAGNOSTIC_VALUE
     if field in _TILE_QUANTITY_FIELDS:
         if value is None:
             return None
@@ -310,6 +316,10 @@ def _safe_tiled_import(
     preprocess_meta: dict[str, Any],
 ) -> dict[str, Any]:
     summary: dict[str, Any] = {"enabled": True}
+    max_page_side = (
+        MAX_PDF_TILED_LONG_SIDE
+        if isinstance(preprocess_meta, dict) and preprocess_meta.get("source") == "pdf" else MAX_JWW_LONG_SIDE
+    )
     if isinstance(raw_summary, dict):
         count_limits = {
             "tile_count": DEFAULT_MAX_TILES,
@@ -324,16 +334,16 @@ def _safe_tiled_import(
         page_size = raw_summary.get("page_size")
         if isinstance(page_size, dict):
             width = _safe_bounded_int(
-                page_size.get("width_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+                page_size.get("width_px"), maximum=max_page_side, minimum=1,
             )
             height = _safe_bounded_int(
-                page_size.get("height_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+                page_size.get("height_px"), maximum=max_page_side, minimum=1,
             )
             if width is not None and height is not None:
                 summary["page_size"] = {"width_px": width, "height_px": height}
     if isinstance(preprocess_meta, dict):
         preprocess_limits = {
-            "render_long_side": (1, MAX_JWW_LONG_SIDE),
+            "render_long_side": (1, max_page_side),
             "entity_count": (0, MAX_JWW_RENDER_ENTITIES),
         }
         for key, (minimum, maximum) in preprocess_limits.items():
@@ -609,6 +619,7 @@ class ImportPipelineService:
         direction = member_data.get("direction")
 
         if not from_grid or not to_grid:
+            apply_span_from_length(member_data)
             return member_data
 
         if direction == "X":
@@ -616,6 +627,8 @@ class ImportPipelineService:
         elif direction == "Y":
             coords, grid_map = y_coords, y_map
         else:
+            # 両端ラベルがあっても方向未解決なら断面Dを梁長として採用しない。
+            apply_span_from_length(member_data)
             return member_data
 
         from_pos = ImportPipelineService._resolve_grid_position(from_grid, grid_map, coords)
@@ -628,6 +641,7 @@ class ImportPipelineService:
                 f"通り芯ラベルを解決できずスパン計算をスキップ: "
                 f"{member_data.get('name')} from={from_grid} to={to_grid} "
                 f"(ラベル表{'あり' if grid_map is not None else 'なし'})")
+            apply_span_from_length(member_data)
             member_data["confidence"] = min(_num(member_data.get("confidence"), 0.5), 0.5)
             return member_data
 
@@ -783,6 +797,7 @@ class ImportPipelineService:
         validated_page_count: int | None = None,
         progress=None,
         run_calculation: bool = True,
+        enable_pdf_tiling: bool = False,
     ) -> Dict[str, Any]:
         """アンカーベース・インポートパイプラインを実行
 
@@ -797,6 +812,8 @@ class ImportPipelineService:
               background_tasks 行へ即時反映する。None＝進捗を書かない（同期経路・テスト互換）
         run_calculation: False で最終の立体計算・積算をスキップ（WS-E の複数頁一括取込が
               全頁登録後に1回だけ計算するための分離。既定 True＝単頁経路は従来どおり）
+        enable_pdf_tiling: 実験的なPDF分割読取。明示True時のみ。既定は既存単一画像方式。
+              API/Celery公開前に実モデルの精度・費用と頁coverageの受入が必要。
         """
         from src.services.task_progress import NullProgressReporter, TaskInactiveError
         progress = progress or NullProgressReporter()
@@ -842,6 +859,8 @@ class ImportPipelineService:
                     # prepare_image呼出しは既定Falseのまま変わらない。
                     "enable_large_jww_tiling": True,
                 }
+                if enable_pdf_tiling is True:
+                    prepare_kwargs["enable_pdf_tiling"] = True
                 if validated_page_count is not None:
                     prepare_kwargs["validated_page_count"] = validated_page_count
                 image_bytes, mime_type, meta = await asyncio.to_thread(
@@ -858,7 +877,8 @@ class ImportPipelineService:
             logger.info(f"Calling Real AI Vision Service ({mime_type}, {meta})")
             preprocess_meta = meta if isinstance(meta, dict) else {}
             use_tiled_extraction = bool(
-                preprocess_meta.get("source") == "jww"
+                (preprocess_meta.get("source") == "jww"
+                 or (preprocess_meta.get("source") == "pdf" and enable_pdf_tiling is True))
                 and preprocess_meta.get("use_tiled_extraction") is True
             )
             if use_tiled_extraction:
@@ -932,7 +952,8 @@ class ImportPipelineService:
             member_data["_plan_read"] = {
                 field: member_data.get(field) for field in
                 ("width", "depth", "height", "confidence", "name", "type",
-                 "relative_x", "relative_y", "pos_z", "is_anchor")
+                 "relative_x", "relative_y", "pos_z", "is_anchor", "length_m",
+                 "properties", "bbox_2d", "input_evidence")
             }
         building_dims = extraction_result.get("building_dimensions") or {}
         logger.info(f"AI extracted {len(members_data)} members, building: {building_dims}")
@@ -973,7 +994,15 @@ class ImportPipelineService:
                 rejected["tile_findings"] = tile_findings
             return rejected
         members_data = gate.members_data
+        # Runtime-bound source context; model-supplied drawing IDs are never trusted.
+        source_sha256 = hashlib.sha256(image_data).hexdigest()
         for member_data in members_data:
+            member_data["_reading_observation"] = reading_observation(
+                member_data, drawing_id=str(drawing_id) if drawing_id else None,
+                page=page, content_sha256=source_sha256,
+                source_format=preprocess_meta.get("source") or ("synthetic" if use_mock else "unknown"),
+                extraction_mode="tiled" if use_tiled_extraction else "single",
+            )
             member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
         # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
         gate_verdict = "NEEDS_REVIEW"
@@ -1314,6 +1343,7 @@ class ImportPipelineService:
                         "derived": {"width": _w, "depth": _d, "height": _h, "pos_z": _z},
                         # 伏図と断面表を別々に追えるよう、引当前と適用表の証拠を保持。
                         "plan_read": m.get("_plan_read", read_dims),
+                        "reading_observation": m.get("_reading_observation"),
                         "schedule_evidence": m.get("_schedule_evidence"),
                         "input_review_reason": _review_reason,
                         "input_evidence": evidence,

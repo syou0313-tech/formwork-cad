@@ -1,0 +1,496 @@
+"""Bounded review proposals from independently validated, isolated box inputs.
+
+INTERNAL ONLY: this is not a model-output schema or an approval endpoint. The
+caller must independently establish facts, validation IDs, section mappings and
+the complete potential-contact inventory. These assertions are not authenticated
+here. Phase-four matching never supplies world coordinates or input approval.
+
+Only existing formula-A methods for isolated axis-aligned boxes are reused.
+Connected, opening-bearing, sloped, ambiguous and incomplete inputs stay null.
+No DB, AI, adoption, CSG, source-file freshness or harness transition occurs.
+"""
+from __future__ import annotations
+
+from copy import deepcopy
+from decimal import Decimal, ROUND_HALF_UP
+import hashlib
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Literal, TypedDict
+
+from src.services.drawing_correspondence import (
+    _evidence, _manifest, resolve_drawing_correspondence,
+)
+from src.services.import_harness_contract import (
+    HarnessContractError, Limits, canonical_digest, canonical_json, validate_unit_id,
+)
+
+BRIDGE_VERSION = "geometry-quantity-bridge-v1"
+INPUT_VERSION = "validated-box-input-v1"
+RULE_VERSION = "R5-isolated-box-scope-2026-11-09"
+MAX_MEMBERS = 128
+GEOMETRY_FIELDS = (
+    "shape", "axis_basis", "dimension_basis", "width_m", "depth_m", "height_m",
+    "center_x_m", "center_y_m", "center_z_m", "floor_elevation_m",
+)
+CONTEXT_FIELDS = ("connections", "openings", "construction", "bottom_policy",
+                  "slopes", "haunches", "special_faces")
+SECTION_FIELDS = ("width_mm", "depth_mm", "thickness_mm", "diameter_mm")
+_KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
+         "SLB": "slab", "FND": "foundation", "FGB": "beam"}
+_CODE = {
+    "services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
+    "services/calculation_constants.py": "1ce30c1647ad460d10710f859a525c9021c13d19724c3cde91dcf771be977e2f",
+    "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
+    "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
+    "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
+}
+RULE_DOCUMENTS = [
+    {"path": "docs/verification/2026-11-06-standard-quantities/standard-excerpt.txt",
+     "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
+     "url": "https://www.mlit.go.jp/common/001178206.pdf"},
+    {"path": "docs/formwork_calculation_explanation.md",
+     "sha256": "b46ae997b64138a2671ca82056dbf83d87065225f05b923d8359a899e1c0aaf5"},
+    {"path": "docs/bottom-formwork-area.md",
+     "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
+]
+LIMITATIONS = [
+    "independent_caller_facts_validation_ids_and_inventory_not_authenticated",
+    "source_authorization_freshness_and_revision_semantics_not_checked",
+    "proposal_only_no_approval_adoption_or_persistence",
+    "isolated_axis_aligned_boxes_only_no_contacts_openings_slopes_or_csg",
+    "formula_a_only_not_general_geometry_b_or_full_standard_certification",
+    "explicit_section_mapping_required_no_inferred_axis_swap",
+    "source_rule_hashes_identify_reviewed_snapshots_not_current_document_checks",
+    "generic_harness_sidecar_guards_must_not_be_bypassed",
+]
+
+
+class VerifiedFact(TypedDict):
+    state: Literal["verified", "unknown", "conflict", "not_applicable"]
+    value: Any
+    evidence_ids: list[str]
+    alternatives: list[dict]
+    validation_id: str | None
+
+
+class ValidatedBoxInput(TypedDict):
+    schema_version: str
+    correspondence_digest: str
+    trusted_evidence: list[dict]
+    inventory: dict
+    members: list[dict]
+
+
+def _fail(code: str, path: str = "$") -> None:
+    raise HarnessContractError(code, path)
+
+
+def _object(value: Any, keys: set[str], path: str) -> None:
+    if type(value) is not dict or set(value) != keys:
+        _fail("invalid_geometry_object", path)
+
+
+def _refs(value: Any, registry: dict, path: str, *, required=False) -> None:
+    if type(value) is not list or any(type(x) is not str for x in value):
+        _fail("invalid_geometry_evidence", path)
+    if len(value) != len(set(value)) or any(x not in registry for x in value):
+        _fail("unknown_or_duplicate_geometry_evidence", path)
+    if required and not value:
+        _fail("geometry_evidence_required", path)
+
+
+def _fact(value: Any, registry: dict, path: str) -> None:
+    _object(value, {"state", "value", "evidence_ids", "alternatives", "validation_id"}, path)
+    state = value["state"]
+    if type(state) is not str or state not in ("verified", "unknown", "conflict", "not_applicable"):
+        _fail("invalid_geometry_fact_state", path)
+    _refs(value["evidence_ids"], registry, path, required=state != "unknown")
+    if type(value["alternatives"]) is not list:
+        _fail("invalid_geometry_alternatives", path)
+    if state == "verified":
+        if value["value"] is None or type(value["validation_id"]) is not str:
+            _fail("independent_validation_required", path)
+        validate_unit_id(value["validation_id"])
+    elif value["value"] is not None or value["validation_id"] is not None:
+        _fail("unresolved_geometry_must_be_null", path)
+    if state != "conflict":
+        if value["alternatives"]:
+            _fail("unexpected_geometry_alternatives", path)
+    else:
+        if len(value["alternatives"]) < 2:
+            _fail("geometry_conflict_alternatives_required", path)
+        covered, values = set(), []
+        for alt in value["alternatives"]:
+            _object(alt, {"value", "evidence_ids"}, path)
+            _refs(alt["evidence_ids"], registry, path, required=True)
+            if alt["value"] is None or alt["value"] in values:
+                _fail("invalid_geometry_alternative", path)
+            values.append(alt["value"])
+            covered.update(alt["evidence_ids"])
+        if covered != set(value["evidence_ids"]):
+            _fail("geometry_conflict_evidence_mismatch", path)
+
+
+def geometry_input_digest(correspondence_request: dict, *, limits: Limits = Limits()) -> str:
+    return canonical_digest(correspondence_request, limits)
+
+
+def _validated_input(raw: Any, correspondence: dict, digest: str, limits: Limits) -> dict:
+    _object(raw, {"schema_version", "correspondence_digest", "trusted_evidence", "inventory", "members"}, "$")
+    if raw["schema_version"] != INPUT_VERSION:
+        _fail("invalid_geometry_schema")
+    if raw["correspondence_digest"] != digest:
+        _fail("stale_correspondence_binding")
+    registry = _evidence(raw["trusted_evidence"], _manifest(correspondence["source_manifest"]))
+    inventory = raw["inventory"]
+    _object(inventory, {"state", "scope", "instance_observation_ids", "evidence_ids", "validation_id"}, "$.inventory")
+    if inventory["state"] not in ("verified_complete", "unknown", "conflict"):
+        _fail("invalid_inventory_state")
+    if type(inventory["scope"]) is not str:
+        _fail("invalid_inventory_scope")
+    _refs(inventory["evidence_ids"], registry, "$.inventory",
+          required=inventory["state"] == "verified_complete")
+    if inventory["state"] == "verified_complete":
+        if type(inventory["validation_id"]) is not str:
+            _fail("independent_inventory_validation_required")
+        validate_unit_id(inventory["validation_id"])
+    elif inventory["validation_id"] is not None:
+        _fail("unresolved_inventory_validation_must_be_null")
+    ids = inventory["instance_observation_ids"]
+    if type(ids) is not list or any(type(x) is not str for x in ids):
+        _fail("invalid_inventory_instances")
+    if len(ids) != len(set(ids)):
+        _fail("duplicate_inventory_instances")
+    if type(raw["members"]) is not list or len(raw["members"]) > MAX_MEMBERS:
+        _fail("geometry_member_limit")
+    known_ids = {row["id"] for row in correspondence["instances"]}
+    members = {}
+    for row in raw["members"]:
+        _object(row, {"instance_observation_id", "member_type", "floor", "revision", "scope",
+                      "geometry", "context", "section_bindings"}, "$.members")
+        identity = row["instance_observation_id"]
+        if type(identity) is not str or identity not in known_ids:
+            _fail("unknown_geometry_instance")
+        if identity in members:
+            _fail("duplicate_geometry_instance")
+        _object(row["geometry"], set(GEOMETRY_FIELDS), "$.geometry")
+        _object(row["context"], set(CONTEXT_FIELDS), "$.context")
+        facts = {key: row[key] for key in ("member_type", "floor", "revision", "scope", "section_bindings")}
+        facts.update(row["geometry"])
+        facts.update(row["context"])
+        for key, value in facts.items():
+            _fact(value, registry, "$." + identity + "." + key)
+            if value["state"] != "verified":
+                continue
+            data = value["value"]
+            if key in GEOMETRY_FIELDS[3:]:
+                if type(data) not in (int, float):
+                    _fail("invalid_geometry_number", "$." + key)
+                maximum = 1000 if key in ("width_m", "depth_m", "height_m") else 100000
+                if abs(data) > maximum or (key in ("width_m", "depth_m", "height_m") and data <= 0):
+                    _fail("geometry_number_out_of_bounds", "$." + key)
+            elif key == "section_bindings":
+                _object(data, set(SECTION_FIELDS), "$.section_bindings")
+                if any(v not in (None, "width_m", "depth_m", "height_m") for v in data.values()):
+                    _fail("invalid_section_binding")
+                targets = [v for v in data.values() if v is not None]
+                if len(targets) != len(set(targets)):
+                    _fail("duplicate_section_binding")
+            elif type(data) is not str or not data or len(data) > 128:
+                _fail("invalid_geometry_text", "$." + key)
+        members[identity] = row
+    return members
+
+
+def _ready_facts(row: dict) -> tuple[dict, list[str]]:
+    facts = {key: row[key] for key in ("member_type", "floor", "revision", "scope", "section_bindings")}
+    facts.update(row["geometry"])
+    facts.update(row["context"])
+    return ({key: value["value"] for key, value in facts.items()},
+            [key + "_" + value["state"] for key, value in facts.items() if value["state"] != "verified"])
+
+
+def _box(values: dict) -> tuple[Decimal, ...] | None:
+    names = ("width_m", "depth_m", "height_m", "center_x_m", "center_y_m", "center_z_m", "floor_elevation_m")
+    if any(type(values.get(key)) not in (int, float) for key in names):
+        return None
+    w, d, h, x, y, z, elevation = [Decimal(str(values[key])) for key in names]
+    return x-w/2, x+w/2, y-d/2, y+d/2, elevation+z-h/2, elevation+z+h/2
+
+
+def _potential_contact(a: tuple, b: tuple) -> bool:
+    # Conservative safety gate, NOT a contact-area or construction rule.
+    # Floor labels never exclude a neighbor. A <=1 mm gap is unresolved.
+    margin = Decimal("0.001")
+    return all(min(a[i+1], b[i+1]) + margin >= max(a[i], b[i]) for i in (0, 2, 4))
+
+
+def _engine_version_current() -> bool:
+    source_root = Path(__file__).resolve().parents[1]
+    try:
+        return all(hashlib.sha256((source_root / path).read_bytes()).hexdigest() == sha
+                   for path, sha in _CODE.items())
+    except OSError:
+        return False
+
+
+def _verify_isolated_rounding(values: dict, area: float, volume: float) -> None:
+    """Independent exact guard only: never replace existing engine outputs.
+
+    Decimal arithmetic is limited to the already-qualified isolated rectangular
+    scope. A disagreement makes the result unresolved, not a second calculator
+    or a silent correction of existing project quantities.
+    """
+    w, d, h = (Decimal(str(values[key])) for key in ("width_m", "depth_m", "height_m"))
+    kind, bottom = values["member_type"], values["bottom_policy"]
+    if kind == "SLB":
+        expected_area = w*d if bottom == "include" else Decimal(0)
+    else:
+        expected_area = 2*(w+d)*h
+        if kind in ("GIR", "BEM") or (kind == "FGB" and bottom == "include"):
+            expected_area += w*d
+    expected_volume = w*d*h
+    for exact, actual, digits in ((expected_area, area, 2), (expected_volume, volume, 3)):
+        expected = exact.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+        if Decimal(str(actual)) != expected:
+            _fail("legacy_formula_decimal_rounding_mismatch")
+
+
+def _calculate(values: dict, identity: str, run: str) -> dict:
+    # Import only after the explicit facts, source binding and isolation gates.
+    from src.services.estimation_service import EstimationService
+    from src.services.bottom_formwork import bottom_formwork
+    from src.utils.jis_round import jis_round
+
+    member = SimpleNamespace(id=identity, name=identity, type=values["member_type"],
+        width=values["width_m"], depth=values["depth_m"], height=values["height_m"],
+        pos_x=values["center_x_m"], pos_y=values["center_y_m"],
+        pos_z=values["floor_elevation_m"] + values["center_z_m"],
+        bottom_face_policy=values["bottom_policy"])
+    args = (member, member.width, member.height, member.depth)
+    dispatch = {"COL": ("_calc_column", ([],)), "GIR": ("_calc_beam", ([],)),
+                "BEM": ("_calc_beam", ([],)), "WAL": ("_calc_wall", ([],)),
+                "SLB": ("_calc_slab", ([],)), "FND": ("_calc_foundation", ()),
+                "FGB": ("_calc_foundation_beam", ([],))}
+    method, extra = dispatch[member.type]
+    result = getattr(EstimationService, method)(*args, *extra)
+    numeric = (result.gross_area, result.deduction, result.net_area, result.concrete_volume)
+    if result.has_error or any(type(x) not in (int, float) or x < 0 for x in numeric):
+        _fail("existing_engine_calculation_failed")
+    if any(not Decimal(str(x)).is_finite() for x in numeric):
+        _fail("existing_engine_calculation_failed")
+    if result.deduction != 0 or abs(result.gross_area - result.net_area) > 1e-10:
+        _fail("unexpected_isolated_box_deduction")
+    rounded_area = jis_round(result.net_area, 2)
+    rounded_volume = jis_round(result.concrete_volume, 3)
+    _verify_isolated_rounding(values, rounded_area, rounded_volume)
+    bottom = deepcopy(result.bottom_formwork)
+    if bottom is None:
+        bottom = bottom_formwork("formula_a", reason="NO_BOTTOM_IN_FORMULA")
+    # Existing helper adds a clock timestamp. Bind the proposal to its immutable
+    # request digest instead, without changing any numeric fields or reasons.
+    bottom["calculation_run"] = run
+    return {"formwork_area_m2": rounded_area,
+            "concrete_volume_m3": rounded_volume,
+            "raw": {"gross_area_m2": result.gross_area, "deduction_m2": result.deduction,
+                    "net_area_m2": result.net_area, "concrete_volume_m3": result.concrete_volume},
+            "bottom_reference": bottom, "formula": "EstimationService." + method,
+            "engine_reasons": deepcopy(result.reasons)}
+
+
+def propose_geometry_quantities(
+    correspondence_request: dict, *, validated_geometry: ValidatedBoxInput | None = None,
+    limits: Limits = Limits(),
+) -> dict:
+    """Return reproducible review proposals, never approved/adoptable quantities.
+
+    center_z_m is the member center relative to floor_elevation_m, in the same
+    independent world XY/Z coordinate frame for EVERY potential neighbor. Input
+    dimensions/positions must be on the existing 1 mm contract grid. Inventory
+    completeness is a caller assertion about the full scope across all floors,
+    not merely the rows present in an AI result. Unsupported input is preserved.
+
+    Known section values require explicit, independently verified section-to-world
+    dimension bindings. This function checks numbers; it does not authenticate
+    a person's review or infer the meaning of local drawing axes.
+    """
+    canonical_json({"correspondence_request": correspondence_request,
+                    "validated_geometry": validated_geometry}, limits)
+    _object(correspondence_request, {"member_types", "instances", "source_manifest", "trusted_evidence"}, "$.correspondence")
+    if type(correspondence_request["instances"]) is not list:
+        _fail("invalid_geometry_instances")
+    if len(correspondence_request["instances"]) > MAX_MEMBERS:
+        _fail("geometry_member_limit")
+    original = deepcopy(correspondence_request)
+    verified = deepcopy(validated_geometry)
+    correspondence = resolve_drawing_correspondence(**original, limits=limits)
+    digest = geometry_input_digest(original, limits=limits)
+    members = {} if verified is None else _validated_input(verified, correspondence, digest, limits)
+    run = canonical_digest({"bridge": BRIDGE_VERSION, "rule_version": RULE_VERSION,
+                            "engine_sources": _CODE, "rule_documents": RULE_DOCUMENTS,
+                            "correspondence": original, "validated_geometry": verified}, limits)
+    types = {row["id"]: row for row in original["member_types"]}
+    instances = {row["id"]: row for row in original["instances"]}
+    expected_ids = set(instances)
+    inventory_ok = (verified is not None and verified["inventory"]["state"] == "verified_complete"
+        and verified["inventory"]["scope"] == "all_potential_contacts_across_floors"
+        and set(verified["inventory"]["instance_observation_ids"]) == expected_ids
+        and set(members) == expected_ids)
+    registry = {} if verified is None else {item["id"]: item for item in verified["trusted_evidence"]}
+    manifest = {(item["document_id"], item["source_sha256"].lower()): item
+                for item in original["source_manifest"]}
+    values, boxes, issues = {}, {}, {}
+    for candidate in correspondence["candidates"]:
+        identity = candidate["instance_observation_id"]
+        reasons = []
+        row = members.get(identity)
+        if not inventory_ok:
+            reasons.append("potential_contact_inventory_unverified_or_incomplete")
+        if candidate["status"] != "proposed":
+            reasons.append("correspondence_" + candidate["status"])
+        if row is None:
+            reasons.append("independently_validated_geometry_missing")
+            values[identity], boxes[identity], issues[identity] = {}, None, reasons
+            continue
+        facts, missing = _ready_facts(row)
+        values[identity] = facts
+        reasons.extend(missing)
+        boxes[identity] = _box(facts)
+        kind = facts["member_type"]
+        if kind not in _KIND:
+            reasons.append("unsupported_member_type")
+        if candidate["member_type_observation_id"] is not None:
+            typ = types[candidate["member_type_observation_id"]]
+            if _KIND.get(kind) != typ["member_kind"]:
+                reasons.append("source_member_kind_mismatch")
+            for name in ("floor", "revision", "scope"):
+                if facts[name] != instances[identity][name]["value"] or facts[name] != typ[name]["value"]:
+                    reasons.append("source_" + name + "_mismatch")
+            bindings = facts["section_bindings"]
+            for name in SECTION_FIELDS:
+                section = typ["cross_section"][name]
+                if section["state"] in ("unknown", "conflict"):
+                    reasons.append("source_section_" + name + "_" + section["state"])
+                elif section["state"] == "observed":
+                    target = bindings.get(name) if type(bindings) is dict else None
+                    if name == "diameter_mm" or target is None:
+                        reasons.append("unsupported_or_unbound_section_" + name)
+                    elif (type(facts[target]) not in (int, float) or
+                          Decimal(str(section["value"]))/1000 != Decimal(str(facts[target]))):
+                        reasons.append("source_section_" + name + "_mismatch")
+            for name, fact in typ["section_axes"].items():
+                if fact["state"] != "observed":
+                    reasons.append("source_section_axis_" + name + "_" + fact["state"])
+            axis_values = [typ["section_axes"][name]["value"] for name in ("width_axis", "depth_axis")]
+            if axis_values[0] == axis_values[1]:
+                reasons.append("source_section_axes_contradictory")
+            global_axes = {"world-x": "width_m", "world-y": "depth_m", "world-z": "height_m"}
+            for axis_name, section_name in (("width_axis", "width_mm"), ("depth_axis", "depth_mm")):
+                axis = typ["section_axes"][axis_name]["value"]
+                if axis in global_axes and type(bindings) is dict and bindings[section_name] != global_axes[axis]:
+                    reasons.append("source_section_axis_binding_mismatch")
+                elif axis not in (*global_axes, "local-width", "local-depth"):
+                    reasons.append("source_section_axis_semantics_unsupported")
+            orientation = instances[identity]["orientation_degrees"]
+            if orientation["state"] != "observed" or orientation["value"] not in (0, 90, 180, 270):
+                reasons.append("source_orientation_unresolved_or_unsupported")
+        for name, required in (("shape", "axis_aligned_box"), ("axis_basis", "world_xy"),
+                               ("dimension_basis", "isolated_outer_dimensions"),
+                               ("connections", "none"), ("openings", "none"),
+                               ("construction", "ordinary_cast_in_place"),
+                               ("slopes", "none"), ("haunches", "none"), ("special_faces", "none")):
+            if facts[name] != required:
+                reasons.append("unsupported_" + name)
+        policy = facts["bottom_policy"]
+        allowed = (("include", "exclude") if kind in ("FGB", "SLB") else
+                   ("include",) if kind in ("GIR", "BEM") else ("not_applicable",))
+        if policy not in allowed:
+            reasons.append("bottom_policy_missing_or_incompatible")
+        for key in GEOMETRY_FIELDS[3:]:
+            if type(facts[key]) in (int, float) and Decimal(str(facts[key]))*1000 % 1 != 0:
+                reasons.append("geometry_below_millimetre_precision:" + key)
+        for fact in [row[key] for key in ("member_type", "floor", "revision", "scope", "section_bindings")] + list(row["geometry"].values()) + list(row["context"].values()):
+            for ref in fact["evidence_ids"]:
+                source = manifest[(registry[ref]["document_id"], registry[ref]["source_sha256"].lower())]
+                if source["revision_id"] != facts["revision"] or source["scope_id"] != facts["scope"]:
+                    reasons.append("geometry_evidence_revision_or_scope_mismatch")
+        if verified is not None:
+            inventory_contexts = {
+                (manifest[(registry[ref]["document_id"], registry[ref]["source_sha256"].lower())]["revision_id"],
+                 manifest[(registry[ref]["document_id"], registry[ref]["source_sha256"].lower())]["scope_id"])
+                for ref in verified["inventory"]["evidence_ids"]
+            }
+            if (facts["revision"], facts["scope"]) not in inventory_contexts:
+                reasons.append("inventory_evidence_revision_or_scope_mismatch")
+        if (facts["shape"] != "axis_aligned_box" or facts["axis_basis"] != "world_xy"
+                or facts["dimension_basis"] != "isolated_outer_dimensions"
+                or facts["slopes"] != "none" or facts["haunches"] != "none"
+                or candidate["status"] != "proposed"
+                or any(reason.startswith(("source_", "unsupported_or_unbound_section_", "geometry_evidence_", "floor_")) for reason in reasons)):
+            boxes[identity] = None
+        issues[identity] = reasons
+    # Missing/invalid spatial input might conceal a contact with ANY member,
+    # including members with a different floor label or a failed correspondence.
+    if any(box is None for box in boxes.values()):
+        for reasons in issues.values():
+            reasons.append("potential_neighbor_geometry_unresolved")
+    identities = sorted(boxes)
+    for index, left in enumerate(identities):
+        for right in identities[index+1:]:
+            if boxes[left] is not None and boxes[right] is not None and _potential_contact(boxes[left], boxes[right]):
+                issues[left].append("potential_3d_contact_or_overlap:" + right)
+                issues[right].append("potential_3d_contact_or_overlap:" + left)
+    engine_current = _engine_version_current()
+    output = []
+    for candidate in correspondence["candidates"]:
+        identity = candidate["instance_observation_id"]
+        reasons = issues[identity]
+        if not engine_current:
+            reasons.append("reviewed_engine_source_version_unavailable_or_changed")
+        quantity = None
+        if not reasons:
+            try:
+                quantity = _calculate(values[identity], identity, run)
+                canonical_json(quantity, limits, kind="output")
+            except HarnessContractError as exc:
+                quantity = None
+                reasons.append(exc.code)
+            except Exception:
+                # Existing calculators encode many failures as zero. Never expose
+                # those values as completed quantities, even with engine reasons.
+                quantity = None
+                reasons.append("existing_engine_calculation_failed")
+        output.append({
+            "instance_observation_id": identity, "instance_id": candidate["instance_id"],
+            "member_type_observation_id": candidate["member_type_observation_id"],
+            "status": "ready_for_review" if quantity is not None else "unresolved",
+            "confirmation": "unconfirmed", "authority": "proposal_only",
+            "adoption_permitted": False, "requires_review": True,
+            "unresolved_reasons": sorted(set(reasons)), "quantities": quantity,
+            "validated_input": deepcopy(members.get(identity)),
+            "correspondence_review_reasons": deepcopy(candidate["review_reasons"]),
+            "source_documents": deepcopy(original["source_manifest"]),
+            "rule_version": RULE_VERSION, "rule_documents": deepcopy(RULE_DOCUMENTS),
+            "code_version": BRIDGE_VERSION, "input_digest": run,
+        })
+    ready = bool(output) and all(row["status"] == "ready_for_review" for row in output)
+    totals = None
+    if ready:
+        # Sum the already rounded member quantities, never round a raw aggregate.
+        totals = {key: float(sum(Decimal(str(row["quantities"][key])) for row in output))
+                  for key in ("formwork_area_m2", "concrete_volume_m3")}
+    result = {
+        "schema_version": BRIDGE_VERSION, "authority": "proposal_only",
+        "confirmation": "unconfirmed", "requires_review": True, "adoption_permitted": False,
+        "status": "ready_for_review" if ready else "unresolved",
+        "correspondence_digest": digest, "input_digest": run,
+        "correspondence": correspondence, "validated_geometry": verified,
+        "members": output, "totals": totals,
+        "rule_version": RULE_VERSION, "rule_documents": deepcopy(RULE_DOCUMENTS),
+        "engine_sources": [{"path": "backend/src/" + path, "sha256": sha} for path, sha in _CODE.items()],
+        "limitations": list(LIMITATIONS),
+    }
+    canonical_json(result, limits, kind="output")
+    return result
+

@@ -34,7 +34,6 @@ from src.db.models import (
     Project,
     User,
 )
-from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.member_input_review import build_input_status
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
@@ -60,15 +59,25 @@ ACTION_REVOKE_APPROVAL = "REVOKE_APPROVAL"
 ACTION_SETTINGS_UPDATE = "SETTINGS_UPDATE"
 
 
+class DrawingPageReviewRequest(BaseModel):
+    drawing_id: UUID
+    page: int = Field(strict=True, ge=1)
+    status: Literal["pending", "reviewed", "excluded", "failed"]
+    note: str = Field(default="", strict=True, max_length=2000)
+
+
 class DrawingCoverageRequest(BaseModel):
     fingerprint: str
-    checked: bool
-    note: str
+    checked: bool = Field(strict=True)
+    note: str = Field(default="", strict=True, max_length=5000)
+    pages: list[DrawingPageReviewRequest] | None = Field(default=None, max_length=10000)
 
 
-async def _coverage_project(db, project_id, org_id):
-    project = (await db.execute(select(Project).where(
-        Project.id == project_id, Project.organization_id == org_id))).scalar_one_or_none()
+async def _coverage_project(db, project_id, org_id, *, for_update=False):
+    statement = select(Project).where(Project.id == project_id, Project.organization_id == org_id)
+    if for_update:
+        statement = statement.with_for_update().execution_options(populate_existing=True)
+    project = (await db.execute(statement)).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
     return project
@@ -86,24 +95,33 @@ async def get_drawing_coverage(project_id: UUID, db: AsyncSession = Depends(get_
 async def confirm_drawing_coverage(project_id: UUID, body: DrawingCoverageRequest,
     db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id), _editable=Depends(require_project_editable)):
-    from src.services.drawing_coverage_review import project_drawing_coverage
+    from src.services.drawing_coverage_review import project_drawing_coverage, validate_page_reviews
     if not has_permission(current_user.role, Role.MEMBER):
         raise HTTPException(status_code=403, detail="図面全体を確認する権限がありません")
-    if body.checked is not True or not body.note.strip():
-        raise HTTPException(status_code=422, detail="全頁の対象範囲・拾い漏れ・重複を確認し、対象外の頁や領域も根拠を記録してください")
-    project = await _coverage_project(db, project_id, org_id)
+    project = await _coverage_project(db, project_id, org_id, for_update=True)
+    # Re-check after locking, so approval concurrent with review cannot be bypassed.
+    if (project.settings or {}).get("status") == "approved":
+        raise HTTPException(status_code=409, detail="確定済み案件の図面確認は変更できません。先に確定を解除してください")
     coverage = await project_drawing_coverage(db, project)
     if body.fingerprint != coverage["fingerprint"]:
-        raise HTTPException(status_code=409, detail="照合中に図面または部材が変わりました。全体照合を読み直してください")
+        raise HTTPException(status_code=409, detail="照合中に図面・部材または確認記録が変わりました。全体照合を読み直してください")
+    if body.pages is None:
+        raise HTTPException(status_code=422, detail="頁ごとの状態と根拠が必要です。図面確認画面を更新してください")
+    try:
+        pages = validate_page_reviews(coverage, [row.model_dump(mode="json") for row in body.pages],
+                                      checked=body.checked, note=body.note)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     before = (project.settings or {}).get("drawing_coverage_review")
-    record = {"version": 1, "fingerprint": coverage["fingerprint"], "note": body.note.strip(),
+    record = {"version": 2, "source_fingerprint": coverage["source_fingerprint"],
+              "checked": body.checked, "pages": pages, "note": body.note.strip(),
               "reviewed_by": str(current_user.id), "reviewed_at": datetime.utcnow().isoformat()}
     project.settings = {**(project.settings or {}), "drawing_coverage_review": record}
     await log_operations(db, [build_entry(user_id=current_user.id, project_id=project_id,
         action_type="DRAWING_COVERAGE_REVIEW", target_table="projects", target_id=project_id,
         target_name=project.name, old_value={"drawing_coverage_review": before},
         new_value={"drawing_coverage_review": record})])
-    return {**coverage, "is_confirmed": True, "review": record}
+    return await project_drawing_coverage(db, project)
 
 
 class ProjectCreate(BaseModel):
@@ -308,7 +326,7 @@ async def list_projects(
             .execution_options(populate_existing=True)
         )
         projects = result.scalars().all()
-    except Exception as e:
+    except Exception:
         raise
 
     project_list = []
@@ -321,44 +339,19 @@ async def list_projects(
             1 for f in p.floors for m in f.members if not getattr(m, 'is_deleted', False)
         )
 
-        # 型枠面積・コンクリート量（計算済みなら集計）
-        total_formwork = 0.0
-        total_concrete = 0.0
-        has_calculation = False
-        # 「保存値が現在の入力より古い」は案件単位の事実（projects.calculation_stale_at）。
-        # 旧実装は部材の `getattr(m, 'is_dirty', False)` を見ていたが、is_dirty という列は
-        # モデルにも migration にも存在せず **常に False** ＝ どれだけ入力を変えても
-        # 「✓ 計算済み」と表示され続けていた（2026-08-03 段階4-6 で実測・是正）
-        is_stale = p.calculation_stale_at is not None
-
-        for f in p.floors:
-            for m in f.members:
-                if getattr(m, 'is_deleted', False):
-                    continue
-                # 採用値は calculation_service の CASE 合算と同一規則（SSoT）:
-                # ロック=人間確定値 / コア型=幾何補正値優先 / それ以外=積算式値
-                fw_a = getattr(m, 'formwork_area', None)
-                fw_b = getattr(m, 'formwork_area_sfcgal', None)
-                if getattr(m, 'is_locked', False):
-                    fw_area = fw_a
-                elif m.type in HYBRID_B_TYPES:
-                    fw_area = fw_b if fw_b is not None else fw_a
-                else:
-                    fw_area = fw_a
-                cv_volume = getattr(m, 'concrete_volume', None)
-                if fw_area is not None:
-                    total_formwork += fw_area
-                    has_calculation = True
-                if cv_volume is not None:
-                    total_concrete += cv_volume
-
-        # 計算状況
+        # 詳細・帳票と同じ読取ゲートを通す。独自合算でNULLや不足入力を復活させない。
+        from src.services.calculation_service import CalculationService
+        quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+        completion = quantities["completion"]
+        has_calculation = completion["calculated_count"] > 0
         if not has_calculation:
-            calc_status = 'not_calculated'
-        elif is_stale:
-            calc_status = 'outdated'
+            calc_status = "not_calculated"
+        elif p.calculation_stale_at is not None:
+            calc_status = "outdated"
+        elif completion["status"] == "partial":
+            calc_status = "partial"
         else:
-            calc_status = 'calculated'
+            calc_status = "calculated"
 
         project_list.append({
             "id": p.id,
@@ -368,9 +361,10 @@ async def list_projects(
             "updated_at": getattr(p, 'updated_at', None),
             "floor_count": floor_count,
             "member_count": member_count,
-            "total_formwork_area": round(total_formwork, 2) if has_calculation else None,
-            "total_concrete_volume": round(total_concrete, 3) if has_calculation else None,
+            "total_formwork_area": quantities["total_formwork_area"] if has_calculation else None,
+            "total_concrete_volume": quantities["total_concrete_volume"] if has_calculation else None,
             "calculation_status": calc_status,
+            "completion": completion,
             # 一覧のバッジに「なぜ古いのか」を出す（理由の無い警告は押し流される）
             "calculation_stale_at": p.calculation_stale_at,
             "calculation_stale_reason": p.calculation_stale_reason,
@@ -462,6 +456,12 @@ async def get_project(
 
     if not project:
         raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+
+    from src.services.member_evidence_review import attach_evidence_source_contexts
+    await attach_evidence_source_contexts(
+        db, [member for floor in project.floors for member in floor.members],
+        project.id, include_unresolved=True,
+    )
 
     return ProjectResponse(
         id=project.id,

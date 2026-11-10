@@ -53,7 +53,9 @@ def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> N
     ws.merge_cells(f"{basis_cell}:{last_column}{row}")
     ws[basis_cell] = f"{ws[basis_cell].value}\n{notice['label']}：{notice['notice']}\n{EDGE_FACE_RULE_NOTE}"
     ws[basis_cell].alignment = Alignment(wrap_text=True, vertical="center")
-    ws.row_dimensions[row].height = 60
+    # Long page-review warnings must remain visible in merged cells when printed.
+    notice_lines = sum(max(1, (len(line) + 49) // 50) for line in str(ws[basis_cell].value).split("\n"))
+    ws.row_dimensions[row].height = max(60, notice_lines * 16)
     excluded = [item for item in report["results"] if row_is_excluded(item)]
     if excluded:
         sheet = wb.create_sheet("計算対象外")

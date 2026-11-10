@@ -18,6 +18,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Identity,
+    Numeric,
     Index,
     Integer,
     String,
@@ -1397,3 +1398,111 @@ class OrganizationSetting(Base):
     value_encrypted = Column(Text, nullable=False)
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     updated_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+
+
+# Persistent, opt-in rehearsal budget. No provider integration is enabled here.
+class LocalTrialPreparation(Base):
+    """Immutable local images, explicit consent and monotonic trial lifecycle."""
+    __tablename__ = "local_trial_preparations"
+    __table_args__ = (
+        CheckConstraint("generation > 0", name="ck_local_trial_generation"),
+        CheckConstraint("status IN ('prepared','approved','running','review_ready','revoked','invalidated','unknown','failed')", name="ck_local_trial_status"),
+        Index("ix_local_trial_scope", "floor_id", "actor_id"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False)
+    # Retain trial evidence when a user deletes its original project/floor/drawing.
+    # Authorization and every send verify those parents still exist. A preparation
+    # must not permanently prevent the existing authorized deletion operations.
+    project_id = Column(UUID(as_uuid=True), nullable=False)
+    floor_id = Column(UUID(as_uuid=True), nullable=False)
+    drawing_id = Column(UUID(as_uuid=True), nullable=False)
+    actor_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status = Column(String(24), nullable=False, default="prepared")
+    generation = Column(Integer, nullable=False, default=1)
+    manifest = Column(JSONB, nullable=False)
+    contract_digest = Column(String(64), nullable=False)
+    input_fingerprint = Column(String(64), nullable=False)
+    source_snapshot = Column(JSONB, nullable=False)
+    approval = Column(JSONB, nullable=True)
+    result = Column(JSONB, nullable=True)
+    worker_started_at = Column(DateTime(timezone=True), nullable=True)
+    queued_at = Column(DateTime(timezone=True), nullable=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class LocalTrialCancellation(Base):
+    """Nonblocking cancellation tombstone, retained independently of a worker lock.
+
+    No FK to the preparation: FK key-share acquisition would wait for an in-flight
+    HTTP transaction's row lock. API authorization establishes the relationship.
+    """
+    __tablename__ = "local_trial_cancellations"
+    trial_id = Column(UUID(as_uuid=True), primary_key=True)
+    actor_id = Column(UUID(as_uuid=True), nullable=False)
+    generation = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AIBudget(Base):
+    __tablename__ = "ai_budgets"
+    __table_args__ = (
+        UniqueConstraint("session_id", "authorization_id", name="uq_ai_budget_session_authorization"),
+        CheckConstraint("total_limit > 0 AND per_attempt_limit > 0 AND per_attempt_limit <= total_limit", name="ck_ai_budget_limits"),
+        CheckConstraint("max_attempts > 0 AND committed >= 0", name="ck_ai_budget_counts"),
+        CheckConstraint("(session_id IS NOT NULL AND trial_id IS NULL) OR (session_id IS NULL AND trial_id IS NOT NULL)", name="ck_ai_budget_scope"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    session_id = Column(UUID(as_uuid=True), ForeignKey("import_sessions.id", ondelete="RESTRICT"), nullable=True)
+    trial_id = Column(UUID(as_uuid=True), ForeignKey("local_trial_preparations.id", ondelete="RESTRICT"), nullable=True)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False)
+    authorization_id = Column(String(128), nullable=False)
+    binding = Column(JSONB, nullable=False)
+    total_limit = Column(Numeric(50, 24), nullable=False)
+    per_attempt_limit = Column(Numeric(50, 24), nullable=False)
+    committed = Column(Numeric(50, 24), nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False)
+    blocked = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+
+class AIBudgetAttempt(Base):
+    __tablename__ = "ai_budget_attempts"
+    __table_args__ = (
+        UniqueConstraint("budget_id", "attempt_id", name="uq_ai_budget_attempt"),
+        CheckConstraint("upper_bound > 0 AND (estimated IS NULL OR estimated >= 0)", name="ck_ai_attempt_amounts"),
+        CheckConstraint("state IN ('reserved','claimed','unknown','estimated','overrun')", name="ck_ai_attempt_state"),
+        Index("ix_ai_attempt_request", "budget_id", "request_id"),
+    )
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
+    budget_id = Column(UUID(as_uuid=True), ForeignKey("ai_budgets.id", ondelete="RESTRICT"), nullable=False)
+    attempt_id = Column(String(128), nullable=False)
+    request_id = Column(String(128), nullable=False)
+    payload_sha256 = Column(String(64), nullable=False)
+    upper_bound = Column(Numeric(50, 24), nullable=False)
+    estimated = Column(Numeric(50, 24), nullable=True)
+    state = Column(String(16), nullable=False, default="reserved")
+    usage = Column(JSONB, nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class SyntheticDispatchApproval(Base):
+    """Isolated fixture authorization only. Not evidence of real user consent."""
+    __tablename__ = "synthetic_dispatch_approvals"
+    __table_args__ = (CheckConstraint("synthetic_only = true", name="ck_dispatch_synthetic_only"),)
+    authorization_id = Column(String(128), primary_key=True)
+    budget_id = Column(UUID(as_uuid=True), ForeignKey("ai_budgets.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    organization_id = Column(UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="RESTRICT"), nullable=False)
+    actor_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    synthetic_only = Column(Boolean, nullable=False)
+    binding = Column(JSONB, nullable=False)
+    limits = Column(JSONB, nullable=False)
+    generation = Column(Integer, nullable=False)
+    correspondence_digest = Column(String(64), nullable=False)
+    dispatch_contract_digest = Column(String(64), nullable=False)
+    evidence = Column(String(64), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    revoked_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

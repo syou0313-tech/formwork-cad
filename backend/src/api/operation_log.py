@@ -36,6 +36,7 @@ from src.api.deps import (
 )
 from src.db.models import Member, Project, User
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE_M
+from src.services.member_evidence_review import invalidate_source_input
 from src.services.operation_log_service import (
     MEMBER_AUDIT_FIELDS,
     OPENING_AUDIT_FIELDS,
@@ -323,6 +324,17 @@ async def undo_last_operation(
                     return UndoResult(
                         success=False,
                         message="この操作は元に戻せません（戻せる項目が記録にありません）")
+
+                # Undo restores input values, never a historical drawing attestation.
+                current = (await db.execute(select(Member).where(Member.id == row.target_id)
+                           .execution_options(populate_existing=True))).scalar_one_or_none()
+                if current is not None:
+                    restored_context = {"ai_extracted": current.ai_extracted,
+                                        "source_drawing_id": current.source_drawing_id,
+                                        "properties": current.properties, **restore}
+                    if invalidate_source_input(restored_context):
+                        restore["properties"] = restored_context["properties"]
+                        restore["is_confirmed"] = False
 
                 # ロック中・承認済みの部材へは書き戻さない
                 # （書込ガードは常に「人手ロック OR 承認ロック」の OR・段階4-4 の契約）。

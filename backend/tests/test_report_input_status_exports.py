@@ -76,8 +76,12 @@ async def test_report_read_excludes_missing_or_latest_error_and_preserves_db(
     report = await QuantityReadService.read_project_quantities(db, project.id)
     assert report["summary"]["total_formwork"] == 16
     assert report["summary"]["total_concrete"] == 4
-    assert report["completion"] == dict(status="partial", calculated_count=2,
-                                         excluded_count=1, unconfirmed_count=1)
+    member_completion = {key: value for key, value in report["completion"].items()
+                         if key != "drawing_coverage"}
+    assert member_completion == dict(status="partial", calculated_count=2,
+                                     excluded_count=1, unconfirmed_count=1)
+    assert report["completion"]["drawing_coverage"]["status"] == "partial"
+    assert any("出典" in issue for issue in report["completion"]["drawing_coverage"]["issues"])
     excluded = next(row for row in report["results"] if row["member_name"] == "MISSING")
     assert excluded["has_error"] and excluded["area_source"] == "excluded"
     assert excluded["calculation_errors"]
@@ -174,3 +178,76 @@ async def test_calculated_partition_scope_is_printed_in_actual_pdf(
                              capture_output=True, check=True, timeout=20).stdout.decode()
     assert "人工分割" in content and "別途検算" in content
     assert "別紙参照" not in content
+
+
+@pytest.mark.parametrize("kind", ["internal-breakdown", "mlit/summary", "mlit/detail", "mlit/floor", "audit-report"])
+async def test_unsaved_volume_blocks_actual_exports_without_writing(
+    client, async_db_session, report_inputs, auth_cookies, kind,
+):
+    project, _ = report_inputs
+    await async_db_session.execute(text("""
+        UPDATE members SET concrete_volume=NULL
+        WHERE floor_id IN (SELECT id FROM floors WHERE project_id=:pid) AND name='VALID'
+    """), {"pid": project.id})
+    await async_db_session.commit()
+    before = await _state(async_db_session, project.id)
+    response = await client.get(f"/api/projects/{project.id}/export/{kind}", cookies=auth_cookies)
+    assert response.status_code == 409, response.text
+    assert "PROJECT_NOT_CALCULATED" in response.text
+    assert await _state(async_db_session, project.id) == before
+
+
+@pytest.mark.parametrize("kind", ["excel", "pdf"])
+async def test_unsaved_volume_generic_preview_is_partial_and_never_prints_zero(
+    client, async_db_session, report_inputs, auth_cookies, kind,
+):
+    project, _ = report_inputs
+    await async_db_session.execute(text("""
+        UPDATE members SET concrete_volume=NULL
+        WHERE floor_id IN (SELECT id FROM floors WHERE project_id=:pid) AND name='VALID'
+    """), {"pid": project.id})
+    await async_db_session.commit()
+    before = await _state(async_db_session, project.id)
+    response = await _download(client, project, auth_cookies, kind)
+    if kind == "pdf":
+        content = subprocess.run(["pdftotext", "-layout", "-", "-"], input=response.content,
+                                 capture_output=True, check=True).stdout.decode("utf-8")
+    else:
+        book = load_workbook(BytesIO(response.content), data_only=True)
+        content = _workbook_text(book)
+        rows = list(book["Details"].values)
+        headings = rows[0]
+        row = next(row for row in rows[1:] if row[headings.index("name")] == "VALID")
+        assert row[headings.index("formwork_area")] is None
+        assert row[headings.index("concrete_volume")] is None
+    for expected in ("未確定", "計算済み小計", "未計算 2件", "保存された体積がありません"):
+        assert expected in content, content
+    assert await _state(async_db_session, project.id) == before
+
+
+@pytest.mark.parametrize("missing_volume", [False, True])
+async def test_project_list_matches_safe_detail_subtotal(
+    client, async_db_session, report_inputs, auth_cookies, missing_volume,
+):
+    from src.services.calculation_service import CalculationService
+    project, _ = report_inputs
+    if missing_volume:
+        await async_db_session.execute(text("""
+            UPDATE members SET concrete_volume=NULL
+            WHERE floor_id IN (SELECT id FROM floors WHERE project_id=:pid) AND name='VALID'
+        """), {"pid": project.id})
+        await async_db_session.commit()
+    project.calculation_stale_at = None
+    project.calculation_stale_reason = None
+    await async_db_session.commit()
+    before = await _state(async_db_session, project.id)
+    detail = await CalculationService.calculate_project_formwork(async_db_session, project.id, save_history=False)
+    response = await client.get("/api/projects", cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    listed = next(row for row in response.json()["projects"] if row["id"] == str(project.id))
+    assert listed["calculation_status"] == "partial"
+    assert listed["total_formwork_area"] == detail["total_formwork_area"]
+    assert listed["total_concrete_volume"] == detail["total_concrete_volume"]
+    assert listed["completion"] == detail["completion"]
+    assert listed["completion"]["excluded_count"] == (2 if missing_volume else 1)
+    assert await _state(async_db_session, project.id) == before

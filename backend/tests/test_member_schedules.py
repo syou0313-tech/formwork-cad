@@ -585,33 +585,79 @@ class TestScheduleGapSurvivesCalculation:
         assert c1.review_reason, "理由まで消えている"
 
     async def test_confirmed_member_stops_being_flagged(
-            self, async_db_session, test_organization, test_user):
-        """人が確認済みにしたら再掲しない（フラグに出口があること）"""
-        from src.db.models import Member
+            self, async_db_session, test_organization, test_user, monkeypatch, tmp_path):
+        """人が原図の根拠を確認済みにしたら断面不足を再掲しない。"""
+        from copy import deepcopy
+        import hashlib
+
+        from reportlab.pdfgen import canvas
+
+        from src.db.models import Drawing, Member
+        from src.services.ai_vision_service import AIVisionService
         from src.services.estimation_service import EstimationService
         from src.services.import_pipeline_service import ImportPipelineService
-        from src.services.member_input_review import confirm_input
+        from src.services.member_evidence_review import (
+            attach_evidence_source_contexts, register_evidence_resolutions,
+        )
+        from src.services.member_input_review import build_input_status, confirm_input
+
+        # この試験はC1の断面不足警告の出口を扱う。同階の別部材の未解決根拠で
+        # 数量が保留される契約は維持し、試験用の読取応答だけC1単体に絞る。
+        original_mock = AIVisionService.mock_extraction
+
+        def only_c1(service):
+            extraction = original_mock(service)
+            extraction["members"] = [m for m in extraction["members"] if m["name"] == "C1"]
+            return extraction
+
+        monkeypatch.setattr(AIVisionService, "mock_extraction", only_c1)
+
+        # AIが高さ・基準を読めなかった原図を、人が後から照合する合成資料。
+        # 期待寸法と基準は製品の計算値から作らず、ここで明記しておく。
+        drawing_path = tmp_path / "synthetic-c1-review.pdf"
+        document = canvas.Canvas(str(drawing_path), pagesize=(600, 800))
+        document.setFont("Helvetica", 11)
+        document.drawString(40, 750, "SYNTHETIC ONLY - 2F C1 - design dimensions")
+        document.drawString(40, 725, "Plan: X width 600 mm; Y depth 600 mm; center X=0 m, Y=0 m")
+        document.drawString(40, 700, "Section: height 3000 mm; center level FL+0.000 m")
+        document.drawString(40, 675, "Top FL+1.500 m; bottom FL-1.500 m; datum: 2F floor")
+        document.rect(420, 256, 36, 48)  # 左上原点のmock bboxをPDFの左下原点へ変換
+        document.drawString(420, 312, "C1")
+        document.rect(75, 390, 36, 180)
+        document.drawString(125, 480, "H=3000 mm; center FL+0.000 m")
+        document.save()
+        drawing_bytes = drawing_path.read_bytes()
 
         project = Project(id=uuid4(), organization_id=test_organization.id,
-                          name="断面欠落_確認済み", created_by=test_user.id)
+                          name="断面欠落_確認済み", created_by=test_user.id,
+                          quantity_basis="design")
         floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
-        async_db_session.add_all([project, floor])
+        drawing = Drawing(
+            id=uuid4(), project_id=project.id, filename=drawing_path.name,
+            mime="application/pdf", size_bytes=len(drawing_bytes), page_count=1,
+            path=str(drawing_path), content_sha256=hashlib.sha256(drawing_bytes).hexdigest(),
+        )
+        async_db_session.add(project)
+        await async_db_session.flush()
+        async_db_session.add_all([floor, drawing])
         await async_db_session.commit()
-        pid, fid = project.id, floor.id
+        pid, fid, did = project.id, floor.id, drawing.id
         confirmer_id, basis = test_user.id, project.quantity_basis
 
         await MemberScheduleService.save_extracted(
             async_db_session, pid,
             [{"symbol": "C1", "member_type": "COL", "width_mm": 900, "depth_mm": 900}],
             source_page=36, floor_scope="9F")
-        await ImportPipelineService.run_import_pipeline(
-            db=async_db_session, project_id=pid, image_data=b"", floor_id=fid,
-            use_mock=True, mode="replace", run_calculation=False)
+        imported = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, image_data=drawing_bytes, floor_id=fid,
+            use_mock=True, mode="replace", run_calculation=False, drawing_id=did, page=1)
+        assert imported["members_created"] == 1
 
         async_db_session.expire_all()
         c1 = (await async_db_session.execute(
             select(Member).where(Member.floor_id == fid, Member.name == "C1")
         )).scalar_one()
+        original_reading = deepcopy(c1.ai_extracted)
         c1.is_confirmed = True
         await async_db_session.commit()
 
@@ -623,13 +669,34 @@ class TestScheduleGapSurvivesCalculation:
         )).scalar_one()
         assert c1.needs_review is True, "確認根拠のない旧フラグだけでは確認を終えない"
         assert c1.height == 0, "未読高さを既定値で補完しない"
-        # この試験で人が採用した柱高さ。製品側の既定3m補完へ戻さない。
+        assert (c1.width, c1.depth, c1.pos_x, c1.pos_y, c1.pos_z) == (0.6, 0.6, 0.0, 0.0, 0.0)
+        # 合成原図1頁のC1断面を照合して採用する。既定3m補完へは戻さない。
         c1.height = 3.0
         c1.properties = {**(c1.properties or {}), "input_review": {
-            "basis": basis, "note": "試験柱の高さ3.0mを採用し、平面寸法・配置と照合",
+            "basis": basis, "note": "合成原図1頁C1の構造寸法600×600mm・高さ3000mm・中心FL±0を照合",
             "dimensions_checked": True, "position_checked": True,
-            "level_reference": "center", "level_datum": "floor", "level_value_m": c1.pos_z,
+            "level_reference": "center", "level_datum": "floor", "level_value_m": 0.0,
         }}
+        await async_db_session.flush()
+        await attach_evidence_source_contexts(async_db_session, [c1], pid, include_unresolved=True)
+        state = build_input_status(c1, basis)
+        # 基準位置の専用入力項目はinput_reviewで扱い、原図根拠の登録と分ける。
+        issues = [issue for issue in state["evidence_review"]["issues"]
+                  if issue["resolution_kind"] == "drawing_evidence"]
+        notes = {
+            "dimensions.basis": "合成原図1頁C1の構造寸法はX幅600mm・Y奥行600mm。9Fの900mm断面を流用しない",
+            "height": "合成原図1頁C1断面の高さ3000mm、天端FL+1500mm・下端FL-1500mmを照合",
+            "level.center": "合成原図1頁C1の中心X=0m・Y=0m、高さ基準は2F階基準の中心FL±0m",
+        }
+        assert {issue["code"] for issue in issues} == set(notes)
+        assert all(issue["resolution_kind"] == "drawing_evidence" and not issue["resolved"]
+                   for issue in issues)
+        assert not state["can_confirm"], "一般確認だけでは原図の未解決根拠を消さない"
+        register_evidence_resolutions(c1, [
+            {"issue_id": issue["id"], "note": notes[issue["code"]],
+             "source_drawing_id": did, "source_page": 1}
+            for issue in issues
+        ], state["input_fingerprint"], confirmer_id)
         confirm_input(c1, confirmer_id, basis)
         await async_db_session.commit()
         await EstimationService.calculate_project(async_db_session, pid)
@@ -637,6 +704,9 @@ class TestScheduleGapSurvivesCalculation:
         c1 = (await async_db_session.execute(
             select(Member).where(Member.floor_id == fid, Member.name == "C1")
         )).scalar_one()
+        await attach_evidence_source_contexts(async_db_session, [c1], pid)
+        assert build_input_status(c1, basis)["is_confirmed"]
+        assert c1.ai_extracted == original_reading, "原読取の未解決項目は削除しない"
         assert c1.needs_review is False, \
             "人が確認済みにしても警告が消えない（閉じられないフラグになっている）"
 

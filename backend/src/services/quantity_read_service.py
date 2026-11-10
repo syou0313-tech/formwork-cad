@@ -51,6 +51,7 @@ DELETE も UPDATE も commit も行わない。
 from __future__ import annotations
 
 import logging
+import math
 from uuid import UUID
 
 from sqlalchemy import bindparam, text
@@ -100,7 +101,9 @@ _MEMBERS_SQL = text("""
            m.is_locked, m.is_locked_by_approval,
            m.formwork_area, m.formwork_area_sfcgal,
            m.concrete_volume,
-           m.properties
+           m.properties, m.ai_extracted, m.is_confirmed,
+           m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+           m.bottom_face_policy, m.source_drawing_id, m.source_page, m.source_bbox
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :pid
@@ -147,27 +150,35 @@ def _as_float(value, default: float = 0.0) -> float:
         return default
 
 
-def adopt(row) -> tuple[float | None, float, str]:
+def _round_saved(value, digits):
+    # 非有限値をDecimalへ渡さない。共通ゲートが不正値として除外するまで保持する。
+    if value is None:
+        return None
+    number = float(value)
+    return jis_round(number, digits) if math.isfinite(number) else number
+
+
+def adopt(row) -> tuple[float | None, float | None, str]:
     """1部材の採用値（契約数量）・体積・出所を保存値から決める
 
-    calculation_service.py の CASE と同一。違いは COALESCE(..., 0.0) を
-    **None（＝保存値なし）** にしている点だけで、これは「未計算を 0 に潰さない」ため。
+    calculation_service.py と同じ採用規則。面積も体積も
+    **None（＝保存値なし）** を保持し、未計算を実数量 0 に置き換えない。
 
     Returns:
-        (採用面積 or None, 採用体積, 出所) — 面積が None なら保存値が無い
+        (採用面積 or None, 採用体積 or None, 出所) — None は保存値が無い
     """
     fw = row.formwork_area
     sfcgal = row.formwork_area_sfcgal
-    concrete = jis_round(_as_float(row.concrete_volume), 3)
+    concrete = _round_saved(row.concrete_volume, 3)
 
     if bool(row.is_locked):
-        return (None if fw is None else jis_round(float(fw), 2)), concrete, "locked"
+        return (_round_saved(fw, 2)), concrete, "locked"
     if row.type in HYBRID_B_TYPES:
         if sfcgal is not None:
-            return jis_round(float(sfcgal), 2), concrete, "geometry_b"
+            return _round_saved(sfcgal, 2), concrete, "geometry_b"
         # 幾何Bが未算出の部材は積算式Aの保存値へ落ちる（CASE の COALESCE と同じ順）
-        return (None if fw is None else jis_round(float(fw), 2)), concrete, "estimation_a"
-    return (None if fw is None else jis_round(float(fw), 2)), concrete, "estimation_a"
+        return (_round_saved(fw, 2)), concrete, "estimation_a"
+    return (_round_saved(fw, 2)), concrete, "estimation_a"
 
 
 class QuantityReadService:
@@ -181,13 +192,23 @@ class QuantityReadService:
         for reason in reasons:
             # 最新の根拠に内訳がなければ旧版へ戻さない。
             saved[(str(reason.member_id), reason.calculation_type)] = reason.bottom_formwork
+        from .member_evidence_review import attach_evidence_source_contexts
+        from .member_input_review import build_input_status
+        from .quantity_validation import evidence_quantity_errors
+
+        inputs = [dict(row._mapping) for row in rows]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        statuses = {str(item["id"]): build_input_status(item) for item in inputs}
+        evidence_errors = evidence_quantity_errors(inputs, statuses)
         result_rows = []
         floors: dict = {}
         for row in rows:
             quantity, _, source = adopt(row)
             family = "formwork_b" if source == "geometry_b" else "formwork"
             raw = saved.get((str(row.id), family))
-            issue = 'MANUAL_LOCK' if source == 'locked' else 'NOT_CALCULATED' if quantity is None else None
+            issue = ('INPUT_EVIDENCE_UNRESOLVED' if str(row.id) in evidence_errors
+                     else 'MANUAL_LOCK' if source == 'locked' else 'NOT_CALCULATED' if quantity is None
+                     else 'CALCULATION_ERROR' if not math.isfinite(quantity) or quantity < 0 else None)
             try:
                 data = BottomFormwork.model_validate(raw).model_dump() if not issue else None
                 expected_source = 'geometry_b' if family == 'formwork_b' else 'formula_a'
@@ -269,8 +290,11 @@ class QuantityReadService:
             detail = detail_by_id[str(row.id)]
             # 保存値なしだけの場合の既存409と、入力不足/計算失敗の除外を区別する。
             errors = detail["calculation_errors"]
-            only_unsaved = errors == ["保存された数量がありません"]
-            if area is None and only_unsaved:
+            only_unsaved = bool(errors) and all(
+                error in {"保存された数量がありません", "保存された体積がありません"}
+                for error in errors
+            )
+            if (area is None or concrete is None) and only_unsaved:
                 label = row.name or str(row.id)
                 missing.append(label)
                 if bool(getattr(row, "is_locked_by_approval", False)):

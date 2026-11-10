@@ -5,7 +5,6 @@ PostGISを利用して幾何学的演算を行う
 JIS Z 8401 準拠の端数処理を適用
 """
 from uuid import UUID
-import math
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +84,7 @@ class CalculationService:
                 ELSE 'estimation_a'
             END as area_source,
             -- 書込時に実輪郭・部材重複・基準上の開口を反映した採用体積。帳票側では再計算しない。
-            COALESCE(m.concrete_volume, 0.0) as concrete_volume
+            m.concrete_volume as concrete_volume
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         JOIN projects p ON p.id = f.project_id
@@ -121,25 +120,27 @@ class CalculationService:
         excluded_count = 0
         unconfirmed_count = 0
         from .member_input_review import build_input_status
-        from .quantity_validation import quantity_review_notes
+        from .quantity_validation import evidence_quantity_errors, quantity_review_notes, stored_quantity_errors
+        from .member_evidence_review import attach_evidence_source_contexts
+
+        inputs = [dict(row._mapping) for row in rows]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        statuses = {str(item["id"]): build_input_status(item, quantity_basis=item["quantity_basis"])
+                    for item in inputs}
+        evidence_errors = evidence_quantity_errors(inputs, statuses)
 
         for row in rows:
             missing = missing_required_dimensions(row.type, row.width, row.depth, row.height, row.properties)
-            input_status = build_input_status(dict(row._mapping), quantity_basis=row.quantity_basis)
+            input_status = statuses[str(row.id)]
             unconfirmed_count += bool(input_status["confirmation_required"]) and not input_status["is_confirmed"]
-            errors = []
+            errors = list(evidence_errors.get(str(row.id), []))
             if missing:
                 errors.append(dimension_issue_message(missing))
             if row.a_reason_type == "error" and not (row.is_locked or row.is_locked_by_approval):
                 errors.append(row.a_reason or "部材の計算が失敗しています")
             if row.b_error_reason is not None and not (row.is_locked or row.is_locked_by_approval):
                 errors.append(row.b_error_reason or "立体計算が失敗しています。入力形状を確認して再計算してください")
-            if row.formwork_area is None:
-                errors.append("保存された数量がありません")
-            elif not math.isfinite(float(row.formwork_area)) or float(row.formwork_area) < 0:
-                errors.append("保存された面積が不正です")
-            if not math.isfinite(float(row.concrete_volume)) or float(row.concrete_volume) < 0:
-                errors.append("保存された体積が不正です")
+            errors.extend(stored_quantity_errors(row.formwork_area, row.concrete_volume))
             excluded = bool(errors)
             excluded_count += excluded
             fw_area = 0.0 if excluded else float(row.formwork_area)
@@ -201,6 +202,9 @@ class CalculationService:
                 stale=any(row.calculation_stale_at is not None for row in rows),
             ),
         }
+
+        from .drawing_coverage_review import apply_project_coverage
+        result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
 
         # 履歴保存と差分計算 (オプション)
         if save_history:

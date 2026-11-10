@@ -47,6 +47,8 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from scripts.quantity_diff import DiffResult, MemberChange, diff_snapshots
@@ -246,6 +248,13 @@ async def _load_current_quantities(recalc: bool) -> list[MemberQuantity]:
     engine = create_async_engine(url, echo=False)
     maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     try:
+        if (make_url(url).database or "").startswith("formwork_test"):
+            async with maker() as db:
+                tables = (await db.execute(text(
+                    "SELECT to_regclass('public.projects'), to_regclass('public.members')"
+                ))).one()
+                if all(table is None for table in tables):
+                    pytest.skip("隔離DBに実案件の表がありません。保存済み実案件の基準比較は対象外です")
         if recalc:
             # 幾何B → 積算A の順で回す（Celery の calculate_project_geometries と同順）
             async with maker() as db:

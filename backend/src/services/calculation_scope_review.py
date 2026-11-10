@@ -41,7 +41,7 @@ _ORDERED_SQL = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
 # Composite text keeps every field (including exact EWKB). to_jsonb(member) would
 # implicitly request GeoJSON, which PostGIS cannot produce for PolyhedralSurface.
 _MEMBERS = text(f"""
-    SELECT m.id::text AS id, m.name, m.type, m.width, m.height, m.depth,
+    SELECT m.id::text AS id, m.floor_id, m.name, m.type, m.width, m.height, m.depth,
            m.pos_x, m.pos_y, m.pos_z, f.elevation,
            m.is_locked, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
            m.confidence_score, m.ai_extracted, m.properties,
@@ -271,7 +271,10 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
 
 async def project_calculation_scope(db, project) -> dict:
     """呼出元で組織のアクセスを確認済みの案件だけを読む。保存値は更新しない。"""
-    rows = (await db.execute(_MEMBERS, {"pid": str(project.id)})).mappings().all()
+    rows = [dict(row) for row in
+            (await db.execute(_MEMBERS, {"pid": str(project.id)})).mappings().all()]
+    from src.services.member_evidence_review import attach_evidence_source_contexts
+    await attach_evidence_source_contexts(db, rows, project.id)
     from src.services.drawing_coverage_review import project_drawing_coverage
     coverage = await project_drawing_coverage(db, project)
     return build_scope_review(project, rows, coverage=coverage)

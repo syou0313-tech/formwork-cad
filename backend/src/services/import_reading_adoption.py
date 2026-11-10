@@ -89,13 +89,15 @@ def apply_span_from_length(member: dict) -> None:
     else:
         member["width"], member["depth"] = section_b, 0.0
         evidence = member.get("input_evidence")
-        if isinstance(evidence, dict):
-            fields = evidence.setdefault("unresolved_fields", [])
-            for field in ("length",) if direction in ("X", "Y") else ("length", "direction"):
-                if field not in fields:
-                    fields.append(field)
-    if not length or not section_b:
-        member["confidence"] = min(_finite(member.get("confidence")) or 0.5, 0.5)
+        if not isinstance(evidence, dict):
+            evidence = member["input_evidence"] = {}
+        fields = evidence.setdefault("unresolved_fields", [])
+        for field in ("length",) if direction in ("X", "Y") else ("length", "direction"):
+            if field not in fields:
+                fields.append(field)
+    if not length or not section_b or direction not in ("X", "Y"):
+        confidence = _finite(member.get("confidence"))
+        member["confidence"] = min(0.5 if confidence is None else confidence, 0.5)
 
 
 def anchor_grid_position(members: list[dict], x_position: Callable[[Any], float | None],

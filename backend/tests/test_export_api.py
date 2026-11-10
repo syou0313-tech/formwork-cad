@@ -325,15 +325,16 @@ class TestMLITExport:
             # ロック＝人間確定値 10.0 が正。古いB値 99.0 を拾ったら旧バグ
             Member(id=uuid4(), floor_id=floor.id, type="COL", name="C1",
                    width=0.8, height=3.0, depth=0.8, pos_x=0.0, pos_y=0.0, pos_z=1.5,
-                   is_locked=True, formwork_area=10.0, formwork_area_sfcgal=99.0),
+                   is_locked=True, formwork_area=10.0, formwork_area_sfcgal=99.0,
+                   concrete_volume=1.92),  # 合成の完了数量。0.8×0.8×3.0
             # B対象だがB値なし＝A式 7.5 へフォールバック。直読なら 0
             Member(id=uuid4(), floor_id=floor.id, type="COL", name="C2",
                    width=0.8, height=3.0, depth=0.8, pos_x=5.0, pos_y=0.0, pos_z=1.5,
-                   formwork_area=7.5, formwork_area_sfcgal=None),
+                   formwork_area=7.5, formwork_area_sfcgal=None, concrete_volume=1.92),
             # A専用型（特殊型枠・HYBRID_B_TYPES 外）＝A式 3.25。直読なら 0
             Member(id=uuid4(), floor_id=floor.id, type="MIZ", name="M1",
                    width=1.0, height=1.0, depth=1.0, pos_x=10.0, pos_y=0.0, pos_z=0.5,
-                   formwork_area=3.25, formwork_area_sfcgal=None),
+                   formwork_area=3.25, formwork_area_sfcgal=None, concrete_volume=1.0),
         ]
         async_db_session.add_all([project, floor, *members])
         await async_db_session.commit()
@@ -414,7 +415,8 @@ async def _seed_mixed_source_project(
     wall = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W1",
                   width=5.0, height=3.0, depth=0.2,
                   pos_x=5.0, pos_y=3.0, pos_z=1.5,
-                  is_locked=True, formwork_area=30.0, formwork_area_sfcgal=99.0)
+                  is_locked=True, formwork_area=30.0, formwork_area_sfcgal=99.0,
+                  concrete_volume=3.0)  # 人が確定した合成数量。5.0×3.0×0.2
     # estimation_a: HYBRID_B対象外の形状特異型 → 積算式Aが採用される
     stair = Member(id=uuid4(), floor_id=floor.id, type="STR", name="ST1",
                    width=1.2, height=3.0, depth=1.0,

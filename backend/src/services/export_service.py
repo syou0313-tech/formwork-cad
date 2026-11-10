@@ -90,10 +90,14 @@ class ExportService:
             c.setFont(FONT, 11)
             c.drawString(50, height - 65, state["label"])
             c.setFont(FONT, 9)
-            c.drawString(50, height - 82, state["notice"])
-            c.drawString(50, height - 98, EDGE_FACE_RULE_NOTE)
-            c.drawString(50, height - 114, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
-            return height - 141
+            y = height - 82
+            for message in (state["notice"], EDGE_FACE_RULE_NOTE):
+                for line in wrapped(message, width - 100):
+                    c.drawString(50, y, line)
+                    y -= 12
+                y -= 4
+            c.drawString(50, y, f"出力日: {pd.Timestamp.now().strftime('%Y-%m-%d %H:%M')}")
+            return y - 27
 
         def table_header(y):
             c.setFont(FONT, 9)

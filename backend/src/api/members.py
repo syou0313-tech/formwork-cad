@@ -48,6 +48,10 @@ from src.services.formwork_classification_service import (
     FormworkClassificationService,
 )
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
+from src.services.member_evidence_review import (
+    RESOLUTIONS_KEY, REVISION_KEY, attach_evidence_source_contexts, evidence_issues, invalidate_evidence_resolutions, invalidate_source_input,
+    register_evidence_resolutions, reject_evidence_property_write,
+)
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
 from src.services.member_input_review import (
     build_input_status, confirm_input, follow_dxf_floor_z, human_properties, input_fingerprint,
@@ -155,7 +159,7 @@ ACTION_DELETE = "DELETE"
 ACTION_AUTO_ADJUST = "AUTO_ADJUST"
 
 # 自動追随で書き換わり得る列。前後の値を同じ列集合で取る
-_DEFORM_FIELDS = ("name", "width", "depth", "pos_x", "pos_y")
+_DEFORM_FIELDS = ("name", "width", "depth", "pos_x", "pos_y", "properties", "is_confirmed")
 
 
 # 全部材型（計算エンジン estimation_service の14部材型 + 特殊型枠7種と完全一致させる。
@@ -491,6 +495,16 @@ _CHANGE_LABELS_JA = {
 }
 
 
+class EvidenceResolutionRequest(BaseModel):
+    """A human observation for one issue in an already saved drawing context."""
+    model_config = ConfigDict(extra="forbid")
+
+    issue_id: str = Field(min_length=1, max_length=100)
+    note: str = Field(min_length=1, max_length=4000)
+    source_drawing_id: UUID
+    source_page: int = Field(ge=1, strict=True)
+
+
 class _MemberPatchFields(BaseModel):
     """1 部材ぶんの要求。expected は変更する項目について画面が見ていた値。"""
     model_config = ConfigDict(extra="forbid")
@@ -499,6 +513,7 @@ class _MemberPatchFields(BaseModel):
     expected: dict
     confirm_input: bool = False
     expected_input_fingerprint: str | None = None
+    evidence_resolutions: list[EvidenceResolutionRequest] = Field(default_factory=list, max_length=128)
 
     @model_validator(mode="after")
     def require_expected_for_every_change(self):
@@ -512,7 +527,9 @@ class _MemberPatchFields(BaseModel):
                 missing += [f"properties.{key}" for key in (self.changes.properties or {}) if key not in seen]
         if missing:
             raise ValueError("変更する項目の元の値（expected）を送ってください")
-        if self.confirm_input and not self.expected_input_fingerprint:
+        if self.evidence_resolutions and self.changes.model_fields_set:
+            raise ValueError("先に入力を保存してください。根拠登録と入力変更は同時にできません")
+        if (self.confirm_input or self.evidence_resolutions) and not self.expected_input_fingerprint:
             raise ValueError("入力確認には確認した時点の指紋（expected_input_fingerprint）が必要です")
         return self
 
@@ -640,6 +657,7 @@ async def verify_member_access(
     if member.floor.project.organization_id != org_id:
         raise HTTPException(status_code=404, detail="Member not found")
 
+    await attach_evidence_source_contexts(db, [member], member.floor.project_id, include_unresolved=True)
     return member
 
 
@@ -760,7 +778,8 @@ async def _verify_source(db, project_id, member_in, saved=None):
     ))).scalar_one_or_none()
     if drawing is None:
         raise HTTPException(status_code=404, detail="指定の図面はこの案件にありません")
-    if page is None or page > drawing.page_count:
+    if (type(page) is not int or type(drawing.page_count) is not int
+            or page < 1 or page > drawing.page_count):
         raise HTTPException(status_code=422, detail=f"原図の頁は1〜{drawing.page_count}で指定してください")
 
 
@@ -773,17 +792,26 @@ async def _finish_input_edit(db, member, request, user_id, project_id, previous_
             member.pos_z = center
             # DBの通り芯トリガでZがoffset_zへ戻されても同じ中心を保つ。
             member.offset_z = center
+    await attach_evidence_source_contexts(db, [member], project_id, include_unresolved=True)
     changed = previous_fingerprint is not None and previous_fingerprint != input_fingerprint(member)
+    if changed:
+        invalidate_evidence_resolutions(member)
     if changed or ("is_confirmed" in request.model_fields_set and not request.is_confirmed):
         member.is_confirmed = False
     explicit = request.confirm_input or (not requires_input_review(member) and request.is_confirmed and not changed)
     if explicit:
+        if changed and any(issue["resolution_kind"] == "drawing_evidence" for issue in evidence_issues(member)):
+            raise HTTPException(status_code=422, detail="寸法・配置・根拠を先に保存し、保存済みの原図を確認してから確定してください")
         basis = (await db.execute(select(Project.quantity_basis).where(Project.id == project_id))).scalar_one()
         # 通り芯のDBトリガが導出した座標に確認を結び付ける。
         # 確認に失敗すれば呼出元のトランザクション全体がロールバックされる。
         db.add(member)
         await db.flush()
         await db.refresh(member, attribute_names=["pos_x", "pos_y", "pos_z"])
+        await attach_evidence_source_contexts(db, [member], project_id, include_unresolved=True)
+        if previous_fingerprint is not None and previous_fingerprint != input_fingerprint(member) and any(
+                issue["resolution_kind"] == "drawing_evidence" for issue in evidence_issues(member)):
+            raise HTTPException(status_code=422, detail="保存済みの寸法・配置が変わりました。保存してから原図を再確認してください")
         confirm_input(member, user_id, basis)
     elif requires_input_review(member) and not build_input_status(member)["is_confirmed"]:
         member.is_confirmed = False
@@ -831,6 +859,7 @@ async def list_members(
 
     result = await db.execute(select(Member).where(Member.floor_id == floor_id))
     members = result.scalars().all()
+    await attach_evidence_source_contexts(db, members, floor.project_id, include_unresolved=True)
 
     return {
         "members": [_member_to_response(m, floor.project.quantity_basis) for m in members],
@@ -1227,6 +1256,10 @@ async def update_member(
     member.width = width
     member.depth = depth
     member.height = height
+    if outline_changed and evidence_issues(member):
+        if member_in.confirm_input:
+            raise HTTPException(status_code=422, detail="輪郭の変更を先に保存し、原図を再確認してください")
+        invalidate_evidence_resolutions(member, bump_revision=True)
     await _finish_input_edit(db, member, member_in, current_user.id, member_project_id, previous_fingerprint)
 
     if explicit_outline or outline_changed:
@@ -1325,6 +1358,13 @@ async def update_member(
                 deform_after[str(r.id)] = {
                     f: plain_value(getattr(r, f)) for f in _DEFORM_FIELDS
                 }
+            if rows:
+                affected = list((await db.execute(select(Member).where(
+                    Member.id.in_([r.id for r in rows])).execution_options(populate_existing=True))).scalars().all())
+                for linked in affected:
+                    if invalidate_source_input(linked):
+                        deform_after[str(linked.id)].update(properties=linked.properties, is_confirmed=False)
+                await db.flush()
 
         # 追随先の部材も **人手ロック / 承認ロック** を尊重する（2026-08-03 段階4-5）。
         # ここだけガードが無く、確定済み・承認済みの梁の幅が
@@ -1610,7 +1650,9 @@ async def _apply_member_patch(
     """照合済みの 1 部材へ変更を代入する。変更がなければ何もせず None を返す。"""
     effective = changed_values(member, requested)
     confirm = item.confirm_input
-    if not effective and not confirm:
+    resolutions = item.evidence_resolutions
+    reject_evidence_property_write(requested.get("properties"), member.properties)
+    if not effective and not confirm and not resolutions:
         return None
     before = member_snapshot(member)
 
@@ -1639,6 +1681,11 @@ async def _apply_member_patch(
     previous_fingerprint = input_fingerprint(member)
     saved_properties = member.properties
     previous_z = (member.pos_z, member.offset_z)
+    if resolutions:
+        await _verify_source(db, project_id, item.changes, member)
+        register_evidence_resolutions(member, [entry.model_dump() for entry in resolutions],
+                                      item.expected_input_fingerprint, actor_id)
+        saved_properties = member.properties
 
     for name in _DIRECT_FIELDS:
         if name in effective:
@@ -1668,9 +1715,18 @@ async def _apply_member_patch(
 
     follow_dxf_floor_z(member, explicit_z=bool({"pos_z", "offset_z"} & effective.keys()))
 
+    if resolutions:
+        review = (member.properties or {}).get("input_review")
+        center = review_center_z(review if isinstance(review, dict) else {}, member.height)
+        if center is not None and (member.pos_z != center or member.offset_z != center):
+            raise HTTPException(status_code=422, detail="標高・配置を先に保存してから根拠を登録してください")
     intent = _PatchIntent(confirm_input=confirm)
     if "is_confirmed" in effective:
         intent.model_fields_set = {"properties", "is_confirmed"}
+    if outline_changed and evidence_issues(member):
+        if confirm:
+            raise HTTPException(status_code=422, detail="輪郭の変更を先に保存し、原図を再確認してください")
+        invalidate_evidence_resolutions(member, bump_revision=True)
     await _finish_input_edit(db, member, intent, actor_id, project_id, previous_fingerprint)
 
     if outline_changed or (explicit_outline and effective.keys() & _OUTLINE_POSITION_FIELDS):
@@ -1736,7 +1792,9 @@ async def _save_member_patches(
         query = select(Member).where(Member.id.in_(ordered_ids)).order_by(Member.id)
         if floor_id is not None:
             query = query.where(Member.floor_id == floor_id)
-        return list((await db.execute(query.execution_options(populate_existing=True))).scalars().all())
+        loaded = list((await db.execute(query.execution_options(populate_existing=True))).scalars().all())
+        await attach_evidence_source_contexts(db, loaded, project_id, include_unresolved=True)
+        return loaded
 
     async def work() -> tuple[list[MemberResponse], int, set[UUID]]:
         # 承認の確定を見落とさないように、再試行のたびに読み直す
@@ -1750,7 +1808,7 @@ async def _save_member_patches(
         conflicted: list[Member] = []
         for member in members:
             item, requested, _ = prepared[member.id]
-            _reject_locked(member, requested, item.confirm_input)
+            _reject_locked(member, requested, item.confirm_input or bool(item.evidence_resolutions))
             if requested.get("is_locked") is True and not member.is_locked:
                 _reject_premature_lock(member, project, bool(set(changed_values(member, requested)) - {"is_locked"}))
             found = _member_patch_conflicts(member, item, requested)
@@ -1965,6 +2023,9 @@ def _validate_bulk_updates(updates: dict) -> dict:
     """許可列だけを取り出し、値が列の型に合うことを確かめる"""
     safe: dict = {}
     for key, value in updates.items():
+        if key in (RESOLUTIONS_KEY, REVISION_KEY, "evidence_resolutions") or (
+                key == "properties" and isinstance(value, dict) and {RESOLUTIONS_KEY, REVISION_KEY} & value.keys()):
+            raise HTTPException(status_code=422, detail="項目別根拠は部材ごとの根拠登録操作を使用してください")
         if key not in _BULK_ALLOWED_FIELDS:
             continue  # 未知のキーは黙って捨てる（既存挙動）
         if key in _BULK_ENUM_FIELDS:
@@ -2039,6 +2100,7 @@ async def bulk_update_members(
             Member.floor_id == floor_id, Member.id.in_(body.member_ids)
         )
     )).scalars().all()
+    await attach_evidence_source_contexts(db, before_rows, floor.project_id, include_unresolved=True)
     before_by_id = {m.id: member_snapshot(m) for m in before_rows}
     basis = (await db.execute(select(Project.quantity_basis).where(Project.id == floor.project_id))).scalar_one()
     editable = [m for m in before_rows if not m.is_locked and not m.is_locked_by_approval]
@@ -2054,9 +2116,14 @@ async def bulk_update_members(
             if key not in ("confirm_input", "is_confirmed"):
                 setattr(member, key, value)
         member.properties = human_properties(member.properties, member.properties)
+        if previous != input_fingerprint(member):
+            invalidate_evidence_resolutions(member)
         if previous != input_fingerprint(member) or safe_updates.get("is_confirmed") is False:
             member.is_confirmed = False
         if explicit:
+            if previous != input_fingerprint(member) and any(
+                    issue["resolution_kind"] == "drawing_evidence" for issue in evidence_issues(member)):
+                raise HTTPException(status_code=422, detail="入力変更を先に保存し、原図を再確認してから確定してください")
             confirm_input(member, current_user.id, basis)
     await db.flush()
     updated_ids = [m.id for m in editable]

@@ -53,6 +53,7 @@ from src.db.queries.spatial_queries import (
     SCHEDULE_GAP_REASON,
 )
 from src.services.formwork_result import FormworkResult
+from src.services.quantity_validation import stored_quantity_errors, valid_quantity_value
 from src.services.member_input_requirements import (
     calculation_completion,
     dimension_issue_message,
@@ -722,16 +723,6 @@ class EstimationService:
                 openings_by_member[mid] = []
             openings_by_member[mid].append(o)
 
-        # 同一階の部材マップ（接続部計算用）
-        floor_members = {}
-        for m in members:
-            if missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties):
-                continue
-            fid = str(m.floor_id)
-            if fid not in floor_members:
-                floor_members[fid] = []
-            floor_members[fid].append(m)
-
         # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
         # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
         settings_row = (await db.execute(
@@ -746,9 +737,28 @@ class EstimationService:
         # 部材別計算
         results = []
         missing_by_member = {}
+        saved_errors_by_member = {}
         input_status_by_member = {}
         volume_evidence_by_member = {}
         from src.services.member_input_review import build_input_status
+        from src.services.member_evidence_review import attach_evidence_source_contexts
+        from src.services.quantity_validation import evidence_quantity_errors
+
+        inputs = [dict(m._mapping) for m in members]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        input_status_by_member = {
+            str(item["id"]): build_input_status(
+                item, quantity_basis=settings_row.quantity_basis if settings_row else None)
+            for item in inputs
+        }
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+        # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
+        floor_members = {}
+        for m in members:
+            if (str(m.id) in evidence_errors or
+                    missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
+                continue
+            floor_members.setdefault(str(m.floor_id), []).append(m)
 
         for m in members:
             mid = str(m.id)
@@ -758,15 +768,27 @@ class EstimationService:
             # S1-3: 寸法バリデーション
             missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
             missing_by_member[mid] = missing
-            input_status_by_member[mid] = build_input_status(
-                dict(m._mapping), quantity_basis=settings_row.quantity_basis if settings_row else None)
-            if missing:
-                guidance = dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+            saved_errors = []
+            if m.is_locked or m.is_locked_by_approval:
+                held_area = (m.formwork_area if m.is_locked else
+                             m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                             else m.formwork_area)
+                saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
+            elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                  and not valid_quantity_value(m.formwork_area_sfcgal)):
+                # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
+                saved_errors = ["保存された面積が不正です"]
+            saved_errors_by_member[mid] = saved_errors
+            if missing or saved_errors or mid in evidence_errors:
+                guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+                            if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
                 r = FormworkResult(
                     member_id=str(m.id), member_name=m.name, member_type=m.type,
                     gross_area=0, deduction=0, net_area=0, concrete_volume=0,
                     reasons=[f"計算スキップ: {guidance}"], has_error=True,
-                    bottom_formwork=bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING'),
+                    bottom_formwork=bottom_formwork('formula_a', unavailable=(
+                        'DIMENSIONS_MISSING' if missing else
+                        'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
                 )
                 # 型枠区分を反映
                 ft = getattr(m, "formwork_type", None)
@@ -904,12 +926,13 @@ class EstimationService:
                 # S1-3: エラー部材 → needs_review=TRUE + review_reason
                 # 人が書いた理由文はエラー文で上書きしない（HUMAN_REVIEW_PREDICATE・2026-08-06）
                 error_reason = "; ".join(r.reasons)
+                unavailable_value = "NULL" if r.member_id in evidence_errors else "0"
                 await db.execute(text(f"""
                     UPDATE members SET
-                        formwork_area = 0,
+                        formwork_area = {unavailable_value},
                         formwork_area_sfcgal = NULL,
-                        concrete_volume = 0,
-                        effective_area = 0,
+                        concrete_volume = {unavailable_value},
+                        effective_area = {unavailable_value},
                         needs_review = TRUE,
                         review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
                                              THEN review_reason ELSE :reason END
@@ -993,8 +1016,7 @@ class EstimationService:
         #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
         #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
         #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
-        # ロック中でも formwork_area 未設定（計算前ロックの異常系）は数量欠損を避けて
-        # 新計算値へフォールバックする。
+        # ロック/承認凍結の保存値が欠ける場合は対象外。新計算値で埋めない。
         # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
         adopted_by_member: dict = {}
         excluded_ids = set()
@@ -1005,15 +1027,17 @@ class EstimationService:
             # 凍結中の部材の保存値は「この関数が今計算した値」ではない
             _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
             _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
-            if missing_by_member[r.member_id] or (r.has_error and not (_locked or _frozen)):
+            if (r.member_id in evidence_errors
+                    or missing_by_member[r.member_id] or saved_errors_by_member[r.member_id]
+                    or (r.has_error and not (_locked or _frozen))):
                 # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
                 _fw, _cv, _src = 0.0, 0.0, "excluded"
                 excluded_ids.add(r.member_id)
             elif _locked and _m is not None and _m.formwork_area is not None:
-                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume or 0), "locked"
+                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume), "locked"
             elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
                 _fw, _cv, _src = (float(_sfcgal),
-                                  float(_m.concrete_volume or 0) if _frozen else r.concrete_volume,
+                                  float(_m.concrete_volume) if _frozen else r.concrete_volume,
                                   "geometry_b")
             elif _frozen and _m is not None and _m.formwork_area is not None:
                 # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
@@ -1028,7 +1052,7 @@ class EstimationService:
                 # 凍結中は保存値が正。ここを保存値にすると
                 # quantity_read_service.adopt() と完全に同じ規則になる。
                 _fw, _cv, _src = (float(_m.formwork_area),
-                                  float(_m.concrete_volume or 0), "estimation_a")
+                                  float(_m.concrete_volume), "estimation_a")
             else:
                 _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
             adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
@@ -1039,13 +1063,13 @@ class EstimationService:
         summary = await build_summary(
             db=db,
             project_id=project_id,
-            members=members,
-            member_by_id=member_by_id,
-            results=results,
+            members=[m for m in members if str(m.id) not in excluded_ids],
+            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in excluded_ids},
+            results=[r for r in results if r.member_id not in excluded_ids],
             adopted_by_member=adopted_by_member,
         )
 
-        return {
+        response = {
             "results": [
                 {
                     "member_id": r.member_id,
@@ -1078,6 +1102,9 @@ class EstimationService:
             "mode": "estimation_standard",
             "standard": "公共建築数量積算基準（令和5年改定）",
         }
+        from .drawing_coverage_review import apply_project_coverage
+        response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+        return response
 
     # ================================================================
     # 部材別計算

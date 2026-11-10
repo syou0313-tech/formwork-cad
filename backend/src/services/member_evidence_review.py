@@ -1,0 +1,426 @@
+"""Item-specific drawing evidence, separate from immutable AI observations.
+
+The pure functions never read a database. Source hydration is explicit so quantity
+readers cannot accidentally trust an attestation without checking its drawing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from copy import deepcopy
+from datetime import datetime, timezone
+from uuid import uuid4
+
+RESOLUTIONS_KEY = "input_evidence_resolutions"
+REVISION_KEY = "input_evidence_revision"
+_TYPED_LEVEL = {"level.reference", "level.datum", "level.value_m", "level.floor_conversion"}
+
+
+def _value(member, key, default=None):
+    return member.get(key, default) if hasattr(member, "get") else getattr(member, key, default)
+
+
+def _dict(raw):
+    return raw if isinstance(raw, dict) else {}
+
+
+def _json(raw):
+    return json.dumps(raw, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
+
+
+def _positive(raw):
+    return (
+        isinstance(raw, (int, float))
+        and not isinstance(raw, bool)
+        and math.isfinite(raw)
+        and raw > 0
+    )
+
+
+def evidence_issues(member) -> list[dict]:
+    """Stable IDs include the original issue and its origin, never the adopted values."""
+    ai = _dict(_value(member, "ai_extracted"))
+    review = _dict(_dict(_value(member, "properties")).get("input_review"))
+    issues = {}
+    all_candidates = {}
+    candidate_paths = {}
+
+    def add(path, code, original=None, *, resolved=False, typed=False):
+        identity = _json([path, code, original])
+        issue_id = "evidence_" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+        labels = {
+            "width": "幅の読取根拠",
+            "depth": "奥行・平面のもう一辺の読取根拠",
+            "height": "高さの読取根拠",
+            "dimensions.same_basis_conflict": "同じ採用区分に異なる寸法候補があります",
+            "dimensions.basis": "寸法候補の採用区分と対象寸法の対応",
+            "unresolved_fields.malformed": "未解決項目の記録形式が不正です",
+            "unresolved_fields.truncated": "未解決項目の一部が表示範囲を超えています",
+            "input_evidence.malformed": "原読取根拠の記録形式が不正です",
+            "dimension_candidates.malformed": "寸法候補の記録形式が不正です",
+        }
+        text = labels.get(code, str(code))[:500]
+        issues[issue_id] = {
+            "id": issue_id,
+            "code": code,
+            "message": text,
+            "resolved": resolved,
+            "state": "resolved" if resolved else "pending",
+            "resolution_kind": "typed_input" if typed else "drawing_evidence",
+        }
+
+    def typed_resolution(code, candidates):
+        if code in _TYPED_LEVEL:
+            from src.services.member_input_review import review_center_z
+
+            center = review_center_z(review, _value(member, "height"))
+            z = _value(member, "pos_z")
+            return True, center is not None and isinstance(z, (int, float)) and not isinstance(
+                z, bool
+            ) and math.isfinite(z) and abs(float(z) - center) <= 1e-9
+        if code == "variable_height":
+            return True, isinstance(review.get("shape_note"), str) and bool(
+                review["shape_note"].strip()
+            )
+        if code == "dimensions.basis":
+            # Only an unambiguous, known design/shop distinction is a typed choice.
+            grouped = {}
+            for candidate in candidates:
+                if not isinstance(candidate, dict) or candidate.get("basis") not in (
+                    "design",
+                    "shop",
+                ):
+                    return False, False
+                grouped.setdefault(candidate["basis"], set()).add(
+                    _json([candidate.get(k) for k in ("width", "depth", "height", "top_m")])
+                )
+            basis = review.get("basis")
+            if (
+                grouped
+                and all(len(values) == 1 for values in grouped.values())
+                and isinstance(basis, str)
+                and basis in grouped
+            ):
+                selected = next(c for c in candidates if c["basis"] == basis)
+                matches = all(
+                    selected.get(k) is None
+                    or (
+                        _positive(selected[k])
+                        and _positive(_value(member, k))
+                        and abs(float(_value(member, k)) - float(selected[k])) <= 1e-9
+                    )
+                    for k in ("width", "depth", "height")
+                )
+                return True, matches
+        return False, False
+
+    def inspect(raw, path):
+        if raw is None:
+            return
+        if not isinstance(raw, dict):
+            add(path, "input_evidence.malformed", raw)
+            return
+        candidates = raw.get("dimension_candidates", [])
+        if not isinstance(candidates, list):
+            add(path, "dimension_candidates.malformed", candidates)
+            candidates = []
+        groups = {}
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                add(path, "dimension_candidates.malformed", candidate)
+                continue
+            basis = candidate.get("basis", "unknown")
+            if basis not in ("design", "shop", "unknown"):
+                add(path, "dimension_candidates.malformed", candidate)
+                basis = "unknown"
+            if any(
+                candidate.get(k) is not None
+                and (
+                    isinstance(candidate[k], bool)
+                    or not isinstance(candidate[k], (int, float))
+                    or not math.isfinite(candidate[k])
+                    or (k != "top_m" and candidate[k] <= 0)
+                )
+                for k in ("width", "depth", "height", "top_m")
+            ):
+                add(path, "dimension_candidates.malformed", candidate)
+            signature = _json([candidate.get(k) for k in ("width", "depth", "height", "top_m")])
+            groups.setdefault(basis, set()).add(signature)
+            all_candidates.setdefault(basis, set()).add(signature)
+            candidate_paths.setdefault(basis, set()).add(path)
+        if "unknown" in groups:
+            add(path, "dimensions.basis", "dimensions.basis")
+        for basis, variants in groups.items():
+            if len(variants) > 1:
+                add(path, "dimensions.same_basis_conflict", [basis, sorted(variants)])
+        unresolved = raw.get("unresolved_fields", [])
+        if not isinstance(unresolved, list):
+            add(path, "unresolved_fields.malformed", unresolved)
+            unresolved = [unresolved] if isinstance(unresolved, str) else []
+        if len(unresolved) > 32:
+            add(path, "unresolved_fields.truncated", unresolved)
+        for entry in unresolved:
+            if not isinstance(entry, str) or not entry.strip():
+                add(path, "unresolved_fields.malformed", entry)
+                continue
+            code = entry.strip()
+            if code == "dimensions.same_basis_conflict" and any(
+                len(values) > 1 for values in groups.values()
+            ):
+                continue  # The structured candidate conflict already identifies this item.
+            typed, resolved = typed_resolution(code, candidates)
+            add(path, code, entry, resolved=resolved, typed=typed)
+
+    inspect(ai.get("input_evidence"), "input_evidence")
+    alternatives = ai.get("input_evidence_alternatives")
+    if alternatives is not None:
+        if not isinstance(alternatives, list):
+            add("input_evidence_alternatives", "input_evidence.malformed", alternatives)
+        else:
+            for index, alternative in enumerate(alternatives):
+                inspect(alternative, f"input_evidence_alternatives[{index}]")
+    for name in ("plan_read", "schedule_evidence"):
+        source = ai.get(name)
+        if isinstance(source, dict):
+            inspect(source.get("input_evidence"), f"{name}.input_evidence")
+            if "unresolved_fields" in source or "dimension_candidates" in source:
+                inspect(source, name)
+    for basis, variants in all_candidates.items():
+        if len(variants) > 1 and len(candidate_paths[basis]) > 1:
+            add("all_references", "dimensions.same_basis_conflict", [basis, sorted(variants)])
+    return list(issues.values())
+
+
+def source_context(member) -> dict | None:
+    context = _value(member, "_evidence_source_context")
+    if not isinstance(context, dict) or context.get("valid") is not True:
+        return None
+    if str(context.get("drawing_id")) != str(_value(member, "source_drawing_id")):
+        return None
+    page = _value(member, "source_page")
+    count = context.get("page_count")
+    if type(page) is not int or type(count) is not int or not 1 <= page <= count:
+        return None
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", str(context.get("content_sha256") or "")):
+        return None
+    return context
+
+
+def build_evidence_review(member, context_fingerprint: str) -> dict:
+    records = _dict(_dict(_value(member, "properties")).get(RESOLUTIONS_KEY))
+    issues = evidence_issues(member)
+    source = source_context(member)
+    for issue in issues:
+        if issue["resolution_kind"] == "typed_input":
+            continue
+        record = _dict(records.get(issue["id"]))
+        valid = bool(
+            source
+            and record.get("version") == 1
+            and not record.get("invalidated_at")
+            and record.get("issue_id") == issue["id"]
+            and record.get("context_fingerprint") == context_fingerprint
+            and record.get("source_context") == source
+            and str(record.get("source_drawing_id")) == str(_value(member, "source_drawing_id"))
+            and record.get("source_page") == _value(member, "source_page")
+            and isinstance(record.get("note"), str)
+            and record["note"].strip()
+            and record.get("user_id")
+            and record.get("registered_at")
+        )
+        issue["resolved"] = valid
+        issue["state"] = "resolved" if valid else ("stale" if record else "pending")
+        if record:
+            issue["resolution"] = {
+                key: record.get(key)
+                for key in ("note", "source_drawing_id", "source_page", "user_id", "registered_at")
+            }
+    pending = sum(not issue["resolved"] for issue in issues)
+    return {
+        "context_fingerprint": context_fingerprint,
+        "issues": issues,
+        "pending_count": pending,
+        "quantity_blocking": pending > 0,
+    }
+
+
+def register_evidence_resolutions(
+    member, requests: list[dict], expected_fingerprint: str, user_id
+) -> None:
+    """Called only after API authorization, saved-context checks and source hydration."""
+    from fastapi import HTTPException
+
+    from src.services.member_input_review import input_fingerprint
+
+    fingerprint = input_fingerprint(member)
+    if expected_fingerprint != fingerprint:
+        raise HTTPException(
+            status_code=409,
+            detail="保存済みの入力・出典が変わりました。読み直して原図を再確認してください",
+        )
+    source = source_context(member)
+    if source is None:
+        raise HTTPException(
+            status_code=422,
+            detail="有効な原図・頁と内容の検証情報が必要です。原図の登録状態を確認してください",
+        )
+    known = {issue["id"]: issue for issue in evidence_issues(member)}
+    records = deepcopy(_dict(_dict(_value(member, "properties")).get(RESOLUTIONS_KEY)))
+    seen = set()
+    for request in requests:
+        issue_id = request.get("issue_id")
+        issue = known.get(issue_id)
+        if issue is None or issue_id in seen or issue["resolution_kind"] != "drawing_evidence":
+            raise HTTPException(
+                status_code=422,
+                detail="根拠を登録する未解決項目が不明・重複、または専用入力で確認する項目です",
+            )
+        seen.add(issue_id)
+        note = request.get("note")
+        if not isinstance(note, str) or not note.strip() or len(note) > 4000:
+            raise HTTPException(
+                status_code=422, detail="項目別の原図確認根拠を1〜4000文字で記入してください"
+            )
+        if (
+            str(request.get("source_drawing_id")) != str(_value(member, "source_drawing_id"))
+            or type(request.get("source_page")) is not int
+            or request["source_page"] != _value(member, "source_page")
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="保存済みの部材と同じ原図・頁を確認してください。変更する場合は先に保存してください",
+            )
+        records[issue_id] = {
+            "version": 1,
+            "issue_id": issue_id,
+            "context_fingerprint": fingerprint,
+            "source_drawing_id": str(_value(member, "source_drawing_id")),
+            "source_page": _value(member, "source_page"),
+            "source_context": deepcopy(source),
+            "note": note.strip(),
+            "user_id": str(user_id),
+            "registered_at": datetime.now(timezone.utc).isoformat(),
+        }
+    properties = {**_dict(_value(member, "properties")), RESOLUTIONS_KEY: records}
+    if isinstance(member, dict):
+        member["properties"] = properties
+    else:
+        member.properties = properties
+
+
+def invalidate_evidence_resolutions(member, *, bump_revision=False) -> None:
+    """An edit cannot restore old proof merely by later reverting its value."""
+    properties = _dict(_value(member, "properties"))
+    records = _dict(properties.get(RESOLUTIONS_KEY))
+    if not records and not bump_revision:
+        return
+    properties = dict(properties)
+    if bump_revision:
+        properties[REVISION_KEY] = uuid4().hex
+    stamp = datetime.now(timezone.utc).isoformat()
+    invalidated = {
+        key: {**record, "invalidated_at": record.get("invalidated_at") or stamp}
+        if isinstance(record, dict)
+        else record
+        for key, record in records.items()
+    }
+    if isinstance(member, dict):
+        member["properties"] = {**properties, RESOLUTIONS_KEY: invalidated}
+    else:
+        member.properties = {**properties, RESOLUTIONS_KEY: invalidated}
+
+
+def invalidate_source_input(member) -> bool:
+    """Indirect edits/restores never revive drawing proof; ordinary manual rows stay untouched."""
+    properties = _dict(_value(member, "properties"))
+    if not (
+        _value(member, "ai_extracted")
+        or _value(member, "source_drawing_id")
+        or properties.get(RESOLUTIONS_KEY)
+        or properties.get(REVISION_KEY)
+    ):
+        return False
+    invalidate_evidence_resolutions(member, bump_revision=True)
+    if isinstance(member, dict):
+        member["is_confirmed"] = False
+    else:
+        member.is_confirmed = False
+    return True
+
+
+def reject_evidence_property_write(incoming, saved=None) -> None:
+    from fastapi import HTTPException
+
+    incoming, saved = _dict(incoming), _dict(saved)
+    if any(
+        key in incoming and incoming[key] != saved.get(key)
+        for key in (RESOLUTIONS_KEY, REVISION_KEY)
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="項目別根拠の確認記録は直接変更できません。根拠登録操作を使用してください",
+        )
+
+
+async def attach_evidence_source_contexts(
+    db, members, project_id, *, include_unresolved=False
+) -> None:
+    """Hydrate dicts or ORM members in one read; source-free/manual members need no query.
+
+    Readers may leave include_unresolved false: records without hydrated sources
+    are never accepted. The member API uses true to issue a saved-context token.
+    """
+    wanted = []
+    for member in members:
+        properties = _dict(_value(member, "properties"))
+        if properties.get(RESOLUTIONS_KEY) or (
+            include_unresolved
+            and any(
+                issue["resolution_kind"] == "drawing_evidence" for issue in evidence_issues(member)
+            )
+        ):
+            wanted.append(member)
+    if not wanted:
+        return
+    from sqlalchemy import select
+
+    from src.db.models import Drawing
+
+    ids = {
+        _value(member, "source_drawing_id")
+        for member in wanted
+        if _value(member, "source_drawing_id")
+    }
+    drawings = (
+        list(
+            (
+                await db.execute(
+                    select(Drawing).where(Drawing.project_id == project_id, Drawing.id.in_(ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if ids
+        else []
+    )
+    by_id = {str(drawing.id): drawing for drawing in drawings}
+    for member in wanted:
+        drawing = by_id.get(str(_value(member, "source_drawing_id")))
+        context = {"valid": False}
+        if drawing is not None:
+            context = {
+                "valid": True,
+                "drawing_id": str(drawing.id),
+                "project_id": str(drawing.project_id),
+                "page_count": drawing.page_count,
+                "content_sha256": drawing.content_sha256,
+                "content_validation_version": drawing.content_validation_version,
+            }
+        if isinstance(member, dict):
+            member["_evidence_source_context"] = context
+        else:
+            member._evidence_source_context = context

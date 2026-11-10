@@ -24,11 +24,18 @@ from src.services.jww_preprocess_service import (
     JwwPreprocessService,
 )
 
+from src.services.image_tiling_service import (
+    DEFAULT_MAX_TILES, DEFAULT_TILE_OVERLAP, DEFAULT_TILE_SIZE,
+)
+
 logger = logging.getLogger(__name__)
 
 # Gemini Vision へ渡す際の解像度。図面の寸法文字が読める実用下限と
 # ペイロードサイズのバランス（A1 図面で概ね 3000px 級）
 DEFAULT_DPI = 200
+# At most 12 full-resolution tiles; this bounds summary metadata, not a resize.
+# The tiler rejects a larger plan rather than silently shrinking the page.
+MAX_PDF_TILED_LONG_SIDE = DEFAULT_TILE_SIZE + (DEFAULT_MAX_TILES - 1) * (DEFAULT_TILE_SIZE - DEFAULT_TILE_OVERLAP)
 
 _PDF_MAGIC = b"%PDF-"
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -227,10 +234,11 @@ class DrawingPreprocessService:
         dpi: int = DEFAULT_DPI,
         validated_page_count: int | None = None,
         enable_large_jww_tiling: bool = False,
+        enable_pdf_tiling: bool = False,
     ) -> tuple[bytes, str, dict]:
         """AI Vision へ渡す画像データを準備する
 
-        - PDF → 指定ページを PNG 化
+        - PDF → 指定ページを PNG 化（enable_pdf_tiling=True時だけ分割読取を明示指定）
         - PNG/JPEG → 検証後そのまま（実体 MIME を正しく返す）
         - WebP/BMP/TIFF → 指定ページを RGB PNG に正規化
         - JWW → ベクトル・文字要素を直接解析して PNG に内部描画
@@ -255,7 +263,17 @@ class DrawingPreprocessService:
                 )
             png = DrawingPreprocessService.pdf_page_to_png_bytes(data, page, dpi=dpi)
             logger.info(f"PDF preprocess: page {page}/{page_count} → PNG {len(png)} bytes")
-            return png, "image/png", {"source": "pdf", "page": page, "page_count": page_count}
+            meta = {"source": "pdf", "page": page, "page_count": page_count}
+            if enable_pdf_tiling is True:
+                # Keep the original page raster byte-for-byte. Only the context
+                # overview may be resized by the tiler; member crops are not.
+                with Image.open(io.BytesIO(png)) as rendered:
+                    meta.update(
+                        use_tiled_extraction=True, render_dpi=dpi,
+                        image_width=rendered.width, image_height=rendered.height,
+                        render_long_side=max(rendered.size),
+                    )
+            return png, "image/png", meta
         if mime in SUPPORTED_IMAGE_MIMES:
             # 保管時に全フレームを検証済みなら、頁ループごとに再び全フレームを
             # decodeしない。未検証の都度アップロードだけは従来どおり全頁検査する。

@@ -17,7 +17,8 @@ from src.api.deps import (
     require_grid_editable,
 )
 from src.core.permissions import Role, has_permission
-from src.db.models import Floor, Grid, User
+from src.db.models import Floor, Grid, Member, User
+from src.services.member_evidence_review import invalidate_source_input
 from src.services.operation_log_service import (
     build_entry,
     grid_snapshot,
@@ -341,6 +342,13 @@ async def update_grid(
                                   grid_in.label, exclude_grid_id=grid.id)
 
     before = grid_snapshot(grid)
+    # A grid move/rename changes the saved placement context, even when later
+    # moved back. Invalidate the linked drawing proof in this same transaction.
+    if before != {"axis_type": grid_in.axis_type, "label": grid_in.label, "coordinate": grid_in.coordinate}:
+        linked = list((await db.execute(select(Member).where(
+            (Member.grid_id_x == grid_id) | (Member.grid_id_y == grid_id)))).scalars().all())
+        for member in linked:
+            invalidate_source_input(member)
 
     grid.axis_type = grid_in.axis_type
     grid.label = grid_in.label

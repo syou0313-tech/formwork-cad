@@ -16,7 +16,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import (
@@ -28,7 +28,8 @@ from src.api.deps import (
     require_member_snapshot_project_editable,
 )
 from src.core.permissions import Role, has_permission
-from src.db.models import User
+from src.db.models import Member, User
+from src.services.member_evidence_review import invalidate_source_input
 from src.services.ai_agent import AIAgentService, ActionPlan, ActionType
 
 router = APIRouter()
@@ -226,6 +227,14 @@ async def execute_action(
             db, plan.target_id, current_user.id, project_id
         )
 
+    # Keep indirect edits in the same transaction as invalidation. A later
+    # edit back to the previous numeric value must not resurrect old proof.
+    if plan.action_type == ActionType.UPDATE and plan.target_id and plan.field:
+        member = (await db.execute(select(Member).where(Member.id == plan.target_id))).scalar_one_or_none()
+        if member is not None and not member.is_locked and not member.is_locked_by_approval:
+            invalidate_source_input(member)
+            await db.flush()
+
     # 実行
     result = await AIAgentService.execute_action(
         db, current_user.id, project_id, plan
@@ -310,6 +319,10 @@ async def restore_from_snapshot(
         "pos_y": data.get("pos_y"),
         "pos_z": data.get("pos_z"),
     })
+    restored = (await db.execute(select(Member).where(Member.id == row.member_id)
+                .execution_options(populate_existing=True))).scalar_one_or_none()
+    if restored is not None:
+        invalidate_source_input(restored)
     await db.commit()
 
     return {"success": True, "message": "スナップショットから復元しました"}

@@ -45,6 +45,7 @@ import hashlib
 import inspect
 import pathlib
 import re
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
@@ -61,6 +62,7 @@ from src.db.models import (
     Floor,
     Grid,
     Invitation,
+    LocalTrialPreparation,
     Member,
     MemberSchedule,
     Opening,
@@ -119,7 +121,16 @@ async def _seed_victim(db: AsyncSession, org: Organization, user: User) -> dict:
     invitation = Invitation(id=uuid4(), organization_id=org.id,
                             email=f"victim-invite-{uuid4()}@example.com",
                             role="member", token=uuid4().hex, invited_by=user.id)
-    db.add_all([floor, snapshot, drawing, schedule, aux, price, task, invitation])
+    # 認可より後の画像・承認・送信処理には進ませない。実在する他社の試験IDを使い、
+    # 存在しないIDの404や本文不正の422で組織境界検査を素通りさせない。
+    trial = LocalTrialPreparation(
+        id=uuid4(), organization_id=org.id, project_id=project.id,
+        floor_id=floor.id, drawing_id=drawing.id, actor_id=user.id,
+        status="prepared", generation=1, manifest={"scope_fixture": True},
+        contract_digest="a" * 64, input_fingerprint="b" * 64, source_snapshot={},
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    db.add_all([floor, snapshot, drawing, schedule, aux, price, task, invitation, trial])
     await db.commit()
 
     col = Member(id=uuid4(), floor_id=floor.id, type="COL", name="VC1",
@@ -145,7 +156,7 @@ async def _seed_victim(db: AsyncSession, org: Organization, user: User) -> dict:
         "opening_id": str(opening.id), "grid_id": str(grid.id),
         "snapshot_id": str(snapshot.id), "drawing_id": str(drawing.id),
         "schedule_id": str(schedule.id), "task_id": str(task.id),
-        "invitation_id": str(invitation.id),
+        "invitation_id": str(invitation.id), "trial_id": str(trial.id),
     }
 
 
@@ -226,7 +237,17 @@ SELECT
     WHERE p.organization_id=:org) AS schedule_state,
  (SELECT COALESCE(string_agg(bt.status::text || '|' || COALESCE(bt.error,''),
                              ',' ORDER BY bt.id), '')
-    FROM background_tasks bt WHERE bt.organization_id=:org) AS task_state
+    FROM background_tasks bt WHERE bt.organization_id=:org) AS task_state,
+ (SELECT count(*) FROM local_trial_preparations t
+    WHERE t.organization_id=:org) AS local_trial_count,
+ (SELECT COALESCE(string_agg(to_jsonb(t)::text, ',' ORDER BY t.id), '')
+    FROM local_trial_preparations t WHERE t.organization_id=:org) AS local_trial_state,
+ (SELECT count(*) FROM local_trial_cancellations c
+    JOIN local_trial_preparations t ON t.id=c.trial_id
+    WHERE t.organization_id=:org) AS local_trial_cancellation_count,
+ (SELECT COALESCE(string_agg(to_jsonb(c)::text, ',' ORDER BY c.trial_id), '')
+    FROM local_trial_cancellations c JOIN local_trial_preparations t ON t.id=c.trial_id
+    WHERE t.organization_id=:org) AS local_trial_cancellation_state
 """
 
 
@@ -241,6 +262,18 @@ async def _fingerprint(db: AsyncSession, org_id: str) -> dict:
 
 DENIED = "denied"            # 他社の資源を指す要求。2xx で返ってはいけない
 OWN_ONLY = "own_only"        # 自社の資源にしか効かない要求。2xx でよいが A社は不変
+
+# 新規の局所試験経路は、有効な本文で組織認可の404まで到達させる。
+# 422（本文不正）や409（期限・承認条件）を「他社への拒否」の代わりにしない。
+LOCAL_TRIAL_ROUTES = frozenset({
+    "POST /api/floors/{floor_id}/local-trial-preview",
+    "POST /api/floors/{floor_id}/local-trial-preparations",
+    "POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/approval",
+    "POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/execute",
+    "POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/revoke",
+    "GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}",
+    "GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}/images/{index}",
+})
 
 # **意図的に 501 を返す**ルート（2026-08-11）。保存先が無い設定画面の受け口で、
 # 旧実装は保存しないまま 200 と「更新しました」を返していた（黙って嘘をつく口）。
@@ -264,10 +297,30 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
     """
     p, f, m, w = v["project_id"], v["floor_id"], v["member_id"], v["wall_id"]
     ap, af, am = a["project_id"], a["floor_id"], a["member_id"]
+    trial_base = f"/api/floors/{f}/local-trial-preparations/{v['trial_id']}"
+    preview = {
+        "mode": "small", "drawing_id": v["drawing_id"], "page": 1,
+        "source_sha256": "c" * 64, "regions": [[0.0, 0.0, 0.1, 0.1]],
+        "selection_id": str(uuid4()),
+    }
+    trial_version = {"generation": 1, "contract_digest": "a" * 64}
     pdf = {"file": ("x.pdf", b"%PDF-1.4\n", "application/pdf")}
     dxf = {"file": ("x.dxf", b"0\nEOF\n", "application/dxf")}
 
     return [
+        # --- 他社の原図指定・保存画像・明示承認・取消・送信 ---
+        ("POST /api/floors/{floor_id}/local-trial-preview", "POST",
+         f"/api/floors/{f}/local-trial-preview", {"json": preview}, DENIED),
+        ("POST /api/floors/{floor_id}/local-trial-preparations", "POST",
+         f"/api/floors/{f}/local-trial-preparations",
+         {"json": {**preview, "preview_digest": "d" * 64}}, DENIED),
+        ("POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/approval", "POST",
+         trial_base + "/approval",
+         {"json": {**trial_version, "api_subtotal_limit_usd": "1.00", "consent": True}}, DENIED),
+        ("POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/execute", "POST",
+         trial_base + "/execute", {"json": trial_version}, DENIED),
+        ("POST /api/floors/{floor_id}/local-trial-preparations/{trial_id}/revoke", "POST",
+         trial_base + "/revoke", {"json": {"generation": 1}}, DENIED),
         # --- 他社の階・部材・開口・通り芯を直接指す ---
         ("DELETE /api/floors/{floor_id}", "DELETE", f"/api/floors/{f}", {}, DENIED),
         ("PATCH /api/floors/{floor_id}", "PATCH", f"/api/floors/{f}",
@@ -497,6 +550,9 @@ class TestCrossOrgWriteMatrix:
         for key, method, url, kwargs, expectation in _cases(victim, attacker):
             resp = await client.request(method, url, cookies=other_auth_cookies,
                                         **kwargs)
+            if key in LOCAL_TRIAL_ROUTES:
+                assert resp.status_code == 404, (
+                    f"{key} は他組織の資源を404で拒否する必要があります: {resp.status_code}")
             if expectation is DENIED and 200 <= resp.status_code < 300:
                 leaked.append(f"{method} {url} → {resp.status_code} {resp.text[:120]}")
             if resp.status_code >= 500 and not (
@@ -563,7 +619,7 @@ class TestWriteRouteCoverage:
         dummy = {k: str(uuid4()) for k in (
             "project_id", "floor_id", "member_id", "wall_id", "opening_id", "grid_id",
             "snapshot_id", "drawing_id", "schedule_id", "task_id", "user_id",
-            "invitation_id", "org_id")}
+            "invitation_id", "org_id", "trial_id")}
         return {c[0] for c in _cases(dummy, dummy)}
 
     def test_every_write_route_is_in_the_matrix(self):
@@ -972,11 +1028,12 @@ class TestRawSqlWritesAreScoped:
             "UPDATEの動的scopeは同関数で必ず floor_id IN "
             "(SELECT id FROM floors WHERE project_id=:project_id) と未ロック・未確認・未削除を要求。"
             "任意のfloor_id/member_ids条件はこれにANDで加えるだけで、他案件へ広がらない",
-        "src/services/estimation_service.py::calculate_project::98858876da":
+        "src/services/estimation_service.py::calculate_project::87ff952f6c":
             "mid は同関数の部材取得 SELECT（JOIN floors f ... WHERE f.project_id = :pid）"
-            "から取る。案件外の部材はループに入らない"
-            "（2026-10-08 不足/失敗時の古いB採用防止にformwork_area_sfcgal=NULLを追加。"
-            "WHERE id=:midと手動/承認ロックの書込除外は不変）",
+            "から取る。案件外の部材はループに入らない。"
+            "2026-11-09 原図根拠未解決の数量はNULL、他の計算失敗は従来の0を保存する"
+            "SET値の分岐を追加。古いB採用防止のformwork_area_sfcgal=NULL、"
+            "WHERE id=:midとMEMBER_WRITABLE_PREDICATEによる手動/承認ロック除外は維持",
         "src/services/estimation_service.py::calculate_project::23acbbf17c":
             "同上（積算結果の書き戻し）。対象は :pid で引いた部材だけ"
             "（2026-10-06 入力確認理由の生存CASEを追加。WHERE id=:midと書込ロック条件は維持）",
@@ -1603,7 +1660,12 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
     """(ルートキー, url, 期待)"""
     p, f, m, w = v["project_id"], v["floor_id"], v["member_id"], v["wall_id"]
     ap = a["project_id"]
+    trial_base = f"/api/floors/{f}/local-trial-preparations/{v['trial_id']}"
     return [
+        ("GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}",
+         trial_base, DENIED),
+        ("GET /api/floors/{floor_id}/local-trial-preparations/{trial_id}/images/{index}",
+         trial_base + "/images/0", DENIED),
         ("GET /api/audit/members/{member_id}", f"/api/audit/members/{m}", DENIED),
         ("GET /api/floors/{floor_id}/grids", f"/api/floors/{f}/grids", DENIED),
         ("GET /api/floors/{floor_id}/members", f"/api/floors/{f}/members", DENIED),
@@ -1694,11 +1756,15 @@ class TestCrossOrgReadMatrix:
         attacker = await _seed_attacker(async_db_session, other_organization, other_user)
         ids = [victim[k] for k in ("project_id", "floor_id", "member_id", "wall_id",
                                    "opening_id", "grid_id", "snapshot_id",
-                                   "drawing_id", "schedule_id", "task_id")]
+                                   "drawing_id", "schedule_id", "task_id", "trial_id")]
+        before = await _fingerprint(async_db_session, victim["org_id"])
 
         served, leaked, crashed = [], [], []
-        for _key, url, expectation in _read_cases(victim, attacker):
+        for key, url, expectation in _read_cases(victim, attacker):
             resp = await client.get(url, cookies=other_auth_cookies)
+            if key in LOCAL_TRIAL_ROUTES:
+                assert resp.status_code == 404, (
+                    f"{key} は他組織の資源を404で拒否する必要があります: {resp.status_code}")
             if expectation is DENIED and 200 <= resp.status_code < 300:
                 served.append(f"GET {url} → {resp.status_code}")
             # 500 は「拒否」ではなく境界の手前での事故。入力を変えれば通り抜け得るので
@@ -1720,6 +1786,12 @@ class TestCrossOrgReadMatrix:
         assert not crashed, (
             "他組織の資源を指す読み取りが 5xx で落ちました"
             "（拒否ではなく事故。入力次第で通り抜け得る）:\n  " + "\n  ".join(crashed))
+        # 状態GETも期限に応じて世代を進め得る。他社の準備・取消を変えていないか確認する。
+        await async_db_session.rollback()
+        after = await _fingerprint(async_db_session, victim["org_id"])
+        changed = {key: (before[key], after[key]) for key in before
+                   if key.startswith("local_trial_") and before[key] != after[key]}
+        assert not changed, f"他組織からの読取で局所試験の記録が変化しました: {changed}"
 
     async def test_aggregates_do_not_count_the_other_organization(
         self, client: AsyncClient, async_db_session: AsyncSession,
@@ -1770,7 +1842,7 @@ class TestReadRouteCoverage:
         dummy = {k: str(uuid4()) for k in (
             "project_id", "floor_id", "member_id", "wall_id", "opening_id", "grid_id",
             "snapshot_id", "drawing_id", "schedule_id", "task_id", "user_id",
-            "invitation_id", "org_id")}
+            "invitation_id", "org_id", "trial_id")}
         return {c[0] for c in _read_cases(dummy, dummy)}
 
     def test_every_read_route_is_in_the_matrix(self):

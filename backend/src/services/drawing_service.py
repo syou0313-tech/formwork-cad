@@ -15,7 +15,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Drawing
-from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.drawing_preprocess_service import DrawingPreprocessService, SUPPORTED_IMAGE_MIMES
 
 logger = logging.getLogger(__name__)
 
@@ -306,15 +306,20 @@ class DrawingService:
         if page < 1 or page > page_count:
             raise ValueError(f"ページ番号が範囲外です: {page}（全{page_count}頁）")
 
-        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view.png"
+        # v2 normalizes PNG/JPEG orientation and transparency as well as TIFF etc.
+        # Old view cache bytes can refer to a different display coordinate frame.
+        cache_path = f"{drawing.path}.p{page}.{_sha256_hex(content)[:12]}.view-v2.png"
         if os.path.exists(cache_path):
             with open(cache_path, "rb") as f:
                 return f.read()
 
-        png, _mime, _meta = DrawingPreprocessService.prepare_image(
-            content, page=page, dpi=VIEW_DPI,
-            validated_page_count=page_count,
-        )
+        if DrawingPreprocessService.detect_mime(content) in SUPPORTED_IMAGE_MIMES:
+            png = DrawingPreprocessService.image_page_to_png_bytes(content, page)
+        else:
+            png, _mime, _meta = DrawingPreprocessService.prepare_image(
+                content, page=page, dpi=VIEW_DPI,
+                validated_page_count=page_count,
+            )
         img = Image.open(io.BytesIO(png))
 
         # 元が小さい図面を引き伸ばしても情報は増えないため縮小方向のみ適用する

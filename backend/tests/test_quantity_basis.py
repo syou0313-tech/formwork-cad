@@ -211,7 +211,8 @@ class TestBasisOnExports:
         floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
         member = Member(id=uuid4(), floor_id=floor.id, type="COL", name="C1",
                         width=0.8, height=3.0, depth=0.8,
-                        pos_x=0.0, pos_y=0.0, pos_z=1.5, formwork_area=9.6)
+                        pos_x=0.0, pos_y=0.0, pos_z=1.5, formwork_area=9.6,
+                        concrete_volume=1.92)  # 完了済み合成数量。0.8×0.8×3.0
         db.add_all([project, floor, member])
         await db.commit()
         return project

@@ -98,6 +98,8 @@ async def test_review_fingerprint_expires_when_inputs_or_quantity_change(
     ("error", "CALCULATION_ERROR"), ("input", "INPUT_REVIEW_REQUIRED"),
     ("review", "INPUT_REVIEW_REQUIRED"), ("missing", "QUANTITY_UNAVAILABLE"),
     ("old_hash", "CALCULATION_VERSION_CHANGED"),
+    ("missing_volume", "QUANTITY_UNAVAILABLE"),
+    ("missing_dimension", "MISSING_REQUIRED_DIMENSIONS"),
 ])
 async def test_hard_problem_cannot_be_waived_with_scope_reason(
     client, async_db_session, test_organization, test_user, auth_cookies, case, code,
@@ -112,6 +114,10 @@ async def test_hard_problem_cannot_be_waived_with_scope_reason(
         kwargs.update(needs_review=True, review_source="human", review_reason="原図との照合待ち")
     elif case == "missing":
         kwargs.update(formwork_area=None, formwork_area_sfcgal=None)
+    elif case == "missing_volume":
+        kwargs.update(concrete_volume=None, is_locked=True, is_confirmed=True)
+    elif case == "missing_dimension":
+        kwargs.update(depth=0, is_locked=True, is_confirmed=True)
     else:
         kwargs.update(geometry_hash="old-version")
     project, _ = await seed(db, test_organization, test_user, "COL", **kwargs)

@@ -86,7 +86,7 @@ async def input_project(async_db_session,test_organization,test_user):
                 created_by=test_user.id,quantity_basis="shop")
     f = Floor(id=uuid4(),project_id=p.id,name="1F",elevation=0.)
     d = Drawing(id=uuid4(),project_id=p.id,filename="根拠.pdf",mime="application/pdf",
-                size_bytes=1,page_count=2,path="/unused/test.pdf")
+                size_bytes=1,page_count=2,path="/unused/test.pdf",content_sha256="a"*64)
     m = Member(id=uuid4(),floor_id=f.id,type="FND",name="F1",width=2.3,depth=2.7,height=2.4,
         pos_x=0,pos_y=0,pos_z=-.35,confidence_score=.99,is_confirmed=False,
         source_drawing_id=d.id,source_page=1,ai_extracted={"height_source":"declared","pos_z":-.35})
@@ -162,7 +162,9 @@ async def test_coverage_review_catches_inventory_change(client,auth_cookies,inpu
     assert [page["member_count"] for page in data["pages"]]==[1,0]
     assert not data["is_confirmed"]
     checked=await client.post(url,cookies=auth_cookies,json={"fingerprint":data["fingerprint"],
-        "checked":True,"note":"1頁全領域を照合、2頁は断面の参照資料。重複なし"})
+        "checked":True,"note":"1頁全領域を照合、2頁は断面の参照資料。重複なし",
+        "pages":[{"drawing_id":str(d.id),"page":1,"status":"reviewed","note":"1頁全領域を照合"},
+                 {"drawing_id":str(d.id),"page":2,"status":"reviewed","note":"断面の参照を照合"}]})
     assert checked.status_code==200,checked.text
     assert checked.json()["is_confirmed"]
     await client.put(f"/api/members/{m.id}",cookies=auth_cookies,json=payload(m,width=2.301))

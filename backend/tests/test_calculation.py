@@ -8,8 +8,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.models import Project, Floor, Member, Organization, User
-from src.services.calculation_service import CalculationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+
+async def _stored_geometry_areas(db: AsyncSession, floor_id):
+    # この試験は幾何計算の保存面積を検証する。採用体積の計算を省いたまま
+    # 数量集計へ渡すと正しく未計算扱いになるため、保存した幾何結果を直接読む。
+    return (await db.execute(text("""
+        SELECT id::text AS id, type::text AS type,
+               formwork_area_sfcgal AS formwork_area
+        FROM members WHERE floor_id = :floor_id
+    """), {"floor_id": floor_id})).mappings().all()
 
 
 @pytest.fixture
@@ -40,12 +49,7 @@ async def calc_floor(async_db_session: AsyncSession, calc_project: Project) -> F
 
 
 class TestCalculationService:
-    """積算ロジックテスト
-
-    注: SFCGAL の ST_3DArea(ST_Extrude(...)) が PolyhedralSurface に対して 0 を返す
-    既知の問題があるため、全テストを xfail マーク。SFCGAL バージョンアップ or
-    代替演算方式への移行時に自動的に検出される。
-    """
+    """幾何計算による保存面積と、接触・干渉控除の独立期待値を比較する。"""
 
     async def test_column_wall_interference(
         self,
@@ -143,11 +147,7 @@ class TestCalculationService:
         await SpatialCalculationServiceV2.calculate_formwork_areas(async_db_session, calc_project.id)
 
         # === Validate Results ===
-        result = await CalculationService.calculate_project_formwork(
-            async_db_session, calc_project.id
-        )
-
-        details = result["details"]
+        details = await _stored_geometry_areas(async_db_session, calc_floor.id)
         col_res = next(d for d in details if d["type"] == "COL")
         wall_res = next(d for d in details if d["type"] == "WAL")
 
@@ -282,8 +282,7 @@ class TestCalculationService:
                  print(f"  Net WKT (First 200 chars): {rc[8][:200]}...")
 
         # === With Validation ===
-        result = await CalculationService.calculate_project_formwork(async_db_session, calc_project.id)
-        details = result["details"]
+        details = await _stored_geometry_areas(async_db_session, calc_floor.id)
         bem_res = next(d for d in details if d["type"] == "BEM")
         wall_res = next(d for d in details if d["type"] == "WAL")
 
@@ -324,8 +323,8 @@ class TestCalculationService:
         await async_db_session.commit()
         await SpatialCalculationServiceV2.calculate_formwork_areas(async_db_session, calc_project.id)
 
-        result = await CalculationService.calculate_project_formwork(async_db_session, calc_project.id)
-        res = next(d for d in result["details"] if d["id"] == str(wall.id))
+        details = await _stored_geometry_areas(async_db_session, calc_floor.id)
+        res = next(d for d in details if d["id"] == str(wall.id))
 
         # Expected:
         # Side 1 (3x3)=9.0

@@ -203,6 +203,8 @@ from src.api import ai_status
 app.include_router(ai_status.router, prefix="/api", tags=["AI Status"])
 from src.api import reading_review
 app.include_router(reading_review.router, prefix="/api", tags=["Reading Review"])
+from src.api import local_trial
+app.include_router(local_trial.router, prefix="/api", tags=["Local Trial"])
 
 
 @app.get("/")

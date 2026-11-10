@@ -61,6 +61,7 @@ class CalculationCompletion(BaseModel):
     calculated_count: int
     excluded_count: int
     unconfirmed_count: int
+    drawing_coverage: dict | None = None
 
 
 class CalculationResult(BaseModel):
@@ -369,6 +370,15 @@ async def get_bottom_formwork(
     warning = stale_export_warning(project)
     result = await QuantityReadService.read_bottom_formwork(db, project_id, stale=bool(warning))
     result['stale_warning'] = warning
+    from src.services.drawing_coverage_review import project_drawing_coverage, apply_coverage_completion
+    coverage = await project_drawing_coverage(db, project)
+    completion = apply_coverage_completion({"status": "complete"}, coverage)
+    if "drawing_coverage" in completion:
+        result["drawing_coverage"] = completion["drawing_coverage"]
+    if completion["status"] == "partial":
+        result["summary"]["total_area_m2"] = None
+        for floor in result["by_floor"]:
+            floor["total_area_m2"] = None
     return result
 
 

@@ -5,7 +5,9 @@
 - GET    /projects/{id}/drawings/{did}/pages/{n}/thumbnail : ページサムネイル（PNG）
 - DELETE /projects/{id}/drawings/{did}               : 図面の削除（実体・キャッシュ含む）
 """
+import hashlib
 import logging
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
@@ -113,7 +115,7 @@ async def page_thumbnail(
     except FileNotFoundError as e:
         raise HTTPException(status_code=410, detail=str(e))
     return Response(content=data, media_type="image/png",
-                    headers={"Cache-Control": "private, max-age=86400"})
+                    headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/projects/{project_id}/drawings/{drawing_id}/pages/{page}/image")
@@ -121,6 +123,7 @@ async def page_image(
     project_id: UUID,
     drawing_id: UUID,
     page: int,
+    source_sha256: str | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -136,6 +139,10 @@ async def page_image(
         raise HTTPException(status_code=404, detail="図面が見つかりません")
     try:
         content, page_count = await DrawingService.validated_content(db, drawing)
+        if source_sha256 is not None:
+            digest = await run_in_threadpool(lambda: hashlib.sha256(content).hexdigest())
+            if source_sha256 != digest:
+                raise HTTPException(status_code=409, detail="原図が変更されました。読取確認を再読み込みしてください")
         data = await run_in_threadpool(
             DrawingService.page_png, drawing, page, content, page_count,
         )
@@ -144,7 +151,7 @@ async def page_image(
     except FileNotFoundError as e:
         raise HTTPException(status_code=410, detail=str(e))
     return Response(content=data, media_type="image/png",
-                    headers={"Cache-Control": "private, max-age=86400"})
+                    headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/projects/{project_id}/drawings/{drawing_id}")
@@ -157,9 +164,24 @@ async def delete_drawing(
     _editable=Depends(require_project_editable),
 ):
     _require_member(current_user)
-    await _verify_project(db, project_id, org_id)
+    project = (await db.execute(select(Project).where(Project.id == project_id,
+        Project.organization_id == org_id).with_for_update()
+        .execution_options(populate_existing=True))).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=404, detail="プロジェクトが見つかりません")
+    if (project.settings or {}).get("status") == "approved":
+        raise HTTPException(status_code=423, detail="確定済み案件の図面は削除できません")
     drawing = await DrawingService.get_for_project(db, drawing_id, project_id)
     if not drawing:
         raise HTTPException(status_code=404, detail="図面が見つかりません")
+    # Preserve provenance even when ON DELETE SET NULL removes the final link.
+    # Existing human notes remain history, never silently become a valid review.
+    old_review = (project.settings or {}).get("drawing_coverage_review")
+    old_review = old_review if isinstance(old_review, dict) else {}
+    project.settings = {**(project.settings or {}), "drawing_coverage_review": {
+        **old_review, "version": old_review.get("version", 2), "checked": False,
+        "invalidated_reason": "出典図面の削除により再照合が必要です",
+        "invalidated_at": datetime.now(timezone.utc).isoformat(),
+    }}
     await DrawingService.delete_record_and_files(db, drawing)
     return {"message": f"図面「{drawing.filename}」を削除しました"}

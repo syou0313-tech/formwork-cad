@@ -115,7 +115,11 @@ async def test_high_confidence_ai_is_reported_as_unconfirmed_candidate(
         confidence_score=.99, is_confirmed=True,
         ai_extracted={"plan_read":{"name":"AI C1","type":"COL"},"height_source":"declared"})])
     result = await EstimationService.calculate_project(db, project.id)
-    assert result["completion"] == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=1)
+    member_completion = {key: value for key, value in result["completion"].items()
+                         if key != "drawing_coverage"}
+    assert member_completion == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=1)
+    assert result["completion"]["drawing_coverage"]["status"] == "partial"
+    assert any("出典" in issue for issue in result["completion"]["drawing_coverage"]["issues"])
     read = await CalculationService.calculate_project_formwork(db, project.id, save_history=False)
     assert read["completion"] == result["completion"]
     scope = await project_calculation_scope(db, project)
@@ -184,3 +188,23 @@ async def test_net_comparison_cannot_restore_excluded_member(
     assert net["total_formwork_area"] == 0
     assert net["details"][0]["calculation_status"] == "excluded"
     assert result["completion"]["excluded_count"] == 1
+
+
+@pytest.mark.parametrize("locked,frozen", [(True, False), (False, True)])
+async def test_held_null_volume_is_not_calculated_or_replaced(
+    async_db_session, test_organization, test_user, locked, frozen,
+):
+    db = async_db_session
+    project, members = await seed(db, test_organization, test_user, [dict(
+        type="COL", name="held missing volume", width=1, depth=1, height=1,
+        is_locked=locked, is_locked_by_approval=frozen, formwork_area=4,
+        formwork_area_sfcgal=4, concrete_volume=None)])
+    result = await EstimationService.calculate_project(db, project.id)
+    row = result["results"][0]
+    assert row["calculation_status"] == "excluded" and row["has_error"]
+    assert any("保存された体積がありません" in reason for reason in row["reasons"])
+    assert result["completion"]["status"] == "partial"
+    assert result["summary"]["total_formwork"] == result["summary"]["total_concrete"] == 0
+    saved = (await db.execute(text("SELECT formwork_area, concrete_volume FROM members WHERE id=:id"),
+                              {"id":members[0].id})).one()
+    assert saved.formwork_area == 4 and saved.concrete_volume is None

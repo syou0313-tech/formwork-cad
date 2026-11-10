@@ -60,6 +60,7 @@ class BottomFormworkResponse(BaseModel):
     summary: BottomFormworkSummary
     by_floor: list[BottomFormworkFloor]
     stale_warning: dict | None = None
+    drawing_coverage: dict | None = None
 
 
 def bottom_formwork(
