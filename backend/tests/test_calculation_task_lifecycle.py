@@ -88,11 +88,24 @@ class TestAiImportTaskCompletion:
         assert payload["tiled_import"] == tiled_import
         assert payload["tile_findings"] == tile_findings
 
-    def test_single_page_import_timeout_covers_large_jww_tiling(self):
-        from src.tasks.calculation_tasks import import_ai_layout_task
+    def test_ai_import_tasks_share_the_configured_time_limit(self):
+        """単頁・一括・頁の判定は同じ上限（設定値）を使う。処理ごとに別の短い上限へ戻さない。
 
-        assert import_ai_layout_task.soft_time_limit == 3600
-        assert import_ai_layout_task.time_limit == 3660
+        2026-11-11 まで一括取込は 60 分・頁の判定は 15 分で、1 頁の読取に 8〜10 分かかる実図面
+        （伏図と断面リストで 13 頁）は途中で打ち切られていた。
+        """
+        from src.config import settings
+        from src.tasks.calculation_tasks import (
+            classify_drawing_pages_task, import_ai_batch_task, import_ai_layout_task,
+        )
+
+        limit = settings.IMPORT_TASK_TIME_LIMIT_SECONDS
+        # 13 頁 × 10 分 = 130 分を十分に超えること（実質なしの意図を、値が小さく戻されたら気づけるようにする）
+        assert limit >= 6 * 3600
+        for task in (import_ai_layout_task, import_ai_batch_task, classify_drawing_pages_task):
+            assert task.soft_time_limit == limit
+            # 強制終了は、穏やかな打ち切り（後始末ができる）より後に来ること
+            assert task.time_limit == limit + 60
 
     async def test_cancelled_terminal_row_wins_over_import_completion(
         self, async_db_session,

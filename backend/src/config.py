@@ -77,6 +77,16 @@ class Settings(BaseSettings):
     ANTHROPIC_MAX_OUTPUT_TOKENS: int = 65536
     ANTHROPIC_API_KEY_EXPIRES_AT: str = ""
 
+    # AI を使う取込（単頁・一括・頁の判定）の時間の上限（秒）。
+    # 2026-11-11 翔さん「今の所は時間の制限は設けません」。図面 1 頁の読取に 8〜10 分かかり、
+    # 伏図と断面リストが 13 頁ある構造図は、それまでの 60 分の上限に収まらなかった。
+    # Celery は処理ごとの「上限なし」を指定できない（None は全体の既定 5 分へ戻る）ので、
+    # 実質なしの 24 時間を置く。応答が返らなくなった処理が処理担当の枠を塞ぎ続けないための安全弁でもある。
+    IMPORT_TASK_TIME_LIMIT_SECONDS: int = 86400
+    # AI の応答を受け取っている間、この秒数ごとに経過を進捗へ書く。
+    # 画面は進捗が 5 分変わらないと「詰まっている可能性」と表示するので、それより十分短くする。0 以下で止める
+    AI_PROGRESS_NOTE_INTERVAL_SECONDS: int = 30
+
     # AI モデル（解決順: DB(organization_settings) > env > この既定値。
     # 固定版 2.0/2.5 は新規キーで quota 0 / 404 の実測（2026-07）があるため
     # ローリングエイリアスを既定にする。pro が利用不可の環境では

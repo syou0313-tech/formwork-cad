@@ -21,6 +21,13 @@ logger = logging.getLogger(__name__)
 _USAGE_KEYS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
 
+def _waiting_note(elapsed_seconds: float) -> str:
+    """AI の応答を受け取っている間の実況（処理は進んでいることと、経過した時間だけを伝える）"""
+    minutes, seconds = divmod(int(elapsed_seconds), 60)
+    elapsed = f"{minutes}分{seconds:02d}秒" if minutes else f"{seconds}秒"
+    return f"AIが図面を読んでいます（{elapsed}経過）。1頁に10〜20分かかることがあります。このままお待ちください"
+
+
 def _merge_usage(usage: dict[str, int], reported: Any) -> None:
     """提供元が途中で知らせる使用量を上書きで集める（出力は累計で届く）。数でない値は捨てる。"""
     if not isinstance(reported, dict):
@@ -209,6 +216,7 @@ class AnthropicService:
                     message_complete = False
                     usage: dict[str, int] = {}
                     started = time.monotonic()
+                    noted_at = started
                     async with client.stream("POST", "https://api.anthropic.com/v1/messages",
                                              headers=headers, json=payload) as response:
                         if response.status_code in {429, 529}:
@@ -222,6 +230,12 @@ class AnthropicService:
                             return self._failure("E_AI_AUTH" if response.status_code in {401, 403} else "E_AI_PARSE",
                                                  f"Anthropic API接続に失敗しました（HTTP {response.status_code}）")
                         async for line in response.aiter_lines():
+                            # 応答は数分〜十数分続く。受け取っている間は経過を進捗へ書き、
+                            # 画面が「5分間更新なし＝詰まった可能性」と誤って知らせないようにする。
+                            interval = settings.AI_PROGRESS_NOTE_INTERVAL_SECONDS
+                            if interval > 0 and time.monotonic() - noted_at >= interval:
+                                noted_at = time.monotonic()
+                                await self._notify(_waiting_note(noted_at - started))
                             if not line.startswith("data: "):
                                 continue
                             event = json.loads(line[6:])

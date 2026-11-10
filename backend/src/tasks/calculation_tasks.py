@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 from src.celery_app import celery_app
+from src.config import settings
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -706,9 +707,12 @@ def export_project_excel(self, project_id: str, output_path: str):
         raise
 
 
-# AI単頁は大判JWWでoverview＋最大12タイルを逐次解析する。通常図面にも同じtaskを
-# 使うため個別task上限を一括取込と同じ1時間へ揃え、保存境界直前の強制終了を避ける。
-@celery_app.task(bind=True, name="import_ai_layout", soft_time_limit=3600, time_limit=3660)
+# AI単頁は大判JWWでoverview＋最大12タイルを逐次解析する。通常図面にも同じtaskを使う。
+# 上限は単頁・一括・頁の判定とも設定 IMPORT_TASK_TIME_LIMIT_SECONDS（既定 24 時間＝実質なし）。
+# 2026-11-11 までは 60 分（頁の判定は 15 分）で、1 頁 8〜10 分の読取が 7 頁目あたりで打ち切られていた。
+@celery_app.task(bind=True, name="import_ai_layout",
+                 soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
+                 time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def import_ai_layout_task(
     self,
     project_id: str,
@@ -912,7 +916,9 @@ def import_ai_layout_task(
                 pass
 
 
-@celery_app.task(bind=True, name="classify_drawing_pages", soft_time_limit=900, time_limit=960)
+@celery_app.task(bind=True, name="classify_drawing_pages",
+                 soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
+                 time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_id: str):
     """保管済み図面の全頁の役割（伏図/符号表/立面・断面/詳細/表紙/その他）をAI判定する。
 
@@ -1070,7 +1076,9 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             pass
 
 
-@celery_app.task(bind=True, name="import_ai_batch", soft_time_limit=3600, time_limit=3660)
+@celery_app.task(bind=True, name="import_ai_batch",
+                 soft_time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS,
+                 time_limit=settings.IMPORT_TASK_TIME_LIMIT_SECONDS + 60)
 def import_ai_batch_task(self, project_id: str, default_floor_id: str, drawing_id: str,
                          mode: str, pages_plan: list, task_db_id: str):
     """複数ページ一括取込（WS-E・2026-07-31）。

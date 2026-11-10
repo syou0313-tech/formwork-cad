@@ -93,6 +93,89 @@ async def test_retry_and_notify(transport, monkeypatch):
     assert notes[-1] is None
 
 
+def _stream(events):
+    return httpx.Response(200, text="".join("data: " + json.dumps(e) + "\n\n" for e in events))
+
+
+@pytest.mark.asyncio
+async def test_usage_is_logged_even_when_truncated_and_without_content(transport, caplog):
+    """途中で切れた要求も課金される。使用量と所要時間は切れた場合も残し、図面・指示文・キーは書かない。"""
+    _, responses = transport
+    responses.append(_stream([
+        {"type": "message_start", "message": {"usage": {"input_tokens": 1200, "output_tokens": 1,
+                                                         "cache_read_input_tokens": 0, "unknown": "x"}}},
+        {"type": "content_block_delta", "delta": {"type": "text_delta", "text": '{"members": ['}},
+        {"type": "message_delta", "delta": {"stop_reason": "max_tokens"}, "usage": {"output_tokens": 65536}},
+        {"type": "message_stop"},
+    ]))
+    with caplog.at_level("INFO", logger="src.services.anthropic_service"):
+        result = await AnthropicService(api_key="test-secret").analyze_with_prompt(
+            IMAGE, "system-prompt-marker", "user-prompt-marker")
+    assert result["success"] is False and result["error_code"] == "E_AI_TRUNCATED"
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("AI usage:")]
+    assert len(lines) == 1
+    assert "stop_reason=max_tokens" in lines[0] and f"image_bytes={len(IMAGE)}" in lines[0]
+    assert json.loads(lines[0].split("usage=", 1)[1]) == {
+        "cache_read_input_tokens": 0, "input_tokens": 1200, "output_tokens": 65536}
+    for secret in ("test-secret", "system-prompt-marker", "user-prompt-marker", '{"members"'):
+        assert secret not in lines[0]
+
+
+@pytest.mark.asyncio
+async def test_usage_log_ignores_malformed_usage(transport, caplog):
+    _, responses = transport
+    responses.append(_stream([
+        {"type": "message_start", "message": "not-a-dict"},
+        {"type": "content_block_delta", "delta": {"type": "text_delta", "text": '{"members": []}'}},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+         "usage": {"output_tokens": True, "input_tokens": -5}},
+        {"type": "message_stop"},
+    ]))
+    with caplog.at_level("INFO", logger="src.services.anthropic_service"):
+        result = await AnthropicService(api_key="test-secret").analyze_with_prompt(IMAGE, "s", "u")
+    assert result["success"] is True
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("AI usage:"))
+    assert line.endswith("usage={}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval, expect_notes", [(30, True), (0, False)])
+async def test_progress_note_while_the_response_is_streaming(transport, monkeypatch, interval, expect_notes):
+    """応答を受け取っている間は経過を進捗へ書く（画面が 5 分変化なしで「詰まった可能性」と出すのを防ぐ）。"""
+    _, responses = transport
+    responses.append(stream_response())
+    clock = {"now": 0.0}
+
+    def monotonic():
+        clock["now"] += 20.0  # 呼ばれるたびに 20 秒進む時計
+        return clock["now"]
+
+    monkeypatch.setattr("src.services.anthropic_service.time.monotonic", monotonic)
+    monkeypatch.setattr(settings, "AI_PROGRESS_NOTE_INTERVAL_SECONDS", interval)
+    notes = []
+
+    async def notify(message):
+        notes.append(message)
+
+    result = await AnthropicService(api_key="test-secret", on_status=notify).analyze_with_prompt(IMAGE, "s", "u")
+    assert result["success"] is True
+    waiting = [n for n in notes if n is not None]
+    if expect_notes:
+        assert waiting and all(n.startswith("AIが図面を読んでいます（") and "経過）" in n for n in waiting)
+        assert "分" in waiting[-1] or "秒" in waiting[-1]
+    else:
+        assert waiting == []
+    assert notes[-1] is None  # 終わったら実況を消す
+
+
+def test_waiting_note_formats_elapsed_time():
+    from src.services.anthropic_service import _waiting_note
+
+    assert "（45秒経過）" in _waiting_note(45.9)
+    assert "（1分05秒経過）" in _waiting_note(65)
+    assert "（12分00秒経過）" in _waiting_note(720)
+
+
 @pytest.mark.asyncio
 async def test_expired_environment_key(transport, monkeypatch):
     requests, _ = transport
