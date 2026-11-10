@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""読取の答え合わせ（製品のコードを使わない）。
+
+PDF の文字の層（CAD が書き出した文字そのもの）から、伏図に書かれた部材の符号と位置を取り出して
+「正解の一覧」にし、AI が読んだ部材（read_trial.py が保存した結果）と突き合わせる。
+
+  python3 reading_key.py key --pdf <構造図の PDF> --page 39 --out <非公開の場所>/key-p39.json
+  python3 reading_key.py compare --key <key-p39.json> --trial <trial-….json> --floor 2F
+
+正解に入るのは「符号だけで 1 語になっている文字」（例: B1、b70B、【b70】、PG1A）。通り芯の記号と、
+文の中に出てくる符号（「スラブは、S15とする。」など）は入らない。柱と、符号が省略された床板は
+図面に文字が無いので正解に入らない（＝ここで測れるのは、符号が書かれた梁・床板の拾い漏れ）。
+顧客の図面と結果は repo に置かない。
+"""
+import argparse
+import collections
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import unicodedata
+
+WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
+SYMBOL = re.compile(r"^[\[<【(〔]?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[\]>】)〕]?$")
+GRID = re.compile(r"^[XY][A-Z]?\d+[a-z]?$")
+
+
+def norm(text):
+    return unicodedata.normalize("NFKC", text or "").strip()
+
+
+def bare(name):
+    """括弧の印（【】〈〉[] など。梁の天端の違いを表す）を外した符号"""
+    m = SYMBOL.match(norm(name))
+    return m.group(1) if m else norm(name)
+
+
+def page_words(pdf, page):
+    xml = subprocess.run(["pdftotext", "-q", "-bbox", "-f", str(page), "-l", str(page), pdf, "-"],
+                         capture_output=True, text=True, check=True).stdout
+    size = re.search(r'<page width="([\d.]+)" height="([\d.]+)"', xml)
+    width, height = float(size.group(1)), float(size.group(2))
+    words = [(float(a), float(b), float(c), float(d), norm(w)) for a, b, c, d, w in WORD.findall(xml)]
+    # 回転して置かれた頁は、文字の座標が回した後の向きで出る（幅と高さが入れ替わる）
+    if words and max(c for _, _, c, _, _ in words) > width * 1.02:
+        width, height = height, width
+    return width, height, words
+
+
+def build_key(args):
+    width, height, words = page_words(args.pdf, args.page)
+    symbols, grids = [], []
+    for x0, y0, x1, y1, text in words:
+        entry = {"text": text, "x": round((x0 + x1) / 2 / width, 5), "y": round((y0 + y1) / 2 / height, 5)}
+        if GRID.match(text):
+            grids.append(entry)
+        elif SYMBOL.match(text):
+            entry["symbol"] = bare(text)
+            symbols.append(entry)
+    counts = collections.Counter(s["symbol"] for s in symbols)
+    key = {"page": args.page, "page_size_pt": [width, height], "words": len(words), "grid_labels": len(grids),
+           "symbols": symbols, "symbol_total": len(symbols), "symbol_kinds": len(counts),
+           "by_prefix": dict(collections.Counter(re.match(r"[A-Za-z]+", s["symbol"]).group(0) for s in symbols).most_common())}
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(key, ensure_ascii=False, indent=1) + "\n")
+    out.chmod(0o600)
+    print(json.dumps({k: key[k] for k in ("page", "words", "grid_labels", "symbol_total", "symbol_kinds", "by_prefix")},
+                     ensure_ascii=False))
+
+
+def member_box(member):
+    """AI が返した図面上の位置（左上 0,0・右下 1,1）。製品の応答の中で持ち方が複数あるので順に探す"""
+    for holder in (member, member.get("properties") or {}, member.get("input_evidence") or {},
+                   member.get("reading_observation") or {}, member.get("source") or {}):
+        if not isinstance(holder, dict):
+            continue
+        for name in ("bbox_2d", "source_bbox", "bbox"):
+            box = holder.get(name)
+            if isinstance(box, (list, tuple)) and len(box) == 4 and all(isinstance(v, (int, float)) for v in box):
+                return [float(v) for v in box]
+    return None
+
+
+def compare(args):
+    key = json.loads(Path(args.key).read_text())
+    trial = json.loads(Path(args.trial).read_text())
+    members = (trial.get("members") or {}).get(args.floor) or []
+    margin = args.margin
+    by_name = collections.defaultdict(list)
+    for index, member in enumerate(members):
+        by_name[bare(member.get("name"))].append((index, member_box(member)))
+    used, matched_near, matched_name_only, missing = set(), 0, 0, collections.Counter()
+    for token in key["symbols"]:
+        candidates = [(i, box) for i, box in by_name.get(token["symbol"], []) if i not in used]
+        near = [i for i, box in candidates if box and box[0] - margin <= token["x"] <= box[2] + margin
+                and box[1] - margin <= token["y"] <= box[3] + margin]
+        if near:
+            used.add(near[0])
+            matched_near += 1
+        elif candidates:
+            used.add(candidates[0][0])
+            matched_name_only += 1
+        else:
+            missing[token["symbol"]] += 1
+    key_counts = collections.Counter(t["symbol"] for t in key["symbols"])
+    ai_counts = collections.Counter(bare(m.get("name")) for m in members)
+    extra = {name: count - key_counts.get(name, 0) for name, count in ai_counts.items()
+             if count > key_counts.get(name, 0)}
+    total = key["symbol_total"]
+    report = {
+        "page": key["page"], "floor": args.floor,
+        "key_symbols": total, "ai_members": len(members), "ai_members_with_box": sum(1 for m in members if member_box(m)),
+        "matched_same_name_and_place": matched_near, "matched_same_name_only": matched_name_only,
+        "missing": total - matched_near - matched_name_only,
+        "recall_name": round((matched_near + matched_name_only) / total, 4) if total else None,
+        "recall_name_and_place": round(matched_near / total, 4) if total else None,
+        "missing_by_symbol": dict(missing.most_common(30)),
+        "ai_more_than_key": dict(sorted(extra.items(), key=lambda kv: -kv[1])[:30]),
+        "ai_by_type": dict(collections.Counter(m.get("type") for m in members).most_common()),
+    }
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n")
+        Path(args.out).chmod(0o600)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    p_key = sub.add_parser("key")
+    p_key.add_argument("--pdf", required=True)
+    p_key.add_argument("--page", type=int, required=True)
+    p_key.add_argument("--out", required=True)
+    p_cmp = sub.add_parser("compare")
+    p_cmp.add_argument("--key", required=True)
+    p_cmp.add_argument("--trial", required=True)
+    p_cmp.add_argument("--floor", required=True)
+    p_cmp.add_argument("--margin", type=float, default=0.02, help="位置の許容（頁の幅・高さに対する割合）")
+    p_cmp.add_argument("--out")
+    args = parser.parse_args()
+    {"key": build_key, "compare": compare}[args.command](args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
