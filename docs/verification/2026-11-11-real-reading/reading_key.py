@@ -52,7 +52,9 @@ def build_key(args):
     width, height, words = page_words(args.pdf, args.page)
     symbols, grids = [], []
     for x0, y0, x1, y1, text in words:
-        entry = {"text": text, "x": round((x0 + x1) / 2 / width, 5), "y": round((y0 + y1) / 2 / height, 5)}
+        entry = {"text": text, "x": round((x0 + x1) / 2 / width, 5), "y": round((y0 + y1) / 2 / height, 5),
+                 # 縦書き（90 度回した文字）は、文字の枠が縦長になる。梁の向きの手がかり
+                 "r": 1 if len(text) >= 2 and (y1 - y0) > (x1 - x0) * 1.3 else 0}
         if GRID.match(text):
             grids.append(entry)
         elif SYMBOL.match(text):

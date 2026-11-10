@@ -106,7 +106,7 @@ def setup(args):
     pid = project["id"]
     detail = api.must("GET", f"/api/projects/{pid}")
     floors = {f["name"]: f["id"] for f in detail.get("floors", [])}
-    for name, elevation in FLOORS:
+    for name, elevation in ([] if args.plain else FLOORS):
         if name not in floors:
             created = api.must("POST", f"/api/projects/{pid}/floors", {"name": name, "elevation": elevation})
             floors[name] = created["id"]
@@ -243,6 +243,7 @@ def main():
     p_setup = sub.add_parser("setup")
     p_setup.add_argument("--pdf", required=True)
     p_setup.add_argument("--name", default="読取の実測（隔離）")
+    p_setup.add_argument("--plain", action="store_true", help="階を足さない（新しい案件の 1F だけ＝利用者の初期状態）")
     p_import = sub.add_parser("import")
     p_import.add_argument("--page", type=int)
     p_import.add_argument("--role", default="FLOOR_PLAN", choices=["FLOOR_PLAN", "SCHEDULE"])
