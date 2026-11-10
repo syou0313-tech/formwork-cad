@@ -30,8 +30,9 @@
 #   「開発DBを退避して成功と報告する」（2026-08-04 の検証で指摘された空振り）
 #
 # 登録先: syou の crontab（起動時 + 毎日12:00 の2本。WSL は常時起動でないため）
-#   @reboot sleep 180 && ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
-#   0 12 * * * ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+#   @reboot sleep 180 && bash ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+#   0 12 * * * bash ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+#   （bash で呼ぶのは、実行権限が外れても動くように。2026-11-06〜10 に見張りの方が権限切れで止まっていた）
 # 保持: 各14世代（それ以前は自動削除）／不良世代は quarantine/ に隔離して14世代保持
 # 復元手順: docs/backup-restore.md（DB・図面の両方。片方だけ戻しても整合しない）
 set -euo pipefail

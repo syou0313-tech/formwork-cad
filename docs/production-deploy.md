@@ -106,6 +106,16 @@ print(r.get(timeout=600))"
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build backend celery-worker
 ```
 
+`--build` で入る Python の依存は、`backend/constraints.txt` が間接依存まで版を固定している
+（2026-11-10 追加。固定が無かった時は、再ビルドで入った kombu 5.7.0 が redis-py 5.0.1 を拒否し、
+処理担当が起動できなくなった）。依存を上げる手順は同ファイルの冒頭を参照。ビルド後は
+`/api/health` だけでなく、処理担当が応答することも確かめる（`/api/health` は DB しか見ない）:
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec backend \
+  celery -A src.celery_app:celery_app inspect ping --timeout 5
+```
+
 **本番で `restart` を使ってはいけない。ソース修正が1文字も反映されない。**
 本番の backend / celery-worker はソースを bind mount しておらず、`backend/Dockerfile` の
 `COPY src ./src` で**イメージに焼き込んでいる**（`docker inspect formwork-backend-prod` の
@@ -223,7 +233,7 @@ DB は**作り直してから `psql -v ON_ERROR_STOP=1` で流す**。既存DB�
 本番を常用するなら、本番ホストの cron にも1本入れる:
 
 ```
-0 12 * * * FORMWORK_ENV=prod ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad-prod/backup.log 2>&1
+0 12 * * * FORMWORK_ENV=prod bash ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad-prod/backup.log 2>&1
 ```
 
 ## 6. 開発構成と同時に動かすとき（ポートの衝突）

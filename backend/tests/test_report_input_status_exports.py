@@ -1,6 +1,7 @@
 """保存→帳票の実経路で、対象外を確定ゼロにせず小計・件数・理由を残す。"""
 from datetime import datetime
 from io import BytesIO
+import re
 import subprocess
 from uuid import uuid4
 
@@ -44,6 +45,16 @@ async def _state(db, pid):
 
 def _workbook_text(book):
     return "\n".join(str(value) for sheet in book for row in sheet.values for value in row if value is not None)
+
+
+def _old_b_marker_absent(content):
+    """旧い B の目印（formwork_area_sfcgal=999）が帳票に出ていないこと。
+
+    帳票には部材の ID（毎回ランダムな UUID）も載る。UUID にたまたま 999 が含まれると、
+    数量とは無関係に失敗していた（2026-11-10 の全体試験で 1 回発生）。ID を除いてから見る。
+    """
+    without_ids = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "", content)
+    return "999" not in without_ids
 
 
 async def _download(client, project, cookies, suffix):
@@ -102,7 +113,7 @@ async def test_mlit_preview_labels_partial_and_excludes_old_b(
     content = _workbook_text(book)
     for expected in ("未確定", "計算済み小計", "未計算 1件", "未確認 1件", "再計算待ち", "MISSING", "高さ"):
         assert expected in content, content
-    assert "999" not in content and "計算対象外" in book.sheetnames
+    assert _old_b_marker_absent(content) and "計算対象外" in book.sheetnames
     sheet = book.worksheets[0]
     if kind == "summary":
         assert next(row[2] for row in sheet.values if row[0] == "計算済み小計") == 16
@@ -129,7 +140,7 @@ async def test_generic_and_internal_bodies_show_partial_counts(
         content = _workbook_text(load_workbook(BytesIO(response.content), data_only=True))
     for expected in ("未確定", "計算済み小計", "未計算 1件", "未確認 1件", "再計算待ち", "MISSING", "高さ"):
         assert expected in content, content
-    assert "999" not in content
+    assert _old_b_marker_absent(content)
     assert await _state(async_db_session, project.id) == before
 
 
@@ -147,7 +158,7 @@ async def test_latest_error_is_visible_in_body_even_without_stale(
         response = await _download(client, project, auth_cookies, kind)
         content = _workbook_text(load_workbook(BytesIO(response.content), data_only=True))
         assert "未計算 1件" in content and "断面計算失敗" in content
-        assert "再計算待ち" not in content and "999" not in content
+        assert "再計算待ち" not in content and _old_b_marker_absent(content)
 
 
 @pytest.mark.parametrize("kind", ["mlit/summary", "mlit/detail", "mlit/floor", "internal-breakdown", "excel"])

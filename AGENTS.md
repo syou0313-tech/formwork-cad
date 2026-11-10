@@ -16,11 +16,12 @@
 
 ## 起動と環境
 
-- 起動はリポジトリ直下で `docker compose -f docker-compose.dev.yml up -d`（WSL ネイティブ docker-ce。Docker Desktop 不使用）。`-f` を省くと SQLite 時代の legacy `docker-compose.yml` を拾う。
+- 起動はリポジトリ直下で `docker compose -f docker-compose.dev.yml up -d`（WSL ネイティブ docker-ce。Docker Desktop 不使用）。この全体の `up -d` は初回と全停止後だけ。公開中は使わない（下の「反映の注意」。止まったコンテナを起こすだけなら `start`）。`-f` を省くと SQLite 時代の legacy `docker-compose.yml` を拾う。
 - サービス/port: db 5434（`formwork_dev`、test は `formwork_test_dev`）、redis 6379、backend 8800（`/api/health`・`/docs`）、frontend 3800（CAD 画面 `/projects/<id>`）、ngrok 4041。container 名は `formwork-{db,redis,backend,celery,frontend,ngrok}-dev`。
 - .env: `backend/.env.anthropic`（AI キー。backend と celery-worker だけが読む・権限600）、`backend/.env`（ngrok の env_file）、`.env.prod`（本番。雛形 `.env.prod.example`）。値はどこにも書かない。
-- ホットリロード無し: backend/celery-worker は `./backend` を bind mount するが uvicorn に `--reload` が無い。コード反映は `docker compose -f docker-compose.dev.yml restart backend celery-worker`（worker を忘れると取込・積算だけ旧コードで動く。restart は entrypoint で `alembic upgrade head` も走る）。env 変更は `up -d --no-deps backend celery-worker`。frontend は image に COPY（mount 無し）→ `up -d --build frontend`。
-- この dev スタックは ngrok 固定ドメインで檀社長の試用 URL として公開中（全サービス `restart: unless-stopped`）。`stop`/`down` は公開 URL を落とし、`down -v` は DB と図面原本（`backend/uploads`）を消す。cron: `scripts/db_backup.sh`（@reboot と毎日12:00・`~/backups/formwork-cad/`・14世代）、`scripts/ngrok_url_check.sh`（15分毎・自動復旧しない）。
+- ホットリロード無し: backend/celery-worker は `./backend` を bind mount するが uvicorn に `--reload` が無い。コード反映は `docker compose -f docker-compose.dev.yml restart backend celery-worker`（worker を忘れると取込・積算だけ旧コードで動く。restart は entrypoint で `alembic upgrade head` も走る）。env 変更は `up -d --no-deps backend celery-worker`。frontend は image に COPY（mount 無し）。公開中は別タグでビルドして確認してから `:latest` を付け替え、`up -d --no-deps --no-build frontend`（`--build` で直接入れ替えると未確認のビルドがそのまま公開される）。
+- 反映の注意（2026-11-10 に処理担当が約 10 時間止まった時の教訓。経緯は `docs/verification/2026-11-10-trial-live-recovery/README.md`）: サービス名を付けない `up -d` と `--remove-orphans` は使わない（ngrok が作り直される）。イメージを入れ替える時は、検証したイメージ ID に `:latest` を付けて `up -d --no-deps --no-build <サービス>` を 1 つずつ（処理担当 → API → 画面）。付け先は `formwork-cad-backend:latest` と `formwork-cad-celery-worker:latest` の両方（画面は `formwork-cad-frontend:latest`）。片方だけだと処理担当が作り直されず、API と依存の版が食い違う。入替後に `docker inspect` で各コンテナのイメージ ID を確かめる。Python の依存は `backend/constraints.txt` で間接依存まで固定している（`pip install -r requirements.txt -c constraints.txt`）。依存を上げる・足す手順は `backend/constraints.txt` の冒頭（該当行を先に直してビルド → 全体試験と Redis 経由の通し確認 → そのイメージの `pip freeze` で全件を置き換える。`-c` を外したビルドはしない）。隔離コンテナは公開中の db・redis のイメージ ID から作らない（compose のラベルが焼き込まれていて公開側と取り違える。`postgis/postgis:17-3.5`・`redis:7-alpine` を使う）。
+- この dev スタックは ngrok 固定ドメインで檀社長の試用 URL として公開中（全サービス `restart: unless-stopped`）。`stop`/`down` は公開 URL を落とし、`down -v` は DB と図面原本（`backend/uploads`）を消す。cron: `scripts/db_backup.sh`（@reboot と毎日12:00・`~/backups/formwork-cad/`・14世代）、`scripts/ngrok_url_check.sh`（15分毎・公開 URL と処理担当の応答を見張り、2 回続けて応答が無いと Windows のダウンロードフォルダへ通知を置く・自動復旧しない）。cron は `bash <スクリプト>` で呼ぶ（実行権限が外れても動くように）。
 
 ## この案件で守ること
 
@@ -30,17 +31,18 @@
 - 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
 - 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
 - 顧客図面原本を外部 AI へ送る前に明示判断を得る（試用顧客の檀社長の図面は 2026-11-05 に翔さんが送信可と判断済み）。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
-- 現在の実装は branch `codex/cad-preflight-bottom-audit`（2026-11-05 に push 済み）。main は 10/02 時点で古く、古い stash も 1 件残る。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
+- 現在の実装は branch `codex/cad-preflight-bottom-audit`（2026-11-10 に push 済み。公開中のコードはこの branch）。main は 10/02 時点で古く、古い stash も 1 件残る。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
 - ルートに `*.py` を置かない（`backend/scripts/` へ）。検証の証跡は `docs/verification/<日付>-<件名>/README.md` に残す。
 
 ## 検証の入口（＝完了条件）
 
-- Backend: `docker compose -f docker-compose.dev.yml exec backend pytest tests/<対象>`（ホストに venv 無し）。conftest は DATABASE_URL の `formwork`→`formwork_test` を使い関数ごとに create_all/drop_all、advisory lock で同時1プロセス。中断した pytest が lock を残すと次が無言で待つ（最大30分）。全件は約20分（直近記録 2,202 passed / 1 skipped）。
+- Backend: `docker compose -f docker-compose.dev.yml exec backend pytest tests/<対象>`（ホストに venv 無し）。conftest は DATABASE_URL の `formwork`→`formwork_test` を使い関数ごとに create_all/drop_all、advisory lock で同時1プロセス。中断した pytest が lock を残すと次が無言で待つ（最大30分）。全件は約 22〜28 分（直近記録 2026-11-10: 4,753 passed / 3 skipped。隔離 DB では実案件の基準比較と Redis 接続の 2 件が skip）。
 - Frontend（`frontend/` で・Node 22）: `npm test -- --run <対象>`、型検査 `npx next typegen && npx tsc --noEmit`、`npm run lint`、`npm run build`。CI と同順。
 - 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
 - UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
 - Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
-- 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。
+- 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。`/api/health` は DB しか見ないので、処理担当は API のコンテナから `celery -A src.celery_app:celery_app inspect ping` で別に確かめる。
+- 依存・イメージを変えた時は、反映するイメージそのもので処理担当を起動し、実 HTTP → Redis → 処理担当の通し確認を隔離環境で行う（実例 `docs/verification/2026-11-10-trial-live-recovery/run_e2e_fixed.py`）。全体試験が見るのは依存の版の不整合まで（`tests/test_dependency_pins.py`）。処理担当の起動と依頼の往復は通し確認でしか分からない。
 
 ## 引き継ぎ
 

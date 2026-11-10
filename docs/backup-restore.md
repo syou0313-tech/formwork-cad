@@ -62,8 +62,9 @@ docker compose -f docker-compose.dev.yml exec -T backend \
 crontab（syou）:
 
 ```
-@reboot sleep 180 && ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
-0 12 * * *        ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+@reboot sleep 180 && bash ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+0 12 * * *        bash ~/Projects/formwork-cad/scripts/db_backup.sh >> ~/backups/formwork-cad/backup.log 2>&1
+*/15 * * * *      bash ~/Projects/formwork-cad/scripts/ngrok_url_check.sh
 ```
 
 - 保存先: `~/backups/formwork-cad/`
