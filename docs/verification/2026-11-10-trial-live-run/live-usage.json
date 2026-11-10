@@ -1,0 +1,107 @@
+{
+  "trial_id": "1146e791-db9f-44d1-9366-9a5113a231dc",
+  "checked_at_utc": "2026-11-10T11:58:26.957060+00:00",
+  "attempts": [
+    {
+      "stage": "extract",
+      "rate": {
+        "model": "claude-fable-5-1",
+        "version": "local-trial-policy-v1",
+        "input_usd_per_million": "10",
+        "output_usd_per_million": "50",
+        "cache_read_usd_per_million": null,
+        "cache_creation_usd_per_million": null
+      },
+      "state": "estimated",
+      "attempt_id": "0:extract",
+      "payload_sha256": "dd6b97b40c19a40366827f157ae5ad2ec37619689fbed6c9e40867979f91ca22",
+      "usage": {
+        "input_tokens": 4707,
+        "output_tokens": 5549,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0
+      },
+      "upper_bound_usd": "10.409600000000000000000000",
+      "estimated_usd": "0.324520000000000000000000",
+      "claimed_at": "2026-11-10T11:55:41.637284+00:00",
+      "budget_committed_usd": "10.409600000000000000000000",
+      "blocked": false,
+      "independent_cost_check": true
+    },
+    {
+      "stage": "independent_reread",
+      "rate": {
+        "model": "claude-fable-5-1",
+        "version": "local-trial-policy-v1",
+        "input_usd_per_million": "10",
+        "output_usd_per_million": "50",
+        "cache_read_usd_per_million": null,
+        "cache_creation_usd_per_million": null
+      },
+      "state": "estimated",
+      "attempt_id": "0:independent_reread",
+      "payload_sha256": "b0bdfa50e5a7d0133c6dd8b32f9dd7cbdaf74eb319053031e242a7851e3fc7ac",
+      "usage": {
+        "input_tokens": 4700,
+        "output_tokens": 5500,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0
+      },
+      "upper_bound_usd": "10.409600000000000000000000",
+      "estimated_usd": "0.322000000000000000000000",
+      "claimed_at": "2026-11-10T11:56:35.870297+00:00",
+      "budget_committed_usd": "10.409600000000000000000000",
+      "blocked": false,
+      "independent_cost_check": true
+    },
+    {
+      "stage": "classify",
+      "rate": {
+        "model": "claude-sonnet-5-5",
+        "version": "local-trial-policy-v1",
+        "input_usd_per_million": "2",
+        "output_usd_per_million": "10",
+        "cache_read_usd_per_million": null,
+        "cache_creation_usd_per_million": null
+      },
+      "state": "estimated",
+      "attempt_id": "0:classify",
+      "payload_sha256": "c10db38a33dc9295107ba21d112bd9ae795d47635d2bf665220d304f3e83f726",
+      "usage": {
+        "input_tokens": 4706,
+        "output_tokens": 1450,
+        "cache_read_input_tokens": 0,
+        "cache_creation_input_tokens": 0
+      },
+      "upper_bound_usd": "2.020480000000000000000000",
+      "estimated_usd": "0.023912000000000000000000",
+      "claimed_at": "2026-11-10T11:57:31.89195+00:00",
+      "budget_committed_usd": "2.020480000000000000000000",
+      "blocked": false,
+      "independent_cost_check": true
+    }
+  ],
+  "provider_receipts": [
+    {
+      "status": 200,
+      "request_id": "req_011CguCpDqYfb1hvhHrPk4MN"
+    },
+    {
+      "status": 200,
+      "request_id": "req_011CguCtHZf2aAdBRQTHLzoN"
+    },
+    {
+      "status": 200,
+      "request_id": "req_011CguCxNvj44YTXeiwW8GQp"
+    }
+  ],
+  "attempt_count": 3,
+  "known_usage_count": 3,
+  "known_usage_subtotal_usd": "0.670432",
+  "invoice_total_usd": null,
+  "billing_source": "provider_usage_times_verified_rates",
+  "automatic_retries": 0,
+  "all_usage_known": true,
+  "duplicate_attempts": 0,
+  "three_stages_finished": true
+}
