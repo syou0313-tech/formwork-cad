@@ -20,7 +20,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { useProjectStore } from '@/store/useProjectStore';
+import { resolveCalculationSettings, settingsDifferentFromDefault, choiceText } from '@/features/calculation-settings/calculationSettings';
 import { useReadiness } from './ReadinessChips';
+import { ReadinessItemDetails } from './ReadinessItemDetails';
 
 const COLLAPSE_KEY = 'formwork.nextActionGuide.collapsed';
 
@@ -42,6 +44,7 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
     refreshKey = 0,
 }) => {
     const currentProject = useProjectStore(s => s.currentProject);
+    const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const { items, nextAction, refresh } = useReadiness(currentProject?.id ?? null);
     const [showWarnings, setShowWarnings] = useState(false);
     // SSR とハイドレーションを分けるため、初期値は展開・マウント後に記憶を読む
@@ -68,6 +71,14 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
 
     const isReady = nextAction.target === 'export';
     const warnings = items.filter(i => i.level === 'warning');
+    // 積算の設定で既定（基準どおり）と違う扱いを選んでいる時は、ここでも名指しする
+    // （数量が基準の既定と違う数え方で出ていることを、設定の画面を開かなくても分かるように）
+    const settingsItem = items.find(i => i.key === 'calculation_settings');
+    const settingsState = settingsItem
+        ? resolveCalculationSettings(settingsItem.settings, currentProject?.settings as Record<string, unknown> | undefined)
+        : null;
+    const differentSettings = settingsState ? settingsDifferentFromDefault(settingsState) : [];
+    const openSettings = () => setCalculationSettingsOpen(true);
 
     const handleClick = () => {
         if (nextAction.target === 'import_wizard') onOpenImportWizard();
@@ -102,13 +113,30 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
             <div className="text-[10px] text-gray-400 mb-1 flex items-center gap-1">
                 <span aria-hidden="true">🧭</span> 次にすること
                 <button
+                    type="button"
+                    onClick={openSettings}
+                    title="構造の種類・同じ種類の部材が交わる所・基礎梁と柱の取り合い・別の階の部材との重なり"
+                    className="ml-auto px-1 text-gray-400 hover:text-gray-200 underline decoration-dotted transition-colors"
+                >積算の設定</button>
+                <button
                     onClick={toggleCollapsed}
                     aria-expanded={true}
                     aria-label="ガイドを畳む"
                     title="ガイドを1行に畳む（畳んでも次の一手は見えます）"
-                    className="ml-auto px-1 text-gray-500 hover:text-gray-300 transition-colors"
+                    className="px-1 text-gray-500 hover:text-gray-300 transition-colors"
                 >▾</button>
             </div>
+            {differentSettings.length > 0 && settingsState && (
+                <button
+                    type="button"
+                    onClick={openSettings}
+                    data-testid="next-action-settings-differ"
+                    className="mb-1.5 w-full text-left text-[11px] leading-snug text-amber-200 hover:text-amber-100"
+                >
+                    既定と違う積算の設定：{differentSettings
+                        .map(d => `${d.title}（${choiceText(d, settingsState[d.key].value, 'short')}）`).join('・')}
+                </button>
+            )}
             {isReady ? (
                 // 出力できる状態は「情報」であって操作ではない（強制遷移しない）
                 <div className="text-sm font-semibold text-emerald-300">
@@ -150,6 +178,8 @@ export const NextActionGuide: React.FC<NextActionGuideProps> = ({
                                     {w.hint_ja && (
                                         <div className="mt-0.5 text-gray-300 leading-snug">{w.hint_ja}</div>
                                     )}
+                                    {/* 底盤の候補（1 クリックで計上しない）・高さが同じ階の一覧 */}
+                                    <ReadinessItemDetails item={w} onOpenSettings={openSettings} />
                                 </li>
                             ))}
                         </ul>

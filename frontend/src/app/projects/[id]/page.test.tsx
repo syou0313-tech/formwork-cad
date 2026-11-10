@@ -67,6 +67,8 @@ const projectState = {
     toggleViewMode: vi.fn(),
     setMeasurementMode: vi.fn(),
     setFloorMembers: vi.fn(),
+    calculationSettingsOpen: false,
+    setCalculationSettingsOpen: vi.fn(),
 };
 
 vi.mock('@/store/useProjectStore', () => ({
@@ -104,6 +106,24 @@ describe('ProjectPage 積算buttonの多重起動防止', () => {
         fireEvent.click(button);
         expect(mocks.handleCalculate).not.toHaveBeenCalled();
         expect(mocks.resume).toHaveBeenCalledWith('project-1');
+    });
+});
+
+describe('積算の設定の入口（2026-11-11）', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.isCalculating = false;
+    });
+
+    it('「その他」から開き、メニューは閉じる', async () => {
+        const params = Promise.resolve({ id: 'project-1' });
+        await act(async () => { render(<ProjectPage params={params} />); });
+
+        const menu = screen.getByLabelText('その他の操作').closest('details')!;
+        menu.open = true;
+        fireEvent.click(screen.getByRole('button', { name: '⚙ 積算の設定を変える' }));
+        expect(projectState.setCalculationSettingsOpen).toHaveBeenCalledWith(true);
+        expect(menu.open).toBe(false);
     });
 });
 

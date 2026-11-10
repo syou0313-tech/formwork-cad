@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { readinessApi, ReadinessItem, NextAction } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { ReadinessItemDetails } from './ReadinessItemDetails';
 
 export function useReadiness(projectId: string | null) {
     const [items, setItems] = useState<ReadinessItem[]>([]);
@@ -26,7 +27,8 @@ export function useReadiness(projectId: string | null) {
         } catch { /* 取得失敗時は表示を変えない（チップは古いまま＝嘘の「OK」を新規に出さない） */ }
     }, [projectId]);
 
-    // 取得タイミング: ロード時・取込タスク完了時（activeImportTask が null に戻った時）
+    // 取得タイミング: ロード時・取込タスク完了時（activeImportTask が null に戻った時）・
+    // 積算の設定の保存や底盤の指定の後（ストアの readinessRevision が変わった時）
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const prevTask = useRef(activeImportTask);
     useEffect(() => { refresh(); }, [refresh]);
@@ -34,6 +36,13 @@ export function useReadiness(projectId: string | null) {
         if (prevTask.current && !activeImportTask) refresh();
         prevTask.current = activeImportTask;
     }, [activeImportTask, refresh]);
+    const revision = useProjectStore(s => s.readinessRevision);
+    const prevRevision = useRef(revision);
+    useEffect(() => {
+        if (prevRevision.current === revision) return;
+        prevRevision.current = revision;
+        void refresh();
+    }, [revision, refresh]);
 
     return { items, nextAction, summary, refresh };
 }
@@ -88,13 +97,14 @@ export const ReadinessChips: React.FC = () => {
             </button>
 
             {open && (
-                <div className="absolute right-0 top-full mt-1 w-96 z-50 bg-gray-900 border border-gray-700 rounded-lg shadow-2xl p-3 space-y-2 text-white">
+                // 底盤の候補などの一覧が入ると縦に伸びる。画面の高さを超えた分は中で送る
+                <div className="absolute right-0 top-full mt-1 w-96 max-h-[75vh] overflow-y-auto z-50 bg-gray-900 border border-gray-700 rounded-lg shadow-2xl p-3 space-y-2 text-white">
                     <div className="flex items-center justify-between">
                         <span className="text-sm font-bold">積算準備チェック</span>
-                        <button onClick={() => setOpen(false)} className="text-gray-400 hover:text-white">✕</button>
+                        <button onClick={() => setOpen(false)} aria-label="積算準備チェックを閉じる" className="text-gray-400 hover:text-white">✕</button>
                     </div>
                     {items.map(i => (
-                        <div key={i.key} className={`rounded border p-2 text-xs
+                        <div key={i.key} data-readiness-key={i.key} className={`rounded border p-2 text-xs
                             ${i.level === 'error' ? 'border-red-700 bg-red-900/20'
                             : i.level === 'warning' ? 'border-amber-700 bg-amber-900/10'
                             : 'border-gray-700'}`}>
@@ -105,6 +115,8 @@ export const ReadinessChips: React.FC = () => {
                             {i.hint_ja && i.level !== 'ok' && (
                                 <div className="mt-1 text-gray-400 leading-relaxed">{i.hint_ja}</div>
                             )}
+                            {/* 一覧や操作を持つ項目（底盤の候補・高さが同じ階・積算の設定）の中身 */}
+                            <ReadinessItemDetails item={i} onOpenSettings={() => setOpen(false)} />
                         </div>
                     ))}
                 </div>

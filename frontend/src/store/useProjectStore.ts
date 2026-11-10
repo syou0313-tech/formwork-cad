@@ -264,6 +264,34 @@ interface ProjectState {
     // importTaskWatcher が追跡を続けるため、UI state でなく store に置く（undo対象外）
     activeImportTask: ActiveImportTask | null;
     setActiveImportTask: (task: ActiveImportTask | null) => void;
+
+    // 積算の設定の画面（2026-11-11）。ヘッダーの「その他」・積算準備・次の一手のどこからでも開く
+    calculationSettingsOpen: boolean;
+    setCalculationSettingsOpen: (open: boolean) => void;
+    /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
+    readinessRevision: number;
+    bumpReadiness: () => void;
+    /**
+     * 底面型枠の扱いを、階ごとに 1 回の一括変更で書く（底盤の提案の 1 クリック）。
+     * 書けた階の部材を読み直し、要再計算の印と積算準備を取り直す。失敗の理由はストアが通知する
+     */
+    applyBottomFacePolicy: (
+        targets: BottomFacePolicyTarget[], policy: 'exclude' | 'include' | null,
+    ) => Promise<BottomFacePolicyResult>;
+}
+
+export interface BottomFacePolicyTarget {
+    floorId: string;
+    memberId: string;
+}
+
+export interface BottomFacePolicyResult {
+    /** サーバーが書き換えた部材の数 */
+    updated: number;
+    /** ロック中などでサーバーが飛ばした部材の数 */
+    skipped: number;
+    /** 要求が失敗した階の部材の数（書いていない） */
+    failed: number;
 }
 
 export interface MemberBatchEdit {
@@ -984,7 +1012,11 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
 
         // Actions
         setProject: (project) => {
-            if (project?.id !== get().currentProject?.id) clearHistory();
+            if (project?.id !== get().currentProject?.id) {
+                clearHistory();
+                // 別の案件へ移ったら、前の案件の積算の設定の画面を開いたままにしない
+                set({ calculationSettingsOpen: false });
+            }
             set({ currentProject: project });
             // Reset calculation state when project changes
             if (project) {
@@ -1351,6 +1383,51 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         // WS-C: 実行中AI取込タスクの追跡（書き込み元は importTaskWatcher のみ）
         activeImportTask: null,
         setActiveImportTask: (task) => set({ activeImportTask: task }),
+
+        calculationSettingsOpen: false,
+        setCalculationSettingsOpen: (open) => set({ calculationSettingsOpen: open }),
+        readinessRevision: 0,
+        bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
+
+        applyBottomFacePolicy: async (targets, policy) => {
+            const result: BottomFacePolicyResult = { updated: 0, skipped: 0, failed: 0 };
+            const projectId = get().currentProject?.id;
+            if (!projectId) return result;
+            // 一括変更は階ごとの要求なので、階で分ける（同じ部材を二度送らない）
+            const byFloor = new Map<string, string[]>();
+            for (const { floorId, memberId } of targets) {
+                const ids = byFloor.get(floorId) ?? [];
+                if (!ids.includes(memberId)) ids.push(memberId);
+                byFloor.set(floorId, ids);
+            }
+            const written: string[] = [];
+            for (const [floorId, memberIds] of byFloor) {
+                try {
+                    const res = await membersApi.bulkUpdate(floorId, memberIds, { bottom_face_policy: policy });
+                    result.updated += res.updated_count ?? 0;
+                    result.skipped += res.skipped_count ?? 0;
+                    if ((res.updated_count ?? 0) > 0) written.push(floorId);
+                } catch (error) {
+                    result.failed += memberIds.length;
+                    notifyApiError(error, { fallback: '底面型枠の扱いを変更できませんでした' });
+                }
+            }
+            // 書けた階の部材を読み直す（画面の表と読取確認の警告を、サーバーの値へ揃える）
+            for (const floorId of written) {
+                try {
+                    const res = await membersApi.list(floorId);
+                    if (get().currentProject?.id !== projectId) break;
+                    if (get().currentProject?.floors.some(floor => floor.id === floorId)) {
+                        get().setFloorMembers(floorId, res.data.members);
+                    }
+                } catch {
+                    // 読み直しの失敗は変更そのものを失敗にしない（次の読み込みで揃う）
+                }
+            }
+            if (written.length > 0 && get().currentProject?.id === projectId) await get().refreshProjectStatus();
+            get().bumpReadiness();
+            return result;
+        },
         bulkConfirmMembers: async (memberIds) => {
             const state = get();
             const requested = [...new Set(memberIds)];

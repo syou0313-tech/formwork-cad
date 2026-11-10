@@ -22,6 +22,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
+import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
 import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
 import { MemberConflictDialog } from '@/components/MemberConflictDialog';
@@ -69,7 +70,13 @@ export default function ProjectPage({ params }: ProjectPageProps) {
         currentProject, currentFloorId, viewMode, isMeasurementMode, drawMode, setDrawMode,
         toggleViewMode, setMeasurementMode, setFloorMembers,
     } = useProjectStore();
+    const setCalculationSettingsOpen = useProjectStore(s => s.setCalculationSettingsOpen);
     const { logout, user } = useAuthStore();
+
+    const openCalculationSettings = () => {
+        if (toolsMenuRef.current) toolsMenuRef.current.open = false;
+        setCalculationSettingsOpen(true);
+    };
 
     // データ読み込み（プロジェクト + 部材）
     useProjectLoading({ projectId });
@@ -230,6 +237,15 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                             </button>
 
                             <div className="h-px bg-border my-1" />
+                            <div className="px-2 text-[10px] text-muted-foreground">この案件の数え方</div>
+                            {/* 積算の設定（2026-11-11）。既定は基準どおり。建物の条件で変わる扱いだけ選ぶ */}
+                            <button onClick={openCalculationSettings}
+                                title="構造の種類・同じ種類の部材が交わる所・基礎梁と柱の取り合い・別の階の部材との重なりを選ぶ"
+                                className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-accent transition-colors">
+                                ⚙ 積算の設定を変える
+                            </button>
+
+                            <div className="h-px bg-border my-1" />
                             <div className="px-2 text-[10px] text-muted-foreground">図面をさわる</div>
 
                             <button onClick={handleNudge} title="通り芯に吸着 (10mm以内の部材を自動補正)"
@@ -337,6 +353,9 @@ export default function ProjectPage({ params }: ProjectPageProps) {
                     onModeChange={handleModeChange}
                 />
             )}
+
+            {/* 積算の設定（ヘッダーの「その他」・積算準備・次の一手から開く。開閉はストア） */}
+            {isHydrated && <CalculationSettingsDialog />}
 
             {/* エラーモーダル（ストアの error state を監視） */}
             <ErrorModal />

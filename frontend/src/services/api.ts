@@ -216,6 +216,34 @@ export const batchImportApi = {
     },
 };
 
+// 積算の設定（2026-11-11）。案件ごとに選ぶ 4 つの扱い。既定は公共建築数量積算基準どおり。
+// 保存は PUT /api/projects/{id} の settings（浅い上書き）。null を送るとそのキーを既定に戻す
+export interface CalculationSettingValues {
+    structure_type: 'rahmen' | 'wall';
+    same_type_order: 'ew_first' | 'ns_first';
+    foundation_beam_column: 'column_through' | 'beam_through';
+    cross_floor_contacts: boolean;
+}
+export type CalculationSettingKey = keyof CalculationSettingValues;
+/** 積算準備の calculation_settings 項目。value は今の扱い、default は基準どおりの既定 */
+export type CalculationSettingsReport = {
+    [K in CalculationSettingKey]?: { value: CalculationSettingValues[K]; default: CalculationSettingValues[K] };
+};
+/** 底盤（地面に打つ床板）とみられる床板。底面型枠は「自動」のまま数えている */
+export interface BaseSlabCandidate {
+    id: string;
+    floor_id: string;
+    floor_name: string;
+    name: string;
+    reasons: string[];
+}
+/** 高さ（elevation）が同じ階。互いに階をまたぐ判定の相手にしない */
+export interface SharedElevationFloor {
+    id: string;
+    name: string;
+    elevation: number;
+}
+
 // WS-F: 積算準備チェックリスト
 export interface ReadinessItem {
     key: string;
@@ -223,6 +251,12 @@ export interface ReadinessItem {
     label_ja: string;
     count: number | null;
     hint_ja?: string | null;
+    /** calculation_settings の項目だけが持つ */
+    settings?: CalculationSettingsReport;
+    /** base_slab_candidates の項目だけが持つ */
+    members?: BaseSlabCandidate[];
+    /** floors_share_elevation の項目だけが持つ */
+    floors?: SharedElevationFloor[];
 }
 // 次の一手（U1・操作簡素化 2026-08-10）。判定はサーバ（derive_next_action）が持つ。
 // target はフロントの遷移先の語彙: import_wizard=一括取込を開く / calculate=積算実行 /
@@ -635,6 +669,13 @@ export interface MemberBatchResponse {
     no_change_count: number;
 }
 
+export interface MemberBulkUpdateResponse {
+    message: string;
+    updated_count: number;
+    skipped_count: number;
+    updated_fields: string[];
+}
+
 export interface AiStatus {
     available: boolean;
     reason: 'valid' | 'not_configured' | 'expired' | 'invalid_expiry';
@@ -733,6 +774,13 @@ export const membersApi = {
     batchPatch: (floorId: string, items: MemberBatchItem[]) =>
         api.patch<MemberBatchResponse>(`/api/floors/${floorId}/members/batch`, { items }),
     delete: (id: string) => api.delete(`/api/members/${id}`),
+    // 同じ階の部材へ同じ値をまとめて書く（底面型枠の扱い・型枠区分など）。
+    // ロック中の部材は飛ばされ、その件数は skipped_count で返る
+    bulkUpdate: async (floorId: string, memberIds: string[], updates: Record<string, unknown>) => {
+        const res = await api.patch<MemberBulkUpdateResponse>(
+            `/api/floors/${floorId}/members/bulk-update`, { member_ids: memberIds, updates });
+        return res.data;
+    },
     // Bulk Create Members
     bulkCreateMembers: async (floorId: string, members: unknown[]) => {
         const res = await api.post(`/api/floors/${floorId}/members/bulk`, members);
