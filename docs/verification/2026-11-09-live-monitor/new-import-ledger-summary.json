@@ -1,0 +1,9 @@
+{
+  "main_agent_reexecuted": true,
+  "exit_code": 0,
+  "saved_area_reason_comparisons": 41,
+  "saved_area_reason_matches": 41,
+  "audit_finding_count": 0,
+  "missing_volume_count": 66,
+  "limitation": "Input-conditional saved values/ledger comparison; not original-drawing truth."
+}

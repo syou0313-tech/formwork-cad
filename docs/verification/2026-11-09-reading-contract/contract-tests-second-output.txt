@@ -1,0 +1,117 @@
+........................................................................ [ 41%]
+...........................................F............................ [ 82%]
+..............................                                           [100%]
+=================================== FAILURES ===================================
+______ test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules _______
+
+    @pytest.mark.asyncio
+    async def test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules():
+        service = AIVisionService(api_key=None)
+        service.gemini.analyze_with_prompt = AsyncMock(
+            return_value={"success": True, "members": [], "model_used": "fake"}
+        )
+        context = {
+            "page_type": "FLOOR_PLAN",
+            "building_dimensions": {
+                "width": 10,
+                "depth": 8,
+                "grid_labels_x": [
+                    {"label": "X1", "position": 0.0},
+                    {"label": "X2", "position": 10.0},
+                ],
+                "grid_labels_y": [
+                    {"label": "Y1", "position": 0.0},
+                    {"label": "Y2", "position": 8.0},
+                ],
+            },
+            "canonical_anchor": {
+                "grid_x": {"label": "X2", "position": 10.0},
+                "grid_y": {"label": "Y1", "position": 0.0},
+            },
+        }
+        metadata = {
+            "tile_id": 0,
+            "row": 0,
+            "col": 0,
+            "page_size": [700, 700],
+            "window_px": [0, 0, 400, 400],
+            "core_px": [0, 0, 350, 350],
+        }
+    
+        result = await service.extract_anchor_tile(
+            b"tile", context, metadata, uuid4()
+        )
+    
+        assert result["success"] is True
+        kwargs = service.gemini.analyze_with_prompt.await_args.kwargs
+        prompt = kwargs["system_prompt"]
+        for required_text in (
+            "同じグローバル座標系",
+            "切り抜き境界",
+            "重複領域",
+            "創作しない",
+            "m単位",
+            "canonical_anchor",
+            "relative_x / relative_y",
+            "relative_x = member_global_x - canonical_anchor.grid_x.position",
+            "relative_y = member_global_y - canonical_anchor.grid_y.position",
+            "東・北を正",
+            "grid_x と grid_y",
+            "from_grid / to_grid",
+        ):
+            assert required_text in prompt
+        member_fields = kwargs["response_schema"]["properties"]["members"]["items"][
+            "properties"
+        ]
+        assert {
+            "type",
+            "name",
+            "width",
+            "depth",
+            "height",
+            "properties",
+            "grid_x",
+            "grid_y",
+            "grid_location",
+            "from_grid",
+            "to_grid",
+            "direction",
+            "relative_x",
+            "relative_y",
+            "confidence",
+            "bbox_2d",
+        } <= member_fields.keys()
+        item_schema = kwargs["response_schema"]["properties"]["members"]["items"]
+        assert "bbox_2d" in item_schema["required"]
+>       assert member_fields["bbox_2d"].get("nullable") is not True
+E       AssertionError: assert True is not True
+E        +  where True = <built-in method get of dict object at 0x7f92ba229a00>('nullable')
+E        +    where <built-in method get of dict object at 0x7f92ba229a00> = {'items': {'type': 'NUMBER'}, 'nullable': True, 'type': 'ARRAY'}.get
+
+tests/test_ai_vision_tiled.py:116: AssertionError
+----------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T12:39:07.119686Z", "level": "WARNING", "name": "src.services.gemini_service", "message": "Gemini API\u30ad\u30fc\u672a\u8a2d\u5b9a\u3002MOCK \u30e2\u30fc\u30c9\u3067\u52d5\u4f5c\u3057\u307e\u3059\u3002"}
+{"timestamp": "2026-11-09T12:39:07.121249Z", "level": "INFO", "name": "src.services.ai_vision_service", "message": "Starting anchor tile extraction for project 8d532376-ac25-4cd5-84f5-9129887c8718 tile 0"}
+------------------------------ Captured log call -------------------------------
+WARNING  src.services.gemini_service:gemini_service.py:60 Gemini APIキー未設定。MOCK モードで動作します。
+INFO     src.services.ai_vision_service:ai_vision_service.py:444 Starting anchor tile extraction for project 8d532376-ac25-4cd5-84f5-9129887c8718 tile 0
+=============================== warnings summary ===============================
+../usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254
+  /usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254: FutureWarning: You are using a Python version (3.11.16) which Google will stop supporting in new releases of google.api_core once it reaches its end of life (2027-10-24). Please upgrade to the latest Python version, or at least Python 3.12, to continue receiving updates for google.api_core past that date.
+    warnings.warn(message, FutureWarning)
+
+src/services/gemini_service.py:16
+  /app/src/services/gemini_service.py:16: FutureWarning: 
+  
+  All support for the `google.generativeai` package has ended. It will no longer be receiving 
+  updates or bug fixes. Please switch to the `google.genai` package as soon as possible.
+  See README for more details:
+  
+  https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/README.md
+  
+    import google.generativeai as genai
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_ai_vision_tiled.py::test_tile_call_schema_and_prompt_fix_global_anchor_and_edge_rules
+1 failed, 173 passed, 2 warnings in 1.37s

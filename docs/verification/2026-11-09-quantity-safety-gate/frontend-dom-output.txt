@@ -1,0 +1,1 @@
+{"passed":true,"checks":2,"mode":"actual TSX rendered in JSDOM with API/auth stand-ins","limitations":["Not Vitest runner","No browser viewport/layout verification","No real API requests"]}

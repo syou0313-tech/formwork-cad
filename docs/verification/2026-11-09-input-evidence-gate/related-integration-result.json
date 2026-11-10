@@ -1,0 +1,38 @@
+{
+  "exit_code": 0,
+  "collected_cases": 456,
+  "database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "seconds": 609.27,
+  "scope": "PostgreSQL/PostGIS and in-process HTTP ASGI; synthetic fixtures; real export bytes",
+  "connection_termination": "disabled",
+  "database_deleted": false,
+  "synthetic_storage": "C:\\Users\\syou\\AppData\\Local\\Temp\\formwork-input-evidence-t2n_funn",
+  "storage_deleted": false,
+  "source_hashes_before": {
+    "backend/tests/test_input_evidence_integration.py": "4d55dd7174477a8b4b435450bfca319cad474c714123b1c66619df4d619fe747",
+    "backend/tests/conftest.py": "20534701edda110b051f2c03ed0ffca6b3f90108a8fab60663866ce3cd1fd643",
+    "backend/src/api/members.py": "88be7c95c6b43db92e345b57d62b9ea4ff7fb92e0904875fb3d649feadf2d96a",
+    "backend/src/api/projects.py": "2887d511f2dfe39886e860c02b3629514ed06eca16c1bc4fb293d12ed83bb713",
+    "backend/src/services/member_input_review.py": "2cbd4f230f6218da7f32a6f26b7da755b9f453dd8d5c3933fe0cb987d68136b2",
+    "backend/src/services/member_evidence_review.py": "83011525f7086e7c7734b308676f815018cc966d8b78c780f605c7392711b87d",
+    "backend/src/services/calculation_service.py": "0f741fc4fecf0cf21008b62c6ecd79e7915d176af98eae32646e15464cf59566",
+    "backend/src/services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
+    "backend/src/services/quantity_read_service.py": "87d4e3fa66595d36e2d2d17f7ed836ad3342b9b43a878e89cded333befedd51a",
+    "backend/src/services/quantity_validation.py": "bf3908ee1ff866caebf9dab2ab2e6633782aaf372b49c0223de54a18424331d2",
+    "backend/src/services/calculation_scope_review.py": "b8c6e57599abbb44f214c91b15ca3b224e3d1c6fb81ceba06bdcc6b06ae0a28c",
+    "backend/src/services/audit_report_service.py": "850062d51e4fd314bcee6abb9e429435e3065e1fbbe0be91a887d94e90e75244",
+    "backend/src/api/operation_log.py": "9c91f7e60fe37871c1dc549398615f8311f21de5f52a87b80fbf7070a2efbab7",
+    "backend/src/api/grids.py": "a721c1f9736aea0d7adee5b2249dcbd7efd038b7c53e00c2235d3d0789046d2b",
+    "backend/src/api/floors.py": "06ed7ac18be008b4567fe9d373a9b57fdff208abea04186b7c70a2722482beed",
+    "backend/src/services/snapshot_service.py": "787f15754554443f8e142c58b75cb73823723e9abb80841528764a8eee88e532",
+    "docs/verification/2026-11-09-input-evidence-gate/run_integration.py": "bea7ec21cd00ce7edce5d2ae11d31ac7ac4b553e288d2363a68b58c2e6514cde"
+  },
+  "source_changed_during_run": [],
+  "limitations": [
+    "Not HTTP-to-Celery end-to-end",
+    "Not complete backend regression",
+    "No real project data"
+  ]
+}

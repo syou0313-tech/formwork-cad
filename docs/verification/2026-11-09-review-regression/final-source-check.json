@@ -1,0 +1,25 @@
+{
+  "changed_existing_sources": [
+    "backend/src/api/drawings.py",
+    "backend/src/api/reading_review.py",
+    "frontend/src/features/reading-review/ReadingDrawing.tsx",
+    "frontend/src/features/reading-review/ReadingReview.tsx"
+  ],
+  "new_sources": [
+    "backend/tests/test_drawing_read_cache.py",
+    "frontend/src/features/reading-review/ReadingReview.test.tsx",
+    "frontend/src/features/reading-review/ReadingDrawing.test.tsx"
+  ],
+  "sha256": {
+    "backend/src/api/drawings.py": "f03db64acbd47cc0721f56eec392acc6bc5ab442a16667c9840a10b2dde57721",
+    "backend/src/api/reading_review.py": "26acebcee0e0192cf3eae8bb91967c1037c1376cc80c41ddb4a51a0753392ebc",
+    "frontend/src/features/reading-review/ReadingDrawing.tsx": "d4f78d94680c1e542ede425434e55676cd39eca27200630400482db539a495b6",
+    "frontend/src/features/reading-review/ReadingReview.tsx": "83c4ca668143472c1307486d8fedcb7b00c55dfd71d980dcb29e6b2a4743237c",
+    "backend/tests/test_drawing_read_cache.py": "2a4955e4741d74a71cf7a78380a47e4ded3b4370e9cc2d183504a19abab8bcd9",
+    "frontend/src/features/reading-review/ReadingReview.test.tsx": "28ac6919e652d60ce6f0a50dca2a78457e0e453451f95bd90fcc1a4222710f75",
+    "frontend/src/features/reading-review/ReadingDrawing.test.tsx": "dcf479514a1da85dd5f8c63608e8acb14dab8e66d59a9d9b0be5e0cc6aef9772"
+  },
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "diff_check_output": ""
+}

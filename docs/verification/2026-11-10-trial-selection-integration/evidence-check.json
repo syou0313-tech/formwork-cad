@@ -1,0 +1,13 @@
+{
+  "checks": {
+    "browser_source_matches": true,
+    "browser_passed": true,
+    "browser_source_stable": true,
+    "ui_source_matches": true,
+    "ui_all_checks_passed": true,
+    "ui_source_stable": true,
+    "backend_source_matches": true,
+    "backend_passed": true
+  },
+  "passed": true
+}

@@ -1,0 +1,595 @@
+....................FFFFFFFFFFFFFFF............FFFFFF................... [ 60%]
+.....F...................FFFFFFFFFFFFFFFFFFFFFF                          [100%]
+================================== FAILURES ===================================
+____ test_missing_or_invalid_saved_volume_cannot_be_calculated[none-None] _____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_missing_or_invalid_saved_volume_cannot_be_calculated[none--1.0] _____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_____ test_missing_or_invalid_saved_volume_cannot_be_calculated[none-nan] _____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_____ test_missing_or_invalid_saved_volume_cannot_be_calculated[none-inf] _____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-None] ____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_missing_or_invalid_saved_volume_cannot_be_calculated[manual--1.0] ____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-nan] ____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-inf] ____
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+__ test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-None] ___
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+__ test_missing_or_invalid_saved_volume_cannot_be_calculated[approval--1.0] ___
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-nan] ___
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-inf] ___
+tests\test_quantity_safety_gate.py:71: in test_missing_or_invalid_saved_volume_cannot_be_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_real_saved_zero_and_three_decimal_volume_remain_calculated[0.0] _____
+tests\test_quantity_safety_gate.py:92: in test_real_saved_zero_and_three_decimal_volume_remain_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_real_saved_zero_and_three_decimal_volume_remain_calculated[0.001] ____
+tests\test_quantity_safety_gate.py:92: in test_real_saved_zero_and_three_decimal_volume_remain_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_real_saved_zero_and_three_decimal_volume_remain_calculated[1.234] ____
+tests\test_quantity_safety_gate.py:92: in test_real_saved_zero_and_three_decimal_volume_remain_calculated
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-none] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-manual] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-approval] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-none] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-manual] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-approval] _
+tests\test_quantity_safety_gate.py:128: in test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero
+    await QuantityReadService.read_project_quantities(db, uuid4())
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_____ test_generic_excel_and_csv_render_missing_volume_as_blank_not_zero ______
+tests\test_quantity_safety_gate.py:210: in test_generic_excel_and_csv_render_missing_volume_as_blank_not_zero
+    result = await CalculationService.calculate_project_formwork(db, uuid4(), save_history=False)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_project_list_uses_same_quantity_gate_instead_of_independent_sum[missing_volume] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2294: in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+E   StopIteration
+
+During handling of the above exception, another exception occurred:
+tests\test_quantity_safety_gate.py:369: in test_project_list_uses_same_quantity_gate_instead_of_independent_sum
+    result = (await list_projects(db=db, current_user=None, org_id=uuid4()))["projects"][0]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\api\projects.py:344: in list_projects
+    quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:169: in apply_project_coverage
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2298: in _execute_mock_call
+    raise StopAsyncIteration
+E   StopAsyncIteration
+_ test_project_list_uses_same_quantity_gate_instead_of_independent_sum[missing_dimension] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2294: in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+E   StopIteration
+
+During handling of the above exception, another exception occurred:
+tests\test_quantity_safety_gate.py:369: in test_project_list_uses_same_quantity_gate_instead_of_independent_sum
+    result = (await list_projects(db=db, current_user=None, org_id=uuid4()))["projects"][0]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\api\projects.py:344: in list_projects
+    quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:169: in apply_project_coverage
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2298: in _execute_mock_call
+    raise StopAsyncIteration
+E   StopAsyncIteration
+_ test_project_list_uses_same_quantity_gate_instead_of_independent_sum[mixed] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2294: in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+E   StopIteration
+
+During handling of the above exception, another exception occurred:
+tests\test_quantity_safety_gate.py:369: in test_project_list_uses_same_quantity_gate_instead_of_independent_sum
+    result = (await list_projects(db=db, current_user=None, org_id=uuid4()))["projects"][0]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\api\projects.py:344: in list_projects
+    quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:169: in apply_project_coverage
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2298: in _execute_mock_call
+    raise StopAsyncIteration
+E   StopAsyncIteration
+_ test_project_list_uses_same_quantity_gate_instead_of_independent_sum[unconfirmed] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2294: in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+E   StopIteration
+
+During handling of the above exception, another exception occurred:
+tests\test_quantity_safety_gate.py:369: in test_project_list_uses_same_quantity_gate_instead_of_independent_sum
+    result = (await list_projects(db=db, current_user=None, org_id=uuid4()))["projects"][0]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\api\projects.py:344: in list_projects
+    quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:169: in apply_project_coverage
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2298: in _execute_mock_call
+    raise StopAsyncIteration
+E   StopAsyncIteration
+_ test_project_list_uses_same_quantity_gate_instead_of_independent_sum[valid_zero] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2294: in _execute_mock_call
+    result = next(effect)
+             ^^^^^^^^^^^^
+E   StopIteration
+
+During handling of the above exception, another exception occurred:
+tests\test_quantity_safety_gate.py:369: in test_project_list_uses_same_quantity_gate_instead_of_independent_sum
+    result = (await list_projects(db=db, current_user=None, org_id=uuid4()))["projects"][0]
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\api\projects.py:344: in list_projects
+    quantities = await CalculationService.calculate_project_formwork(db, p.id, save_history=False)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:169: in apply_project_coverage
+    project = (await db.execute(select(Project).where(Project.id == project_id)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\unittest\mock.py:2298: in _execute_mock_call
+    raise StopAsyncIteration
+E   StopAsyncIteration
+___ test_recalculation_response_cannot_invent_held_volume[None-True-False] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_recalculation_response_cannot_invent_held_volume[None-False-True] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[inf-True-False] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[inf-False-True] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[nan-True-False] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[nan-False-True] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_recalculation_response_cannot_invent_held_volume[-1.0-True-False] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_recalculation_response_cannot_invent_held_volume[-1.0-False-True] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[0.0-True-False] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+____ test_recalculation_response_cannot_invent_held_volume[0.0-False-True] ____
+tests\test_quantity_safety_gate.py:426: in test_recalculation_response_cannot_invent_held_volume
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[inf] _
+tests\test_quantity_safety_gate.py:461: in test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception
+    result = await service.QuantityReadService.read_project_quantities(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[nan] _
+tests\test_quantity_safety_gate.py:461: in test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception
+    result = await service.QuantityReadService.read_project_quantities(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+_ test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[-1.0] _
+tests\test_quantity_safety_gate.py:461: in test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception
+    result = await service.QuantityReadService.read_project_quantities(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\quantity_read_service.py:257: in read_project_quantities
+    calculation = await CalculationService.calculate_project_formwork(
+src\services\calculation_service.py:200: in calculate_project_formwork
+    result_dict["completion"] = await apply_project_coverage(db, project_id, result_dict["completion"])
+                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+__ test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[-1.0] ___
+tests\test_quantity_safety_gate.py:507: in test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[inf] ___
+tests\test_quantity_safety_gate.py:507: in test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[nan] ___
+tests\test_quantity_safety_gate.py:507: in test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+___ test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[0.0] ___
+tests\test_quantity_safety_gate.py:507: in test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate
+    result = await service.EstimationService.calculate_project(db, uuid4())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\estimation_service.py:1097: in calculate_project
+    response["completion"] = await apply_project_coverage(db, project_id, response["completion"])
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\services\drawing_coverage_review.py:170: in apply_project_coverage
+    .execution_options(populate_existing=True))).scalar_one_or_none()
+                                                 ^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'types.SimpleNamespace' object has no attribute 'scalar_one_or_none'
+=========================== short test summary info ===========================
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[none-None]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[none--1.0]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[none-nan]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[none-inf]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-None]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[manual--1.0]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-nan]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[manual-inf]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-None]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[approval--1.0]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-nan]
+FAILED tests/test_quantity_safety_gate.py::test_missing_or_invalid_saved_volume_cannot_be_calculated[approval-inf]
+FAILED tests/test_quantity_safety_gate.py::test_real_saved_zero_and_three_decimal_volume_remain_calculated[0.0]
+FAILED tests/test_quantity_safety_gate.py::test_real_saved_zero_and_three_decimal_volume_remain_calculated[0.001]
+FAILED tests/test_quantity_safety_gate.py::test_real_saved_zero_and_three_decimal_volume_remain_calculated[1.234]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-none]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-manual]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[False-approval]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-none]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-manual]
+FAILED tests/test_quantity_safety_gate.py::test_exports_reject_unsaved_volume_instead_of_silently_exporting_zero[True-approval]
+FAILED tests/test_quantity_safety_gate.py::test_generic_excel_and_csv_render_missing_volume_as_blank_not_zero
+FAILED tests/test_quantity_safety_gate.py::test_project_list_uses_same_quantity_gate_instead_of_independent_sum[missing_volume]
+FAILED tests/test_quantity_safety_gate.py::test_project_list_uses_same_quantity_gate_instead_of_independent_sum[missing_dimension]
+FAILED tests/test_quantity_safety_gate.py::test_project_list_uses_same_quantity_gate_instead_of_independent_sum[mixed]
+FAILED tests/test_quantity_safety_gate.py::test_project_list_uses_same_quantity_gate_instead_of_independent_sum[unconfirmed]
+FAILED tests/test_quantity_safety_gate.py::test_project_list_uses_same_quantity_gate_instead_of_independent_sum[valid_zero]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[None-True-False]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[None-False-True]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[inf-True-False]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[inf-False-True]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[nan-True-False]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[nan-False-True]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[-1.0-True-False]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[-1.0-False-True]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[0.0-True-False]
+FAILED tests/test_quantity_safety_gate.py::test_recalculation_response_cannot_invent_held_volume[0.0-False-True]
+FAILED tests/test_quantity_safety_gate.py::test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[inf]
+FAILED tests/test_quantity_safety_gate.py::test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[nan]
+FAILED tests/test_quantity_safety_gate.py::test_nonfinite_saved_volume_is_excluded_without_export_rounding_exception[-1.0]
+FAILED tests/test_quantity_safety_gate.py::test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[-1.0]
+FAILED tests/test_quantity_safety_gate.py::test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[inf]
+FAILED tests/test_quantity_safety_gate.py::test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[nan]
+FAILED tests/test_quantity_safety_gate.py::test_unlocked_saved_geometry_area_cannot_bypass_recalculation_gate[0.0]
+44 failed, 75 passed in 12.56s

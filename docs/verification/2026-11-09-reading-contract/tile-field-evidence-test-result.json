@@ -1,0 +1,27 @@
+{
+  "test_targets": [
+    "tests/test_tile_field_evidence.py",
+    "tests/test_tile_reading_contract.py",
+    "tests/test_tiled_extraction_service.py"
+  ],
+  "exit_code": 0,
+  "passed": 116,
+  "new_field_evidence_tests": 28,
+  "warnings": 2,
+  "duration_seconds": 0.96,
+  "isolation": "docker run --rm --network none --read-only --tmpfs /tmp; repo read-only mount; database unreachable port 1; blank AI keys; no service restart or real data",
+  "checks": [
+    "AST parse passed",
+    "scoped git diff --check passed"
+  ],
+  "sha256": {
+    "backend/src/services/tiled_extraction_service.py": "56a0d28793b08f4d3f9b6e505a33feadce623f273f7ab7e24e34209ea9342e59",
+    "backend/tests/test_tile_field_evidence.py": "f043bb5b8772dc49c0d474852adfed23b5cf728d0b3e34d44ab95bbed95df19b",
+    "backend/tests/test_tile_reading_contract.py": "7c2141b6b1307c5d28fbae826904f3464450a8de30e40af216c9fa71d8942668"
+  },
+  "limits": [
+    "No live AI accuracy test",
+    "No HTTP/Celery/DB integration",
+    "Whole CI not run"
+  ]
+}

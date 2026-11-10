@@ -1,0 +1,106 @@
+{
+  "python_syntax_files": 11,
+  "python_syntax": "passed",
+  "ruff_f_exit_code": 0,
+  "ruff_f_output": "All checks passed!\n",
+  "git_diff_check_exit_code": 0,
+  "git_diff_check_output": "",
+  "backend_focused_tests": {
+    "passed": 224,
+    "exit_code": 0,
+    "seconds": 13.05
+  },
+  "frontend_typecheck": {
+    "status": "failed_existing_environment",
+    "exit_code": 2,
+    "errors": 11,
+    "details": "9 stale generated auth route references and 2 missing user-event dependencies"
+  },
+  "frontend_dom": {
+    "status": "passed",
+    "checks": 2,
+    "scope": "actual TSX with API/auth stand-ins",
+    "prior_failure": "new test incorrectly included legend; corrected to project-card scope"
+  },
+  "not_run": [
+    "full backend suite",
+    "standard frontend Vitest",
+    "Next typegen/full lint/build",
+    "live-app viewport acceptance",
+    "HTTP-to-Celery integration",
+    "3 legacy pdftotext cases"
+  ],
+  "independent_review": {
+    "status": "completed_for_local_diff",
+    "focused_passed": 224,
+    "focused_seconds": 12.83,
+    "diff_check": "passed",
+    "unresolved_p1_p2_found": false,
+    "release_approved": false,
+    "limitations": "Real SQL/PostGIS, 13 new integration cases, HTTP/Celery, full regression and frontend checks remain unverified."
+  },
+  "frontend_target_typecheck": {
+    "status": "passed",
+    "scope": "changed page, test, standard setup and real transitive imports"
+  },
+  "frontend_target_lint": {
+    "status": "passed",
+    "files": 2
+  },
+  "frontend_isolated_viewports": {
+    "status": "passed",
+    "screenshots": 4,
+    "sizes": [
+      [
+        1366,
+        900
+      ],
+      [
+        1920,
+        900
+      ]
+    ],
+    "scope": "offline static DOM from actual TSX and CSS; not Next/live API"
+  },
+  "new_http_db_cases": {
+    "passed": 13,
+    "seconds": 68.5,
+    "isolation": "unique new PostGIS database",
+    "database_deleted": false
+  },
+  "related_regression": {
+    "passed": 166,
+    "deselected": 3,
+    "seconds": 166.46,
+    "includes_new_13": true,
+    "deselection_reason": "legacy PDF cases require unavailable pdftotext"
+  },
+  "initial_verification_source_sha256": {
+    "backend/src/api/projects.py": "b9deec4f625e896173456d60d8f589078ffab1741b7d69d27ae3f56a347d0d74",
+    "backend/src/services/estimation_service.py": "59518d144aaa185cbcc2333b5e8b52c35b012c02d1835871f6de6622cd12aa13",
+    "backend/src/services/quantity_validation.py": "d872c260e770236c6fa77e5a63561749960f1494fdc221c68b7865b3dbce4fa7",
+    "backend/src/services/calculation_service.py": "252fcc4e943fb87ff919a8b3a5899e521c502aa3d98e9140a8cb46404b36d173",
+    "backend/src/services/quantity_read_service.py": "80cea0a44ed6861cb9ebad8b222042180d3e2248edc24c2e7b875c19a780cb9e",
+    "backend/src/services/import_pipeline_service.py": "c5daaeb28407b13c5c886a98741635ad48f944ff1aca3c4917b3ca7f35892422",
+    "backend/src/services/import_reading_adoption.py": "097c3b2073227ec91e37a6adb68ed3b2355d1e15a73523625a301242afd6db0e",
+    "backend/tests/test_quantity_safety_gate.py": "a4ef234c2a8cf6a60abcb77995c775a4494357f477afa1bffb881118b73c69e1",
+    "backend/tests/test_report_input_status_exports.py": "6449749a8ec6486e1aac22d70130c3dbdf9a9f54dd24e7005f22f35328d6213c",
+    "backend/tests/test_calculation_scope_contract.py": "828ba2c9f090552f0d2df1c18fbcf0375094a3144189bd7b03210aee19df40cf",
+    "backend/tests/test_calculation_input_completion.py": "359ac5ccdd5d5904f005712fc653ffec8d8df7500674caa2e6544607f9fd4cf3"
+  },
+  "final_source_sha256": {
+    "backend/src/api/projects.py": "b9deec4f625e896173456d60d8f589078ffab1741b7d69d27ae3f56a347d0d74",
+    "backend/src/services/calculation_service.py": "252fcc4e943fb87ff919a8b3a5899e521c502aa3d98e9140a8cb46404b36d173",
+    "backend/src/services/estimation_service.py": "59518d144aaa185cbcc2333b5e8b52c35b012c02d1835871f6de6622cd12aa13",
+    "backend/src/services/import_pipeline_service.py": "c5daaeb28407b13c5c886a98741635ad48f944ff1aca3c4917b3ca7f35892422",
+    "backend/src/services/import_reading_adoption.py": "097c3b2073227ec91e37a6adb68ed3b2355d1e15a73523625a301242afd6db0e",
+    "backend/src/services/quantity_read_service.py": "80cea0a44ed6861cb9ebad8b222042180d3e2248edc24c2e7b875c19a780cb9e",
+    "backend/src/services/quantity_validation.py": "d872c260e770236c6fa77e5a63561749960f1494fdc221c68b7865b3dbce4fa7",
+    "backend/tests/test_quantity_safety_gate.py": "a4ef234c2a8cf6a60abcb77995c775a4494357f477afa1bffb881118b73c69e1",
+    "backend/tests/test_report_input_status_exports.py": "8fa67b1681688ba256f522c3c514907aa6db4f2f633d6db470ea6a17b2bce513",
+    "backend/tests/test_calculation_scope_contract.py": "828ba2c9f090552f0d2df1c18fbcf0375094a3144189bd7b03210aee19df40cf",
+    "backend/tests/test_calculation_input_completion.py": "359ac5ccdd5d5904f005712fc653ffec8d8df7500674caa2e6544607f9fd4cf3",
+    "frontend/src/app/projects/page.tsx": "52f84371a1d123b29f15e055dc3a2b52b0b81aef9d552615b8adb03210f25cd6",
+    "frontend/src/app/projects/page.test.tsx": "9d9120f1971b3f7b08ac45c02e7ad4f330fc2e513870453f6eb93306fbbfbc19"
+  }
+}

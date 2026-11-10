@@ -1,0 +1,17 @@
+{
+  "existing_changes": [
+    "backend/src/db/models.py",
+    "backend/src/services/persistent_ai_budget.py"
+  ],
+  "new_sha256": {
+    "backend/src/services/preflight_dispatch.py": "7751b86494186877649d6b8a7710dd0a2407c75da9ca79c484eaf4b501eace1a",
+    "backend/src/services/fake_http_comparison.py": "b46b6616fa6122600f01ee467438ae4cdbe5409cd1c8693953c6a82418e86603",
+    "backend/tests/test_preflight_dispatch.py": "3d8a25d8089adf0d4a57b21a6a8295ad9ee677ba7eaad29d85cd78eeda0b35eb",
+    "backend/tests/test_preflight_dispatch_independent.py": "1e7f3b74476684ebfc3372c281172b6d2813c2f36098bb83cc00fe509009ffac",
+    "backend/tests/test_fake_http_comparison.py": "21c24194a840408c9b583f873a801c94ac9075a7b80aee18c605b10acbf2c516",
+    "backend/alembic/versions/20261110_preflight_dispatch.py": "8cb70a247e229dbf8f0dd87d36bcf0d6155e84e00493ba1816976fa2b24b1c71"
+  },
+  "ast": "passed",
+  "diff_exit": 0,
+  "diff_output": ""
+}

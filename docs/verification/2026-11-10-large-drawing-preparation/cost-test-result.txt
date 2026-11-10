@@ -1,0 +1,17 @@
+test_bad_numeric (test_cost_plan.CostPlanTests.test_bad_numeric) ... ok
+test_integer_edge (test_cost_plan.CostPlanTests.test_integer_edge) ... ok
+test_legacy_cap_insufficient (test_cost_plan.CostPlanTests.test_legacy_cap_insufficient) ... ok
+test_no_live_authorization (test_cost_plan.CostPlanTests.test_no_live_authorization) ... ok
+test_per_call (test_cost_plan.CostPlanTests.test_per_call) ... ok
+test_reject_3072 (test_cost_plan.CostPlanTests.test_reject_3072) ... ok
+test_reject_token_even_within_edge (test_cost_plan.CostPlanTests.test_reject_token_even_within_edge) ... ok
+test_scenarios (test_cost_plan.CostPlanTests.test_scenarios) ... ok
+test_two_pages (test_cost_plan.CostPlanTests.test_two_pages) ... ok
+test_unknown_price (test_cost_plan.CostPlanTests.test_unknown_price) ... ok
+test_visual_native (test_cost_plan.CostPlanTests.test_visual_native) ... ok
+test_visual_padding (test_cost_plan.CostPlanTests.test_visual_padding) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.001s
+
+OK

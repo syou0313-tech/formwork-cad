@@ -1,0 +1,1325 @@
+{
+  "note": "Actual backend serializer; guarded inspections are explicitly mocked synthetic snapshots, not DB/source authentication.",
+  "shared": {
+    "schema_version": "independent-reading-review-preview-v1",
+    "session_id": "synthetic-session",
+    "session_version": 1,
+    "status": "unresolved",
+    "authority": "proposal_only",
+    "confirmation": "unconfirmed",
+    "adoption_permitted": false,
+    "requires_review": true,
+    "independent_rereading_verified": false,
+    "provenance_status": "synthetic_assertions",
+    "preview": {
+      "schema_version": "independent-reading-comparison-v1",
+      "status": "unresolved",
+      "authority": "proposal_only",
+      "confirmation": "unconfirmed",
+      "adoption_permitted": false,
+      "requires_review": true,
+      "independent_rereading_verified": false,
+      "provenance_status": "synthetic_assertions",
+      "issues": [
+        {
+          "code": "synthetic_assertions_not_independent_rereading",
+          "severity": "blocker",
+          "role": "review",
+          "entity_id": null,
+          "field": null,
+          "candidate_observation_ids": [],
+          "review_observation_ids": [],
+          "candidate_value": null,
+          "review_value": null,
+          "evidence_ids": [],
+          "evidence_refs": []
+        }
+      ],
+      "summary": {
+        "candidate_instances": 2,
+        "review_instances": 2,
+        "issue_count": 1,
+        "comparison_status": "matched",
+        "independent_rereading_verified": false
+      },
+      "correspondence": {
+        "schema_version": "drawing-correspondence-v1",
+        "confirmation": "unconfirmed",
+        "authority": "proposal_only",
+        "requires_review": true,
+        "geometry_status": "unavailable",
+        "member_types": [
+          {
+            "id": "c-type",
+            "entity_id": "type-B7",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e1"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 400,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 700,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "section-x",
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "section-y",
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "c-instance",
+            "entity_id": "physical-B7-1",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "c-type"
+            ]
+          },
+          {
+            "id": "c-instance-other",
+            "entity_id": "physical-B7-2",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "c-type"
+            ]
+          }
+        ],
+        "source_manifest": [
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page_count": 3,
+            "revision_id": "release-A",
+            "scope_id": "scope-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "c-e1",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 1,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "c-e2",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 2,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "c-e3",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 3,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3."
+          }
+        ],
+        "candidates": [
+          {
+            "instance_observation_id": "c-instance",
+            "instance_id": "physical-B7-1",
+            "status": "proposed",
+            "member_type_observation_id": "c-type",
+            "member_type_id": "type-B7",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "c-type"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "c-type",
+                "member_type_id": "type-B7",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "c-e1",
+                  "c-e2"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          },
+          {
+            "instance_observation_id": "c-instance-other",
+            "instance_id": "physical-B7-2",
+            "status": "proposed",
+            "member_type_observation_id": "c-type",
+            "member_type_id": "type-B7",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "c-type"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "c-type",
+                "member_type_id": "type-B7",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "c-e1",
+                  "c-e2"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          }
+        ],
+        "duplicate_observations": [],
+        "unreferenced_type_observation_ids": []
+      },
+      "independent_review": {
+        "schema_version": "independent-reading-observations-v1",
+        "correspondence_digest": "59e5b9310d8bb0681352442cdf096464cfd3918a2b62f2b8edcff5bf5071d801",
+        "review_id": "synthetic-review",
+        "origin": {
+          "kind": "synthetic_fixture",
+          "method": "Independent literal fixture, not copied candidate output",
+          "derived_from_candidates": false
+        },
+        "source_manifest": [
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page_count": 3,
+            "revision_id": "release-A",
+            "scope_id": "scope-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "r-e1",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 1,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "r-e2",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 2,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "r-e3",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 3,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3."
+          }
+        ],
+        "member_types": [
+          {
+            "id": "r-type",
+            "entity_id": "type-B7",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "r-e1"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "r-e1"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "r-e1"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "r-e1"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "r-e1"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 400,
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 700,
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "section-x",
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "section-y",
+                "evidence_ids": [
+                  "r-e1"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "r-instance",
+            "entity_id": "physical-B7-1",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "r-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "r-type"
+            ]
+          },
+          {
+            "id": "r-instance-other",
+            "entity_id": "physical-B7-2",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "r-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "r-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "r-type"
+            ]
+          }
+        ],
+        "coverage": [
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 1,
+            "state": "complete",
+            "evidence_ids": [
+              "r-e1"
+            ]
+          },
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 2,
+            "state": "complete",
+            "evidence_ids": [
+              "r-e2"
+            ]
+          },
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 3,
+            "state": "complete",
+            "evidence_ids": [
+              "r-e3"
+            ]
+          }
+        ]
+      },
+      "quantity_preview": null,
+      "evidence": [
+        {
+          "evidence_id": "c-e1",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 1,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": "c-type",
+          "observation_ids": [
+            "c-type"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "c-e2",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 2,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [
+            "c-instance",
+            "c-instance-other"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "c-e3",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 3,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "r-e1",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 1,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": "r-type",
+          "observation_ids": [
+            "r-type"
+          ],
+          "origin": "review"
+        },
+        {
+          "evidence_id": "r-e2",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 2,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [
+            "r-instance",
+            "r-instance-other"
+          ],
+          "origin": "review"
+        },
+        {
+          "evidence_id": "r-e3",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 3,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [],
+          "origin": "review"
+        }
+      ],
+      "limitations": [
+        "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+        "origin_reviewer_and_coverage_assertions_not_authenticated",
+        "matching_values_never_establish_reading_accuracy_or_human_approval",
+        "no_quantity_persistence_adoption_or_harness_stage_progress",
+        "source_may_change_after_final_inspect"
+      ]
+    },
+    "unresolved_reasons": [
+      "synthetic_assertions_not_independent_rereading"
+    ],
+    "source_check": "verified_before_and_after_preview",
+    "checkpoint_status": "UNCONFIRMED",
+    "binding": {
+      "session_id": "synthetic-session",
+      "version": 1,
+      "generation": 1,
+      "status": "PENDING",
+      "checkpoint_status": "UNCONFIRMED",
+      "request_digest": "59e5b9310d8bb0681352442cdf096464cfd3918a2b62f2b8edcff5bf5071d801",
+      "payload_digest": "baf2c8bae86ee2858da8a7e4a586fbfdc03ceabce8ae33aa731af86c53d50345"
+    },
+    "limitations": [
+      "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+      "origin_reviewer_and_coverage_assertions_not_authenticated",
+      "matching_values_never_establish_reading_accuracy_or_human_approval",
+      "no_quantity_persistence_adoption_or_harness_stage_progress",
+      "source_may_change_after_final_inspect"
+    ]
+  },
+  "absent": {
+    "schema_version": "independent-reading-review-preview-v1",
+    "session_id": "synthetic-session",
+    "session_version": 1,
+    "status": "unresolved",
+    "authority": "proposal_only",
+    "confirmation": "unconfirmed",
+    "adoption_permitted": false,
+    "requires_review": true,
+    "independent_rereading_verified": false,
+    "provenance_status": "absent",
+    "preview": {
+      "schema_version": "independent-reading-comparison-v1",
+      "status": "unresolved",
+      "authority": "proposal_only",
+      "confirmation": "unconfirmed",
+      "adoption_permitted": false,
+      "requires_review": true,
+      "independent_rereading_verified": false,
+      "provenance_status": "absent",
+      "issues": [
+        {
+          "code": "independent_review_not_supplied",
+          "severity": "blocker",
+          "role": "review",
+          "entity_id": null,
+          "field": null,
+          "candidate_observation_ids": [],
+          "review_observation_ids": [],
+          "candidate_value": null,
+          "review_value": null,
+          "evidence_ids": [],
+          "evidence_refs": []
+        }
+      ],
+      "summary": {
+        "candidate_instances": 2,
+        "review_instances": null,
+        "issue_count": 1,
+        "comparison_status": "not_compared",
+        "independent_rereading_verified": false
+      },
+      "correspondence": {
+        "schema_version": "drawing-correspondence-v1",
+        "confirmation": "unconfirmed",
+        "authority": "proposal_only",
+        "requires_review": true,
+        "geometry_status": "unavailable",
+        "member_types": [
+          {
+            "id": "c-type",
+            "entity_id": "type-B7",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e1"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e1"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 400,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 700,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "section-x",
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "section-y",
+                "evidence_ids": [
+                  "c-e1"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "c-instance",
+            "entity_id": "physical-B7-1",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "c-type"
+            ]
+          },
+          {
+            "id": "c-instance-other",
+            "entity_id": "physical-B7-2",
+            "source": {
+              "document_id": "synthetic-drawing",
+              "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B7",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "2F",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "release-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "scope-A",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "c-e2"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X2/Y3",
+              "evidence_ids": [
+                "c-e2"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "c-type"
+            ]
+          }
+        ],
+        "source_manifest": [
+          {
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page_count": 3,
+            "revision_id": "release-A",
+            "scope_id": "scope-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "c-e1",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 1,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "c-e2",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 2,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3."
+          },
+          {
+            "id": "c-e3",
+            "document_id": "synthetic-drawing",
+            "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+            "page": 3,
+            "region": [
+              0.1,
+              0.2,
+              0.8,
+              0.9
+            ],
+            "text_quote": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3."
+          }
+        ],
+        "candidates": [
+          {
+            "instance_observation_id": "c-instance",
+            "instance_id": "physical-B7-1",
+            "status": "proposed",
+            "member_type_observation_id": "c-type",
+            "member_type_id": "type-B7",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "c-type"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "c-type",
+                "member_type_id": "type-B7",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "c-e1",
+                  "c-e2"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          },
+          {
+            "instance_observation_id": "c-instance-other",
+            "instance_id": "physical-B7-2",
+            "status": "proposed",
+            "member_type_observation_id": "c-type",
+            "member_type_id": "type-B7",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "c-type"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "c-type",
+                "member_type_id": "type-B7",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "c-e1",
+                  "c-e2"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          }
+        ],
+        "duplicate_observations": [],
+        "unreferenced_type_observation_ids": []
+      },
+      "independent_review": null,
+      "quantity_preview": null,
+      "evidence": [
+        {
+          "evidence_id": "c-e1",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 1,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 1: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": "c-type",
+          "observation_ids": [
+            "c-type"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "c-e2",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 2,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 2: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [
+            "c-instance",
+            "c-instance-other"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "c-e3",
+          "drawing_id": "synthetic-drawing",
+          "source_sha256": "6666666666666666666666666666666666666666666666666666666666666666",
+          "page": 3,
+          "bbox": [
+            0.1,
+            0.2,
+            0.8,
+            0.9
+          ],
+          "text": "SYNTHETIC page 3: B7 400 x 700; 2F; X2/Y3.",
+          "observation_id": null,
+          "observation_ids": [],
+          "origin": "candidate"
+        }
+      ],
+      "limitations": [
+        "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+        "origin_reviewer_and_coverage_assertions_not_authenticated",
+        "matching_values_never_establish_reading_accuracy_or_human_approval",
+        "no_quantity_persistence_adoption_or_harness_stage_progress",
+        "source_may_change_after_final_inspect"
+      ]
+    },
+    "unresolved_reasons": [
+      "independent_review_not_supplied"
+    ],
+    "source_check": "verified_before_and_after_preview",
+    "checkpoint_status": "UNCONFIRMED",
+    "binding": {
+      "session_id": "synthetic-session",
+      "version": 1,
+      "generation": 1,
+      "status": "PENDING",
+      "checkpoint_status": "UNCONFIRMED",
+      "request_digest": "59e5b9310d8bb0681352442cdf096464cfd3918a2b62f2b8edcff5bf5071d801",
+      "payload_digest": "baf2c8bae86ee2858da8a7e4a586fbfdc03ceabce8ae33aa731af86c53d50345"
+    },
+    "limitations": [
+      "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+      "origin_reviewer_and_coverage_assertions_not_authenticated",
+      "matching_values_never_establish_reading_accuracy_or_human_approval",
+      "no_quantity_persistence_adoption_or_harness_stage_progress",
+      "source_may_change_after_final_inspect"
+    ]
+  }
+}

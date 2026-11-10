@@ -1,0 +1,2 @@
+FROM formwork-cad-backend:latest
+RUN pip install --no-cache-dir --no-deps pypdf==7.0.0

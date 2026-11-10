@@ -1,0 +1,6 @@
+{
+  "transaction_read_only": "on",
+  "identified_target_count": 1,
+  "login_checks": [],
+  "verification_error_types": []
+}

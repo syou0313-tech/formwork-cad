@@ -1,0 +1,79 @@
+{
+  "ghsa_id": "GHSA-p3m5-59mp-jv5r",
+  "cve_id": "CVE-2026-94482",
+  "url": "https://api.github.com/advisories/GHSA-p3m5-59mp-jv5r",
+  "html_url": "https://github.com/advisories/GHSA-p3m5-59mp-jv5r",
+  "summary": "Next.js: Denial of Service in App Router using Server Actions",
+  "description": "## Impact\n\nCrafted requests targeting Next.js applications using App Router with at least one Server Action can lead to excessive CPU usage blocking processing of further requests in the same process.\n\n## Workarounds\n\nNo workaround exists besides upgrading. Applications using Pages Router or not using Server Actions are not vulnerable.",
+  "type": "reviewed",
+  "severity": "high",
+  "repository_advisory_url": "https://api.github.com/repos/vercel/next.js/security-advisories/GHSA-p3m5-59mp-jv5r",
+  "source_code_location": "https://github.com/vercel/next.js",
+  "identifiers": [
+    {
+      "value": "GHSA-p3m5-59mp-jv5r",
+      "type": "GHSA"
+    },
+    {
+      "value": "CVE-2026-94482",
+      "type": "CVE"
+    }
+  ],
+  "references": [
+    "https://github.com/vercel/next.js/security/advisories/GHSA-p3m5-59mp-jv5r",
+    "https://github.com/vercel/next.js/releases/tag/v15.5.28",
+    "https://github.com/vercel/next.js/releases/tag/v16.4.1",
+    "https://github.com/advisories/GHSA-p3m5-59mp-jv5r"
+  ],
+  "published_at": "2026-10-22T15:50:34Z",
+  "updated_at": "2026-10-22T15:50:35Z",
+  "github_reviewed_at": "2026-10-22T15:50:34Z",
+  "nvd_published_at": null,
+  "withdrawn_at": null,
+  "vulnerabilities": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "next"
+      },
+      "vulnerable_version_range": ">= 13.0.0, <= 15.5.27",
+      "first_patched_version": "15.5.28",
+      "vulnerable_functions": []
+    },
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "next"
+      },
+      "vulnerable_version_range": ">= 16.0.0, <= 16.4.0",
+      "first_patched_version": "16.4.1",
+      "vulnerable_functions": []
+    }
+  ],
+  "cvss_severities": {
+    "cvss_v3": {
+      "vector_string": null,
+      "score": 0.0
+    },
+    "cvss_v4": {
+      "vector_string": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+      "score": 8.2
+    }
+  },
+  "cwes": [
+    {
+      "cwe_id": "CWE-770",
+      "name": "Allocation of Resources Without Limits or Throttling"
+    }
+  ],
+  "credits": [],
+  "comments": 1,
+  "cvss": {
+    "vector_string": null,
+    "score": null
+  },
+  "epss": {
+    "percentage": 0.00386,
+    "percentile": 0.32737
+  }
+}

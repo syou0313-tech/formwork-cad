@@ -1,0 +1,26 @@
+{
+  "syntax": "passed",
+  "ruff_critical_exit": 0,
+  "files": [
+    "src/services/member_evidence_review.py",
+    "src/services/member_input_review.py",
+    "src/services/extraction_validation_service.py",
+    "src/services/quantity_validation.py",
+    "src/services/calculation_service.py",
+    "src/services/estimation_service.py",
+    "src/services/quantity_read_service.py",
+    "src/services/calculation_scope_review.py",
+    "src/services/audit_report_service.py",
+    "src/services/snapshot_service.py",
+    "src/api/members.py",
+    "src/api/projects.py",
+    "src/api/grids.py",
+    "src/api/operation_log.py",
+    "src/api/ai_agent_api.py",
+    "src/api/floors.py"
+  ],
+  "limitations": [
+    "Critical Python rules only; full CI/build not run.",
+    "New-file full style lint tracked separately."
+  ]
+}

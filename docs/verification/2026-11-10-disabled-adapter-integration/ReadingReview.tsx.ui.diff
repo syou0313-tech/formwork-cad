@@ -1,0 +1,90 @@
+--- /tmp/formwork-disabled-ui-baseline-4fulf1kt/frontend/src/features/reading-review/ReadingReview.tsx	2026-11-10 00:00:53.485862454 +0900
++++ /home/syou/Projects/formwork-cad/frontend/src/features/reading-review/ReadingReview.tsx	2026-11-10 03:57:03.435425993 +0900
+@@ -11,8 +11,10 @@
+ import { useUndoRedo } from '@/hooks/useUndoRedo';
+ import { calculationApi, membersApi, readingReviewApi, type ReadingReviewData } from '@/services/api';
+ import { useProjectStore } from '@/store/useProjectStore';
++import { useAuthStore } from '@/store/useAuthStore';
+ import type { Member } from '@/store/useProjectStore';
+-import { ReadingDrawing, type DrawingMark } from './ReadingDrawing';
++import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
++import { LocalTrialPreparation } from './LocalTrialPreparation';
+ import {
+     buildRows, changesFor, changesForAll, displayNumber, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
+ } from './readingReviewModel';
+@@ -46,11 +48,14 @@
+ }
+ 
+ export function ReadingReview({ projectId }: { projectId: string }) {
+-    return <ReadingReviewScope key={projectId} projectId={projectId} />;
++    const user = useAuthStore(s => s.user);
++    // Auth changes invalidate outstanding requests even when project/floor IDs are reused.
++    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null]);
++    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} />;
+ }
+ 
+-function ReadingReviewScope({ projectId }: { projectId: string }) {
+-    useProjectLoading({ projectId });
++function ReadingReviewScope({ projectId, identityKey }: { projectId: string; identityKey: string }) {
++    const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey });
+     useUndoRedo();
+     const project = useProjectStore(s => s.currentProject);
+     const floorId = useProjectStore(s => s.currentFloorId);
+@@ -61,7 +66,7 @@
+     const softDeleteMember = useProjectStore(s => s.softDeleteMember);
+     const { isCalculating, calculationProgress, handleCalculate } = useCalculation({ projectId });
+ 
+-    const floor = project?.id === projectId ? project.floors.find(candidate => candidate.id === floorId) : undefined;
++    const floor = isProjectReady && project?.id === projectId ? project.floors.find(candidate => candidate.id === floorId) : undefined;
+     const members = useMemo(() => (floor?.members ?? []) as Member[], [floor?.members]);
+     const [reviewResult, setReviewResult] = useState<{ scope: string; data: ReadingReviewData } | null>(null);
+     const [selectedKey, setSelectedKey] = useState<string | null>(null);
+@@ -75,6 +80,10 @@
+     const signature = useMemo(() => JSON.stringify(members), [members]);
+     const scope = JSON.stringify([projectId, floorId, signature]);
+     const data = reviewResult?.scope === scope ? reviewResult.data : null;
++    const [drawingDisplay, setDrawingDisplay] = useState<{ source: ReadingReviewData | null; state: ReadingImageState } | null>(null);
++    // Bind image events to the exact response object, not only a reusable URL.
++    const imageState = drawingDisplay?.source === data ? drawingDisplay.state : data?.drawing ? 'loading' : 'unavailable';
++    const onImageStateChange = useCallback((state: ReadingImageState) => setDrawingDisplay({ source: data, state }), [data]);
+     useEffect(() => {
+         const request = ++latestRequest.current;
+         setReviewResult(null);
+@@ -115,6 +124,7 @@
+     const loadQuantities = useCallback(() => {
+         const request = ++quantityRequest.current;
+         setQuantityResult(null);
++        if (!isProjectReady) return Promise.resolve();
+         return calculationApi.get(projectId).then(result => {
+             if (!mounted.current || quantityRequest.current !== request || activeScope.current !== scope) return;
+             const next: ReviewQuantities = {};
+@@ -131,7 +141,7 @@
+                 notifyApiError(error, { fallback: '数量を読めませんでした' });
+             }
+         });
+-    }, [projectId, scope]);
++    }, [projectId, scope, isProjectReady]);
+     useEffect(() => { void loadQuantities(); }, [loadQuantities]);
+     const counts = useMemo(() => {
+         const result = [0, 0, 0, 0];
+@@ -368,7 +378,7 @@
+         </React.Fragment>;
+     };
+ 
+-    if (!project || project.id !== projectId) return <main className="flex h-screen items-center justify-center text-zinc-400">読み込んでいます…</main>;
++    if (!isProjectReady || !project || project.id !== projectId) return <main className="flex h-screen items-center justify-center text-zinc-400">読み込んでいます…</main>;
+ 
+     return <main className="flex h-screen flex-col bg-zinc-950 text-zinc-100" aria-label="読取確認画面">
+         <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-3 py-1.5">
+@@ -400,9 +410,10 @@
+                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
+             </span>
+         </header>
++        <LocalTrialPreparation projectId={projectId} data={data} imageState={imageState} />
+         <div className="flex min-h-0 flex-1">
+             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>
+-                <ReadingDrawing imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
++                <ReadingDrawing onImageStateChange={onImageStateChange} imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
+                     missing={data?.missing_symbols ?? []}
+                     onSelectMember={id => {
+                         const owner = rows.find(row => row.members.some(member => member.id === id));

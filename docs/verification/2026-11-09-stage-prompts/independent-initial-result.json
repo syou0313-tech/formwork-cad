@@ -1,0 +1,52 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--pull",
+    "never",
+    "--network",
+    "none",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--name",
+    "fw-stage-adversarial-6d1888a4",
+    "--mount",
+    "type=bind,source=/home/syou/Projects/formwork-cad/backend,target=/app,readonly",
+    "--workdir",
+    "/app",
+    "-e",
+    "PYTHONPATH=/app",
+    "-e",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "-e",
+    "GEMINI_API_KEY=",
+    "-e",
+    "ANTHROPIC_API_KEY=",
+    "-e",
+    "OPENAI_API_KEY=",
+    "-e",
+    "DATABASE_URL=postgresql+asyncpg://invalid:invalid@127.0.0.1:1/never_access",
+    "--entrypoint",
+    "python",
+    "formwork-cad-backend",
+    "-B",
+    "-c",
+    "import shutil,pytest; shutil.copy('/app/tests/test_import_stage_adversarial.py','/tmp/test_import_stage_adversarial.py'); raise SystemExit(pytest.main(['/tmp/test_import_stage_adversarial.py','-q','-p','no:cacheprovider','--confcutdir=/tmp','--tb=short']))"
+  ],
+  "exit_code": 0,
+  "source_unchanged": true,
+  "sha256_before": {
+    "backend/src/services/import_stage_prompts.py": "3f408b56c62bee6583dfc676b29db60957fe3f64bdb149ccfd01b9648de830b7",
+    "backend/src/services/import_stage_adapter.py": "280f365fe307a7d9b1e4a52686b8fe580d979b82d28a8d59881598c4028538f7",
+    "backend/src/services/import_harness_service.py": "9994bf134ee5dfe28326cfcc678c16359794f4ebce00f950c7e1902714f2d5b3",
+    "backend/tests/test_import_stage_adversarial.py": "912655ff7ce8cf7c66deba4e45cb74169a785a3fb3a6a9ee06d79ce54beeec43"
+  },
+  "sha256_after": {
+    "backend/src/services/import_stage_prompts.py": "3f408b56c62bee6583dfc676b29db60957fe3f64bdb149ccfd01b9648de830b7",
+    "backend/src/services/import_stage_adapter.py": "280f365fe307a7d9b1e4a52686b8fe580d979b82d28a8d59881598c4028538f7",
+    "backend/src/services/import_harness_service.py": "9994bf134ee5dfe28326cfcc678c16359794f4ebce00f950c7e1902714f2d5b3",
+    "backend/tests/test_import_stage_adversarial.py": "912655ff7ce8cf7c66deba4e45cb74169a785a3fb3a6a9ee06d79ce54beeec43"
+  }
+}

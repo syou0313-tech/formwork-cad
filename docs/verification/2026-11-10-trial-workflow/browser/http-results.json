@@ -1,0 +1,278 @@
+{
+  "workspace": "/tmp/formwork-trial-http-browser-zJbYZs",
+  "source_hashes": {
+    "features/reading-review/LocalTrialPreparation.tsx": "ade07ad5cb916ec60bdef48cc6072162c0b74d38f93c33b3e4a8e03e688af6d6",
+    "features/reading-review/LocalTrialWorkflow.tsx": "aa97484ec1002c84018984986c6b36a7991483359859390103e386958df4435f",
+    "features/reading-review/TrialRegionSelector.tsx": "cd7eae00acb558b18c9285e78c2e77114fd30abf24d58acf4858eca39fa7fc85",
+    "features/reading-review/localTrialPreparation.ts": "f6cd8c159412947cc65879f1cb62d2f0649b2ec1379e2a77b27da6d9df9d0d48",
+    "services/api.ts": "f88622a2535354e04015df92fd32c41165d5d6c076b7a75afb885a5487f5c484",
+    "constants/errorMessages.ts": "c24a9c7b15157f2373a15e0f25061f242251f589d6e955906d87bf48e32c5742",
+    "app/globals.css": "874e8767e08f9f8d17cd2b467806023c0d9344acf9e43a7414d00cd4110107ae"
+  },
+  "checks": [
+    {
+      "width": 1366,
+      "name": "authenticated-original-image",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "real-preview-api",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "real-immutable-crop-and-cost",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "real-explicit-approval",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "http-celery-review-result",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "no-horizontal-overflow",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "one-execution-request",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "authenticated-original-image",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "real-preview-api",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "real-immutable-crop-and-cost",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "real-explicit-approval",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "http-celery-review-result",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "no-horizontal-overflow",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "one-execution-request",
+      "passed": true
+    }
+  ],
+  "page_errors": [],
+  "blocked_requests": [],
+  "api_requests": [
+    {
+      "width": 1366,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7/drawings/5b60f08e-dedb-4e5e-b46b-47ca62524ed0/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preview",
+      "method": "POST"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations",
+      "method": "POST"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/images/0",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/approval",
+      "method": "POST"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/execute",
+      "method": "POST"
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7/drawings/5b60f08e-dedb-4e5e-b46b-47ca62524ed0/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preview",
+      "method": "POST"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations",
+      "method": "POST"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/images/0",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/approval",
+      "method": "POST"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/execute",
+      "method": "POST"
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e",
+      "method": "GET"
+    }
+  ],
+  "api_responses": [
+    {
+      "width": 1366,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7/drawings/5b60f08e-dedb-4e5e-b46b-47ca62524ed0/pages/1/image",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preview",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/images/0",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/approval",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549/execute",
+      "status": 202
+    },
+    {
+      "width": 1366,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/a53a71aa-9c40-4f45-93c7-4c088601f549",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7/drawings/5b60f08e-dedb-4e5e-b46b-47ca62524ed0/pages/1/image",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preview",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/images/0",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/approval",
+      "status": 200
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e/execute",
+      "status": 202
+    },
+    {
+      "width": 1920,
+      "path": "/api/floors/b5a2b768-90ec-49fc-b2cb-74c32bee5874/local-trial-preparations/c691cba7-00c1-48c5-90e9-6e2749322f7e",
+      "status": 200
+    }
+  ],
+  "real_provider_requests": 0,
+  "customer_files_used": false,
+  "internal_network": true,
+  "source_unchanged": true,
+  "snapshot_matches": true,
+  "exit_code": 0,
+  "database_checks": [
+    {
+      "trial_id": "a53a71aa-9c40-4f45-93c7-4c088601f549",
+      "status": "review_ready",
+      "attempt_count": 3,
+      "attempt_states": [
+        "estimated",
+        "estimated",
+        "estimated"
+      ],
+      "committed_usd": "22.839680000000000000000000",
+      "quantity_adoption": false,
+      "member_count": 0,
+      "payload_digests": [
+        "e60933b3ba6cc9e9930de490de0de9819e0c2a5df83c5acd2abd3b158cb94d13",
+        "9a06943bb7bca52e962c838d4d9d4933f62c8c6974c6c441354f99f3232e940c",
+        "e6b87e3bd37f8961bd41b0641990b261adb891a191e474613e0df0a218e2a278"
+      ]
+    },
+    {
+      "trial_id": "c691cba7-00c1-48c5-90e9-6e2749322f7e",
+      "status": "review_ready",
+      "attempt_count": 3,
+      "attempt_states": [
+        "estimated",
+        "estimated",
+        "estimated"
+      ],
+      "committed_usd": "22.839680000000000000000000",
+      "quantity_adoption": false,
+      "member_count": 0,
+      "payload_digests": [
+        "e60933b3ba6cc9e9930de490de0de9819e0c2a5df83c5acd2abd3b158cb94d13",
+        "9a06943bb7bca52e962c838d4d9d4933f62c8c6974c6c441354f99f3232e940c",
+        "e6b87e3bd37f8961bd41b0641990b261adb891a191e474613e0df0a218e2a278"
+      ]
+    }
+  ],
+  "browser_trial_attempts": 6,
+  "transport_requests_after": 12,
+  "transport_prior_count_from_root_verification": 6,
+  "transport_increment_matches_trial_attempts": true
+}

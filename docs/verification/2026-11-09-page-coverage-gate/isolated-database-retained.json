@@ -1,0 +1,14 @@
+{
+  "database": "formwork_test_page_gate_20261109_081142_debf72",
+  "bytes": 38292627,
+  "other_connections": 0,
+  "tables": [
+    "member_snapshots",
+    "spatial_ref_sys"
+  ],
+  "synthetic_row_counts": {
+    "member_snapshots": 2
+  },
+  "database_deleted": false,
+  "actual_project_data_used": false
+}

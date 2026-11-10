@@ -1,0 +1,196 @@
+{
+  "passed": true,
+  "types": {
+    "passed": true,
+    "source_files": 654,
+    "errors": []
+  },
+  "lint": {
+    "passed": true,
+    "errors": 0,
+    "warnings": 0
+  },
+  "source_hashes_before": {
+    "frontend/src/features/independent-review/IndependentReviewDemo.tsx": "0009d60f711e80b8e078fc8b74203efb8ab40b0639cd4de4857fe933e2ae71dd",
+    "frontend/src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx": "cf2c39900010c96e7d9cd9da21422f4a2e1286902ef59f7726010d40e18993c2",
+    "frontend/src/features/independent-review/IndependentReviewPreview.test.tsx": "7042dbb7b3bdcbf685b38ac09728afcff714e9d237accaa3d0508b2aeb32a6f5",
+    "frontend/src/features/independent-review/IndependentReviewPreview.tsx": "eab9e36be30f18182afcc0e15949c45c5059779a868c291ab9f6a682a3a92130",
+    "frontend/src/features/independent-review/independentReviewFixture.ts": "7f6ab5a81be29fbd2a5da19066921e905f39b718f30165cc1ea07e6045549c0e",
+    "frontend/src/features/independent-review/independentReviewGate.ts": "9c00e15ed9857a34908d40c8927531e61c722046a68b5970fa790ab36a47757d",
+    "frontend/src/features/independent-review/independentReviewModel.test.ts": "b79f0e6cc04ba5cdb3248668d1faf3bbf49907d20796a6081d895dab0b811dfe",
+    "frontend/src/features/independent-review/independentReviewModel.ts": "c2378d0ef1acd87b824039518029b375fa59f3b7cc01ce194ab4da19dea95bee",
+    "frontend/src/features/independent-review/independentReviewTypes.ts": "a4166fb70ad3cbe50215097b8d829fddf5b5d5d1070199ff91b51b8f8d98f1e5",
+    "frontend/src/app/dev/independent-review/page.tsx": "8c4e1bc1ee7dfd3c864a3c348fef82e6d66086194270c2523d1d3aa4676e115a"
+  },
+  "source_hashes_after": {
+    "frontend/src/features/independent-review/IndependentReviewDemo.tsx": "0009d60f711e80b8e078fc8b74203efb8ab40b0639cd4de4857fe933e2ae71dd",
+    "frontend/src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx": "cf2c39900010c96e7d9cd9da21422f4a2e1286902ef59f7726010d40e18993c2",
+    "frontend/src/features/independent-review/IndependentReviewPreview.test.tsx": "7042dbb7b3bdcbf685b38ac09728afcff714e9d237accaa3d0508b2aeb32a6f5",
+    "frontend/src/features/independent-review/IndependentReviewPreview.tsx": "eab9e36be30f18182afcc0e15949c45c5059779a868c291ab9f6a682a3a92130",
+    "frontend/src/features/independent-review/independentReviewFixture.ts": "7f6ab5a81be29fbd2a5da19066921e905f39b718f30165cc1ea07e6045549c0e",
+    "frontend/src/features/independent-review/independentReviewGate.ts": "9c00e15ed9857a34908d40c8927531e61c722046a68b5970fa790ab36a47757d",
+    "frontend/src/features/independent-review/independentReviewModel.test.ts": "b79f0e6cc04ba5cdb3248668d1faf3bbf49907d20796a6081d895dab0b811dfe",
+    "frontend/src/features/independent-review/independentReviewModel.ts": "c2378d0ef1acd87b824039518029b375fa59f3b7cc01ce194ab4da19dea95bee",
+    "frontend/src/features/independent-review/independentReviewTypes.ts": "a4166fb70ad3cbe50215097b8d829fddf5b5d5d1070199ff91b51b8f8d98f1e5",
+    "frontend/src/app/dev/independent-review/page.tsx": "8c4e1bc1ee7dfd3c864a3c348fef82e6d66086194270c2523d1d3aa4676e115a"
+  },
+  "source_stable": true,
+  "checks": [
+    {
+      "scenario": "issues",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-issues-1366x900.png"
+    },
+    {
+      "scenario": "matched",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-matched-1366x900.png"
+    },
+    {
+      "scenario": "unavailable",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-unavailable-1366x900.png"
+    },
+    {
+      "scenario": "stale",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-stale-1366x900.png"
+    },
+    {
+      "scenario": "paused",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-paused-1366x900.png"
+    },
+    {
+      "scenario": "loading",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-loading-1366x900.png"
+    },
+    {
+      "scenario": "error",
+      "viewport": [
+        1366,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-error-1366x900.png"
+    },
+    {
+      "scenario": "interactive-navigation-and-invalidation",
+      "viewport": [
+        1366,
+        900
+      ],
+      "page_errors": [],
+      "console_errors": [],
+      "write_requests": [],
+      "external_requests": [],
+      "requests": 3
+    },
+    {
+      "scenario": "issues",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-issues-1920x900.png"
+    },
+    {
+      "scenario": "matched",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-matched-1920x900.png"
+    },
+    {
+      "scenario": "unavailable",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-unavailable-1920x900.png"
+    },
+    {
+      "scenario": "stale",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-stale-1920x900.png"
+    },
+    {
+      "scenario": "paused",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-paused-1920x900.png"
+    },
+    {
+      "scenario": "loading",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-loading-1920x900.png"
+    },
+    {
+      "scenario": "error",
+      "viewport": [
+        1920,
+        900
+      ],
+      "horizontal_overflow": false,
+      "screenshot": "preview-error-1920x900.png"
+    },
+    {
+      "scenario": "interactive-navigation-and-invalidation",
+      "viewport": [
+        1920,
+        900
+      ],
+      "page_errors": [],
+      "console_errors": [],
+      "write_requests": [],
+      "external_requests": [],
+      "requests": 3
+    }
+  ],
+  "limitations": [
+    "Hydrated actual React component in isolated Vite bundle, not Next route/auth integration.",
+    "No real drawing, API, Celery, project database or deployed service.",
+    "External font imports omitted; existing project Tailwind/global CSS used.",
+    "No quantity rendering/adoption or real source image inspection."
+  ]
+}

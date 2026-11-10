@@ -1,0 +1,16 @@
+{
+  "kind": "actual_current_service_read_after_user_recalculation",
+  "http_request_used": false,
+  "read_only": true,
+  "save_history": false,
+  "member_count": 66,
+  "missing_stored_volume_count": 0,
+  "calculated_zero_volume_count": 0,
+  "total_concrete_volume_positive": true,
+  "completion": {
+    "status": "partial",
+    "calculated_count": 41,
+    "excluded_count": 25,
+    "unconfirmed_count": 66
+  }
+}

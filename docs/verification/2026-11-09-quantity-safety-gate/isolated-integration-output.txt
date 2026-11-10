@@ -1,0 +1,3 @@
+ISOLATED_GUARD database=formwork_test_safety_gate_20261109_072725_36c545; 13 cases; connection termination disabled
+.............                                                            [100%]
+13 passed in 68.50s (0:01:08)

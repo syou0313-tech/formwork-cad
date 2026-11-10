@@ -1,0 +1,109 @@
+{
+  "final_checked_at": "2026-11-09T01:36:00.972039+00:00",
+  "branch": "codex/cad-preflight-bottom-audit",
+  "commit": "3ef83164df17e72a6beb42eca2ccb78935ce8fbd",
+  "monitor_first_started_at": "2026-11-09T00:34:44.478490+00:00",
+  "monitor_finished_at": "2026-11-09T01:35:05.324367+00:00",
+  "observer_processes": {
+    "database": {
+      "pid": 3762292,
+      "process_state": "ended"
+    },
+    "http": {
+      "pid": 3788776,
+      "process_state": "ended"
+    }
+  },
+  "database_monitor_running": false,
+  "http_monitor_running": false,
+  "final_health": [
+    {
+      "endpoint": "local",
+      "http_status": 200,
+      "status": "healthy"
+    },
+    {
+      "endpoint": "public",
+      "http_status": 200,
+      "status": "healthy"
+    }
+  ],
+  "final_database_read_at": "2026-11-09T01:36:00.783073+00:00",
+  "active_case": {
+    "members": 66,
+    "confirmed": 0,
+    "fingerprint": "16ea696755895d35f2d1171e90c883e1",
+    "unchanged_since_verified_post_recalc_snapshot": true,
+    "needs_review": 66
+  },
+  "observed_task_statuses": {
+    "COMPLETED": 7
+  },
+  "http_segments": [
+    {
+      "last_observed_at": "2026-11-09T00:59:22.094883+00:00",
+      "server_error_count": 0,
+      "slow_over_5s_count": 0,
+      "api_status_counts": {
+        "200": 684,
+        "202": 3,
+        "401": 1
+      }
+    },
+    {
+      "last_observed_at": "2026-11-09T01:35:14.621843+00:00",
+      "server_error_count": 0,
+      "slow_over_5s_count": 0,
+      "api_status_counts": {
+        "200": 492
+      }
+    }
+  ],
+  "http_counters_unique_total": false,
+  "independent_volume_check": {
+    "checked_count": 41,
+    "remainder_match_count": 41,
+    "remainder_mismatch_count": 0,
+    "saved_volume_unknown_count": 0,
+    "invalid_input_unchecked_count": 25,
+    "limitation": "現在の保存平面と入力高さからの独立矩形差分。原図の読取値の正解や未入力の部材は保証しない",
+    "saved_volume_match_count": 41,
+    "saved_volume_mismatch_count": 0,
+    "exit_code": 0,
+    "main_agent_reexecuted": true,
+    "snapshot_at": "2026-11-09T00:58:53.871064+00:00",
+    "all_input_confirmed": false
+  },
+  "read_completion": {
+    "status": "partial",
+    "calculated_count": 41,
+    "excluded_count": 25,
+    "unconfirmed_count": 66
+  },
+  "verification": {
+    "git_diff_check_exit_code": 0,
+    "evidence_json_parse_count": 21,
+    "secret_pattern_scan_exit_code": 1,
+    "secret_pattern_matching_file_count": 0
+  },
+  "product_or_customer_state_modified_during_monitoring": false,
+  "full_frontend_backend_test_suite_run_for_monitoring": false,
+  "monitoring_limitations": [
+    "Database observation paused between 09:47:28 and 09:51:54 JST; manual reads at 09:48/09:49 supplemented it.",
+    "HTTP observer restarted after 09:59:22 JST; logs reread with overlap.",
+    "Input-conditional arithmetic matches do not validate original-drawing dimensions.",
+    "Final adopted dimensions, missing inputs, complete drawing coverage, and long-term connection impact remain unverified."
+  ],
+  "final_container_check": {
+    "running_count": 6,
+    "image_and_started_at_unchanged_from_1027_check": true,
+    "restart_counts": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+}

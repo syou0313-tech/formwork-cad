@@ -1,0 +1,44 @@
+{
+  "checked_at_utc": "2026-11-09T19:13:43.891446+00:00",
+  "scope": "Independent offline contract and local-only UI selection safety review",
+  "conclusion": "No additional blocking finding within this disabled, unapproved scope. This is not live execution readiness.",
+  "independent_backend": {
+    "tests": 16,
+    "result": "passed",
+    "command": "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=backend python3 -B -m unittest discover -s backend/tests -p test_trial_size_independent.py -v"
+  },
+  "independent_ui": {
+    "tests": 11,
+    "result": "passed",
+    "evidence": "ui-focused.log",
+    "containing_focused_suite": 83,
+    "method": "Frozen isolated jsdom runner operated by UI author, output independently inspected"
+  },
+  "verified": [
+    "Literal small/medium/large selection and 1/2/4 ROI, 3/6/12 attempts; exact three-stage call lists",
+    "Same 200 DPI and 1792 square references, unchanged stage settings, no resize or retries",
+    "Small missing or unknown ROI rejected; medium and large are explicit provisional fixed candidates, not approved targets",
+    "Mode and selected ROI changes invalidate old fingerprints; all base references including unselected ROI, organization, actor and times are bound",
+    "Recomputed hashes cannot turn changed settings, source geometry, cost, authorization or transport claims into valid plans",
+    "All costs remain unknown, all real attempts remain unauthorized, no full-page coverage or accuracy guarantee",
+    "No direct provider, key, DB or dispatcher dependency; preparation and validation perform no file I/O",
+    "UI has no server contract or target selection; every size retains unassigned ROI, missing approval, uncertain cost and unavailable sending",
+    "UI discards choice on identity, project, floor, input, source id/page/hash, loading/error/unavailable and A-B-A changes",
+    "Repeated choices cause no fetch, XHR, Storage save, adoption, contract request or additional review/quantity request"
+  ],
+  "limits": [
+    "Backend content fingerprints can match again on A-B-A; no approval history or generation is implemented and equality never authorizes dispatch",
+    "Base backend contract has no project_id; backend project authorization is not established",
+    "UI and backend planning remain unconnected; UI choices do not automatically target the fixed prepared ROI",
+    "No actual rendered browser visual check, live API/Celery flow, customer drawing, real model accuracy, provider call, cost proof or production behavior tested",
+    "Integrated final regression and aggregate frontend checks are owned by the coordinating implementers and must be read separately"
+  ],
+  "sha256_at_review": {
+    "backend/src/services/trial_size_modes.py": "e5d5e47782c7c5bf6a1846a0456d56fd0a7378d0827f8ad4ea9d630752df5e1c",
+    "backend/tests/test_trial_size_independent.py": "ad60fcb380e307e2b116a393547dbdfd8087cf1a22b7efb012480de0a5dcfbfc",
+    "frontend/src/features/reading-review/localTrialPreparation.ts": "f6cd8c159412947cc65879f1cb62d2f0649b2ec1379e2a77b27da6d9df9d0d48",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx": "51050d6160d54ec4420b80c1188fbf5c91302eaa1a38a6182a81efb11046786f",
+    "frontend/src/features/reading-review/ReadingReview.tsx": "82248a7cb9cc08abe01bbe1a2a2118038895d8ed10227c835f5cc232c8408a77",
+    "frontend/src/features/reading-review/LocalTrialPreparation.independent.test.tsx": "45723f5b57dbf588e6807a022ed32aeb065f7a5419a555ba8c7ffbefa5c31ea5"
+  }
+}

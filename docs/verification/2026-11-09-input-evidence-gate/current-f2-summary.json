@@ -1,0 +1,57 @@
+{
+  "verified_at_utc": "2026-11-09T08:42:58Z",
+  "transaction": "REPEATABLE READ READ ONLY; rolled back",
+  "project_id": "a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+  "member_count": 66,
+  "f2_f2a_count": 13,
+  "all_f2_saved_dimensions_m": [
+    1.6,
+    1.6,
+    0.45
+  ],
+  "all_f2_unconfirmed": true,
+  "all_f2_need_review": true,
+  "current_selected_fields_match_005853_snapshot": true,
+  "three_drawing_hashes_match": true,
+  "unresolved_fields_observed": [
+    "depth",
+    "depth(平面もう一辺)",
+    "level reference",
+    "level.reference",
+    "level.center"
+  ],
+  "independently_viewed_examples": [
+    {
+      "location": "X4/Y1",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600,
+        450
+      ],
+      "nearby_column_mm": [
+        750,
+        750
+      ]
+    },
+    {
+      "location": "X4/Y3",
+      "drawing_plane_dimensions_mm": [
+        1600,
+        800,
+        450
+      ]
+    }
+  ],
+  "prior_audit_orientation_counts": {
+    "800x1600": 10,
+    "1600x800": 3
+  },
+  "limits": [
+    "Only two existing drawing crops were independently re-viewed in this stage.",
+    "World-coordinate center, offsets and level reference are not verified.",
+    "No plan-versus-schedule conflict demonstrated: schedule evidence is null.",
+    "Do not overwrite dimensions by symbol or infer token-to-axis correspondence from proximity."
+  ],
+  "source": "docs/verification/2026-11-09-live-monitor/{findings.md,README.md,source-audit-f2.json,source-audit-summary.json,source-audit-primary-check.json}; existing external snapshot and crop paths documented there",
+  "writes_to_actual_project": false
+}

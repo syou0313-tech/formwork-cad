@@ -1,0 +1,57 @@
+{
+  "scope": "Independent source and synthetic focused-test review; no production execution.",
+  "backend_static_status": "complete_no_blocking_finding",
+  "backend_focused": {
+    "artifact": "focused2-test-result.json",
+    "exit_code": 0,
+    "source_unchanged": true,
+    "passed": 60,
+    "producer_cases": 28,
+    "independent_cases": 32
+  },
+  "independent_test_file": "backend/tests/test_disabled_ai_adapter_independent.py",
+  "tested_boundaries": [
+    "Real and fixture live dispatch always refuse before path access.",
+    "Re-sealed prompt, model, ROI, scope, retry, proof and authorization mutations cannot become valid contracts.",
+    "Source manifests, snapshots and organization/actor bindings remain explicit and immutable.",
+    "Changed actor, scope, revision or linked document cannot reuse an existing fixture approval.",
+    "Source changes after reservation retain their reservation and never reach the recorder.",
+    "Caller context mutation during awaits does not change the already detached request.",
+    "A committed pending claim blocks a different call across adapter instances; timeout persists as unknown and stops the run.",
+    "Final commit failure can create only the fixed in-memory record and retains the previous durable claim; another replay cannot record again.",
+    "Revocation winning the database row lock prevents queued reservation and recording.",
+    "Changed persisted limits/rate or an unbound attempt block the recorder."
+  ],
+  "ui_static_status": "complete_after_fix",
+  "resolved_finding": {
+    "issue": "An old useProjectLoading project/member response could overwrite shared state after the organization or actor view was remounted. Previously loaded shared state could also be displayed before the new identity finished loading.",
+    "resolution": "Both loading effects now ignore late success/error after cleanup. Scope-bound isProjectReady prevents ReadingReview from using old shared state or making review/quantity requests before the current project load succeeds.",
+    "regression_tests": [
+      "frontend/src/hooks/useProjectLoading.test.tsx (9 cases)",
+      "ReadingReview.test.tsx current-identity readiness and organization/actor/ABA cases"
+    ]
+  },
+  "ui_contract_checks": [
+    "The panel is a local explanation, not an API readiness result.",
+    "Real approval, cost proof, transmission and contract/ROI fields remain unavailable; no send or approval controls are exposed.",
+    "Drawing/page/project/hash URL references must match, and metadata is hidden on image loading/failure or invalidation.",
+    "No fixture service is installed into a real API route and the UI does not request it."
+  ],
+  "verification_limits": [
+    "The parent owns the full isolated backend regression and final UI checks. This static report is not a substitute for them.",
+    "No running API, live browser UI, original drawing send, model/count API, credentials, paid operations, installs or environment repair were used.",
+    "The adapter handles built-in synthetic bytes only. It does not prove real billing caps, real immutable file snapshots, provider idempotency, distributed HTTP revocation, or exactly-once external effects.",
+    "The source verifier checks bytes at operation boundaries and cannot prevent an unrelated filesystem writer afterward."
+  ],
+  "reviewed_sha256": {
+    "backend/src/services/disabled_ai_adapter.py": "bec39bf00adc8767d172ab287894af142a3b25dce3d54d943798d7c4f5f56598",
+    "backend/tests/test_disabled_ai_adapter.py": "30c1ee080439a4b41933582ca5b64d7fe6bba8b06c45cdf5e080ee47cd481503",
+    "backend/tests/test_disabled_ai_adapter_independent.py": "688d9c385addcb5990d3b498acc5f0de56242cfa05543c26313bd58e6c7442aa",
+    "frontend/src/features/reading-review/localTrialPreparation.ts": "2c2f4907d7d13218b2be90d76fdb77d103d6d2648c5c58894cb6ed07f9ec1c67",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx": "6d940a1e83d2297d86410f8e0553c725954f7b016337439f9a0cba577e88332f",
+    "frontend/src/features/reading-review/ReadingReview.tsx": "9a03c252ac83abd0d50f03d0110d39848f48238afe89e39e490536d267df38aa",
+    "frontend/src/features/reading-review/ReadingDrawing.tsx": "2f57fd96a1a660167fec9516cb8b7cdeda591fecf0a551d6fd6dd60cd63948da",
+    "frontend/src/hooks/useProjectLoading.ts": "d1212dbf7c4437ff8ea38f3516cb3c269769c597f585912d9ad0668a3092e414",
+    "frontend/src/hooks/useProjectLoading.test.tsx": "4a5d7d9a7bb780cb9e3c52f0752495a51ebf37d4420b0b54e9af5b2abd4adae1"
+  }
+}

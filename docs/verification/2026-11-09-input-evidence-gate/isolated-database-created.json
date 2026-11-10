@@ -1,0 +1,10 @@
+{
+  "database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "created_utc": "2026-11-09T10:30:07.282946+00:00",
+  "database_deleted": false,
+  "connection_termination": "disabled",
+  "real_data_touched": false,
+  "scope": "Synthetic input evidence integration only; no customer data"
+}

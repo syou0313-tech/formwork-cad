@@ -1,0 +1,13 @@
+{
+  "database": "formwork_test_safety_gate_20261109_072725_36c545",
+  "retained": true,
+  "database_deleted": false,
+  "size_bytes": 52128915,
+  "public_tables_remaining": [
+    "member_snapshots",
+    "spatial_ref_sys"
+  ],
+  "other_connections_at_check": 0,
+  "read_only_verification": true,
+  "synthetic_member_snapshot_rows": 1
+}

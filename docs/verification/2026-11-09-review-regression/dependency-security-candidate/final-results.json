@@ -1,0 +1,42 @@
+[
+  {
+    "step": "install",
+    "exit": 0,
+    "seconds": 22.24
+  },
+  {
+    "step": "typegen",
+    "exit": 0,
+    "seconds": 0.55
+  },
+  {
+    "step": "tsc",
+    "exit": 0,
+    "seconds": 2.9
+  },
+  {
+    "step": "lint",
+    "exit": 0,
+    "seconds": 1.78
+  },
+  {
+    "step": "suite",
+    "exit": 0,
+    "seconds": 35.77
+  },
+  {
+    "step": "build",
+    "exit": 0,
+    "seconds": 51.06
+  },
+  {
+    "step": "audit",
+    "exit": 0,
+    "seconds": 0.83
+  },
+  {
+    "step": "tree",
+    "exit": 0,
+    "seconds": 1.03
+  }
+]

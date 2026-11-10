@@ -1,0 +1,38 @@
+[
+  {
+    "name": "formwork-frontend-dev",
+    "running": true,
+    "started_at": "2026-11-09T00:17:29.870780264Z",
+    "status": "running"
+  },
+  {
+    "name": "formwork-celery-dev",
+    "running": true,
+    "started_at": "2026-11-09T00:13:17.348227737Z",
+    "status": "running"
+  },
+  {
+    "name": "formwork-backend-dev",
+    "running": true,
+    "started_at": "2026-11-09T00:12:58.238515842Z",
+    "status": "running"
+  },
+  {
+    "name": "formwork-db-dev",
+    "running": true,
+    "started_at": "2026-11-04T15:34:43.204241397Z",
+    "status": "running"
+  },
+  {
+    "name": "formwork-redis-dev",
+    "running": true,
+    "started_at": "2026-11-04T15:34:42.784743459Z",
+    "status": "running"
+  },
+  {
+    "name": "formwork-ngrok-dev",
+    "running": true,
+    "started_at": "2026-11-04T15:34:43.175125409Z",
+    "status": "running"
+  }
+]

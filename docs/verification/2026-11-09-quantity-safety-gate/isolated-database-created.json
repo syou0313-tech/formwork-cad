@@ -1,0 +1,8 @@
+{
+  "database": "formwork_test_safety_gate_20261109_072725_36c545",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "created_for": "13 synthetic safety-gate integration cases",
+  "database_deleted": false,
+  "existing_databases_modified": false
+}

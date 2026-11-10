@@ -1,0 +1,9 @@
+{
+  "database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "checked_utc": "2026-11-09T10:58:54.264358+00:00",
+  "database_deleted": false,
+  "active_database_connections_including_check": 1,
+  "check_transaction": "READ ONLY",
+  "connection_termination": "disabled",
+  "real_data_touched": false
+}

@@ -1,0 +1,47 @@
+{
+  "build_id": "S8bRR8Dr1MUT_MrzVd-ma",
+  "next_version": "15.5.29",
+  "package_lock_sha256": "df6c8abf245447482061c65d8573f04bfad9f4a9300b5b1b94267396cb596f15",
+  "build_directory": "/tmp/formwork-selection-ui-jk2ox5zx/frontend",
+  "source_hashes": {
+    "app/projects/[id]/page.tsx": "b9ba5fed3f63e040e5154dc19fc01f8f2d4b0470f8913c2fe6c68e9bc06c2189",
+    "app/admin/page.tsx": "0813a386721123ace20892c9139c2e5655f0589abd561c9a7469e3a09ca6b5b1",
+    "features/reading-review/ReadingReview.tsx": "e510be53b70f817dcf57516262b342da15a6851dbf0de20a82b09dd855abac1f",
+    "features/reading-review/LocalTrialPreparation.tsx": "ade07ad5cb916ec60bdef48cc6072162c0b74d38f93c33b3e4a8e03e688af6d6",
+    "features/reading-review/LocalTrialWorkflow.tsx": "aa97484ec1002c84018984986c6b36a7991483359859390103e386958df4435f",
+    "features/reading-review/TrialRegionSelector.tsx": "cd7eae00acb558b18c9285e78c2e77114fd30abf24d58acf4858eca39fa7fc85",
+    "components/SpreadsheetPanel.tsx": "2d9fc474617fdc31acbb3c19aaebdfde4f221fea1c739d424b81916585c196cd",
+    "components/Sidebar.tsx": "e93fe0d2474c03eaebc2aaec9e4e9b5c301fc956039cef7a2ff6d526392184dc",
+    "services/api.ts": "f88622a2535354e04015df92fd32c41165d5d6c076b7a75afb885a5487f5c484",
+    "middleware.ts": "96955794273a5a91cbdb44d5508027e982730a699ea3c96c1a7051a5f45dd629"
+  },
+  "checks": [],
+  "page_errors": [],
+  "blocked_requests": [
+    {
+      "width": 1366,
+      "path": "/css2",
+      "method": "GET"
+    }
+  ],
+  "api_responses": [
+    {
+      "width": 1366,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7",
+      "status": 200
+    },
+    {
+      "width": 1366,
+      "path": "/api/projects/a6876a37-babf-4672-80ce-d6f0659eaea7/tasks/active",
+      "status": 200
+    }
+  ],
+  "browser_writes": 0,
+  "real_provider_requests": 0,
+  "customer_files_used": false,
+  "limitations": [
+    "Synthetic empty project. No member edit/confirmation, active import, settings write, real AI or deployed service exercised."
+  ],
+  "exit_code": 1,
+  "failure": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('合成図面の局所試験', { exact: true })\nExpected: visible\nError: strict mode violation: getByText('合成図面の局所試験', { exact: true }) resolved to 2 elements:\n    1) <span>合成図面の局所試験</span> aka getByRole('banner').getByText('合成図面の局所試験')\n    2) <h2 class=\"font-semibold truncate\">合成図面の局所試験</h2> aka getByRole('heading', { name: '合成図面の局所試験' })\n\nCall log:\n  - Expect \"toBeVisible\" getByText('合成図面の局所試験', { exact: true }) with timeout 30000ms\n  - waiting for getByText('合成図面の局所試験', { exact: true })\n\n    at captureRawStack (/home/syou/Projects/formwork-cad/frontend/node_modules/playwright-core/lib/coreBundle.js:8588:17)\n    at callMatcherAsStep (/home/syou/Projects/formwork-cad/frontend/node_modules/playwright/lib/matchers/expect.js:13310:57)\n    at Object.toBeVisible (/home/syou/Projects/formwork-cad/frontend/node_modules/playwright/lib/matchers/expect.js:13302:23)\n    at /home/syou/Projects/formwork-cad/docs/verification/2026-11-10-trial-workflow/browser/check-next.cjs:40:60"
+}

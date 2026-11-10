@@ -1,0 +1,17 @@
+{
+  "branch": "codex/cad-preflight-bottom-audit",
+  "head": "3ef8316",
+  "source_sha256": {
+    "backend/src/services/drawing_coverage_review.py": "13ed0cefab520e9053f38c58fda390d6ec6284989a96528794c1e3f9a95e4d1f",
+    "backend/src/api/projects.py": "b9deec4f625e896173456d60d8f589078ffab1741b7d69d27ae3f56a347d0d74",
+    "backend/src/services/calculation_service.py": "252fcc4e943fb87ff919a8b3a5899e521c502aa3d98e9140a8cb46404b36d173",
+    "backend/src/services/estimation_service.py": "59518d144aaa185cbcc2333b5e8b52c35b012c02d1835871f6de6622cd12aa13",
+    "backend/src/services/export_notice.py": "6c364ea65cfbb817ecde87fbf8fb076263bedd4c4720a0e6c10fd4cc718bf4f5",
+    "backend/src/api/calculation.py": "5a22c36d0d4bd5e79673a8254165c8d268744e1e9ced72f0fe0184c59be98ba4",
+    "frontend/src/components/DrawingCoverageReview.tsx": "b8df114bc9ce506b995db7d912d39139460329098f8c168aae2b2fd9967d2658",
+    "frontend/src/services/api.ts": "2f7b0a1cb991612d32503805ce5d2fceea65df4ac1d2bf3e3225f21fd5a9e824",
+    "frontend/src/app/projects/page.tsx": "52f84371a1d123b29f15e055dc3a2b52b0b81aef9d552615b8adb03210f25cd6",
+    "backend/tests/test_human_input_review.py": "d1f9f2ca8e771fc6c284b953f49ee695e0bc57e1c6309867c0332d8ab6b32853"
+  },
+  "prior_changes": "Existing quantity-safety implementation, login changes, HANDOFF/REPORT and evidence retained. No data migration."
+}

@@ -1,0 +1,21 @@
+{
+  "verification": "main agent reread reproduction and reran exact current method with offline FakeDB",
+  "exit_code": 0,
+  "database_writes": 0,
+  "actual_api_test": false,
+  "stored_volume_missing": 71,
+  "calculated_with_missing_volume_as_zero": 49,
+  "returned_total_concrete_volume": 0.0,
+  "completion": {
+    "status": "partial",
+    "calculated_count": 49,
+    "excluded_count": 22,
+    "unconfirmed_count": 71
+  },
+  "separate_type_rounding_reproduction": {
+    "independent_expected": 0.001,
+    "actual_type_volume": 0,
+    "actual_total_volume": 0.001,
+    "reproduced": true
+  }
+}

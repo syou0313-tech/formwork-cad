@@ -1,0 +1,104 @@
+{
+  "passed": true,
+  "check_count": 23,
+  "checks": [
+    {
+      "name": "pending pages, zero-member page, duplicate names, explicit image route, no blanket confirmation",
+      "passed": true
+    },
+    {
+      "name": "partial save includes every page, checked false and only explicit state",
+      "passed": true
+    },
+    {
+      "name": "reviewed/excluded/failed need individual reason; failed may be saved but not finalized",
+      "passed": true
+    },
+    {
+      "name": "cannot exclude pages with linked members even under synthetic event",
+      "passed": true
+    },
+    {
+      "name": "AI classification failure stays separate from explicit human review",
+      "passed": true
+    },
+    {
+      "name": "legacy preserves reference note, issues and pending states",
+      "passed": true
+    },
+    {
+      "name": "stale preserves reference note, issues and pending states",
+      "passed": true
+    },
+    {
+      "name": "final save requires all terminal states and global evidence; returned fingerprint is used",
+      "passed": true
+    },
+    {
+      "name": "409 never reports success, preserves draft, resets checkbox and permits explicit reload",
+      "passed": true
+    },
+    {
+      "name": "editing revokes checkbox; in-flight duplicate save cannot submit again",
+      "passed": true
+    },
+    {
+      "name": "approved project disables all mutations and preserves saved evidence",
+      "passed": true
+    },
+    {
+      "name": "no drawings retains existing message and offers no confirmation",
+      "passed": true
+    },
+    {
+      "name": "late load from previous project is ignored",
+      "passed": true
+    },
+    {
+      "name": "late save from previous project neither overwrites next project nor calls old completion",
+      "passed": true
+    },
+    {
+      "name": "many pages keep individually keyed controls in scrollable list",
+      "passed": true
+    },
+    {
+      "name": "list separates missing/failed pages from member counts and retains safe subtotal",
+      "passed": true
+    },
+    {
+      "name": "list no-drawing and complete-coverage cases do not invent missing pages",
+      "passed": true
+    },
+    {
+      "name": "bottom panel keeps project/floor/filter subtotals for unreviewed drawings even with complete member calculations",
+      "passed": true
+    },
+    {
+      "name": "complete drawing coverage retains bottom total and true zero",
+      "passed": true
+    },
+    {
+      "name": "bottom without drawing coverage preserves old known/unknown and filtered total behavior",
+      "passed": true
+    },
+    {
+      "name": "calculation modal with page-only incompleteness shows page reasons and review instructions without requiring recalculation",
+      "passed": true
+    },
+    {
+      "name": "calculation modal separates member review/recalculation from page review when both remain",
+      "passed": true
+    },
+    {
+      "name": "calculation modal without drawing coverage retains member guidance without inventing page issues",
+      "passed": true
+    }
+  ],
+  "mode": "Actual TSX rendered in JSDOM with synthetic API/store stand-ins",
+  "limitations": [
+    "Not the Vitest runner",
+    "No real browser or viewport/layout checks",
+    "No real API or database calls"
+  ]
+}

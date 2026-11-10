@@ -1,0 +1,43 @@
+{
+  "exit_code": 0,
+  "database": "unreachable test-only endpoint, port 1",
+  "test_targets": [
+    "backend\\tests\\test_audit_report_uncertainty.py",
+    "backend\\tests\\test_member_evidence_review_core.py",
+    "backend\\tests\\test_input_evidence_quantities.py",
+    "backend\\tests\\test_page_coverage_gate.py",
+    "backend\\tests\\test_quantity_safety_gate.py",
+    "backend\\tests\\test_import_reading_adoption.py",
+    "backend\\tests\\test_member_input_requirements.py",
+    "backend\\tests\\test_import_pipeline_nullsafety.py",
+    "backend\\tests\\test_import_dimension_lineage.py::test_same_symbol_is_not_sufficient_to_delete_a_member",
+    "backend\\tests\\test_import_dimension_lineage.py::test_conflicting_sections_at_same_location_are_retained_for_review",
+    "backend\\tests\\test_import_dimension_lineage.py::test_exact_duplicate_is_still_removed",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unknown_position_is_not_the_origin",
+    "backend\\tests\\test_import_dimension_lineage.py::test_matching_schedule_cannot_confirm_unknown_position",
+    "backend\\tests\\test_import_dimension_lineage.py::test_explicit_origin_anchor_and_positioned_grid_beam_keep_confidence",
+    "backend\\tests\\test_import_dimension_lineage.py::test_span_resolution_alone_does_not_prove_two_dimensional_position",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unexpanded_member_count_is_not_silently_one_member",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unresolved_grid_does_not_raise_zero_confidence",
+    "backend\\tests\\test_import_dimension_lineage.py::test_invalid_numeric_input_is_rejected_before_coercion",
+    "backend\\tests\\test_calculation_input_completion.py::test_response_schema_preserves_partial_input_contract",
+    "backend\\tests\\test_import_input_evidence.py::test_explicit_floor_level_is_converted_with_independent_center_formula",
+    "backend\\tests\\test_import_input_evidence.py::test_unknown_level_is_not_silently_a_center",
+    "backend\\tests\\test_import_input_evidence.py::test_unknown_height_is_zero_not_a_three_metre_quantity",
+    "backend\\tests\\test_import_input_evidence.py::test_floor_height_remains_a_reviewable_derivation",
+    "backend\\tests\\test_import_input_evidence.py::test_variable_height_is_not_replaced_by_an_average",
+    "backend\\tests\\test_import_input_evidence.py::test_design_and_shop_heights_do_not_mix_with_one_unselected_top",
+    "backend\\tests\\test_import_input_evidence.py::test_same_numbers_with_different_level_meanings_are_not_deduplicated",
+    "backend\\tests\\test_import_input_evidence.py::test_nonfinite_or_boolean_evidence_never_becomes_a_coordinate",
+    "backend\\tests\\test_import_input_evidence.py::test_layout_and_tile_schemas_expose_the_same_human_review_candidates",
+    "backend\\tests\\test_import_input_evidence.py::test_tiled_meaning_conflicts_keep_both_evidence_candidates",
+    "backend\\tests\\test_import_input_evidence.py::test_pdf_text_timeout_preserves_image_only_import",
+    "backend\\tests\\test_import_input_evidence.py::test_ai_properties_cannot_claim_human_confirmation_or_edit_ownership",
+    "backend\\tests\\test_import_input_evidence.py::test_level_cannot_use_a_height_different_from_its_evidence_candidate",
+    "backend\\tests\\test_import_input_evidence.py::test_finite_level_inputs_cannot_overflow_into_a_saved_center"
+  ],
+  "limitations": [
+    "Synthetic rows do not exercise actual SQL or PostGIS",
+    "HTTP/Celery/DB export acceptance not run"
+  ]
+}

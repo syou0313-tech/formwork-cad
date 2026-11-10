@@ -1,0 +1,13 @@
+{
+  "transaction_read_only": "on",
+  "target_count": 1,
+  "accounts": [
+    {
+      "is_active": true,
+      "role": "owner",
+      "last_login_at": "2026-11-08 23:56:09.402343",
+      "organization_active": true
+    }
+  ],
+  "schema_version": "20260831_staged_import_sessions"
+}

@@ -1,0 +1,58 @@
+{
+  "apply_script_exit": 0,
+  "schema_before": "20260831_staged_import_sessions",
+  "schema_after": "20260831_staged_import_sessions",
+  "frontend_unchanged": true,
+  "secret_file_mode": "0o600",
+  "services": {
+    "formwork-backend-dev": {
+      "configured_key_matches": true,
+      "signing_key_unchanged": true,
+      "dependencies_unchanged": true,
+      "provider": "anthropic",
+      "expiry_configured": false,
+      "model_pro": "claude-fable-5-1",
+      "model_flash": "claude-sonnet-5-5"
+    },
+    "formwork-celery-dev": {
+      "configured_key_matches": true,
+      "signing_key_unchanged": true,
+      "dependencies_unchanged": true,
+      "provider": "anthropic",
+      "expiry_configured": false,
+      "model_pro": "claude-fable-5-1",
+      "model_flash": "claude-sonnet-5-5"
+    }
+  },
+  "synthetic_check": {
+    "passed": true,
+    "results": {
+      "classification": {
+        "success": true,
+        "model": "claude-sonnet-5-5",
+        "page_type": "FLOOR_PLAN"
+      },
+      "schedule": {
+        "success": true,
+        "model": "claude-fable-5-1",
+        "count": 1
+      },
+      "members": {
+        "success": true,
+        "model": "claude-fable-5-1",
+        "count": 4
+      }
+    }
+  },
+  "local_health_status": 200,
+  "local_health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "public_health_status": 200,
+  "public_health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "verified": true
+}

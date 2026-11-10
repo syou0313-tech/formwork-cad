@@ -1,0 +1,23 @@
+{
+  "branch": "codex/cad-preflight-bottom-audit",
+  "head": "3ef8316",
+  "existing_changes": [
+    "HANDOFF.md",
+    "frontend/src/app/login/page.test.tsx",
+    "frontend/src/app/login/page.tsx"
+  ],
+  "source_sha256": {
+    "backend/src/services/calculation_service.py": "e3724003f7e60275a6e898df2392e2479b835945ca5b441095364fa613813e8b",
+    "backend/src/services/quantity_read_service.py": "9a60ef4b54724699256f10bc57fdf75f0d18fc32d81e3885df3a14261ba7d0ab",
+    "backend/src/services/import_pipeline_service.py": "bec1e1fabc26cb509114b304d4395449be8d8ef494d8b09dd025ca6168c5f570",
+    "backend/src/services/import_reading_adoption.py": "1a10934123bfae7fd2ab6ba31516dadcd85c7acad86f8d824f6c44a638192629",
+    "backend/tests/test_import_reading_adoption.py": "37799d0cd0d0668882d2a884c2807753a1e0fc81951557b9a6bc3b592a5d1354",
+    "backend/tests/test_report_input_status_exports.py": "b89a08decda304da98ec38208628ab1da1a3c78e09fe35ba8e0ea14628f0d365",
+    "backend/tests/test_calculation_scope_contract.py": "f66ed29494e551882a514054db94a623807115ddd8a8796c1cc5a8177eb27f4b",
+    "backend/src/api/projects.py": "fccf58fc42a221c4c044ce830c413c46c1db9dff882a19da8399a3266c46bd00",
+    "backend/src/services/estimation_service.py": "3dc54065db853cfe66d90227e793c6d64ac6db988088032e5fbe8068e9e3278a",
+    "frontend/src/app/projects/page.tsx": "f98e8f963039a23cd3295c711b69ef08e78f7415b4266e7d43b9f478c52eda04",
+    "backend/src/services/quantity_validation.py": "fc590164a1819b52809347aa3b69be22e428af7894af31337edb5512a80c9635",
+    "backend/tests/test_calculation_input_completion.py": "498fed620a623daf47f8ce3c4a25770cf920894fc7d428171fb110eb62ac71c0"
+  }
+}

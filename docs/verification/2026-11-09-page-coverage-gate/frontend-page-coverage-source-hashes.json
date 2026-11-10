@@ -1,0 +1,75 @@
+{
+  "at_utc": "2026-11-09T08:32:16.703901+00:00",
+  "files": [
+    {
+      "file": "frontend/src/components/DrawingCoverageReview.tsx",
+      "sha256": "e65d131fb49a203ae5cb38a8413edeeac5a5ff908ce057dc5607d3480e7eb684",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/components/DrawingCoverageReview.test.tsx",
+      "sha256": "59a5065e889a787003d247288849b2c81fa8305a9256f02cd5326678ce470ea6",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/services/api.ts",
+      "sha256": "e5dc1fcbf6bf078ace748130b6bbdb40f5b9806f41cd3859245bd31ac177d22b",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/app/projects/page.tsx",
+      "sha256": "39f58ae30088a56adfb1c1dd13f1c1e3e8349d126a027e896f3e573b259091bf",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/app/projects/page.test.tsx",
+      "sha256": "2d8d432d0765d4bd08bfe763aab2024faf664c6c823abb3823b2a0ca5a494d7e",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/components/spreadsheet/BottomFormworkPanel.tsx",
+      "sha256": "f76c1ea2973fe821c36843d4c3d77b9758b29c6b4e29f0f7d894bcef6512fa1d",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/__tests__/BottomFormworkPanel.test.tsx",
+      "sha256": "b3027decc75533e848c0cbf8bf1d804cd796b7c8672b314f18e9aac144b95596",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/components/CalculationModal.tsx",
+      "sha256": "681871870a3d73ee29fd7035e4eadde8f72b0acf69ddf34fd2a81e46b6bc1090",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/hooks/useCalculation.test.tsx",
+      "sha256": "1f2b1902f42628499fbad27c95faa3a61c757b7376a84b24ae5b3467607ac217",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/types/inputReview.ts",
+      "sha256": "14413d0d302d5669dc3450b943af3c2c38113c3d9ec8fd70bc3c64174e750313",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/components/ApprovalModal.tsx",
+      "sha256": "db5e675d7fd03a514591e2f145ee825806316c1228469b4495e5196aac57564a",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/components/ApprovalModal.test.tsx",
+      "sha256": "243430f1a31341c7fdb9a5c005562e18c74e0da421ac6063deb5ab99e2e4efeb",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/store/useProjectStore.ts",
+      "sha256": "ec2933bf5b5c9ad5472df142a01375c5365a2eff0a506c369816dc7db4f591da",
+      "crlf_count": 0
+    },
+    {
+      "file": "frontend/src/store/useProjectStore.test.ts",
+      "sha256": "3f4c360c295bcd55926ff59f32a9b707bc183515559c34b77185eb34a14d9c67",
+      "crlf_count": 0
+    }
+  ]
+}

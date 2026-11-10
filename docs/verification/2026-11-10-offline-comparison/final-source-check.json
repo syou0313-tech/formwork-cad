@@ -1,0 +1,13 @@
+{
+  "existing_backend_changes": [],
+  "new_files_sha256": {
+    "backend/src/services/offline_comparison.py": "625c01a6a461bfd3ac6436bcd8f0d3b859b51c69e66a764a5d17989be9360335",
+    "backend/src/services/ai_usage_budget.py": "891250a69a0583111b64f684d9ddbfe1b30230104f59a857e0121ac1a0f76107",
+    "backend/tests/test_offline_comparison.py": "3fce94414d22ce2848a80fdc77be9be6d8837b14782c8d4d9010afd7a406e0ec",
+    "backend/tests/test_offline_comparison_adversarial.py": "6ca4257469d385174128224a1d69133c3efa41e09dfbf6491ecb3e9d19af97f5",
+    "backend/tests/test_ai_usage_budget_offline.py": "ba93bff7fe6868168a7c39ad76523114885c56447b4d32f39787cfca4b9af212"
+  },
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "diff_check_output": ""
+}

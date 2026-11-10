@@ -1,0 +1,10 @@
+test_budget_block_retains_all_windows (test_tile_planner_adversarial.IndependentTileTests.test_budget_block_retains_all_windows) ... ok
+test_dense_dimension_matrix_has_exact_partition_and_preserves_pixels (test_tile_planner_adversarial.IndependentTileTests.test_dense_dimension_matrix_has_exact_partition_and_preserves_pixels) ... ok
+test_extent_is_independent_of_ambient_decimal_precision (test_tile_planner_adversarial.IndependentTileTests.test_extent_is_independent_of_ambient_decimal_precision) ... ok
+test_resource_limits_precede_window_materialization (test_tile_planner_adversarial.IndependentTileTests.test_resource_limits_precede_window_materialization) ... ok
+test_truthy_unverified_cap_is_not_verification (test_tile_planner_adversarial.IndependentTileTests.test_truthy_unverified_cap_is_not_verification) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.399s
+
+OK

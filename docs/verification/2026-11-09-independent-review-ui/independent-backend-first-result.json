@@ -1,0 +1,50 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--pull",
+    "never",
+    "--network",
+    "none",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--mount",
+    "type=bind,source=/home/syou/Projects/formwork-cad/backend,target=/app,readonly",
+    "--workdir",
+    "/app",
+    "-e",
+    "DATABASE_URL=postgresql+asyncpg://none:none@127.0.0.1:1/unreachable",
+    "-e",
+    "UPLOAD_DIR=/tmp/synthetic",
+    "-e",
+    "DEBUG=true",
+    "-e",
+    "JWT_SECRET_KEY=synthetic-only",
+    "-e",
+    "GEMINI_API_KEY=",
+    "-e",
+    "ANTHROPIC_API_KEY=",
+    "-e",
+    "OPENAI_API_KEY=",
+    "-e",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "--entrypoint",
+    "python",
+    "formwork-cad-backend",
+    "-B",
+    "-c",
+    "import shutil,pytest; shutil.copy('/app/tests/test_independent_reading_adversarial.py','/tmp/test_independent_reading_adversarial.py'); raise SystemExit(pytest.main(['/tmp/test_independent_reading_adversarial.py','-q','-p','no:cacheprovider','--confcutdir=/tmp','--tb=short']))"
+  ],
+  "exit_code": 0,
+  "source_unchanged": true,
+  "sha_before": {
+    "backend/src/services/independent_reading_review.py": "d2bf9360f216abddefc1ca017570cc64de12315a9f90a62d535e12144453af25",
+    "backend/tests/test_independent_reading_adversarial.py": "aa61ce2c0ac6e927352445a244c2a44bb0bec681a241587bd536955d14f95622"
+  },
+  "sha_after": {
+    "backend/src/services/independent_reading_review.py": "d2bf9360f216abddefc1ca017570cc64de12315a9f90a62d535e12144453af25",
+    "backend/tests/test_independent_reading_adversarial.py": "aa61ce2c0ac6e927352445a244c2a44bb0bec681a241587bd536955d14f95622"
+  }
+}

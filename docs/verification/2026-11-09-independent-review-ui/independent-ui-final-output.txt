@@ -1,0 +1,13 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/home/syou/Projects/formwork-cad/frontend[39m
+
+ [32m✓[39m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx [2m([22m[2m62 tests[22m[2m)[22m[33m 1167[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m62 passed[39m[22m[90m (62)[39m
+[2m   Start at [22m 23:51:42
+[2m   Duration [22m 2.28s[2m (transform 180ms, setup 94ms, import 242ms, tests 1.17s, environment 609ms)[22m
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.

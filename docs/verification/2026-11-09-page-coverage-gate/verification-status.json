@@ -1,0 +1,32 @@
+{
+  "backend_pure": {
+    "passed": 255,
+    "exit_code": 0,
+    "seconds": 15.85
+  },
+  "backend_isolated_integration": {
+    "passed": 253,
+    "deselected": 3,
+    "exit_code": 0,
+    "seconds": 216.16,
+    "new_cases_included": 15
+  },
+  "frontend_target_vitest": {
+    "files": 6,
+    "passed": 54,
+    "exit_code": 0,
+    "seconds": 8.56
+  },
+  "frontend_synthetic_dom": 23,
+  "frontend_synthetic_sync": 9,
+  "frontend_isolated_viewports": 10,
+  "frontend_full_tsc": {
+    "existing_errors": 11,
+    "new_errors": 0,
+    "execution_wrapper_exit_code": 1
+  },
+  "full_ci_passed": false,
+  "deployed": false,
+  "database_deleted": false,
+  "real_project_data_changed": false
+}

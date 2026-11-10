@@ -1,0 +1,44 @@
+{
+  "review_type": "independent_public_specification_and_arithmetic",
+  "status": "arithmetic_and_fail_closed_flags_pass",
+  "sha256": {
+    "provider-bound-evidence.md": "a4faa01a2019df972ca90dc6c891ed1c45615939b2286cbfd59b010a64e82e18",
+    "provider-bound-evidence.json": "ff34cef8363ac5357e3dd3a5569f38fb35ce5a54c44567bb011f0fdbabd6ad7b"
+  },
+  "independent_arithmetic": [
+    {
+      "assumed_input_tokens": 16384,
+      "fable_per_attempt": "0.57344",
+      "sonnet_per_attempt": "0.053248",
+      "one_roi_2_fable_1_sonnet": "1.200128",
+      "four_roi_8_fable_4_sonnet": "4.800512",
+      "verified_numeric_input_bound": false
+    },
+    {
+      "assumed_input_tokens": 1000000,
+      "fable_per_attempt": "10.4096",
+      "sonnet_per_attempt": "2.02048",
+      "one_roi_2_fable_1_sonnet": "22.83968",
+      "four_roi_8_fable_4_sonnet": "91.35872",
+      "verified_numeric_input_bound": false
+    }
+  ],
+  "independently_opened_sources": [
+    "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage",
+    "https://platform.claude.com/docs/en/build-with-claude/compaction-threshold",
+    "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback"
+  ],
+  "limitations": [
+    "1M is not independently established as a strict integer cap of 1000000 for the selected models. Neither scenario is a verified executable hard bound.",
+    "Context includes input and output. Reserving full assumed context for input plus output cap is conservative arithmetic, conditional on a correct exact input maximum.",
+    "Failed-request billing text does not justify releasing uncertain timeouts, refusals or crashes.",
+    "HTTP call count is not sampling count when compaction or fallback is enabled; exclusions must be enforced before any send.",
+    "No account-specific pricing, transport, actual input count, bill, tax, production enforcement or user spending approval was verified."
+  ],
+  "real_api_calls": 0,
+  "token_count_calls": 0,
+  "model_api_calls": 0,
+  "executable": false
+}

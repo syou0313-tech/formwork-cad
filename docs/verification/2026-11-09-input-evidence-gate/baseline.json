@@ -1,0 +1,15 @@
+{
+  "branch": "codex/cad-preflight-bottom-audit",
+  "head": "3ef8316",
+  "scope": "Investigate unresolved dimension/member/axis correspondence; preserve previous staged changes",
+  "source_sha256": {
+    "backend/src/services/member_input_review.py": "a6d11205851218a56ac85f4805e130bc809e037da352548bb7e0322fa0b4a692",
+    "backend/src/services/extraction_validation_service.py": "860713bb6414b30ac15c60d86b17b4ceecb1a3c403fe8a0aa47e67ab096ad350",
+    "backend/src/services/calculation_service.py": "54d0992ceab9fb706e2463818fed9e6bf26eb87271bb3a673ea1a378ea53cd4b",
+    "backend/src/services/estimation_service.py": "6f148a99f20261a7e9794f98e1625a9ef0fd7bff8e38ae73df847a5258d1a2e9",
+    "backend/src/services/calculation_scope_review.py": "6b7873d8519ea110ee10cdc913fc3da15000c2600b5e73016642e3e90f2999cc",
+    "backend/src/services/quantity_read_service.py": "80cea0a44ed6861cb9ebad8b222042180d3e2248edc24c2e7b875c19a780cb9e",
+    "backend/src/api/members.py": "85104a1c92178f1620542b3d012ac9f78058e0ab91b803e89fbbbe9d9eb8058d",
+    "frontend/src/types/inputReview.ts": "14413d0d302d5669dc3450b943af3c2c38113c3d9ec8fd70bc3c64174e750313"
+  }
+}

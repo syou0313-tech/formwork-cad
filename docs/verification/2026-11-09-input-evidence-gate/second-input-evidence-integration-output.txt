@@ -1,0 +1,634 @@
+ISOLATED_GUARD exact_database=formwork_test_input_evidence_20261109_103006_8d12fb; cases=45; termination disabled
+.F...............F.F...F..FFFF..F........F...                            [100%]
+================================== FAILURES ===================================
+____ test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[put] _____
+tests\test_input_evidence_integration.py:155: in test_generic_confirmation_cannot_clear_unresolved_and_is_atomic
+    assert await _state(async_db_session, c.project.id) == before
+E   AssertionError: assert {'drawings': ...e, ...}], ...} == {'drawings': ...e, ...}], ...}
+E     
+E     Omitting 5 identical items, use -vv to show
+E     Differing items:
+E     {'members': [{'_xmin': '432809', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]} != {'members': [{'_xmin': '432808', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]}
+E     Use -v to get more diff
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:35:51.468679Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 - 200 (22.46ms)", "method": "GET", "path": "/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99", "status_code": 200, "process_time_ms": 22.46, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:35:51.469235Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:35:51.513736Z", "level": "INFO", "name": "src.main", "message": "PUT /api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 - 422 (39.39ms)", "method": "PUT", "path": "/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99", "status_code": 422, "process_time_ms": 39.39, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:35:51.513736Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PUT http://test/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 - 200 (22.46ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PUT /api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 - 422 (39.39ms)
+INFO     httpx:_client.py:1740 HTTP Request: PUT http://test/api/members/05b8b8d1-9ce1-4297-b948-ffffa3f63b99 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:288: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    before = await _state(db, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('69dc6ea0-896a-44b3-a7f1-5df42eab3765'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:10.097529Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (22.06ms)", "method": "GET", "path": "/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41", "status_code": 200, "process_time_ms": 22.06, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:10.097529Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:10.157108Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (58.06ms)", "method": "PATCH", "path": "/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41", "status_code": 200, "process_time_ms": 58.06, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:10.157108Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:10.205026Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (46.20ms)", "method": "PATCH", "path": "/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41", "status_code": 200, "process_time_ms": 46.2, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:10.503867Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:10.515589Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (10.28ms)", "method": "GET", "path": "/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41", "status_code": 200, "process_time_ms": 10.28, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:10.517595Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (22.06ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (58.06ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (46.20ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 - 200 (10.28ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/6783d3df-bcbc-4faf-a9a9-669a29ed6e41 "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position] _
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:288: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    before = await _state(db, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('2471c781-2356-437b-a812-19131dbf22ce'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:13.018491Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (27.26ms)", "method": "GET", "path": "/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463", "status_code": 200, "process_time_ms": 27.26, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:13.020502Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:13.126697Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (105.68ms)", "method": "PATCH", "path": "/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463", "status_code": 200, "process_time_ms": 105.68, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:13.126697Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:13.177968Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (49.76ms)", "method": "PATCH", "path": "/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463", "status_code": 200, "process_time_ms": 49.76, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:13.582100Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:13.792156Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (208.10ms)", "method": "GET", "path": "/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463", "status_code": 200, "process_time_ms": 208.1, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:13.792156Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (27.26ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (105.68ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (49.76ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 - 200 (208.10ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/fa21891a-0d6c-4dea-9963-de5735b8c463 "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing] _
+tests\test_input_evidence_integration.py:319: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:114: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"NOT_FOUND","message":"指定の図面はこの案件にありません","details":{}}}
+E   assert 404 == 422
+E    +  where 404 = <Response [404 Not Found]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:18.120412Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd - 200 (21.90ms)", "method": "GET", "path": "/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd", "status_code": 200, "process_time_ms": 21.9, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:18.120412Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:18.155691Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd - 404 (27.56ms)", "method": "PATCH", "path": "/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd", "status_code": 404, "process_time_ms": 27.56, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:18.155691Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd \"HTTP/1.1 404 Not Found\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd - 200 (21.90ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd - 404 (27.56ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/63c61486-9e6a-434a-a0d0-d62b47f1a5bd "HTTP/1.1 404 Not Found"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+___ test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution ___
+tests\test_input_evidence_integration.py:332: in test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+    assert current["source_drawing_id"] is None
+E   AssertionError: assert 'b9046a85-9b35-4027-8b33-4d6aefd050db' is None
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:20.579220Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (19.01ms)", "method": "GET", "path": "/api/members/4bad7961-f872-472d-9694-76f24ee2faf4", "status_code": 200, "process_time_ms": 19.01, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:20.579220Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:20.630220Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (50.03ms)", "method": "PATCH", "path": "/api/members/4bad7961-f872-472d-9694-76f24ee2faf4", "status_code": 200, "process_time_ms": 50.03, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:20.630220Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:20.670519Z", "level": "INFO", "name": "src.main", "message": "DELETE /api/projects/5aa0027b-6bec-4ee2-ab10-4cd4948900f2/drawings/b9046a85-9b35-4027-8b33-4d6aefd050db - 200 (40.30ms)", "method": "DELETE", "path": "/api/projects/5aa0027b-6bec-4ee2-ab10-4cd4948900f2/drawings/b9046a85-9b35-4027-8b33-4d6aefd050db", "status_code": 200, "process_time_ms": 40.3, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:20.670519Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: DELETE http://test/api/projects/5aa0027b-6bec-4ee2-ab10-4cd4948900f2/drawings/b9046a85-9b35-4027-8b33-4d6aefd050db \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:20.685788Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (15.27ms)", "method": "GET", "path": "/api/members/4bad7961-f872-472d-9694-76f24ee2faf4", "status_code": 200, "process_time_ms": 15.27, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:20.685788Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (19.01ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (50.03ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 DELETE /api/projects/5aa0027b-6bec-4ee2-ab10-4cd4948900f2/drawings/b9046a85-9b35-4027-8b33-4d6aefd050db - 200 (40.30ms)
+INFO     httpx:_client.py:1740 HTTP Request: DELETE http://test/api/projects/5aa0027b-6bec-4ee2-ab10-4cd4948900f2/drawings/b9046a85-9b35-4027-8b33-4d6aefd050db "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/members/4bad7961-f872-472d-9694-76f24ee2faf4 - 200 (15.27ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/4bad7961-f872-472d-9694-76f24ee2faf4 "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none] __
+tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:21.515505Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/calculation - 200 (81.08ms)", "method": "GET", "path": "/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/calculation", "status_code": 200, "process_time_ms": 81.08, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:21.516506Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:21.543739Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (26.45ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 26.45, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:21.544743Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:21.620358Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/export/internal-breakdown/rows - 200 (75.61ms)", "method": "GET", "path": "/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 75.61, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:21.620358Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:21.648025Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/quantities/bottom-formwork - 200 (27.67ms)", "method": "GET", "path": "/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 27.67, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:21.648025Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/calculation - 200 (81.08ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (26.45ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/export/internal-breakdown/rows - 200 (75.61ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/quantities/bottom-formwork - 200 (27.67ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/2ff7c442-872e-47a8-ac40-cc783d1a833c/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked] _
+tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:22.560379Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/calculation - 200 (26.67ms)", "method": "GET", "path": "/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/calculation", "status_code": 200, "process_time_ms": 26.67, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:22.560379Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:22.589756Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (29.38ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 29.38, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:22.590655Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:22.629834Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/export/internal-breakdown/rows - 200 (39.18ms)", "method": "GET", "path": "/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 39.18, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:22.630338Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:22.645063Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/quantities/bottom-formwork - 200 (14.73ms)", "method": "GET", "path": "/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 14.73, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:22.645063Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/calculation - 200 (26.67ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (29.38ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/export/internal-breakdown/rows - 200 (39.18ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/quantities/bottom-formwork - 200 (14.73ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/0b4d18a1-810e-4da4-97ae-764e3b4fdd61/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen] _
+tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:23.570372Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/calculation - 200 (30.09ms)", "method": "GET", "path": "/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/calculation", "status_code": 200, "process_time_ms": 30.09, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:23.570372Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:23.595299Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (22.93ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 22.93, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:23.595299Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:23.626373Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/export/internal-breakdown/rows - 200 (31.07ms)", "method": "GET", "path": "/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 31.07, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:23.630281Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:23.644618Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/quantities/bottom-formwork - 200 (9.83ms)", "method": "GET", "path": "/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 9.83, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:23.644618Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/calculation - 200 (30.09ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (22.93ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/export/internal-breakdown/rows - 200 (31.07ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/quantities/bottom-formwork - 200 (9.83ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/07baaf6b-965f-4d42-86e8-4b68ad6b794b/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal _
+tests\test_input_evidence_integration.py:408: in test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:26.430426Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac - 200 (25.23ms)", "method": "GET", "path": "/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac", "status_code": 200, "process_time_ms": 25.23, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.434374Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:26.512131Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac - 200 (77.76ms)", "method": "PATCH", "path": "/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac", "status_code": 200, "process_time_ms": 77.76, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.513139Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:26.547672Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/calculation - 200 (26.26ms)", "method": "GET", "path": "/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/calculation", "status_code": 200, "process_time_ms": 26.26, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.547672Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:26.573449Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (24.61ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 24.61, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.573449Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:26.622878Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/export/internal-breakdown/rows - 200 (49.43ms)", "method": "GET", "path": "/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 49.43, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.622878Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:26.636331Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/quantities/bottom-formwork - 200 (12.46ms)", "method": "GET", "path": "/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 12.46, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:26.636331Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac - 200 (25.23ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac - 200 (77.76ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/f92ebeb4-9660-4725-920b-2fbe6cd32cac "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/calculation - 200 (26.26ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (24.61ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/export/internal-breakdown/rows - 200 (49.43ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/quantities/bottom-formwork - 200 (12.46ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/51ad35f8-6761-42f6-8ca1-e26871768c60/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+____ test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted _____
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:472: in test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+    before = await _state(async_db_session, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) <class 'asyncpg.exceptions.InternalServerError'>: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('bcf88e10-91f7-4177-8ddb-de95b5d67fa7'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:36:34.763778Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (28.37ms)", "method": "GET", "path": "/api/members/5667758f-594b-43af-a2d3-9cb46af1e025", "status_code": 200, "process_time_ms": 28.37, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:34.763778Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:34.814140Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (49.36ms)", "method": "PATCH", "path": "/api/members/5667758f-594b-43af-a2d3-9cb46af1e025", "status_code": 200, "process_time_ms": 49.36, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:34.814140Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:34.860287Z", "level": "INFO", "name": "src.main", "message": "PUT /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (43.15ms)", "method": "PUT", "path": "/api/members/5667758f-594b-43af-a2d3-9cb46af1e025", "status_code": 200, "process_time_ms": 43.15, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:35.145432Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PUT http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:36:35.163602Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/8d36f8ab-1131-4adb-8726-b412425a009c - 200 (18.17ms)", "method": "GET", "path": "/api/members/8d36f8ab-1131-4adb-8726-b412425a009c", "status_code": 200, "process_time_ms": 18.17, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:36:35.164599Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/8d36f8ab-1131-4adb-8726-b412425a009c \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (28.37ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (49.36ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PUT /api/members/5667758f-594b-43af-a2d3-9cb46af1e025 - 200 (43.15ms)
+INFO     httpx:_client.py:1740 HTTP Request: PUT http://test/api/members/5667758f-594b-43af-a2d3-9cb46af1e025 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/members/8d36f8ab-1131-4adb-8726-b412425a009c - 200 (18.17ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/8d36f8ab-1131-4adb-8726-b412425a009c "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+=========================== short test summary info ===========================
+FAILED tests/test_input_evidence_integration.py::test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[put]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position]
+FAILED tests/test_input_evidence_integration.py::test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing]
+FAILED tests/test_input_evidence_integration.py::test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none]
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked]
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen]
+FAILED tests/test_input_evidence_integration.py::test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+FAILED tests/test_input_evidence_integration.py::test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+10 failed, 35 passed, 1 deselected in 125.67s (0:02:05)

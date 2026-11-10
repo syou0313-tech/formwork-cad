@@ -1,0 +1,50 @@
+{
+  "contract_sha256": "2ea0a0af3896dfa927bacb91ad7ccd01e2904b1cf12bd7d9bfd00ac0e69d0d00",
+  "local_integrity": {
+    "checked": [
+      {
+        "id": "large_foundation",
+        "sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+        "size_bytes": 798250
+      },
+      {
+        "id": "large_slab",
+        "sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+        "size_bytes": 620372
+      },
+      {
+        "id": "large_foundation-0",
+        "sha256": "a83c564f8cb3b8a6a46bc683733b8a0fdb2aa136a731ece0e1c33bf567e05003",
+        "size_bytes": 110782
+      },
+      {
+        "id": "large_foundation-1",
+        "sha256": "39c4114e828f71214bf420e882157b6138814a9a6754c51e85b1e2bb8ba39510",
+        "size_bytes": 126890
+      },
+      {
+        "id": "large_slab-0",
+        "sha256": "34d8104ca49cfbd172224412f41248f43e20faf6c3fc5b12569cdd47d5ed1bee",
+        "size_bytes": 116193
+      },
+      {
+        "id": "large_slab-1",
+        "sha256": "706c5334110e19a53e6635c28611fbfa555d9bc76e41302e6a336e91fd83331a",
+        "size_bytes": 127823
+      }
+    ],
+    "snapshot_retained": false,
+    "real_dispatch_allowed": false
+  },
+  "live_dispatch_blockers": [
+    "real_approval_identity_api_unimplemented",
+    "input_16384_upper_bound_unproven",
+    "candidate_usd6_not_guaranteed",
+    "exact_provider_payload_unverified",
+    "production_send_revocation_barrier_unimplemented",
+    "real_transport_unimplemented",
+    "model_snapshot_identity_unverified",
+    "organization_or_actor_unbound",
+    "expiry_unbound"
+  ]
+}

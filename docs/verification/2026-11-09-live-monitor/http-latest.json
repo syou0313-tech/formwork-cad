@@ -1,0 +1,12 @@
+{
+  "at": "2026-11-09T01:35:14.621843+00:00",
+  "running": false,
+  "iterations": 66,
+  "api_status_counts": {
+    "200": 492
+  },
+  "server_error_count": 0,
+  "slow_over_5s_count": 0,
+  "public_health": true,
+  "raw_logs_stored": false
+}

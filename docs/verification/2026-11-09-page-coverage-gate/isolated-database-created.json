@@ -1,0 +1,9 @@
+{
+  "database": "formwork_test_page_gate_20261109_081142_debf72",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "created_utc": "2026-11-09T08:11:43.212920+00:00",
+  "real_data_touched": false,
+  "database_deleted": false,
+  "purpose": "New isolated synthetic page coverage regression tests. Never terminate existing connections."
+}

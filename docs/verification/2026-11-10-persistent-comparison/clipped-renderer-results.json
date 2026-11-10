@@ -1,0 +1,166 @@
+{
+  "scope": "synthetic offline proof only",
+  "tests_run": 19,
+  "failures": 0,
+  "errors": 0,
+  "test_output": "test_affine_corner_mapping (test_clipped_renderer.ClipTests.test_affine_corner_mapping) ... ok\ntest_bad_pdf_rejected (test_clipped_renderer.ClipTests.test_bad_pdf_rejected) ... ok\ntest_decimal_context_does_not_change_extents (test_clipped_renderer.ClipTests.test_decimal_context_does_not_change_extents) ... ok\ntest_disjoint_coverage_is_not_successful_full_page (test_clipped_renderer.ClipTests.test_disjoint_coverage_is_not_successful_full_page) ... ok\ntest_duplicate_overlap_not_double_counted (test_clipped_renderer.ClipTests.test_duplicate_overlap_not_double_counted) ... ok\ntest_geometry_mismatch_rejected (test_clipped_renderer.ClipTests.test_geometry_mismatch_rejected) ... ok\ntest_huge_page_small_clip_bounded (test_clipped_renderer.ClipTests.test_huge_page_small_clip_bounded) ... ok\ntest_limits_and_invalid_types (test_clipped_renderer.ClipTests.test_limits_and_invalid_types) ... ok\ntest_memory_limit_real_child (test_clipped_renderer.ClipTests.test_memory_limit_real_child) ... ok\ntest_rotation_cropbox_and_one_pixel_edges_match_whole (test_clipped_renderer.ClipTests.test_rotation_cropbox_and_one_pixel_edges_match_whole) ... ok\ntest_source_byte_limit (test_clipped_renderer.ClipTests.test_source_byte_limit) ... ok\ntest_source_change_rejected (test_clipped_renderer.ClipTests.test_source_change_rejected) ... ok\ntest_timeout_real_child_is_killed (test_clipped_renderer.ClipTests.test_timeout_real_child_is_killed) ... ok\ntest_expected_coverage_does_not_imply_actual (test_windows_clip_bridge.BridgeTests.test_expected_coverage_does_not_imply_actual) ... ok\ntest_fractional_rotation_metadata_and_actual_extent (test_windows_clip_bridge.BridgeTests.test_fractional_rotation_metadata_and_actual_extent) ... ok\ntest_large_full_extent_proof_refused (test_windows_clip_bridge.BridgeTests.test_large_full_extent_proof_refused) ... ok\ntest_metadata_sha_mismatch_rejected (test_windows_clip_bridge.BridgeTests.test_metadata_sha_mismatch_rejected) ... ok\ntest_nonunit_userunit_rejected (test_windows_clip_bridge.BridgeTests.test_nonunit_userunit_rejected) ... ok\ntest_rounded_geometry_cannot_certify_extent (test_windows_clip_bridge.BridgeTests.test_rounded_geometry_cannot_certify_extent) ... ok\n\n----------------------------------------------------------------------\nRan 19 tests in 5.867s\n\nOK\n",
+  "python": "3.12.3",
+  "source_sha256": {
+    "clipped_renderer.py": "364faad1fa2ed054859f048b4c200cd39f105d4fdc934da36757e5210a7bf4b1",
+    "test_clipped_renderer.py": "53081fc5fbb06b1586aa81a3e4285000a78ae426d61352a948cba18ff2d1fcb7",
+    "windows_pdf_metadata.py": "a2389f04f7ce79922e178bd52b50a8f70e7ebb298b11f08473be088228d0e85b",
+    "test_windows_clip_bridge.py": "1c33b8882c5740dfa09bf8cb92aed5621ed5474a5b3c2644f337ee3f2651ec2b"
+  },
+  "synthetic_manifest_example": {
+    "status": "offline_only",
+    "executable": false,
+    "model_cap_verified": false,
+    "live_block_reason": "model cap and exact source geometry not independently verified",
+    "source_sha256": "ceb0963c656516c348f272161f5306bd8b874c06b6868fa85fa54f1b5b81440a",
+    "source_sha256_unchanged": true,
+    "page_index": 0,
+    "page_count": 1,
+    "media_box_pt_rounded": [
+      0.0,
+      0.0,
+      130.0,
+      120.0
+    ],
+    "crop_box_pt": [
+      10,
+      20,
+      110,
+      90
+    ],
+    "rotation": 0,
+    "dpi": 200,
+    "page_px_expected": [
+      278,
+      195
+    ],
+    "page_to_pixel_affine": [
+      2.7777777777777777,
+      0,
+      0,
+      -2.7777777777777777,
+      -27.77777777777778,
+      250.0
+    ],
+    "affine_geometry_origin": "source SHA-bound parser metadata",
+    "source_metadata": {
+      "source_sha256": "ceb0963c656516c348f272161f5306bd8b874c06b6868fa85fa54f1b5b81440a",
+      "page_index": 0,
+      "page_count": 1,
+      "crop_box_pt_decimal": [
+        "10",
+        "20",
+        "110",
+        "90"
+      ],
+      "media_box_pt_decimal": [
+        "0",
+        "0",
+        "130",
+        "120"
+      ],
+      "rotation": 0,
+      "user_unit": "1",
+      "parser": "pypdf",
+      "parser_version": "6.6.0",
+      "precision": "pypdf numeric representation, not arbitrary token-exact decimal proof"
+    },
+    "renderer": "pdftoppm",
+    "renderer_version": "pdftoppm version 24.02.0",
+    "renderer_binary_sha256": "43a3c46cc7c98ab3741050d805dc35153f9b5d2bbe045fd3cc2701d9bc79387d",
+    "color": "RGB",
+    "background": "white",
+    "annotations": "included (Poppler default)",
+    "resampled": false,
+    "covered_pixel_area": 54210,
+    "page_pixel_area": 54210,
+    "expected_extent_coverage": true,
+    "full_page_coverage": true,
+    "coverage_basis": "actual same-DPI full raster",
+    "actual_full_page_extent_verified": true,
+    "actual_page_px": [
+      278,
+      195
+    ],
+    "tiles": [
+      {
+        "id": 0,
+        "window_px": [
+          0,
+          0,
+          277,
+          195
+        ],
+        "crop_png_sha256": "c7c954ac0a54c7c30a0e0637f9b15fc5723a86b8b4391cf1ebfeead8ae2e22be",
+        "rgb_pixels_sha256": "97c590e0a51b9625bf22247744237d1226f7ebe2f4ee096f7c0d6319f34e68bc",
+        "size_px": [
+          277,
+          195
+        ],
+        "resampled": false
+      },
+      {
+        "id": 1,
+        "window_px": [
+          277,
+          0,
+          278,
+          195
+        ],
+        "crop_png_sha256": "b26600aa12b278a153c44991812751e01b9603a9cc184e5445c25dfd44edd9ae",
+        "rgb_pixels_sha256": "9ca83c170737a9f9e6ca36f9f4d91348ab71dba0283832fac22eaa9d73f6c615",
+        "size_px": [
+          1,
+          195
+        ],
+        "resampled": false
+      }
+    ]
+  },
+  "customer_files_read_or_rendered": false,
+  "existing_image_exact_pdf_parsers": {
+    "pypdf": false,
+    "fitz": false,
+    "pdfplumber": false,
+    "PyPDF2": false
+  },
+  "existing_node_pdf_parsers": {
+    "search_root": "frontend/node_modules",
+    "search_depth": 4,
+    "packages": [
+      "pdfjs-dist",
+      "pdf-lib",
+      "pdfkit",
+      "mupdf"
+    ],
+    "found": [],
+    "package_and_lock_mentions": false
+  },
+  "existing_optional_pdf_utilities": {
+    "mutool": false,
+    "qpdf": false,
+    "gs": false,
+    "pdftocairo": true
+  },
+  "existing_windows_pdf_parser": {
+    "python": "C:/Users/syou/AppData/Local/Programs/Python/Python312/python.exe",
+    "pypdf": "6.6.0",
+    "PyMuPDF": "1.26.7",
+    "pdfplumber": "0.10.3",
+    "synthetic_in_memory_check": "passed",
+    "crop_box_strings": [
+      "0.00001",
+      "0.00002",
+      "4525.50001",
+      "4833.44002"
+    ],
+    "rotation": 90,
+    "user_unit": 1,
+    "customer_file_read": false,
+    "renderer_integrated": "synthetic-only source-SHA-bound metadata"
+  }
+}

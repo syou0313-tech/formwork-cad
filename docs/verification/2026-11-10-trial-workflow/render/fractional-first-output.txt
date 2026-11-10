@@ -1,0 +1,29 @@
+.........FF.F........................................................... [ 77%]
+.....................                                                    [100%]
+=================================== FAILURES ===================================
+_________ test_fractional_pdf_extent_at_integer_pixel_boundaries[box0] _________
+tests/test_local_trial_render.py:104: in test_fractional_pdf_extent_at_integer_pixel_boundaries
+    assert result["page_extent_px"] == list(full.size)
+E   assert [102, 35] == [103, 35]
+E     
+E     At index 0 diff: 102 != 103
+E     Use -v to get more diff
+_________ test_fractional_pdf_extent_at_integer_pixel_boundaries[box1] _________
+tests/test_local_trial_render.py:104: in test_fractional_pdf_extent_at_integer_pixel_boundaries
+    assert result["page_extent_px"] == list(full.size)
+E   assert [102, 35] == [103, 35]
+E     
+E     At index 0 diff: 102 != 103
+E     Use -v to get more diff
+_________ test_fractional_pdf_extent_at_integer_pixel_boundaries[box3] _________
+tests/test_local_trial_render.py:104: in test_fractional_pdf_extent_at_integer_pixel_boundaries
+    assert result["page_extent_px"] == list(full.size)
+E   assert [1, 1] == [2, 2]
+E     
+E     At index 0 diff: 1 != 2
+E     Use -v to get more diff
+=========================== short test summary info ============================
+FAILED tests/test_local_trial_render.py::test_fractional_pdf_extent_at_integer_pixel_boundaries[box0]
+FAILED tests/test_local_trial_render.py::test_fractional_pdf_extent_at_integer_pixel_boundaries[box1]
+FAILED tests/test_local_trial_render.py::test_fractional_pdf_extent_at_integer_pixel_boundaries[box3]
+3 failed, 90 passed in 51.93s

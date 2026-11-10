@@ -1,0 +1,2 @@
+src/__tests__/EditableCell.test.tsx(15,23): error TS2307: Cannot find module '@testing-library/user-event' or its corresponding type declarations.
+src/__tests__/SpreadsheetCellEditing.test.tsx(14,23): error TS2307: Cannot find module '@testing-library/user-event' or its corresponding type declarations.

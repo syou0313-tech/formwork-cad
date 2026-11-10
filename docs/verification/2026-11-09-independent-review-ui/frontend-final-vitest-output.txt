@@ -1,0 +1,20 @@
+
+> frontend@0.1.0 test
+> vitest --run src/features/independent-review --reporter=default --reporter=json --outputFile=../docs/verification/2026-11-09-independent-review-ui/frontend-final-vitest.json
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/home/syou/Projects/formwork-cad/frontend[39m
+
+ [32m✓[39m src/features/independent-review/independentReviewModel.test.ts [2m([22m[2m24 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/features/independent-review/IndependentReviewPreview.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[33m 498[2mms[22m[39m
+ [32m✓[39m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx [2m([22m[2m62 tests[22m[2m)[22m[33m 987[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m90 passed[39m[22m[90m (90)[39m
+[2m   Start at [22m 23:52:06
+[2m   Duration [22m 2.06s[2m (transform 308ms, setup 253ms, import 518ms, tests 1.51s, environment 1.82s)[22m
+
+JSON report written to /home/syou/Projects/formwork-cad/docs/verification/2026-11-09-independent-review-ui/frontend-final-vitest.json

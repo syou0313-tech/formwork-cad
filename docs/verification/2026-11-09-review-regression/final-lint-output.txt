@@ -1,0 +1,104 @@
+`next lint` is deprecated and will be removed in Next.js 16.
+For new projects, use create-next-app to choose your preferred linter.
+For existing projects, migrate to the ESLint CLI:
+npx @next/codemod@canary next-lint-to-eslint-cli .
+
+
+./src/app/admin/page.tsx
+172:8  Warning: React Hook useEffect has a missing dependency: 'fetchData'. Either include it or remove the dependency array.  react-hooks/exhaustive-deps
+
+./src/components/AIVisionImportPanel.tsx
+105:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+137:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+197:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+225:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+383:25  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+
+./src/components/AccuracyCheckModal.tsx
+77:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+
+./src/components/FabricCanvas.tsx
+10:5  Warning: 'Canvas' is defined but never used.  @typescript-eslint/no-unused-vars
+23:10  Warning: 'membersApi' is defined but never used.  @typescript-eslint/no-unused-vars
+696:25  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+718:13  Warning: 'hasSelection' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/components/Sidebar.tsx
+140:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+156:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+186:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+202:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+
+./src/components/ThreeCanvas.tsx
+637:33  Warning: 'elevation' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/components/properties/AdditionalItemsSection.tsx
+77:8  Warning: React Hook useEffect has a missing dependency: 'currentProject?.settings?.additional_items'. Either include it or remove the dependency array.  react-hooks/exhaustive-deps
+
+./src/components/properties/CoordinateDebugSection.tsx
+5:10  Warning: 'useProjectStore' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/components/spreadsheet/EmptyFloorPaste.tsx
+56:84  Warning: '_lineNo' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/core/Router.js
+6:10  Warning: 'Store' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/features/import-wizard/ImportWizard.tsx
+184:25  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+199:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+264:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+272:43  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+275:40  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+335:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+
+./src/modules/Canvas/CanvasController.js
+580:23  Warning: 'matrix' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+698:19  Warning: 'vecWidth' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+699:19  Warning: 'vecHeight' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+775:30  Warning: 'refSize' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/Canvas/CanvasView.js
+11:1  Warning: Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+14:28  Warning: 'params' is defined but never used.  @typescript-eslint/no-unused-vars
+218:38  Warning: 's' is defined but never used.  @typescript-eslint/no-unused-vars
+290:42  Warning: 's' is defined but never used.  @typescript-eslint/no-unused-vars
+315:23  Warning: 'info' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+439:30  Warning: 's' is defined but never used.  @typescript-eslint/no-unused-vars
+665:34  Warning: Expected an assignment or function call and instead saw an expression.  @typescript-eslint/no-unused-expressions
+666:34  Warning: Expected an assignment or function call and instead saw an expression.  @typescript-eslint/no-unused-expressions
+789:29  Warning: 'measurement' is defined but never used.  @typescript-eslint/no-unused-vars
+982:26  Warning: 'state' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/Estimation/EstimationView.js
+5:10  Warning: 'App' is defined but never used.  @typescript-eslint/no-unused-vars
+11:1  Warning: Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+179:38  Warning: 's' is defined but never used.  @typescript-eslint/no-unused-vars
+274:33  Warning: 'targetFinish' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/MasterData/MasterDataService.js
+23:26  Warning: 'state' is defined but never used.  @typescript-eslint/no-unused-vars
+57:19  Warning: 'category' is defined but never used.  @typescript-eslint/no-unused-vars
+57:29  Warning: 'label' is defined but never used.  @typescript-eslint/no-unused-vars
+66:15  Warning: 'state' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/MasterData/MasterMaterialsView.js
+10:1  Warning: Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+101:15  Warning: 'modal' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/Project/DashboardView.js
+4:1  Warning: Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+5:28  Warning: 'params' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/modules/Project/ProjectListView.js
+9:1  Warning: Assign object to a variable before exporting as module default  import/no-anonymous-default-export
+189:18  Warning: 'error' is defined but never used.  @typescript-eslint/no-unused-vars
+205:26  Warning: 's' is defined but never used.  @typescript-eslint/no-unused-vars
+261:23  Warning: 'originalText' is assigned a value but never used.  @typescript-eslint/no-unused-vars
+273:22  Warning: 'error' is defined but never used.  @typescript-eslint/no-unused-vars
+
+./src/services/importTaskWatcher.ts
+40:29  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+228:21  Warning: Unexpected any. Specify a different type.  @typescript-eslint/no-explicit-any
+
+info  - Need to disable some ESLint rules? Learn more here: https://nextjs.org/docs/app/api-reference/config/eslint#disabling-rules

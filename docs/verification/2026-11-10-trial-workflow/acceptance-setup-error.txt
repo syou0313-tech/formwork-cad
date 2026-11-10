@@ -1,0 +1,1 @@
+no public port '8000/tcp' published for fw-trial-acceptance-88f1efcfab-api

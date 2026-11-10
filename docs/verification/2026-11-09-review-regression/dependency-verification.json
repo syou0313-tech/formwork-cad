@@ -1,0 +1,80 @@
+{
+  "workspace": "/tmp/formwork-review-dependency-noe04s0g",
+  "integrity_verified": "sha512-vgSSqnANMnkcYR/vUNDbwS7aM3OErRLNUG8vCVVlj4oc6cKffUrccX7UAS5AmJQQNZTSibi9z5GvvRZ0aYgUCQ==",
+  "original_package_unchanged": true,
+  "original_lock_unchanged": true,
+  "original_user_event_absent": true,
+  "initial_checks": [
+    {
+      "name": "typegen",
+      "command": [
+        "node",
+        "/tmp/formwork-review-dependency-noe04s0g/node_modules/next/dist/bin/next",
+        "typegen"
+      ],
+      "exit_code": 0,
+      "seconds": 0.87
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "node",
+        "/tmp/formwork-review-dependency-noe04s0g/node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "exit_code": 0,
+      "seconds": 10.17
+    },
+    {
+      "name": "cell-tests",
+      "command": [
+        "node",
+        "/tmp/formwork-review-dependency-noe04s0g/node_modules/vitest/vitest.mjs",
+        "run",
+        "src/components/spreadsheet/EditableCell.test.tsx",
+        "src/components/spreadsheet/SpreadsheetCellEditing.test.tsx"
+      ],
+      "exit_code": 1,
+      "seconds": 0.37
+    }
+  ],
+  "checks": [
+    {
+      "name": "typegen",
+      "command": [
+        "/home/syou/.nvm/versions/node/v22.23.4/bin/node",
+        "node_modules/next/dist/bin/next",
+        "typegen"
+      ],
+      "exit_code": 0,
+      "seconds": 0.62
+    },
+    {
+      "name": "typecheck",
+      "command": [
+        "/home/syou/.nvm/versions/node/v22.23.4/bin/node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "--incremental",
+        "false"
+      ],
+      "exit_code": 0,
+      "seconds": 8.68
+    },
+    {
+      "name": "cell-tests",
+      "command": [
+        "/home/syou/.nvm/versions/node/v22.23.4/bin/node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "src/__tests__/EditableCell.test.tsx",
+        "src/__tests__/SpreadsheetCellEditing.test.tsx"
+      ],
+      "exit_code": 0,
+      "seconds": 5.02
+    }
+  ],
+  "node_version": "v22.23.4"
+}

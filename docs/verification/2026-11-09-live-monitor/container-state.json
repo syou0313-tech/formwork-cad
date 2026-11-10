@@ -1,0 +1,50 @@
+[
+  {
+    "name": "formwork-backend-dev",
+    "status": "running",
+    "started_at": "2026-11-09T00:12:58.238515842Z",
+    "restart_count": 0,
+    "health": "healthy",
+    "image_id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849"
+  },
+  {
+    "name": "formwork-celery-dev",
+    "status": "running",
+    "started_at": "2026-11-09T00:13:17.348227737Z",
+    "restart_count": 0,
+    "health": null,
+    "image_id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849"
+  },
+  {
+    "name": "formwork-frontend-dev",
+    "status": "running",
+    "started_at": "2026-11-09T00:17:29.870780264Z",
+    "restart_count": 0,
+    "health": null,
+    "image_id": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822"
+  },
+  {
+    "name": "formwork-db-dev",
+    "status": "running",
+    "started_at": "2026-11-04T15:34:43.204241397Z",
+    "restart_count": 0,
+    "health": "healthy",
+    "image_id": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e"
+  },
+  {
+    "name": "formwork-redis-dev",
+    "status": "running",
+    "started_at": "2026-11-04T15:34:42.784743459Z",
+    "restart_count": 0,
+    "health": "healthy",
+    "image_id": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565"
+  },
+  {
+    "name": "formwork-ngrok-dev",
+    "status": "running",
+    "started_at": "2026-11-04T15:34:43.175125409Z",
+    "restart_count": 0,
+    "health": null,
+    "image_id": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+  }
+]

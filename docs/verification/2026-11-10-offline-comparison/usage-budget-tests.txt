@@ -1,0 +1,22 @@
+test_ambient_decimal_precision_cannot_weaken_cap (__main__.BudgetTests.test_ambient_decimal_precision_cannot_weaken_cap) ... ok
+test_attempt_limit (__main__.BudgetTests.test_attempt_limit) ... ok
+test_cache_unknown_fails_closed (__main__.BudgetTests.test_cache_unknown_fails_closed) ... ok
+test_concurrent_attempts_cannot_oversubscribe (__main__.BudgetTests.test_concurrent_attempts_cannot_oversubscribe) ... ok
+test_duplicate_reservation_is_not_double_counted (__main__.BudgetTests.test_duplicate_reservation_is_not_double_counted) ... ok
+test_interrupted_or_invalid_stream_is_unknown (__main__.BudgetTests.test_interrupted_or_invalid_stream_is_unknown) ... ok
+test_invalid_counts (__main__.BudgetTests.test_invalid_counts) ... ok
+test_invalid_money (__main__.BudgetTests.test_invalid_money) ... ok
+test_late_usage_reconciles_unknown (__main__.BudgetTests.test_late_usage_reconciles_unknown) ... ok
+test_overrun_freezes_new_reservations (__main__.BudgetTests.test_overrun_freezes_new_reservations) ... ok
+test_parse_missing_or_extended_usage (__main__.BudgetTests.test_parse_missing_or_extended_usage) ... ok
+test_rate_is_estimate_not_invoice (__main__.BudgetTests.test_rate_is_estimate_not_invoice) ... ok
+test_retry_caps_every_attempt (__main__.BudgetTests.test_retry_caps_every_attempt) ... ok
+test_settlement_idempotency_and_conflicting_rate (__main__.BudgetTests.test_settlement_idempotency_and_conflicting_rate) ... ok
+test_stream_uses_cumulative_final_output (__main__.BudgetTests.test_stream_uses_cumulative_final_output) ... ok
+test_unknown_holds_budget (__main__.BudgetTests.test_unknown_holds_budget) ... ok
+test_unsupported_magnitude_or_precision_rejected (__main__.BudgetTests.test_unsupported_magnitude_or_precision_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.008s
+
+OK

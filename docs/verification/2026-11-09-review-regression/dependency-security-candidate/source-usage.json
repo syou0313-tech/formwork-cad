@@ -1,0 +1,54 @@
+[
+  {
+    "file": "frontend/src/middleware.ts",
+    "matches": [
+      {
+        "line": 60,
+        "text": "* - _next/image (image optimization files)"
+      },
+      {
+        "line": 63,
+        "text": "'/((?!api/|_next/static|_next/image|favicon.ico).*)',"
+      }
+    ]
+  },
+  {
+    "file": "frontend/src/hooks/useCalculation.ts",
+    "matches": [
+      {
+        "line": 132,
+        "text": "{ withCredentials: true }"
+      }
+    ]
+  },
+  {
+    "file": "frontend/src/services/api.ts",
+    "matches": [
+      {
+        "line": 14,
+        "text": "export const api = axios.create({"
+      },
+      {
+        "line": 19,
+        "text": "withCredentials: true, // Cookie（セッション）を含める"
+      },
+      {
+        "line": 36,
+        "text": ".post(`${API_URL}/api/auth/refresh`, null, { withCredentials: true, timeout: 15000 })"
+      },
+      {
+        "line": 741,
+        "text": "withCredentials: true"
+      }
+    ]
+  },
+  {
+    "file": "frontend/src/services/api.test.ts",
+    "matches": [
+      {
+        "line": 65,
+        "text": "{ withCredentials: true, timeout: 15000 });"
+      }
+    ]
+  }
+]

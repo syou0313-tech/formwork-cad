@@ -1,0 +1,338 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="10" skipped="0" tests="45" time="125.656" timestamp="2026-11-09T19:34:33.760778+09:00" hostname="DESKTOP-4Q0A8PI"><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[patch]" time="0.938" /><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[put]" time="0.803"><failure message="AssertionError: assert {'drawings': ...e, ...}], ...} == {'drawings': ...e, ...}], ...}&#10;  &#10;  Omitting 5 identical items, use -vv to show&#10;  Differing items:&#10;  {'members': [{'_xmin': '432809', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]} != {'members': [{'_xmin': '432808', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]}&#10;  Use -v to get more diff">tests\test_input_evidence_integration.py:155: in test_generic_confirmation_cannot_clear_unresolved_and_is_atomic
+    assert await _state(async_db_session, c.project.id) == before
+E   AssertionError: assert {'drawings': ...e, ...}], ...} == {'drawings': ...e, ...}], ...}
+E     
+E     Omitting 5 identical items, use -vv to show
+E     Differing items:
+E     {'members': [{'_xmin': '432809', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]} != {'members': [{'_xmin': '432808', 'ai_extracted': {'input_evidence': {'unresolved_fields': ['dimensions.axis_assignment...d': {'depth': 1.6, 'name': 'SYNTHETIC-F2', 'width': 1.6}}, 'bottom_elevation': None, 'bottom_face_policy': None, ...}]}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[bulk]" time="0.845" /><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[batch]" time="0.868" /><testcase classname="tests.test_input_evidence_integration" name="test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged" time="1.926" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[missing_fingerprint]" time="0.852" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[blank_note]" time="0.831" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[missing_source]" time="0.749" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[wrong_page]" time="0.794" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[unknown_issue]" time="0.816" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[duplicate_issue]" time="0.924" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[boolean_page]" time="0.985" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[same_input]" time="0.945" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[patch]" time="0.861" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[put]" time="0.839" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[create]" time="0.896" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_batch_rolls_back_earlier_valid_item_on_later_invalid_item" time="0.929" /><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension]" time="1.227"><failure message="sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported&#10;[SQL: &#10;        SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)&#10;                  FROM projects p WHERE p.id=$1) AS project,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)&#10;                        ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id&#10;                  WHERE f.project_id=$1) AS members,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)&#10;                  FROM drawings d WHERE d.project_id=$1) AS drawings,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)&#10;                  FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)&#10;                  FROM calculation_histories h WHERE h.project_id=$1) AS histories,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)&#10;                  FROM operation_logs l WHERE l.project_id=$1) AS logs&#10;    ]&#10;[parameters: (UUID('69dc6ea0-896a-44b3-a7f1-5df42eab3765'),)]&#10;(Background on this error at: https://sqlalche.me/e/20/2j85)">C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:288: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    before = await _state(db, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('69dc6ea0-896a-44b3-a7f1-5df42eab3765'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[name]" time="0.983" /><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position]" time="1.667"><failure message="sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported&#10;[SQL: &#10;        SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)&#10;                  FROM projects p WHERE p.id=$1) AS project,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)&#10;                        ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id&#10;                  WHERE f.project_id=$1) AS members,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)&#10;                  FROM drawings d WHERE d.project_id=$1) AS drawings,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)&#10;                  FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)&#10;                  FROM calculation_histories h WHERE h.project_id=$1) AS histories,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)&#10;                  FROM operation_logs l WHERE l.project_id=$1) AS logs&#10;    ]&#10;[parameters: (UUID('2471c781-2356-437b-a812-19131dbf22ce'),)]&#10;(Background on this error at: https://sqlalche.me/e/20/2j85)">C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:288: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    before = await _state(db, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('2471c781-2356-437b-a812-19131dbf22ce'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[page]" time="1.169" /><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[drawing_content]" time="0.973" /><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[raw_reference]" time="0.872" /><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing]" time="0.848"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;NOT_FOUND&quot;,&quot;message&quot;:&quot;指定の図面はこの案件にありません&quot;,&quot;details&quot;:{}}}&#10;assert 404 == 422&#10; +  where 404 = &lt;Response [404 Not Found]&gt;.status_code">tests\test_input_evidence_integration.py:319: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:114: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"NOT_FOUND","message":"指定の図面はこの案件にありません","details":{}}}
+E   assert 404 == 422
+E    +  where 404 = &lt;Response [404 Not Found]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[missing_hash]" time="0.780" /><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[invalid_page]" time="0.816" /><testcase classname="tests.test_input_evidence_integration" name="test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution" time="0.863"><failure message="AssertionError: assert 'b9046a85-9b35-4027-8b33-4d6aefd050db' is None">tests\test_input_evidence_integration.py:332: in test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+    assert current["source_drawing_id"] is None
+E   AssertionError: assert 'b9046a85-9b35-4027-8b33-4d6aefd050db' is None</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none]" time="0.939"><failure message="AssertionError: assert 'partial' == 'not_calculated'&#10;  &#10;  - not_calculated&#10;  + partial">tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked]" time="0.940"><failure message="AssertionError: assert 'partial' == 'not_calculated'&#10;  &#10;  - not_calculated&#10;  + partial">tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen]" time="0.930"><failure message="AssertionError: assert 'partial' == 'not_calculated'&#10;  &#10;  - not_calculated&#10;  + partial">tests\test_input_evidence_integration.py:376: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_recalculation_excludes_unresolved_without_rewriting_locked_or_frozen_values[locked]" time="0.880" /><testcase classname="tests.test_input_evidence_integration" name="test_recalculation_excludes_unresolved_without_rewriting_locked_or_frozen_values[frozen]" time="0.945" /><testcase classname="tests.test_input_evidence_integration" name="test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal" time="1.052"><failure message="AssertionError: assert 'partial' == 'not_calculated'&#10;  &#10;  - not_calculated&#10;  + partial">tests\test_input_evidence_integration.py:408: in test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:351: in _assert_excluded_surfaces
+    assert detail["completion"]["status"] == listed["calculation_status"] == "partial"
+E   AssertionError: assert 'partial' == 'not_calculated'
+E     
+E     - not_calculated
+E     + partial</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_all_resolved_opposite_axes_recalculate_to_independent_values" time="1.116" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[csv]" time="0.833" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[excel]" time="0.960" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[pdf]" time="0.847" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/summary]" time="0.866" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/detail]" time="0.915" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/floor]" time="0.835" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[internal-breakdown]" time="0.892" /><testcase classname="tests.test_input_evidence_integration" name="test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted" time="1.215"><failure message="sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported&#10;[SQL: &#10;        SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)&#10;                  FROM projects p WHERE p.id=$1) AS project,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)&#10;                        ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id&#10;                  WHERE f.project_id=$1) AS members,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)&#10;                  FROM drawings d WHERE d.project_id=$1) AS drawings,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)&#10;                  FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)&#10;                  FROM calculation_histories h WHERE h.project_id=$1) AS histories,&#10;               (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)&#10;                  FROM operation_logs l WHERE l.project_id=$1) AS logs&#10;    ]&#10;[parameters: (UUID('bcf88e10-91f7-4177-8ddb-de95b5d67fa7'),)]&#10;(Background on this error at: https://sqlalche.me/e/20/2j85)">C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:550: in _prepare_and_execute
+    self._rows = deque(await prepared_stmt.fetch(*parameters))
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:177: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:268: in __bind_execute
+    data, status, _ = await self.__do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\asyncpg\prepared_stmt.py:257: in __do_execute
+    return await executor(protocol)
+           ^^^^^^^^^^^^^^^^^^^^^^^^
+asyncpg/protocol/protocol.pyx:205: in bind_execute
+    ???
+E   asyncpg.exceptions.InternalServerError: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.InternalServerError: &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+
+The above exception was the direct cause of the following exception:
+tests\test_input_evidence_integration.py:472: in test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+    before = await _state(async_db_session, c.project.id)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:73: in _state
+    row = await db.execute(text("""
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\ext\asyncio\session.py:449: in execute
+    result = await greenlet_spawn(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:201: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2258: in _execute_internal
+    result = conn.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1419: in execute
+    return meth(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\sql\elements.py:527: in _execute_on_connection
+    return connection._execute_clauseelement(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1641: in _execute_clauseelement
+    ret = self._execute_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1846: in _execute_context
+    return self._exec_single_context(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1986: in _exec_single_context
+    self._handle_dbapi_exception(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:2363: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:1967: in _exec_single_context
+    self.dialect.do_execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:952: in do_execute
+    cursor.execute(statement, parameters)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:585: in execute
+    self._adapt_connection.await_(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:132: in await_only
+    return current.parent.switch(awaitable)  # type: ignore[no-any-return,attr-defined] # noqa: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:196: in greenlet_spawn
+    value = await result
+            ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:563: in _prepare_and_execute
+    self._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:513: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.InternalError: (sqlalchemy.dialects.postgresql.asyncpg.InternalServerError) &lt;class 'asyncpg.exceptions.InternalServerError'&gt;: lwgeom_to_geojson: 'PolyhedralSurface' geometry type not supported
+E   [SQL: 
+E           SELECT (SELECT to_jsonb(p) || jsonb_build_object('_xmin',p.xmin::text)
+E                     FROM projects p WHERE p.id=$1) AS project,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(m) || jsonb_build_object('_xmin',m.xmin::text)
+E                           ORDER BY m.id),'[]'::jsonb) FROM members m JOIN floors f ON f.id=m.floor_id
+E                     WHERE f.project_id=$1) AS members,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.id),'[]'::jsonb)
+E                     FROM drawings d WHERE d.project_id=$1) AS drawings,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(r) ORDER BY r.id),'[]'::jsonb)
+E                     FROM calculation_reasons r WHERE r.project_id=$1) AS reasons,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.id),'[]'::jsonb)
+E                     FROM calculation_histories h WHERE h.project_id=$1) AS histories,
+E                  (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.seq),'[]'::jsonb)
+E                     FROM operation_logs l WHERE l.project_id=$1) AS logs
+E       ]
+E   [parameters: (UUID('bcf88e10-91f7-4177-8ddb-de95b5d67fa7'),)]
+E   (Background on this error at: https://sqlalche.me/e/20/2j85)</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request" time="1.113" /><testcase classname="tests.test_input_evidence_integration" name="test_other_organization_cannot_read_or_resolve_member_evidence" time="1.124" /><testcase classname="tests.test_input_evidence_integration" name="test_typed_only_level_evidence_confirmation_agrees_across_saved_readers" time="1.273" /></testsuite></testsuites>

@@ -1,0 +1,38 @@
+{
+  "exit_code": 1,
+  "collected_cases": 45,
+  "database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "seconds": 141.39,
+  "scope": "PostgreSQL/PostGIS and in-process HTTP ASGI; synthetic fixtures; real export bytes",
+  "connection_termination": "disabled",
+  "database_deleted": false,
+  "synthetic_storage": "C:\\Users\\syou\\AppData\\Local\\Temp\\formwork-input-evidence-d4vk_fvd",
+  "storage_deleted": false,
+  "source_hashes_before": {
+    "backend/tests/test_input_evidence_integration.py": "74533fa9b88f64c9879167840055faea596e795ecfcf4a88a194276515fcf593",
+    "backend/tests/conftest.py": "20534701edda110b051f2c03ed0ffca6b3f90108a8fab60663866ce3cd1fd643",
+    "backend/src/api/members.py": "fb8c17debb977eb6204b132417820624cd7b276440c0c6c0af89553ea2174ac7",
+    "backend/src/api/projects.py": "2887d511f2dfe39886e860c02b3629514ed06eca16c1bc4fb293d12ed83bb713",
+    "backend/src/services/member_input_review.py": "1935388062d1e0893e73c5ed74c40e8a238f8cb66b0000f6ecdcd634582b52f0",
+    "backend/src/services/member_evidence_review.py": "53dd425b24a311071bb60f1c9d4518b334f53fdf317a5611ce46a5ccc2b3b18c",
+    "backend/src/services/calculation_service.py": "0f741fc4fecf0cf21008b62c6ecd79e7915d176af98eae32646e15464cf59566",
+    "backend/src/services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
+    "backend/src/services/quantity_read_service.py": "87d4e3fa66595d36e2d2d17f7ed836ad3342b9b43a878e89cded333befedd51a",
+    "backend/src/services/quantity_validation.py": "bf3908ee1ff866caebf9dab2ab2e6633782aaf372b49c0223de54a18424331d2",
+    "backend/src/services/calculation_scope_review.py": "b8c6e57599abbb44f214c91b15ca3b224e3d1c6fb81ceba06bdcc6b06ae0a28c",
+    "backend/src/services/audit_report_service.py": "d445e6884f56f4a65dbabee0bfb912e2adf864571bfd10b9c7126bacbaa9b115"
+  },
+  "source_changed_during_run": [
+    "backend/src/api/members.py",
+    "backend/src/services/member_input_review.py",
+    "backend/src/services/member_evidence_review.py",
+    "backend/src/services/audit_report_service.py"
+  ],
+  "limitations": [
+    "Not HTTP-to-Celery end-to-end",
+    "Not complete backend regression",
+    "No real project data"
+  ]
+}

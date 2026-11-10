@@ -1,0 +1,29 @@
+{
+  "synthetic_only": true,
+  "pdfs": [
+    {
+      "case": "excluded",
+      "pages": 2,
+      "bytes": 5640,
+      "contract_claim": false,
+      "partial_notice": true
+    },
+    {
+      "case": "page-partial",
+      "pages": 1,
+      "bytes": 4927,
+      "contract_claim": false,
+      "partial_notice": true
+    },
+    {
+      "case": "complete",
+      "pages": 1,
+      "bytes": 4832,
+      "contract_claim": true,
+      "partial_notice": false
+    }
+  ],
+  "syntax": "passed",
+  "diff_check_exit_code": 0,
+  "diff_check_output": "warning: in the working copy of 'backend/src/services/audit_report_service.py', LF will be replaced by CRLF the next time Git touches it\n"
+}

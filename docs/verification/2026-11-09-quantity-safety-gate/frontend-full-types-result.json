@@ -1,0 +1,7 @@
+{
+  "exit_code": 2,
+  "seconds": 21.92,
+  "heap_limit_mb": 1536,
+  "error_count": 11,
+  "mode": "full existing tsconfig, noEmit and incremental disabled"
+}

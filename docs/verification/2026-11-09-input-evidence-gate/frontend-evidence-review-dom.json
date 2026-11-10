@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "snapshots": [
+    "dirty",
+    "saved",
+    "partial",
+    "resolved",
+    "stale",
+    "conflict"
+  ],
+  "typed_input_checks": 4,
+  "mode": "Actual React TSX + JSDOM; synthetic responses only",
+  "limitations": [
+    "409 response-to-store behavior is covered separately by Vitest; this harness uses its null result.",
+    "No live application, customer drawing, network or database."
+  ]
+}

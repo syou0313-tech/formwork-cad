@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/workspace/docs/verification/2026-11-10-offline-comparison/probe.py", line 18, in <module>
+    connected_review = replay_review(bridge["correspondence_request"], packet)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/backend/src/services/offline_comparison.py", line 83, in replay_review
+    return compare_independent_reading(deepcopy(request), deepcopy(packet))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/backend/src/services/independent_reading_review.py", line 216, in compare_independent_reading
+    reviewed, complete = _validate_packet(packet, limits)
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/backend/src/services/independent_reading_review.py", line 95, in _validate_packet
+    _source({key: row[key] for key in ("document_id", "source_sha256", "page")}, manifest, path)
+  File "/workspace/backend/src/services/drawing_correspondence.py", line 85, in _source
+    _fail("source_not_in_manifest", path)
+  File "/workspace/backend/src/services/drawing_correspondence.py", line 39, in _fail
+    raise HarnessContractError(code, path)
+src.services.import_harness_contract.HarnessContractError: source_not_in_manifest at $.coverage[1]

@@ -1,0 +1,21 @@
+{
+  "status": "focused_independent_checks_passed",
+  "focused_independent_test_count": 18,
+  "source_unchanged": true,
+  "aggregate_tests": "parent_owned_separate_result",
+  "real_reference_contract_revalidated": true,
+  "real_reference_contract_digest": "2ea0a0af3896dfa927bacb91ad7ccd01e2904b1cf12bd7d9bfd00ac0e69d0d00",
+  "real_dispatch_allowed": false,
+  "sha256": {
+    "backend/src/services/local_trial_contract.py": "7f785ae798b14eedebf35231341289029a1656a24dd7d4f41612fc7eb5938845",
+    "backend/tests/test_local_trial_contract.py": "00beeecb4d17081ce3cd5b56a6dd819bed34427eae3715b8c717193ad73bdd1e",
+    "backend/tests/test_local_trial_contract_independent.py": "ed26037b7cd53e7baeff381dbb7d9d316de132a426653dc41de8266d21211d02",
+    "docs/verification/2026-11-10-local-trial-contract/contract.md": "1bf04a34f7c2f535d8f86dd2cdd150df25103eb2ddd5765938f1f31669d824a0",
+    "docs/verification/2026-11-10-local-trial-contract/provider-bound-evidence.json": "ff34cef8363ac5357e3dd3a5569f38fb35ce5a54c44567bb011f0fdbabd6ad7b",
+    "docs/verification/2026-11-10-local-trial-contract/provider-bound-evidence.md": "a4faa01a2019df972ca90dc6c891ed1c45615939b2286cbfd59b010a64e82e18",
+    "docs/verification/2026-11-10-local-trial-contract/local-reference-contract.json": "2ea0a0af3896dfa927bacb91ad7ccd01e2904b1cf12bd7d9bfd00ac0e69d0d00",
+    "docs/verification/2026-11-10-local-trial-contract/local-integrity-result.json": "697926deaa83628610663a57dec0ce4964e8e9aad23bf117bf730d8c16dddf44",
+    "docs/verification/2026-11-10-local-trial-contract/independent-review.md": "0f23cf4b741df21368c3305a702db4651c0eadd79f23a8e9d18827cff831302a",
+    "docs/verification/2026-11-10-local-trial-contract/independent-provider-review.json": "ae956925bcec43d24cba86a6dc1c2c85eff2a902bee6d3cc8f8e9d4848c85567"
+  }
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "status": "offline_only",
+    "executable": false,
+    "model_cap_verified": false,
+    "live_block_reason": "model cap and exact source geometry not independently verified",
+    "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+    "source_sha256_unchanged": true,
+    "page_index": 0,
+    "page_count": 1,
+    "media_box_pt_rounded": [
+      0.0,
+      0.0,
+      4525.5,
+      4833.44
+    ],
+    "crop_box_pt": [
+      0.0,
+      0.0,
+      4525.50167,
+      4833.44384
+    ],
+    "rotation": 0,
+    "dpi": 200,
+    "page_px_expected": [
+      12571,
+      13427
+    ],
+    "page_to_pixel_affine": [
+      2.7777777777777777,
+      0,
+      0,
+      -2.7777777777777777,
+      -0.0,
+      13426.232888888888
+    ],
+    "affine_geometry_origin": "source SHA-bound parser metadata",
+    "source_metadata": {
+      "alias": "large_foundation",
+      "source_filename": "0241603e-dd47-4c53-bf6c-a98681520eb0.pdf",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "source_bytes": 798250,
+      "page_count": 1,
+      "page_index": 0,
+      "media_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "crop_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "rotation": 0,
+      "user_unit": "1",
+      "annotations_count": 0,
+      "metadata": {
+        "/Creator": "Matplotlib v3.11.2, https://matplotlib.org",
+        "/Producer": "Matplotlib pdf backend v3.11.2",
+        "/CreationDate": "D:20261022070913Z",
+        "/Title": "\u56f3\u97621"
+      },
+      "parser": "pypdf",
+      "parser_version": "6.6.0",
+      "source_sha256_unchanged": true,
+      "semantic_revision_confirmed": false
+    },
+    "renderer": "pdftoppm",
+    "renderer_version": "pdftoppm version 24.02.0",
+    "renderer_binary_sha256": "43a3c46cc7c98ab3741050d805dc35153f9b5d2bbe045fd3cc2701d9bc79387d",
+    "color": "RGB",
+    "background": "white",
+    "annotations": "included (Poppler default)",
+    "resampled": false,
+    "covered_pixel_area": 6422528,
+    "page_pixel_area": 168790817,
+    "expected_extent_coverage": false,
+    "full_page_coverage": false,
+    "coverage_basis": "expected extent only; full page coverage unverified",
+    "actual_full_page_extent_verified": false,
+    "actual_page_px": null,
+    "tiles": [
+      {
+        "id": 0,
+        "window_px": [
+          4500,
+          5700,
+          6292,
+          7492
+        ],
+        "crop_png_sha256": "a83c564f8cb3b8a6a46bc683733b8a0fdb2aa136a731ece0e1c33bf567e05003",
+        "rgb_pixels_sha256": "9de0c28dbe3e2d62dd0aeb31efbc7eb23269def08411daa447983f302c86cdb4",
+        "size_px": [
+          1792,
+          1792
+        ],
+        "resampled": false,
+        "local_preview_name": "large_foundation-0.png"
+      },
+      {
+        "id": 1,
+        "window_px": [
+          8300,
+          1300,
+          10092,
+          3092
+        ],
+        "crop_png_sha256": "39c4114e828f71214bf420e882157b6138814a9a6754c51e85b1e2bb8ba39510",
+        "rgb_pixels_sha256": "bb7be6f785968ea23afc651d7382e1ecec31b1c2826a34d5de1e0ffa94825ab0",
+        "size_px": [
+          1792,
+          1792
+        ],
+        "resampled": false,
+        "local_preview_name": "large_foundation-1.png"
+      }
+    ]
+  },
+  {
+    "status": "offline_only",
+    "executable": false,
+    "model_cap_verified": false,
+    "live_block_reason": "model cap and exact source geometry not independently verified",
+    "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+    "source_sha256_unchanged": true,
+    "page_index": 0,
+    "page_count": 1,
+    "media_box_pt_rounded": [
+      0.0,
+      0.0,
+      4525.5,
+      4833.44
+    ],
+    "crop_box_pt": [
+      0.0,
+      0.0,
+      4525.50167,
+      4833.44384
+    ],
+    "rotation": 0,
+    "dpi": 200,
+    "page_px_expected": [
+      12571,
+      13427
+    ],
+    "page_to_pixel_affine": [
+      2.7777777777777777,
+      0,
+      0,
+      -2.7777777777777777,
+      -0.0,
+      13426.232888888888
+    ],
+    "affine_geometry_origin": "source SHA-bound parser metadata",
+    "source_metadata": {
+      "alias": "large_slab",
+      "source_filename": "132638b7-25d1-460a-9f90-88f794cfc2b5.pdf",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "source_bytes": 620372,
+      "page_count": 1,
+      "page_index": 0,
+      "media_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "crop_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "rotation": 0,
+      "user_unit": "1",
+      "annotations_count": 0,
+      "metadata": {
+        "/Creator": "Matplotlib v3.11.2, https://matplotlib.org",
+        "/Producer": "Matplotlib pdf backend v3.11.2",
+        "/CreationDate": "D:20261022070919Z",
+        "/Title": "\u56f3\u97622"
+      },
+      "parser": "pypdf",
+      "parser_version": "6.6.0",
+      "source_sha256_unchanged": true,
+      "semantic_revision_confirmed": false
+    },
+    "renderer": "pdftoppm",
+    "renderer_version": "pdftoppm version 24.02.0",
+    "renderer_binary_sha256": "43a3c46cc7c98ab3741050d805dc35153f9b5d2bbe045fd3cc2701d9bc79387d",
+    "color": "RGB",
+    "background": "white",
+    "annotations": "included (Poppler default)",
+    "resampled": false,
+    "covered_pixel_area": 6422528,
+    "page_pixel_area": 168790817,
+    "expected_extent_coverage": false,
+    "full_page_coverage": false,
+    "coverage_basis": "expected extent only; full page coverage unverified",
+    "actual_full_page_extent_verified": false,
+    "actual_page_px": null,
+    "tiles": [
+      {
+        "id": 0,
+        "window_px": [
+          4500,
+          5700,
+          6292,
+          7492
+        ],
+        "crop_png_sha256": "34d8104ca49cfbd172224412f41248f43e20faf6c3fc5b12569cdd47d5ed1bee",
+        "rgb_pixels_sha256": "56136fadcf6d89f699ba7a09c860787f12161cc469ce29b78fe781323014c4be",
+        "size_px": [
+          1792,
+          1792
+        ],
+        "resampled": false,
+        "local_preview_name": "large_slab-0.png"
+      },
+      {
+        "id": 1,
+        "window_px": [
+          8300,
+          1300,
+          10092,
+          3092
+        ],
+        "crop_png_sha256": "706c5334110e19a53e6635c28611fbfa555d9bc76e41302e6a336e91fd83331a",
+        "rgb_pixels_sha256": "857e340288f980fb45422cbaef26110f98b786e014bd36c7993ddc746190d24b",
+        "size_px": [
+          1792,
+          1792
+        ],
+        "resampled": false,
+        "local_preview_name": "large_slab-1.png"
+      }
+    ]
+  }
+]

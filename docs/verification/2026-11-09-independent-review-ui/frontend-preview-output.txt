@@ -1,0 +1,4 @@
+{"types":{"passed":true,"source_files":654,"errors":[]},"lint":{"passed":true,"errors":0,"warnings":0}}
+
+/preview.css doesn't exist at build time, it will remain unchanged to be resolved at runtime
+{"passed":true,"cases":16,"screenshots":14,"page_errors":0,"console_errors":0,"write_requests":0,"external_requests":0}

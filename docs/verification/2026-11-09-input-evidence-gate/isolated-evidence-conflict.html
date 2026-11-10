@@ -1,0 +1,1121 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>項目別根拠の隔離表示検証</title><style>*, ::before, ::after {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}
+
+::backdrop {
+  --tw-border-spacing-x: 0;
+  --tw-border-spacing-y: 0;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  --tw-pan-x:  ;
+  --tw-pan-y:  ;
+  --tw-pinch-zoom:  ;
+  --tw-scroll-snap-strictness: proximity;
+  --tw-gradient-from-position:  ;
+  --tw-gradient-via-position:  ;
+  --tw-gradient-to-position:  ;
+  --tw-ordinal:  ;
+  --tw-slashed-zero:  ;
+  --tw-numeric-figure:  ;
+  --tw-numeric-spacing:  ;
+  --tw-numeric-fraction:  ;
+  --tw-ring-inset:  ;
+  --tw-ring-offset-width: 0px;
+  --tw-ring-offset-color: #fff;
+  --tw-ring-color: rgb(59 130 246 / 0.5);
+  --tw-ring-offset-shadow: 0 0 #0000;
+  --tw-ring-shadow: 0 0 #0000;
+  --tw-shadow: 0 0 #0000;
+  --tw-shadow-colored: 0 0 #0000;
+  --tw-blur:  ;
+  --tw-brightness:  ;
+  --tw-contrast:  ;
+  --tw-grayscale:  ;
+  --tw-hue-rotate:  ;
+  --tw-invert:  ;
+  --tw-saturate:  ;
+  --tw-sepia:  ;
+  --tw-drop-shadow:  ;
+  --tw-backdrop-blur:  ;
+  --tw-backdrop-brightness:  ;
+  --tw-backdrop-contrast:  ;
+  --tw-backdrop-grayscale:  ;
+  --tw-backdrop-hue-rotate:  ;
+  --tw-backdrop-invert:  ;
+  --tw-backdrop-opacity:  ;
+  --tw-backdrop-saturate:  ;
+  --tw-backdrop-sepia:  ;
+  --tw-contain-size:  ;
+  --tw-contain-layout:  ;
+  --tw-contain-paint:  ;
+  --tw-contain-style:  ;
+}/*
+! tailwindcss v3.4.19 | MIT License | https://tailwindcss.com
+*//*
+1. Prevent padding and border from affecting element width. (https://github.com/mozdevs/cssremedy/issues/4)
+2. Allow adding a border to an element by just adding a border-width. (https://github.com/tailwindcss/tailwindcss/pull/116)
+*/
+
+*,
+::before,
+::after {
+  box-sizing: border-box; /* 1 */
+  border-width: 0; /* 2 */
+  border-style: solid; /* 2 */
+  border-color: #e5e7eb; /* 2 */
+}
+
+::before,
+::after {
+  --tw-content: '';
+}
+
+/*
+1. Use a consistent sensible line-height in all browsers.
+2. Prevent adjustments of font size after orientation changes in iOS.
+3. Use a more readable tab size.
+4. Use the user's configured `sans` font-family by default.
+5. Use the user's configured `sans` font-feature-settings by default.
+6. Use the user's configured `sans` font-variation-settings by default.
+7. Disable tap highlights on iOS
+*/
+
+html,
+:host {
+  line-height: 1.5; /* 1 */
+  -webkit-text-size-adjust: 100%; /* 2 */
+  -moz-tab-size: 4; /* 3 */
+  tab-size: 4; /* 3 */
+  font-family: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"; /* 4 */
+  font-feature-settings: normal; /* 5 */
+  font-variation-settings: normal; /* 6 */
+  -webkit-tap-highlight-color: transparent; /* 7 */
+}
+
+/*
+1. Remove the margin in all browsers.
+2. Inherit line-height from `html` so users can set them as a class directly on the `html` element.
+*/
+
+body {
+  margin: 0; /* 1 */
+  line-height: inherit; /* 2 */
+}
+
+/*
+1. Add the correct height in Firefox.
+2. Correct the inheritance of border color in Firefox. (https://bugzilla.mozilla.org/show_bug.cgi?id=190655)
+3. Ensure horizontal rules are visible by default.
+*/
+
+hr {
+  height: 0; /* 1 */
+  color: inherit; /* 2 */
+  border-top-width: 1px; /* 3 */
+}
+
+/*
+Add the correct text decoration in Chrome, Edge, and Safari.
+*/
+
+abbr:where([title]) {
+  text-decoration: underline dotted;
+}
+
+/*
+Remove the default font size and weight for headings.
+*/
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+/*
+Reset links to optimize for opt-in styling instead of opt-out.
+*/
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+/*
+Add the correct font weight in Edge and Safari.
+*/
+
+b,
+strong {
+  font-weight: bolder;
+}
+
+/*
+1. Use the user's configured `mono` font-family by default.
+2. Use the user's configured `mono` font-feature-settings by default.
+3. Use the user's configured `mono` font-variation-settings by default.
+4. Correct the odd `em` font sizing in all browsers.
+*/
+
+code,
+kbd,
+samp,
+pre {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; /* 1 */
+  font-feature-settings: normal; /* 2 */
+  font-variation-settings: normal; /* 3 */
+  font-size: 1em; /* 4 */
+}
+
+/*
+Add the correct font size in all browsers.
+*/
+
+small {
+  font-size: 80%;
+}
+
+/*
+Prevent `sub` and `sup` elements from affecting the line height in all browsers.
+*/
+
+sub,
+sup {
+  font-size: 75%;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+
+sub {
+  bottom: -0.25em;
+}
+
+sup {
+  top: -0.5em;
+}
+
+/*
+1. Remove text indentation from table contents in Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=999088, https://bugs.webkit.org/show_bug.cgi?id=201297)
+2. Correct table border color inheritance in all Chrome and Safari. (https://bugs.chromium.org/p/chromium/issues/detail?id=935729, https://bugs.webkit.org/show_bug.cgi?id=195016)
+3. Remove gaps between table borders by default.
+*/
+
+table {
+  text-indent: 0; /* 1 */
+  border-color: inherit; /* 2 */
+  border-collapse: collapse; /* 3 */
+}
+
+/*
+1. Change the font styles in all browsers.
+2. Remove the margin in Firefox and Safari.
+3. Remove default padding in all browsers.
+*/
+
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-family: inherit; /* 1 */
+  font-feature-settings: inherit; /* 1 */
+  font-variation-settings: inherit; /* 1 */
+  font-size: 100%; /* 1 */
+  font-weight: inherit; /* 1 */
+  line-height: inherit; /* 1 */
+  letter-spacing: inherit; /* 1 */
+  color: inherit; /* 1 */
+  margin: 0; /* 2 */
+  padding: 0; /* 3 */
+}
+
+/*
+Remove the inheritance of text transform in Edge and Firefox.
+*/
+
+button,
+select {
+  text-transform: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Remove default button styles.
+*/
+
+button,
+input:where([type='button']),
+input:where([type='reset']),
+input:where([type='submit']) {
+  -webkit-appearance: button; /* 1 */
+  background-color: transparent; /* 2 */
+  background-image: none; /* 2 */
+}
+
+/*
+Use the modern Firefox focus style for all focusable elements.
+*/
+
+:-moz-focusring {
+  outline: auto;
+}
+
+/*
+Remove the additional `:invalid` styles in Firefox. (https://github.com/mozilla/gecko-dev/blob/2f9eacd9d3d995c937b4251a5557d95d494c9be1/layout/style/res/forms.css#L728-L737)
+*/
+
+:-moz-ui-invalid {
+  box-shadow: none;
+}
+
+/*
+Add the correct vertical alignment in Chrome and Firefox.
+*/
+
+progress {
+  vertical-align: baseline;
+}
+
+/*
+Correct the cursor style of increment and decrement buttons in Safari.
+*/
+
+::-webkit-inner-spin-button,
+::-webkit-outer-spin-button {
+  height: auto;
+}
+
+/*
+1. Correct the odd appearance in Chrome and Safari.
+2. Correct the outline style in Safari.
+*/
+
+[type='search'] {
+  -webkit-appearance: textfield; /* 1 */
+  outline-offset: -2px; /* 2 */
+}
+
+/*
+Remove the inner padding in Chrome and Safari on macOS.
+*/
+
+::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+
+/*
+1. Correct the inability to style clickable types in iOS and Safari.
+2. Change font properties to `inherit` in Safari.
+*/
+
+::-webkit-file-upload-button {
+  -webkit-appearance: button; /* 1 */
+  font: inherit; /* 2 */
+}
+
+/*
+Add the correct display in Chrome and Safari.
+*/
+
+summary {
+  display: list-item;
+}
+
+/*
+Removes the default spacing and border for appropriate elements.
+*/
+
+blockquote,
+dl,
+dd,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+hr,
+figure,
+p,
+pre {
+  margin: 0;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+ol,
+ul,
+menu {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/*
+Reset default styling for dialogs.
+*/
+dialog {
+  padding: 0;
+}
+
+/*
+Prevent resizing textareas horizontally by default.
+*/
+
+textarea {
+  resize: vertical;
+}
+
+/*
+1. Reset the default placeholder opacity in Firefox. (https://github.com/tailwindlabs/tailwindcss/issues/3300)
+2. Set the default placeholder color to the user's configured gray 400 color.
+*/
+
+input::placeholder,
+textarea::placeholder {
+  opacity: 1; /* 1 */
+  color: #9ca3af; /* 2 */
+}
+
+/*
+Set the default cursor for buttons.
+*/
+
+button,
+[role="button"] {
+  cursor: pointer;
+}
+
+/*
+Make sure disabled buttons don't get the pointer cursor.
+*/
+:disabled {
+  cursor: default;
+}
+
+/*
+1. Make replaced elements `display: block` by default. (https://github.com/mozdevs/cssremedy/issues/14)
+2. Add `vertical-align: middle` to align replaced elements more sensibly by default. (https://github.com/jensimmons/cssremedy/issues/14#issuecomment-634934210)
+   This can trigger a poorly considered lint error in some tools but is included by design.
+*/
+
+img,
+svg,
+video,
+canvas,
+audio,
+iframe,
+embed,
+object {
+  display: block; /* 1 */
+  vertical-align: middle; /* 2 */
+}
+
+/*
+Constrain images and videos to the parent width and preserve their intrinsic aspect ratio. (https://github.com/mozdevs/cssremedy/issues/14)
+*/
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Make elements with the HTML hidden attribute stay hidden by default */
+[hidden]:where(:not([hidden="until-found"])) {
+  display: none;
+}
+.fixed {
+  position: fixed;
+}
+.inset-0 {
+  inset: 0px;
+}
+.block {
+  display: block;
+}
+.flex {
+  display: flex;
+}
+.grid {
+  display: grid;
+}
+.h-\[88vh\] {
+  height: 88vh;
+}
+.min-h-0 {
+  min-height: 0px;
+}
+.w-\[420px\] {
+  width: 420px;
+}
+.w-full {
+  width: 100%;
+}
+.min-w-0 {
+  min-width: 0px;
+}
+.max-w-\[1400px\] {
+  max-width: 1400px;
+}
+.max-w-\[50vw\] {
+  max-width: 50vw;
+}
+.flex-1 {
+  flex: 1 1 0%;
+}
+.shrink-0 {
+  flex-shrink: 0;
+}
+.grid-cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.grid-cols-\[1fr_5rem\] {
+  grid-template-columns: 1fr 5rem;
+}
+.flex-col {
+  flex-direction: column;
+}
+.flex-wrap {
+  flex-wrap: wrap;
+}
+.items-start {
+  align-items: flex-start;
+}
+.items-center {
+  align-items: center;
+}
+.justify-center {
+  justify-content: center;
+}
+.gap-2 {
+  gap: 0.5rem;
+}
+.space-y-1 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.25rem * var(--tw-space-y-reverse));
+}
+.space-y-2 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.5rem * var(--tw-space-y-reverse));
+}
+.space-y-3 > :not([hidden]) ~ :not([hidden]) {
+  --tw-space-y-reverse: 0;
+  margin-top: calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));
+  margin-bottom: calc(0.75rem * var(--tw-space-y-reverse));
+}
+.overflow-auto {
+  overflow: auto;
+}
+.whitespace-pre-wrap {
+  white-space: pre-wrap;
+}
+.break-words {
+  overflow-wrap: break-word;
+}
+.rounded {
+  border-radius: 0.25rem;
+}
+.rounded-lg {
+  border-radius: 0.5rem;
+}
+.border {
+  border-width: 1px;
+}
+.border-b {
+  border-bottom-width: 1px;
+}
+.border-l {
+  border-left-width: 1px;
+}
+.border-t {
+  border-top-width: 1px;
+}
+.border-amber-700 {
+  --tw-border-opacity: 1;
+  border-color: rgb(180 83 9 / var(--tw-border-opacity, 1));
+}
+.border-amber-800 {
+  --tw-border-opacity: 1;
+  border-color: rgb(146 64 14 / var(--tw-border-opacity, 1));
+}
+.border-sky-900 {
+  --tw-border-opacity: 1;
+  border-color: rgb(12 74 110 / var(--tw-border-opacity, 1));
+}
+.border-zinc-600 {
+  --tw-border-opacity: 1;
+  border-color: rgb(82 82 91 / var(--tw-border-opacity, 1));
+}
+.border-zinc-700 {
+  --tw-border-opacity: 1;
+  border-color: rgb(63 63 70 / var(--tw-border-opacity, 1));
+}
+.bg-black\/70 {
+  background-color: rgb(0 0 0 / 0.7);
+}
+.bg-blue-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(29 78 216 / var(--tw-bg-opacity, 1));
+}
+.bg-sky-800 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(7 89 133 / var(--tw-bg-opacity, 1));
+}
+.bg-zinc-700 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(63 63 70 / var(--tw-bg-opacity, 1));
+}
+.bg-zinc-900 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(24 24 27 / var(--tw-bg-opacity, 1));
+}
+.bg-zinc-950 {
+  --tw-bg-opacity: 1;
+  background-color: rgb(9 9 11 / var(--tw-bg-opacity, 1));
+}
+.p-2 {
+  padding: 0.5rem;
+}
+.p-3 {
+  padding: 0.75rem;
+}
+.p-4 {
+  padding: 1rem;
+}
+.px-2 {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+.px-3 {
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.px-4 {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.py-1\.5 {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
+}
+.py-2 {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.pt-2 {
+  padding-top: 0.5rem;
+}
+.text-sm {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.text-xs {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+.font-semibold {
+  font-weight: 600;
+}
+.text-zinc-100 {
+  --tw-text-opacity: 1;
+  color: rgb(244 244 245 / var(--tw-text-opacity, 1));
+}
+.text-zinc-400 {
+  --tw-text-opacity: 1;
+  color: rgb(161 161 170 / var(--tw-text-opacity, 1));
+}
+.text-zinc-500 {
+  --tw-text-opacity: 1;
+  color: rgb(113 113 122 / var(--tw-text-opacity, 1));
+}
+
+:root {
+  /* ダークテーマ - Engineering Color Palette (UXレポート準拠) */
+  --background: #0a0a0f;
+  --foreground: #e5e5e5;
+  --card: #141419;
+  --card-foreground: #e5e5e5;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1e1e24;
+  --secondary-foreground: #a1a1aa;
+  --accent: #f59e0b;
+  --accent-foreground: #000000;
+  --destructive: #ef4444;
+  --border: #27272a;
+  --ring: #3b82f6;
+
+  /* セマンティックカラー */
+  --success: #10b981;
+  --warning: #f59e0b;
+  --error: #ef4444;
+  --info: #3b82f6;
+
+  /* グリッド・テーブル */
+  --table-header-bg: #2D2D2D;
+  --table-row-hover: rgba(255, 255, 255, 0.05);
+  --table-row-selected: rgba(59, 130, 246, 0.3);
+  --table-border: #27272a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* スクロールバー - ダークテーマ */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--secondary);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+  transition: background 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* Canvas ローディングスケルトン */
+.canvas-skeleton {
+  background: linear-gradient(90deg, var(--secondary) 25%, var(--card) 50%, var(--secondary) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite;
+  border-radius: 8px;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+/* サイドバー */
+.sidebar {
+  background-color: var(--card);
+  border-color: var(--border);
+}
+
+/* ボタン共通 */
+.btn {
+  padding: 0.5rem 1rem;
+  border-radius: 0.375rem;
+  font-weight: 500;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border: none;
+}
+
+.btn-primary {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.btn-primary:hover {
+  background-color: #2563eb;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+}
+
+.btn-secondary {
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+}
+
+.btn-secondary:hover {
+  background-color: #27272a;
+}
+
+/* 部材タイプ別カラー */
+.member-col {
+  color: #f59e0b;
+}
+
+/* 柱 - オレンジ */
+.member-gir {
+  color: #3b82f6;
+}
+
+/* 大梁 - 青 */
+.member-bem {
+  color: #6366f1;
+}
+
+/* 小梁 - インディゴ */
+.member-wal {
+  color: #10b981;
+}
+
+/* 壁 - 緑 */
+.member-slb {
+  color: #8b5cf6;
+}
+
+/* スラブ - 紫 */
+.member-str {
+  color: #ec4899;
+}
+
+/* 階段 - ピンク */
+
+/* 確信度表示 */
+.confidence-high {
+  color: var(--success);
+}
+
+.confidence-medium {
+  color: var(--warning);
+}
+
+.confidence-low {
+  color: var(--error);
+}
+
+/* ===========================================
+   SpreadsheetPanel スタイル
+   =========================================== */
+.spreadsheet-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: #1E1E1E;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.spreadsheet-header {
+  padding: 0.5rem;
+  background-color: rgba(30, 30, 36, 0.3);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.75rem;
+  color: var(--secondary-foreground);
+}
+
+.spreadsheet-table-header {
+  background-color: var(--table-header-bg);
+  border-bottom: 1px solid #374151;
+  width: fit-content;
+  /* Ensure it expands like the body */
+}
+
+/* Removed table styles */
+
+.spreadsheet-th {
+  padding: 0.5rem;
+  font-weight: 500;
+  color: #d1d5db;
+  border-right: 1px solid #374151;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 0.15s ease;
+  height: 35px;
+  /* Match row height estimate */
+}
+
+.spreadsheet-th:hover {
+  background-color: var(--table-row-hover);
+}
+
+.spreadsheet-body {
+  flex: 1;
+  overflow: auto;
+  height: 100%;
+  width: 100%;
+}
+
+.spreadsheet-virtualizer {
+  position: relative;
+  width: 100%;
+}
+
+.spreadsheet-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid #1f2937;
+  transition: background-color 0.15s ease;
+  color: var(--secondary-foreground);
+}
+
+.spreadsheet-row:hover {
+  background-color: var(--table-row-hover);
+}
+
+.spreadsheet-row.selected {
+  background-color: var(--table-row-selected);
+  color: var(--foreground);
+}
+
+.spreadsheet-row.deleted {
+  opacity: 0.5;
+  text-decoration: line-through;
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+.spreadsheet-cell {
+  padding: 0.5rem;
+  border-right: 1px solid #1f2937;
+  white-space: nowrap;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.spreadsheet-empty {
+  padding: 2.5rem;
+  text-align: center;
+  color: var(--secondary-foreground);
+  position: absolute;
+  width: 100%;
+}
+
+/* EditableCell スタイル */
+.editable-cell {
+  width: 100%;
+  height: 100%;
+  cursor: text;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.editable-cell-input {
+  width: 100%;
+  height: 100%;
+  background-color: #1E1E1E;
+  color: var(--foreground);
+  padding: 0 0.25rem;
+  border: 1px solid var(--primary);
+  outline: none;
+  font-size: inherit;
+  font-family: inherit;
+  /* 表示の値は列の幅に広がらず左に寄るので、確定の前後で位置を揃える */
+  text-align: left;
+}
+
+/* 選択中: 本物の入力欄だが、編集中には見せない（表示の見た目に枠だけ足す） */
+.editable-cell-input[data-mode='select'] {
+  background: rgba(251, 191, 36, 0.1);
+  border-color: transparent;
+  padding: 0;
+  caret-color: transparent;
+  border-radius: 2px;
+  box-shadow: 0 0 0 2px rgb(251, 191, 36);
+  cursor: text;
+}
+
+.editable-cell-input[data-mode='select']::selection {
+  background: transparent;
+  color: inherit;
+}
+
+.editable-cell-input[aria-invalid='true'] {
+  border-color: var(--error);
+}
+
+/* 未入力: 値ではないことが分かる薄い文字 */
+.editable-cell-placeholder,
+.editable-cell-input::placeholder {
+  color: #71717a;
+  font-weight: 400;
+}
+
+/* アニメーション */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+/* フォーカスリング */
+*:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* ===========================================
+   Splash Screen Animations
+   =========================================== */
+@keyframes scanline {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+
+  10% {
+    opacity: 1;
+  }
+
+  90% {
+    opacity: 1;
+  }
+
+  100% {
+    transform: translateY(100vh);
+    opacity: 0;
+  }
+}
+
+.animate-scanline {
+  animation: scanline 2s linear infinite;
+  background: linear-gradient(to bottom, transparent, rgba(59, 130, 246, 0.5), transparent);
+  height: 20px;
+  /* 少し太くして光る感じに */
+  width: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+@keyframes pulse-grid {
+
+  0%,
+  100% {
+    opacity: 0.05;
+  }
+
+  50% {
+    opacity: 0.15;
+  }
+}
+
+.bg-grid-pattern {
+  background-size: 40px 40px;
+  background-image: linear-gradient(to right, #333 1px, transparent 1px),
+    linear-gradient(to bottom, #333 1px, transparent 1px);
+  animation: pulse-grid 4s ease-in-out infinite;
+  -webkit-mask-image: radial-gradient(circle at center, black, transparent 80%);
+  mask-image: radial-gradient(circle at center, black, transparent 80%);
+}
+
+@keyframes type-cursor {
+
+  from,
+  to {
+    border-color: transparent;
+  }
+
+  50% {
+    border-color: rgba(59, 130, 246, 0.8);
+  }
+}
+
+.animate-cursor {
+  border-right: 2px solid rgba(59, 130, 246, 0.8);
+  animation: type-cursor 0.75s step-end infinite;
+}
+
+.disabled\:opacity-50:disabled {
+  opacity: 0.5;
+}</style></head><body><main class="fixed inset-0 bg-black/70 flex items-center justify-center p-4"><div class="bg-zinc-900 border border-zinc-700 rounded-lg w-full max-w-[1400px] h-[88vh] flex flex-col"><header class="px-4 py-2 border-b border-zinc-700 shrink-0">図面と照合: 合成部材F2（隔離表示検証）</header><div class="flex-1 flex min-h-0"><div class="flex-1 min-w-0 bg-zinc-950 flex items-center justify-center text-zinc-500 text-sm p-4">原図の表示領域（顧客図面は使用しない）</div><div data-fixture-panel class="w-[420px] max-w-[50vw] border-l border-zinc-700 overflow-auto shrink-0"><section class="border-t border-zinc-700 p-3 space-y-3 text-xs" aria-label="採用入力と原図確認"><h3 class="text-sm font-semibold">採用入力と原図確認</h3><p class="text-zinc-400">AIの読取記録は保持します。未読・不足は原図や追加資料で補い、保存後に照合を明示確認してください。寸法・位置は m 単位です。</p><p class="text-zinc-400">幅・奥行は平面上の X・Y 方向です。梁・壁は平面の長辺と短辺を方向に合わせ、梁のせい・床の厚さは Z 寸法へ入力してください。</p><div class="rounded border border-amber-800 p-2" role="status">入力確認が必要です。確信度の高さは確認の代わりになりません。</div><div class="rounded border border-sky-900 p-2 space-y-1" role="status"><p>1. 寸法・位置・採用根拠を保存 → 2. 原図を確認し、項目別根拠を登録 → 照合して確認済みにする</p><p>表示中の採用入力は保存済みです。</p><p>保存済みの出典: 合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁</p><p>保存済みの寸法: X 1 / Y 1.6 / Z 0.45 m</p><p>寸法・位置・部材・出典・採用根拠を変更して保存すると、登録済みの項目別根拠は失効します。</p></div><fieldset class="space-y-3"><div class="grid grid-cols-2 gap-2"><label>幅（X寸法） (m)<input aria-label="幅（X寸法） (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="未入力" type="number" value="1"></label><label>奥行（Y寸法） (m)<input aria-label="奥行（Y寸法） (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="未入力" type="number" value="1.6"></label><label>高さ・厚さ（Z寸法） (m)<input aria-label="高さ・厚さ（Z寸法） (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="未入力" type="number" value="0.45"></label><label>中心 X (m)<input aria-label="中心 X (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="0" type="number" value="1"></label><label>中心 Y (m)<input aria-label="中心 Y (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="0" type="number" value="2"></label><label>X 偏心 (m)<input aria-label="X 偏心 (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="0" type="number" value="0"></label><label>Y 偏心 (m)<input aria-label="Y 偏心 (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="0" type="number" value="0"></label></div><p class="text-zinc-400">通り芯に紐付く部材の位置は X/Y 偏心で補正します。中心 X/Y は通り芯未設定時の位置です。</p><label class="block">採用寸法の基準<select aria-label="採用寸法の基準" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50"><option value="">選択してください</option><option value="design" selected="">構造寸法（設計）</option><option value="shop">施工寸法（増打等を含む）</option><option value="custom">個別の根拠で採用</option></select></label><p class="text-zinc-400">案件の表示基準: 設計。括弧内外のどちらを採ったかも根拠へ記録してください。</p><div class="grid grid-cols-2 gap-2"><label>標高の基準<select aria-label="標高の基準" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50"><option value="">選択してください</option><option value="top" selected="">天端</option><option value="bottom">下端</option><option value="center">中心</option></select></label><label>階基準からの標高 (m)<input aria-label="階基準からの標高 (m)" step="0.001" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" placeholder="例: -0.350" type="number" value="0"></label></div><p class="text-zinc-400">負の値は階基準より下。階基準からの中心高さ: -0.225 m（保存時にサーバーで換算）</p><label class="block">採用根拠（原図・追加資料の頁、符号、寸法の読み分け）<textarea aria-label="採用根拠" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" rows="3">合成基礎伏図2頁の対象部材。実案件ではありません。</textarea></label><label class="block">変断面・段差・範囲等の補足<textarea aria-label="形状の補足" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" rows="2"></textarea></label><p class="text-zinc-400">補足文だけでは形状や数量は変わりません。変断面・段差は対応する形状入力や部材分割で表し、表せない場合は確認を保留してください。同じ部材の別図面への再掲を重複計上しないでください。</p><div class="grid grid-cols-[1fr_5rem] gap-2"><label>照合する図面<select aria-label="照合する図面" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50"><option value="">未指定</option><option value="synthetic-drawing" selected="">合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf</option></select></label><label>頁<input aria-label="図面の頁" min="1" step="1" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" type="number" value="2"></label></div><div class="flex flex-wrap gap-2"><button type="button" class="rounded bg-zinc-700 px-3 py-2">入力を保存</button></div></fieldset><section aria-label="保存済み入力の項目別根拠" class="space-y-2 rounded border border-amber-700 p-2"><h4 class="font-semibold">2. 原図との対応を項目ごとに確認</h4><p>未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。</p><div class="space-y-2 border-t border-zinc-700 pt-2"><p class="whitespace-pre-wrap break-words">1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決</p><p>再確認が必要（入力変更により以前の根拠は失効）</p><p class="whitespace-pre-wrap break-words">前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）</p><fieldset class="space-y-2"><label class="block">この項目の根拠<textarea aria-label="項目 1 の根拠" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" rows="3" maxlength="4000" placeholder="該当する部材・寸法線・X/Y/Z方向・他の候補との区別を記入">旧入力の根拠では確定しない。競合時の表示を検証する合成説明。</textarea></label><button type="button" class="rounded bg-sky-800 px-3 py-2 disabled:opacity-50" aria-label="項目 1 の根拠を登録">この項目の根拠を登録</button></fieldset></div><div class="space-y-2 border-t border-zinc-700 pt-2"><p class="whitespace-pre-wrap break-words">2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決</p><p>再確認が必要（入力変更により以前の根拠は失効）</p><p class="whitespace-pre-wrap break-words">前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）</p><fieldset class="space-y-2"><label class="block">この項目の根拠<textarea aria-label="項目 2 の根拠" class="w-full rounded border border-zinc-600 bg-zinc-950 px-2 py-1.5 text-zinc-100 disabled:opacity-50" rows="3" maxlength="4000" placeholder="該当する部材・寸法線・X/Y/Z方向・他の候補との区別を記入"></textarea></label><button type="button" class="rounded bg-sky-800 px-3 py-2 disabled:opacity-50" aria-label="項目 2 の根拠を登録">この項目の根拠を登録</button></fieldset></div><fieldset class="space-y-2 border-t border-zinc-700 pt-2"><p>全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。</p><div class="space-y-2"><label class="flex items-start gap-2"><input type="checkbox" value="on">寸法・採用基準・対象範囲を原図または追加資料と照合した</label><label class="flex items-start gap-2"><input type="checkbox" value="on">位置・偏心・天端／下端／中心を照合した</label></div><button type="button" class="rounded bg-blue-700 px-3 py-2 disabled:opacity-50" disabled="">照合して確認済みにする</button></fieldset></section><p role="status">根拠の登録を確認できませんでした。保存状態を確認して再試行してください。</p></section>
+</div></div></div></main></body></html>

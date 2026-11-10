@@ -1,0 +1,18 @@
+{
+  "changed_existing": [
+    "frontend/src/hooks/useProjectLoading.ts",
+    "frontend/src/features/reading-review/ReadingReview.test.tsx",
+    "frontend/src/features/reading-review/ReadingDrawing.tsx",
+    "frontend/src/features/reading-review/ReadingReview.tsx"
+  ],
+  "new_files": [
+    "backend/src/services/disabled_ai_adapter.py",
+    "backend/tests/test_disabled_ai_adapter.py",
+    "backend/tests/test_disabled_ai_adapter_independent.py",
+    "frontend/src/features/reading-review/LocalTrialPreparation.test.tsx",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx",
+    "frontend/src/features/reading-review/ReadingDrawing.preparation.test.tsx",
+    "frontend/src/features/reading-review/localTrialPreparation.ts",
+    "frontend/src/hooks/useProjectLoading.test.tsx"
+  ]
+}

@@ -1,0 +1,1595 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "state": "dirty",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1819
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決未解決この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-dirty-1366x900.png",
+        "isolated-evidence-dirty-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "saved",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1831
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決未解決この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-saved-1366x900.png",
+        "isolated-evidence-saved-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "partial",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1789
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 1 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-partial-1366x900.png",
+        "isolated-evidence-partial-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "resolved",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1731
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 0 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": false
+      },
+      "screenshots": [
+        "isolated-evidence-resolved-1366x900.png",
+        "isolated-evidence-resolved-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "stale",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1991
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-stale-1366x900.png",
+        "isolated-evidence-stale-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "conflict",
+      "viewport": [
+        1366,
+        900
+      ],
+      "metrics": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1991
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠旧入力の根拠では確定しない。競合時の表示を検証する合成説明。この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-conflict-1366x900.png",
+        "isolated-evidence-conflict-items-1366x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "dirty",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1819
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決未解決この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-dirty-1920x900.png",
+        "isolated-evidence-dirty-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "saved",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1831
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決未解決この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-saved-1920x900.png",
+        "isolated-evidence-saved-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "partial",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1789
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 1 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決未解決この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-partial-1920x900.png",
+        "isolated-evidence-partial-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "resolved",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1731
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 0 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決登録済み（保存済み入力に対する根拠）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": false
+      },
+      "screenshots": [
+        "isolated-evidence-resolved-1920x900.png",
+        "isolated-evidence-resolved-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "stale",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1991
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-stale-1920x900.png",
+        "isolated-evidence-stale-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    },
+    {
+      "state": "conflict",
+      "viewport": [
+        1920,
+        900
+      ],
+      "metrics": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 419,
+          "scrollWidth": 419,
+          "height": 749,
+          "scrollHeight": 1991
+        },
+        "controls": [
+          {
+            "label": "幅（X寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "奥行（Y寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "高さ・厚さ（Z寸法） (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 X (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "中心 Y (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "X 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "Y 偏心 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用寸法の基準",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "標高の基準",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "階基準からの標高 (m)",
+            "width": 193.5,
+            "withinPanel": true
+          },
+          {
+            "label": "採用根拠",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "形状の補足",
+            "width": 395,
+            "withinPanel": true
+          },
+          {
+            "label": "照合する図面",
+            "width": 307,
+            "withinPanel": true
+          },
+          {
+            "label": "図面の頁",
+            "width": 80,
+            "withinPanel": true
+          },
+          {
+            "label": "入力を保存",
+            "width": 84,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 1 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠",
+            "width": 377,
+            "withinPanel": true
+          },
+          {
+            "label": "項目 2 の根拠を登録",
+            "width": 144,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "",
+            "width": 13,
+            "withinPanel": true
+          },
+          {
+            "label": "照合して確認済みにする",
+            "width": 156,
+            "withinPanel": true
+          }
+        ],
+        "pendingText": "2. 原図との対応を項目ごとに確認未解決: 2 / 2 件。原図の該当頁で部材・寸法線・軸を確認し、候補を採る／採らない理由を具体的に記録してください。一般的な照合チェックでは解除されません。1. 奥行の読取値と平面Y寸法、隣接する別部材の寸法線との対応が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 合成図面2頁の対象部材の寸法線と通り芯を確認。X方向900、Y方向1600を採用し、隣接する柱の750は対象外とした。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠旧入力の根拠では確定しない。競合時の表示を検証する合成説明。この項目の根拠を登録2. 同じ設計区分に800×1600と750×750の候補があり、対象部材と候補の採否が未解決再確認が必要（入力変更により以前の根拠は失効）前回登録の根拠: 800×1600は修正前の候補、750×750は隣接柱の候補。保存した900×1600を対象部材の寸法線との対応に基づき採用する。（合成_基礎伏図_部材・寸法線対応を確認するための検証用.pdf / 2 頁）この項目の根拠この項目の根拠を登録全項目の根拠登録後、保存済みの寸法と位置をもう一度確認してください。寸法・採用基準・対象範囲を原図または追加資料と照合した位置・偏心・天端／下端／中心を照合した照合して確認済みにする",
+        "confirmDisabled": true
+      },
+      "screenshots": [
+        "isolated-evidence-conflict-1920x900.png",
+        "isolated-evidence-conflict-items-1920x900.png"
+      ],
+      "page_errors": [],
+      "external_requests": 0
+    }
+  ],
+  "mode": "Actual TSX snapshots + project Tailwind/global CSS; isolated Chrome, file URLs only",
+  "limitations": [
+    "Static browser layout, not hydrated React/Next",
+    "420px sidebar and modal dimensions match DrawingTraceModal; unrelated modal sections omitted",
+    "No real drawings, API, auth, database or network; external font import removed"
+  ]
+}

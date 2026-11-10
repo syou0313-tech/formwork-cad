@@ -1,0 +1,13 @@
+{
+  "checked_count": 41,
+  "remainder_match_count": 41,
+  "remainder_mismatch_count": 0,
+  "saved_volume_unknown_count": 41,
+  "invalid_input_unchecked_count": 25,
+  "limitation": "現在の保存平面と入力高さからの独立矩形差分。原図の読取値の正解や未入力の部材は保証しない",
+  "exit_code": 0,
+  "main_agent_reexecuted": true,
+  "independent_product_calculation_functions_used": false,
+  "snapshot_at": "2026-11-09T00:51:55.083202+00:00",
+  "confirmed_input_correctness": false
+}

@@ -1,0 +1,33 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/home/syou/Projects/formwork-cad/frontend[39m
+
+ [32m✓[39m src/__tests__/BottomFormworkPanel.test.tsx [2m([22m[2m14 tests[22m[2m)[22m[33m 972[2mms[22m[39m
+ [32m✓[39m src/components/ApprovalModal.test.tsx [2m([22m[2m6 tests[22m[2m)[22m[33m 536[2mms[22m[39m
+ [32m✓[39m src/components/DrawingCoverageReview.test.tsx [2m([22m[2m14 tests[22m[2m)[22m[33m 1005[2mms[22m[39m
+     [33m[2m✓[22m[39m 抽出0件の頁・重複候補と未確認理由を表示し、一括チェックだけでは完了できない [33m 305[2mms[22m[39m
+ [32m✓[39m src/hooks/useCalculation.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 271[2mms[22m[39m
+[90mstderr[2m | src/store/useProjectStore.test.ts[2m > [22m[2museProjectStoreの案件別再取得[2m > [22m[2m案件取得後の数量読取が失敗しても失効済みの旧結果を表示しない
+[22m[39mError: offline
+    at [90m/home/syou/Projects/formwork-cad/frontend/[39msrc/store/useProjectStore.test.ts:169:52
+    at [90mfile:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:302:11
+    at [90mfile:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:1903:26
+    at [90mfile:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel [90m(file:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2323:10[90m)[39m
+    at [90mfile:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout [90m(file:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2272:10[90m)[39m
+    at [90mfile:///home/syou/Projects/formwork-cad/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2956:64
+
+ [32m✓[39m src/store/useProjectStore.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/app/projects/page.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 152[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m6 passed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[32m54 passed[39m[22m[90m (54)[39m
+[2m   Start at [22m 17:31:47
+[2m   Duration [22m 8.56s[2m (transform 387ms, setup 315ms, import 1.17s, tests 2.95s, environment 3.10s)[22m
+
+JSON report written to /home/syou/Projects/formwork-cad/docs/verification/2026-11-09-page-coverage-gate/frontend-vitest-result.json

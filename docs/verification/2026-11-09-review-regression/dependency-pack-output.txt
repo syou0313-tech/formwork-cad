@@ -1,0 +1,1556 @@
+[
+  {
+    "id": "@testing-library/user-event@14.6.8",
+    "name": "@testing-library/user-event",
+    "version": "14.6.8",
+    "size": 71155,
+    "unpackedSize": 438027,
+    "shasum": "9433b5008d8aff4cdf60c177f5789ce32062b763",
+    "integrity": "sha512-vgSSqnANMnkcYR/vUNDbwS7aM3OErRLNUG8vCVVlj4oc6cKffUrccX7UAS5AmJQQNZTSibi9z5GvvRZ0aYgUCQ==",
+    "filename": "testing-library-user-event-14.6.8.tgz",
+    "files": [
+      {
+        "path": "LICENSE",
+        "size": 1081,
+        "mode": 420
+      },
+      {
+        "path": "README.md",
+        "size": 5393,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/clipboard/copy.js",
+        "size": 762,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/clipboard/cut.js",
+        "size": 775,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/clipboard/index.js",
+        "size": 195,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/clipboard/paste.js",
+        "size": 1117,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/convenience/click.js",
+        "size": 706,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/convenience/hover.js",
+        "size": 481,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/convenience/index.js",
+        "size": 309,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/convenience/tab.js",
+        "size": 205,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/copySelection.js",
+        "size": 935,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/getValueOrTextContent.js",
+        "size": 469,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/index.js",
+        "size": 616,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/interceptor.js",
+        "size": 4348,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/patchFocus.js",
+        "size": 3313,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/prepareDocument.js",
+        "size": 1730,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/trackValue.js",
+        "size": 2524,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/document/UI.js",
+        "size": 3681,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/click.js",
+        "size": 1305,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/cut.js",
+        "size": 400,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/index.js",
+        "size": 238,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/keydown.js",
+        "size": 5294,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/keypress.js",
+        "size": 2017,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/keyup.js",
+        "size": 671,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/paste.js",
+        "size": 669,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/behavior/registry.js",
+        "size": 66,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/createEvent.js",
+        "size": 8201,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/dispatchEvent.js",
+        "size": 2027,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/eventMap.js",
+        "size": 6101,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/focus.js",
+        "size": 1514,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/index.js",
+        "size": 940,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/input.js",
+        "size": 6440,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/radio.js",
+        "size": 956,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/getInputRange.js",
+        "size": 787,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/getTargetTypeAndSelection.js",
+        "size": 1311,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/index.js",
+        "size": 1154,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/modifySelection.js",
+        "size": 1077,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/modifySelectionPerMouse.js",
+        "size": 1859,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/moveSelection.js",
+        "size": 1427,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/resolveCaretPosition.js",
+        "size": 2437,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/selectAll.js",
+        "size": 1767,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/setSelection.js",
+        "size": 1066,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/setSelectionPerMouse.js",
+        "size": 3099,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/setSelectionRange.js",
+        "size": 1200,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/selection/updateSelectionOnFocus.js",
+        "size": 1977,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/types.js",
+        "size": 15,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/event/wrapEvent.js",
+        "size": 235,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/index.js",
+        "size": 301,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/keyboard/index.js",
+        "size": 1365,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/keyboard/keyMap.js",
+        "size": 3464,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/keyboard/parseKeyDef.js",
+        "size": 1972,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/options.js",
+        "size": 876,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/package.json",
+        "size": 24,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/pointer/index.js",
+        "size": 3987,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/pointer/keyMap.js",
+        "size": 574,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/pointer/parseKeyDef.js",
+        "size": 690,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/setup/api.js",
+        "size": 1089,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/setup/directApi.js",
+        "size": 2360,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/setup/index.js",
+        "size": 194,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/setup/setup.js",
+        "size": 4694,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/setup/wrapAsync.js",
+        "size": 223,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/index.js",
+        "size": 1466,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/keyboard.js",
+        "size": 5495,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/buttons.js",
+        "size": 2055,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/device.js",
+        "size": 741,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/index.js",
+        "size": 7018,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/mouse.js",
+        "size": 9258,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/pointer.js",
+        "size": 5125,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/system/pointer/shared.js",
+        "size": 3617,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utility/clear.js",
+        "size": 1214,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utility/index.js",
+        "size": 371,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utility/selectOptions.js",
+        "size": 5233,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utility/type.js",
+        "size": 918,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utility/upload.js",
+        "size": 2706,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/click/isClickableInput.js",
+        "size": 799,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/dataTransfer/Blob.js",
+        "size": 373,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/dataTransfer/Clipboard.js",
+        "size": 6422,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/dataTransfer/DataTransfer.js",
+        "size": 5409,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/dataTransfer/FileList.js",
+        "size": 666,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/edit/isContentEditable.js",
+        "size": 709,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/edit/isEditable.js",
+        "size": 1232,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/edit/maxLength.js",
+        "size": 1199,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/edit/setFiles.js",
+        "size": 2026,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/edit/timeValue.js",
+        "size": 1333,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/cursor.js",
+        "size": 4963,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/getActiveElement.js",
+        "size": 1367,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/getTabDestination.js",
+        "size": 3165,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/isFocusable.js",
+        "size": 184,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/selection.js",
+        "size": 622,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/focus/selector.js",
+        "size": 381,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/index.js",
+        "size": 4093,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/keyDef/readNextDescriptor.js",
+        "size": 4035,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/cloneEvent.js",
+        "size": 133,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/findClosest.js",
+        "size": 293,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/getDocumentFromNode.js",
+        "size": 217,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/getTreeDiff.js",
+        "size": 608,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/getWindow.js",
+        "size": 663,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/isDescendantOrSelf.js",
+        "size": 320,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/isDisabled.js",
+        "size": 1125,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/isElementType.js",
+        "size": 549,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/isVisible.js",
+        "size": 517,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/level.js",
+        "size": 447,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/misc/wait.js",
+        "size": 300,
+        "mode": 420
+      },
+      {
+        "path": "dist/cjs/utils/pointer/cssPointerEvents.js",
+        "size": 5245,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/clipboard/copy.js",
+        "size": 740,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/clipboard/cut.js",
+        "size": 754,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/clipboard/index.js",
+        "size": 102,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/clipboard/paste.js",
+        "size": 1093,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/convenience/click.js",
+        "size": 645,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/convenience/hover.js",
+        "size": 428,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/convenience/index.js",
+        "size": 136,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/convenience/tab.js",
+        "size": 187,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/copySelection.js",
+        "size": 906,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/getValueOrTextContent.js",
+        "size": 420,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/index.js",
+        "size": 278,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/interceptor.js",
+        "size": 4261,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/patchFocus.js",
+        "size": 3165,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/prepareDocument.js",
+        "size": 1735,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/trackValue.js",
+        "size": 2456,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/document/UI.js",
+        "size": 3373,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/click.js",
+        "size": 1226,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/cut.js",
+        "size": 360,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/index.js",
+        "size": 171,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/keydown.js",
+        "size": 4935,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/keypress.js",
+        "size": 1905,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/keyup.js",
+        "size": 630,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/paste.js",
+        "size": 629,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/behavior/registry.js",
+        "size": 43,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/createEvent.js",
+        "size": 8156,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/dispatchEvent.js",
+        "size": 1869,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/eventMap.js",
+        "size": 6029,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/focus.js",
+        "size": 1345,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/index.js",
+        "size": 459,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/input.js",
+        "size": 6390,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/radio.js",
+        "size": 913,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/getInputRange.js",
+        "size": 734,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/getTargetTypeAndSelection.js",
+        "size": 1219,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/index.js",
+        "size": 545,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/modifySelection.js",
+        "size": 1030,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/modifySelectionPerMouse.js",
+        "size": 1805,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/moveSelection.js",
+        "size": 1388,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/resolveCaretPosition.js",
+        "size": 2403,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/selectAll.js",
+        "size": 1644,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/setSelection.js",
+        "size": 1022,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/setSelectionPerMouse.js",
+        "size": 3039,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/setSelectionRange.js",
+        "size": 1121,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/selection/updateSelectionOnFocus.js",
+        "size": 1903,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/types.js",
+        "size": 1,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/event/wrapEvent.js",
+        "size": 214,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/index.js",
+        "size": 124,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/keyboard/index.js",
+        "size": 1295,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/keyboard/keyMap.js",
+        "size": 3355,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/keyboard/parseKeyDef.js",
+        "size": 1926,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/options.js",
+        "size": 838,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/package.json",
+        "size": 22,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/pointer/index.js",
+        "size": 3905,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/pointer/keyMap.js",
+        "size": 546,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/pointer/parseKeyDef.js",
+        "size": 644,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/setup/api.js",
+        "size": 876,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/setup/directApi.js",
+        "size": 1982,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/setup/index.js",
+        "size": 171,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/setup/setup.js",
+        "size": 4498,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/setup/wrapAsync.js",
+        "size": 202,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/index.js",
+        "size": 1442,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/keyboard.js",
+        "size": 5395,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/buttons.js",
+        "size": 1928,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/device.js",
+        "size": 720,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/index.js",
+        "size": 6967,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/mouse.js",
+        "size": 9157,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/pointer.js",
+        "size": 5005,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/system/pointer/shared.js",
+        "size": 3576,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utility/clear.js",
+        "size": 1151,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utility/index.js",
+        "size": 177,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utility/selectOptions.js",
+        "size": 5076,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utility/type.js",
+        "size": 884,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utility/upload.js",
+        "size": 2627,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/click/isClickableInput.js",
+        "size": 741,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/dataTransfer/Blob.js",
+        "size": 346,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/dataTransfer/Clipboard.js",
+        "size": 6200,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/dataTransfer/DataTransfer.js",
+        "size": 5327,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/dataTransfer/FileList.js",
+        "size": 637,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/edit/isContentEditable.js",
+        "size": 648,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/edit/isEditable.js",
+        "size": 1127,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/edit/maxLength.js",
+        "size": 1117,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/edit/setFiles.js",
+        "size": 2003,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/edit/timeValue.js",
+        "size": 1271,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/cursor.js",
+        "size": 4855,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/getActiveElement.js",
+        "size": 1280,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/getTabDestination.js",
+        "size": 3075,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/isFocusable.js",
+        "size": 160,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/selection.js",
+        "size": 556,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/focus/selector.js",
+        "size": 348,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/index.js",
+        "size": 2008,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/keyDef/readNextDescriptor.js",
+        "size": 4002,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/cloneEvent.js",
+        "size": 108,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/findClosest.js",
+        "size": 267,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/getDocumentFromNode.js",
+        "size": 183,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/getTreeDiff.js",
+        "size": 582,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/getWindow.js",
+        "size": 639,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/isDescendantOrSelf.js",
+        "size": 287,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/isDisabled.js",
+        "size": 1073,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/isElementType.js",
+        "size": 521,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/isVisible.js",
+        "size": 484,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/level.js",
+        "size": 380,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/misc/wait.js",
+        "size": 281,
+        "mode": 420
+      },
+      {
+        "path": "dist/esm/utils/pointer/cssPointerEvents.js",
+        "size": 5086,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/clipboard/copy.d.ts",
+        "size": 123,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/clipboard/cut.d.ts",
+        "size": 122,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/clipboard/index.d.ts",
+        "size": 72,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/clipboard/paste.d.ts",
+        "size": 143,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/convenience/click.d.ts",
+        "size": 291,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/convenience/hover.d.ts",
+        "size": 204,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/convenience/index.d.ts",
+        "size": 73,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/convenience/tab.d.ts",
+        "size": 141,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/copySelection.d.ts",
+        "size": 70,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/getValueOrTextContent.d.ts",
+        "size": 160,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/index.d.ts",
+        "size": 313,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/interceptor.d.ts",
+        "size": 1206,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/patchFocus.d.ts",
+        "size": 348,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/prepareDocument.d.ts",
+        "size": 207,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/trackValue.d.ts",
+        "size": 629,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/document/UI.d.ts",
+        "size": 2115,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/click.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/cut.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/index.d.ts",
+        "size": 200,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/keydown.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/keypress.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/keyup.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/paste.d.ts",
+        "size": 11,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/behavior/registry.d.ts",
+        "size": 322,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/createEvent.d.ts",
+        "size": 225,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/dispatchEvent.d.ts",
+        "size": 499,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/eventMap.d.ts",
+        "size": 7666,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/focus.d.ts",
+        "size": 167,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/index.d.ts",
+        "size": 427,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/input.d.ts",
+        "size": 151,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/radio.d.ts",
+        "size": 169,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/getInputRange.d.ts",
+        "size": 206,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/getTargetTypeAndSelection.d.ts",
+        "size": 350,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/index.d.ts",
+        "size": 683,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/modifySelection.d.ts",
+        "size": 226,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/modifySelectionPerMouse.d.ts",
+        "size": 265,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/moveSelection.d.ts",
+        "size": 109,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/resolveCaretPosition.d.ts",
+        "size": 178,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/selectAll.d.ts",
+        "size": 197,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/setSelection.d.ts",
+        "size": 251,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/setSelectionPerMouse.d.ts",
+        "size": 288,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/setSelectionRange.d.ts",
+        "size": 241,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/selection/updateSelectionOnFocus.d.ts",
+        "size": 184,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/types.d.ts",
+        "size": 866,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/event/wrapEvent.d.ts",
+        "size": 73,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/index.d.ts",
+        "size": 306,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/keyboard/index.d.ts",
+        "size": 196,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/keyboard/keyMap.d.ts",
+        "size": 157,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/keyboard/parseKeyDef.d.ts",
+        "size": 824,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/options.d.ts",
+        "size": 4090,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/pointer/index.d.ts",
+        "size": 967,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/pointer/keyMap.d.ts",
+        "size": 98,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/pointer/parseKeyDef.d.ts",
+        "size": 212,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/setup/api.d.ts",
+        "size": 791,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/setup/directApi.d.ts",
+        "size": 1946,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/setup/index.d.ts",
+        "size": 957,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/setup/setup.d.ts",
+        "size": 1684,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/setup/wrapAsync.d.ts",
+        "size": 147,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/index.d.ts",
+        "size": 334,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/keyboard.d.ts",
+        "size": 1549,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/buttons.d.ts",
+        "size": 725,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/device.d.ts",
+        "size": 267,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/index.d.ts",
+        "size": 988,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/mouse.d.ts",
+        "size": 1150,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/pointer.d.ts",
+        "size": 1023,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/system/pointer/shared.d.ts",
+        "size": 609,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utility/clear.d.ts",
+        "size": 122,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utility/index.d.ts",
+        "size": 108,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utility/selectOptions.d.ts",
+        "size": 332,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utility/type.d.ts",
+        "size": 454,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utility/upload.d.ts",
+        "size": 215,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/click/isClickableInput.d.ts",
+        "size": 448,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/dataTransfer/Blob.d.ts",
+        "size": 108,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/dataTransfer/Clipboard.d.ts",
+        "size": 773,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/dataTransfer/DataTransfer.d.ts",
+        "size": 238,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/dataTransfer/FileList.d.ts",
+        "size": 101,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/edit/isContentEditable.d.ts",
+        "size": 270,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/edit/isEditable.d.ts",
+        "size": 841,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/edit/maxLength.d.ts",
+        "size": 514,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/edit/setFiles.d.ts",
+        "size": 280,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/edit/timeValue.d.ts",
+        "size": 195,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/cursor.d.ts",
+        "size": 240,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/getActiveElement.d.ts",
+        "size": 168,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/getTabDestination.d.ts",
+        "size": 96,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/isFocusable.d.ts",
+        "size": 79,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/selection.d.ts",
+        "size": 431,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/focus/selector.d.ts",
+        "size": 49,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/index.d.ts",
+        "size": 1091,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/keyDef/readNextDescriptor.d.ts",
+        "size": 908,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/cloneEvent.d.ts",
+        "size": 66,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/findClosest.d.ts",
+        "size": 123,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/getDocumentFromNode.d.ts",
+        "size": 72,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/getTreeDiff.d.ts",
+        "size": 119,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/getWindow.d.ts",
+        "size": 75,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/isDescendantOrSelf.d.ts",
+        "size": 111,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/isDisabled.d.ts",
+        "size": 70,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/isElementType.d.ts",
+        "size": 303,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/isVisible.d.ts",
+        "size": 62,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/level.d.ts",
+        "size": 344,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/misc/wait.d.ts",
+        "size": 138,
+        "mode": 420
+      },
+      {
+        "path": "dist/types/utils/pointer/cssPointerEvents.d.ts",
+        "size": 675,
+        "mode": 420
+      },
+      {
+        "path": "package.json",
+        "size": 3359,
+        "mode": 420
+      }
+    ],
+    "entryCount": 308,
+    "bundled": []
+  }
+]

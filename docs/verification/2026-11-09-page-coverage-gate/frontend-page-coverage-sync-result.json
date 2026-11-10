@@ -1,0 +1,48 @@
+{
+  "passed": true,
+  "check_count": 9,
+  "checks": [
+    {
+      "name": "invalidate clears old quantities, changes only project reference and keeps member input references",
+      "passed": true
+    },
+    {
+      "name": "old same-project response cannot restore complete or stop loading of post-save read",
+      "passed": true
+    },
+    {
+      "name": "old response arriving after fresh partial cannot replace it",
+      "passed": true
+    },
+    {
+      "name": "project refresh failure leaves invalidated quantities empty",
+      "passed": true
+    },
+    {
+      "name": "quantity refresh failure after project reload leaves old quantities empty",
+      "passed": true
+    },
+    {
+      "name": "different-project invalidation is a no-op",
+      "passed": true
+    },
+    {
+      "name": "guarded project reload after invalidation cannot overwrite next project",
+      "passed": true
+    },
+    {
+      "name": "real Approval save invalidates real store and bottom complete view even when both reloads fail",
+      "passed": true
+    },
+    {
+      "name": "real Approval save updates real bottom display from complete to pending subtotal after successful reload",
+      "passed": true
+    }
+  ],
+  "mode": "Actual Zustand store and TSX components with synthetic APIs",
+  "limitations": [
+    "Not Vitest runner",
+    "No real API/database or browser",
+    "useCalculation hook-local result caching is a separate existing state path"
+  ]
+}

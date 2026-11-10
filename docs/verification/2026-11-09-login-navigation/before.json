@@ -1,0 +1,175 @@
+{
+  "base": "http://127.0.0.1:3800",
+  "results": [
+    {
+      "width": 1366,
+      "entry": "home",
+      "passed": false,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": [],
+      "error": "page.waitForURL: Timeout 10000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation to \"http://127.0.0.1:3800/projects\" until \"load\"\n  navigated to \"http://127.0.0.1:3800/login?redirect=%2Fprojects\"\n============================================================",
+      "finalPath": "/login"
+    },
+    {
+      "width": 1366,
+      "entry": "direct",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    },
+    {
+      "width": 1920,
+      "entry": "home",
+      "passed": false,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": [],
+      "error": "page.waitForURL: Timeout 10000ms exceeded.\n=========================== logs ===========================\nwaiting for navigation to \"http://127.0.0.1:3800/projects\" until \"load\"\n  navigated to \"http://127.0.0.1:3800/login?redirect=%2Fprojects\"\n============================================================",
+      "finalPath": "/login"
+    },
+    {
+      "width": 1920,
+      "entry": "direct",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    }
+  ]
+}

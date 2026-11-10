@@ -1,0 +1,2041 @@
+{
+  "scope": "historical deleted project; not the new import result",
+  "snapshot_at": "2026-11-09T00:35:19.163533+00:00",
+  "method": "Independent direct visual inspection of all 17 foundation and 19 column footprints in original PDF crops; no product calculation functions, database writes or external AI API calls",
+  "foundation_checked_count": 17,
+  "foundation_plane_mismatch_count": 17,
+  "foundation_thickness_match_count": 17,
+  "foundation_dimension_groups": {
+    "800x1600_or_rotated_mm": 13,
+    "800x800_mm": 3,
+    "775x800_mm": 1
+  },
+  "foundations": [
+    {
+      "index": 0,
+      "member_id": "8cd14d49-4f7a-4a67-a309-fa167e8e98d5",
+      "symbol": "F1",
+      "drawing_plane_dimensions_mm": [
+        775,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "775=555+220",
+        "800=220+580",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-00-F1.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 1,
+      "member_id": "6361b795-32e1-4635-ac41-357a649563a5",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=220+580",
+        "1600=620+980",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 2,
+      "member_id": "a68079ef-81a2-41ab-a9a7-bd6f61ccf1bf",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "1600=620+980",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 3,
+      "member_id": "2b458503-8771-406f-a415-686d58067c92",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        1600,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "1600=800+800",
+        "800=220+580",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-03-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 4,
+      "member_id": "4003182d-247d-44b6-8e00-9efc65230e4e",
+      "symbol": "F1",
+      "drawing_plane_dimensions_mm": [
+        800,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "800=580+220",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-04-F1.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 5,
+      "member_id": "07b1bda8-449a-4f38-9576-56d64837b95d",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-05-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 6,
+      "member_id": "0aa6012d-6d99-44d2-bf3f-1376d8ccf4d1",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=220+580",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-06-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 7,
+      "member_id": "0ed193c8-bfc3-4746-afda-3589d1138dfa",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=220+580",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-07-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 8,
+      "member_id": "2d9f82a6-d239-4ae1-bd55-02841de4605b",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=220+580",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-08-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 9,
+      "member_id": "3efc044e-9336-4aea-b1c7-43acb5f72f5c",
+      "symbol": "F2A",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-09-F2A.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 10,
+      "member_id": "4b063985-fec7-4293-b63f-0f89e6812a6a",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-10-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 11,
+      "member_id": "4cbc3419-8668-4c9e-aff4-457b51861047",
+      "symbol": "F2A",
+      "drawing_plane_dimensions_mm": [
+        1600,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "1600=980+620",
+        "800=580+220",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-11-F2A.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 12,
+      "member_id": "7a32c9b8-e499-4d33-a129-b4dece8b3bfc",
+      "symbol": "F1",
+      "drawing_plane_dimensions_mm": [
+        800,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=220+580",
+        "800=220+580",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-12-F1.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 13,
+      "member_id": "8744f01c-87ff-4c39-bde5-0fcae6f69645",
+      "symbol": "F2A",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=400+400",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-13-F2A.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 14,
+      "member_id": "8c267530-27ca-4f69-bdc7-0eff234a3c81",
+      "symbol": "F1",
+      "drawing_plane_dimensions_mm": [
+        800,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "800=220+580",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-14-F1.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 15,
+      "member_id": "bbaf2f55-bf51-4595-a5b3-be7d9809bdd6",
+      "symbol": "F2",
+      "drawing_plane_dimensions_mm": [
+        1600,
+        800
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "1600=800+800",
+        "800=580+220",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-15-F2.png",
+      "is_confirmed": false
+    },
+    {
+      "index": 16,
+      "member_id": "dbfbd12f-49fc-4721-b572-98a4ac7b7163",
+      "symbol": "F2A",
+      "drawing_plane_dimensions_mm": [
+        800,
+        1600
+      ],
+      "drawing_thickness_mm": 450,
+      "import_dimensions_mm": [
+        1600,
+        1600,
+        450
+      ],
+      "plane_dimensions_match": false,
+      "thickness_matches": true,
+      "numeric_dimension_evidence": [
+        "800=580+220",
+        "1600=800+800",
+        "thickness=450"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-16-F2A.png",
+      "is_confirmed": false
+    }
+  ],
+  "additional_column_checked_count": 19,
+  "additional_column_plane_mismatch_count": 17,
+  "additional_columns": [
+    {
+      "member_id": "d9bdc73b-5461-47da-9847-73c2aea5937c",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=555+195",
+        "750=195+555"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-00-F1.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "059a74c5-fe2f-4601-b135-90e8cd1a645b",
+      "symbol": "C1A",
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "510=435+75 or 75+435 or 255+255",
+        "590=475+115 or 115+475"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-04-F1.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "07e2d9d4-abf1-460c-89f5-8f61c4c7759a",
+      "symbol": "C1A",
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "510=435+75 or 75+435 or 255+255",
+        "590=475+115 or 115+475"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-15-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "1a7cbcb4-eb3d-4d29-8087-9f509ea6803a",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=555+195",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-16-F2A.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "a6c7815b-238b-4fb0-b647-81b556ad83e9",
+      "symbol": "C1A",
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "510=435+75 or 75+435 or 255+255",
+        "590=475+115 or 115+475"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-14-F1.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "a3fe8f20-66a1-4224-89c6-417cbd07df1e",
+      "symbol": "C1A",
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "510=435+75 or 75+435 or 255+255",
+        "590=475+115 or 115+475"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-12-F1.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "cfca57da-0bd7-40ff-a12e-d21819e27be7",
+      "symbol": "C1A",
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "510=435+75 or 75+435 or 255+255",
+        "590=475+115 or 115+475"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-11-F2A.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "f6b00e84-9e9b-4c49-a8ba-06562d3a5017",
+      "symbol": "C11",
+      "drawing_plane_dimensions_mm": [
+        660,
+        660
+      ],
+      "import_plane_dimensions_mm": [
+        660,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "660=330+330",
+        "660=330+330"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-13-F2A.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "d524fe8d-7696-4032-a7b6-408315b4cc15",
+      "symbol": "C11",
+      "drawing_plane_dimensions_mm": [
+        660,
+        660
+      ],
+      "import_plane_dimensions_mm": [
+        660,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "660=510+150",
+        "660=330+330"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-09-F2A.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "93bcb076-514f-4c2a-8d92-a318c3755a65",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=195+555",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-06-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "79d77716-a6e0-4dec-bb2e-9a472e63ef28",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=375+375",
+        "750=195+555"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-03-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "25ec8999-875c-4167-a072-d66dea085583",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=555+195",
+        "750=195+555"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "b017365e-7553-440a-a844-55443ecd3097",
+      "symbol": "C12",
+      "drawing_plane_dimensions_mm": [
+        520,
+        450
+      ],
+      "import_plane_dimensions_mm": [
+        520,
+        450
+      ],
+      "dimensions_match": true,
+      "numeric_dimension_evidence": [
+        "520=260+260",
+        "450=45+405"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "4e73c8dc-07d5-4d41-82ed-858a66065690",
+      "symbol": "C12",
+      "drawing_plane_dimensions_mm": [
+        520,
+        450
+      ],
+      "import_plane_dimensions_mm": [
+        520,
+        450
+      ],
+      "dimensions_match": true,
+      "numeric_dimension_evidence": [
+        "520=260+260",
+        "450=45+405"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "e88326e3-db47-4f94-9a07-1d8a146d9f78",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=195+555",
+        "750=195+555"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "8276a33f-5f09-4f5d-a473-fd2421d5ae13",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=555+195",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-10-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "defa2c6c-2c63-4e1f-9d46-63517d98451a",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=195+555",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-07-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "46c0cfde-bae4-45b1-b521-57a81df81298",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=555+195",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-05-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    },
+    {
+      "member_id": "1939b1b6-bf13-4219-93a2-a063f33bd13c",
+      "symbol": "C1",
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ],
+      "dimensions_match": false,
+      "numeric_dimension_evidence": [
+        "750=195+555",
+        "750=375+375"
+      ],
+      "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-08-F2.png",
+      "dimension_lines_individually_viewed": true,
+      "height_not_assessed": true
+    }
+  ],
+  "gross_box_arithmetic_conditional_on_observed_dimensions": {
+    "source_gross_volume_m3": "8.631",
+    "import_gross_volume_m3": "19.584",
+    "source_gross_four_side_area_m2": "33.82",
+    "import_gross_four_side_area_m2": "48.96",
+    "not_final_net_quantities": true
+  },
+  "placement_status": "Not verified in world coordinates. Asymmetric dimension splits are visible, but grid/anchor transformation and unresolved offsets were not reinterpreted.",
+  "limitations": [
+    "No final net-volume or connection/opening deduction calculation",
+    "No height/level-datum confirmation for columns",
+    "No whole-drawing omission/duplication acceptance",
+    "New current import must be compared separately"
+  ],
+  "original_drawing_images_in_repository": false,
+  "additional_column_plane_match_count": 2,
+  "column_results_by_symbol": {
+    "C1": {
+      "checked": 10,
+      "mismatched": 10,
+      "drawing_plane_dimensions_mm": [
+        750,
+        750
+      ],
+      "import_plane_dimensions_mm": [
+        750,
+        800
+      ]
+    },
+    "C1A": {
+      "checked": 5,
+      "mismatched": 5,
+      "drawing_plane_dimensions_mm": [
+        510,
+        590
+      ],
+      "import_plane_dimensions_mm": [
+        590,
+        800
+      ]
+    },
+    "C11": {
+      "checked": 2,
+      "mismatched": 2,
+      "drawing_plane_dimensions_mm": [
+        660,
+        660
+      ],
+      "import_plane_dimensions_mm": [
+        660,
+        800
+      ]
+    },
+    "C12": {
+      "checked": 2,
+      "mismatched": 0,
+      "drawing_plane_dimensions_mm": [
+        520,
+        450
+      ],
+      "import_plane_dimensions_mm": [
+        520,
+        450
+      ]
+    }
+  },
+  "new_import_review": {
+    "snapshot_at": "2026-11-09T00:49:02.629694+00:00",
+    "source_drawing_id": "09b85251-2fe5-4926-a5fb-5595141c7e3d",
+    "stable_calculation_state": false,
+    "scope": "Input recognition only during CALC; not a final quantity verdict",
+    "member_type_counts": {
+      "COL": 20,
+      "FND": 18,
+      "FGB": 26,
+      "SLB": 2
+    },
+    "by_type_plane_dimension_results": {
+      "FND": {
+        "checked": 18,
+        "matched": 0,
+        "mismatched": 13,
+        "unread": 5
+      },
+      "COL": {
+        "checked": 20,
+        "matched": 13,
+        "mismatched": 7,
+        "unread": 0
+      }
+    },
+    "column_results_by_symbol": {
+      "C1": {
+        "checked": 11,
+        "matched": 11,
+        "mismatched": 0
+      },
+      "C1A": {
+        "checked": 5,
+        "matched": 0,
+        "mismatched": 5
+      },
+      "C11": {
+        "checked": 2,
+        "matched": 2,
+        "mismatched": 0
+      },
+      "C12": {
+        "checked": 2,
+        "matched": 0,
+        "mismatched": 2
+      }
+    },
+    "old_objects_uniquely_matched": 36,
+    "extra_objects_confirmed_in_original": [
+      {
+        "new_member_id": "059a9280-3e6b-4468-9101-a32e73b16f57",
+        "type": "FND",
+        "symbol": "F1",
+        "exists_in_original": true,
+        "drawing_plane_dimensions_mm": [
+          800,
+          800
+        ],
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/new-F1-X6Y1.png",
+        "dimension_evidence": [
+          "foundation:800=220+580 and 800=500+300",
+          "column:750=195+555 and 750=475+275",
+          "foundation thickness450"
+        ]
+      },
+      {
+        "new_member_id": "21ba3dfa-462f-4f6e-ab6a-3c6fcd37f868",
+        "type": "COL",
+        "symbol": "C1",
+        "exists_in_original": true,
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/new-F1-X6Y1.png",
+        "dimension_evidence": [
+          "foundation:800=220+580 and 800=500+300",
+          "column:750=195+555 and 750=475+275",
+          "foundation thickness450"
+        ]
+      }
+    ],
+    "members": [
+      {
+        "member_id": "36e631ac-4f00-4f69-b27f-972c0ac0d69a",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "d9bdc73b-5461-47da-9847-73c2aea5937c",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-00-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "5b08d2a0-40c2-45a7-b9dc-5d323f0b8268",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "e88326e3-db47-4f94-9a07-1d8a146d9f78",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "07a45850-f979-4136-97d8-f1ee57054627",
+        "type": "FND",
+        "symbol": "F1",
+        "old_member_id": "4003182d-247d-44b6-8e00-9efc65230e4e",
+        "drawing_plane_dimensions_mm": [
+          800,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          0,
+          0
+        ],
+        "plane_dimension_status": "unread",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-04-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "059a9280-3e6b-4468-9101-a32e73b16f57",
+        "type": "FND",
+        "symbol": "F1",
+        "old_member_id": null,
+        "drawing_plane_dimensions_mm": [
+          800,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          0,
+          0
+        ],
+        "plane_dimension_status": "unread",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/new-F1-X6Y1.png",
+        "association_checks": {
+          "direct_new_original_pdf_crop_inspection": true,
+          "exists_in_original": true,
+          "absent_from_old_foundation_or_column_members": true
+        }
+      },
+      {
+        "member_id": "2441523b-68aa-4649-9ba6-eb67eb33b826",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "a68079ef-81a2-41ab-a9a7-bd6f61ccf1bf",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "2463e676-d87c-445c-8070-119696d7a45e",
+        "type": "COL",
+        "symbol": "C1A",
+        "old_member_id": "059a74c5-fe2f-4601-b135-90e8cd1a645b",
+        "drawing_plane_dimensions_mm": [
+          510,
+          590
+        ],
+        "import_plane_dimensions_mm": [
+          590,
+          800
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-04-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "e6dd9333-605f-4dd2-8ad6-af47c65e5b33",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "25ec8999-875c-4167-a072-d66dea085583",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "506afeaa-704e-4e91-9572-c77ba610067c",
+        "type": "COL",
+        "symbol": "C1A",
+        "old_member_id": "a3fe8f20-66a1-4224-89c6-417cbd07df1e",
+        "drawing_plane_dimensions_mm": [
+          510,
+          590
+        ],
+        "import_plane_dimensions_mm": [
+          590,
+          800
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-12-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "2f03e690-b084-4301-b415-8c8a29db6e3f",
+        "type": "FND",
+        "symbol": "F1",
+        "old_member_id": "8c267530-27ca-4f69-bdc7-0eff234a3c81",
+        "drawing_plane_dimensions_mm": [
+          800,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          0,
+          0
+        ],
+        "plane_dimension_status": "unread",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-14-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "459cd8a2-f4cd-4e2f-ba17-f063496abc84",
+        "type": "FND",
+        "symbol": "F1",
+        "old_member_id": "7a32c9b8-e499-4d33-a129-b4dece8b3bfc",
+        "drawing_plane_dimensions_mm": [
+          800,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          0,
+          0
+        ],
+        "plane_dimension_status": "unread",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-12-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "76c1a5f6-b790-4b8f-9878-96a21ef1af9d",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "8276a33f-5f09-4f5d-a473-fd2421d5ae13",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-10-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "285737f1-5915-489e-8736-b8acc446c515",
+        "type": "COL",
+        "symbol": "C1A",
+        "old_member_id": "07e2d9d4-abf1-460c-89f5-8f61c4c7759a",
+        "drawing_plane_dimensions_mm": [
+          510,
+          590
+        ],
+        "import_plane_dimensions_mm": [
+          590,
+          800
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-15-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "3ee33994-3102-4d0a-b0bb-ee2e136f1ae2",
+        "type": "COL",
+        "symbol": "C1A",
+        "old_member_id": "cfca57da-0bd7-40ff-a12e-d21819e27be7",
+        "drawing_plane_dimensions_mm": [
+          510,
+          590
+        ],
+        "import_plane_dimensions_mm": [
+          590,
+          800
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-11-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "21ba3dfa-462f-4f6e-ab6a-3c6fcd37f868",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": null,
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/new-F1-X6Y1.png",
+        "association_checks": {
+          "direct_new_original_pdf_crop_inspection": true,
+          "exists_in_original": true,
+          "absent_from_old_foundation_or_column_members": true
+        }
+      },
+      {
+        "member_id": "57707305-752b-4b27-8617-aee95c9783d7",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "1a7cbcb4-eb3d-4d29-8087-9f509ea6803a",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-16-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "50c4f4ca-340d-4ec4-875b-15ed949628d6",
+        "type": "COL",
+        "symbol": "C11",
+        "old_member_id": "f6b00e84-9e9b-4c49-a8ba-06562d3a5017",
+        "drawing_plane_dimensions_mm": [
+          660,
+          660
+        ],
+        "import_plane_dimensions_mm": [
+          660,
+          660
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-13-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "4ed35de5-b370-4a6e-8fd7-c7d66800b3d9",
+        "type": "COL",
+        "symbol": "C11",
+        "old_member_id": "d524fe8d-7696-4032-a7b6-408315b4cc15",
+        "drawing_plane_dimensions_mm": [
+          660,
+          660
+        ],
+        "import_plane_dimensions_mm": [
+          660,
+          660
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-09-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "1fccca12-3db7-46b3-a2f2-08120766cb5d",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "93bcb076-514f-4c2a-8d92-a318c3755a65",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-06-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "ed2d0379-46a9-4b3f-a1c9-57eb5b1a5433",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "79d77716-a6e0-4dec-bb2e-9a472e63ef28",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-03-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "a18e3428-9b3d-47ff-9e6f-42f3694e7b47",
+        "type": "COL",
+        "symbol": "C12",
+        "old_member_id": "b017365e-7553-440a-a844-55443ecd3097",
+        "drawing_plane_dimensions_mm": [
+          520,
+          450
+        ],
+        "import_plane_dimensions_mm": [
+          450,
+          450
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-02-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "9262dd05-86ac-4e3b-a094-510d974f6970",
+        "type": "COL",
+        "symbol": "C12",
+        "old_member_id": "4e73c8dc-07d5-4d41-82ed-858a66065690",
+        "drawing_plane_dimensions_mm": [
+          520,
+          450
+        ],
+        "import_plane_dimensions_mm": [
+          450,
+          450
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "35fc04c7-72b2-40b8-808f-71659b9b6234",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "defa2c6c-2c63-4e1f-9d46-63517d98451a",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-07-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "310b1b6d-a6a2-4944-8aaf-1bbb30fd5950",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "46c0cfde-bae4-45b1-b521-57a81df81298",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-05-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "3157d848-ef97-434c-9970-df3ab9cbe7c8",
+        "type": "COL",
+        "symbol": "C1",
+        "old_member_id": "1939b1b6-bf13-4219-93a2-a063f33bd13c",
+        "drawing_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "import_plane_dimensions_mm": [
+          750,
+          750
+        ],
+        "plane_dimension_status": "match",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-08-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "50827058-f2e9-467d-a1bf-a0266635a0e8",
+        "type": "COL",
+        "symbol": "C1A",
+        "old_member_id": "a6c7815b-238b-4fb0-b647-81b556ad83e9",
+        "drawing_plane_dimensions_mm": [
+          510,
+          590
+        ],
+        "import_plane_dimensions_mm": [
+          590,
+          800
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": true,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-14-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "75b433ac-4dfb-4d7a-a3b0-6a8dbf6a687c",
+        "type": "FND",
+        "symbol": "F1",
+        "old_member_id": "8cd14d49-4f7a-4a67-a309-fa167e8e98d5",
+        "drawing_plane_dimensions_mm": [
+          775,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          0,
+          0
+        ],
+        "plane_dimension_status": "unread",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-00-F1.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "90997acd-22f0-4ea4-b484-e3463da2b7a4",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "bbaf2f55-bf51-4595-a5b3-be7d9809bdd6",
+        "drawing_plane_dimensions_mm": [
+          1600,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-15-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "8127f9b5-6b5a-410c-9246-b84ad73955bf",
+        "type": "FND",
+        "symbol": "F2A",
+        "old_member_id": "4cbc3419-8668-4c9e-aff4-457b51861047",
+        "drawing_plane_dimensions_mm": [
+          1600,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-11-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "efbed40d-0cb5-4a8a-9bb4-3c3f12afcddd",
+        "type": "FND",
+        "symbol": "F2A",
+        "old_member_id": "dbfbd12f-49fc-4721-b572-98a4ac7b7163",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-16-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "ca14802a-0b6d-480d-b892-0a8f51404584",
+        "type": "FND",
+        "symbol": "F2A",
+        "old_member_id": "8744f01c-87ff-4c39-bde5-0fcae6f69645",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-13-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "4d27e290-c22a-4e5c-be33-ef0a18397474",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "2b458503-8771-406f-a415-686d58067c92",
+        "drawing_plane_dimensions_mm": [
+          1600,
+          800
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-03-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "01cbc6aa-1e21-4522-a942-492233ce8ca4",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "6361b795-32e1-4635-ac41-357a649563a5",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-01-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "b9ec3774-aa00-4bc9-a849-ea807b5c63a1",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "4b063985-fec7-4293-b63f-0f89e6812a6a",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-10-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "8b31ca23-5e5b-4aa6-925c-856d5bcc8b31",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "0ed193c8-bfc3-4746-afda-3589d1138dfa",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-07-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "5d74ff4f-f5dd-46ef-8b21-dd2337c2ca20",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "07b1bda8-449a-4f38-9576-56d64837b95d",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-05-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "fa12f6ba-b4b5-48d9-8284-6c5092bbab73",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "2d9f82a6-d239-4ae1-bd55-02841de4605b",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-08-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "6f41c705-72b3-4030-8f89-466b3a3258da",
+        "type": "FND",
+        "symbol": "F2A",
+        "old_member_id": "3efc044e-9336-4aea-b1c7-43acb5f72f5c",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-09-F2A.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      },
+      {
+        "member_id": "7aa2d87b-d20f-48e0-b291-ba5b1219cab2",
+        "type": "FND",
+        "symbol": "F2",
+        "old_member_id": "0aa6012d-6d99-44d2-bf3f-1376d8ccf4d1",
+        "drawing_plane_dimensions_mm": [
+          800,
+          1600
+        ],
+        "import_plane_dimensions_mm": [
+          1600,
+          1600
+        ],
+        "plane_dimension_status": "mismatch",
+        "height_not_assessed": false,
+        "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/fnd-06-F2.png",
+        "association_checks": {
+          "same_original_pdf_sha": true,
+          "same_type_and_symbol": true,
+          "same_world_xy": true,
+          "overlapping_drawing_bbox": true,
+          "one_to_one_old_member_match": true
+        }
+      }
+    ],
+    "C12_direct_current_crop_images": [
+      "/tmp/formwork-live-monitor-20261109/source-audit/new-C12-a18e3428.png",
+      "/tmp/formwork-live-monitor-20261109/source-audit/new-C12-9262dd05.png"
+    ],
+    "interpretation": [
+      "F1 zero width/depth are preserved as unread, not accepted as correct zero quantities",
+      "13 positive F2/F2A foundation dimensions remain incorrect",
+      "C1 and C11 plan dimensions improve; C1A remains incorrect; C12 regresses from520x450 to450x450",
+      "The old import omitted one F1 foundation and one C1 column that exist in the original"
+    ],
+    "limitations": [
+      "No current final saved-quantity arithmetic checked here",
+      "No world-coordinate placement acceptance or level/column-height acceptance",
+      "No whole-drawing completeness acceptance beyond specifically checked added foundation/column"
+    ],
+    "slab_review": {
+      "snapshot_at": "2026-11-09T00:51:55.083202+00:00",
+      "snapshot_stable_calculation_flag": true,
+      "scope": "Original drawing versus the frozen input snapshot only; not a verdict on a later recalculation or final adopted quantities",
+      "method": "Direct inspection of dimension chains and slab-thickness annotations in section views; no inference of slab thickness from beam150+600 labels",
+      "north": {
+        "member_id": "5e75c118-2ef3-4354-af05-00bee440714c",
+        "symbol": "土間（X1-X4）",
+        "import_plane_dimensions_mm": [
+          8500,
+          29000
+        ],
+        "import_thickness_mm": 150,
+        "drawing_X1_to_X4_dimension_chain_mm": [
+          8500,
+          8500,
+          9000
+        ],
+        "drawing_X1_to_X4_reference_span_mm": 26000,
+        "span_excess_mm": 3000,
+        "span_status": "mismatch_against_named_X1_to_X4_reference_range",
+        "drawing_north_width_reference_mm": 8500,
+        "reference_envelope_not_final_net_plan": true,
+        "A_section_thickness_annotations": [
+          {
+            "range": "X1-X2",
+            "thickness_mm": 180,
+            "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-180-4.png"
+          },
+          {
+            "range": "X2-X3",
+            "thickness_mm": 180,
+            "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-180-3.png"
+          },
+          {
+            "range": "X3-X4",
+            "thickness_mm": 180,
+            "private_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-180-2.png"
+          }
+        ],
+        "B_section_thickness_annotations_mm": [
+          180,
+          200
+        ],
+        "B_section_status": "Visible thickness transition; do not replace the entire north slab by a uniform180mm without identifying the200mm area",
+        "import150_status": "does_not_match_verified_north_slab_sections",
+        "whole_north_thickness_and_final_volume": "unconfirmed",
+        "dimension_chain_images": [
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-X1-X2-chain.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-X2-X3-chain.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-X3-X4-chain.png"
+        ],
+        "B_section_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-B-section-full.png"
+      },
+      "south": {
+        "member_id": "23c94827-4284-4f79-9f5b-41bb243cbf9a",
+        "symbol": "土間（X4-X7）",
+        "import_plane_dimensions_mm": [
+          27500,
+          20000
+        ],
+        "import_thickness_mm": 150,
+        "drawing_Y1_to_Y4_reference_chain_mm": [
+          8500,
+          9500,
+          9500
+        ],
+        "drawing_Y1_to_Y4_reference_span_mm": 27500,
+        "drawing_X4_to_X7_reference_chain_mm": [
+          10000,
+          10000
+        ],
+        "drawing_X4_to_X7_reference_span_mm": 20000,
+        "reference_envelope_dimensions_match": true,
+        "reference_envelope_not_final_net_plan": true,
+        "thickness150_directly_observed_in_sections": true,
+        "thickness_images": [
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-south-thickness-12.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-south-thickness-6.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-south-thickness-2.png"
+        ],
+        "Y_dimension_chain_images": [
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-Y-chain-0.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-Y-chain-1.png",
+          "/tmp/formwork-live-monitor-20261109/source-audit/slab-Y-chain-2.png"
+        ],
+        "nonrectangular_edge_observed": true,
+        "nonrectangular_edge_label": "FG12B",
+        "full_rectangle_has_unresolved_area": "The drawing contains a diagonal perimeter beam and road-side corner; the whole reference rectangle is not verified as the floor plan",
+        "exact_corner_cut_area": "unconfirmed",
+        "corner_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-south-road-corner.png"
+      },
+      "additional_placement_caution": "The source labels some reference positions as column face rather than column center. The extra F1/C1 existence is confirmed, but its stored world y=6 is not accepted as an independently verified center position.",
+      "final_quantity_claim": false,
+      "original_images_stored_in_repository": false
+    },
+    "diagonal_beam_review": {
+      "snapshot_at": "2026-11-09T00:58:53.871064+00:00",
+      "member_id": "8960bd89-dd75-4358-a580-b469657509c2",
+      "symbol": "FG12B",
+      "scope": "Frozen input and saved plan geometry versus original drawing; no final clear-length or net-quantity acceptance",
+      "drawing_annotations": {
+        "symbol": "FG12B",
+        "width_mm": 400,
+        "depth_component_mm": [
+          150,
+          600
+        ],
+        "depth_component_sum_mm": 750,
+        "elevation_annotation": "-50(-200)"
+      },
+      "import_dimensions_mm": {
+        "width": 400,
+        "depth": 600,
+        "height": 600
+      },
+      "import_geometry_axis_aligned": true,
+      "import_geometry_extent_mm": [
+        "400.00",
+        "600.0000000000003000"
+      ],
+      "source_geometry_direction": "diagonal",
+      "source_visible_end_objects": [
+        "Y1-side intermediate F1 foundation/C1 column near road-side corner",
+        "Y2/X7-side F2A foundation/C1A column"
+      ],
+      "exact_endpoint_coordinates": null,
+      "actual_member_length_mm": null,
+      "actual_clear_length_mm": null,
+      "stored600mm_is_source_length": false,
+      "source600mm_role": "A component in the beam-depth annotation150+600, not a member-length dimension",
+      "reference_axis_triangle_m": [
+        8.5,
+        6.0
+      ],
+      "reference_axis_diagonal_m": "10.40432602334240581538545076",
+      "reference_axis_diagonal_is_not_accepted_member_length": true,
+      "road_boundary_10125mm_is_not_accepted_member_length": true,
+      "old_snapshot_representation": {
+        "member_id": "03db9720-b537-48b0-bc45-0ce9d5ccaa8f",
+        "width_mm": 400,
+        "length_dimension_mm": 0,
+        "height_mm": 750,
+        "length_status": "unread; zero was not a measured zero length"
+      },
+      "confirmed_input_problems": [
+        "The saved plan is a short axis-aligned rectangle while the source member is a long diagonal beam",
+        "The value600 is not supported as the member length by the original drawing",
+        "The stored height600 does not retain the sum of the explicitly shown150+600 depth components"
+      ],
+      "remaining_uncertainties": [
+        "Exact end faces and member endpoints",
+        "Column-face versus column-center reference offsets",
+        "Clear length after contacts/deductions",
+        "Meaning and datum of alternate-200 elevation"
+      ],
+      "private_source_image": "/tmp/formwork-live-monitor-20261109/source-audit/slab-south-road-corner.png",
+      "product_or_database_modified": false,
+      "final_quantity_claim": false
+    }
+  }
+}

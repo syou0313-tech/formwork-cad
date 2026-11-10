@@ -1,0 +1,13 @@
+{
+  "mode": "changed page and new test, real test setup and transitive imports",
+  "errors": [],
+  "sourceFiles": 595,
+  "memory": {
+    "rss": 388370432,
+    "heapTotal": 333787136,
+    "heapUsed": 226781552,
+    "external": 5958160,
+    "arrayBuffers": 143631
+  },
+  "passed": true
+}

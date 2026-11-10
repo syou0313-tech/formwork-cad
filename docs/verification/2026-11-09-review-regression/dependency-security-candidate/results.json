@@ -1,0 +1,52 @@
+[
+  {
+    "step": "lock-update",
+    "exit": 0,
+    "seconds": 4.79
+  },
+  {
+    "step": "redirect-update",
+    "exit": 0,
+    "seconds": 0.93
+  },
+  {
+    "step": "install",
+    "exit": 0,
+    "seconds": 26.61
+  },
+  {
+    "step": "typegen",
+    "exit": 0,
+    "seconds": 0.58
+  },
+  {
+    "step": "tsc",
+    "exit": 0,
+    "seconds": 9.5
+  },
+  {
+    "step": "lint",
+    "exit": 0,
+    "seconds": 7.59
+  },
+  {
+    "step": "suite",
+    "exit": 0,
+    "seconds": 33.77
+  },
+  {
+    "step": "build",
+    "exit": 0,
+    "seconds": 51.93
+  },
+  {
+    "step": "audit",
+    "exit": 0,
+    "seconds": 0.77
+  },
+  {
+    "step": "tree",
+    "exit": 0,
+    "seconds": 1.13
+  }
+]

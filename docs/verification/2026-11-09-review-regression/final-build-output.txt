@@ -1,0 +1,46 @@
+   ▲ Next.js 15.5.27
+   - Experiments (use with caution):
+     · proxyTimeout: 900000
+     · middlewareClientMaxBodySize: 105906176
+
+   Creating an optimized production build ...
+
+
+Retrying 1/3...
+ ✓ Compiled successfully in 19.0s
+   Skipping linting
+   Checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/11) ...
+   Generating static pages (2/11) 
+   Generating static pages (5/11) 
+   Generating static pages (8/11) 
+ ✓ Generating static pages (11/11)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                                 Size  First Load JS
+┌ ○ /                                    1.04 kB         139 kB
+├ ○ /_not-found                            994 B         103 kB
+├ ○ /admin                               7.64 kB         142 kB
+├ ƒ /dev/independent-review              7.77 kB         110 kB
+├ ƒ /invite/[token]                      4.17 kB         116 kB
+├ ○ /login                               2.85 kB         137 kB
+├ ○ /privacy                               164 B         106 kB
+├ ○ /projects                            5.13 kB         143 kB
+├ ƒ /projects/[id]                        117 kB         272 kB
+├ ƒ /projects/[id]/review                 8.1 kB         163 kB
+├ ○ /settings/organization               2.58 kB         137 kB
+├ ○ /settings/users                      3.39 kB         138 kB
+└ ○ /terms                                 164 B         106 kB
++ First Load JS shared by all             102 kB
+  ├ chunks/342-0b9b826775ff777f.js         46 kB
+  ├ chunks/80dcc647-5b5031a171b78ddf.js  54.2 kB
+  └ other shared chunks (total)          2.13 kB
+
+
+ƒ Middleware                             34.1 kB
+
+○  (Static)   prerendered as static content
+ƒ  (Dynamic)  server-rendered on demand
+

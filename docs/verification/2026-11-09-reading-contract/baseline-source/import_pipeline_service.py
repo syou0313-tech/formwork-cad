@@ -1,0 +1,1499 @@
+
+import asyncio
+import logging
+import math
+import re
+import subprocess
+import tempfile
+import unicodedata
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any, Dict
+from uuid import UUID
+
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.config import settings
+from src.db.models import Anchor, Floor, Member
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
+from src.services.ai_vision_service import AIVisionService
+from src.services.calculation_staleness import mark_stale
+from src.services.coordinate_resolver_service import CoordinateResolverService
+from src.services.drawing_preprocess_service import DrawingPreprocessService
+from src.services.formwork_classification_service import FormworkClassificationService
+from src.services.image_tiling_service import DEFAULT_MAX_TILES
+from src.services.import_reading_adoption import (
+    adopt_basis_candidate,
+    anchor_grid_position,
+    apply_span_from_length,
+    center_from_adopted_top,
+    placement_offsets,
+    relative_from_grid,
+    split_variable_members,
+)
+from src.services.jww_preprocess_service import (
+    MAX_JWW_LONG_SIDE,
+    MAX_JWW_RENDER_ENTITIES,
+)
+from src.services.operation_log_service import build_entry, log_operations
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+logger = logging.getLogger(__name__)
+
+_POST_COMMIT_WARNING = (
+    "部材の取込データは保存済みです。同じ図面を再取込しないでください。"
+    "再計算を実行するか、必要なら取込前スナップショットから復元してください"
+)
+
+
+def _f_or_none(value):
+    """監査ログ（JSONB）へ入れる数値。Decimal/None を素の float/None にする"""
+    return None if value is None else float(value)
+
+# 通り芯を参照して長さ・位置が決まる部材型（正典）。
+# 受け入れゲート（extraction_validation_service）も同じ定義を使い、
+# 「取込側でスキップされる部材」と「ゲートが数える部材」を必ず一致させる。
+# 2026-07-31: 壁を追加（従来は梁系のみで、壁の長さは AI の引き算任せだった）
+GRID_REF_TYPES = ("GIR", "BEM", "FGB", "WAL")
+
+
+def _num(value, default: float) -> float:
+    """Gemini応答の数値フィールドを安全にfloat化する。
+
+    response_schema で nullable 宣言したフィールドは「キーが存在して値が null」が
+    正常応答のため、m.get(key, default) では防げず float(None) で取込全体が死ぬ。
+    """
+    if value is None:
+        return float(default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+_TILE_QUANTITY_FIELDS = frozenset({
+    "width", "depth", "height", "length_m", "pos_z",
+    "properties.count", "properties.step_count", "properties.pitch_mm",
+    "properties.riser", "properties.tread", "relative_x", "relative_y",
+})
+_TILE_LOCATOR_FIELDS = frozenset({
+    "grid_x", "grid_y", "grid_location", "direction",
+})
+_TILE_CONFLICT_FIELDS = (
+    _TILE_QUANTITY_FIELDS | _TILE_LOCATOR_FIELDS | {"endpoints"}
+)
+_MAX_TILE_CONFLICT_QUANTITY_ABS = MAX_JWW_RENDER_ENTITIES
+_MAX_TILE_LOCATOR_LENGTH = 80
+_MAX_TILED_OBSERVATION_COUNT = MAX_JWW_RENDER_ENTITIES * DEFAULT_MAX_TILES
+_SAFE_DIAGNOSTIC_CODE = re.compile(r"^[EW]_[A-Z0-9_]{1,80}$")
+_SECRET_LIKE_DIAGNOSTIC = re.compile(
+    r"(?:api[\s_-]*key|access[\s_-]*token|authorization|bearer(?:\s|$)|"
+    r"password|passwd|secret|AIza[0-9A-Za-z_-]{16,}|sk-[0-9A-Za-z_-]{8,})",
+    re.IGNORECASE,
+)
+_UNSAFE_DIAGNOSTIC_VALUE = object()
+
+
+def _safe_diagnostic_text(value: Any, *, max_length: int) -> str | None:
+    """Return a short non-secret diagnostic label, never arbitrary AI payload."""
+
+    if not isinstance(value, str):
+        return None
+    text_value = value.strip()
+    if (
+        not text_value
+        or len(text_value) > max_length
+        or _SECRET_LIKE_DIAGNOSTIC.search(text_value)
+        or any(unicodedata.category(char).startswith("C") for char in text_value)
+    ):
+        return None
+    return text_value
+
+
+def _safe_diagnostic_value(field: str, value: Any) -> Any:
+    """Allow only the documented value shape for each tile-conflict field."""
+
+    if field in _TILE_QUANTITY_FIELDS:
+        if value is None:
+            return None
+        if type(value) not in (int, float):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        if isinstance(value, float) and not math.isfinite(value):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        if (
+            value < -_MAX_TILE_CONFLICT_QUANTITY_ABS
+            or value > _MAX_TILE_CONFLICT_QUANTITY_ABS
+        ):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        return value
+    if field in _TILE_LOCATOR_FIELDS:
+        text_value = _safe_diagnostic_text(
+            value, max_length=_MAX_TILE_LOCATOR_LENGTH,
+        )
+        return text_value if text_value is not None else _UNSAFE_DIAGNOSTIC_VALUE
+    if field == "endpoints":
+        if not isinstance(value, list) or len(value) != 2:
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        endpoints = [
+            _safe_diagnostic_text(item, max_length=_MAX_TILE_LOCATOR_LENGTH)
+            for item in value
+        ]
+        if any(endpoint is None for endpoint in endpoints):
+            return _UNSAFE_DIAGNOSTIC_VALUE
+        return endpoints
+    return _UNSAFE_DIAGNOSTIC_VALUE
+
+
+def _safe_bounded_int(
+    value: Any,
+    *,
+    maximum: int,
+    minimum: int = 0,
+) -> int | None:
+    """Validate an integer without float/string conversion of attacker-sized ints."""
+
+    if type(value) is not int:
+        return None
+    if value < minimum or value > maximum:
+        return None
+    return value
+
+
+def _safe_tile_findings(raw_findings: Any) -> list[dict[str, Any]]:
+    """内部タイル実装の既知findingだけを再構成して業務結果へ渡す。"""
+
+    if not isinstance(raw_findings, list):
+        return []
+    from src.core.error_codes import user_message
+
+    safe: list[dict[str, Any]] = []
+    for raw in raw_findings[:100]:
+        if not isinstance(raw, dict):
+            continue
+        code = raw.get("code")
+        severity = raw.get("severity")
+        detail = raw.get("detail")
+        if not isinstance(detail, dict):
+            detail = {}
+
+        if code == "W_TILE_CONFLICT" and severity == "review":
+            identity = _safe_diagnostic_text(
+                detail.get("identity"), max_length=240,
+            )
+            conflicts = detail.get("conflicts")
+            if identity is None or not isinstance(conflicts, list):
+                continue
+            clean_conflicts: list[dict[str, Any]] = []
+            for conflict in conflicts[:50]:
+                if not isinstance(conflict, dict):
+                    continue
+                field = conflict.get("field")
+                if field not in _TILE_CONFLICT_FIELDS:
+                    continue
+                tile_ids = [
+                    tile_id for tile_id in conflict.get("tile_ids", [])[:20]
+                    if _safe_bounded_int(
+                        tile_id, maximum=DEFAULT_MAX_TILES - 1,
+                    ) is not None
+                ] if isinstance(conflict.get("tile_ids"), list) else []
+                chosen_value = _safe_diagnostic_value(
+                    field, conflict.get("chosen_value"),
+                )
+                chosen_tile_id = _safe_bounded_int(
+                    conflict.get("chosen_tile_id"),
+                    maximum=DEFAULT_MAX_TILES - 1,
+                )
+                chosen_item_index = _safe_bounded_int(
+                    conflict.get("chosen_item_index"),
+                    maximum=MAX_JWW_RENDER_ENTITIES - 1,
+                )
+                if (
+                    chosen_value is _UNSAFE_DIAGNOSTIC_VALUE
+                    or chosen_tile_id is None
+                    or chosen_item_index is None
+                ):
+                    continue
+                clean_choices = []
+                raw_choices = conflict.get("choices")
+                if isinstance(raw_choices, list):
+                    for choice in raw_choices[:20]:
+                        if not isinstance(choice, dict):
+                            continue
+                        tile_id = _safe_bounded_int(
+                            choice.get("tile_id"),
+                            maximum=DEFAULT_MAX_TILES - 1,
+                        )
+                        item_index = _safe_bounded_int(
+                            choice.get("item_index"),
+                            maximum=MAX_JWW_RENDER_ENTITIES - 1,
+                        )
+                        value = _safe_diagnostic_value(field, choice.get("value"))
+                        if (
+                            tile_id is None
+                            or item_index is None
+                            or value is _UNSAFE_DIAGNOSTIC_VALUE
+                        ):
+                            continue
+                        clean_choices.append({
+                            "tile_id": tile_id,
+                            "item_index": item_index,
+                            "value": value,
+                        })
+                if len(clean_choices) < 2:
+                    continue
+                clean_conflicts.append({
+                    "field": field,
+                    "tile_ids": tile_ids,
+                    "chosen_value": chosen_value,
+                    "chosen_tile_id": chosen_tile_id,
+                    "chosen_item_index": chosen_item_index,
+                    "choices": clean_choices,
+                })
+            if not clean_conflicts:
+                continue
+            page_tile_ids = [
+                tile_id for tile_id in detail.get("tile_ids", [])[:20]
+                if _safe_bounded_int(
+                    tile_id, maximum=DEFAULT_MAX_TILES - 1,
+                ) is not None
+            ] if isinstance(detail.get("tile_ids"), list) else []
+            fields = "・".join(item["field"] for item in clean_conflicts)
+            safe.append({
+                "code": code,
+                "severity": "review",
+                "message": user_message(code, identity=identity, fields=fields),
+                "detail": {
+                    "identity": identity,
+                    "tile_ids": page_tile_ids,
+                    "conflicts": clean_conflicts,
+                },
+            })
+        elif code == "E_TILE_INCOMPLETE" and severity == "reject":
+            tile_id = detail.get("tile_id")
+            if not isinstance(tile_id, int) or isinstance(tile_id, bool) or tile_id < 0:
+                continue
+            source_code = detail.get("source_error_code")
+            if not isinstance(source_code, str) or not _SAFE_DIAGNOSTIC_CODE.fullmatch(
+                source_code
+            ):
+                source_code = "E_INTERNAL"
+            safe.append({
+                "code": code,
+                "severity": "reject",
+                "message": user_message(code, tile_id=tile_id),
+                "detail": {
+                    "tile_id": tile_id,
+                    "row": detail.get("row") if isinstance(detail.get("row"), int) else None,
+                    "col": detail.get("col") if isinstance(detail.get("col"), int) else None,
+                    "source_error_code": source_code,
+                },
+            })
+        elif code == "E_TILE_CONTEXT_CONFLICT" and severity == "reject":
+            reason = detail.get("reason")
+            safe.append({
+                "code": code,
+                "severity": "reject",
+                "message": user_message(code),
+                "detail": {
+                    "reason": reason
+                    if isinstance(reason, str)
+                    and re.fullmatch(r"[a-z0-9_:-]{1,100}", reason)
+                    else "context_validation_failed"
+                },
+            })
+    return safe
+
+
+def _safe_tiled_import(
+    raw_summary: Any,
+    preprocess_meta: dict[str, Any],
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {"enabled": True}
+    if isinstance(raw_summary, dict):
+        count_limits = {
+            "tile_count": DEFAULT_MAX_TILES,
+            "raw_observation_count": _MAX_TILED_OBSERVATION_COUNT,
+            "duplicate_count": _MAX_TILED_OBSERVATION_COUNT,
+            "conflict_count": _MAX_TILED_OBSERVATION_COUNT,
+        }
+        for key, maximum in count_limits.items():
+            value = _safe_bounded_int(raw_summary.get(key), maximum=maximum)
+            if value is not None:
+                summary[key] = value
+        page_size = raw_summary.get("page_size")
+        if isinstance(page_size, dict):
+            width = _safe_bounded_int(
+                page_size.get("width_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+            )
+            height = _safe_bounded_int(
+                page_size.get("height_px"), maximum=MAX_JWW_LONG_SIDE, minimum=1,
+            )
+            if width is not None and height is not None:
+                summary["page_size"] = {"width_px": width, "height_px": height}
+    if isinstance(preprocess_meta, dict):
+        preprocess_limits = {
+            "render_long_side": (1, MAX_JWW_LONG_SIDE),
+            "entity_count": (0, MAX_JWW_RENDER_ENTITIES),
+        }
+        for key, (minimum, maximum) in preprocess_limits.items():
+            value = _safe_bounded_int(
+                preprocess_meta.get(key), minimum=minimum, maximum=maximum,
+            )
+            if value is not None:
+                summary[key] = value
+    return summary
+
+
+class ImportPipelineService:
+    """
+    Import Pipeline — アンカーベース座標系対応
+
+    処理フロー:
+    1. AI抽出（図面 → アンカー基準の部材リスト + 建物寸法）
+    2. Anchorテーブルに建物寸法を記録
+    3. 部材をDBに登録（pickup_order・relative_x/y付き）
+    3b. 梁のgrid情報から座標・スパンを解決
+    4. 座標解決（アンカー(0,0)基準で絶対座標を算出）
+    5. 検証（建物寸法とBounding Boxの整合性チェック）
+    6. 積算実行
+    """
+
+    @staticmethod
+    def _build_grid_coords(building_dims: dict) -> tuple[list[float], list[float]]:
+        """grid_spacings から累積座標リストを構築
+
+        `or []` が必須: response_schema で nullable 宣言済みのキーは
+        「キーが存在して値が null」が正常応答のため .get(key, []) では防げず、
+        None のイテレートで取込全体が死ぬ（2026-07-30 実測・_num と同型のバグ）
+        """
+        x_spacings = building_dims.get("grid_spacings_x") or []
+        y_spacings = building_dims.get("grid_spacings_y") or []
+
+        x_coords = [0.0]
+        for s in x_spacings:
+            x_coords.append(x_coords[-1] + float(s))
+
+        y_coords = [0.0]
+        for s in y_spacings:
+            y_coords.append(y_coords[-1] + float(s))
+
+        return x_coords, y_coords
+
+    @staticmethod
+    def _resolve_grid_index(grid_label: str, grid_count: int) -> int | None:
+        """通り芯ラベル → インデックス。
+
+        対応形式: 丸数字(①-⑳)・数字・単独アルファベット・
+        実図面標準の X1/Y1 形式（全角・区切り記号つき含む。2026-07-28 追加。
+        旧実装は X1 形式を解決できず梁スパン計算が無言でスキップされていた）
+        """
+        if not grid_label:
+            return None
+
+        # 丸数字 ①-⑳（NFKC 正規化で数字になる前に原文で判定）
+        circled = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+        if grid_label in circled:
+            return circled.index(grid_label)
+
+        # 全角（Ｘ１ 等）→ 半角へ正規化
+        label = unicodedata.normalize("NFKC", str(grid_label)).strip().upper()
+
+        # X1 / Y1 形式（軸接頭辞 + 番号。X-1 / X 1 の区切りも許容）
+        m = re.fullmatch(r"[XY]\s*[-‐－]?\s*(\d+)", label)
+        if m:
+            return int(m.group(1)) - 1
+
+        # 数字 (1, 2, ...)
+        if label.isdigit():
+            return int(label) - 1
+
+        # アルファベット (A, B, C, ...)
+        if len(label) == 1 and label.isalpha():
+            return ord(label) - ord('A')
+
+        return None
+
+    @staticmethod
+    def _build_grid_maps(
+        building_dims: dict,
+        conflicts: list[dict] | None = None,
+    ) -> tuple[dict[str, float] | None, dict[str, float] | None]:
+        """grid_labels_x/y（ラベル×座標の対応表・WS-D）→ {正規化ラベル: 座標} 辞書。
+
+        表が無い（旧プロンプトの応答・mock）場合は None ＝レガシー添字解決へフォールバック。
+        正規化は符号表と同じ規則（NFKC・大文字化・空白/ハイフン除去）で、
+        「Ｘ３」「X-3」「X 3」を全て「X3」に寄せる
+
+        conflicts: 同一正規化ラベルに**異なる座標**が来た事実の収集先（2026-08-06）。
+        従来は後勝ちで黙って上書きし、「X1=0.00」と「X1=0.20」の併存が
+        どちらかの座標のまま数量確定していた。解決動作（後勝ち）は変えず、
+        検出だけを取込警告へ流す（どちらが図面の正かは人しか決められない）。
+        """
+        from src.services.member_schedule_service import normalize_symbol
+
+        def build(axis: str, labels) -> dict[str, float] | None:
+            if not labels:
+                return None
+            result: dict[str, float] = {}
+            for item in labels:
+                if not isinstance(item, dict):
+                    continue
+                label = normalize_symbol(str(item.get("label") or ""))
+                pos = item.get("position")
+                if not label or pos is None:
+                    continue
+                try:
+                    value = float(pos)
+                except (TypeError, ValueError):
+                    continue
+                if (conflicts is not None and label in result
+                        and abs(result[label] - value) > 1e-9):
+                    conflicts.append({
+                        "axis": axis, "label": label,
+                        "dropped": result[label], "kept": value,
+                    })
+                result[label] = value
+            return result or None
+
+        return (build("X", building_dims.get("grid_labels_x")),
+                build("Y", building_dims.get("grid_labels_y")))
+
+    @staticmethod
+    def _resolve_grid_position(
+        grid_label: str, grid_map: dict[str, float] | None, coords: list[float],
+    ) -> float | None:
+        """通り芯ラベル → 座標(m)。
+
+        - ラベル表（grid_map）がある場合: **完全一致のみ**。表に無いラベルは None
+          （添字への暗黙フォールバックは「X5=5番目」バグの再導入になるため行わない）
+        - ラベル表が無い場合: レガシー添字解決（丸数字・数字・アルファベット・X1形式）
+        """
+        from src.services.member_schedule_service import normalize_symbol
+
+        if grid_map is not None:
+            return grid_map.get(normalize_symbol(str(grid_label)))
+        idx = ImportPipelineService._resolve_grid_index(grid_label, len(coords))
+        if idx is None or idx >= len(coords):
+            return None
+        return coords[idx]
+
+    # 高さが「階高」で決まる立上り部材（伏図には高さが描かれない）
+    VERTICAL_TYPES = ("COL", "WAL", "PAR", "HRW", "RWL")
+
+    @staticmethod
+    async def _resolve_floor_height(db: AsyncSession, floor_id: UUID) -> float | None:
+        """当該階の階高（＝直上階の登録高さとの差）。導けなければ None。
+
+        伏図に柱・壁の高さは描かれていないため、AI は height を返せない
+        （プロンプト STEP3 にも柱の height 指示は無い）。唯一根拠のある値は
+        階の登録高さ（Floor.elevation）の差なので、それがあれば使う。
+        """
+        floor = (await db.execute(
+            select(Floor).where(Floor.id == floor_id)
+        )).scalar_one_or_none()
+        if floor is None:
+            return None
+
+        rows = (await db.execute(
+            select(Floor.elevation).where(Floor.project_id == floor.project_id)
+        )).scalars().all()
+        above = [e for e in rows if e is not None and e > (floor.elevation or 0.0)]
+        if not above:
+            return None   # 最上階／単一階＝上が無いので階高を決められない
+        height = min(above) - (floor.elevation or 0.0)
+        return height if height > 0 else None
+
+    @staticmethod
+    def _resolve_member_height(m: dict, floor_height: float | None) -> tuple[float, bool]:
+        """部材の高さと「要レビューにすべきか」を返す。
+
+        未読値を数量へ変える3m補完を行わない。0は未入力であり確定寸法ではない。
+        """
+        evidence = m.get("input_evidence") or {}
+        if isinstance(evidence, dict) and isinstance(evidence.get("variable_height"), dict):
+            m["_height_source"] = "variable_unresolved"
+            return 0.0, True
+        declared = _num(m.get("height"), 0.0)
+        if declared > 0:
+            return declared, False
+
+        if m.get("type") in ImportPipelineService.VERTICAL_TYPES and floor_height:
+            m["_height_source"] = "floor_elevation"
+            return floor_height, True
+
+        m["_height_source"] = "missing"
+        return 0.0, True
+
+    @staticmethod
+    def _resolve_member_level(evidence: dict, height: float) -> tuple[float, str]:
+        """意味の分かるFL相対値だけを中心Zへ写す。未知の0を原図の0と混同しない。"""
+        level = evidence.get("level") or {}
+        reference, value = level.get("reference"), level.get("value_m")
+        if (level.get("datum") != "floor" or value is None
+                or reference not in ("top", "bottom", "center")
+                or evidence.get("variable_height") is not None):
+            return 0.0, "unresolved"
+        candidates = evidence.get("dimension_candidates") or []
+        heights = {c.get("height") for c in candidates if isinstance(c, dict) and c.get("height") is not None}
+        if reference != "center" and (
+            height <= 0 or len(heights) > 1
+            or any(not math.isclose(value, height, rel_tol=0, abs_tol=1e-9) for value in heights)
+        ):
+            return 0.0, "unresolved"
+        center = value - height / 2 if reference == "top" else value + height / 2 if reference == "bottom" else value
+        if not math.isfinite(center):
+            return 0.0, "unresolved"
+        return float(center), f"floor_{reference}"
+
+    @staticmethod
+    def _extract_pdf_text_evidence(data: bytes, page: int) -> list[dict[str, Any]]:
+        """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。"""
+        if not DrawingPreprocessService.is_pdf(data):
+            return []
+        try:
+            with tempfile.TemporaryDirectory(prefix="cad-pdf-text-") as directory:
+                source = Path(directory) / "source.pdf"
+                target = Path(directory) / "words.html"
+                source.write_bytes(data)
+                subprocess.run(
+                    ["pdftotext", "-f", str(page), "-l", str(page), "-bbox-layout", "-enc", "UTF-8",
+                     str(source), str(target)], check=True, timeout=8,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if target.stat().st_size > 2_000_000:
+                    return []
+                document = ET.fromstring(target.read_bytes())
+            page_node = next(node for node in document.iter() if node.tag.rsplit("}", 1)[-1] == "page")
+            width, height = float(page_node.attrib["width"]), float(page_node.attrib["height"])
+            if width <= 0 or height <= 0:
+                return []
+            words: list[dict[str, Any]] = []
+            text_length = 0
+            for node in page_node.iter():
+                if node.tag.rsplit("}", 1)[-1] != "word":
+                    continue
+                value = "".join(node.itertext()).strip()[:256]
+                bbox = ImportPipelineService._normalize_bbox([
+                    float(node.attrib["xMin"]) / width, float(node.attrib["yMin"]) / height,
+                    float(node.attrib["xMax"]) / width, float(node.attrib["yMax"]) / height,
+                ])
+                if value and bbox:
+                    words.append({"text": value, "bbox_2d": bbox})
+                    text_length += len(value)
+                if len(words) >= 2000 or text_length >= 24000:
+                    break
+            return words
+        except (OSError, ValueError, KeyError, StopIteration, ET.ParseError, subprocess.SubprocessError):
+            logger.info("PDF埋込文字候補を取得できないため画像の読取を継続します")
+            return []
+
+    @staticmethod
+    def _resolve_beam_geometry(
+        member_data: dict,
+        x_coords: list[float],
+        y_coords: list[float],
+        x_map: dict[str, float] | None = None,
+        y_map: dict[str, float] | None = None,
+    ) -> dict:
+        """from_grid/to_grid から梁・壁のスパン（長さ）と中心座標を計算
+
+        長さを AI の算術に任せず通り芯座標から機械的に決める。
+        役割分担（拾うのがAI／計算するのが幾何）に沿って、AI は「どの通り芯から
+        どの通り芯までか」だけを読み、長さの計算はここで行う。
+        2026-07-31 に壁（WAL）も対象へ追加（従来は梁系のみで、壁の長さは AI の
+        引き算任せ＝「X5=5番目」と同類の誤りが残る経路だった）。
+        """
+        from_grid = member_data.get("from_grid")
+        to_grid = member_data.get("to_grid")
+        direction = member_data.get("direction")
+
+        if not from_grid or not to_grid:
+            apply_span_from_length(member_data)
+            return member_data
+
+        if direction == "X":
+            coords, grid_map = x_coords, x_map
+        elif direction == "Y":
+            coords, grid_map = y_coords, y_map
+        else:
+            # 両端ラベルがあっても方向未解決なら断面Dを梁長として採用しない。
+            apply_span_from_length(member_data)
+            return member_data
+
+        from_pos = ImportPipelineService._resolve_grid_position(from_grid, grid_map, coords)
+        to_pos = ImportPipelineService._resolve_grid_position(to_grid, grid_map, coords)
+
+        if from_pos is None or to_pos is None:
+            # 無言スキップにしない: ログ＋要レビュー化（寸法が図面と食い違う源になるため）。
+            # 件数は受け入れゲートが同じ規則で集計し、比率超過なら取込ごと却下する
+            logger.warning(
+                f"通り芯ラベルを解決できずスパン計算をスキップ: "
+                f"{member_data.get('name')} from={from_grid} to={to_grid} "
+                f"(ラベル表{'あり' if grid_map is not None else 'なし'})")
+            apply_span_from_length(member_data)
+            member_data["confidence"] = min(_num(member_data.get("confidence"), 0.5), 0.5)
+            return member_data
+
+        # 通り芯座標は間隔の累積和なので、差分に浮動小数点誤差が乗る
+        # （実測: 78.2 - 72.1 = 6.1000000000000085）。図面の寸法は mm 単位なので
+        # μm 精度へ丸めても情報は落ちず、DB と照合画面に出る値が図面どおりになる
+        span = round(abs(to_pos - from_pos), 6)
+        center = round((from_pos + to_pos) / 2, 6)
+
+        if member_data.get("type") == "WAL":
+            # 壁の断面は「厚み」1値のみ（梁のような b×D ではない）。
+            # _calc_wall の契約は 長さ=max(width,depth) / 厚=min(width,depth) なので、
+            # 進行方向の軸へスパン、直交軸へ厚みを入れる。
+            # 伏図プロンプトは「壁厚は depth」、例示データは width が厚みと割れているため、
+            # 申告された2値のうち薄い方を厚みとして採る（どちらの流儀でも壊れない）
+            dims = [float(v) for v in (member_data.get("width"), member_data.get("depth"))
+                    if v not in (None, "") and float(v) > 0]
+            thickness = min(dims) if dims else None
+
+            if direction == "X":
+                member_data["width"] = span
+                member_data["depth"] = thickness
+                member_data["_center_x"] = center
+            else:
+                member_data["depth"] = span
+                member_data["width"] = thickness
+                member_data["_center_y"] = center
+
+            if not thickness:
+                logger.warning(
+                    f"壁厚が読めていない: {member_data.get('name')} — 要レビューへ")
+                member_data["confidence"] = min(
+                    _num(member_data.get("confidence"), 0.5), 0.5)
+            return member_data
+
+        # AI の申告契約（プロンプト STEP4・response_schema）:
+        #   width = 梁幅 b ／ depth = 梁せい D ／ height = 梁成（= D）
+        # 一方 _calc_beam / _calc_foundation_beam の契約は
+        #   スパン = max(width, depth) ／ 梁幅 = min(width, depth) ／ せい = height
+        # 旧実装は X 方向で width（＝b）をスパンで上書きしており、**梁幅 b が
+        # どこにも残らず、min(width, depth) が「せい」を拾って底面幅に化けていた**
+        # （実測: 幅0.4×せい0.7×スパン6.0 の梁が X 方向 12.6m² / Y 方向 10.8m² と
+        #   向きだけで 16.7% ズレる。3Dソリッドの Y 方向厚みも同じ理由で太っていた）。
+        # スパンを入れる軸の断面寸法を、もう一方の軸へ退避してから上書きする。
+        section_b = member_data.get("width")    # 断面の幅 b
+        section_d = member_data.get("depth")    # 断面のせい D
+        height = member_data.get("height")
+
+        if direction == "X":
+            member_data["width"] = span
+            member_data["depth"] = section_b    # 幅 b を退避（旧実装はここで b を捨てていた）
+            member_data["_center_x"] = center
+        elif direction == "Y":
+            member_data["depth"] = span
+            member_data["_center_y"] = center   # width は b のまま＝退避不要
+
+        # せいは height が正典。未申告なら断面の D で補う（3.0m 既定への転落を防ぐ）
+        if not height and section_d:
+            member_data["height"] = section_d
+            member_data["_height_source"] = "section_depth"
+
+        # 断面寸法が読めていない梁は「黙って 0 や既定値で計算される」ことを避け、
+        # 通り芯未解決と同じ扱いで要レビューへ落とす（沈黙ゼロ）
+        if not section_b or not member_data.get("height"):
+            logger.warning(
+                f"梁の断面寸法が不足（幅={section_b} せい={member_data.get('height')}）: "
+                f"{member_data.get('name')} — 要レビューへ")
+            member_data["confidence"] = min(_num(member_data.get("confidence"), 0.5), 0.5)
+
+        return member_data
+
+    @staticmethod
+    def _normalize_bbox(value) -> list | None:
+        """AI の bbox_2d を [x_min, y_min, x_max, y_max]（0.0-1.0）に正規化する。
+
+        壊れた値（要素数違い・数値でない・範囲外・面積0）は保存しない。
+        枠が図面のどこかにズレて出るくらいなら「出所なし」の方が誠実
+        （間違った位置に赤枠を出すと、検算する人間を逆に欺く）。
+        """
+        if not isinstance(value, (list, tuple)) or len(value) != 4:
+            return None
+        try:
+            nums = [float(v) for v in value]
+        except (TypeError, ValueError):
+            return None
+        if any(n != n or n < -0.05 or n > 1.05 for n in nums):  # NaN・明らかな範囲外
+            return None
+        x0, y0, x1, y1 = nums
+        # 逆転して返ってくることがあるため昇順に整える
+        x0, x1 = min(x0, x1), max(x0, x1)
+        y0, y1 = min(y0, y1), max(y0, y1)
+        if (x1 - x0) <= 0 or (y1 - y0) <= 0:
+            return None
+        clamp = lambda n: max(0.0, min(1.0, n))  # noqa: E731
+        return [clamp(x0), clamp(y0), clamp(x1), clamp(y1)]
+
+    @staticmethod
+    def _normalize_properties(value) -> dict | None:
+        """AI の properties（部材固有の属性）を保存できる形に整える。
+
+        Gemini の応答スキーマは全キー nullable のため、値なしのキーが null で
+        並んだ dict が普通に返る。null だけの dict をそのまま保存すると
+        「入力済み」に見えてしまうので、値のあるキーだけを残し、
+        何も残らなければ NULL（＝未入力）にする。
+        dict 以外（文字列・配列）は解釈しない＝捨てる（推測で数量に効く値を作らない）。
+        """
+        if not isinstance(value, dict):
+            return None
+        # 人の採用・編集履歴をAI応答から偽装できないよう、この入口では受け取らない。
+        cleaned = {k: v for k, v in value.items()
+                   if v is not None and k not in {"human_modified", "input_review"}}
+        return cleaned or None
+
+    @staticmethod
+    async def _assert_not_approved(db: AsyncSession, project_id: UUID) -> None:
+        """承認（確定）済みなら取込を中止する（書き込み直前の再判定）
+
+        入口の依存（require_project_editable）はリクエスト受付時にしか効かない。
+        非同期取込は数分〜1時間走るので、その間に承認されると
+        **承認後に部材が増える**（新規 INSERT は MEMBER_WRITABLE_PREDICATE の対象外）。
+
+        ConflictError（409）で上げる。承認済みプロジェクトへの書込拒否と同じ扱い。
+        """
+        from src.core.exceptions import ConflictError
+
+        row = (await db.execute(
+            text("SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": str(project_id)},
+        )).first()
+        if row is None:
+            return
+        if (row.settings or {}).get("status") == "approved":
+            raise ConflictError(
+                message=(
+                    "取込の実行中にこのプロジェクトが承認（確定）されたため、"
+                    "部材を登録せずに中止しました。"
+                    "承認を取り消してから取込をやり直してください"
+                    "（確定した数量が黙って増えることを防ぐための制限です）"
+                ),
+                details={"project_id": str(project_id)},
+            )
+
+    @staticmethod
+    async def run_import_pipeline(
+        db: AsyncSession,
+        project_id: UUID,
+        image_data: bytes,
+        floor_id: UUID,
+        use_mock: bool = False,
+        page: int = 1,
+        mode: str = "replace",
+        drawing_id: UUID | None = None,
+        validated_page_count: int | None = None,
+        progress=None,
+        run_calculation: bool = True,
+    ) -> Dict[str, Any]:
+        """アンカーベース・インポートパイプラインを実行
+
+        page: PDF・複数ページTIFFで解析対象とするページ番号（JWWは1固定）。
+              202頁級の大型ファイルでも指定ページだけを画像化する
+        drawing_id: 保管済み図面から取り込んだ場合の図面ID。部材の出所として記録し、
+              内訳書の数量を図面上で検算できるようにする（3-3 視覚トレーサビリティ）。
+              都度アップロード（保管しない）の場合は None ＝出所を辿れない
+        validated_page_count: DrawingServiceで全頁検証済みの場合の頁数。多頁処理で
+              全フレーム検証を頁ごとに繰り返さず、選択頁だけを画像化する
+        progress: TaskProgressReporter（WS-C）。celery 経路が渡し、各段の進捗を
+              background_tasks 行へ即時反映する。None＝進捗を書かない（同期経路・テスト互換）
+        run_calculation: False で最終の立体計算・積算をスキップ（WS-E の複数頁一括取込が
+              全頁登録後に1回だけ計算するための分離。既定 True＝単頁経路は従来どおり）
+        """
+        from src.services.task_progress import NullProgressReporter, TaskInactiveError
+        progress = progress or NullProgressReporter()
+        logger.info(f"Starting Anchor-Based Import Pipeline for Project {project_id} (page={page})")
+
+        # APIキーの解決: project → organization の登録キー（管理画面でDB登録）を優先。
+        # 未登録なら GeminiService が環境変数へフォールバックする（mock 時は不要）
+        api_key = None
+        model_pro = None
+        model_flash = None
+        if not use_mock:
+            from src.services.settings_service import SettingsService
+            org_row = (await db.execute(
+                text("SELECT organization_id FROM projects WHERE id = :pid"),
+                {"pid": str(project_id)},
+            )).first()
+            if org_row:
+                api_key = await SettingsService.get_ai_api_key(db, org_row[0])
+                model_pro, model_flash = await SettingsService.get_ai_models(db, org_row[0])
+
+        # on_status: 429待機・モデル切替の実況を進捗へ（単頁経路・2026-08-06 S5。
+        # progress は既定 NullProgressReporter＝note() も無害な no-op。
+        # note を持たない独自レポーター（テスト等のダックタイピング）は None＝実況なしで通す）
+        ai_service = AIVisionService(api_key=api_key, model_pro=model_pro,
+                                     model_flash=model_flash,
+                                     on_status=getattr(progress, "note", None))
+
+        # 1. AI抽出
+        preprocess_meta: dict[str, Any] = {}
+        pdf_text_evidence: list[dict[str, Any]] = []
+        use_tiled_extraction = False
+        if use_mock:
+            logger.info("Using AI Vision Mock Data")
+            extraction_result = ai_service.mock_extraction()
+        else:
+            # 前処理: JWW→内部描画／PDF・TIFF等→指定ページPNG／画像→実体MIME判定
+            # （旧実装は PDF の生バイトを image/png として Gemini へ送り壊れていた）
+            await progress.report("PREPROCESS", 5, "図面を画像化しています")
+            try:
+                prepare_kwargs = {
+                    "page": page,
+                    # 正典取込だけが大判JWWの8K描画を要求する。分類・サムネイル等の
+                    # prepare_image呼出しは既定Falseのまま変わらない。
+                    "enable_large_jww_tiling": True,
+                }
+                if validated_page_count is not None:
+                    prepare_kwargs["validated_page_count"] = validated_page_count
+                image_bytes, mime_type, meta = await asyncio.to_thread(
+                    DrawingPreprocessService.prepare_image, image_data, **prepare_kwargs,
+                )
+            except ValueError as e:
+                from src.core.error_codes import user_message
+                return {"status": "FAILED", "step": "PREPROCESS",
+                        "error": user_message("E_PREPROCESS", reason=str(e)),
+                        "error_code": "E_PREPROCESS", "error_detail": str(e),
+                        "data_committed": False, "calculation_completed": False,
+                        "members_created": 0, "snapshot_id": None}
+
+            logger.info(f"Calling Real AI Vision Service ({mime_type}, {meta})")
+            preprocess_meta = meta if isinstance(meta, dict) else {}
+            use_tiled_extraction = bool(
+                preprocess_meta.get("source") == "jww"
+                and preprocess_meta.get("use_tiled_extraction") is True
+            )
+            if use_tiled_extraction:
+                # 循環importを避け、従来の単一画像利用者がタイル依存を読み込まずに
+                # 済むよう本番分岐の中だけでロードする。
+                from src.services.tiled_extraction_service import TiledExtractionService
+
+                extraction_result = await TiledExtractionService().extract(
+                    image_bytes,
+                    ai_service,
+                    project_id,
+                    progress=progress,
+                )
+            else:
+                pdf_text_evidence = await asyncio.to_thread(
+                    ImportPipelineService._extract_pdf_text_evidence, image_data, page)
+                await progress.report(
+                    "AI_EXTRACT", 15,
+                    "AIが図面を解析しています（数分かかることがあります）",
+                )
+                extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
+                extraction_result = await ai_service.extract_anchor_layout(
+                    image_bytes, project_id, mime_type=mime_type, **extra)
+
+        if not extraction_result.get("success"):
+            failure = {
+                "status": "FAILED",
+                "step": extraction_result.get("step") or "AI_VISION",
+                "error": extraction_result.get("error"),
+                "error_code": extraction_result.get("error_code"),
+                "error_detail": extraction_result.get("error_detail"),
+                "data_committed": False,
+                "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
+            }
+            if use_tiled_extraction:
+                failure["tile_findings"] = _safe_tile_findings(
+                    extraction_result.get("tile_findings")
+                )
+                failure["tiled_import"] = _safe_tiled_import(
+                    extraction_result.get("tiled_import"), preprocess_meta,
+                )
+                # タイルcoreが返さない任意の詳細文字列は業務結果へ流さない。
+                detail = failure.get("error_detail")
+                if not (
+                    isinstance(detail, str)
+                    and re.fullmatch(r"[a-zA-Z0-9_:-]{1,120}", detail)
+                ):
+                    failure["error_detail"] = None
+            return failure
+
+        await progress.report("VALIDATE", 45, "読み取り結果を検証しています")
+
+        tiled_import = (
+            _safe_tiled_import(extraction_result.get("tiled_import"), preprocess_meta)
+            if use_tiled_extraction else None
+        )
+        tile_findings = (
+            _safe_tile_findings(extraction_result.get("tile_findings"))
+            if use_tiled_extraction else []
+        )
+        tile_warnings = [
+            finding for finding in tile_findings
+            if finding["code"] == "W_TILE_CONFLICT"
+            and finding["severity"] == "review"
+        ]
+
+        members_data = extraction_result.get("members") or []
+        for member_data in members_data:
+            member_data["_plan_read"] = {
+                field: member_data.get(field) for field in
+                ("width", "depth", "height", "confidence", "name", "type",
+                 "relative_x", "relative_y", "pos_z", "is_anchor")
+            }
+        building_dims = extraction_result.get("building_dimensions") or {}
+        logger.info(f"AI extracted {len(members_data)} members, building: {building_dims}")
+
+        # 1c. 受け入れ検証ゲート（WS-B・2026-07-30）
+        # 位置が生命線: replace のスナップショット・DELETE・INSERT の **前**。
+        # 却下＝DBに一切書かない＝顧客データ完全無傷、を構造で保証する
+        from src.services.extraction_validation_service import ExtractionValidationService
+        grid_label_conflicts: list[dict] = []
+        gate = ExtractionValidationService.validate_numeric_input(extraction_result)
+        if gate is None:
+            x_coords, y_coords = ImportPipelineService._build_grid_coords(building_dims)
+            x_map, y_map = ImportPipelineService._build_grid_maps(
+                building_dims, conflicts=grid_label_conflicts)
+            gate = ExtractionValidationService.validate(
+                extraction_result, x_coords, y_coords, x_map=x_map, y_map=y_map)
+        gate_verdict = gate.verdict
+        if tile_warnings and gate_verdict in ("ACCEPT", "ACCEPT_WITH_WARNINGS"):
+            gate_verdict = "NEEDS_REVIEW"
+        if gate.verdict == "REJECT":
+            reject_codes = [f.code for f in gate.findings if f.severity == "reject"]
+            logger.warning(f"取込却下（VALIDATION_GATE）: {reject_codes}")
+            first = next(f for f in gate.findings if f.severity == "reject")
+            rejected = {
+                "status": "REJECTED",
+                "step": "VALIDATION_GATE",
+                "error": first.message,
+                "error_code": first.code,
+                "errors": [f.as_dict() for f in gate.findings],
+                "warnings": tile_warnings,
+                "data_committed": False,
+                "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
+            }
+            if use_tiled_extraction:
+                rejected["tiled_import"] = tiled_import
+                rejected["tile_findings"] = tile_findings
+            return rejected
+        members_data = gate.members_data
+        for member_data in members_data:
+            member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
+        # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
+        gate_verdict = "NEEDS_REVIEW"
+        warnings: list[dict] = [
+            *(f.as_dict() for f in gate.findings),
+            *tile_warnings,
+        ]
+
+        # 同一通り芯ラベルに異なる座標（後勝ちの黙殺上書きの検出・2026-08-06）。
+        # 取込警告に載せると readiness の「直近の取込に警告」チップで自動的に人へ届く
+        if grid_label_conflicts:
+            from src.core.error_codes import user_message as _um
+            names = "・".join(
+                f"{c['axis']}軸 {c['label']}（{c['dropped']:.2f}m→{c['kept']:.2f}m）"
+                for c in grid_label_conflicts[:5])
+            warnings.append({
+                "code": "W_GRID_LABEL_CONFLICT", "severity": "review",
+                "message": _um("W_GRID_LABEL_CONFLICT", names=names),
+                "detail": {"conflicts": grid_label_conflicts},
+            })
+
+        # 1b. 符号表（断面リスト読み取り結果）で寸法を引当てる（2段階読み取りの第2段）。
+        # 伏図には符号のみで断面寸法が載らないのが実図面の標準のため、
+        # 事前に読み込んだ member_schedules の寸法を符号（name）で確定させる。
+        # 表が空のまま取り込んだ事実は警告として恒久記録する（W_SCHEDULE_EMPTY・P10）
+        from src.core.error_codes import user_message
+        from src.services.member_schedule_service import MemberScheduleService
+        await progress.report("SCHEDULE_MATCH", 50, "符号表と照合しています")
+        # 階別断面（段階2-3）: この伏図がどの階かを鍵にして引き当てる。
+        # 同一符号C1でも 9F=900×900 / 2F=900×1000 と断面が違うのが実図面の標準。
+        schedule_floor_scope = await MemberScheduleService.floor_scope_for_floor(db, floor_id)
+        members_data, schedule_matched, schedule_rows = (
+            await MemberScheduleService.apply_to_members(
+                db, project_id, members_data, floor_scope=schedule_floor_scope,
+            )
+        )
+        type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
+        if type_mismatches:
+            gate_verdict = "NEEDS_REVIEW"
+            warnings.append({
+                "code": "W_SCHEDULE_TYPE_MISMATCH", "severity": "review",
+                "message": user_message("W_SCHEDULE_TYPE_MISMATCH", count=len(type_mismatches)),
+                "detail": {"count": len(type_mismatches)},
+            })
+        if schedule_rows == 0 and not use_mock:
+            warnings.append({
+                "code": "W_SCHEDULE_EMPTY", "severity": "warning",
+                "message": user_message("W_SCHEDULE_EMPTY"), "detail": None,
+            })
+        # 「表に符号はあるが、この階の断面も共通の断面も無い」部材。
+        # 他階の断面で埋めると数量が黙って狂うため引当てず、人へ届ける（沈黙させない）
+        floor_miss = [m for m in members_data
+                      if m.get("_schedule_status") == "unresolved_floor"]
+        if floor_miss:
+            miss_names = sorted({str(m.get("name") or "?") for m in floor_miss})
+            warnings.append({
+                "code": "W_SCHEDULE_FLOOR_MISS", "severity": "review",
+                "message": user_message(
+                    "W_SCHEDULE_FLOOR_MISS",
+                    floor=schedule_floor_scope or "不明",
+                    count=len(floor_miss),
+                    names="・".join(miss_names[:10]),
+                ),
+                "detail": {"floor_scope": schedule_floor_scope, "symbols": miss_names},
+            })
+
+        snapshot_id: UUID | None = None
+        data_committed = False
+        new_members: list[Member] = []
+        resolved_count = 0
+        validation: dict[str, Any] | None = None
+        audit_entries: list[dict] = []
+
+        try:
+            # replace の復元点は、anchorsを含む最初の業務mutationより前に作る。
+            # SnapshotServiceの新形式はanchorsも含めるため、ここを後ろへ戻すと
+            # 「AI取込前」という名前なのに取込後寸法を保存することになる。
+            if mode == "replace":
+                from src.db.models import Snapshot
+                from src.services.snapshot_service import SnapshotService
+
+                snapshot_data = await SnapshotService.build_project_data(db, project_id)
+                snapshot = Snapshot(
+                    project_id=project_id,
+                    name="自動保存 (AI取込前)",
+                    description=f"AI取込（置き換え・page {page}）実行前の自動保存",
+                    data=snapshot_data,
+                )
+                db.add(snapshot)
+                await db.flush()
+                snapshot_id = snapshot.id
+
+            # 2. Anchorテーブルに建物寸法を記録
+            await db.execute(
+                text("DELETE FROM anchors WHERE project_id = :pid"),
+                {"pid": project_id}
+            )
+
+            if building_dims.get("width"):
+                db.add(Anchor(
+                    project_id=project_id,
+                    type="WIDTH",
+                    start_x=0.0, start_y=0.0,
+                    end_x=building_dims["width"], end_y=0.0,
+                    length=building_dims["width"],
+                    original_length=building_dims["width"],
+                    confidence=1.0
+                ))
+
+            if building_dims.get("depth"):
+                db.add(Anchor(
+                    project_id=project_id,
+                    type="DEPTH",
+                    start_x=0.0, start_y=0.0,
+                    end_x=0.0, end_y=building_dims["depth"],
+                    length=building_dims["depth"],
+                    original_length=building_dims["depth"],
+                    confidence=1.0
+                ))
+
+            # 3. 部材をDBに登録
+            #
+            # ## 書き込み直前に承認状態を見る（2026-08-03 段階4 是正）
+            # require_project_editable は **リクエストを受け付けた瞬間**にしか
+            # 評価されない。この処理は celery タスク（soft_time_limit 600〜3600秒）で、
+            # AI 解析に数分かかる。その間に人が承認ボタンを押すと、
+            # 承認後に部材が INSERT されて確定総数量が黙って増えていた。
+            # 既存部材の UPDATE は MEMBER_WRITABLE_PREDICATE で守られるが、
+            # **新規 INSERT は述語の対象外**なので、ここで見るしかない。
+            # 「取込を投げてから承認ボタンを押す」は現場で普通に起きる順序で、
+            # 増えた分は承認スナップショットにも安全率にも乗らない。
+            await ImportPipelineService._assert_not_approved(db, project_id)
+
+            # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
+            #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
+            # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
+            if mode == "replace":
+                # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
+                # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
+                # 「取込で置き換えたら部材が減っていた、誰がやったか記録が無い」が
+                # 成立していた（同じ「部材が消える」事実なのに、
+                # DELETE /api/members/{id} だけが記録されている状態）。
+                doomed = (await db.execute(
+                    text(f"""
+                        SELECT id, name, type, width, depth, height,
+                               pos_x, pos_y, pos_z
+                        FROM members
+                        WHERE floor_id = :fid
+                          AND {MEMBER_WRITABLE_PREDICATE}
+                          AND COALESCE(is_confirmed, false) = false
+                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
+                    """),
+                    {"fid": floor_id}
+                )).fetchall()
+
+                await db.execute(
+                    text(f"""
+                        DELETE FROM members
+                        WHERE floor_id = :fid
+                          AND {MEMBER_WRITABLE_PREDICATE}
+                          AND COALESCE(is_confirmed, false) = false
+                          AND COALESCE(properties->>'human_modified', 'false') <> 'true'
+                    """),
+                    {"fid": floor_id}
+                )
+                if doomed:
+                    audit_entries.extend(build_entry(
+                        user_id=None,
+                        project_id=project_id,
+                        action_type="DELETE",
+                        target_table="members",
+                        target_id=r.id,
+                        target_name=r.name,
+                        old_value={"name": r.name, "type": r.type,
+                                   "width": _f_or_none(r.width),
+                                   "depth": _f_or_none(r.depth),
+                                   "height": _f_or_none(r.height),
+                                   "pos_x": _f_or_none(r.pos_x),
+                                   "pos_y": _f_or_none(r.pos_y),
+                                   "pos_z": _f_or_none(r.pos_z)},
+                        new_value=None,
+                        ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
+                    ) for r in doomed)
+                logger.info(
+                    "Cleared unconfirmed members for floor %s "
+                    "(locked/confirmed preserved)",
+                    floor_id,
+                )
+            else:
+                logger.info(f"Append mode: floor {floor_id} の既存部材は保持して追記")
+
+            # 3b. grid座標テーブル（ゲート（1c）で構築済みのものを使用）
+            logger.info(f"Grid coords: X={x_coords}, Y={y_coords}")
+            await progress.report("REGISTER", 60, "部材を登録しています")
+
+            # 立上り部材の高さは伏図に描かれていない（柱の高さ指示はプロンプトにも無い）。
+            # 階高から導く場合も根拠付き仮値。導けない高さは未入力0のまま残す。
+            floor_height = await ImportPipelineService._resolve_floor_height(db, floor_id)
+            if floor_height:
+                logger.info(f"階高 {floor_height:.3f} m を高さ未申告部材の既定に使用")
+
+            # 案件の拾い基準（構造／施工）。読取の候補から寸法と天端の初期値を選ぶ
+            _project_basis = (await db.execute(text(
+                "SELECT quantity_basis FROM projects WHERE id = :pid"), {"pid": project_id})).scalar()
+
+            def _x_position(label):
+                return ImportPipelineService._resolve_grid_position(label, x_map, x_coords) if label else None
+
+            def _y_position(label):
+                return ImportPipelineService._resolve_grid_position(label, y_map, y_coords) if label else None
+
+            def _grid_position(label, direction):
+                return _x_position(label) if direction == "X" else _y_position(label)
+
+            members_data = split_variable_members(members_data, _grid_position)
+            _anchor_x, _anchor_y = anchor_grid_position(members_data, _x_position, _y_position)
+
+            for m in members_data:
+                # 「AIが読んだ寸法」は幾何処理より前に控えておく。
+                # 後段はスパンを width/depth へ代入するため、処理後の値を ai_extracted に
+                # 記録すると、照合モーダルが「AIはスパンを幅として読んだ」かのように
+                # 人間へ見せてしまう（チェック役に渡す証拠が汚れる）。
+                # 符号表引当（第1段）は AI 読み取りの一部なのでここでは確定済みでよい。
+                read_dims = {
+                    "width": m.get("width"),
+                    "depth": m.get("depth"),
+                    "height": m.get("height"),
+                }
+
+                adopt_basis_candidate(m, _project_basis)
+                # 梁系(GIR/BEM/FGB)と壁(WAL)で from_grid/to_grid があれば長さ・座標を解決
+                if m.get("type") in GRID_REF_TYPES:
+                    if m.get("from_grid") and m.get("to_grid"):
+                        m = ImportPipelineService._resolve_beam_geometry(
+                            m, x_coords, y_coords, x_map=x_map, y_map=y_map)
+                    else:
+                        apply_span_from_length(m)
+                relative_from_grid(m, _anchor_x, _anchor_y, _x_position, _y_position)
+                _offset_x, _offset_y = placement_offsets(m)
+
+                # 型枠区分（段階1-3）: 部材型から機械的に決まる部位だけを入れる。
+                # ここは「新規登録する部材の初期値」であり、既存部材の区分は触らない。
+                # replace は確定済み・ロック済みを削除しないので、人が直した区分は
+                # 再取込でも戻らない（DELETE 条件と同じ思想）。
+                # 打放（EXPOSED）は判定根拠が未確定のため一切設定しない＝既定 NORMAL。
+                _location_type = FormworkClassificationService.location_type_for(
+                    m.get("type"))
+
+                _w = _num(m.get("width"), 0.0)
+                _d = _num(m.get("depth"), 0.0)
+                _conf = _num(m.get("confidence"), 0.5)
+                _h, _h_review = ImportPipelineService._resolve_member_height(
+                    m, floor_height)
+                if _h_review:
+                    _conf = min(_conf, 0.5)
+                evidence = m["input_evidence"]
+                _adopted_center = center_from_adopted_top(m, evidence, _h)
+                if _adopted_center is not None:
+                    _z, _z_source = _adopted_center, "basis_candidate_top"
+                else:
+                    _z, _z_source = ImportPipelineService._resolve_member_level(evidence, _h)
+                if _z_source == "unresolved" and "level.center" not in evidence["unresolved_fields"]:
+                    evidence["unresolved_fields"].append("level.center")
+
+                # 階別断面が引き当たらなかった部材（他階にはあるがこの階に無い）。
+                # 既定値で埋めず「断面の根拠が無い」ことを部材に残す
+                _sched_status = m.get("_schedule_status")
+                _sched_miss = _sched_status == "unresolved_floor"
+                _review_reason = "原図と照合し、寸法・位置・高さの基準と適用範囲を確認してください"
+                if m.get("_input_review_reason"):
+                    _review_reason += "。" + m["_input_review_reason"]
+                if _sched_miss:
+                    _conf = min(_conf, 0.5)
+                    _review_reason = (
+                        f"符号表に {schedule_floor_scope or '当該階'} の断面が無い符号です"
+                        f"（他階: {'・'.join(m.get('_schedule_other_scopes') or [])}）。"
+                        "他階の断面は流用していません。断面を確認してください"
+                    )[:255]
+                _review_reason = _review_reason[:255]
+                _source_bbox = ImportPipelineService._normalize_bbox(m.get("bbox_2d"))
+
+                new_member = Member(
+                    floor_id=floor_id,
+                    type=m.get("type", "OTH"),
+                    name=m.get("name", "Unknown"),
+                    # スキーマで nullable 宣言済みのため null は正常応答。float(None) で
+                    # 取込全体が死なないよう _num で防御する
+                    width=_w,
+                    depth=_d,
+                    height=_h,
+                    is_anchor=bool(m.get("is_anchor") or False),
+                    # nullableの読取位置を原図の0へ変換せず、仮表示posと区別する。
+                    relative_x=float(m["relative_x"]) if m.get("relative_x") is not None else None,
+                    relative_y=float(m["relative_y"]) if m.get("relative_y") is not None else None,
+                    pickup_order=m.get("pickup_order"),
+                    # 確信度なし＝「AIが自信を示していない」。1.0既定はレビュー網から
+                    # 抜ける逆転バグのため、要レビュー側(0.5)に倒す
+                    confidence_score=_conf,
+                    pos_x=_num(m.get("_center_x"), 0.0),
+                    pos_y=_num(m.get("_center_y"), 0.0),
+                    pos_z=_z,
+                    offset_x=_offset_x,
+                    offset_y=_offset_y,
+                    # 地盤や捨てコンの上に打つ床は底盤の扱いで底面を拾わない（基準 (1)4)②）。人が戻せる
+                    bottom_face_policy=("exclude" if m.get("type") in ("SLB", "SLA")
+                                        and (m.get("properties") or {}).get("on_ground") is True else None),
+                    # 部位区分（基礎部/地上部/設備基礎）。formwork_type は設定しない
+                    # （DB 既定 NORMAL のまま＝打放は人間が決める）
+                    location_type=_location_type,
+                    # 断面の根拠が無い部材は要確認で登録する（段階2-3）。
+                    # このフラグは積算を流しても消えない（spatial_queries の
+                    # SCHEDULE_GAP_PREDICATE が「積算が立てたフラグだけを消す」よう
+                    # 判定する）。人が is_confirmed にした時だけ再掲されなくなる。
+                    # 判定材料として ai_extracted 側にも schedule_status を残す
+                    is_confirmed=False,
+                    needs_review=True,
+                    review_reason=_review_reason,
+                    # 図面出所（3-3 視覚トレーサビリティ）。
+                    # 人間が寸法を直しても ai_extracted は取込時の値のまま残すため、
+                    # 「AIは何と読み、人はどう直したか」が後から並べて見られる
+                    source_drawing_id=drawing_id,
+                    source_page=page,
+                    source_bbox=_source_bbox,
+                    # 部材固有の属性（段階1-2）。AI が STEP11 で読む階段の
+                    # step_count / riser / tread はここに入って初めて数量に効く
+                    # （保存先が無いと段型枠を計上できず階段が約41%過小になる）
+                    properties=ImportPipelineService._normalize_properties(
+                        m.get("properties")),
+                    ai_extracted={
+                        # AIが読んだ寸法そのもの（幾何処理で上書きされる前の値）。
+                        # 人間が「AIは何と読んだか」を検算するための証拠なので、
+                        # システムが導出した値で塗り替えない
+                        "width": read_dims["width"],
+                        "depth": read_dims["depth"],
+                        "height": read_dims["height"],
+                        # 幾何処理で確定した値（通り芯から導いたスパン等）。
+                        # 読み取り値と並べて「どこが導出されたか」が分かるようにする
+                        "derived": {"width": _w, "depth": _d, "height": _h, "pos_z": _z},
+                        # 伏図と断面表を別々に追えるよう、引当前と適用表の証拠を保持。
+                        "plan_read": m.get("_plan_read", read_dims),
+                        "schedule_evidence": m.get("_schedule_evidence"),
+                        "input_review_reason": _review_reason,
+                        "input_evidence": evidence,
+                        "input_evidence_alternatives": m.get("_input_evidence_alternatives"),
+                        "level_source": _z_source,
+                        "pdf_text_candidates": [word for word in pdf_text_evidence
+                            if _source_bbox
+                            and _source_bbox[0] <= (word["bbox_2d"][0] + word["bbox_2d"][2]) / 2 <= _source_bbox[2]
+                            and _source_bbox[1] <= (word["bbox_2d"][1] + word["bbox_2d"][3]) / 2 <= _source_bbox[3]][:40],
+                        # 高さの出所（申告値 / 断面D / 階高 / 未入力 / 可変で未解決）。
+                        # 「この高さは何を根拠に入ったのか」を後から人間が追えるようにする
+                        "height_source": m.get("_height_source", "declared"),
+                        # 部位区分の出所（部材型から機械判定 / 既定のまま）。
+                        # 「この基礎部は何を根拠に入ったのか」を人間が後から追える
+                        "location_type_source":
+                            FormworkClassificationService.location_type_source(m.get("type")),
+                        "confidence": _conf,
+                        "name": m.get("name"),
+                        "type": m.get("type"),
+                        # 符号表（断面リスト）で寸法を確定した場合はその符号を残す。
+                        # 「この寸法は伏図でなく断面リスト由来」が照合時に分かる
+                        "schedule_symbol": m.get("_schedule_symbol"),
+                        # 階別断面のどれを使ったか（段階2-3）。
+                        #   schedule_scope        … 実際に使った階（"2F" / "共通"）
+                        #   schedule_scope_source … floor=その階 / common=共通で代用
+                        #   schedule_status       … matched / unresolved_floor / missing
+                        # 「共通で代用した」を消えない記録にするため ai_extracted に置く
+                        # （needs_review の再判定材料にもなる＝SCHEDULE_GAP_PREDICATE）
+                        "schedule_scope": m.get("_schedule_scope"),
+                        "schedule_scope_source": m.get("_schedule_scope_source"),
+                        "schedule_status": _sched_status,
+                        "schedule_floor_requested": schedule_floor_scope,
+                    },
+                )
+                db.add(new_member)
+                new_members.append(new_member)
+
+            await db.flush()
+            logger.info(f"Inserted {len(new_members)} members to DB")
+
+            # 取込監査は削除監査と同じリストへ蓄積し、snapshot/anchors/delete/insert/
+            # staleと一緒に log_operations の1回のcommitで確定する。
+            if new_members:
+                audit_entries.append(build_entry(
+                    user_id=None,
+                    project_id=project_id,
+                    action_type="IMPORT",
+                    target_table="drawings",
+                    target_id=drawing_id,
+                    target_name=f"page {page}",
+                    old_value=None,
+                    new_value={
+                        "floor_id": str(floor_id),
+                        "inserted_member_count": len(new_members),
+                        "mode": mode,
+                    },
+                    ai_instruction=f"図面の取込（page {page}・{mode}）",
+                ))
+
+            await mark_stale(
+                db, project_id, f"図面の取込（部材{len(new_members)}件）",
+            )
+            # 外部セッションのcancel状態を、破壊的commitの直前で確認する。
+            # NullProgressReporterはno-opなので、タスク行を持たない直呼びも同じ経路を通る。
+            await progress.ensure_active()
+            await log_operations(db, audit_entries)
+            data_committed = True
+
+            # 4. 座標解決
+            logger.info("Resolving coordinates from anchor...")
+            await progress.report("RESOLVE", 70, "座標を解決しています")
+            resolved_count = await CoordinateResolverService.resolve_coordinates(
+                db, project_id, member_ids=[member.id for member in new_members], floor_id=floor_id)
+            logger.info(f"Resolved {resolved_count} members")
+
+            # 5. 検証（第2ゲート: AI申告寸法 vs 配置実測。乖離が閾値超なら要確認警告）
+            validation = await CoordinateResolverService.validate_total_length(db, project_id)
+            if validation.get("status") == "WARNING":
+                logger.warning(f"Dimension validation warning: {validation.get('message')}")
+                ai_dims = validation.get("ai_dimensions") or {}
+                ratio = max(
+                    (float(validation.get("diff_x") or 0.0) / float(ai_dims["width"]))
+                    if ai_dims.get("width") else 0.0,
+                    (float(validation.get("diff_y") or 0.0) / float(ai_dims["depth"]))
+                    if ai_dims.get("depth") else 0.0,
+                )
+                if ratio > settings.IMPORT_DIM_MISMATCH_RATIO:
+                    calc_dims = validation.get("calculated_dimensions") or {}
+                    warnings.append({
+                        "code": "W_DIM_MISMATCH", "severity": "review",
+                        "message": user_message(
+                            "W_DIM_MISMATCH",
+                            ai=f"{ai_dims.get('width', 0):.2f}×{ai_dims.get('depth', 0):.2f}",
+                            actual=(
+                                f"{calc_dims.get('width', 0):.2f}×"
+                                f"{calc_dims.get('depth', 0):.2f}"
+                            ),
+                            pct=round(ratio * 100),
+                        ),
+                        "detail": validation,
+                    })
+
+            # 6. 積算実行（一括取込では最終頁の後に1回だけ実行される）
+            if run_calculation:
+                logger.info("Running Spatial Calculation...")
+                await progress.report(
+                    "CALC", 75, "立体計算を実行しています（最も時間がかかる工程です）")
+                calc_result = await SpatialCalculationServiceV2.run_full_pipeline(db, project_id)
+            else:
+                logger.info("Skipping Spatial Calculation (batch mode: run once at the end)")
+                calc_result = {"skipped": True}
+
+            success = {
+                "status": "SUCCESS",
+                "data_committed": True,
+                "calculation_completed": bool(run_calculation),
+                "members_created": len(new_members),
+                "snapshot_id": str(snapshot_id) if snapshot_id else None,
+                "extracted_count": len(members_data),
+                "schedule_matched": schedule_matched,
+                "building_dimensions": building_dims,
+                "resolved_count": resolved_count,
+                "dimension_validation": validation,
+                "warnings": warnings,
+                "gate_verdict": gate_verdict,
+                "calculation_result": calc_result
+            }
+            if use_tiled_extraction:
+                success["tiled_import"] = tiled_import
+                success["tile_findings"] = tile_findings
+            return success
+
+        except Exception as e:
+            logger.exception(f"Pipeline failed: {e}")
+            await db.rollback()
+            if data_committed:
+                partial_warnings = [
+                    *warnings,
+                    {
+                        "code": "E_IMPORT_POST_COMMIT",
+                        "severity": "warning",
+                        "message": _POST_COMMIT_WARNING,
+                    },
+                ]
+                partial = {
+                    "status": "PARTIAL",
+                    "step": "POST_COMMIT",
+                    "error": str(e),
+                    "error_code": "E_IMPORT_POST_COMMIT",
+                    "warning": _POST_COMMIT_WARNING,
+                    "warnings": partial_warnings,
+                    "data_committed": True,
+                    "calculation_completed": False,
+                    "members_created": len(new_members),
+                    "extracted_count": len(members_data),
+                    "schedule_matched": schedule_matched,
+                    "snapshot_id": str(snapshot_id) if snapshot_id else None,
+                    "resolved_count": resolved_count,
+                    "dimension_validation": validation,
+                }
+                if use_tiled_extraction:
+                    partial["tiled_import"] = tiled_import
+                    partial["tile_findings"] = tile_findings
+                return partial
+            # ensure_activeの専用例外はworkerまで伝播し、cancelled終端をgeneric FAILEDで
+            # 上書きしない。型の直接importを避け、独自reporterの例外も同じ意味で伝える。
+            if isinstance(e, TaskInactiveError):
+                raise
+            failed = {
+                "status": "FAILED", "step": "PIPELINE_EXEC", "error": str(e),
+                "data_committed": False, "calculation_completed": False,
+                "members_created": 0,
+                "snapshot_id": None,
+            }
+            if use_tiled_extraction:
+                failed["warnings"] = warnings
+                failed["tiled_import"] = tiled_import
+                failed["tile_findings"] = tile_findings
+            return failed

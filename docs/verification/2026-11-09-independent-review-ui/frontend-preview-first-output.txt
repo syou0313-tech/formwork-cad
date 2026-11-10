@@ -1,0 +1,21 @@
+{"types":{"passed":true,"source_files":654,"errors":[]},"lint":{"passed":true,"errors":0,"warnings":0}}
+
+/preview.css doesn't exist at build time, it will remain unchanged to be resolved at runtime
+✗ Build failed in 207ms
+Build failed with 1 error:
+
+[plugin vite:build-html]
+RolldownError: The "fileName" or "name" properties of emitted chunks and assets must be strings that are neither absolute nor relative paths, received "../docs/verification/2026-11-09-independent-review-ui/synthetic-preview.html".
+    at error (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/logs-D6uA606S.mjs:166:24)
+    at PluginContextImpl.emitFile (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/bindingify-input-options-DCTviPFW.mjs:1539:82)
+    at PluginContextImpl.generateBundle (file:///home/syou/Projects/formwork-cad/frontend/node_modules/vite/dist/node/chunks/node.js:31837:10)
+    at async plugin (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/bindingify-input-options-DCTviPFW.mjs:1897:3)
+    at async plugin.<computed> (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/bindingify-input-options-DCTviPFW.mjs:2316:12)
+    at aggregateBindingErrorsIntoJsError (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/error-Bj1xBdEY.mjs:49:18)
+    at unwrapBindingResult (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/error-Bj1xBdEY.mjs:19:128)
+    at #build (file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/rolldown-jmAeXo_f.mjs:133:34)
+    at async buildEnvironment (file:///home/syou/Projects/formwork-cad/frontend/node_modules/vite/dist/node/chunks/node.js:34490:66)
+    at async Object.build (file:///home/syou/Projects/formwork-cad/frontend/node_modules/vite/dist/node/chunks/node.js:34911:19)
+    at async /home/syou/Projects/formwork-cad/docs/verification/2026-11-09-independent-review-ui/check_frontend_preview.cjs:27:2 {
+  errors: [Getter/Setter]
+}

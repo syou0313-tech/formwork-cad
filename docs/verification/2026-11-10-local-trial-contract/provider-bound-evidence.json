@@ -1,0 +1,304 @@
+{
+  "schema_version": 1,
+  "verified_date_utc": "2026-11-09",
+  "document_type": "public_provider_bound_evidence",
+  "executable": false,
+  "activity": {
+    "public_documentation_only": true,
+    "real_ai_calls": 0,
+    "token_count_calls": 0,
+    "model_api_calls": 0,
+    "credential_reads": 0,
+    "customer_data_transmissions": 0,
+    "installs": 0,
+    "source_edits": 0
+  },
+  "previous_input_cap": {
+    "tokens": 16384,
+    "proved": false,
+    "decision": "fail_closed",
+    "reason": "No finite worst-case bound established for all text/schema/wrapper/provider input or counting error."
+  },
+  "conditional_context_reservation": {
+    "published_context_display": "1M",
+    "exact_integer_context_tokens": null,
+    "arithmetic_assumption_tokens": 1000000,
+    "exact_integer_verified": false,
+    "provider_contract_support": "partial: overflow rejection and output cap documented; exact integer context not established",
+    "mathematical_bound_if_all_conditions_and_exact_integer_hold": true,
+    "numeric_hard_bound_verified": false,
+    "runtime_enforcement_verified": false,
+    "invoice_guarantee": false,
+    "not_actual_input_estimate": true,
+    "executable": false
+  },
+  "models": [
+    {
+      "id": "claude-fable-5-1",
+      "context_tokens": null,
+      "ordinary_output_limit_display": "128K",
+      "input_usd_per_million": "10",
+      "output_usd_per_million": "50",
+      "proposed_max_tokens": 8192,
+      "conditional_attempt_reservation_usd": "10.409600",
+      "previous_unproved_attempt_usd": "0.573440",
+      "attempts": 8,
+      "published_context_display": "1M",
+      "arithmetic_assumption_context_tokens": 1000000
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "context_tokens": null,
+      "ordinary_output_limit_display": "128K",
+      "excluded_batch_beta_output_limit_display": "300K",
+      "input_usd_per_million": "2",
+      "output_usd_per_million": "10",
+      "proposed_max_tokens": 2048,
+      "conditional_attempt_reservation_usd": "2.020480",
+      "previous_unproved_attempt_usd": "0.053248",
+      "attempts": 4,
+      "published_context_display": "1M",
+      "arithmetic_assumption_context_tokens": 1000000
+    }
+  ],
+  "image": {
+    "high_resolution_max_edge_px": 2576,
+    "high_resolution_max_visual_tokens": 4784,
+    "patch_px": 28,
+    "proposed_tile": {
+      "width": 1792,
+      "height": 1792,
+      "visual_tokens": 4096
+    },
+    "resize_rejection_field": "transformations.oversized_image",
+    "resize_rejection_value": "error",
+    "field_runtime_verified": false
+  },
+  "token_count": {
+    "is_estimate": true,
+    "documented_numeric_worst_case_error_bound_found": false,
+    "called": false
+  },
+  "assumptions": [
+    "The exact provider context maximum is verified to be no greater than the arithmetic assumption C=1,000,000; NOT established by this review.",
+    "Published provider specification and standard first-party global token pricing apply at execution time.",
+    "One billable sampling per reserved HTTP attempt; no server/client fallback, compaction, tools, offload or other feature-generated calls.",
+    "All billable input fits the stated context window; over-context input is rejected as documented.",
+    "max_tokens bounds all thinking and visible output; no additional unpriced categories.",
+    "No cache write premium, geographic/premium multiplier, proxy/platform fee, or changed account pricing.",
+    "All transport/job retries and repair/continuation are disabled; durable pre-send reservation; uncertain outcome stops run with reservation retained.",
+    "Exact payload, headers, model, API version and transport enforcement are independently verified before execution."
+  ],
+  "required_exclusions": [
+    "tools",
+    "server tools",
+    "MCP",
+    "advisor",
+    "Managed Agents",
+    "batch",
+    "compaction",
+    "context management",
+    "context offload",
+    "fallbacks",
+    "fallback middleware",
+    "automatic retry",
+    "repair",
+    "continuation",
+    "prompt cache",
+    "remote image source",
+    "Files/PDF processing",
+    "container/skills",
+    "unknown request options"
+  ],
+  "arithmetic": {
+    "currency": "USD",
+    "basis": "Unverified C=1,000,000 scenario; API token reservation subtotal only, not expected actual spend",
+    "full_context_12_attempts_usd": "91.358720",
+    "previous_unproved_12_attempts_usd": "4.800512",
+    "previous_candidate_budget_usd": "6",
+    "candidate_budget_sufficient": false,
+    "first_fable_attempt_exceeds_budget": true,
+    "actual_input_tokens": null,
+    "actual_output_tokens": null,
+    "actual_charge": null,
+    "tax_inclusive_total": null,
+    "scenarios": [
+      {
+        "scope": "One ROI extraction, independent reread and classification",
+        "fable_attempts": 2,
+        "sonnet_attempts": 1,
+        "reservation_usd": "22.839680",
+        "candidate_api_subtotal_cap_usd": "25",
+        "approved": false,
+        "executable": false,
+        "limitation": "Not a whole-page completeness evaluation"
+      },
+      {
+        "scope": "One extraction only",
+        "fable_attempts": 1,
+        "sonnet_attempts": 0,
+        "reservation_usd": "10.409600",
+        "candidate_api_subtotal_cap_usd": "11",
+        "approved": false,
+        "executable": false,
+        "limitation": "No independent reread or classification"
+      },
+      {
+        "scope": "Four ROI limited plan",
+        "fable_attempts": 8,
+        "sonnet_attempts": 4,
+        "reservation_usd": "91.358720",
+        "candidate_api_subtotal_cap_usd": "100",
+        "approved": false,
+        "executable": false,
+        "limitation": "Not whole-drawing completeness"
+      }
+    ]
+  },
+  "sources": [
+    {
+      "id": "pricing",
+      "url": "https://claude.com/pricing",
+      "section": "Latest models / API",
+      "supports": [
+        "Fable 10/50 USD per MTok",
+        "Sonnet 2/10 USD per MTok"
+      ]
+    },
+    {
+      "id": "pricing_details",
+      "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "section": "Model pricing / Data residency / Long context / Tool use",
+      "supports": [
+        "No long-context premium for selected models",
+        "US-only 1.1 multiplier",
+        "Cache writes and tool pricing exclusions"
+      ]
+    },
+    {
+      "id": "fable_specs",
+      "url": "https://platform.claude.com/docs/en/models/fable-5-1/overview",
+      "section": "Specifications",
+      "supports": [
+        "1M context",
+        "128K ordinary output",
+        "Thinking always on"
+      ]
+    },
+    {
+      "id": "sonnet_specs",
+      "url": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+      "section": "Specifications",
+      "supports": [
+        "1M context",
+        "128K ordinary output",
+        "300K Batch beta excluded"
+      ]
+    },
+    {
+      "id": "vision",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+      "section": "Resolution and token cost",
+      "supports": [
+        "28 px patch calculation",
+        "2576 px edge and 4784 visual token limits"
+      ]
+    },
+    {
+      "id": "vision_coordinates",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/vision-coordinates",
+      "section": "Turn resizing into an error with transformations",
+      "supports": [
+        "oversized_image error rejects resizing"
+      ]
+    },
+    {
+      "id": "token_count",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/token-counting",
+      "section": "FAQ",
+      "supports": [
+        "estimate, no numeric worst-case error bound found"
+      ]
+    },
+    {
+      "id": "context",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+      "section": "Context window overflow behavior",
+      "verified_rendering": "https://platform.claude.com/docs/en/build-with-claude/context-windows?trk=public_post_comment-text",
+      "supports": [
+        "input alone above context gives 400",
+        "input plus max_tokens can exceed context and stop during generation"
+      ]
+    },
+    {
+      "id": "messages",
+      "url": "https://platform.claude.com/docs/en/api/messages/create",
+      "section": "max_tokens / thinking",
+      "supports": [
+        "total output limit includes thinking"
+      ]
+    },
+    {
+      "id": "thinking",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+      "section": "Cost control / Pricing",
+      "supports": [
+        "max_tokens hard cap",
+        "hidden thinking billed within output_tokens"
+      ]
+    },
+    {
+      "id": "billing",
+      "url": "https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage",
+      "section": "Prepaid usage credits",
+      "supports": [
+        "failed calls not charged",
+        "client timeouts/disconnects may be charged"
+      ]
+    },
+    {
+      "id": "compaction",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-threshold",
+      "section": "Understanding usage",
+      "supports": [
+        "multiple billable iterations excluded from top-level usage",
+        "Messages opt-in vs Managed Agents always on"
+      ]
+    },
+    {
+      "id": "fallback",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+      "section": "Server-side fallback / Billing and rate limits",
+      "supports": [
+        "one HTTP request may contain separately billed attempts",
+        "refusals can be billed"
+      ]
+    },
+    {
+      "id": "structured_outputs",
+      "url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+      "section": "Prompt modification and token costs",
+      "supports": [
+        "schema-related prompt input must be included"
+      ]
+    },
+    {
+      "id": "model_reference",
+      "url": "https://platform.claude.com/docs/en/api/models/retrieve",
+      "section": "Response 200 example",
+      "supports": [
+        "Example max_input_tokens:0 is not a verified selected-model limit; no endpoint called"
+      ]
+    }
+  ],
+  "unresolved": [
+    "Exact integer context bound: selected-model public pages display only 1M",
+    "Application enforces restricted request profile",
+    "Final outgoing payload and all headers",
+    "Account-specific billing and tax scope",
+    "Explicit future transmission/cost approval",
+    "Hard 16384 input proof",
+    "Provider future behavior or billing changes"
+  ],
+  "resolution": "Research complete. Neither 16384 nor 1000000 is a verified numeric hard input bound. The context-bound strategy is conditionally supportable, but exact integer and enforcement remain open. No live execution authorized or enabled."
+}

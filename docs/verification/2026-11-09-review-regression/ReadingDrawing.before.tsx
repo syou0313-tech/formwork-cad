@@ -1,0 +1,125 @@
+'use client';
+
+import React, { useEffect, useRef, useState } from 'react';
+import type { ReadingOverlay, ReadingReviewData } from '@/services/api';
+import type { Member } from '@/store/useProjectStore';
+
+export interface DrawingMark {
+    id: string;
+    name: string;
+    member: Member;
+    severity: number;
+    selected: boolean;
+}
+
+interface Props {
+    imageUrl: string | null;
+    overlay: ReadingOverlay | null;
+    marks: DrawingMark[];
+    missing: ReadingReviewData['missing_symbols'];
+    onSelectMember: (id: string) => void;
+}
+
+const STROKE = ['#f87171', '#fbbf24', '#38bdf8', '#34d399'];
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 12;
+
+function rectOf(member: Member, overlay: ReadingOverlay) {
+    const width = member.width ?? 0;
+    const depth = member.depth ?? 0;
+    const xs = [member.pos_x - width / 2, member.pos_x + width / 2].map(x => overlay.x_scale * x + overlay.x_offset);
+    const ys = [member.pos_y - depth / 2, member.pos_y + depth / 2].map(y => overlay.y_scale * y + overlay.y_offset);
+    return { x: Math.min(...xs), y: Math.min(...ys), w: Math.abs(xs[1] - xs[0]), h: Math.abs(ys[1] - ys[0]) };
+}
+
+/** 原図の上に、登録された部材を枠で重ねる。枠が図面の部材とずれていれば、読取か入力が違う */
+export function ReadingDrawing({ imageUrl, overlay, marks, missing, onSelectMember }: Props) {
+    const frame = useRef<HTMLDivElement | null>(null);
+    const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+    const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+    const [showMarks, setShowMarks] = useState(true);
+    const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+
+    // 表で選んだ部材へ寄せる
+    const selected = marks.filter(mark => mark.selected);
+    const selectionKey = selected.map(mark => mark.id).join(',');
+    useEffect(() => {
+        const box = frame.current;
+        if (!box || !overlay || !natural || selected.length === 0) return;
+        const rects = selected.map(mark => rectOf(mark.member, overlay));
+        const x0 = Math.min(...rects.map(r => r.x));
+        const y0 = Math.min(...rects.map(r => r.y));
+        const x1 = Math.max(...rects.map(r => r.x + r.w));
+        const y1 = Math.max(...rects.map(r => r.y + r.h));
+        const fit = Math.min(box.clientWidth / natural.w, box.clientHeight / natural.h);
+        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(
+            box.clientWidth / (Math.max(x1 - x0, 0.02) * natural.w * fit * 1.6),
+            box.clientHeight / (Math.max(y1 - y0, 0.02) * natural.h * fit * 1.6))));
+        const scale = fit * zoom;
+        setView({
+            zoom,
+            x: box.clientWidth / 2 - ((x0 + x1) / 2) * natural.w * scale,
+            y: box.clientHeight / 2 - ((y0 + y1) / 2) * natural.h * scale,
+        });
+        // 選択が変わった時だけ動かす（寸法の保存で画面が動かないように）
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectionKey, natural, overlay === null]);
+
+    if (!imageUrl) {
+        return <div className="flex h-full items-center justify-center p-4 text-sm text-zinc-400">この階の部材に原図の記録がありません</div>;
+    }
+    const box = frame.current;
+    const fit = natural && box ? Math.min(box.clientWidth / natural.w, box.clientHeight / natural.h) : 1;
+    const scale = fit * view.zoom;
+    const width = natural ? natural.w * scale : undefined;
+    const height = natural ? natural.h * scale : undefined;
+
+    return <div ref={frame} className="relative h-full w-full cursor-grab select-none overflow-hidden bg-white"
+        onWheel={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            const px = event.clientX - rect.left;
+            const py = event.clientY - rect.top;
+            setView(current => {
+                const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, current.zoom * (event.deltaY < 0 ? 1.2 : 1 / 1.2)));
+                const ratio = zoom / current.zoom;
+                return { zoom, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
+            });
+        }}
+        onPointerDown={event => { drag.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y }; }}
+        onPointerMove={event => {
+            if (!drag.current) return;
+            const start = drag.current;
+            setView(current => ({ ...current, x: start.vx + event.clientX - start.x, y: start.vy + event.clientY - start.y }));
+        }}
+        onPointerUp={() => { drag.current = null; }}
+        onPointerLeave={() => { drag.current = null; }}>
+        <div className="absolute left-0 top-0" style={{ transform: `translate(${view.x}px, ${view.y}px)`, width, height }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={imageUrl} alt="原図" draggable={false} className="block h-full w-full"
+                onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />
+            {overlay && showMarks && <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="部材の枠">
+                {marks.filter(mark => (mark.member.width ?? 0) > 0 && (mark.member.depth ?? 0) > 0).map(mark => {
+                    const rect = rectOf(mark.member, overlay);
+                    return <rect key={mark.id} x={rect.x} y={rect.y} width={rect.w} height={rect.h}
+                        fill={mark.selected ? 'rgba(14,165,233,0.25)' : 'transparent'} stroke={mark.selected ? '#0284c7' : STROKE[mark.severity]}
+                        strokeWidth={mark.selected ? 2.5 : 1.2} vectorEffect="non-scaling-stroke" style={{ cursor: 'pointer' }}
+                        onClick={event => { event.stopPropagation(); onSelectMember(mark.id); }}>
+                        <title>{mark.name}</title>
+                    </rect>;
+                })}
+                {missing.map(symbol => <rect key={`${symbol.symbol}-${symbol.x}-${symbol.y}`} x={symbol.bbox_2d[0] - 0.004} y={symbol.bbox_2d[1] - 0.003}
+                    width={symbol.bbox_2d[2] - symbol.bbox_2d[0] + 0.008} height={symbol.bbox_2d[3] - symbol.bbox_2d[1] + 0.006}
+                    fill="rgba(239,68,68,0.35)" stroke="#dc2626" strokeWidth={2} vectorEffect="non-scaling-stroke">
+                    <title>読み落としの候補: {symbol.symbol}</title>
+                </rect>)}
+            </svg>}
+        </div>
+        <div className="absolute right-2 top-2 flex gap-1 text-xs">
+            <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" onClick={() => setView({ zoom: 1, x: 0, y: 0 })}>全体</button>
+            <button type="button" className="rounded bg-zinc-800 px-2 py-1 text-zinc-100" aria-pressed={showMarks}
+                onClick={() => setShowMarks(value => !value)}>{showMarks ? '枠を隠す' : '枠を出す'}</button>
+        </div>
+        {!overlay && <p className="absolute bottom-2 left-2 rounded bg-zinc-900/90 px-2 py-1 text-xs text-zinc-200">
+            図面と部材の位置を対応付けられないので、枠は出ていません</p>}
+    </div>;
+}

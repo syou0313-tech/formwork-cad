@@ -1,0 +1,9 @@
+{
+  "command": "node frontend/node_modules/vitest/vitest.mjs run --root frontend src/components/DrawingCoverageReview.test.tsx src/app/projects/page.test.tsx",
+  "exit_code": 1,
+  "phase": "startup before test execution",
+  "error": "Cannot find native binding",
+  "cause": "Missing @rolldown/binding-wasm32-wasi and ./rolldown-binding.wasi.cjs in Windows execution of Linux-installed dependencies",
+  "node": "24.22.2",
+  "dependency_changes": false
+}

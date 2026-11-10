@@ -1,0 +1,63 @@
+--- /tmp/formwork-disabled-ui-baseline-4fulf1kt/frontend/src/features/reading-review/ReadingReview.test.tsx	2026-11-10 00:01:54.091512311 +0900
++++ /home/syou/Projects/formwork-cad/frontend/src/features/reading-review/ReadingReview.test.tsx	2026-11-10 03:57:03.435629375 +0900
+@@ -1,8 +1,9 @@
+ import { act, cleanup, render, screen } from '@testing-library/react';
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+-const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn() }));
++const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn(), user: { id: 'u1', organization_id: 'o1' }, ready: true }));
+ vi.mock('@/store/useProjectStore', () => ({ useProjectStore: (selector: (state: Record<string, unknown>) => unknown) => selector(mocks.state) }));
+-vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: vi.fn() }));
++vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: { user: typeof mocks.user }) => unknown) => selector({ user: mocks.user }) }));
++vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: () => ({ isProjectReady: mocks.ready }) }));
+ vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
+ vi.mock('@/hooks/useCalculation', () => ({ useCalculation: () => ({ isCalculating: mocks.calculating, handleCalculate: vi.fn() }) }));
+ vi.mock('@/constants/errorMessages', () => ({ notifyApiError: mocks.notify }));
+@@ -17,7 +18,7 @@
+ function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
+ function state(projectId = 'p1', floorId = 'f1', members: object[] = [member]) { mocks.state = { currentProject: { id: projectId, name: projectId, floors: [{ id: floorId, name: floorId, members }] }, currentFloorId: floorId, setFloorMembers: vi.fn() }; }
+ async function tick(ms = 400) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
+-beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers(); mocks.calculating = false; state(); mocks.review.mockResolvedValue(review('current')); mocks.quantity.mockResolvedValue(quantity(12)); mocks.list.mockResolvedValue({ data: { members: [member] } }); mocks.tasks.mockResolvedValue({ total: 0 }); });
++beforeEach(() => { vi.resetAllMocks(); mocks.ready = true; mocks.user = { id: 'u1', organization_id: 'o1' }; vi.useFakeTimers(); mocks.calculating = false; state(); mocks.review.mockResolvedValue(review('current')); mocks.quantity.mockResolvedValue(quantity(12)); mocks.list.mockResolvedValue({ data: { members: [member] } }); mocks.tasks.mockResolvedValue({ total: 0 }); });
+ afterEach(() => { cleanup(); vi.useRealTimers(); });
+ describe('ReadingReview response scope', () => {
+     it('rejects late old-floor responses after a newer success', async () => {
+@@ -82,3 +83,39 @@
+     });
+ 
+ });
++
++describe('ReadingReview identity boundary', () => {
++    it.each(['organization_id', 'id'] as const)('invalidates earlier source and quantities after %s changes', async field => {
++        const old = deferred<ReturnType<typeof review>>();
++        const oldQuantity = deferred<ReturnType<typeof quantity>>();
++        mocks.review.mockReturnValueOnce(old.promise);
++        mocks.quantity.mockReturnValueOnce(oldQuantity.promise);
++        const ui = render(<ReadingReview projectId="p1" />); await tick();
++        mocks.user = { ...mocks.user, [field]: 'new-identity' };
++        ui.rerender(<ReadingReview projectId="p1" />);
++        expect(screen.getByTestId('image')).toBeEmptyDOMElement();
++        await tick();
++        await act(async () => { old.resolve(review('old-identity')); oldQuantity.resolve(quantity(999)); });
++        expect(screen.getByTestId('image')).toHaveTextContent('current');
++        expect(screen.queryByText(/999/)).toBeNull();
++    });
++    it('does not resurrect the first identity response after A-B-A', async () => {
++        const old = deferred<ReturnType<typeof review>>();
++        mocks.review.mockReturnValueOnce(old.promise);
++        const ui = render(<ReadingReview projectId="p1" />); await tick();
++        mocks.user = { id: 'u2', organization_id: 'o2' }; ui.rerender(<ReadingReview projectId="p1" />); await tick();
++        mocks.user = { id: 'u1', organization_id: 'o1' }; ui.rerender(<ReadingReview projectId="p1" />); await tick();
++        await act(async () => old.resolve(review('old-A')));
++        expect(screen.getByTestId('image')).toHaveTextContent('current');
++    });
++});
++
++it('does not show old shared store data or request review/quantities before the new identity loads', async () => {
++    mocks.ready = false;
++    const ui = render(<ReadingReview projectId="p1" />); await tick();
++    expect(screen.queryByLabelText('読取確認画面')).toBeNull();
++    expect(mocks.review).not.toHaveBeenCalled();
++    expect(mocks.quantity).not.toHaveBeenCalled();
++    mocks.ready = true; ui.rerender(<ReadingReview projectId="p1" />); await tick();
++    expect(screen.getByTestId('image')).toHaveTextContent('current');
++});

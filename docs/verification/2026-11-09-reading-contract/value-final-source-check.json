@@ -1,0 +1,33 @@
+{
+  "changed_existing": [
+    "HANDOFF.md",
+    "REPORT.md",
+    "backend/src/services/ai_vision_service.py",
+    "backend/src/services/drawing_preprocess_service.py",
+    "backend/src/services/extraction_validation_service.py",
+    "backend/src/services/import_pipeline_service.py",
+    "backend/src/services/tiled_extraction_service.py"
+  ],
+  "other_baseline_files_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/import_reading_adoption.py": "097c3b2073227ec91e37a6adb68ed3b2355d1e15a73523625a301242afd6db0e",
+    "backend/src/services/extraction_validation_service.py": "6afef90b64fc9e80bfe6bfaacd64e64ae1798caccfc98be88d86feb4197adcd9",
+    "backend/src/services/ai_vision_service.py": "fcb54b1e934f8c076c635031af43a38d0cd414a87a1fece2ae922ad0762de6e9",
+    "REPORT.md": "51f4bc354c0403fb3f6cb4c63f60d4601a7788be41b4715c8b81fe233d6e4eca",
+    "backend/src/services/reading_contract.py": "33802c8260b2ddbbc9264fc243f20496174ae5efd021b7c31f857e8aa539ee06",
+    "backend/tests/test_tile_reading_contract.py": "7c2141b6b1307c5d28fbae826904f3464450a8de30e40af216c9fa71d8942668",
+    "backend/tests/test_tile_field_evidence.py": "0cce1c98872af85fbf548feb25d981b0b08766ada14d53b1cc90efff8ab3600d",
+    "backend/tests/test_field_reading_evidence.py": "5291793aa9ad718b4a72e06f9ff00cd75c9cf80620f30d8ea77a225632b95058",
+    "backend/src/services/drawing_preprocess_service.py": "9454f813031e0ca187ecfe8eaf7d192771ea27e61cf6be177f6c3673328dc4c4",
+    "backend/tests/test_reading_contract.py": "34b846d6505c23b0473eb7fe78234ddf780001d4b9f002ecffabfd971b08c373",
+    "backend/tests/test_reading_contract_integration.py": "36842cfac2a0b5918c298f187cf41a5246160718ec51d8fa4b9ef14de77233c4",
+    "backend/src/services/tiled_extraction_service.py": "09d5795e4b56af093ffe896de8d42e87d9933fc415606dbdd187ac1b26b67035",
+    "HANDOFF.md": "fd29290e1503fda3baa2df6cba5cc5b78356e075bb54734d7c45023d4725b166",
+    "backend/src/services/field_reading_evidence.py": "c77558c9f6ce758ffed2f54d4dd998f077ba8d9c9bd1a9be1ae5974e8db90b8c",
+    "backend/src/services/import_pipeline_service.py": "2ac5a840a5408e76bd347235f6e3557dd90e97880124f88537cd086e38d01d7e",
+    "backend/tests/test_pdf_tiled_route.py": "5139dbc6656c6f0f0ce161e894dbe2133bcb3f14bf7c7d55fa537342b3ef415f",
+    "backend/src/services/reading_checks.py": "239e400a76c79c5e471b836247bc4f60388e5064a65e4e56a48eeb249f0e6a97"
+  }
+}

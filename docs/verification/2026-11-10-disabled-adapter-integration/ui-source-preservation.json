@@ -1,0 +1,28 @@
+{
+  "baseline_directory": "/tmp/formwork-disabled-ui-baseline-4fulf1kt",
+  "modified_existing_frontend_files": [
+    "frontend/src/features/reading-review/ReadingDrawing.tsx",
+    "frontend/src/features/reading-review/ReadingReview.test.tsx",
+    "frontend/src/features/reading-review/ReadingReview.tsx",
+    "frontend/src/hooks/useProjectLoading.ts"
+  ],
+  "new_frontend_files": [
+    "frontend/src/features/reading-review/LocalTrialPreparation.test.tsx",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx",
+    "frontend/src/features/reading-review/ReadingDrawing.preparation.test.tsx",
+    "frontend/src/features/reading-review/localTrialPreparation.ts",
+    "frontend/src/hooks/useProjectLoading.test.tsx"
+  ],
+  "all_other_existing_frontend_files_unchanged": true,
+  "hashes": {
+    "frontend/src/features/reading-review/ReadingDrawing.tsx": "2f57fd96a1a660167fec9516cb8b7cdeda591fecf0a551d6fd6dd60cd63948da",
+    "frontend/src/features/reading-review/ReadingReview.test.tsx": "693326ac1359c3c67711b7722908c5cbc74d1f2edeb5686fbc3308dec79a3a01",
+    "frontend/src/features/reading-review/ReadingReview.tsx": "9a03c252ac83abd0d50f03d0110d39848f48238afe89e39e490536d267df38aa",
+    "frontend/src/hooks/useProjectLoading.ts": "d1212dbf7c4437ff8ea38f3516cb3c269769c597f585912d9ad0668a3092e414",
+    "frontend/src/features/reading-review/LocalTrialPreparation.test.tsx": "569fb789a6c19062ef0f5733ebc804ebceb8a099dce83f4c0e874fc1940eedce",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx": "6d940a1e83d2297d86410f8e0553c725954f7b016337439f9a0cba577e88332f",
+    "frontend/src/features/reading-review/ReadingDrawing.preparation.test.tsx": "9b4cef7c9bb6603cb7457083400519b280f0af4c15f4586b574eea84399cd502",
+    "frontend/src/features/reading-review/localTrialPreparation.ts": "2c2f4907d7d13218b2be90d76fdb77d103d6d2648c5c58894cb6ed07f9ec1c67",
+    "frontend/src/hooks/useProjectLoading.test.tsx": "4a5d7d9a7bb780cb9e3c52f0752495a51ebf37d4420b0b54e9af5b2abd4adae1"
+  }
+}

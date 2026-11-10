@@ -1,0 +1,14 @@
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Startup Error [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯⎯[39m
+file:///home/syou/Projects/formwork-cad/frontend/node_modules/rolldown/dist/shared/create-bundler-option-DLv8UpsD.mjs:8
+import { formatWithOptions, styleText } from "node:util";
+                            ^^^^^^^^^
+SyntaxError: The requested module 'node:util' does not provide an export named 'styleText'
+    at ModuleJob._instantiate (node:internal/modules/esm/module_job:123:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:191:5)
+    at async ModuleLoader.import (node:internal/modules/esm/loader:336:24)
+    at async start (file:///home/syou/Projects/formwork-cad/frontend/node_modules/vitest/dist/chunks/cac.uFydS1Z4.js:2339:27)
+    at async CAC.run (file:///home/syou/Projects/formwork-cad/frontend/node_modules/vitest/dist/chunks/cac.uFydS1Z4.js:2318:2)
+
+
+

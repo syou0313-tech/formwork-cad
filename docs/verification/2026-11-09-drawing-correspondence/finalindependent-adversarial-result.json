@@ -1,0 +1,44 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--pull",
+    "never",
+    "--network",
+    "none",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--mount",
+    "type=bind,source=/home/syou/Projects/formwork-cad/backend,target=/app,readonly",
+    "--workdir",
+    "/app",
+    "-e",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "--entrypoint",
+    "python",
+    "formwork-cad-backend",
+    "-B",
+    "-m",
+    "pytest",
+    "tests/test_drawing_correspondence_adversarial.py",
+    "--noconftest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "--tb=short"
+  ],
+  "exit_code": 0,
+  "source_unchanged": true,
+  "before_sha256": {
+    "backend/src/services/drawing_correspondence.py": "4cd6f4ccbd6baf0f48ce58e958b7e2d1474448af76eb925c2324d7aa6ca9fca2",
+    "backend/src/services/drawing_correspondence_adapter.py": "d77ddb5344bdefd79cfcc92615ab66227c6c3be7a9d63e942387a426ebfef818",
+    "backend/tests/test_drawing_correspondence_adversarial.py": "e3f665dd6410b97bdac759961c5007854017306f8dfb5977981d3bfdbfe7138f"
+  },
+  "after_sha256": {
+    "backend/src/services/drawing_correspondence.py": "4cd6f4ccbd6baf0f48ce58e958b7e2d1474448af76eb925c2324d7aa6ca9fca2",
+    "backend/src/services/drawing_correspondence_adapter.py": "d77ddb5344bdefd79cfcc92615ab66227c6c3be7a9d63e942387a426ebfef818",
+    "backend/tests/test_drawing_correspondence_adversarial.py": "e3f665dd6410b97bdac759961c5007854017306f8dfb5977981d3bfdbfe7138f"
+  }
+}

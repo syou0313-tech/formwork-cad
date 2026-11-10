@@ -1,0 +1,334 @@
+{
+  "schema_version": 1,
+  "scope": "partial local observations; not complete or authoritative ground truth",
+  "business_truth_complete": false,
+  "source_metadata_file": "source-metadata.json",
+  "clip_evidence_file": "local-clip-evidence.json",
+  "candidate_inputs_used": [],
+  "saved_member_count_used_as_truth": false,
+  "prior_truth_used": false,
+  "external_ai_calls": 0,
+  "annotations": [
+    {
+      "id": "local-observation-001",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "page_index": 0,
+      "roi_id": "large_foundation-0",
+      "crop_png_sha256": "a83c564f8cb3b8a6a46bc683733b8a0fdb2aa136a731ece0e1c33bf567e05003",
+      "crop_bbox_px": [
+        65,
+        535,
+        160,
+        632
+      ],
+      "page_bbox_px": [
+        4565,
+        6235,
+        4660,
+        6332
+      ],
+      "page_bbox_pdf_pt": [
+        1643.3999999999999,
+        2553.92384,
+        1677.6,
+        2588.84384
+      ],
+      "raw_lines": [
+        "450",
+        "F1",
+        "-900"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-002",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "page_index": 0,
+      "roi_id": "large_foundation-0",
+      "crop_png_sha256": "a83c564f8cb3b8a6a46bc683733b8a0fdb2aa136a731ece0e1c33bf567e05003",
+      "crop_bbox_px": [
+        719,
+        311,
+        930,
+        408
+      ],
+      "page_bbox_px": [
+        5219,
+        6011,
+        5430,
+        6108
+      ],
+      "page_bbox_pdf_pt": [
+        1878.84,
+        2634.56384,
+        1954.8,
+        2669.48384
+      ],
+      "raw_lines": [
+        "400",
+        "FG1",
+        "-80(-200)",
+        "150+ 600"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-003",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "page_index": 0,
+      "roi_id": "large_foundation-0",
+      "crop_png_sha256": "a83c564f8cb3b8a6a46bc683733b8a0fdb2aa136a731ece0e1c33bf567e05003",
+      "crop_bbox_px": [
+        170,
+        945,
+        252,
+        1018
+      ],
+      "page_bbox_px": [
+        4670,
+        6645,
+        4752,
+        6718
+      ],
+      "page_bbox_pdf_pt": [
+        1681.2,
+        2414.96384,
+        1710.72,
+        2441.24384
+      ],
+      "raw_lines": [
+        "X1"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-004",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "page_index": 0,
+      "roi_id": "large_foundation-1",
+      "crop_png_sha256": "39c4114e828f71214bf420e882157b6138814a9a6754c51e85b1e2bb8ba39510",
+      "crop_bbox_px": [
+        1172,
+        408,
+        1385,
+        506
+      ],
+      "page_bbox_px": [
+        9472,
+        1708,
+        9685,
+        1806
+      ],
+      "page_bbox_pdf_pt": [
+        3409.92,
+        4183.28384,
+        3486.6,
+        4218.56384
+      ],
+      "raw_lines": [
+        "400",
+        "FG12",
+        "-50(-200)",
+        "150+ 600"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-005",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "page_index": 0,
+      "roi_id": "large_slab-0",
+      "crop_png_sha256": "34d8104ca49cfbd172224412f41248f43e20faf6c3fc5b12569cdd47d5ed1bee",
+      "crop_bbox_px": [
+        170,
+        945,
+        252,
+        1018
+      ],
+      "page_bbox_px": [
+        4670,
+        6645,
+        4752,
+        6718
+      ],
+      "page_bbox_pdf_pt": [
+        1681.2,
+        2414.96384,
+        1710.72,
+        2441.24384
+      ],
+      "raw_lines": [
+        "X1"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-006",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "page_index": 0,
+      "roi_id": "large_slab-0",
+      "crop_png_sha256": "34d8104ca49cfbd172224412f41248f43e20faf6c3fc5b12569cdd47d5ed1bee",
+      "crop_bbox_px": [
+        840,
+        820,
+        920,
+        849
+      ],
+      "page_bbox_px": [
+        5340,
+        6520,
+        5420,
+        6549
+      ],
+      "page_bbox_pdf_pt": [
+        1922.3999999999999,
+        2475.80384,
+        1951.1999999999998,
+        2486.24384
+      ],
+      "raw_lines": [
+        "8, 500"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-007",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "page_index": 0,
+      "roi_id": "large_slab-1",
+      "crop_png_sha256": "706c5334110e19a53e6635c28611fbfa555d9bc76e41302e6a336e91fd83331a",
+      "crop_bbox_px": [
+        463,
+        73,
+        548,
+        142
+      ],
+      "page_bbox_px": [
+        8763,
+        1373,
+        8848,
+        1442
+      ],
+      "page_bbox_pdf_pt": [
+        3154.68,
+        4314.32384,
+        3185.2799999999997,
+        4339.16384
+      ],
+      "raw_lines": [
+        "X4"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    },
+    {
+      "id": "local-observation-008",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "page_index": 0,
+      "roi_id": "large_slab-1",
+      "crop_png_sha256": "706c5334110e19a53e6635c28611fbfa555d9bc76e41302e6a336e91fd83331a",
+      "crop_bbox_px": [
+        1300,
+        299,
+        1370,
+        320
+      ],
+      "page_bbox_px": [
+        9600,
+        1599,
+        9670,
+        1620
+      ],
+      "page_bbox_pdf_pt": [
+        3456.0,
+        4250.24384,
+        3481.2,
+        4257.80384
+      ],
+      "raw_lines": [
+        "8, 930"
+      ],
+      "status": "visually_observed_transcription",
+      "verification_scope": "literal glyphs only; whitespace normalized; bbox manually approximate",
+      "method": "local view_image at native 200dpi PNG",
+      "independent_of_saved_candidates": true,
+      "adopted_as_business_truth": false,
+      "normalized_value": null,
+      "unit": null,
+      "member_identity": null,
+      "dimension_axis": null,
+      "semantic_revision": null
+    }
+  ],
+  "unverified": [
+    "Source revision, issue date and authoritative drawing relationship; PDF creation time is not a revision.",
+    "Units and field semantics in symbols; values are not converted to quantities.",
+    "Complete member inventory, exact member identities, cardinal direction and Y-axis grid identity.",
+    "Tiny text outside reviewed ROIs and contents clipped by ROI edges.",
+    "Construction conditions, contact geometry, openings, deductions, formwork areas and concrete volumes.",
+    "Full-page rendering coverage and provider internal resizing.",
+    "Human-approved independent ground truth and cross-review agreement."
+  ]
+}

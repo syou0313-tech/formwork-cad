@@ -1,0 +1,259 @@
+........................................................................ [ 22%]
+........................................................................ [ 44%]
+....................................F.FFF.....F..FFFF................... [ 66%]
+........................................................................ [ 88%]
+....................................                                     [ 99%]
+=================================== FAILURES ===================================
+_____________ TestDrawingService.test_save_and_thumbnail_roundtrip _____________
+tests/test_drawings.py:61: in test_save_and_thumbnail_roundtrip
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_additional_image_save_and_thumbnail[plan.webp-WEBP-image/webp] _
+tests/test_drawings.py:100: in test_additional_image_save_and_thumbnail
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_additional_image_save_and_thumbnail[plan.bmp-BMP-image/bmp] _
+tests/test_drawings.py:100: in test_additional_image_save_and_thumbnail
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_________ TestDrawingService.test_multipage_tiff_save_and_page_preview _________
+tests/test_drawings.py:112: in test_multipage_tiff_save_and_page_preview
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+___ TestDrawingService.test_jww_original_is_stored_without_manual_conversion ___
+tests/test_drawings.py:165: in test_jww_original_is_stored_without_manual_conversion
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ TestDrawingService.test_legacy_drawing_is_fully_revalidated_once _______
+tests/test_drawings.py:207: in test_legacy_drawing_is_fully_revalidated_once
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_legacy_corrupt_image_is_not_trusted_by_stored_page_count _
+tests/test_drawings.py:233: in test_legacy_corrupt_image_is_not_trusted_by_stored_page_count
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+__ TestDrawingService.test_delete_commit_failure_restores_original_and_cache ___
+tests/test_drawings.py:253: in test_delete_commit_failure_restores_original_and_cache
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____________ TestDrawingService.test_thumbnail_page_out_of_range ______________
+tests/test_drawings.py:283: in test_thumbnail_page_out_of_range
+    row = await DrawingService.save_upload(
+src/services/drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+/usr/local/lib/python3.11/asyncio/threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+/usr/local/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:215: in makedirs
+    ???
+<frozen os>:225: in makedirs
+    ???
+E   OSError: [Errno 30] Read-only file system: './uploads'
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254
+  /usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254: FutureWarning: You are using a Python version (3.11.16) which Google will stop supporting in new releases of google.api_core once it reaches its end of life (2027-10-24). Please upgrade to the latest Python version, or at least Python 3.12, to continue receiving updates for google.api_core past that date.
+    warnings.warn(message, FutureWarning)
+
+src/services/gemini_service.py:16
+  /app/src/services/gemini_service.py:16: FutureWarning: 
+  
+  All support for the `google.generativeai` package has ended. It will no longer be receiving 
+  updates or bug fixes. Please switch to the `google.genai` package as soon as possible.
+  See README for more details:
+  
+  https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/README.md
+  
+    import google.generativeai as genai
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_drawings.py::TestDrawingService::test_save_and_thumbnail_roundtrip
+FAILED tests/test_drawings.py::TestDrawingService::test_additional_image_save_and_thumbnail[plan.webp-WEBP-image/webp]
+FAILED tests/test_drawings.py::TestDrawingService::test_additional_image_save_and_thumbnail[plan.bmp-BMP-image/bmp]
+FAILED tests/test_drawings.py::TestDrawingService::test_multipage_tiff_save_and_page_preview
+FAILED tests/test_drawings.py::TestDrawingService::test_jww_original_is_stored_without_manual_conversion
+FAILED tests/test_drawings.py::TestDrawingService::test_legacy_drawing_is_fully_revalidated_once
+FAILED tests/test_drawings.py::TestDrawingService::test_legacy_corrupt_image_is_not_trusted_by_stored_page_count
+FAILED tests/test_drawings.py::TestDrawingService::test_delete_commit_failure_restores_original_and_cache
+FAILED tests/test_drawings.py::TestDrawingService::test_thumbnail_page_out_of_range
+9 failed, 315 passed, 2 warnings in 152.05s (0:02:32)

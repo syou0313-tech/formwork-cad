@@ -1,0 +1,44 @@
+{
+  "checks": {
+    "package.json": {
+      "candidate_matches": true,
+      "installed_inputs_match": true,
+      "sha256": "483556702e56344468f2c79d75a55c8acb07ffb9f50059cc65c0d6851ae32644"
+    },
+    "package-lock.json": {
+      "candidate_matches": true,
+      "installed_inputs_match": true,
+      "sha256": "df6c8abf245447482061c65d8573f04bfad9f4a9300b5b1b94267396cb596f15"
+    }
+  },
+  "versions": {
+    "next": {
+      "locked": "15.5.29",
+      "installed": "15.5.29"
+    },
+    "eslint-config-next": {
+      "locked": "15.5.29",
+      "installed": "15.5.29"
+    },
+    "follow-redirects": {
+      "locked": "1.16.3",
+      "installed": "1.16.3"
+    },
+    "react": {
+      "locked": "19.3.0",
+      "installed": "19.3.0"
+    },
+    "vitest": {
+      "locked": "4.1.11",
+      "installed": "4.1.11"
+    },
+    "typescript": {
+      "locked": "5.9.3",
+      "installed": "5.9.3"
+    },
+    "@testing-library/user-event": {
+      "locked": "14.6.8",
+      "installed": "14.6.8"
+    }
+  }
+}

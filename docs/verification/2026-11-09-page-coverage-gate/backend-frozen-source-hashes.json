@@ -1,0 +1,18 @@
+{
+  "backend/src/services/drawing_coverage_review.py": "cbebc241dd9374136a0fd98282af28aeea7c36af70ddeca9dbe43163170a82de",
+  "backend/src/services/export_notice.py": "e9a4c05b96725b1a2b02ab158b2a5243a1618156553d8988ddb1965b38627d02",
+  "backend/src/services/calculation_service.py": "54d0992ceab9fb706e2463818fed9e6bf26eb87271bb3a673ea1a378ea53cd4b",
+  "backend/src/services/estimation_service.py": "6f148a99f20261a7e9794f98e1625a9ef0fd7bff8e38ae73df847a5258d1a2e9",
+  "backend/src/services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
+  "backend/src/services/export_service.py": "3e06c8603265b715784bfc1cc19dac0edff227278217948ca832643bc333170e",
+  "backend/src/services/mlit_export_service.py": "c9ff53af0d758aa1514db2661d4d1cdc4a64ae32313e7c36d6886a7c04153026",
+  "backend/src/api/calculation.py": "3fba01261b19facc5b3c1e9bd25049155c0f66fd0b48bbe667990026e5f0cbe3",
+  "backend/src/api/projects.py": "a1bd545b5afb346735e944dc2ba94172f37dc3d16818714e97243bd0ff2fb008",
+  "backend/src/api/drawings.py": "545e9abf533f07151e92aa29653ef62979099856560853f0003356328a69ba2e",
+  "backend/tests/test_page_coverage_gate.py": "9cc0bca624f21ea450990b9462529f702697318102699ddc01cdf0bf1c6c8e90",
+  "backend/tests/test_page_coverage_integration.py": "8193904aa35c630002f897767b870cdaa51eab33f41b0b003bac5c5524a4b597",
+  "backend/tests/test_human_input_review.py": "818d6c46dddb37428fdf100ad3adba49fcc341c65b110871304667aefc7386fb",
+  "backend/tests/test_quantity_safety_gate.py": "0b1830b52f47fc108a95e60b3a40d5617b9145b0c1a10c0bfb1bbacd0042ee2e",
+  "backend/tests/test_calculation_input_completion.py": "5de99240b7dd1d58be8c50980a7d15b2e6360d516df4f5d0ed7326764cf2dbed",
+  "backend/tests/test_report_input_status_exports.py": "34cf33cf57695e93115829351cd182e10c98715f51afd442b2e4904c2e2bf692"
+}

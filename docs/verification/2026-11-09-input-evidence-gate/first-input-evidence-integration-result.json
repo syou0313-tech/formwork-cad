@@ -1,0 +1,36 @@
+{
+  "exit_code": 1,
+  "collected_cases": 45,
+  "database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "seconds": 128.75,
+  "scope": "PostgreSQL/PostGIS and in-process HTTP ASGI; synthetic fixtures; real export bytes",
+  "connection_termination": "disabled",
+  "database_deleted": false,
+  "synthetic_storage": "C:\\Users\\syou\\AppData\\Local\\Temp\\formwork-input-evidence-p372m323",
+  "storage_deleted": false,
+  "source_hashes_before": {
+    "backend/tests/test_input_evidence_integration.py": "63643eddb8dcca81e030da5479810fc17cc43117d84fdafafe06c994e7032728",
+    "backend/tests/conftest.py": "20534701edda110b051f2c03ed0ffca6b3f90108a8fab60663866ce3cd1fd643",
+    "backend/src/api/members.py": "2330967d7968a2a28e5443379ade277fae228765b735ac22f140f7088dfeaa79",
+    "backend/src/api/projects.py": "2887d511f2dfe39886e860c02b3629514ed06eca16c1bc4fb293d12ed83bb713",
+    "backend/src/services/member_input_review.py": "f7a50ac7f58caf37ad7f9bbb01b8644c8058bdd21bf607b24ea03405335c54f0",
+    "backend/src/services/member_evidence_review.py": "e3fd51a636071a6dd60a4cac9864486778e316e1711464419ab8f5591ce696cb",
+    "backend/src/services/calculation_service.py": "0f741fc4fecf0cf21008b62c6ecd79e7915d176af98eae32646e15464cf59566",
+    "backend/src/services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
+    "backend/src/services/quantity_read_service.py": "3f3eb8aedb48a424cec85fec096c0d022426ea4f092dd5f3124cd068d49ed7f4",
+    "backend/src/services/quantity_validation.py": "bf3908ee1ff866caebf9dab2ab2e6633782aaf372b49c0223de54a18424331d2",
+    "backend/src/services/calculation_scope_review.py": "b8c6e57599abbb44f214c91b15ca3b224e3d1c6fb81ceba06bdcc6b06ae0a28c"
+  },
+  "source_changed_during_run": [
+    "backend/src/services/member_input_review.py",
+    "backend/src/services/member_evidence_review.py",
+    "backend/src/services/quantity_read_service.py"
+  ],
+  "limitations": [
+    "Not HTTP-to-Celery end-to-end",
+    "Not complete backend regression",
+    "No real project data"
+  ]
+}

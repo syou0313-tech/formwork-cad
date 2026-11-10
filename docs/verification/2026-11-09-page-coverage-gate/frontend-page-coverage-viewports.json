@@ -1,0 +1,1272 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "fixture": "pending",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshots": [
+        "isolated-pending-1366x900.png"
+      ],
+      "measurements": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 512,
+          "clientWidth": 510,
+          "scrollWidth": 510,
+          "height": 808,
+          "scrollHeight": 1028
+        },
+        "list": {
+          "width": 452,
+          "clientWidth": 452,
+          "scrollWidth": 452,
+          "height": 442,
+          "scrollHeight": 442
+        },
+        "controls": [
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 452,
+            "clientWidth": 450,
+            "scrollWidth": 450,
+            "height": 64,
+            "scrollHeight": 64
+          }
+        ],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "many",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshots": [
+        "isolated-many-1366x900.png",
+        "isolated-many-scrolled-1366x900.png",
+        "isolated-many-save-actions-1366x900.png"
+      ],
+      "measurements": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": {
+          "width": 512,
+          "clientWidth": 510,
+          "scrollWidth": 510,
+          "height": 808,
+          "scrollHeight": 1034
+        },
+        "list": {
+          "width": 452,
+          "clientWidth": 452,
+          "scrollWidth": 452,
+          "height": 448,
+          "scrollHeight": 7158
+        },
+        "controls": [
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 452,
+            "clientWidth": 450,
+            "scrollWidth": 450,
+            "height": 64,
+            "scrollHeight": 64
+          }
+        ],
+        "cards": []
+      },
+      "scroll": {
+        "scrollTop": 6710,
+        "max": 6710,
+        "lastLabel": "基礎.pdf — 30頁"
+      },
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "list",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshots": [
+        "isolated-list-1366x900.png"
+      ],
+      "measurements": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": null,
+        "list": null,
+        "controls": [
+          {
+            "width": 302,
+            "clientWidth": 300,
+            "scrollWidth": 300,
+            "height": 48,
+            "scrollHeight": 48
+          }
+        ],
+        "cards": [
+          {
+            "width": 368,
+            "clientWidth": 366,
+            "scrollWidth": 366,
+            "height": 406,
+            "scrollHeight": 406
+          }
+        ]
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "bottom",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshots": [
+        "isolated-bottom-1366x900.png"
+      ],
+      "measurements": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": null,
+        "list": null,
+        "controls": [
+          {
+            "width": 78,
+            "clientWidth": 76,
+            "scrollWidth": 76,
+            "height": 25,
+            "scrollHeight": 25
+          },
+          {
+            "width": 114,
+            "clientWidth": 112,
+            "scrollWidth": 112,
+            "height": 25,
+            "scrollHeight": 25
+          }
+        ],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "calculation",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshots": [
+        "isolated-calculation-1366x900.png"
+      ],
+      "measurements": {
+        "viewport": 1366,
+        "documentWidth": 1366,
+        "panel": null,
+        "list": null,
+        "controls": [],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "pending",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshots": [
+        "isolated-pending-1920x900.png"
+      ],
+      "measurements": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 512,
+          "clientWidth": 510,
+          "scrollWidth": 510,
+          "height": 808,
+          "scrollHeight": 1028
+        },
+        "list": {
+          "width": 452,
+          "clientWidth": 452,
+          "scrollWidth": 452,
+          "height": 442,
+          "scrollHeight": 442
+        },
+        "controls": [
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 452,
+            "clientWidth": 450,
+            "scrollWidth": 450,
+            "height": 64,
+            "scrollHeight": 64
+          }
+        ],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "many",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshots": [
+        "isolated-many-1920x900.png",
+        "isolated-many-scrolled-1920x900.png",
+        "isolated-many-save-actions-1920x900.png"
+      ],
+      "measurements": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": {
+          "width": 512,
+          "clientWidth": 510,
+          "scrollWidth": 510,
+          "height": 808,
+          "scrollHeight": 1034
+        },
+        "list": {
+          "width": 452,
+          "clientWidth": 452,
+          "scrollWidth": 452,
+          "height": 448,
+          "scrollHeight": 7158
+        },
+        "controls": [
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 33,
+            "scrollHeight": 33
+          },
+          {
+            "width": 430,
+            "clientWidth": 428,
+            "scrollWidth": 428,
+            "height": 48,
+            "scrollHeight": 48
+          },
+          {
+            "width": 452,
+            "clientWidth": 450,
+            "scrollWidth": 450,
+            "height": 64,
+            "scrollHeight": 64
+          }
+        ],
+        "cards": []
+      },
+      "scroll": {
+        "scrollTop": 6710,
+        "max": 6710,
+        "lastLabel": "基礎.pdf — 30頁"
+      },
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "list",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshots": [
+        "isolated-list-1920x900.png"
+      ],
+      "measurements": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": null,
+        "list": null,
+        "controls": [
+          {
+            "width": 302,
+            "clientWidth": 300,
+            "scrollWidth": 300,
+            "height": 48,
+            "scrollHeight": 48
+          }
+        ],
+        "cards": [
+          {
+            "width": 368,
+            "clientWidth": 366,
+            "scrollWidth": 366,
+            "height": 406,
+            "scrollHeight": 406
+          }
+        ]
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "bottom",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshots": [
+        "isolated-bottom-1920x900.png"
+      ],
+      "measurements": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": null,
+        "list": null,
+        "controls": [
+          {
+            "width": 78,
+            "clientWidth": 76,
+            "scrollWidth": 76,
+            "height": 25,
+            "scrollHeight": 25
+          },
+          {
+            "width": 114,
+            "clientWidth": 112,
+            "scrollWidth": 112,
+            "height": 25,
+            "scrollHeight": 25
+          }
+        ],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "calculation",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshots": [
+        "isolated-calculation-1920x900.png"
+      ],
+      "measurements": {
+        "viewport": 1920,
+        "documentWidth": 1920,
+        "panel": null,
+        "list": null,
+        "controls": [],
+        "cards": []
+      },
+      "scroll": null,
+      "page_errors": [],
+      "external_requests_blocked": 0
+    }
+  ],
+  "mode": "Saved actual TSX DOM + freshly generated project Tailwind/global CSS in isolated headless Chrome, file URLs only",
+  "limitations": [
+    "Static layout, not hydrated React or Next app",
+    "No API/auth/database/network calls",
+    "System-font fallback; external Inter import removed",
+    "Coverage panel reproduced at ApprovalModal max-w-lg width; other modal content not included"
+  ]
+}

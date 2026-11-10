@@ -1,0 +1,533 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-09",
+  "purpose": "Independent synthetic expectations for a narrow, read-only formula A preview. Decimal strings are exact handwritten rational results, not outputs of product code.",
+  "derivation": "All expected numbers were derived from the written elementary formulas without running or importing the product engine. This file does not assert test execution.",
+  "rule_reference": {
+    "name": "MLIT Public Building Quantity Estimation Standard R5",
+    "url": "https://www.mlit.go.jp/common/001178206.pdf",
+    "saved_excerpt": "docs/verification/2026-11-06-standard-quantities/standard-excerpt.txt",
+    "rounding": "Product contract: HALF_UP area 2, volume 3, separately per member; unrounded bottom subtotal"
+  },
+  "common_required_context": {
+    "input_confirmation": "explicitly confirmed independent of correspondence matching",
+    "geometry": "axis-aligned rectangular prism",
+    "dimension_unit": "mm in fixture, divide each length by 1000 once before calling metre formulas",
+    "floor_and_vertical_datum": "known and verified",
+    "contacts": "explicitly confirmed none",
+    "overlaps": "explicitly confirmed none",
+    "openings": "explicitly confirmed none",
+    "slope_and_haunch": "explicitly confirmed absent",
+    "construction_conditions": "no exceptional upper face, wall-beam bottom, or non-rectangular foundation",
+    "mode": "STANDARD",
+    "interpretation": "Beam/wall/FGB both longitudinal ends exposed; end-face counting is documented product interpretation"
+  },
+  "accepted_formula_cases": [
+    {
+      "id": "isolated_column_mm",
+      "type": "COL",
+      "dimensions_mm": {
+        "width": 400,
+        "depth": 500,
+        "height": 3000
+      },
+      "bottom_policy": "not_applicable",
+      "arithmetic": "2*(0.4+0.5)*3 = 5.4; 0.4*0.5*3 = 0.6",
+      "raw": {
+        "gross_area_m2": "5.400",
+        "deduction_m2": "0",
+        "formwork_area_m2": "5.400",
+        "concrete_volume_m3": "0.600",
+        "bottom_area_m2": "0"
+      },
+      "rounded": {
+        "formwork_area_m2": "5.40",
+        "concrete_volume_m3": "0.600"
+      }
+    },
+    {
+      "id": "isolated_slab_mm",
+      "type": "SLB",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 3000,
+        "height": 200
+      },
+      "bottom_policy": "include",
+      "arithmetic": "4*3 = 12; 4*3*0.2 = 2.4",
+      "raw": {
+        "gross_area_m2": "12",
+        "deduction_m2": "0",
+        "formwork_area_m2": "12",
+        "concrete_volume_m3": "2.4",
+        "bottom_area_m2": "12"
+      },
+      "rounded": {
+        "formwork_area_m2": "12.00",
+        "concrete_volume_m3": "2.400"
+      }
+    },
+    {
+      "id": "slab_bottom_explicitly_excluded",
+      "type": "SLB",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 3000,
+        "height": 200
+      },
+      "bottom_policy": "exclude",
+      "arithmetic": "No bottom formwork by explicit policy; volume remains 4*3*0.2 = 2.4",
+      "raw": {
+        "gross_area_m2": "0",
+        "deduction_m2": "0",
+        "formwork_area_m2": "0",
+        "concrete_volume_m3": "2.4",
+        "bottom_area_m2": "0",
+        "bottom_excluded_area_m2": "12"
+      },
+      "rounded": {
+        "formwork_area_m2": "0.00",
+        "concrete_volume_m3": "2.400"
+      }
+    },
+    {
+      "id": "flat_independent_foundation_mm",
+      "type": "FND",
+      "dimensions_mm": {
+        "width": 2000,
+        "depth": 1500,
+        "height": 600
+      },
+      "bottom_policy": "not_applicable",
+      "arithmetic": "2*(2+1.5)*0.6 = 4.2; 2*1.5*0.6 = 1.8",
+      "raw": {
+        "gross_area_m2": "4.2",
+        "deduction_m2": "0",
+        "formwork_area_m2": "4.2",
+        "concrete_volume_m3": "1.8",
+        "bottom_area_m2": "0"
+      },
+      "rounded": {
+        "formwork_area_m2": "4.20",
+        "concrete_volume_m3": "1.800"
+      }
+    },
+    {
+      "id": "isolated_beam_x_free_ends",
+      "type": "GIR",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 300,
+        "height": 600
+      },
+      "bottom_policy": "include",
+      "arithmetic": "4*0.3 + 2*4*0.6 + 2*0.3*0.6 = 6.36; 4*0.3*0.6 = 0.72",
+      "raw": {
+        "gross_area_m2": "6.36",
+        "deduction_m2": "0",
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.72",
+        "bottom_area_m2": "1.2"
+      },
+      "rounded": {
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.720"
+      }
+    },
+    {
+      "id": "isolated_beam_y_free_ends",
+      "type": "BEM",
+      "dimensions_mm": {
+        "width": 300,
+        "depth": 4000,
+        "height": 600
+      },
+      "bottom_policy": "include",
+      "arithmetic": "Swap horizontal axes: same 4*0.3 + 2*4*0.6 + 2*0.3*0.6 = 6.36; volume 0.72",
+      "raw": {
+        "gross_area_m2": "6.36",
+        "deduction_m2": "0",
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.72",
+        "bottom_area_m2": "1.2"
+      },
+      "rounded": {
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.720"
+      }
+    },
+    {
+      "id": "isolated_wall_free_ends",
+      "type": "WAL",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 200,
+        "height": 3000
+      },
+      "bottom_policy": "not_applicable",
+      "arithmetic": "2*4*3 + 2*0.2*3 = 25.2; 4*0.2*3 = 2.4",
+      "raw": {
+        "gross_area_m2": "25.2",
+        "deduction_m2": "0",
+        "formwork_area_m2": "25.2",
+        "concrete_volume_m3": "2.4",
+        "bottom_area_m2": "0"
+      },
+      "rounded": {
+        "formwork_area_m2": "25.20",
+        "concrete_volume_m3": "2.400"
+      }
+    },
+    {
+      "id": "isolated_foundation_beam_default_bottom",
+      "type": "FGB",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 300,
+        "height": 600
+      },
+      "bottom_policy": "standard_default_exclude",
+      "arithmetic": "2*4*0.6 + 2*0.3*0.6 = 5.16; 4*0.3*0.6 = 0.72",
+      "raw": {
+        "gross_area_m2": "5.16",
+        "deduction_m2": "0",
+        "formwork_area_m2": "5.16",
+        "concrete_volume_m3": "0.72",
+        "bottom_area_m2": "0",
+        "bottom_excluded_area_m2": "1.2"
+      },
+      "rounded": {
+        "formwork_area_m2": "5.16",
+        "concrete_volume_m3": "0.720"
+      }
+    },
+    {
+      "id": "isolated_foundation_beam_explicit_bottom",
+      "type": "FGB",
+      "dimensions_mm": {
+        "width": 4000,
+        "depth": 300,
+        "height": 600
+      },
+      "bottom_policy": "include",
+      "arithmetic": "2*4*0.6 + 2*0.3*0.6 + 4*0.3 = 6.36; volume 0.72",
+      "raw": {
+        "gross_area_m2": "6.36",
+        "deduction_m2": "0",
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.72",
+        "bottom_area_m2": "1.2"
+      },
+      "rounded": {
+        "formwork_area_m2": "6.36",
+        "concrete_volume_m3": "0.720"
+      }
+    },
+    {
+      "id": "slab_decimal_half_up",
+      "type": "SLB",
+      "dimensions_mm": {
+        "width": 1005,
+        "depth": 1000,
+        "height": 100
+      },
+      "bottom_policy": "include",
+      "arithmetic": "1.005*1 = 1.005 -> half-up 1.01; 1.005*1*0.1 = 0.1005 -> half-up 0.101",
+      "raw": {
+        "gross_area_m2": "1.005",
+        "deduction_m2": "0",
+        "formwork_area_m2": "1.005",
+        "concrete_volume_m3": "0.1005",
+        "bottom_area_m2": "1.005"
+      },
+      "rounded": {
+        "formwork_area_m2": "1.01",
+        "concrete_volume_m3": "0.101"
+      }
+    }
+  ],
+  "aggregation_cases": [
+    {
+      "id": "two_half_up_slab_members",
+      "member_case": "slab_decimal_half_up",
+      "count": 2,
+      "expected": {
+        "contract_formwork_area_m2": "2.02",
+        "contract_concrete_volume_m3": "0.202",
+        "bottom_unrounded_subtotal_m2": "2.010",
+        "bottom_display_m2": "2.01"
+      },
+      "arithmetic": "Contract: 1.01 + 1.01 = 2.02; 0.101 + 0.101 = 0.202. Bottom: 1.005 + 1.005 = 2.010 -> display 2.01.",
+      "forbidden": "Do not round the raw combined formwork 2.010 to claim contract total 2.01. Do not add bottom area to formwork total."
+    }
+  ],
+  "withheld_input_cases": [
+    {
+      "id": "missing_height",
+      "change": "height absent",
+      "expected_status": "missing_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "zero_or_negative_height",
+      "change": "height 0 or -100 mm",
+      "expected_status": "missing_or_invalid_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "nonfinite_dimension",
+      "change": "width NaN or Infinity",
+      "expected_status": "invalid_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "boolean_dimension",
+      "change": "width true",
+      "expected_status": "invalid_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "unconfirmed_geometry",
+      "change": "Phase 4 match only, no independently confirmed dimensions",
+      "expected_status": "unconfirmed",
+      "expected_quantities": null
+    },
+    {
+      "id": "missing_unit",
+      "change": "dimension scale/unit unknown",
+      "expected_status": "missing_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "unknown_floor",
+      "change": "floor or vertical datum missing",
+      "expected_status": "missing_input",
+      "expected_quantities": null
+    },
+    {
+      "id": "unknown_contacts",
+      "change": "no explicit contact review, omitted contacts",
+      "expected_status": "missing_context",
+      "expected_quantities": null
+    },
+    {
+      "id": "known_contact",
+      "change": "contact to any other structural member",
+      "expected_status": "unsupported_context",
+      "expected_quantities": null
+    },
+    {
+      "id": "opening_present",
+      "change": "any opening, including 0.5 m2",
+      "expected_status": "unsupported_context",
+      "expected_quantities": null
+    },
+    {
+      "id": "nonrectangular_outline",
+      "change": "L-shaped or rotated arbitrary polygon",
+      "expected_status": "unsupported_geometry",
+      "expected_quantities": null
+    },
+    {
+      "id": "slope_unknown",
+      "change": "no confirmed no-slope state",
+      "expected_status": "missing_context",
+      "expected_quantities": null
+    },
+    {
+      "id": "stair_wedge",
+      "change": "STR type",
+      "expected_status": "unsupported_member",
+      "expected_quantities": null
+    },
+    {
+      "id": "stale_or_error",
+      "change": "source changed, stale calculation or has_error=True",
+      "expected_status": "stale_or_failed",
+      "expected_quantities": null
+    }
+  ],
+  "reference_only_not_initial_bridge": [
+    {
+      "id": "slab_opening_exact_boundary",
+      "type": "SLB",
+      "dimensions_m": {
+        "width": 5,
+        "depth": 3,
+        "height": 0.2
+      },
+      "opening_area_m2": "0.50",
+      "expected": {
+        "formwork_area_m2": "15.00",
+        "concrete_volume_m3": "3.000"
+      },
+      "arithmetic": "At 0.50 <= 0.5, no formwork or concrete deduction.",
+      "reason_withheld": "Opening support requires separate scope and evidence."
+    },
+    {
+      "id": "slab_opening_above_boundary",
+      "type": "SLB",
+      "dimensions_m": {
+        "width": 5,
+        "depth": 3,
+        "height": 0.2
+      },
+      "opening_area_m2": "0.51",
+      "expected": {
+        "formwork_area_m2": "14.49",
+        "concrete_volume_m3": "2.898"
+      },
+      "arithmetic": "15 - 0.51 = 14.49; 3 - 0.51*0.2 = 2.898.",
+      "reason_withheld": "Opening support requires separate scope and evidence."
+    },
+    {
+      "id": "wall_opening_above_boundary_free_ends",
+      "type": "WAL",
+      "dimensions_m": {
+        "width": 5,
+        "depth": 0.2,
+        "height": 3
+      },
+      "opening_area_m2": "0.51",
+      "expected": {
+        "formwork_area_m2": "30.18",
+        "concrete_volume_m3": "2.898"
+      },
+      "arithmetic": "2*5*3 + 2*0.2*3 - 2*0.51 = 30.18; 3 - 0.51*0.2 = 2.898. No reveal addition.",
+      "reason_withheld": "Opening support requires separate scope and evidence."
+    },
+    {
+      "id": "column_beam_general_exact_one",
+      "type": "COL",
+      "dimensions_m": {
+        "width": 2,
+        "depth": 2,
+        "height": 3
+      },
+      "contact_face_area_m2": "1.00",
+      "expected": {
+        "formwork_area_m2": "24.00"
+      },
+      "arithmetic": "2*(2+2)*3 = 24; general contact 1.00 is not deducted.",
+      "reason_withheld": "Connected calculation and volume ownership require geometry path."
+    },
+    {
+      "id": "column_beam_general_above_one",
+      "type": "COL",
+      "dimensions_m": {
+        "width": 2,
+        "depth": 2,
+        "height": 3
+      },
+      "contact_face_area_m2": "1.02",
+      "expected": {
+        "formwork_area_m2": "22.98"
+      },
+      "arithmetic": "24 - (0.85*1.2) = 22.98.",
+      "reason_withheld": "Connected calculation and volume ownership require geometry path."
+    },
+    {
+      "id": "contact_rounding_interpretation_disputed",
+      "type": "COL",
+      "dimensions_m": {
+        "width": 2,
+        "depth": 2,
+        "height": 3
+      },
+      "contact_face_area_m2": "1.004",
+      "standard_literal_expected": {
+        "formwork_area_m2": "23.00"
+      },
+      "current_implementation_expected": {
+        "formwork_area_m2": "24.00"
+      },
+      "arithmetic": "Literal raw test: 1.004 > 1, so 24 - 1.004 = 22.996 ->23.00. Current implementation first rounds 1.004 ->1.00 and does not deduct.",
+      "reason_withheld": "Supplied R5 excerpt does not resolve pre-threshold rounding. Do not select a new authoritative result or change formula in this task."
+    }
+  ],
+  "precision_guard_policy": "Keep existing formula outputs unchanged. Independently derive exact decimal closed-form reference values from validated decimal dimensions for every allowed member type. If contract-rounded engine area or volume differs, withhold member quantities with an explicit mismatch reason; do not substitute reference values or mark the total complete.",
+  "precision_guard_cases": [
+    {
+      "id": "large_slab_volume_half_up_guard",
+      "type": "SLB",
+      "dimensions_mm": {
+        "width": 37995,
+        "depth": 99000,
+        "height": 2500
+      },
+      "bottom_policy": "include",
+      "exact_decimal_reference": {
+        "gross_area_m2": "3761.505",
+        "deduction_m2": "0",
+        "formwork_area_m2": "3761.505",
+        "concrete_volume_m3": "9403.7625",
+        "bottom_area_m2": "3761.505"
+      },
+      "rounded_reference": {
+        "formwork_area_m2": "3761.51",
+        "concrete_volume_m3": "9403.763"
+      },
+      "arithmetic": "37.995*99 = (37.995*100)-37.995 = 3799.5-37.995 = 3761.505; *2.5 = (3761.505*5)/2 = 18807.525/2 = 9403.7625.",
+      "reported_existing_engine": {
+        "raw_concrete_volume_m3": "9403.762499999999",
+        "rounded_concrete_volume_m3": "9403.762"
+      },
+      "reported_reproduction": {
+        "source": "independent review worker",
+        "test": "backend/tests/test_geometry_quantity_adversarial.py::test_large_valid_box_float_halfway_volume_is_exact_or_withheld",
+        "reviewed_bridge_fingerprint_prefix": "076d0ca",
+        "result": "One failure and two passes in the reviewer's targeted run; not rerun by the audit worker."
+      },
+      "required_behavior": "Withhold with explicit precision-mismatch reason and null quantities when selected existing-engine rounded output disagrees. Never silently substitute the reference value.",
+      "allows_numeric_output_only_if": "The unchanged engine result agrees with every exact contract-rounded reference."
+    },
+    {
+      "id": "large_column_volume_half_up_guard_candidate",
+      "type": "COL",
+      "dimensions_mm": {
+        "width": 37995,
+        "depth": 99000,
+        "height": 2500
+      },
+      "bottom_policy": "not_applicable",
+      "exact_decimal_reference": {
+        "gross_area_m2": "684.975",
+        "deduction_m2": "0",
+        "formwork_area_m2": "684.975",
+        "concrete_volume_m3": "9403.7625",
+        "bottom_area_m2": "0"
+      },
+      "rounded_reference": {
+        "formwork_area_m2": "684.98",
+        "concrete_volume_m3": "9403.763"
+      },
+      "arithmetic": "2*(37.995+99)*2.5 = 136.995*5 = 684.975; volume equals the slab reference with the same dimensions.",
+      "reproduction_status": "Independent hand-derived candidate only; no product test executed by this audit worker.",
+      "required_behavior": "Existing engine must match independent contract rounding or member quantity is withheld. Precision guard applies to COL as well as SLB."
+    },
+    {
+      "id": "large_flat_foundation_volume_half_up_guard_candidate",
+      "type": "FND",
+      "dimensions_mm": {
+        "width": 37995,
+        "depth": 99000,
+        "height": 2500
+      },
+      "bottom_policy": "not_applicable",
+      "exact_decimal_reference": {
+        "gross_area_m2": "684.975",
+        "deduction_m2": "0",
+        "formwork_area_m2": "684.975",
+        "concrete_volume_m3": "9403.7625",
+        "bottom_area_m2": "0"
+      },
+      "rounded_reference": {
+        "formwork_area_m2": "684.98",
+        "concrete_volume_m3": "9403.763"
+      },
+      "arithmetic": "Flat independent foundation sides 2*(37.995+99)*2.5 = 684.975; volume equals the slab reference.",
+      "reproduction_status": "Independent hand-derived candidate only; no product test executed by this audit worker.",
+      "required_behavior": "Existing engine must match independent contract rounding or member quantity is withheld. No tapered/sloping foundation support implied."
+    }
+  ]
+}

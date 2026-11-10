@@ -1,0 +1,118 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/home/syou/Projects/formwork-cad/frontend[39m
+
+ [31m❯[39m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx [2m([22m[2m62 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 924[2mms[22m[39m
+     [32m✓[39m shows literal evidence only with an explicit synthetic fixture identity[32m 212[2mms[22m[39m
+     [32m✓[39m immediately removes every old detail during idle[32m 36[2mms[22m[39m
+     [32m✓[39m immediately removes every old detail during loading[32m 29[2mms[22m[39m
+     [32m✓[39m immediately removes every old detail during error[32m 28[2mms[22m[39m
+     [32m✓[39m removes old details when current identity changes: {"sessionId":"another-project-session"}[32m 22[2mms[22m[39m
+     [32m✓[39m removes old details when current identity changes: {"sessionVersion":4}[32m 25[2mms[22m[39m
+     [32m✓[39m removes old details when current identity changes: {"viewRevision":"inputs-edited"}[32m 20[2mms[22m[39m
+     [32m✓[39m removes old details when current identity changes: {"paused":true}[32m 20[2mms[22m[39m
+     [32m✓[39m rejects a late response for an old input revision even after loading ended[32m 9[2mms[22m[39m
+     [32m✓[39m rejects null or malformed identities without crashing[32m 12[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag confirmation=confirmed[32m 8[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag adoption_permitted=true[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag authority=approved[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag requires_review=false[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag independent_rereading_verified=true[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag status=stale[32m 9[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag status=ready_for_review[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag checkpoint_status=INVALIDATED[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag source_check=verified_current_operation[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe outer flag source_check=null[32m 6[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag confirmation=confirmed despite safe outer flags[32m 8[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag adoption_permitted=true despite safe outer flags[32m 10[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag authority=approved despite safe outer flags[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag requires_review=false despite safe outer flags[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag independent_rereading_verified=true despite safe outer flags[32m 6[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag status=stale despite safe outer flags[32m 7[2mms[22m[39m
+     [32m✓[39m withholds an unsafe inner flag status=ready_for_review despite safe outer flags[32m 6[2mms[22m[39m
+     [32m✓[39m never renders a non-synthetic payload under the synthetic-only privacy banner[32m 6[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: undefined[32m 8[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: null[32m 6[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: {}[32m 6[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: {"session_id":"wrong","version":3,"generation":1,"status":"PENDING","checkpoint_status":"UNCONFIRMED","request_digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","payload_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}[32m 6[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: {"session_id":"synthetic-review-session","version":3,"generation":1,"status":"APPLIED","checkpoint_status":"UNCONFIRMED","request_digest":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","payload_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}[32m 7[2mms[22m[39m
+     [32m✓[39m requires a usable real source binding: {"session_id":"synthetic-review-session","version":3,"generation":1,"status":"PENDING","checkpoint_status":"UNCONFIRMED","request_digest":"not-a-sha","payload_digest":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 9[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 6[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 7[2mms[22m[39m
+     [32m✓[39m fails closed on malformed summary/evidence instead of using previous data[32m 24[2mms[22m[39m
+     [32m✓[39m does not silently resolve a missing evidence reference to the other origin[32m 45[2mms[22m[39m
+     [32m✓[39m keeps identical evidence IDs in candidate and review origins distinct[32m 44[2mms[22m[39m
+     [32m✓[39m shows unknown values and no total even if a quantity object is supplied[32m 17[2mms[22m[39m
+     [32m✓[39m renders source text as text, never executable markup or links[32m 17[2mms[22m[39m
+     [32m✓[39m evidence selection has no HTTP, store mutation, or submission side effect[32m 68[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment production / flag 1[32m 0[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment test / flag 1[32m 0[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment undefined / flag 1[32m 0[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment development / flag undefined[32m 0[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment development / flag true[32m 0[2mms[22m[39m
+     [32m✓[39m does not expose the development route for environment development / flag 0[32m 0[2mms[22m[39m
+     [32m✓[39m allows only the explicit local development opt-in[32m 0[2mms[22m[39m
+     [32m✓[39m model never exposes unknown phase or missing envelope[32m 0[2mms[22m[39m
+     [32m✓[39m accepts a valid source-checked envelope outside synthetic-only mode[32m 14[2mms[22m[39m
+     [32m✓[39m rejects coercible non-string SHA binding: request_digest[32m 7[2mms[22m[39m
+     [32m✓[39m rejects coercible non-string SHA binding: payload_digest[32m 7[2mms[22m[39m
+     [32m✓[39m shows all owners of one source record without duplicating the record[32m 14[2mms[22m[39m
+[31m     [31m×[31m consumes actual backend serializer output: shared[39m[32m 17[2mms[22m[39m
+[31m     [31m×[31m consumes actual backend serializer output: absent[39m[32m 10[2mms[22m[39m
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m60 passed[39m[22m[90m (62)[39m
+[2m   Start at [22m 23:51:01
+[2m   Duration [22m 1.84s[2m (transform 109ms, setup 64ms, import 169ms, tests 924ms, environment 500ms)[22m
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx[2m > [22mPython-to-TypeScript backend contract and exact runtime types[2m > [22mconsumes actual backend serializer output: shared
+[31m[1mError[22m: [2mexpect([22m[31melement[31m[2m).not.toBeInTheDocument()[22m
+
+[31mexpected document not to contain element, found <p
+  class="text-sm text-amber-200"
+  role="status"
+>
+  比較観測の来歴: 
+  合成データ。原図の独立再読ではありません。
+</p> instead[31m[39m
+[36m [2m❯[22m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx:[2m247:50[22m[39m
+    [90m245|[39m         expect(display.preview!.summary.independent_rereading_verified…
+    [90m246|[39m         [34mrender[39m([33m<[39m[33mIndependentReviewPreview[39m [33m{[39m[33m...[39mprops[33m}[39m [33m/[39m[33m>[39m)[33m;[39m
+    [90m247|[39m         [34mexpect[39m(screen[33m.[39m[34mqueryByRole[39m([32m'status'[39m))[33m.[39mnot[33m.[39m[34mtoBeInTheDocument[39m()[33m;[39m
+    [90m   |[39m                                                  [31m^[39m
+    [90m248|[39m         [34mexpect[39m(screen[33m.[39m[34mgetByText[39m([32m'未確定・合計未表示'[39m))[33m.[39m[34mtoBeInTheDocument[39m()[33m;[39m
+    [90m249|[39m         [35mif[39m (key [33m===[39m [32m'absent'[39m) {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx[2m > [22mPython-to-TypeScript backend contract and exact runtime types[2m > [22mconsumes actual backend serializer output: absent
+[31m[1mError[22m: [2mexpect([22m[31melement[31m[2m).not.toBeInTheDocument()[22m
+
+[31mexpected document not to contain element, found <p
+  class="text-sm text-amber-200"
+  role="status"
+>
+  比較観測の来歴: 
+  比較観測なし。未比較です。
+</p> instead[31m[39m
+[36m [2m❯[22m src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx:[2m247:50[22m[39m
+    [90m245|[39m         expect(display.preview!.summary.independent_rereading_verified…
+    [90m246|[39m         [34mrender[39m([33m<[39m[33mIndependentReviewPreview[39m [33m{[39m[33m...[39mprops[33m}[39m [33m/[39m[33m>[39m)[33m;[39m
+    [90m247|[39m         [34mexpect[39m(screen[33m.[39m[34mqueryByRole[39m([32m'status'[39m))[33m.[39mnot[33m.[39m[34mtoBeInTheDocument[39m()[33m;[39m
+    [90m   |[39m                                                  [31m^[39m
+    [90m248|[39m         [34mexpect[39m(screen[33m.[39m[34mgetByText[39m([32m'未確定・合計未表示'[39m))[33m.[39m[34mtoBeInTheDocument[39m()[33m;[39m
+    [90m249|[39m         [35mif[39m (key [33m===[39m [32m'absent'[39m) {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+

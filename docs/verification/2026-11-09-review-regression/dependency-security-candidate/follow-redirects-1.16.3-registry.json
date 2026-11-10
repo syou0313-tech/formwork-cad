@@ -1,0 +1,107 @@
+{
+  "bugs": {
+    "url": "https://github.com/follow-redirects/follow-redirects/issues"
+  },
+  "dist": {
+    "shasum": "62b60932427f616327014a5e401e8fc5e9027e9b",
+    "tarball": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.16.3.tgz",
+    "fileCount": 7,
+    "integrity": "sha512-toOSoqN6d51Wjf1aOFJYcoVv1aND9rj/CwjLU0Vz40oDuSpWDayCeKe4JpL5NL0WdFvoOOCI3BRo69HahjbR1A==",
+    "signatures": [
+      {
+        "sig": "MEUCIQC16Df7BwtpKNSKxHPN4n+Q6ENzYovhFrdsZEieKzjLcwIgc43lR/JNuQqCZc26ouZmEd00LDwG0CVZko5L3sSZi6M=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIF6MlZZYhksmo74XQQzzId17vW5Rbshq7k6PdjHrecvZAiEArlQOc6UEJaA4/ALooZKsrXkWN+BrEkUdVoYzLWjx1Hw=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "unpackedSize": 32110
+  },
+  "main": "index.js",
+  "name": "follow-redirects",
+  "author": {
+    "url": "https://ruben.verborgh.org/",
+    "name": "Ruben Verborgh",
+    "email": "ruben@verborgh.org"
+  },
+  "engines": {
+    "node": ">=4.0"
+  },
+  "funding": [
+    {
+      "url": "https://github.com/sponsors/RubenVerborgh",
+      "type": "individual"
+    }
+  ],
+  "gitHead": "0130c9ab9296132408319cf53b5e6bd47c055510",
+  "license": "MIT",
+  "scripts": {
+    "lint": "eslint *.js test",
+    "test": "nyc mocha"
+  },
+  "_npmUser": {
+    "name": "rubenverborgh",
+    "email": "ruben@verborgh.org"
+  },
+  "homepage": "https://github.com/follow-redirects/follow-redirects",
+  "keywords": [
+    "http",
+    "https",
+    "url",
+    "redirect",
+    "client",
+    "location",
+    "utility"
+  ],
+  "repository": {
+    "url": "git+ssh://git@github.com/follow-redirects/follow-redirects.git",
+    "type": "git"
+  },
+  "_npmVersion": "11.20.0",
+  "description": "HTTP and HTTPS modules that follow redirects.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "rubenverborgh",
+      "email": "ruben@verborgh.org"
+    },
+    {
+      "name": "olalonde",
+      "email": "olalonde@gmail.com"
+    }
+  ],
+  "_nodeVersion": "26.13.0",
+  "contributors": [
+    {
+      "url": "http://www.syskall.com",
+      "name": "Olivier Lalonde",
+      "email": "olalonde@gmail.com"
+    },
+    {
+      "name": "James Talmage",
+      "email": "james@talmage.io"
+    }
+  ],
+  "_hasShrinkwrap": false,
+  "devDependencies": {
+    "nyc": "^14.1.1",
+    "lolex": "^3.1.0",
+    "mocha": "^6.0.2",
+    "eslint": "^5.16.0",
+    "express": "^4.16.4",
+    "concat-stream": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "debug": {
+      "optional": true
+    }
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/follow-redirects_1.16.3_1794156796783_0.4250067843645835",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "follow-redirects@1.16.3",
+  "version": "1.16.3"
+}

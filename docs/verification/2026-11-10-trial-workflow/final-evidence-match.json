@@ -1,0 +1,59 @@
+{
+  "checks": [
+    {
+      "record": "final-result.json",
+      "files": 383,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "render/final-result.json",
+      "files": 10,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "migration-result.json",
+      "files": 41,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "http-celery-result.json",
+      "files": 222,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "http-celery-4-regions-result.json",
+      "files": 222,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "ui-verification.json",
+      "files": 216,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "browser/results.json",
+      "files": 9,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "browser/http-results.json",
+      "files": 7,
+      "current_source_matches": true,
+      "mismatches": []
+    },
+    {
+      "record": "browser/next-results.json",
+      "files": 10,
+      "current_source_matches": true,
+      "mismatches": []
+    }
+  ],
+  "all_current": true
+}

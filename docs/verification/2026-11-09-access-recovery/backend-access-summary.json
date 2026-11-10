@@ -1,0 +1,88 @@
+{
+  "source": "backend access logs",
+  "hourly_backend_status_counts": {
+    "2026-11-09 13:00 JST": {
+      "200": 686,
+      "401": 1
+    },
+    "2026-11-09 14:00 JST": {
+      "200": 682
+    },
+    "2026-11-09 15:00 JST": {
+      "200": 681
+    }
+  },
+  "login_requests": [
+    {
+      "time_jst": "2026-11-09T12:02:37+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:02:50+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:02:52+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:02:57+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:03:03+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:03:33+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:03:34+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:03:44+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:04:00+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T12:04:05+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    },
+    {
+      "time_jst": "2026-11-09T13:03:14+09:00",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "status": 401
+    }
+  ],
+  "auth_status_counts": {
+    "401": 12,
+    "200": 6
+  },
+  "limitation": "Hourly totals include internal health checks; they do not establish public reachability."
+}

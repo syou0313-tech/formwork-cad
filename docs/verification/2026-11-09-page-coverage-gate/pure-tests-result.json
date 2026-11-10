@@ -1,0 +1,26 @@
+{
+  "exit_code": 0,
+  "database": "unreachable test-only endpoint, port 1",
+  "test_targets": [
+    "backend\\tests\\test_page_coverage_gate.py",
+    "backend\\tests\\test_quantity_safety_gate.py",
+    "backend\\tests\\test_import_reading_adoption.py",
+    "backend\\tests\\test_member_input_requirements.py",
+    "backend\\tests\\test_import_pipeline_nullsafety.py",
+    "backend\\tests\\test_import_dimension_lineage.py::test_same_symbol_is_not_sufficient_to_delete_a_member",
+    "backend\\tests\\test_import_dimension_lineage.py::test_conflicting_sections_at_same_location_are_retained_for_review",
+    "backend\\tests\\test_import_dimension_lineage.py::test_exact_duplicate_is_still_removed",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unknown_position_is_not_the_origin",
+    "backend\\tests\\test_import_dimension_lineage.py::test_matching_schedule_cannot_confirm_unknown_position",
+    "backend\\tests\\test_import_dimension_lineage.py::test_explicit_origin_anchor_and_positioned_grid_beam_keep_confidence",
+    "backend\\tests\\test_import_dimension_lineage.py::test_span_resolution_alone_does_not_prove_two_dimensional_position",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unexpanded_member_count_is_not_silently_one_member",
+    "backend\\tests\\test_import_dimension_lineage.py::test_unresolved_grid_does_not_raise_zero_confidence",
+    "backend\\tests\\test_import_dimension_lineage.py::test_invalid_numeric_input_is_rejected_before_coercion",
+    "backend\\tests\\test_calculation_input_completion.py::test_response_schema_preserves_partial_input_contract"
+  ],
+  "limitations": [
+    "Synthetic rows do not exercise actual SQL or PostGIS",
+    "HTTP/Celery/DB export acceptance not run"
+  ]
+}

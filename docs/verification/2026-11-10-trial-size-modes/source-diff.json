@@ -1,0 +1,15 @@
+{
+  "changed_existing": [
+    "frontend/src/features/reading-review/ReadingReview.test.tsx",
+    "frontend/src/features/reading-review/localTrialPreparation.ts",
+    "frontend/src/features/reading-review/LocalTrialPreparation.test.tsx",
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx",
+    "frontend/src/features/reading-review/ReadingReview.tsx"
+  ],
+  "new_files": [
+    "backend/src/services/trial_size_modes.py",
+    "backend/tests/test_trial_size_independent.py",
+    "backend/tests/test_trial_size_modes.py",
+    "frontend/src/features/reading-review/LocalTrialPreparation.independent.test.tsx"
+  ]
+}

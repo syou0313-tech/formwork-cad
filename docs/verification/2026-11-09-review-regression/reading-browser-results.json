@@ -1,0 +1,40 @@
+[
+  {
+    "width": 1366,
+    "passed": true,
+    "errors": [],
+    "requests": [
+      {
+        "url": "http://127.0.0.1:40457/",
+        "method": "GET"
+      },
+      {
+        "url": "http://127.0.0.1:40457/preview.css",
+        "method": "GET"
+      },
+      {
+        "url": "http://127.0.0.1:40457/assets/index-D3WgGsei.js",
+        "method": "GET"
+      }
+    ]
+  },
+  {
+    "width": 1920,
+    "passed": true,
+    "errors": [],
+    "requests": [
+      {
+        "url": "http://127.0.0.1:40457/",
+        "method": "GET"
+      },
+      {
+        "url": "http://127.0.0.1:40457/preview.css",
+        "method": "GET"
+      },
+      {
+        "url": "http://127.0.0.1:40457/assets/index-D3WgGsei.js",
+        "method": "GET"
+      }
+    ]
+  }
+]

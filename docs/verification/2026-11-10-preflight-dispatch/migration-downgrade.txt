@@ -1,0 +1,3 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 20261110_preflight_dispatch -> 20261110_persistent_ai_budget, Synthetic preflight fixture record; never production consent.

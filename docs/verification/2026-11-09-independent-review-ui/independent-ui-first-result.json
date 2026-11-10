@@ -1,0 +1,33 @@
+{
+  "command": [
+    "npm",
+    "test",
+    "--",
+    "--run",
+    "src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx"
+  ],
+  "exit_code": 1,
+  "source_unchanged": true,
+  "sha_before": {
+    "frontend/src/features/independent-review/IndependentReviewDemo.tsx": "0009d60f711e80b8e078fc8b74203efb8ab40b0639cd4de4857fe933e2ae71dd",
+    "frontend/src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx": "cf2c39900010c96e7d9cd9da21422f4a2e1286902ef59f7726010d40e18993c2",
+    "frontend/src/features/independent-review/IndependentReviewPreview.test.tsx": "7042dbb7b3bdcbf685b38ac09728afcff714e9d237accaa3d0508b2aeb32a6f5",
+    "frontend/src/features/independent-review/IndependentReviewPreview.tsx": "7b5bdea702e20f6622dd2549ddc6474158ad5a5a6f3de56caedf47105750b202",
+    "frontend/src/features/independent-review/independentReviewFixture.ts": "cb72bf41204395eac0374af9df5cd6c0f9054dbb7d96d4877714f5d0a3b9055c",
+    "frontend/src/features/independent-review/independentReviewGate.ts": "9c00e15ed9857a34908d40c8927531e61c722046a68b5970fa790ab36a47757d",
+    "frontend/src/features/independent-review/independentReviewModel.test.ts": "b79f0e6cc04ba5cdb3248668d1faf3bbf49907d20796a6081d895dab0b811dfe",
+    "frontend/src/features/independent-review/independentReviewModel.ts": "23de3a66d71cde1b827f87d645896a1c3e09953144e737c1f06c5e6921b0cc41",
+    "frontend/src/features/independent-review/independentReviewTypes.ts": "15fd1b39f7a2611641499d28e6566b1bb80cbf813052b6d573c082cc8045e3f9"
+  },
+  "sha_after": {
+    "frontend/src/features/independent-review/IndependentReviewDemo.tsx": "0009d60f711e80b8e078fc8b74203efb8ab40b0639cd4de4857fe933e2ae71dd",
+    "frontend/src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx": "cf2c39900010c96e7d9cd9da21422f4a2e1286902ef59f7726010d40e18993c2",
+    "frontend/src/features/independent-review/IndependentReviewPreview.test.tsx": "7042dbb7b3bdcbf685b38ac09728afcff714e9d237accaa3d0508b2aeb32a6f5",
+    "frontend/src/features/independent-review/IndependentReviewPreview.tsx": "7b5bdea702e20f6622dd2549ddc6474158ad5a5a6f3de56caedf47105750b202",
+    "frontend/src/features/independent-review/independentReviewFixture.ts": "cb72bf41204395eac0374af9df5cd6c0f9054dbb7d96d4877714f5d0a3b9055c",
+    "frontend/src/features/independent-review/independentReviewGate.ts": "9c00e15ed9857a34908d40c8927531e61c722046a68b5970fa790ab36a47757d",
+    "frontend/src/features/independent-review/independentReviewModel.test.ts": "b79f0e6cc04ba5cdb3248668d1faf3bbf49907d20796a6081d895dab0b811dfe",
+    "frontend/src/features/independent-review/independentReviewModel.ts": "23de3a66d71cde1b827f87d645896a1c3e09953144e737c1f06c5e6921b0cc41",
+    "frontend/src/features/independent-review/independentReviewTypes.ts": "15fd1b39f7a2611641499d28e6566b1bb80cbf813052b6d573c082cc8045e3f9"
+  }
+}

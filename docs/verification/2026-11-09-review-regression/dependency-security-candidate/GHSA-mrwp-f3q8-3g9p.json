@@ -1,0 +1,96 @@
+{
+  "ghsa_id": "GHSA-mrwp-f3q8-3g9p",
+  "cve_id": "CVE-2026-116689",
+  "url": "https://api.github.com/advisories/GHSA-mrwp-f3q8-3g9p",
+  "html_url": "https://github.com/advisories/GHSA-mrwp-f3q8-3g9p",
+  "summary": "follow-redirects: Cross-realm sensitiveHeaders arrays are discarded and custom credentials can follow redirects",
+  "description": "### Summary\n\nfollow-redirects 1.16.0 and 1.16.1 validate the documented sensitiveHeaders option with instanceof Array. An array created in another JavaScript realm is silently replaced with an empty list, so a caller-declared custom credential header can be forwarded to an attacker-controlled cross-origin redirect destination.\n\n### Details\n\nAffected versions\n\nThe sensitiveHeaders option was introduced in 1.16.0. Published 1.16.0 and 1.16.1 both reproduced, giving a tested affected range of 1.16.0 through 1.16.1. The source checkout was pinned at revision 46301256333c90b7faac7aa126effe72ec16d16e; the exact npm 1.16.1 artifact reproduced independently.\n\nRoot cause\n\nindex.js resets options.sensitiveHeaders when its local isArray() helper returns false. That helper uses value instanceof Array, which depends on realm identity. The same file already uses Array.isArray(options.headers), which correctly recognizes arrays across realms.\n\nSuggested remediation\n\nUse Array.isArray(value) for sensitiveHeaders, then validate and normalize each member as a header-name string. Add same-realm and node:vm cross-realm tests for cross-origin redirects, including the array-form headers representation. Verify that custom sensitive names are removed while unrelated headers remain unchanged.\n\nDuplicate review\n\nThe public advisory history contains other sensitive-header findings, including array-form headers and regular-expression handling, but focused repository searches found no report describing cross-realm validation as of 2026-10-25. A private or differently worded report may already exist.\n\n### Proof of concept\n\nStart two loopback HTTP servers. The first returns a 302 redirect to the second. Send X-API-Key and list that name in sensitiveHeaders, then compare a normal array with a genuine cross-realm array created by:\n\n```js\nconst vm = require('node:vm');\nconst sensitiveHeaders = vm.runInNewContext(`['X-API-Key']`);\n```\n\nObserved against both source and the exact npm 1.16.1 package:\n\n- Same-realm ['X-API-Key']: the redirect target did not receive the key.\n- Cross-realm ['X-API-Key']: Array.isArray(value) was true, value instanceof Array was false, and the redirect target received X-API-Key.\n- An unrelated X-Harmless header remained present in both cases.\n\nThe complete 3.5 KB loopback-only harness and raw JSON output are available privately.\n\n### Impact\n\ncustom credential disclosure. Exploitation requires a direct caller or wrapper that preserves a cross-realm sensitiveHeaders array, a custom credential listed in that option, and an attacker-controlled or compromised endpoint that returns a cross-origin redirect. The directly demonstrated result is disclosure of the custom header value, potentially exposing an API key or service token until revocation.\n\nBuilt-in Authorization, Proxy-Authorization, and Cookie protections remained effective. Exact Axios 1.20.0 with follow-redirects 1.16.1 did not reproduce because Axios normalized the array; this report does not claim that Axios is affected. No third-party service was tested.",
+  "type": "reviewed",
+  "severity": "high",
+  "repository_advisory_url": "https://api.github.com/repos/follow-redirects/follow-redirects/security-advisories/GHSA-mrwp-f3q8-3g9p",
+  "source_code_location": "https://github.com/follow-redirects/follow-redirects",
+  "identifiers": [
+    {
+      "value": "GHSA-mrwp-f3q8-3g9p",
+      "type": "GHSA"
+    },
+    {
+      "value": "CVE-2026-116689",
+      "type": "CVE"
+    }
+  ],
+  "references": [
+    "https://github.com/follow-redirects/follow-redirects/security/advisories/GHSA-mrwp-f3q8-3g9p",
+    "https://nvd.nist.gov/vuln/detail/CVE-2026-116689",
+    "https://github.com/follow-redirects/follow-redirects/commit/b0a7751e9cd64cd8eeb6ec67d2f206a9cc88d3f8",
+    "https://github.com/follow-redirects/follow-redirects/releases/tag/v1.16.2",
+    "https://github.com/advisories/GHSA-mrwp-f3q8-3g9p"
+  ],
+  "published_at": "2026-10-30T22:59:33Z",
+  "updated_at": "2026-10-30T22:59:34Z",
+  "github_reviewed_at": "2026-10-30T22:59:33Z",
+  "nvd_published_at": "2026-10-27T20:17:14Z",
+  "withdrawn_at": null,
+  "vulnerabilities": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects"
+      },
+      "vulnerable_version_range": ">= 1.16.0, <= 1.16.1",
+      "first_patched_version": "1.16.2",
+      "vulnerable_functions": []
+    }
+  ],
+  "cvss_severities": {
+    "cvss_v3": {
+      "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+      "score": 5.9
+    },
+    "cvss_v4": {
+      "vector_string": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+      "score": 8.2
+    }
+  },
+  "cwes": [
+    {
+      "cwe_id": "CWE-201",
+      "name": "Insertion of Sensitive Information Into Sent Data"
+    }
+  ],
+  "credits": [
+    {
+      "user": {
+        "login": "burythevalley",
+        "id": 273185939,
+        "node_id": "U_kgDOEEh8kw",
+        "avatar_url": "https://avatars.githubusercontent.com/u/273185939?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/burythevalley",
+        "html_url": "https://github.com/burythevalley",
+        "followers_url": "https://api.github.com/users/burythevalley/followers",
+        "following_url": "https://api.github.com/users/burythevalley/following{/other_user}",
+        "gists_url": "https://api.github.com/users/burythevalley/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/burythevalley/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/burythevalley/subscriptions",
+        "organizations_url": "https://api.github.com/users/burythevalley/orgs",
+        "repos_url": "https://api.github.com/users/burythevalley/repos",
+        "events_url": "https://api.github.com/users/burythevalley/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/burythevalley/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "finder"
+    }
+  ],
+  "comments": 1,
+  "cvss": {
+    "vector_string": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+    "score": 5.9
+  },
+  "epss": {
+    "percentage": 0.00266,
+    "percentile": 0.18733
+  }
+}

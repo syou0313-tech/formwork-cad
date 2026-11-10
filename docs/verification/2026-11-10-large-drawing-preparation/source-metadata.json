@@ -1,0 +1,68 @@
+[
+  {
+    "alias": "large_foundation",
+    "source_filename": "0241603e-dd47-4c53-bf6c-a98681520eb0.pdf",
+    "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+    "source_bytes": 798250,
+    "page_count": 1,
+    "page_index": 0,
+    "media_box_pt_decimal": [
+      "0",
+      "0",
+      "4525.50167",
+      "4833.44384"
+    ],
+    "crop_box_pt_decimal": [
+      "0",
+      "0",
+      "4525.50167",
+      "4833.44384"
+    ],
+    "rotation": 0,
+    "user_unit": "1",
+    "annotations_count": 0,
+    "metadata": {
+      "/Creator": "Matplotlib v3.11.2, https://matplotlib.org",
+      "/Producer": "Matplotlib pdf backend v3.11.2",
+      "/CreationDate": "D:20261022070913Z",
+      "/Title": "\u56f3\u97621"
+    },
+    "parser": "pypdf",
+    "parser_version": "6.6.0",
+    "source_sha256_unchanged": true,
+    "semantic_revision_confirmed": false
+  },
+  {
+    "alias": "large_slab",
+    "source_filename": "132638b7-25d1-460a-9f90-88f794cfc2b5.pdf",
+    "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+    "source_bytes": 620372,
+    "page_count": 1,
+    "page_index": 0,
+    "media_box_pt_decimal": [
+      "0",
+      "0",
+      "4525.50167",
+      "4833.44384"
+    ],
+    "crop_box_pt_decimal": [
+      "0",
+      "0",
+      "4525.50167",
+      "4833.44384"
+    ],
+    "rotation": 0,
+    "user_unit": "1",
+    "annotations_count": 0,
+    "metadata": {
+      "/Creator": "Matplotlib v3.11.2, https://matplotlib.org",
+      "/Producer": "Matplotlib pdf backend v3.11.2",
+      "/CreationDate": "D:20261022070919Z",
+      "/Title": "\u56f3\u97622"
+    },
+    "parser": "pypdf",
+    "parser_version": "6.6.0",
+    "source_sha256_unchanged": true,
+    "semantic_revision_confirmed": false
+  }
+]

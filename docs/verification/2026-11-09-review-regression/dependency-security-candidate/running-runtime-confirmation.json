@@ -1,0 +1,5 @@
+{
+  "exit": 0,
+  "stdout": "{\"nextPath\":\"/app/node_modules/next/package.json\",\"sharp\":\"not-resolvable-from-next\",\"alpine\":true,\"muslLoaders\":[\"ld-musl-x86_64.so.1\"]}\n",
+  "stderr": ""
+}

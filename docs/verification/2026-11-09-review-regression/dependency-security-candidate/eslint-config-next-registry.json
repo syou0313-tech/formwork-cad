@@ -1,0 +1,93 @@
+{
+  "bugs": {
+    "url": "https://github.com/vercel/next.js/issues"
+  },
+  "dist": {
+    "shasum": "4c49576d557ac7ffd719903a4ddc9087922c7ee1",
+    "tarball": "https://registry.npmjs.org/eslint-config-next/-/eslint-config-next-15.5.29.tgz",
+    "fileCount": 5,
+    "integrity": "sha512-44lyVuWyyuYgLeuJvuHSMcvHsfC/JLae6C2xCdi6neWAxk94vKm5qGBFmTrGQavQ2JIL2Jrll16incpNlKOJbQ==",
+    "signatures": [
+      {
+        "sig": "MEQCIE6TnWuHAcHee1vgA0YJoDUiFEj37U7Q7VTih7N423fjAiAM/gZLGrWGbdr0q5RO22YxcMfnsfF2O7x2tfdsXMJdUg==",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      },
+      {
+        "sig": "MEUCIBCKGpQOlj9nrnT+GeZWAGeHn4IS6vx7aaPXM90K64uxAiEA7t/jk5gKC9d/fqWryOgCQ8j+1GIFJ5DVxhzsWwq+HT4=",
+        "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+      }
+    ],
+    "attestations": {
+      "url": "https://registry.npmjs.org/-/npm/v1/attestations/eslint-config-next@15.5.29",
+      "provenance": {
+        "predicateType": "https://slsa.dev/provenance/v1"
+      }
+    },
+    "unpackedSize": 5018
+  },
+  "main": "index.js",
+  "name": "eslint-config-next",
+  "_from": "file:eslint-config-next-15.5.29.tgz",
+  "license": "MIT",
+  "_npmUser": {
+    "name": "GitHub Actions",
+    "email": "npm-oidc-no-reply@github.com",
+    "trustedPublisher": {
+      "id": "github",
+      "oidcConfigId": "a3966413-6aca-4040-ac27-b72adf886919"
+    }
+  },
+  "homepage": "https://nextjs.org/docs/app/api-reference/config/eslint",
+  "_resolved": "/tmp/ec755210d8367a9bc070cdee78805053/eslint-config-next-15.5.29.tgz",
+  "_integrity": "sha512-44lyVuWyyuYgLeuJvuHSMcvHsfC/JLae6C2xCdi6neWAxk94vKm5qGBFmTrGQavQ2JIL2Jrll16incpNlKOJbQ==",
+  "repository": {
+    "url": "git+https://github.com/vercel/next.js.git",
+    "directory": "packages/eslint-config-next"
+  },
+  "_npmVersion": "11.19.1",
+  "description": "ESLint configuration used by Next.js.",
+  "directories": {},
+  "maintainers": [
+    {
+      "name": "timneutkens",
+      "email": "tim@vercel.com"
+    },
+    {
+      "name": "timer",
+      "email": "timer150@gmail.com"
+    },
+    {
+      "name": "vercel-release-bot",
+      "email": "infra+release@vercel.com"
+    }
+  ],
+  "_nodeVersion": "24.22.2",
+  "dependencies": {
+    "eslint-plugin-react": "^7.37.0",
+    "eslint-plugin-import": "^2.31.0",
+    "eslint-plugin-jsx-a11y": "^6.10.0",
+    "@rushstack/eslint-patch": "^1.10.3",
+    "@next/eslint-plugin-next": "15.5.29",
+    "@typescript-eslint/parser": "^5.4.2 || ^6.0.0 || ^7.0.0 || ^8.0.0",
+    "eslint-plugin-react-hooks": "^5.0.0",
+    "eslint-import-resolver-node": "^0.3.6",
+    "@typescript-eslint/eslint-plugin": "^5.4.2 || ^6.0.0 || ^7.0.0 || ^8.0.0",
+    "eslint-import-resolver-typescript": "^3.5.2"
+  },
+  "_hasShrinkwrap": false,
+  "peerDependencies": {
+    "eslint": "^7.23.0 || ^8.0.0 || ^9.0.0",
+    "typescript": ">=3.3.1"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  },
+  "_npmOperationalInternal": {
+    "tmp": "tmp/eslint-config-next_15.5.29_1793730129974_0.5499054609031616",
+    "host": "s3://npm-registry-packages-npm-production"
+  },
+  "_id": "eslint-config-next@15.5.29",
+  "version": "15.5.29"
+}

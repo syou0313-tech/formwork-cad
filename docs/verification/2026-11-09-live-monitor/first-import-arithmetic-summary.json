@@ -1,0 +1,19 @@
+{
+  "snapshot_at": "2026-11-09T00:35:19.163533+00:00",
+  "member_count": 71,
+  "all_unconfirmed": true,
+  "positive_dimension_members": 49,
+  "saved_area_reason_comparisons": 49,
+  "saved_area_reason_matches": 49,
+  "area_rounded_component_exact_matches": 45,
+  "area_rounded_component_within_rounding_bound": 49,
+  "undetermined_contacts": 0,
+  "volume_comparisons": 49,
+  "gross_matches_dimension_product_3dp": 49,
+  "volume_proof_arithmetic_matches": 49,
+  "missing_native_solid_volume_count": 71,
+  "missing_concrete_volume_count": 71,
+  "confirmed_arithmetic_mismatches": 0,
+  "mismatches": [],
+  "limitation": "原図・配置からの独立差分数量ではない。体積の保存値が全件欠損し、保存体積との一致は検証不能。"
+}

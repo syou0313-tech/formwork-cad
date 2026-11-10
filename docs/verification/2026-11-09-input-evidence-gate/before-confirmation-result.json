@@ -1,0 +1,56 @@
+{
+  "scope": "synthetic confirmation only; no real member, no database, no external AI",
+  "cases": [
+    {
+      "unresolved_field": "dimensions.axis_assignment",
+      "can_confirm_before": true,
+      "confirmed_after": true,
+      "issues": [],
+      "raw_unresolved_retained": [
+        "dimensions.axis_assignment"
+      ]
+    },
+    {
+      "unresolved_field": "member_association",
+      "can_confirm_before": true,
+      "confirmed_after": true,
+      "issues": [],
+      "raw_unresolved_retained": [
+        "member_association"
+      ]
+    },
+    {
+      "unresolved_field": "dimension_candidates.truncated",
+      "can_confirm_before": true,
+      "confirmed_after": true,
+      "issues": [],
+      "raw_unresolved_retained": [
+        "dimension_candidates.truncated"
+      ]
+    },
+    {
+      "unresolved_field": "参照断面の候補が複数",
+      "can_confirm_before": true,
+      "confirmed_after": true,
+      "issues": [],
+      "raw_unresolved_retained": [
+        "参照断面の候補が複数"
+      ]
+    }
+  ],
+  "independent_rectangular_example": {
+    "note": "Illustrative dimensions only, not an accepted customer quantity; excludes contacts/bottom and placement",
+    "candidate_m": [
+      1.6,
+      1.6,
+      0.45
+    ],
+    "alternative_m": [
+      0.8,
+      1.6,
+      0.45
+    ],
+    "candidate_volume_m3": 1.1520000000000004,
+    "alternative_volume_m3": 0.5760000000000002
+  }
+}

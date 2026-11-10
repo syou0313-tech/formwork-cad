@@ -1,0 +1,17 @@
+{
+  "kind": "exact_current_function_offline_reproduction",
+  "database_access": false,
+  "source_sha256": "bec1e1fabc26cb509114b304d4395449be8d8ef494d8b09dd025ca6168c5f570",
+  "source": "backend/src/services/import_pipeline_service.py:592",
+  "from_to_present": true,
+  "unsupported_direction": null,
+  "output_dimensions_m": [
+    0.4,
+    0.6,
+    0.6
+  ],
+  "all_dimensions_positive": true,
+  "span_marked_unknown": false,
+  "reproduced": true,
+  "cause": "from_grid/to_grid present chooses resolver; unknown direction returns original cross-section values without unresolved-span fallback"
+}

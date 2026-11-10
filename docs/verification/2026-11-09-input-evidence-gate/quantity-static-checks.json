@@ -1,0 +1,14 @@
+{
+  "syntax": "passed",
+  "ruff_critical_exit": 0,
+  "files": [
+    "backend/src/services/quantity_validation.py",
+    "backend/src/services/calculation_service.py",
+    "backend/src/services/estimation_service.py",
+    "backend/src/services/quantity_read_service.py",
+    "backend/src/services/calculation_scope_review.py",
+    "backend/src/api/projects.py",
+    "backend/tests/test_input_evidence_quantities.py"
+  ],
+  "limitation": "Focused critical Python rules, not full lint."
+}

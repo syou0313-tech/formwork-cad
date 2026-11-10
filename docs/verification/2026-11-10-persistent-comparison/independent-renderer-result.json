@@ -1,0 +1,9 @@
+{
+  "exit_code": 0,
+  "source_unchanged": true,
+  "sha256": {
+    "clipped_renderer.py": "3dc505fbb9d4e313687bf6e017612cd8f2bff6d47cb509eecf1a2cc61324b1ab",
+    "test_clipped_renderer.py": "a170ed41416b99ee4483dfce81ecce759ed4006f97f64edc3f2d41d6e997057b",
+    "test_clipped_renderer_independent.py": "750c4a07eb28f58fc510f2a66abe1d3bb6a6a6cf91a5e556696778f2d6dc3f5c"
+  }
+}

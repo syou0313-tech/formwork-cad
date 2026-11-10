@@ -1,0 +1,17 @@
+{
+  "stage_baseline_available": false,
+  "claim": "These files were not edited by this worker; current hashes only, not an independently verified start/end comparison.",
+  "files": {
+    "package.json": "9af88f55b84aedf5b41d18f0872f6a94a9638136ba76f605ddfbe6db3d2b0f0a",
+    "package-lock.json": "94857c717717946e17a6f9e8728e3d4ecb2fe640ef2757fd9a409d6c2b32640b",
+    "tsconfig.json": "a3437eea845275280f8a888f9267838d95a1b2d055451fd411e7ca8956f6b04d",
+    "next-env.d.ts": "85ae5aee75f011967cf2d25cbc342f62d69314e9d925f7f4aa3456fc2cffcca6",
+    "src/app/login/page.tsx": "6fdfc93f538b072cd519a1def9665611a23544f848bbafefb9b9d539313ebc49",
+    "src/app/login/page.test.tsx": "159a61abe5d5306a8bba91ad16edc33816372986459bb4ba820034c5cc03f388",
+    ".next/types/routes.d.ts": "db9ba3a94eb30c6426771d58f966c83feef8094ec60e6a1da7f69c772cdc0818",
+    ".next/types/validator.ts": "9781493a69616f20ffa2d731790bf0152a523f21e982978dce078df75f1deef6",
+    ".next/types/app/api/auth/login/route.ts": "dca9c6a163008428a014bccdeb66b03d0b2af5bae1bee0a06ef842ac63630b95",
+    ".next/types/app/api/auth/logout/route.ts": "7850a5ab40e1b2e0f847ba6e546dfd01e39ac8b1c43eb38604cd07541bf7e1de",
+    ".next/types/app/api/auth/me/route.ts": "a2c4955ccac1cb3e98c3ecba9b2532705a00aca42722db9b24e1e5793e39222d"
+  }
+}

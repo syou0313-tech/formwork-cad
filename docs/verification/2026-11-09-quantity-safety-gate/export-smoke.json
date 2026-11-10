@@ -1,0 +1,15 @@
+{
+  "kind": "product serializers with synthetic row input, not HTTP/DB acceptance",
+  "pdf_pages": 1,
+  "pdf_missing_label_and_reason": true,
+  "excel_missing_numeric_cells_blank": true,
+  "completion": {
+    "status": "partial",
+    "calculated_count": 1,
+    "excluded_count": 1,
+    "unconfirmed_count": 0
+  },
+  "total_concrete_volume": 0.001,
+  "database_write_calls": 0,
+  "pdf_visual_review": "Page 1 inspected: missing quantities are labeled uncalculated with reason; no clipping observed."
+}

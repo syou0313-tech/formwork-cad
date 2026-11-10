@@ -1,0 +1,32 @@
+{
+  "source": "Main agent reran /tmp/formwork-login-readonly-audit-20261109.py via docker exec -i formwork-backend-dev python -",
+  "transaction_read_only": "on",
+  "identified_target_count": 1,
+  "new_authentication_requests_sent": 0,
+  "raw_credentials_or_hashes_saved": false,
+  "observed_login_count": 11,
+  "target_email_matches": 11,
+  "unique_registered_account_matches": 11,
+  "active_account_matches": 11,
+  "password_matches_store": 0,
+  "http_status_counts": {"401": 11},
+  "capture_request_start_times_utc": [
+    "2026-11-09T03:02:36Z",
+    "2026-11-09T03:02:50Z",
+    "2026-11-09T03:02:52Z",
+    "2026-11-09T03:02:57Z",
+    "2026-11-09T03:03:03Z",
+    "2026-11-09T03:03:32Z",
+    "2026-11-09T03:03:34Z",
+    "2026-11-09T03:03:44Z",
+    "2026-11-09T03:03:59Z",
+    "2026-11-09T03:04:04Z",
+    "2026-11-09T04:03:14Z"
+  ],
+  "limitations": [
+    "Only captures retained by ngrok at audit time were compared; no inference about missing requests.",
+    "Submitted credentials and stored hashes were compared in memory only, and were not printed or copied.",
+    "No password reset, account update, customer login attempt, or customer message was performed.",
+    "The user reported approximately 14:00 JST; the observed login failures end at 13:03:14 JST."
+  ]
+}

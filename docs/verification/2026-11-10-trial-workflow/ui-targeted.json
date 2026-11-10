@@ -1,0 +1,12 @@
+{
+  "exit_code": 0,
+  "workspace": "/tmp/formwork-ui-targeted-9c7jantv",
+  "source_hashes": {
+    "src/features/reading-review/LocalTrialWorkflow.tsx": "aa97484ec1002c84018984986c6b36a7991483359859390103e386958df4435f",
+    "src/features/reading-review/LocalTrialWorkflow.test.tsx": "1b37a5b4421c4188499da9e0ac2184a2cd3d4f095bc5d5ffbe910a80517ef893",
+    "src/features/reading-review/LocalTrialPreparation.tsx": "ade07ad5cb916ec60bdef48cc6072162c0b74d38f93c33b3e4a8e03e688af6d6",
+    "src/features/reading-review/LocalTrialPreparation.test.tsx": "10054f98bdb3a4673b2fc6b35d3a89c1bf1f766b9c75bc3274cfd1fe86940a8a"
+  },
+  "source_matches": true,
+  "snapshot_matches": true
+}

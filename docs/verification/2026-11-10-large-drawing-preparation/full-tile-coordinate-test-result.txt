@@ -1,0 +1,10 @@
+test_detect_gap_or_edge_loss (test_full_tile_coordinate_plan.FullTileGeometryTests.test_detect_gap_or_edge_loss) ... ok
+test_exact_pixel_extent (test_full_tile_coordinate_plan.FullTileGeometryTests.test_exact_pixel_extent) ... ok
+test_full_record_and_core_coverage (test_full_tile_coordinate_plan.FullTileGeometryTests.test_full_record_and_core_coverage) ... ok
+test_reproducible_json_and_not_executable (test_full_tile_coordinate_plan.FullTileGeometryTests.test_reproducible_json_and_not_executable) ... ok
+test_right_bottom_exact_pdf_clip (test_full_tile_coordinate_plan.FullTileGeometryTests.test_right_bottom_exact_pdf_clip) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.008s
+
+OK

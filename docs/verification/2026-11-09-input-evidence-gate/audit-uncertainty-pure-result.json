@@ -1,0 +1,16 @@
+{
+  "exit_code": 0,
+  "duration_seconds": 7.984,
+  "command": [
+    "python",
+    "-m",
+    "pytest",
+    "--noconftest",
+    "-p",
+    "no:cacheprovider",
+    "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_audit_report_uncertainty.py",
+    "-q",
+    "--junitxml=\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\docs\\verification\\2026-11-09-input-evidence-gate\\audit-uncertainty-pure-junit.xml"
+  ],
+  "scope": "pure synthetic DB and actual PDF extraction; no conftest, no DB connection"
+}

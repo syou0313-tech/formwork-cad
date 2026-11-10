@@ -1,0 +1,20 @@
+{
+  "command": [
+    "python3",
+    "-B",
+    "backend/tests/test_local_trial_contract_independent.py",
+    "-v"
+  ],
+  "exit_code": 0,
+  "source_unchanged": true,
+  "sha256": {
+    "backend/src/services/local_trial_contract.py": "83ff4fe5b851a4a85d6feb2f71c1ad9b72496fc6ba83e3743937886d58c80c5a",
+    "backend/tests/test_local_trial_contract.py": "00beeecb4d17081ce3cd5b56a6dd819bed34427eae3715b8c717193ad73bdd1e",
+    "backend/tests/test_local_trial_contract_independent.py": "29932092764fd5841d9549c88829bad505668cb5d9439259af01534efcc1b40f"
+  },
+  "ast_files": [
+    "backend/src/services/local_trial_contract.py",
+    "backend/tests/test_local_trial_contract.py",
+    "backend/tests/test_local_trial_contract_independent.py"
+  ]
+}

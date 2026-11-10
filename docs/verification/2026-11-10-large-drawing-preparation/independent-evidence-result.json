@@ -1,0 +1,68 @@
+{
+  "status": "passed",
+  "source_hashes": {
+    "source-metadata.json": "503ba88c807a911f0d0ae250d729edde67f9752ea5ca65dbe8a7271ae0aa4e55",
+    "local-clip-evidence.json": "06331fe1d612a72cdb885760959c21d741d3ed32c03a95e6d37663cddae677fa",
+    "annotation-manifest.json": "13fa725cda30421495a575a5128ae51078df13997dc4777166e9411d2daabef0",
+    "annotation-schema.json": "3991b9fc445bdc2b45dc02790b1c5da30e550206bf409ea4a60b0e5f5d12c485",
+    "cost-plan.json": "d7962b4010e28b93d6c5b9bc9187baf06b5f366f6494f135f0e5cbcca869adf7",
+    "cost-plan.md": "e3a162669dc13221558bfec5eca64e78fe44d6f00b992d8d0f2ad460b51b49a2",
+    "prepared-fake-request.md": "70894b4070b6af9e3587ab579c8e2b7976f4b7808773f97dfa27f4432d8369da"
+  },
+  "arithmetic": [
+    {
+      "name": "roi_smoke_4_regions_extract_and_reread",
+      "independent_total": "4.800512",
+      "attempts": 12,
+      "cap_sufficient": true
+    },
+    {
+      "name": "two_pages_one_extract_and_one_independent_reread",
+      "independent_total": "194.420736",
+      "attempts": 486,
+      "cap_sufficient": true
+    },
+    {
+      "name": "four_arm_two_repetitions_illustrative_1_1_3_4_pass_envelope",
+      "independent_total": "1741.160448",
+      "attempts": 4212,
+      "cap_sufficient": true
+    },
+    {
+      "name": "roi_existing_65536_output_4_attempts_WARNING",
+      "independent_total": "121.110528",
+      "attempts": 48,
+      "cap_sufficient": false
+    }
+  ],
+  "geometry": [
+    {
+      "alias": "large_foundation",
+      "extent": [
+        12571,
+        13427
+      ],
+      "planned_tiles": 81,
+      "rendered_union_pixels": 6422528,
+      "expected_page_pixels": 168790817,
+      "partial_fraction": "0.03805022165394222838556436397"
+    },
+    {
+      "alias": "large_slab",
+      "extent": [
+        12571,
+        13427
+      ],
+      "planned_tiles": 81,
+      "rendered_union_pixels": 6422528,
+      "expected_page_pixels": 168790817,
+      "partial_fraction": "0.03805022165394222838556436397"
+    }
+  ],
+  "annotation_bindings_checked": 8,
+  "literal_visual_crosscheck": "8 of 8 agree; whitespace normalized; no semantics adjudicated",
+  "actual_provider_calls": 0,
+  "price_source_verification": "Rate values taken from producer official-source research; independent review recomputes arithmetic, not a second live tariff retrieval.",
+  "full_render_verified": false,
+  "business_truth_approved": false
+}

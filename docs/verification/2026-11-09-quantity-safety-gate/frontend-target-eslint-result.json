@@ -1,0 +1,8 @@
+{
+  "exit_code": 0,
+  "seconds": 34.42,
+  "targets": [
+    "src/app/projects/page.tsx",
+    "src/app/projects/page.test.tsx"
+  ]
+}

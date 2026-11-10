@@ -1,0 +1,13 @@
+{
+  "command": "docker run --rm --network none --read-only --tmpfs /tmp --name fw-tile-contract-test-20261109 --mount type=bind,source=/home/syou/Projects/formwork-cad/backend,target=/app,readonly --workdir /app -e DATABASE_URL=postgresql+asyncpg://test:test@127.0.0.1:1/formwork_test_tile_contract -e DEBUG=true -e JWT_SECRET_KEY=synthetic-only -e GEMINI_API_KEY= -e ANTHROPIC_API_KEY= -e OPENAI_API_KEY= -e PYTHONDONTWRITEBYTECODE=1 --entrypoint python formwork-cad-backend -B -m pytest tests/test_tile_reading_contract.py tests/test_tiled_extraction_service.py -q -p no:cacheprovider",
+  "exit_code": 0,
+  "passed": 88,
+  "new_cases": 24,
+  "warnings": 2,
+  "duration_seconds": 1.06,
+  "verification": "Synthetic no DB/AI/network. No HTTP/Celery or live drawing verification. AST parse and scoped diff --check passed.",
+  "sha256": {
+    "backend/src/services/tiled_extraction_service.py": "9a85706e0ce98576ab5859e00ae79f9b02cda178880130a1c92d0c0929d901b6",
+    "backend/tests/test_tile_reading_contract.py": "7c2141b6b1307c5d28fbae826904f3464450a8de30e40af216c9fa71d8942668"
+  }
+}

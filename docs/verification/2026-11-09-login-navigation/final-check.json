@@ -1,0 +1,20 @@
+{
+  "source_hashes_match": true,
+  "final_browser_passed": 4,
+  "final_browser_total": 4,
+  "page_errors": 0,
+  "unexpected_api_writes": 0,
+  "before_browser_passed": 2,
+  "before_browser_failed": 2,
+  "temporary_port_3839_closed": true,
+  "temporary_port_3840_closed": true,
+  "public_frontend_image": "sha256:7465d54532bec8ed86acdc4fed0648d1aa92afb6d7cf0267d003038bdc280061",
+  "public_frontend_started_at": "2026-11-08T04:41:36.696048688Z",
+  "public_login_status": 200,
+  "public_health_status": 200,
+  "public_health": {
+    "status": "healthy",
+    "db": "connected"
+  },
+  "candidate_image": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822"
+}

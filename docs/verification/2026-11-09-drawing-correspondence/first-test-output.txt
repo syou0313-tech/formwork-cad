@@ -1,0 +1,605 @@
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 35%]
+........................................................................ [ 47%]
+........................................................................ [ 58%]
+........................................................................ [ 70%]
+.......................................................................F [ 82%]
+FFFFFFFFFFFFFFFFFFFFFFF................................................. [ 94%]
+...................................                                      [100%]
+=================================== FAILURES ===================================
+__ test_real_linked_rows_allow_only_unconfirmed_detached_proposal_and_replay ___
+tests/test_drawing_correspondence_adapter.py:165: in test_real_linked_rows_allow_only_unconfirmed_detached_proposal_and_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ test_every_linked_source_is_rechecked_on_explicit_replay[sha-0] ________
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ test_every_linked_source_is_rechecked_on_explicit_replay[sha-1] ________
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_every_linked_source_is_rechecked_on_explicit_replay[pages-0] _______
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_every_linked_source_is_rechecked_on_explicit_replay[pages-1] _______
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+___ test_every_linked_source_is_rechecked_on_explicit_replay[missing_hash-0] ___
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+___ test_every_linked_source_is_rechecked_on_explicit_replay[missing_hash-1] ___
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____ test_every_linked_source_is_rechecked_on_explicit_replay[deleted-0] ______
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____ test_every_linked_source_is_rechecked_on_explicit_replay[deleted-1] ______
+tests/test_drawing_correspondence_adapter.py:193: in test_every_linked_source_is_rechecked_on_explicit_replay
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+________ test_replay_rechecks_authority_and_project_approval[inactive] _________
+tests/test_drawing_correspondence_adapter.py:214: in test_replay_rechecks_authority_and_project_approval
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_________ test_replay_rechecks_authority_and_project_approval[viewer] __________
+tests/test_drawing_correspondence_adapter.py:214: in test_replay_rechecks_authority_and_project_approval
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+____ test_replay_rechecks_authority_and_project_approval[project_approved] _____
+tests/test_drawing_correspondence_adapter.py:214: in test_replay_rechecks_authority_and_project_approval
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+__ test_request_scope_cannot_substitute_an_unknown_authority[organization_id] __
+tests/test_drawing_correspondence_adapter.py:235: in test_request_scope_cannot_substitute_an_unknown_authority
+    await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.actor_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+____ test_request_scope_cannot_substitute_an_unknown_authority[project_id] _____
+tests/test_drawing_correspondence_adapter.py:235: in test_request_scope_cannot_substitute_an_unknown_authority
+    await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____ test_request_scope_cannot_substitute_an_unknown_authority[floor_id] ______
+tests/test_drawing_correspondence_adapter.py:235: in test_request_scope_cannot_substitute_an_unknown_authority
+    await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____ test_request_scope_cannot_substitute_an_unknown_authority[actor_id] ______
+tests/test_drawing_correspondence_adapter.py:235: in test_request_scope_cannot_substitute_an_unknown_authority
+    await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_same_organization_drawing_from_another_project_is_not_allowed ______
+tests/test_drawing_correspondence_adapter.py:241: in test_same_organization_drawing_from_another_project_is_not_allowed
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+__________ test_other_organization_actor_cannot_read_linked_proposal ___________
+tests/test_drawing_correspondence_adapter.py:257: in test_other_organization_actor_cannot_read_linked_proposal
+    await adapter.propose(**{**scope, "actor_id": other_user.id}, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_replay_does_not_accept_self_consistent_forged_digest[review] _______
+tests/test_drawing_correspondence_adapter.py:264: in test_replay_does_not_accept_self_consistent_forged_digest
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_replay_does_not_accept_self_consistent_forged_digest[payload] ______
+tests/test_drawing_correspondence_adapter.py:264: in test_replay_does_not_accept_self_consistent_forged_digest
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ test_replay_does_not_accept_self_consistent_forged_digest[scope] _______
+tests/test_drawing_correspondence_adapter.py:264: in test_replay_does_not_accept_self_consistent_forged_digest
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_replay_does_not_accept_self_consistent_forged_digest[version] ______
+tests/test_drawing_correspondence_adapter.py:264: in test_replay_does_not_accept_self_consistent_forged_digest
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ test_replay_does_not_accept_self_consistent_forged_digest[extra] _______
+tests/test_drawing_correspondence_adapter.py:264: in test_replay_does_not_accept_self_consistent_forged_digest
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_______ test_human_changed_original_request_does_not_reuse_old_proposal ________
+tests/test_drawing_correspondence_adapter.py:284: in test_human_changed_original_request_does_not_reuse_old_proposal
+    artifact = await adapter.propose(**scope, request=request)
+src/services/drawing_correspondence_adapter.py:186: in propose
+    scope = self._scope_ids(organization_id=organization_id, project_id=project_id,
+src/services/drawing_correspondence_adapter.py:120: in _scope_ids
+    return {
+src/services/drawing_correspondence_adapter.py:121: in <dictcomp>
+    key: _uuid(value, "$.scope." + key)
+src/services/drawing_correspondence_adapter.py:53: in _uuid
+    _fail("invalid_database_id", path)
+src/services/drawing_correspondence_adapter.py:46: in _fail
+    raise HarnessContractError(code, path)
+E   src.services.import_harness_contract.HarnessContractError: invalid_database_id at $.scope.organization_id
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+--------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+=============================== warnings summary ===============================
+../usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254
+  /usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254: FutureWarning: You are using a Python version (3.11.16) which Google will stop supporting in new releases of google.api_core once it reaches its end of life (2027-10-24). Please upgrade to the latest Python version, or at least Python 3.12, to continue receiving updates for google.api_core past that date.
+    warnings.warn(message, FutureWarning)
+
+src/services/gemini_service.py:16
+  /app/src/services/gemini_service.py:16: FutureWarning: 
+  
+  All support for the `google.generativeai` package has ended. It will no longer be receiving 
+  updates or bug fixes. Please switch to the `google.genai` package as soon as possible.
+  See README for more details:
+  
+  https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/README.md
+  
+    import google.generativeai as genai
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_drawing_correspondence_adapter.py::test_real_linked_rows_allow_only_unconfirmed_detached_proposal_and_replay
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[sha-0]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[sha-1]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[pages-0]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[pages-1]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[missing_hash-0]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[missing_hash-1]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[deleted-0]
+FAILED tests/test_drawing_correspondence_adapter.py::test_every_linked_source_is_rechecked_on_explicit_replay[deleted-1]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_rechecks_authority_and_project_approval[inactive]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_rechecks_authority_and_project_approval[viewer]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_rechecks_authority_and_project_approval[project_approved]
+FAILED tests/test_drawing_correspondence_adapter.py::test_request_scope_cannot_substitute_an_unknown_authority[organization_id]
+FAILED tests/test_drawing_correspondence_adapter.py::test_request_scope_cannot_substitute_an_unknown_authority[project_id]
+FAILED tests/test_drawing_correspondence_adapter.py::test_request_scope_cannot_substitute_an_unknown_authority[floor_id]
+FAILED tests/test_drawing_correspondence_adapter.py::test_request_scope_cannot_substitute_an_unknown_authority[actor_id]
+FAILED tests/test_drawing_correspondence_adapter.py::test_same_organization_drawing_from_another_project_is_not_allowed
+FAILED tests/test_drawing_correspondence_adapter.py::test_other_organization_actor_cannot_read_linked_proposal
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_does_not_accept_self_consistent_forged_digest[review]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_does_not_accept_self_consistent_forged_digest[payload]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_does_not_accept_self_consistent_forged_digest[scope]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_does_not_accept_self_consistent_forged_digest[version]
+FAILED tests/test_drawing_correspondence_adapter.py::test_replay_does_not_accept_self_consistent_forged_digest[extra]
+FAILED tests/test_drawing_correspondence_adapter.py::test_human_changed_original_request_does_not_reuse_old_proposal
+24 failed, 587 passed, 2 warnings in 49.16s

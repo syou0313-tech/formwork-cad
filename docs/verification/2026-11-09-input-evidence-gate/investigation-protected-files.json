@@ -1,0 +1,13 @@
+{
+  "all_unchanged": true,
+  "files": {
+    "backend/src/services/member_input_review.py": true,
+    "backend/src/services/extraction_validation_service.py": true,
+    "backend/src/services/calculation_service.py": true,
+    "backend/src/services/estimation_service.py": true,
+    "backend/src/services/calculation_scope_review.py": true,
+    "backend/src/services/quantity_read_service.py": true,
+    "backend/src/api/members.py": true,
+    "frontend/src/types/inputReview.ts": true
+  }
+}

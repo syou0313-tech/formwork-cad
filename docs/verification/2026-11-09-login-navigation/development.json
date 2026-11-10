@@ -1,0 +1,191 @@
+{
+  "base": "http://localhost:3839",
+  "results": [
+    {
+      "width": 1366,
+      "entry": "home",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    },
+    {
+      "width": 1366,
+      "entry": "direct",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    },
+    {
+      "width": 1920,
+      "entry": "home",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/health",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    },
+    {
+      "width": 1920,
+      "entry": "direct",
+      "passed": true,
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/login",
+          "document": true
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "POST",
+          "path": "/api/auth/login",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/projects",
+          "document": true
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects",
+          "document": false
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me",
+          "document": false
+        }
+      ],
+      "pageErrors": [],
+      "unexpectedWrites": []
+    }
+  ]
+}

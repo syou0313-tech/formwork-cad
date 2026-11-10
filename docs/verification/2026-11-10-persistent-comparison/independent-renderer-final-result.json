@@ -1,0 +1,11 @@
+{
+  "exit_code": 0,
+  "source_unchanged": true,
+  "sha256": {
+    "clipped_renderer.py": "364faad1fa2ed054859f048b4c200cd39f105d4fdc934da36757e5210a7bf4b1",
+    "test_clipped_renderer.py": "53081fc5fbb06b1586aa81a3e4285000a78ae426d61352a948cba18ff2d1fcb7",
+    "test_clipped_renderer_independent.py": "fea0dddee49030da11b31ccf4247c657efb244c61ffc244688444002eb728bc7",
+    "windows_pdf_metadata.py": "a2389f04f7ce79922e178bd52b50a8f70e7ebb298b11f08473be088228d0e85b",
+    "test_windows_clip_bridge.py": "1c33b8882c5740dfa09bf8cb92aed5621ed5474a5b3c2644f337ee3f2651ec2b"
+  }
+}

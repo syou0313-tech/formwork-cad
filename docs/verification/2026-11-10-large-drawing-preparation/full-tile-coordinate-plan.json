@@ -1,0 +1,4780 @@
+{
+  "schema_version": "large-drawing-full-tile-plan-v1",
+  "source_metadata_sha256": "503ba88c807a911f0d0ae250d729edde67f9752ea5ca65dbe8a7271ae0aa4e55",
+  "dpi": 200,
+  "tile_side_px": 1792,
+  "overlap_px": 320,
+  "stride_px": 1472,
+  "pixel_convention": "top-left origin; [x0,y0,x1,y1) integer half-open; raster extent ceil(exact PDF size*dpi/72)",
+  "pdf_convention": "bottom-left coordinates; clipped to exact CropBox; rational strings avoid binary float",
+  "edge_padding": "ceil raster edge may extend past exact PDF edge by less than one pixel; PDF clip is clamped",
+  "core_ownership": "split overlap at midpoint; Cartesian disjoint cores partition whole expected raster",
+  "total_tile_count": 162,
+  "pages": [
+    {
+      "source_alias": "large_foundation",
+      "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+      "page_index": 0,
+      "crop_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "rotation": 0,
+      "user_unit": "1",
+      "expected_pixel_extent": [
+        12571,
+        13427
+      ],
+      "exact_unrounded_pixel_extent": [
+        "452550167/36000",
+        "15104512/1125"
+      ],
+      "grid": [
+        9,
+        9
+      ],
+      "tile_count": 81,
+      "tile_coordinates": [
+        {
+          "tile_id": "large_foundation-r0-c0",
+          "row": 0,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            0,
+            1792,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            0,
+            1632,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "13088512/3125",
+            "16128/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c1",
+          "row": 0,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            0,
+            3264,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            0,
+            3104,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "13088512/3125",
+            "29376/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c2",
+          "row": 0,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            0,
+            4736,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            0,
+            4576,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "13088512/3125",
+            "42624/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c3",
+          "row": 0,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            0,
+            6208,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            0,
+            6048,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "13088512/3125",
+            "55872/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c4",
+          "row": 0,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            0,
+            7680,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            0,
+            7520,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "13088512/3125",
+            "13824/5",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c5",
+          "row": 0,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            0,
+            9152,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            0,
+            8992,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "13088512/3125",
+            "82368/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c6",
+          "row": 0,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            0,
+            10624,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            0,
+            10464,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "13088512/3125",
+            "95616/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c7",
+          "row": 0,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            0,
+            12096,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            0,
+            11936,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "13088512/3125",
+            "108864/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r0-c8",
+          "row": 0,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            0,
+            12571,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            0,
+            12571,
+            1632
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "13088512/3125",
+            "452550167/100000",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c0",
+          "row": 1,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            1472,
+            1792,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            1632,
+            1632,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "11432512/3125",
+            "16128/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c1",
+          "row": 1,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            1472,
+            3264,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            1632,
+            3104,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "11432512/3125",
+            "29376/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c2",
+          "row": 1,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            1472,
+            4736,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            1632,
+            4576,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "11432512/3125",
+            "42624/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c3",
+          "row": 1,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            1472,
+            6208,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            1632,
+            6048,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "11432512/3125",
+            "55872/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c4",
+          "row": 1,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            1472,
+            7680,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            1632,
+            7520,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "11432512/3125",
+            "13824/5",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c5",
+          "row": 1,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            1472,
+            9152,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            1632,
+            8992,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "11432512/3125",
+            "82368/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c6",
+          "row": 1,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            1472,
+            10624,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            1632,
+            10464,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "11432512/3125",
+            "95616/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c7",
+          "row": 1,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            1472,
+            12096,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            1632,
+            11936,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "11432512/3125",
+            "108864/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r1-c8",
+          "row": 1,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            1472,
+            12571,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            1632,
+            12571,
+            3104
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "11432512/3125",
+            "452550167/100000",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c0",
+          "row": 2,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            2944,
+            1792,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            3104,
+            1632,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "9776512/3125",
+            "16128/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c1",
+          "row": 2,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            2944,
+            3264,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            3104,
+            3104,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "9776512/3125",
+            "29376/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c2",
+          "row": 2,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            2944,
+            4736,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            3104,
+            4576,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "9776512/3125",
+            "42624/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c3",
+          "row": 2,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            2944,
+            6208,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            3104,
+            6048,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "9776512/3125",
+            "55872/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c4",
+          "row": 2,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            2944,
+            7680,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            3104,
+            7520,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "9776512/3125",
+            "13824/5",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c5",
+          "row": 2,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            2944,
+            9152,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            3104,
+            8992,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "9776512/3125",
+            "82368/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c6",
+          "row": 2,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            2944,
+            10624,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            3104,
+            10464,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "9776512/3125",
+            "95616/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c7",
+          "row": 2,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            2944,
+            12096,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            3104,
+            11936,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "9776512/3125",
+            "108864/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r2-c8",
+          "row": 2,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            2944,
+            12571,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            3104,
+            12571,
+            4576
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "9776512/3125",
+            "452550167/100000",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c0",
+          "row": 3,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            4416,
+            1792,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            4576,
+            1632,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "8120512/3125",
+            "16128/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c1",
+          "row": 3,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            4416,
+            3264,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            4576,
+            3104,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "8120512/3125",
+            "29376/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c2",
+          "row": 3,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            4416,
+            4736,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            4576,
+            4576,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "8120512/3125",
+            "42624/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c3",
+          "row": 3,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            4416,
+            6208,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            4576,
+            6048,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "8120512/3125",
+            "55872/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c4",
+          "row": 3,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            4416,
+            7680,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            4576,
+            7520,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "8120512/3125",
+            "13824/5",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c5",
+          "row": 3,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            4416,
+            9152,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            4576,
+            8992,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "8120512/3125",
+            "82368/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c6",
+          "row": 3,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            4416,
+            10624,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            4576,
+            10464,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "8120512/3125",
+            "95616/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c7",
+          "row": 3,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            4416,
+            12096,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            4576,
+            11936,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "8120512/3125",
+            "108864/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r3-c8",
+          "row": 3,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            4416,
+            12571,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            4576,
+            12571,
+            6048
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "8120512/3125",
+            "452550167/100000",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c0",
+          "row": 4,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            5888,
+            1792,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            6048,
+            1632,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "6464512/3125",
+            "16128/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c1",
+          "row": 4,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            5888,
+            3264,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            6048,
+            3104,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "6464512/3125",
+            "29376/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c2",
+          "row": 4,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            5888,
+            4736,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            6048,
+            4576,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "6464512/3125",
+            "42624/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c3",
+          "row": 4,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            5888,
+            6208,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            6048,
+            6048,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "6464512/3125",
+            "55872/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c4",
+          "row": 4,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            5888,
+            7680,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            6048,
+            7520,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "6464512/3125",
+            "13824/5",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c5",
+          "row": 4,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            5888,
+            9152,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            6048,
+            8992,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "6464512/3125",
+            "82368/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c6",
+          "row": 4,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            5888,
+            10624,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            6048,
+            10464,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "6464512/3125",
+            "95616/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c7",
+          "row": 4,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            5888,
+            12096,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            6048,
+            11936,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "6464512/3125",
+            "108864/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r4-c8",
+          "row": 4,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            5888,
+            12571,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            6048,
+            12571,
+            7520
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "6464512/3125",
+            "452550167/100000",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c0",
+          "row": 5,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            7360,
+            1792,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            7520,
+            1632,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "4808512/3125",
+            "16128/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c1",
+          "row": 5,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            7360,
+            3264,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            7520,
+            3104,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "4808512/3125",
+            "29376/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c2",
+          "row": 5,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            7360,
+            4736,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            7520,
+            4576,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "4808512/3125",
+            "42624/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c3",
+          "row": 5,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            7360,
+            6208,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            7520,
+            6048,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "4808512/3125",
+            "55872/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c4",
+          "row": 5,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            7360,
+            7680,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            7520,
+            7520,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "4808512/3125",
+            "13824/5",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c5",
+          "row": 5,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            7360,
+            9152,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            7520,
+            8992,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "4808512/3125",
+            "82368/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c6",
+          "row": 5,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            7360,
+            10624,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            7520,
+            10464,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "4808512/3125",
+            "95616/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c7",
+          "row": 5,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            7360,
+            12096,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            7520,
+            11936,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "4808512/3125",
+            "108864/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r5-c8",
+          "row": 5,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            7360,
+            12571,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            7520,
+            12571,
+            8992
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "4808512/3125",
+            "452550167/100000",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c0",
+          "row": 6,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            8832,
+            1792,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            8992,
+            1632,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "3152512/3125",
+            "16128/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c1",
+          "row": 6,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            8832,
+            3264,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            8992,
+            3104,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "3152512/3125",
+            "29376/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c2",
+          "row": 6,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            8832,
+            4736,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            8992,
+            4576,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "3152512/3125",
+            "42624/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c3",
+          "row": 6,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            8832,
+            6208,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            8992,
+            6048,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "3152512/3125",
+            "55872/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c4",
+          "row": 6,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            8832,
+            7680,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            8992,
+            7520,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "3152512/3125",
+            "13824/5",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c5",
+          "row": 6,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            8832,
+            9152,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            8992,
+            8992,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "3152512/3125",
+            "82368/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c6",
+          "row": 6,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            8832,
+            10624,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            8992,
+            10464,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "3152512/3125",
+            "95616/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c7",
+          "row": 6,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            8832,
+            12096,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            8992,
+            11936,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "3152512/3125",
+            "108864/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r6-c8",
+          "row": 6,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            8832,
+            12571,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            8992,
+            12571,
+            10464
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "3152512/3125",
+            "452550167/100000",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c0",
+          "row": 7,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            10304,
+            1792,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            10464,
+            1632,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "1496512/3125",
+            "16128/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c1",
+          "row": 7,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            10304,
+            3264,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            10464,
+            3104,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "1496512/3125",
+            "29376/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c2",
+          "row": 7,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            10304,
+            4736,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            10464,
+            4576,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "1496512/3125",
+            "42624/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c3",
+          "row": 7,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            10304,
+            6208,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            10464,
+            6048,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "1496512/3125",
+            "55872/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c4",
+          "row": 7,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            10304,
+            7680,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            10464,
+            7520,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "1496512/3125",
+            "13824/5",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c5",
+          "row": 7,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            10304,
+            9152,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            10464,
+            8992,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "1496512/3125",
+            "82368/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c6",
+          "row": 7,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            10304,
+            10624,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            10464,
+            10464,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "1496512/3125",
+            "95616/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c7",
+          "row": 7,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            10304,
+            12096,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            10464,
+            11936,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "1496512/3125",
+            "108864/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r7-c8",
+          "row": 7,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            10304,
+            12571,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            10464,
+            12571,
+            11936
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "1496512/3125",
+            "452550167/100000",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c0",
+          "row": 8,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            11776,
+            1792,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            11936,
+            1632,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "0",
+            "16128/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c1",
+          "row": 8,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            11776,
+            3264,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            11936,
+            3104,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "0",
+            "29376/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c2",
+          "row": 8,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            11776,
+            4736,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            11936,
+            4576,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "0",
+            "42624/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c3",
+          "row": 8,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            11776,
+            6208,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            11936,
+            6048,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "0",
+            "55872/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c4",
+          "row": 8,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            11776,
+            7680,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            11936,
+            7520,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "0",
+            "13824/5",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c5",
+          "row": 8,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            11776,
+            9152,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            11936,
+            8992,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "0",
+            "82368/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c6",
+          "row": 8,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            11776,
+            10624,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            11936,
+            10464,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "0",
+            "95616/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c7",
+          "row": 8,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            11776,
+            12096,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            11936,
+            11936,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "0",
+            "108864/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_foundation-r8-c8",
+          "row": 8,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            11776,
+            12571,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            11936,
+            12571,
+            13427
+          ],
+          "expected_image_px": [
+            795,
+            1651
+          ],
+          "visual_tokens": 1711,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "0",
+            "452550167/100000",
+            "1856512/3125"
+          ],
+          "rendered": false
+        }
+      ],
+      "core_area_px": 168790817,
+      "expected_geometric_coverage": true,
+      "all_four_edges_geometrically_covered": true,
+      "actual_full_render_coverage_verified": false
+    },
+    {
+      "source_alias": "large_slab",
+      "source_sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+      "page_index": 0,
+      "crop_box_pt_decimal": [
+        "0",
+        "0",
+        "4525.50167",
+        "4833.44384"
+      ],
+      "rotation": 0,
+      "user_unit": "1",
+      "expected_pixel_extent": [
+        12571,
+        13427
+      ],
+      "exact_unrounded_pixel_extent": [
+        "452550167/36000",
+        "15104512/1125"
+      ],
+      "grid": [
+        9,
+        9
+      ],
+      "tile_count": 81,
+      "tile_coordinates": [
+        {
+          "tile_id": "large_slab-r0-c0",
+          "row": 0,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            0,
+            1792,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            0,
+            1632,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "13088512/3125",
+            "16128/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c1",
+          "row": 0,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            0,
+            3264,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            0,
+            3104,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "13088512/3125",
+            "29376/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c2",
+          "row": 0,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            0,
+            4736,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            0,
+            4576,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "13088512/3125",
+            "42624/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c3",
+          "row": 0,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            0,
+            6208,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            0,
+            6048,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "13088512/3125",
+            "55872/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c4",
+          "row": 0,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            0,
+            7680,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            0,
+            7520,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "13088512/3125",
+            "13824/5",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c5",
+          "row": 0,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            0,
+            9152,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            0,
+            8992,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "13088512/3125",
+            "82368/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c6",
+          "row": 0,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            0,
+            10624,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            0,
+            10464,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "13088512/3125",
+            "95616/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c7",
+          "row": 0,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            0,
+            12096,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            0,
+            11936,
+            1632
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "13088512/3125",
+            "108864/25",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r0-c8",
+          "row": 0,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            0,
+            12571,
+            1792
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            0,
+            12571,
+            1632
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "13088512/3125",
+            "452550167/100000",
+            "15104512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c0",
+          "row": 1,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            1472,
+            1792,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            1632,
+            1632,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "11432512/3125",
+            "16128/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c1",
+          "row": 1,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            1472,
+            3264,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            1632,
+            3104,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "11432512/3125",
+            "29376/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c2",
+          "row": 1,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            1472,
+            4736,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            1632,
+            4576,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "11432512/3125",
+            "42624/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c3",
+          "row": 1,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            1472,
+            6208,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            1632,
+            6048,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "11432512/3125",
+            "55872/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c4",
+          "row": 1,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            1472,
+            7680,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            1632,
+            7520,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "11432512/3125",
+            "13824/5",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c5",
+          "row": 1,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            1472,
+            9152,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            1632,
+            8992,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "11432512/3125",
+            "82368/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c6",
+          "row": 1,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            1472,
+            10624,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            1632,
+            10464,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "11432512/3125",
+            "95616/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c7",
+          "row": 1,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            1472,
+            12096,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            1632,
+            11936,
+            3104
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "11432512/3125",
+            "108864/25",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r1-c8",
+          "row": 1,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            1472,
+            12571,
+            3264
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            1632,
+            12571,
+            3104
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "11432512/3125",
+            "452550167/100000",
+            "13448512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c0",
+          "row": 2,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            2944,
+            1792,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            3104,
+            1632,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "9776512/3125",
+            "16128/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c1",
+          "row": 2,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            2944,
+            3264,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            3104,
+            3104,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "9776512/3125",
+            "29376/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c2",
+          "row": 2,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            2944,
+            4736,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            3104,
+            4576,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "9776512/3125",
+            "42624/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c3",
+          "row": 2,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            2944,
+            6208,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            3104,
+            6048,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "9776512/3125",
+            "55872/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c4",
+          "row": 2,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            2944,
+            7680,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            3104,
+            7520,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "9776512/3125",
+            "13824/5",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c5",
+          "row": 2,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            2944,
+            9152,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            3104,
+            8992,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "9776512/3125",
+            "82368/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c6",
+          "row": 2,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            2944,
+            10624,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            3104,
+            10464,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "9776512/3125",
+            "95616/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c7",
+          "row": 2,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            2944,
+            12096,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            3104,
+            11936,
+            4576
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "9776512/3125",
+            "108864/25",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r2-c8",
+          "row": 2,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            2944,
+            12571,
+            4736
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            3104,
+            12571,
+            4576
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "9776512/3125",
+            "452550167/100000",
+            "11792512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c0",
+          "row": 3,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            4416,
+            1792,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            4576,
+            1632,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "8120512/3125",
+            "16128/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c1",
+          "row": 3,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            4416,
+            3264,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            4576,
+            3104,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "8120512/3125",
+            "29376/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c2",
+          "row": 3,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            4416,
+            4736,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            4576,
+            4576,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "8120512/3125",
+            "42624/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c3",
+          "row": 3,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            4416,
+            6208,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            4576,
+            6048,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "8120512/3125",
+            "55872/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c4",
+          "row": 3,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            4416,
+            7680,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            4576,
+            7520,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "8120512/3125",
+            "13824/5",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c5",
+          "row": 3,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            4416,
+            9152,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            4576,
+            8992,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "8120512/3125",
+            "82368/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c6",
+          "row": 3,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            4416,
+            10624,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            4576,
+            10464,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "8120512/3125",
+            "95616/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c7",
+          "row": 3,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            4416,
+            12096,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            4576,
+            11936,
+            6048
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "8120512/3125",
+            "108864/25",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r3-c8",
+          "row": 3,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            4416,
+            12571,
+            6208
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            4576,
+            12571,
+            6048
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "8120512/3125",
+            "452550167/100000",
+            "10136512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c0",
+          "row": 4,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            5888,
+            1792,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            6048,
+            1632,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "6464512/3125",
+            "16128/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c1",
+          "row": 4,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            5888,
+            3264,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            6048,
+            3104,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "6464512/3125",
+            "29376/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c2",
+          "row": 4,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            5888,
+            4736,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            6048,
+            4576,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "6464512/3125",
+            "42624/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c3",
+          "row": 4,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            5888,
+            6208,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            6048,
+            6048,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "6464512/3125",
+            "55872/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c4",
+          "row": 4,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            5888,
+            7680,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            6048,
+            7520,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "6464512/3125",
+            "13824/5",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c5",
+          "row": 4,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            5888,
+            9152,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            6048,
+            8992,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "6464512/3125",
+            "82368/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c6",
+          "row": 4,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            5888,
+            10624,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            6048,
+            10464,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "6464512/3125",
+            "95616/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c7",
+          "row": 4,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            5888,
+            12096,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            6048,
+            11936,
+            7520
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "6464512/3125",
+            "108864/25",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r4-c8",
+          "row": 4,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            5888,
+            12571,
+            7680
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            6048,
+            12571,
+            7520
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "6464512/3125",
+            "452550167/100000",
+            "8480512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c0",
+          "row": 5,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            7360,
+            1792,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            7520,
+            1632,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "4808512/3125",
+            "16128/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c1",
+          "row": 5,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            7360,
+            3264,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            7520,
+            3104,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "4808512/3125",
+            "29376/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c2",
+          "row": 5,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            7360,
+            4736,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            7520,
+            4576,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "4808512/3125",
+            "42624/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c3",
+          "row": 5,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            7360,
+            6208,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            7520,
+            6048,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "4808512/3125",
+            "55872/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c4",
+          "row": 5,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            7360,
+            7680,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            7520,
+            7520,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "4808512/3125",
+            "13824/5",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c5",
+          "row": 5,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            7360,
+            9152,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            7520,
+            8992,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "4808512/3125",
+            "82368/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c6",
+          "row": 5,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            7360,
+            10624,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            7520,
+            10464,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "4808512/3125",
+            "95616/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c7",
+          "row": 5,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            7360,
+            12096,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            7520,
+            11936,
+            8992
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "4808512/3125",
+            "108864/25",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r5-c8",
+          "row": 5,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            7360,
+            12571,
+            9152
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            7520,
+            12571,
+            8992
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "4808512/3125",
+            "452550167/100000",
+            "6824512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c0",
+          "row": 6,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            8832,
+            1792,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            8992,
+            1632,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "3152512/3125",
+            "16128/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c1",
+          "row": 6,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            8832,
+            3264,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            8992,
+            3104,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "3152512/3125",
+            "29376/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c2",
+          "row": 6,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            8832,
+            4736,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            8992,
+            4576,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "3152512/3125",
+            "42624/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c3",
+          "row": 6,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            8832,
+            6208,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            8992,
+            6048,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "3152512/3125",
+            "55872/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c4",
+          "row": 6,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            8832,
+            7680,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            8992,
+            7520,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "3152512/3125",
+            "13824/5",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c5",
+          "row": 6,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            8832,
+            9152,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            8992,
+            8992,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "3152512/3125",
+            "82368/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c6",
+          "row": 6,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            8832,
+            10624,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            8992,
+            10464,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "3152512/3125",
+            "95616/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c7",
+          "row": 6,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            8832,
+            12096,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            8992,
+            11936,
+            10464
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "3152512/3125",
+            "108864/25",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r6-c8",
+          "row": 6,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            8832,
+            12571,
+            10624
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            8992,
+            12571,
+            10464
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "3152512/3125",
+            "452550167/100000",
+            "5168512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c0",
+          "row": 7,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            10304,
+            1792,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            10464,
+            1632,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "1496512/3125",
+            "16128/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c1",
+          "row": 7,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            10304,
+            3264,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            10464,
+            3104,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "1496512/3125",
+            "29376/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c2",
+          "row": 7,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            10304,
+            4736,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            10464,
+            4576,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "1496512/3125",
+            "42624/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c3",
+          "row": 7,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            10304,
+            6208,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            10464,
+            6048,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "1496512/3125",
+            "55872/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c4",
+          "row": 7,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            10304,
+            7680,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            10464,
+            7520,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "1496512/3125",
+            "13824/5",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c5",
+          "row": 7,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            10304,
+            9152,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            10464,
+            8992,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "1496512/3125",
+            "82368/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c6",
+          "row": 7,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            10304,
+            10624,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            10464,
+            10464,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "1496512/3125",
+            "95616/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c7",
+          "row": 7,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            10304,
+            12096,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            10464,
+            11936,
+            11936
+          ],
+          "expected_image_px": [
+            1792,
+            1792
+          ],
+          "visual_tokens": 4096,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "1496512/3125",
+            "108864/25",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r7-c8",
+          "row": 7,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            10304,
+            12571,
+            12096
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            10464,
+            12571,
+            11936
+          ],
+          "expected_image_px": [
+            795,
+            1792
+          ],
+          "visual_tokens": 1856,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "1496512/3125",
+            "452550167/100000",
+            "3512512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c0",
+          "row": 8,
+          "column": 0,
+          "crop_bbox_px_half_open": [
+            0,
+            11776,
+            1792,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            0,
+            11936,
+            1632,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "0",
+            "0",
+            "16128/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c1",
+          "row": 8,
+          "column": 1,
+          "crop_bbox_px_half_open": [
+            1472,
+            11776,
+            3264,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            1632,
+            11936,
+            3104,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/25",
+            "0",
+            "29376/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c2",
+          "row": 8,
+          "column": 2,
+          "crop_bbox_px_half_open": [
+            2944,
+            11776,
+            4736,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            3104,
+            11936,
+            4576,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "26496/25",
+            "0",
+            "42624/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c3",
+          "row": 8,
+          "column": 3,
+          "crop_bbox_px_half_open": [
+            4416,
+            11776,
+            6208,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            4576,
+            11936,
+            6048,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "39744/25",
+            "0",
+            "55872/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c4",
+          "row": 8,
+          "column": 4,
+          "crop_bbox_px_half_open": [
+            5888,
+            11776,
+            7680,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            6048,
+            11936,
+            7520,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "52992/25",
+            "0",
+            "13824/5",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c5",
+          "row": 8,
+          "column": 5,
+          "crop_bbox_px_half_open": [
+            7360,
+            11776,
+            9152,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            7520,
+            11936,
+            8992,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "13248/5",
+            "0",
+            "82368/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c6",
+          "row": 8,
+          "column": 6,
+          "crop_bbox_px_half_open": [
+            8832,
+            11776,
+            10624,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            8992,
+            11936,
+            10464,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "79488/25",
+            "0",
+            "95616/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c7",
+          "row": 8,
+          "column": 7,
+          "crop_bbox_px_half_open": [
+            10304,
+            11776,
+            12096,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            10464,
+            11936,
+            11936,
+            13427
+          ],
+          "expected_image_px": [
+            1792,
+            1651
+          ],
+          "visual_tokens": 3776,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "92736/25",
+            "0",
+            "108864/25",
+            "1856512/3125"
+          ],
+          "rendered": false
+        },
+        {
+          "tile_id": "large_slab-r8-c8",
+          "row": 8,
+          "column": 8,
+          "crop_bbox_px_half_open": [
+            11776,
+            11776,
+            12571,
+            13427
+          ],
+          "core_bbox_px_half_open": [
+            11936,
+            11936,
+            12571,
+            13427
+          ],
+          "expected_image_px": [
+            795,
+            1651
+          ],
+          "visual_tokens": 1711,
+          "pdf_clip_bbox_pt_exact_rational": [
+            "105984/25",
+            "0",
+            "452550167/100000",
+            "1856512/3125"
+          ],
+          "rendered": false
+        }
+      ],
+      "core_area_px": 168790817,
+      "expected_geometric_coverage": true,
+      "all_four_edges_geometrically_covered": true,
+      "actual_full_render_coverage_verified": false
+    }
+  ],
+  "actual_full_render_coverage_verified": false,
+  "executable": false,
+  "no_pdf_render_or_external_calls": true
+}

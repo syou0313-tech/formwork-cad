@@ -1,0 +1,10 @@
+{
+  "HANDOFF.md": {
+    "prior_tail_sha256": "f35ae16f5810374a8fa19fc6a2bb370526d17d4a18c385f876a6e82182a57685",
+    "prior_bytes_preserved": true
+  },
+  "REPORT.md": {
+    "prior_tail_sha256": "f8e6c85986eb60adf231887e4a1b3c60fe50415c88a2070ddb5c6a23d75890cf",
+    "prior_bytes_preserved": true
+  }
+}

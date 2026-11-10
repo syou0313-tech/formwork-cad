@@ -1,0 +1,123 @@
+{
+  "ghsa_id": "GHSA-2464-fhr4-w9xw",
+  "cve_id": null,
+  "url": "https://api.github.com/advisories/GHSA-2464-fhr4-w9xw",
+  "html_url": "https://github.com/advisories/GHSA-2464-fhr4-w9xw",
+  "summary": "Next.js: Unauthenticated Remote Code Execution in Image Optimization API when SVG files are used",
+  "description": "## Impact\n\nA memory-related vulnerability has been discovered in an upstream library used for Image Optimization can lead to possible remote code execution (RCE) when Next.js runs on glibc-based Linux.\n\n## Workaround\n\nEnsure the version of `sharp` used by Next.js is greater than or equal to `0.35.5`. Fresh installs automatically get a fixed version of `sharp`.\nUpgrading Next.js to the patched versions will ensure package managers automatically provide a fixed version of `sharp` to Next.js.",
+  "type": "reviewed",
+  "severity": "critical",
+  "repository_advisory_url": "https://api.github.com/repos/vercel/next.js/security-advisories/GHSA-2464-fhr4-w9xw",
+  "source_code_location": "https://github.com/vercel/next.js",
+  "identifiers": [
+    {
+      "value": "GHSA-2464-fhr4-w9xw",
+      "type": "GHSA"
+    }
+  ],
+  "references": [
+    "https://github.com/vercel/next.js/security/advisories/GHSA-2464-fhr4-w9xw",
+    "https://nvd.nist.gov/vuln/detail/CVE-2026-96889",
+    "https://github.com/vercel/next.js/commit/5e3b687b5edb868b064bdc058d768a7021e7f6ad",
+    "https://github.com/vercel/next.js/commit/9571ec899f063df6533351bec390ccb2cc0af6a3",
+    "https://github.com/vercel/next.js/releases/tag/v15.5.28",
+    "https://github.com/vercel/next.js/releases/tag/v16.4.1",
+    "https://github.com/advisories/GHSA-2464-fhr4-w9xw"
+  ],
+  "published_at": "2026-10-22T15:52:53Z",
+  "updated_at": "2026-10-22T15:52:56Z",
+  "github_reviewed_at": "2026-10-22T15:52:53Z",
+  "nvd_published_at": null,
+  "withdrawn_at": null,
+  "vulnerabilities": [
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "next"
+      },
+      "vulnerable_version_range": ">= 10.0.0, <= 15.5.27",
+      "first_patched_version": "15.5.28",
+      "vulnerable_functions": []
+    },
+    {
+      "package": {
+        "ecosystem": "npm",
+        "name": "next"
+      },
+      "vulnerable_version_range": ">= 16.0.0, <= 16.4.0",
+      "first_patched_version": "16.4.1",
+      "vulnerable_functions": []
+    }
+  ],
+  "cvss_severities": {
+    "cvss_v3": {
+      "vector_string": null,
+      "score": 0.0
+    },
+    "cvss_v4": {
+      "vector_string": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+      "score": 9.5
+    }
+  },
+  "cwes": [
+    {
+      "cwe_id": "CWE-1395",
+      "name": "Dependency on Vulnerable Third-Party Component"
+    }
+  ],
+  "credits": [
+    {
+      "user": {
+        "login": "randomguy6407",
+        "id": 88926424,
+        "node_id": "MDQ6VXNlcjg4OTI2NDI0",
+        "avatar_url": "https://avatars.githubusercontent.com/u/88926424?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/randomguy6407",
+        "html_url": "https://github.com/randomguy6407",
+        "followers_url": "https://api.github.com/users/randomguy6407/followers",
+        "following_url": "https://api.github.com/users/randomguy6407/following{/other_user}",
+        "gists_url": "https://api.github.com/users/randomguy6407/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/randomguy6407/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/randomguy6407/subscriptions",
+        "organizations_url": "https://api.github.com/users/randomguy6407/orgs",
+        "repos_url": "https://api.github.com/users/randomguy6407/repos",
+        "events_url": "https://api.github.com/users/randomguy6407/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/randomguy6407/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "finder"
+    },
+    {
+      "user": {
+        "login": "rafabd1",
+        "id": 67149165,
+        "node_id": "MDQ6VXNlcjY3MTQ5MTY1",
+        "avatar_url": "https://avatars.githubusercontent.com/u/67149165?v=4",
+        "gravatar_id": "",
+        "url": "https://api.github.com/users/rafabd1",
+        "html_url": "https://github.com/rafabd1",
+        "followers_url": "https://api.github.com/users/rafabd1/followers",
+        "following_url": "https://api.github.com/users/rafabd1/following{/other_user}",
+        "gists_url": "https://api.github.com/users/rafabd1/gists{/gist_id}",
+        "starred_url": "https://api.github.com/users/rafabd1/starred{/owner}{/repo}",
+        "subscriptions_url": "https://api.github.com/users/rafabd1/subscriptions",
+        "organizations_url": "https://api.github.com/users/rafabd1/orgs",
+        "repos_url": "https://api.github.com/users/rafabd1/repos",
+        "events_url": "https://api.github.com/users/rafabd1/events{/privacy}",
+        "received_events_url": "https://api.github.com/users/rafabd1/received_events",
+        "type": "User",
+        "user_view_type": "public",
+        "site_admin": false
+      },
+      "type": "finder"
+    }
+  ],
+  "comments": 0,
+  "cvss": {
+    "vector_string": null,
+    "score": null
+  }
+}

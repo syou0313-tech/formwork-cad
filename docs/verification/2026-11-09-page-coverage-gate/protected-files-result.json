@@ -1,0 +1,16 @@
+{
+  "unchanged": true,
+  "files": {
+    "package.json": true,
+    "package-lock.json": true,
+    "tsconfig.json": true,
+    "next-env.d.ts": true,
+    "src/app/login/page.tsx": true,
+    "src/app/login/page.test.tsx": true,
+    ".next/types/routes.d.ts": true,
+    ".next/types/validator.ts": true,
+    ".next/types/app/api/auth/login/route.ts": true,
+    ".next/types/app/api/auth/logout/route.ts": true,
+    ".next/types/app/api/auth/me/route.ts": true
+  }
+}

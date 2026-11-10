@@ -1,0 +1,17 @@
+{
+  "kind": "actual_current_service_read_in_production_readonly_transaction",
+  "http_request_used": false,
+  "read_only": true,
+  "repeatable_read": true,
+  "save_history": false,
+  "member_count": 66,
+  "missing_stored_volume_count": 66,
+  "missing_volume_shown_as_calculated_zero_count": 41,
+  "returned_total_concrete_volume": 0.0,
+  "completion": {
+    "status": "partial",
+    "calculated_count": 41,
+    "excluded_count": 25,
+    "unconfirmed_count": 66
+  }
+}

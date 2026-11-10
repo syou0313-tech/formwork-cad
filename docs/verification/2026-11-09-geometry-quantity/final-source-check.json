@@ -1,0 +1,13 @@
+{
+  "existing_source_changes": [],
+  "other_source_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/geometry_quantity_bridge.py": "93d683206977d93aa735deda22231e3f8e6fb1ba946798c537192463f30db7a0",
+    "backend/src/services/geometry_quantity_preview.py": "60ba921f9116b332c5ec50039eb138a3520026b39ba4f005856d2d8eb1725a16",
+    "backend/tests/test_geometry_quantity_adversarial.py": "804b8f04e3aca33d4adb37e43ab9e9e3acea4e1f7da0b6a835bdb2f57fdd46a3",
+    "backend/tests/test_geometry_quantity_bridge.py": "48831f5c3df3343975f8e3d8e95892c51b9cb845b57f902fd7417667508c8ff7",
+    "backend/tests/test_geometry_quantity_integration.py": "631e31846eb1355226743826bbea651ecb044e9d164067c78df861d340c7319b"
+  }
+}

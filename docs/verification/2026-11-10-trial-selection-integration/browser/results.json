@@ -1,0 +1,726 @@
+{
+  "workspace": "/tmp/formwork-trial-browser-oos0oX",
+  "source_hashes": {
+    "features/reading-review/ReadingReview.tsx": "e510be53b70f817dcf57516262b342da15a6851dbf0de20a82b09dd855abac1f",
+    "features/reading-review/ReadingDrawing.tsx": "2f57fd96a1a660167fec9516cb8b7cdeda591fecf0a551d6fd6dd60cd63948da",
+    "features/reading-review/LocalTrialPreparation.tsx": "f91935415c68fa6e6c61d123ba2cb04389da37fe76aca6820771d3cc3c951c81",
+    "features/reading-review/TrialRegionSelector.tsx": "0bfead2599347cfbb93ec100a8c122d30eedae429ef2290eb7bb0153d9955e72",
+    "features/reading-review/localTrialPreparation.ts": "f6cd8c159412947cc65879f1cb62d2f0649b2ec1379e2a77b27da6d9df9d0d48",
+    "features/reading-review/readingReviewModel.ts": "0ba03c065b2242eb937ec8567a64c72fe0ebf6eb81717b30c8867bcb31840747",
+    "services/api.ts": "b8f09e6b71cb4de4638dd6b2d229e554dc3bb224a365bd1cc7ba636f6603bc49",
+    "app/globals.css": "874e8767e08f9f8d17cd2b467806023c0d9344acf9e43a7414d00cd4110107ae"
+  },
+  "checks": [
+    {
+      "width": 1366,
+      "name": "initial-unselected-and-blocked",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "size-3",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "size-6",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "size-12",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "size-no-service-calls",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "keyboard-radio",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "drag-and-preview",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "normalized-explicit-region-request",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "small-region-cap",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "remove-invalidates-preview",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "keyboard-region-and-medium-preview",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "mode-invalidates-regions-and-preview",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "large-four-regions-and-cap",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "late-response-mode-ABA-rejected",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "executable-envelope-rejected",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "selector-image-error-invalidates-region-preview",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "late-response-identity-rejected",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "project-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "organization-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "actor-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "floor-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "drawing-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "page-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "hash-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "input-reset",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "image-error-resets-and-hides-reference",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "image-recovery-no-choice-resurrection",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "no-horizontal-overflow",
+      "passed": true
+    },
+    {
+      "width": 1366,
+      "name": "no-mutations",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "initial-unselected-and-blocked",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "size-3",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "size-6",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "size-12",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "size-no-service-calls",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "keyboard-radio",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "drag-and-preview",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "normalized-explicit-region-request",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "small-region-cap",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "remove-invalidates-preview",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "keyboard-region-and-medium-preview",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "mode-invalidates-regions-and-preview",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "large-four-regions-and-cap",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "late-response-mode-ABA-rejected",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "executable-envelope-rejected",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "selector-image-error-invalidates-region-preview",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "late-response-identity-rejected",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "project-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "organization-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "actor-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "floor-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "drawing-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "page-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "hash-ABA-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "input-reset",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "image-error-resets-and-hides-reference",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "image-recovery-no-choice-resurrection",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "no-horizontal-overflow",
+      "passed": true
+    },
+    {
+      "width": 1920,
+      "name": "no-mutations",
+      "passed": true
+    }
+  ],
+  "page_errors": [],
+  "blocked_requests": [],
+  "requests": [
+    {
+      "width": 1366,
+      "url": "/",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/preview.css",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/assets/index-_8yaq2aF.js",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p2/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-b/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/2/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1366,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/preview.css",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/assets/index-_8yaq2aF.js",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p2/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-b/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/2/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    },
+    {
+      "width": 1920,
+      "url": "/api/projects/p1/drawings/drawing-a/pages/1/image",
+      "method": "GET"
+    }
+  ],
+  "fixture_image_reads": 76,
+  "limitations": [
+    "Synthetic service/store, actual product components. No real API, authentication, deployed CAD/admin, customer drawings or real AI tested."
+  ],
+  "source_unchanged": true,
+  "snapshot_matches": true,
+  "exit_code": 0
+}

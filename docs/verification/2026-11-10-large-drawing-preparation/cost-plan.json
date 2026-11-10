@@ -1,0 +1,214 @@
+{
+  "schema_version": "large-drawing-cost-plan-v1",
+  "prepared_date_label": "2026-11-10",
+  "source_verified_date_utc": "2026-11-09",
+  "sources": [
+    "https://claude.com/pricing",
+    "https://platform.claude.com/docs/en/about-claude/pricing",
+    "https://platform.claude.com/docs/en/build-with-claude/vision",
+    "https://platform.claude.com/docs/en/build-with-claude/vision-coordinates",
+    "https://platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost",
+    "https://platform.claude.com/docs/en/models/fable-5-1/overview",
+    "https://platform.claude.com/docs/en/models/sonnet-5-5/overview"
+  ],
+  "status": "proposal_only_not_authorization_not_runtime_budget",
+  "provider": "anthropic",
+  "endpoint": "https://api.anthropic.com/v1/messages",
+  "rates_usd_per_million": {
+    "claude-fable-5-1": {
+      "input": "10",
+      "output": "50"
+    },
+    "claude-sonnet-5-5": {
+      "input": "2",
+      "output": "10"
+    }
+  },
+  "image_cap": {
+    "max_edge": 2576,
+    "max_visual_tokens": 4784,
+    "patch_px": 28,
+    "proposed_tile_side_px": 1792,
+    "proposed_overlap_px": 320,
+    "tile_visual_tokens": 4096,
+    "dpi": 200,
+    "provisional_page_extent_px": [
+      12571,
+      13427
+    ],
+    "pages": 2,
+    "tiles_per_page": 81,
+    "total_tiles": 162,
+    "actual_rendered_extents_verified_here": false
+  },
+  "input_limit": {
+    "total_tokens_per_request": 16384,
+    "includes_image_tokens": true,
+    "remaining_text_schema_wrappers_allowance_at_full_tile": 12288,
+    "actual_payload_count": null,
+    "upper_bound_proven": false,
+    "proof_required": "Exact serialized system/messages/schema/few-shot/history and provider overhead must have a justified total upper bound; do not use chars/4 or assume image tokens are the whole input.",
+    "count_endpoint_used": false
+  },
+  "conditions": [
+    "standard first-party global inference only",
+    "no prompt caching or server tools",
+    "no batch discount, fast mode or premium service tier",
+    "one lossless image per request",
+    "no hidden SDK retries or automatic repair/continuation requests",
+    "independent reread receives original ROI, not the first answer",
+    "8192 output includes all billed thinking; truncation is failure, not success",
+    "every failed/unknown attempt retains full reservation; stop whole run on unknown",
+    "rates/fees/input proof unknown => stop before sending",
+    "tax, currency conversion and card fees unknown; caps are API subtotals only"
+  ],
+  "scenarios": [
+    {
+      "name": "roi_smoke_4_regions_extract_and_reread",
+      "rows": [
+        {
+          "model": "claude-fable-5-1",
+          "logical_calls": 8,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 8,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 8192,
+          "upper_cost_usd": "4.587520"
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "logical_calls": 4,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 4,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 2048,
+          "upper_cost_usd": "0.212992"
+        }
+      ],
+      "max_http_attempts": 12,
+      "conditional_upper_cost_usd": "4.800512",
+      "candidate_api_subtotal_cap_usd": "6",
+      "cap_covers_conditional_reservation": true,
+      "actual_input_tokens": null,
+      "actual_output_tokens": null,
+      "actual_cost_usd": null,
+      "invoice_total_usd": null,
+      "executable": false,
+      "user_approved": false
+    },
+    {
+      "name": "two_pages_one_extract_and_one_independent_reread",
+      "rows": [
+        {
+          "model": "claude-fable-5-1",
+          "logical_calls": 324,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 324,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 8192,
+          "upper_cost_usd": "185.794560"
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "logical_calls": 162,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 162,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 2048,
+          "upper_cost_usd": "8.626176"
+        }
+      ],
+      "max_http_attempts": 486,
+      "conditional_upper_cost_usd": "194.420736",
+      "candidate_api_subtotal_cap_usd": "200",
+      "cap_covers_conditional_reservation": true,
+      "actual_input_tokens": null,
+      "actual_output_tokens": null,
+      "actual_cost_usd": null,
+      "invoice_total_usd": null,
+      "executable": false,
+      "user_approved": false
+    },
+    {
+      "name": "four_arm_two_repetitions_illustrative_1_1_3_4_pass_envelope",
+      "rows": [
+        {
+          "model": "claude-fable-5-1",
+          "logical_calls": 2916,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 2916,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 8192,
+          "upper_cost_usd": "1672.151040"
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "logical_calls": 1296,
+          "max_attempts_per_call": 1,
+          "max_http_attempts": 1296,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 2048,
+          "upper_cost_usd": "69.009408"
+        }
+      ],
+      "max_http_attempts": 4212,
+      "conditional_upper_cost_usd": "1741.160448",
+      "candidate_api_subtotal_cap_usd": "1800",
+      "cap_covers_conditional_reservation": true,
+      "actual_input_tokens": null,
+      "actual_output_tokens": null,
+      "actual_cost_usd": null,
+      "invoice_total_usd": null,
+      "executable": false,
+      "user_approved": false
+    },
+    {
+      "name": "roi_existing_65536_output_4_attempts_WARNING",
+      "rows": [
+        {
+          "model": "claude-fable-5-1",
+          "logical_calls": 8,
+          "max_attempts_per_call": 4,
+          "max_http_attempts": 32,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 65536,
+          "upper_cost_usd": "110.100480"
+        },
+        {
+          "model": "claude-sonnet-5-5",
+          "logical_calls": 4,
+          "max_attempts_per_call": 4,
+          "max_http_attempts": 16,
+          "input_tokens_including_images_cap": 16384,
+          "output_tokens_including_thinking_cap": 65536,
+          "upper_cost_usd": "11.010048"
+        }
+      ],
+      "max_http_attempts": 48,
+      "conditional_upper_cost_usd": "121.110528",
+      "candidate_api_subtotal_cap_usd": "120",
+      "cap_covers_conditional_reservation": false,
+      "actual_input_tokens": null,
+      "actual_output_tokens": null,
+      "actual_cost_usd": null,
+      "invoice_total_usd": null,
+      "executable": false,
+      "user_approved": false
+    }
+  ],
+  "four_arm_envelope": {
+    "passes_per_tile": {
+      "current_bulk": 1,
+      "prompt_schema_only": 1,
+      "staged": 3,
+      "staged_crosscheck_independent": 4
+    },
+    "repetitions": 2,
+    "classification_per_arm_repeat_per_tile": 1,
+    "actual_call_graph_verified": false,
+    "is_frozen_legacy_equivalent": false,
+    "warning": "Illustration only. Retiling legacy changes baseline; actual legacy full-page mode conflicts with no-resize. Exact four-arm total remains unknown until frozen adapters and call graph exist."
+  },
+  "full_comparison_actual_total": null,
+  "live_calls_made": 0
+}

@@ -1,0 +1,682 @@
+ISOLATED_GUARD exact_database=formwork_test_input_evidence_20261109_103006_8d12fb; cases=45; termination disabled
+....F............FFFFFFF.FFFFF..FF.......FFF.                            [100%]
+================================== FAILURES ===================================
+_ test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged __
+tests\test_input_evidence_integration.py:185: in test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged
+    assert all(str(test_user.id) in str(v) for v in resolutions.values())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:185: in <genexpr>
+    assert all(str(test_user.id) in str(v) for v in resolutions.values())
+                   ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:569: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:1096: in get
+    value = self._fire_loader_callables(state, key, passive)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:1126: in _fire_loader_callables
+    return state._load_expired(state, passive)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\state.py:828: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:1674: in load_scalar_attributes
+    result = load_on_ident(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:510: in load_on_ident
+    return load_on_pk_identity(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:695: in load_on_pk_identity
+    session.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2239: in _execute_internal
+    conn = self._connection_for_bind(bind)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2108: in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<string>:2: in _connection_for_bind
+    ???
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:1187: in _connection_for_bind
+    conn = bind.connect()
+           ^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:3285: in connect
+    return self._connection_cls(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:143: in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:3309: in raw_connection
+    return self.pool.connect()
+           ^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:447: in connect
+    return _ConnectionFairy._checkout(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:1264: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:711: in checkout
+    rec = pool._do_get()
+          ^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\impl.py:177: in _do_get
+    with util.safe_reraise():
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\langhelpers.py:224: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\impl.py:175: in _do_get
+    return self._create_connection()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:388: in _create_connection
+    return _ConnectionRecord(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:673: in __init__
+    self.__connect()
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:899: in __connect
+    with util.safe_reraise():
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\langhelpers.py:224: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:895: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\create.py:661: in connect
+    return dialect.connect(*cargs, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:630: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:955: in connect
+    await_only(creator_fn(*arg, **kw)),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:123: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:31:49.174271Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (18.22ms)", "method": "GET", "path": "/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e", "status_code": 200, "process_time_ms": 18.22, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:31:49.175435Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:31:49.221428Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (45.99ms)", "method": "PATCH", "path": "/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e", "status_code": 200, "process_time_ms": 45.99, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:31:49.491076Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:31:49.528750Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (37.67ms)", "method": "PATCH", "path": "/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e", "status_code": 200, "process_time_ms": 37.67, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:31:49.528750Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:31:49.541444Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (11.68ms)", "method": "GET", "path": "/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e", "status_code": 200, "process_time_ms": 11.68, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:31:49.541444Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:31:49.582550Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (41.11ms)", "method": "PATCH", "path": "/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e", "status_code": 200, "process_time_ms": 41.11, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:31:49.583565Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (18.22ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (45.99ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (37.67ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (11.68ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e - 200 (41.11ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/11bbaeab-dd70-42ef-97db-1c2b5b38d22e "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:03.431365Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c - 200 (19.91ms)", "method": "GET", "path": "/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c", "status_code": 200, "process_time_ms": 19.91, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:03.431365Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:03.455146Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c - 422 (23.78ms)", "method": "PATCH", "path": "/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c", "status_code": 422, "process_time_ms": 23.78, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:03.456150Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c - 200 (19.91ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c - 422 (23.78ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/63b4d798-dbbf-4bf7-b594-8f859e7ace9c "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[name] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:04.445159Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 - 200 (15.53ms)", "method": "GET", "path": "/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9", "status_code": 200, "process_time_ms": 15.53, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:04.449742Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:04.474571Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 - 422 (24.83ms)", "method": "PATCH", "path": "/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9", "status_code": 422, "process_time_ms": 24.83, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:04.474571Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 - 200 (15.53ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 - 422 (24.83ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/5a3e02f0-7f8c-48ac-89d9-fe649b4413d9 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:05.360205Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 - 200 (25.78ms)", "method": "GET", "path": "/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3", "status_code": 200, "process_time_ms": 25.78, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:05.362584Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:05.395817Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 - 422 (30.97ms)", "method": "PATCH", "path": "/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3", "status_code": 422, "process_time_ms": 30.97, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:05.396814Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 - 200 (25.78ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 - 422 (30.97ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/7c9d243d-22bb-43d4-8b4f-4cd47287e0e3 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[page] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:06.196986Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/fd7be045-babc-45eb-9206-b618b8372db5 - 200 (21.01ms)", "method": "GET", "path": "/api/members/fd7be045-babc-45eb-9206-b618b8372db5", "status_code": 200, "process_time_ms": 21.01, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:06.198324Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/fd7be045-babc-45eb-9206-b618b8372db5 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:06.222686Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/fd7be045-babc-45eb-9206-b618b8372db5 - 422 (24.36ms)", "method": "PATCH", "path": "/api/members/fd7be045-babc-45eb-9206-b618b8372db5", "status_code": 422, "process_time_ms": 24.36, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:06.222686Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/fd7be045-babc-45eb-9206-b618b8372db5 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/fd7be045-babc-45eb-9206-b618b8372db5 - 200 (21.01ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/fd7be045-babc-45eb-9206-b618b8372db5 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/fd7be045-babc-45eb-9206-b618b8372db5 - 422 (24.36ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/fd7be045-babc-45eb-9206-b618b8372db5 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[drawing_content] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:07.062535Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be - 200 (21.35ms)", "method": "GET", "path": "/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be", "status_code": 200, "process_time_ms": 21.35, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:07.063537Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:07.081169Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be - 422 (16.15ms)", "method": "PATCH", "path": "/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be", "status_code": 422, "process_time_ms": 16.15, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:07.089296Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be - 200 (21.35ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be - 422 (16.15ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/c5d7431a-a028-4c91-80ef-c0e3c4c959be "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[raw_reference] _
+tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:07.939360Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/cd034e66-0412-4e43-8634-59ada36f12a2 - 200 (28.31ms)", "method": "GET", "path": "/api/members/cd034e66-0412-4e43-8634-59ada36f12a2", "status_code": 200, "process_time_ms": 28.31, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:07.942660Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/cd034e66-0412-4e43-8634-59ada36f12a2 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:07.983612Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/cd034e66-0412-4e43-8634-59ada36f12a2 - 422 (39.93ms)", "method": "PATCH", "path": "/api/members/cd034e66-0412-4e43-8634-59ada36f12a2", "status_code": 422, "process_time_ms": 39.93, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:07.984622Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/cd034e66-0412-4e43-8634-59ada36f12a2 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/cd034e66-0412-4e43-8634-59ada36f12a2 - 200 (28.31ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/cd034e66-0412-4e43-8634-59ada36f12a2 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/cd034e66-0412-4e43-8634-59ada36f12a2 - 422 (39.93ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/cd034e66-0412-4e43-8634-59ada36f12a2 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing] _
+tests\test_input_evidence_integration.py:315: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"MEMBER_CHANGE_CONFLICT","message":"他の変更と重なったため保存していません。値を確認してください","details":{"conflicts":[{"member_id":"895e831f-b31f-4bc9-b2f1-d25ea97e2bca","member_name":"SYNTHETIC-F2-1","field":"input_fingerprint","property_key":null,"expected":"59332adfdce36a9380b09388fae5a0dab5007a82f45629a6ad0da85a5b636c45","current":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","requested":null}],"members":[{"id":"895e831f-b31f-4bc9-b2f1-d25ea97e2bca","type":"FND","name":"SYNTHETIC-F2-1","width":0.8,"height":0.45,"depth":1.6,"grid_id_x":null,"grid_id_y":null,"offset_x":0.0,"offset_y":0.0,"offset_z":0.0,"pos_x":0.0,"pos_y":0.0,"pos_z":0.225,"is_anchor":false,"relative_x":null,"relative_y":null,"pickup_order":null,"confidence_score":0.99,"formwork_area":2.16,"formwork_area_sfcgal":2.16,"concrete_volume":0.576,"effective_area":null,"geometry":null,"rebar_size":"D10","is_confirmed":false,"is_locked":false,"is_deleted":false,"needs_review":true,"review_reason":null,"bottom_face_policy":null,"formwork_type":"NORMAL","location_type":"ABOVE_GROUND","source_drawing_id":"d5c08356-2dd9-4464-9b0c-ee97f3549928","source_page":1,"source_bbox":[0.1,0.1,0.2,0.2],"ai_extracted":{"plan_read":{"name":"SYNTHETIC-F2","depth":1.6,"width":1.6},"input_evidence":{"version":1,"unresolved_fields":["dimensions.axis_assignment","member_association"]}},"properties":{"input_review":{"note":"Synthetic original plan checked","basis":"design","level_datum":"floor","level_value_m":0.225,"level_reference":"center","position_checked":true,"dimensions_checked":true}},"input_status":{"required_fields":["width","depth","height"],"missing_fields":[],"issues":["dimensions.axis_assignment","member_association"],"confirmation_required":true,"can_confirm":false,"is_confirmed":false,"input_fingerprint":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","evidence_review":{"context_fingerprint":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","issues":[{"id":"evidence_43d87adba4121fcbc9b21364","code":"dimensions.axis_assignment","message":"dimensions.axis_assignment","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"},{"id":"evidence_fa329c503958c007558831b4","code":"member_association","message":"member_association","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"}],"pending_count":2,"quantity_blocking":true},"quantity_blocking":true}}]}}}
+E   assert 409 == 422
+E    +  where 409 = <Response [409 Conflict]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:08.983189Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca - 200 (37.38ms)", "method": "GET", "path": "/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca", "status_code": 200, "process_time_ms": 37.38, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:08.984293Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:09.030431Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca - 409 (33.39ms)", "method": "PATCH", "path": "/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca", "status_code": 409, "process_time_ms": 33.39, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:09.031436Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca \"HTTP/1.1 409 Conflict\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca - 200 (37.38ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca - 409 (33.39ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/895e831f-b31f-4bc9-b2f1-d25ea97e2bca "HTTP/1.1 409 Conflict"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_source_ownership_and_identity_are_verified_at_registration[invalid_page] _
+tests\test_input_evidence_integration.py:315: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"MEMBER_CHANGE_CONFLICT","message":"他の変更と重なったため保存していません。値を確認してください","details":{"conflicts":[{"member_id":"2daaf82b-22d2-4d48-b94e-2486a2aed42b","member_name":"SYNTHETIC-F2-1","field":"input_fingerprint","property_key":null,"expected":"5bfb8f424442d10448188ab8f6b06043b38664bb64a3cddc34d050e3d266d9ca","current":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","requested":null}],"members":[{"id":"2daaf82b-22d2-4d48-b94e-2486a2aed42b","type":"FND","name":"SYNTHETIC-F2-1","width":0.8,"height":0.45,"depth":1.6,"grid_id_x":null,"grid_id_y":null,"offset_x":0.0,"offset_y":0.0,"offset_z":0.0,"pos_x":0.0,"pos_y":0.0,"pos_z":0.225,"is_anchor":false,"relative_x":null,"relative_y":null,"pickup_order":null,"confidence_score":0.99,"formwork_area":2.16,"formwork_area_sfcgal":2.16,"concrete_volume":0.576,"effective_area":null,"geometry":null,"rebar_size":"D10","is_confirmed":false,"is_locked":false,"is_deleted":false,"needs_review":true,"review_reason":null,"bottom_face_policy":null,"formwork_type":"NORMAL","location_type":"ABOVE_GROUND","source_drawing_id":"07624fc6-0ca3-4c6d-b312-7c4858147ca4","source_page":99,"source_bbox":[0.1,0.1,0.2,0.2],"ai_extracted":{"plan_read":{"name":"SYNTHETIC-F2","depth":1.6,"width":1.6},"input_evidence":{"version":1,"unresolved_fields":["dimensions.axis_assignment","member_association"]}},"properties":{"input_review":{"note":"Synthetic original plan checked","basis":"design","level_datum":"floor","level_value_m":0.225,"level_reference":"center","position_checked":true,"dimensions_checked":true}},"input_status":{"required_fields":["width","depth","height"],"missing_fields":[],"issues":["dimensions.axis_assignment","member_association"],"confirmation_required":true,"can_confirm":false,"is_confirmed":false,"input_fingerprint":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","evidence_review":{"context_fingerprint":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","issues":[{"id":"evidence_43d87adba4121fcbc9b21364","code":"dimensions.axis_assignment","message":"dimensions.axis_assignment","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"},{"id":"evidence_fa329c503958c007558831b4","code":"member_association","message":"member_association","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"}],"pending_count":2,"quantity_blocking":true},"quantity_blocking":true}}]}}}
+E   assert 409 == 422
+E    +  where 409 = <Response [409 Conflict]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:10.761226Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b - 200 (23.54ms)", "method": "GET", "path": "/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b", "status_code": 200, "process_time_ms": 23.54, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:10.761995Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:10.799930Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b - 409 (26.07ms)", "method": "PATCH", "path": "/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b", "status_code": 409, "process_time_ms": 26.07, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:10.801442Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b \"HTTP/1.1 409 Conflict\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b - 200 (23.54ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b - 409 (26.07ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/2daaf82b-22d2-4d48-b94e-2486a2aed42b "HTTP/1.1 409 Conflict"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+___ test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution ___
+tests\test_input_evidence_integration.py:323: in test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:11.915453Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/25c07238-d941-4dba-9073-fc1c31b73676 - 200 (43.37ms)", "method": "GET", "path": "/api/members/25c07238-d941-4dba-9073-fc1c31b73676", "status_code": 200, "process_time_ms": 43.37, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:11.915453Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/25c07238-d941-4dba-9073-fc1c31b73676 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:11.965184Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/25c07238-d941-4dba-9073-fc1c31b73676 - 422 (49.73ms)", "method": "PATCH", "path": "/api/members/25c07238-d941-4dba-9073-fc1c31b73676", "status_code": 422, "process_time_ms": 49.73, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:11.966184Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/25c07238-d941-4dba-9073-fc1c31b73676 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/25c07238-d941-4dba-9073-fc1c31b73676 - 200 (43.37ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/25c07238-d941-4dba-9073-fc1c31b73676 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/25c07238-d941-4dba-9073-fc1c31b73676 - 422 (49.73ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/25c07238-d941-4dba-9073-fc1c31b73676 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none] __
+tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:13.065526Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/calculation - 200 (91.60ms)", "method": "GET", "path": "/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/calculation", "status_code": 200, "process_time_ms": 91.6, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:13.066525Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:13.126850Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (60.32ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 60.32, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:13.126850Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:13.224535Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/export/internal-breakdown/rows - 200 (97.69ms)", "method": "GET", "path": "/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 97.69, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:13.224535Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:13.248838Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/quantities/bottom-formwork - 200 (24.30ms)", "method": "GET", "path": "/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 24.3, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:13.250579Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/calculation - 200 (91.60ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (60.32ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/export/internal-breakdown/rows - 200 (97.69ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/quantities/bottom-formwork - 200 (24.30ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/690d5b13-8b9a-4e50-990d-f93425194a7d/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked] _
+tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:14.241162Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/calculation - 200 (27.50ms)", "method": "GET", "path": "/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/calculation", "status_code": 200, "process_time_ms": 27.5, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:14.241162Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:14.272384Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (30.18ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 30.18, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:14.274394Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:14.318714Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/export/internal-breakdown/rows - 200 (43.32ms)", "method": "GET", "path": "/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 43.32, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:14.319726Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:14.334851Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/quantities/bottom-formwork - 200 (15.13ms)", "method": "GET", "path": "/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 15.13, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:14.335847Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/calculation - 200 (27.50ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (30.18ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/export/internal-breakdown/rows - 200 (43.32ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/quantities/bottom-formwork - 200 (15.13ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/e6006c4c-04bd-48c5-b86f-eb5d44f4a170/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen] _
+tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:15.233269Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/calculation - 200 (31.91ms)", "method": "GET", "path": "/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/calculation", "status_code": 200, "process_time_ms": 31.91, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:15.236375Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/calculation \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:15.269266Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects - 200 (31.89ms)", "method": "GET", "path": "/api/projects", "status_code": 200, "process_time_ms": 31.89, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:15.270263Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:15.333835Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/export/internal-breakdown/rows - 200 (63.57ms)", "method": "GET", "path": "/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/export/internal-breakdown/rows", "status_code": 200, "process_time_ms": 63.57, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:15.333835Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/export/internal-breakdown/rows \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:15.360451Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/quantities/bottom-formwork - 200 (22.53ms)", "method": "GET", "path": "/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/quantities/bottom-formwork", "status_code": 200, "process_time_ms": 22.53, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:15.360451Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/quantities/bottom-formwork \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/calculation - 200 (31.91ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/calculation "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects - 200 (31.89ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/export/internal-breakdown/rows - 200 (63.57ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/export/internal-breakdown/rows "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/728016c4-6931-4815-a41f-f3c12a25111d/quantities/bottom-formwork - 200 (22.53ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/728016c4-6931-4815-a41f-f3c12a25111d/quantities/bottom-formwork "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal _
+tests\test_input_evidence_integration.py:400: in test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+    await _resolve(client, auth_cookies, c.members[0])
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:17.963560Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 - 200 (19.81ms)", "method": "GET", "path": "/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9", "status_code": 200, "process_time_ms": 19.81, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:17.963560Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:17.996712Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 - 422 (33.15ms)", "method": "PATCH", "path": "/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9", "status_code": 422, "process_time_ms": 33.15, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:17.996712Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 - 200 (19.81ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 - 422 (33.15ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/cc2e555d-2206-4cf5-bee3-08a72ec475e9 "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_all_resolved_opposite_axes_recalculate_to_independent_values ______
+tests\test_input_evidence_integration.py:411: in test_all_resolved_opposite_axes_recalculate_to_independent_values
+    await _resolve(client, auth_cookies, m)
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:18.944903Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a - 200 (25.43ms)", "method": "GET", "path": "/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a", "status_code": 200, "process_time_ms": 25.43, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:18.948111Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:18.981259Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a - 422 (31.29ms)", "method": "PATCH", "path": "/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a", "status_code": 422, "process_time_ms": 31.29, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:18.981259Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a - 200 (25.43ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a - 422 (31.29ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/680a7127-40d4-4bce-a74b-e6f1c14dc77a "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[audit-report] _
+tests\test_input_evidence_integration.py:448: in test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes
+    assert "未確定" in content or "計算済み小計" in content, content
+E   AssertionError: 型枠工事 計算根拠報告書
+E     プロジェクト: Synthetic opposite-axis F2 evidence
+E     出力日: 2026年11月09日
+E     準拠基準: 公共建築数量積算基準（令和5年改定）
+E     数量の基準: 設計図（構造寸法）ベース
+E     小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上
+E     承認状態: 未承認（draft）̶ 本書の数量は確定値ではありません
+E     集計結果
+E     型枠面積合計（採用値）: 0 m²
+E     コンクリート体積合計: 0.0 m³
+E     部材数: 2 件
+E     明細（部材別採用値）の合計: 0.0 m²（表紙合計と一致）
+E     採用値の出所別内訳:
+E     積算式A（公共建築数量積算基準の式）: 0.0 m² (2件)
+E     特殊型枠（区分別集計に含まれない分）:
+E     該当なし（0 件・0 m²）
+E     区分別 0.0 ＋ 特殊型枠 0.0 ＝ 0.0 m²（表紙合計と一致）
+E     部材別 計算根拠（数量＝採用値）
+E     [エラー] SYNTHETIC-F2-1 (FND) ̶ 0.0 m²
+E     出所: 積算式A（公共建築数量積算基準の式）
+E       原図との対応根拠が未解決です: dimensions.axis_assignment /
+E      member_association
+E     [エラー] SYNTHETIC-F2-2 (FND) ̶ 0.0 m²
+E     出所: 積算式A（公共建築数量積算基準の式）
+E       原図との対応根拠が未解決です: dimensions.axis_assignment /
+E      member_association
+E     本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0
+E     
+E   assert ('未確定' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n' or '計算済み小計' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n')
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:26.069087Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/21caefe3-3edc-4023-948e-4d42df2486ca/export/audit-report - 200 (77.93ms)", "method": "GET", "path": "/api/projects/21caefe3-3edc-4023-948e-4d42df2486ca/export/audit-report", "status_code": 200, "process_time_ms": 77.93, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:26.071102Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/21caefe3-3edc-4023-948e-4d42df2486ca/export/audit-report \"HTTP/1.1 200 OK\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/21caefe3-3edc-4023-948e-4d42df2486ca/export/audit-report - 200 (77.93ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/21caefe3-3edc-4023-948e-4d42df2486ca/export/audit-report "HTTP/1.1 200 OK"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+____ test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted _____
+tests\test_input_evidence_integration.py:458: in test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:26.854124Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/c068c38e-58f5-48f2-8b67-536098daf22b - 200 (21.39ms)", "method": "GET", "path": "/api/members/c068c38e-58f5-48f2-8b67-536098daf22b", "status_code": 200, "process_time_ms": 21.39, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:26.854124Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/c068c38e-58f5-48f2-8b67-536098daf22b \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:26.887269Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/c068c38e-58f5-48f2-8b67-536098daf22b - 422 (33.14ms)", "method": "PATCH", "path": "/api/members/c068c38e-58f5-48f2-8b67-536098daf22b", "status_code": 422, "process_time_ms": 33.14, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:26.888274Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/c068c38e-58f5-48f2-8b67-536098daf22b \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/c068c38e-58f5-48f2-8b67-536098daf22b - 200 (21.39ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/c068c38e-58f5-48f2-8b67-536098daf22b "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/c068c38e-58f5-48f2-8b67-536098daf22b - 422 (33.14ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/c068c38e-58f5-48f2-8b67-536098daf22b "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request _
+tests\test_input_evidence_integration.py:480: in test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = <Response [422 Unprocessable Entity]>.status_code
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T19:32:27.731049Z", "level": "INFO", "name": "src.main", "message": "GET /api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be - 200 (20.05ms)", "method": "GET", "path": "/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be", "status_code": 200, "process_time_ms": 20.05, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:27.733115Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T19:32:27.755630Z", "level": "INFO", "name": "src.main", "message": "PATCH /api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be - 422 (22.52ms)", "method": "PATCH", "path": "/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be", "status_code": 422, "process_time_ms": 22.52, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T19:32:27.755630Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: PATCH http://test/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be - 200 (20.05ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 PATCH /api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be - 422 (22.52ms)
+INFO     httpx:_client.py:1740 HTTP Request: PATCH http://test/api/members/7a5ed2f5-c97d-4423-8c18-610b00ae98be "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+=========================== short test summary info ===========================
+FAILED tests/test_input_evidence_integration.py::test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[name]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[page]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[drawing_content]
+FAILED tests/test_input_evidence_integration.py::test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[raw_reference]
+FAILED tests/test_input_evidence_integration.py::test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing]
+FAILED tests/test_input_evidence_integration.py::test_source_ownership_and_identity_are_verified_at_registration[invalid_page]
+FAILED tests/test_input_evidence_integration.py::test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none]
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked]
+FAILED tests/test_input_evidence_integration.py::test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen]
+FAILED tests/test_input_evidence_integration.py::test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+FAILED tests/test_input_evidence_integration.py::test_all_resolved_opposite_axes_recalculate_to_independent_values
+FAILED tests/test_input_evidence_integration.py::test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[audit-report]
+FAILED tests/test_input_evidence_integration.py::test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+FAILED tests/test_input_evidence_integration.py::test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request
+18 failed, 27 passed in 115.06s (0:01:55)

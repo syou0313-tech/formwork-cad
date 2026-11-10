@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="18" skipped="0" tests="45" time="115.046" timestamp="2026-11-09T19:30:34.071611+09:00" hostname="DESKTOP-4Q0A8PI"><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[patch]" time="1.602" /><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[put]" time="0.726" /><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[bulk]" time="0.725" /><testcase classname="tests.test_input_evidence_integration" name="test_generic_confirmation_cannot_clear_unresolved_and_is_atomic[batch]" time="0.748" /><testcase classname="tests.test_input_evidence_integration" name="test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged" time="1.109"><failure message="sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)">tests\test_input_evidence_integration.py:185: in test_save_then_partial_then_full_resolution_is_persisted_and_raw_unchanged
+    assert all(str(test_user.id) in str(v) for v in resolutions.values())
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:185: in &lt;genexpr&gt;
+    assert all(str(test_user.id) in str(v) for v in resolutions.values())
+                   ^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:569: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:1096: in get
+    value = self._fire_loader_callables(state, key, passive)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\attributes.py:1126: in _fire_loader_callables
+    return state._load_expired(state, passive)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\state.py:828: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:1674: in load_scalar_attributes
+    result = load_on_ident(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:510: in load_on_ident
+    return load_on_pk_identity(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\loading.py:695: in load_on_pk_identity
+    session.execute(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2351: in execute
+    return self._execute_internal(
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2239: in _execute_internal
+    conn = self._connection_for_bind(bind)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:2108: in _connection_for_bind
+    return trans._connection_for_bind(engine, execution_options)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+&lt;string&gt;:2: in _connection_for_bind
+    ???
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\orm\session.py:1187: in _connection_for_bind
+    conn = bind.connect()
+           ^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:3285: in connect
+    return self._connection_cls(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:143: in __init__
+    self._dbapi_connection = engine.raw_connection()
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\base.py:3309: in raw_connection
+    return self.pool.connect()
+           ^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:447: in connect
+    return _ConnectionFairy._checkout(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:1264: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:711: in checkout
+    rec = pool._do_get()
+          ^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\impl.py:177: in _do_get
+    with util.safe_reraise():
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\langhelpers.py:224: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\impl.py:175: in _do_get
+    return self._create_connection()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:388: in _create_connection
+    return _ConnectionRecord(self)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:673: in __init__
+    self.__connect()
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:899: in __connect
+    with util.safe_reraise():
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\langhelpers.py:224: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\pool\base.py:895: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\create.py:661: in connect
+    return dialect.connect(*cargs, **cparams)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\engine\default.py:630: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)  # type: ignore[no-any-return]  # NOQA: E501
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\dialects\postgresql\asyncpg.py:955: in connect
+    await_only(creator_fn(*arg, **kw)),
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\site-packages\sqlalchemy\util\_concurrency_py3k.py:123: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[missing_fingerprint]" time="0.866" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[blank_note]" time="0.715" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[missing_source]" time="0.702" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[wrong_page]" time="0.730" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[unknown_issue]" time="0.799" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[duplicate_issue]" time="0.858" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[boolean_page]" time="0.809" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_requires_saved_context_item_source_and_explanation[same_input]" time="0.827" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[patch]" time="0.769" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[put]" time="0.726" /><testcase classname="tests.test_input_evidence_integration" name="test_forged_server_resolution_properties_are_rejected[create]" time="0.700" /><testcase classname="tests.test_input_evidence_integration" name="test_resolution_batch_rolls_back_earlier_valid_item_on_later_invalid_item" time="0.706" /><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[dimension]" time="0.726"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[name]" time="0.944"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[position]" time="0.825"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[page]" time="0.773"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[drawing_content]" time="0.780"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_changed_saved_context_invalidates_resolution_and_rejects_stale_409[raw_reference]" time="0.841"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:264: in test_changed_saved_context_invalidates_resolution_and_rejects_stale_409
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[foreign_drawing]" time="0.952"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;MEMBER_CHANGE_CONFLICT&quot;,&quot;message&quot;:&quot;他の変更と重なったため保存していません。値を確認してください&quot;,&quot;details&quot;:{&quot;conflicts&quot;:[{&quot;member_id&quot;:&quot;895e831f-b31f-4bc9-b2f1-d25ea97e2bca&quot;,&quot;member_name&quot;:&quot;SYNTHETIC-F2-1&quot;,&quot;field&quot;:&quot;input_fingerprint&quot;,&quot;property_key&quot;:null,&quot;expected&quot;:&quot;59332adfdce36a9380b09388fae5a0dab5007a82f45629a6ad0da85a5b636c45&quot;,&quot;current&quot;:&quot;3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9&quot;,&quot;requested&quot;:null}],&quot;members&quot;:[{&quot;id&quot;:&quot;895e831f-b31f-4bc9-b2f1-d25ea97e2bca&quot;,&quot;type&quot;:&quot;FND&quot;,&quot;name&quot;:&quot;SYNTHETIC-F2-1&quot;,&quot;width&quot;:0.8,&quot;height&quot;:0.45,&quot;depth&quot;:1.6,&quot;grid_id_x&quot;:null,&quot;grid_id_y&quot;:null,&quot;offset_x&quot;:0.0,&quot;offset_y&quot;:0.0,&quot;offset_z&quot;:0.0,&quot;pos_x&quot;:0.0,&quot;pos_y&quot;:0.0,&quot;pos_z&quot;:0.225,&quot;is_anchor&quot;:false,&quot;relative_x&quot;:null,&quot;relative_y&quot;:null,&quot;pickup_order&quot;:null,&quot;confidence_score&quot;:0.99,&quot;formwork_area&quot;:2.16,&quot;formwork_area_sfcgal&quot;:2.16,&quot;concrete_volume&quot;:0.576,&quot;effective_area&quot;:null,&quot;geometry&quot;:null,&quot;rebar_size&quot;:&quot;D10&quot;,&quot;is_confirmed&quot;:false,&quot;is_locked&quot;:false,&quot;is_deleted&quot;:false,&quot;needs_review&quot;:true,&quot;review_reason&quot;:null,&quot;bottom_face_policy&quot;:null,&quot;formwork_type&quot;:&quot;NORMAL&quot;,&quot;location_type&quot;:&quot;ABOVE_GROUND&quot;,&quot;source_drawing_id&quot;:&quot;d5c08356-2dd9-4464-9b0c-ee97f3549928&quot;,&quot;source_page&quot;:1,&quot;source_bbox&quot;:[0.1,0.1,0.2,0.2],&quot;ai_extracted&quot;:{&quot;plan_read&quot;:{&quot;name&quot;:&quot;SYNTHETIC-F2&quot;,&quot;depth&quot;:1.6,&quot;width&quot;:1.6},&quot;input_evidence&quot;:{&quot;version&quot;:1,&quot;unresolved_fields&quot;:[&quot;dimensions.axis_assignment&quot;,&quot;member_association&quot;]}},&quot;properties&quot;:{&quot;input_review&quot;:{&quot;note&quot;:&quot;Synthetic original plan checked&quot;,&quot;basis&quot;:&quot;design&quot;,&quot;level_datum&quot;:&quot;floor&quot;,&quot;level_value_m&quot;:0.225,&quot;level_reference&quot;:&quot;center&quot;,&quot;position_checked&quot;:true,&quot;dimensions_checked&quot;:true}},&quot;input_status&quot;:{&quot;required_fields&quot;:[&quot;width&quot;,&quot;depth&quot;,&quot;height&quot;],&quot;missing_fields&quot;:[],&quot;issues&quot;:[&quot;dimensions.axis_assignment&quot;,&quot;member_association&quot;],&quot;confirmation_required&quot;:true,&quot;can_confirm&quot;:false,&quot;is_confirmed&quot;:false,&quot;input_fingerprint&quot;:&quot;3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9&quot;,&quot;evidence_review&quot;:{&quot;context_fingerprint&quot;:&quot;3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9&quot;,&quot;issues&quot;:[{&quot;id&quot;:&quot;evidence_43d87adba4121fcbc9b21364&quot;,&quot;code&quot;:&quot;dimensions.axis_assignment&quot;,&quot;message&quot;:&quot;dimensions.axis_assignment&quot;,&quot;resolved&quot;:false,&quot;state&quot;:&quot;pending&quot;,&quot;resolution_kind&quot;:&quot;drawing_evidence&quot;},{&quot;id&quot;:&quot;evidence_fa329c503958c007558831b4&quot;,&quot;code&quot;:&quot;member_association&quot;,&quot;message&quot;:&quot;member_association&quot;,&quot;resolved&quot;:false,&quot;state&quot;:&quot;pending&quot;,&quot;resolution_kind&quot;:&quot;drawing_evidence&quot;}],&quot;pending_count&quot;:2,&quot;quantity_blocking&quot;:true},&quot;quantity_blocking&quot;:true}}]}}}&#10;assert 409 == 422&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">tests\test_input_evidence_integration.py:315: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"MEMBER_CHANGE_CONFLICT","message":"他の変更と重なったため保存していません。値を確認してください","details":{"conflicts":[{"member_id":"895e831f-b31f-4bc9-b2f1-d25ea97e2bca","member_name":"SYNTHETIC-F2-1","field":"input_fingerprint","property_key":null,"expected":"59332adfdce36a9380b09388fae5a0dab5007a82f45629a6ad0da85a5b636c45","current":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","requested":null}],"members":[{"id":"895e831f-b31f-4bc9-b2f1-d25ea97e2bca","type":"FND","name":"SYNTHETIC-F2-1","width":0.8,"height":0.45,"depth":1.6,"grid_id_x":null,"grid_id_y":null,"offset_x":0.0,"offset_y":0.0,"offset_z":0.0,"pos_x":0.0,"pos_y":0.0,"pos_z":0.225,"is_anchor":false,"relative_x":null,"relative_y":null,"pickup_order":null,"confidence_score":0.99,"formwork_area":2.16,"formwork_area_sfcgal":2.16,"concrete_volume":0.576,"effective_area":null,"geometry":null,"rebar_size":"D10","is_confirmed":false,"is_locked":false,"is_deleted":false,"needs_review":true,"review_reason":null,"bottom_face_policy":null,"formwork_type":"NORMAL","location_type":"ABOVE_GROUND","source_drawing_id":"d5c08356-2dd9-4464-9b0c-ee97f3549928","source_page":1,"source_bbox":[0.1,0.1,0.2,0.2],"ai_extracted":{"plan_read":{"name":"SYNTHETIC-F2","depth":1.6,"width":1.6},"input_evidence":{"version":1,"unresolved_fields":["dimensions.axis_assignment","member_association"]}},"properties":{"input_review":{"note":"Synthetic original plan checked","basis":"design","level_datum":"floor","level_value_m":0.225,"level_reference":"center","position_checked":true,"dimensions_checked":true}},"input_status":{"required_fields":["width","depth","height"],"missing_fields":[],"issues":["dimensions.axis_assignment","member_association"],"confirmation_required":true,"can_confirm":false,"is_confirmed":false,"input_fingerprint":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","evidence_review":{"context_fingerprint":"3456c71204ff3962922165d81c8d91c3252fe59aa8a60be86208f4d7787286b9","issues":[{"id":"evidence_43d87adba4121fcbc9b21364","code":"dimensions.axis_assignment","message":"dimensions.axis_assignment","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"},{"id":"evidence_fa329c503958c007558831b4","code":"member_association","message":"member_association","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"}],"pending_count":2,"quantity_blocking":true},"quantity_blocking":true}}]}}}
+E   assert 409 == 422
+E    +  where 409 = &lt;Response [409 Conflict]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[missing_hash]" time="0.869" /><testcase classname="tests.test_input_evidence_integration" name="test_source_ownership_and_identity_are_verified_at_registration[invalid_page]" time="0.844"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;MEMBER_CHANGE_CONFLICT&quot;,&quot;message&quot;:&quot;他の変更と重なったため保存していません。値を確認してください&quot;,&quot;details&quot;:{&quot;conflicts&quot;:[{&quot;member_id&quot;:&quot;2daaf82b-22d2-4d48-b94e-2486a2aed42b&quot;,&quot;member_name&quot;:&quot;SYNTHETIC-F2-1&quot;,&quot;field&quot;:&quot;input_fingerprint&quot;,&quot;property_key&quot;:null,&quot;expected&quot;:&quot;5bfb8f424442d10448188ab8f6b06043b38664bb64a3cddc34d050e3d266d9ca&quot;,&quot;current&quot;:&quot;059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955&quot;,&quot;requested&quot;:null}],&quot;members&quot;:[{&quot;id&quot;:&quot;2daaf82b-22d2-4d48-b94e-2486a2aed42b&quot;,&quot;type&quot;:&quot;FND&quot;,&quot;name&quot;:&quot;SYNTHETIC-F2-1&quot;,&quot;width&quot;:0.8,&quot;height&quot;:0.45,&quot;depth&quot;:1.6,&quot;grid_id_x&quot;:null,&quot;grid_id_y&quot;:null,&quot;offset_x&quot;:0.0,&quot;offset_y&quot;:0.0,&quot;offset_z&quot;:0.0,&quot;pos_x&quot;:0.0,&quot;pos_y&quot;:0.0,&quot;pos_z&quot;:0.225,&quot;is_anchor&quot;:false,&quot;relative_x&quot;:null,&quot;relative_y&quot;:null,&quot;pickup_order&quot;:null,&quot;confidence_score&quot;:0.99,&quot;formwork_area&quot;:2.16,&quot;formwork_area_sfcgal&quot;:2.16,&quot;concrete_volume&quot;:0.576,&quot;effective_area&quot;:null,&quot;geometry&quot;:null,&quot;rebar_size&quot;:&quot;D10&quot;,&quot;is_confirmed&quot;:false,&quot;is_locked&quot;:false,&quot;is_deleted&quot;:false,&quot;needs_review&quot;:true,&quot;review_reason&quot;:null,&quot;bottom_face_policy&quot;:null,&quot;formwork_type&quot;:&quot;NORMAL&quot;,&quot;location_type&quot;:&quot;ABOVE_GROUND&quot;,&quot;source_drawing_id&quot;:&quot;07624fc6-0ca3-4c6d-b312-7c4858147ca4&quot;,&quot;source_page&quot;:99,&quot;source_bbox&quot;:[0.1,0.1,0.2,0.2],&quot;ai_extracted&quot;:{&quot;plan_read&quot;:{&quot;name&quot;:&quot;SYNTHETIC-F2&quot;,&quot;depth&quot;:1.6,&quot;width&quot;:1.6},&quot;input_evidence&quot;:{&quot;version&quot;:1,&quot;unresolved_fields&quot;:[&quot;dimensions.axis_assignment&quot;,&quot;member_association&quot;]}},&quot;properties&quot;:{&quot;input_review&quot;:{&quot;note&quot;:&quot;Synthetic original plan checked&quot;,&quot;basis&quot;:&quot;design&quot;,&quot;level_datum&quot;:&quot;floor&quot;,&quot;level_value_m&quot;:0.225,&quot;level_reference&quot;:&quot;center&quot;,&quot;position_checked&quot;:true,&quot;dimensions_checked&quot;:true}},&quot;input_status&quot;:{&quot;required_fields&quot;:[&quot;width&quot;,&quot;depth&quot;,&quot;height&quot;],&quot;missing_fields&quot;:[],&quot;issues&quot;:[&quot;dimensions.axis_assignment&quot;,&quot;member_association&quot;],&quot;confirmation_required&quot;:true,&quot;can_confirm&quot;:false,&quot;is_confirmed&quot;:false,&quot;input_fingerprint&quot;:&quot;059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955&quot;,&quot;evidence_review&quot;:{&quot;context_fingerprint&quot;:&quot;059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955&quot;,&quot;issues&quot;:[{&quot;id&quot;:&quot;evidence_43d87adba4121fcbc9b21364&quot;,&quot;code&quot;:&quot;dimensions.axis_assignment&quot;,&quot;message&quot;:&quot;dimensions.axis_assignment&quot;,&quot;resolved&quot;:false,&quot;state&quot;:&quot;pending&quot;,&quot;resolution_kind&quot;:&quot;drawing_evidence&quot;},{&quot;id&quot;:&quot;evidence_fa329c503958c007558831b4&quot;,&quot;code&quot;:&quot;member_association&quot;,&quot;message&quot;:&quot;member_association&quot;,&quot;resolved&quot;:false,&quot;state&quot;:&quot;pending&quot;,&quot;resolution_kind&quot;:&quot;drawing_evidence&quot;}],&quot;pending_count&quot;:2,&quot;quantity_blocking&quot;:true},&quot;quantity_blocking&quot;:true}}]}}}&#10;assert 409 == 422&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">tests\test_input_evidence_integration.py:315: in test_source_ownership_and_identity_are_verified_at_registration
+    await _patch(client, auth_cookies, m, _resolution_body(current, confirm=True), 422)
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"MEMBER_CHANGE_CONFLICT","message":"他の変更と重なったため保存していません。値を確認してください","details":{"conflicts":[{"member_id":"2daaf82b-22d2-4d48-b94e-2486a2aed42b","member_name":"SYNTHETIC-F2-1","field":"input_fingerprint","property_key":null,"expected":"5bfb8f424442d10448188ab8f6b06043b38664bb64a3cddc34d050e3d266d9ca","current":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","requested":null}],"members":[{"id":"2daaf82b-22d2-4d48-b94e-2486a2aed42b","type":"FND","name":"SYNTHETIC-F2-1","width":0.8,"height":0.45,"depth":1.6,"grid_id_x":null,"grid_id_y":null,"offset_x":0.0,"offset_y":0.0,"offset_z":0.0,"pos_x":0.0,"pos_y":0.0,"pos_z":0.225,"is_anchor":false,"relative_x":null,"relative_y":null,"pickup_order":null,"confidence_score":0.99,"formwork_area":2.16,"formwork_area_sfcgal":2.16,"concrete_volume":0.576,"effective_area":null,"geometry":null,"rebar_size":"D10","is_confirmed":false,"is_locked":false,"is_deleted":false,"needs_review":true,"review_reason":null,"bottom_face_policy":null,"formwork_type":"NORMAL","location_type":"ABOVE_GROUND","source_drawing_id":"07624fc6-0ca3-4c6d-b312-7c4858147ca4","source_page":99,"source_bbox":[0.1,0.1,0.2,0.2],"ai_extracted":{"plan_read":{"name":"SYNTHETIC-F2","depth":1.6,"width":1.6},"input_evidence":{"version":1,"unresolved_fields":["dimensions.axis_assignment","member_association"]}},"properties":{"input_review":{"note":"Synthetic original plan checked","basis":"design","level_datum":"floor","level_value_m":0.225,"level_reference":"center","position_checked":true,"dimensions_checked":true}},"input_status":{"required_fields":["width","depth","height"],"missing_fields":[],"issues":["dimensions.axis_assignment","member_association"],"confirmation_required":true,"can_confirm":false,"is_confirmed":false,"input_fingerprint":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","evidence_review":{"context_fingerprint":"059daf9715f9761f96fb5b0fca1729ab43ea94d6ecfe1b55afe72aeada3ec955","issues":[{"id":"evidence_43d87adba4121fcbc9b21364","code":"dimensions.axis_assignment","message":"dimensions.axis_assignment","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"},{"id":"evidence_fa329c503958c007558831b4","code":"member_association","message":"member_association","resolved":false,"state":"pending","resolution_kind":"drawing_evidence"}],"pending_count":2,"quantity_blocking":true},"quantity_blocking":true}}]}}}
+E   assert 409 == 422
+E    +  where 409 = &lt;Response [409 Conflict]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution" time="1.137"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:323: in test_deleted_source_keeps_raw_evidence_but_invalidates_saved_resolution
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[none]" time="1.119"><failure message="assert 0.0 == None">tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[locked]" time="1.018"><failure message="assert 0.0 == None">tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_common_reads_exclude_unresolved_and_preserve_held_database_rows[frozen]" time="0.945"><failure message="assert 0.0 == None">tests\test_input_evidence_integration.py:370: in test_common_reads_exclude_unresolved_and_preserve_held_database_rows
+    await _assert_excluded_surfaces(client, auth_cookies, c)
+tests\test_input_evidence_integration.py:343: in _assert_excluded_surfaces
+    assert detail["total_formwork_area"] == listed["total_formwork_area"] == preview["total_formwork"] == 0
+E   assert 0.0 == None</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_recalculation_excludes_unresolved_without_rewriting_locked_or_frozen_values[locked]" time="0.870" /><testcase classname="tests.test_input_evidence_integration" name="test_recalculation_excludes_unresolved_without_rewriting_locked_or_frozen_values[frozen]" time="0.856" /><testcase classname="tests.test_input_evidence_integration" name="test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal" time="0.832"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:400: in test_resolving_one_member_does_not_restore_same_floor_contact_dependent_subtotal
+    await _resolve(client, auth_cookies, c.members[0])
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_all_resolved_opposite_axes_recalculate_to_independent_values" time="0.881"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:411: in test_all_resolved_opposite_axes_recalculate_to_independent_values
+    await _resolve(client, auth_cookies, m)
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[csv]" time="0.804" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[excel]" time="0.946" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[pdf]" time="0.880" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/summary]" time="0.894" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/detail]" time="0.851" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[mlit/floor]" time="0.855" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[internal-breakdown]" time="0.902" /><testcase classname="tests.test_input_evidence_integration" name="test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes[audit-report]" time="0.847"><failure message="AssertionError: 型枠工事 計算根拠報告書&#10;  プロジェクト: Synthetic opposite-axis F2 evidence&#10;  出力日: 2026年11月09日&#10;  準拠基準: 公共建築数量積算基準（令和5年改定）&#10;  数量の基準: 設計図（構造寸法）ベース&#10;  小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上&#10;  承認状態: 未承認（draft）̶ 本書の数量は確定値ではありません&#10;  集計結果&#10;  型枠面積合計（採用値）: 0 m²&#10;  コンクリート体積合計: 0.0 m³&#10;  部材数: 2 件&#10;  明細（部材別採用値）の合計: 0.0 m²（表紙合計と一致）&#10;  採用値の出所別内訳:&#10;  積算式A（公共建築数量積算基準の式）: 0.0 m² (2件)&#10;  特殊型枠（区分別集計に含まれない分）:&#10;  該当なし（0 件・0 m²）&#10;  区分別 0.0 ＋ 特殊型枠 0.0 ＝ 0.0 m²（表紙合計と一致）&#10;  部材別 計算根拠（数量＝採用値）&#10;  [エラー] SYNTHETIC-F2-1 (FND) ̶ 0.0 m²&#10;  出所: 積算式A（公共建築数量積算基準の式）&#10;    原図との対応根拠が未解決です: dimensions.axis_assignment /&#10;   member_association&#10;  [エラー] SYNTHETIC-F2-2 (FND) ̶ 0.0 m²&#10;  出所: 積算式A（公共建築数量積算基準の式）&#10;    原図との対応根拠が未解決です: dimensions.axis_assignment /&#10;   member_association&#10;  本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0&#10;  &#10;assert ('未確定' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n' or '計算済み小計' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n')">tests\test_input_evidence_integration.py:448: in test_actual_exports_exclude_unresolved_with_partial_notice_without_db_writes
+    assert "未確定" in content or "計算済み小計" in content, content
+E   AssertionError: 型枠工事 計算根拠報告書
+E     プロジェクト: Synthetic opposite-axis F2 evidence
+E     出力日: 2026年11月09日
+E     準拠基準: 公共建築数量積算基準（令和5年改定）
+E     数量の基準: 設計図（構造寸法）ベース
+E     小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上
+E     承認状態: 未承認（draft）̶ 本書の数量は確定値ではありません
+E     集計結果
+E     型枠面積合計（採用値）: 0 m²
+E     コンクリート体積合計: 0.0 m³
+E     部材数: 2 件
+E     明細（部材別採用値）の合計: 0.0 m²（表紙合計と一致）
+E     採用値の出所別内訳:
+E     積算式A（公共建築数量積算基準の式）: 0.0 m² (2件)
+E     特殊型枠（区分別集計に含まれない分）:
+E     該当なし（0 件・0 m²）
+E     区分別 0.0 ＋ 特殊型枠 0.0 ＝ 0.0 m²（表紙合計と一致）
+E     部材別 計算根拠（数量＝採用値）
+E     [エラー] SYNTHETIC-F2-1 (FND) ̶ 0.0 m²
+E     出所: 積算式A（公共建築数量積算基準の式）
+E       原図との対応根拠が未解決です: dimensions.axis_assignment /
+E      member_association
+E     [エラー] SYNTHETIC-F2-2 (FND) ̶ 0.0 m²
+E     出所: 積算式A（公共建築数量積算基準の式）
+E       原図との対応根拠が未解決です: dimensions.axis_assignment /
+E      member_association
+E     本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0
+E     
+E   assert ('未確定' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n' or '計算済み小計' in '型枠工事 計算根拠報告書\nプロジェクト: Synthetic opposite-axis F2 evidence\n出力日: 2026年11月09日\n準拠基準: 公共建築数量積算基準（令和5年改定）\n数量の基準: 設計図（構造寸...未解決です: dimensions.axis_assignment /\n member_association\n本報告書の数量は採用値（契約数量）です。「参考」表記の値は集計に含みません。 ̶ formwork-cad v1.0\n')</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted" time="0.772"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:458: in test_raw_ai_and_server_resolutions_cannot_be_cleared_or_transplanted
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request" time="0.804"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;VALIDATION_ERROR&quot;,&quot;message&quot;:&quot;標高・配置を先に保存してから根拠を登録してください&quot;,&quot;details&quot;:{}}}&#10;assert 422 == 200&#10; +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code">tests\test_input_evidence_integration.py:480: in test_confirmation_cannot_reuse_resolutions_while_changing_inputs_in_same_request
+    resolved = await _resolve(client, auth_cookies, m)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:119: in _resolve
+    return await _patch(client, cookies, member, _resolution_body(row, confirm=True))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_input_evidence_integration.py:113: in _patch
+    assert r.status_code == status, r.text
+E   AssertionError: {"error":{"code":"VALIDATION_ERROR","message":"標高・配置を先に保存してから根拠を登録してください","details":{}}}
+E   assert 422 == 200
+E    +  where 422 = &lt;Response [422 Unprocessable Entity]&gt;.status_code</failure></testcase><testcase classname="tests.test_input_evidence_integration" name="test_other_organization_cannot_read_or_resolve_member_evidence" time="1.129" /></testsuite></testsuites>

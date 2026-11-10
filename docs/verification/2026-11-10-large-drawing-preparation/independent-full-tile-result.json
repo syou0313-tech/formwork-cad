@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "tiles_checked": 162,
+  "core_disjoint_partition": true,
+  "crop_union_full_expected_extent": true,
+  "rational_pdf_boxes_checked": 162,
+  "actual_render_verified": false,
+  "sha256": "7ed70c51a9d41e1076fee50f730fd40183190b9e79e312828ba8a74e43d59f5d"
+}

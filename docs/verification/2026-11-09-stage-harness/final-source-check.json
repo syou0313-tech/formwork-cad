@@ -1,0 +1,14 @@
+{
+  "existing_source_changes": [
+    "backend/src/services/import_harness_contract.py"
+  ],
+  "other_source_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/import_harness_contract.py": "fe3550387dda54f9376e509821741e306df60769576766531ddbb48083e5d2cd",
+    "backend/src/services/import_harness_service.py": "29783669d5d5a4b7e6049784593b97a55b4848b508ee19c0b728086163448ec0",
+    "backend/tests/test_import_harness_contract.py": "2aafe3b9636a000a366b23d62bfc18bc7d1321ce43ee7c21f2eae2c867174183",
+    "backend/tests/test_import_harness_service.py": "ab0f1b09063c5b7a9641fa28041d83b004e9bdab66ff93ae7200543e5e44e4bf"
+  }
+}

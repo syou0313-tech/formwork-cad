@@ -1,0 +1,80 @@
+{
+  "frontend_image_matches": true,
+  "other_services_unchanged": {
+    "formwork-backend-dev": true,
+    "formwork-celery-dev": true,
+    "formwork-db-dev": true,
+    "formwork-redis-dev": true,
+    "formwork-ngrok-dev": true
+  },
+  "frontend_build_id": "Rk8KY4QgJHBVuoqKbwNoh",
+  "schema_after": "20260831_staged_import_sessions",
+  "schema_unchanged": true,
+  "http": {
+    "http://127.0.0.1:3800/login": {
+      "status": 200
+    },
+    "http://127.0.0.1:3800/terms": {
+      "status": 200
+    },
+    "http://127.0.0.1:3800/privacy": {
+      "status": 200
+    },
+    "http://127.0.0.1:3800/api/health": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "https://regular-varsity-reverend.ngrok-free.dev/login": {
+      "status": 200
+    },
+    "https://regular-varsity-reverend.ngrok-free.dev/terms": {
+      "status": 200
+    },
+    "https://regular-varsity-reverend.ngrok-free.dev/privacy": {
+      "status": 200
+    },
+    "https://regular-varsity-reverend.ngrok-free.dev/api/health": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    }
+  },
+  "after": {
+    "formwork-frontend-dev": {
+      "id": "1f8e7ce7e11e3b957d317d1353d4efd5ae21b4230ceff21b6291e6ad169a5c6d",
+      "image": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+      "started": "2026-11-09T00:17:29.870780264Z"
+    },
+    "formwork-backend-dev": {
+      "id": "b3b6baf8f1a21525759f3816c3d9a37bca96a07203cc2ceab14cdffff3a9353f",
+      "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "started": "2026-11-09T00:12:58.238515842Z"
+    },
+    "formwork-celery-dev": {
+      "id": "d76312905de7b9c600179a4c263263d299d4b6ed67a1c2a3fffdbbca63ec4eec",
+      "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "started": "2026-11-09T00:13:17.348227737Z"
+    },
+    "formwork-db-dev": {
+      "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+      "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+      "started": "2026-11-04T15:34:43.204241397Z"
+    },
+    "formwork-redis-dev": {
+      "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+      "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+      "started": "2026-11-04T15:34:42.784743459Z"
+    },
+    "formwork-ngrok-dev": {
+      "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+      "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+      "started": "2026-11-04T15:34:43.175125409Z"
+    }
+  },
+  "passed": true
+}

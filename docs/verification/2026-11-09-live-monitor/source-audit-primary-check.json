@@ -1,0 +1,21 @@
+{
+  "main_agent_verified": true,
+  "all_17_old_foundation_crops_viewed": true,
+  "old_19_column_dimensions_rechecked_in_same_crops_and_C12_details": true,
+  "matched_objects": 36,
+  "new_extra_F1_C1_direct_image_viewed": true,
+  "new_C12_both_direct_images_viewed": true,
+  "north_slab_dimension_chain_and_180_200_sections_directly_viewed": true,
+  "new_input_results": {
+    "('COL', 'match')": 13,
+    "('FND', 'unread')": 5,
+    "('FND', 'mismatch')": 13,
+    "('COL', 'mismatch')": 7
+  },
+  "drawing_sha_identical": true,
+  "world_coordinate_truth_verified": false,
+  "exit_code": 0,
+  "diagonal_FG12B_original_image_directly_viewed": true,
+  "diagonal_FG12B_resolver_code_and_reproduction_checked": true,
+  "diagonal_FG12B_accepted_length_known": false
+}

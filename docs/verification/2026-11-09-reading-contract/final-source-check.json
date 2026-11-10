@@ -1,0 +1,21 @@
+{
+  "changed_existing": [
+    "backend/src/services/ai_vision_service.py",
+    "backend/src/services/extraction_validation_service.py",
+    "backend/src/services/import_pipeline_service.py",
+    "backend/src/services/tiled_extraction_service.py"
+  ],
+  "all_other_baseline_files_unchanged": true,
+  "sha256": {
+    "backend/src/services/reading_contract.py": "9c978ff005b7c7d1798543991b46a2b07eb4e4a8061097c3171685e33cb45642",
+    "backend/src/services/ai_vision_service.py": "2b5b7c87cf3eabd4bea8550635ef9abc211920fd6dbb2a70963d57bdfdc63f34",
+    "backend/src/services/import_pipeline_service.py": "5b42ea64c3e315a6f80cca41fc0c5d236760262e6c2f8a8a5cdeb0e7492445d8",
+    "backend/src/services/extraction_validation_service.py": "bd203a314274c0d7c242faa4bab32e449d07c5c81f5d8c4837257b8ca2392dcf",
+    "backend/src/services/tiled_extraction_service.py": "9a85706e0ce98576ab5859e00ae79f9b02cda178880130a1c92d0c0929d901b6",
+    "backend/tests/test_reading_contract.py": "34b846d6505c23b0473eb7fe78234ddf780001d4b9f002ecffabfd971b08c373",
+    "backend/tests/test_reading_contract_integration.py": "9e41707b9d49880fceb4142f340436e4aa79ae1a3ba04c79c73d41ecd238a87e",
+    "backend/tests/test_tile_reading_contract.py": "7c2141b6b1307c5d28fbae826904f3464450a8de30e40af216c9fa71d8942668"
+  },
+  "ast_parse": "passed",
+  "diff_check_exit": 0
+}

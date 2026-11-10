@@ -1,0 +1,8 @@
+{
+  "changed_existing": [],
+  "new_files": [
+    "backend/src/services/local_trial_contract.py",
+    "backend/tests/test_local_trial_contract.py",
+    "backend/tests/test_local_trial_contract_independent.py"
+  ]
+}

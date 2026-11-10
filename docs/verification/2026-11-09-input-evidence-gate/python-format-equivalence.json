@@ -1,0 +1,27 @@
+{
+  "src/services/member_evidence_review.py": {
+    "canonical_ast_unchanged": true,
+    "before_sha256": "83011525f7086e7c7734b308676f815018cc966d8b78c780f605c7392711b87d",
+    "after_sha256": "237170079bbcd2a3fd2e0410ec4c5fc0f536ddc9145f34b0db76daa87b4a71e5"
+  },
+  "tests/test_member_evidence_review_core.py": {
+    "canonical_ast_unchanged": true,
+    "before_sha256": "c217c3aee1f1298c0b3eb9fe2547578b32eec6c3693c1374ed76314c95fa9fce",
+    "after_sha256": "0a98b502e18067156401c315376d9937069ac5b0ccc6e122ca4f486dd0c78eed"
+  },
+  "tests/test_input_evidence_quantities.py": {
+    "canonical_ast_unchanged": true,
+    "before_sha256": "ae17055b2404ea79c08fe72d200875f6b6c6d24704b9c4684acb76492064cbad",
+    "after_sha256": "8a31b8832e46d799c8c6b822f3069580dd871566b0abd86549fd688e382f00f3"
+  },
+  "tests/test_audit_report_uncertainty.py": {
+    "canonical_ast_unchanged": true,
+    "before_sha256": "dccd67f4765bd15342cfe00ab25b7364a41a890f9ba3396c54ea9972627f9303",
+    "after_sha256": "290cab8a36052a08c5273ee322f028696e6f153ec2d8dfb4010543cb26d6df4c"
+  },
+  "tests/test_input_evidence_integration.py": {
+    "canonical_ast_unchanged": true,
+    "before_sha256": "4d55dd7174477a8b4b435450bfca319cad474c714123b1c66619df4d619fe747",
+    "after_sha256": "bb7c8d3b8f9e7a35f029f56ecea886a0805149adad7ea66409271b47bec86b48"
+  }
+}

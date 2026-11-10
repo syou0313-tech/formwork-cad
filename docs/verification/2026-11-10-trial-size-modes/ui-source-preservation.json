@@ -1,0 +1,31 @@
+{
+  "baseline": "/tmp/formwork-size-ui-baseline-7_0oz6aa/hashes.json",
+  "changed_existing_files": {
+    "frontend/src/features/reading-review/ReadingReview.test.tsx": {
+      "before": "693326ac1359c3c67711b7722908c5cbc74d1f2edeb5686fbc3308dec79a3a01",
+      "after": "b3bad8886913d05ae7e3bf805f7eee038247c38cacb313b4bd05e16e67473d30"
+    },
+    "frontend/src/features/reading-review/localTrialPreparation.ts": {
+      "before": "2c2f4907d7d13218b2be90d76fdb77d103d6d2648c5c58894cb6ed07f9ec1c67",
+      "after": "f6cd8c159412947cc65879f1cb62d2f0649b2ec1379e2a77b27da6d9df9d0d48"
+    },
+    "frontend/src/features/reading-review/LocalTrialPreparation.test.tsx": {
+      "before": "569fb789a6c19062ef0f5733ebc804ebceb8a099dce83f4c0e874fc1940eedce",
+      "after": "4f6eaef19c39f38a8f8204f584e9999935b88323c96172a99b60cc7aa871751e"
+    },
+    "frontend/src/features/reading-review/LocalTrialPreparation.tsx": {
+      "before": "6d940a1e83d2297d86410f8e0553c725954f7b016337439f9a0cba577e88332f",
+      "after": "51050d6160d54ec4420b80c1188fbf5c91302eaa1a38a6182a81efb11046786f"
+    },
+    "frontend/src/features/reading-review/ReadingReview.tsx": {
+      "before": "9a03c252ac83abd0d50f03d0110d39848f48238afe89e39e490536d267df38aa",
+      "after": "82248a7cb9cc08abe01bbe1a2a2118038895d8ed10227c835f5cc232c8408a77"
+    }
+  },
+  "new_independent_test": [
+    "frontend/src/features/reading-review/LocalTrialPreparation.independent.test.tsx"
+  ],
+  "unchanged_other_file_count": 254,
+  "package_and_lock_unchanged": true,
+  "no_unowned_changes": true
+}

@@ -1,0 +1,6 @@
+{
+  "passed": true,
+  "scope": "12 affected frontend files, installed jest-dom matchers and transitive imports",
+  "errors": [],
+  "sourceFiles": 550
+}

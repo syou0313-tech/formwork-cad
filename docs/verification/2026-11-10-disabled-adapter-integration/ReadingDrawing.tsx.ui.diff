@@ -1,0 +1,38 @@
+--- /tmp/formwork-disabled-ui-baseline-4fulf1kt/frontend/src/features/reading-review/ReadingDrawing.tsx	2026-11-10 00:00:53.486265204 +0900
++++ /home/syou/Projects/formwork-cad/frontend/src/features/reading-review/ReadingDrawing.tsx	2026-11-10 03:51:59.503769112 +0900
+@@ -12,12 +12,15 @@
+     selected: boolean;
+ }
+ 
++export type ReadingImageState = 'loading' | 'loaded' | 'failed' | 'unavailable';
++
+ interface Props {
+     imageUrl: string | null;
+     overlay: ReadingOverlay | null;
+     marks: DrawingMark[];
+     missing: ReadingReviewData['missing_symbols'];
+     onSelectMember: (id: string) => void;
++    onImageStateChange?: (state: ReadingImageState) => void;
+ }
+ 
+ const STROKE = ['#f87171', '#fbbf24', '#38bdf8', '#34d399'];
+@@ -37,7 +40,7 @@
+     return <ReadingDrawingSource key={props.imageUrl} {...props} />;
+ }
+ 
+-function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMember }: Props) {
++function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMember, onImageStateChange }: Props) {
+     const frame = useRef<HTMLDivElement | null>(null);
+     const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
+     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+@@ -45,6 +48,10 @@
+     const [showMarks, setShowMarks] = useState(true);
+     const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+ 
++    useEffect(() => {
++        onImageStateChange?.(!imageUrl ? 'unavailable' : failed ? 'failed' : natural ? 'loaded' : 'loading');
++    }, [imageUrl, failed, natural, onImageStateChange]);
++
+     // 表で選んだ部材へ寄せる
+     const selected = marks.filter(mark => mark.selected);
+     const selectionKey = selected.map(mark => mark.id).join(',');

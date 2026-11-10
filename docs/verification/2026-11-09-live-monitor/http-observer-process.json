@@ -1,0 +1,6 @@
+{
+  "pid": 3788776,
+  "resumed_since": "2026-11-09T00:59:21.094883+00:00",
+  "finite": true,
+  "reason": "managed command exited 143; preserved first segment and reread overlap"
+}

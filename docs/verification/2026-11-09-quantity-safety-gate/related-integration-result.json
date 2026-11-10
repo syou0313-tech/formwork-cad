@@ -1,0 +1,17 @@
+{
+  "exit_code": 0,
+  "collected_cases": 166,
+  "database": "formwork_test_safety_gate_20261109_072725_36c545",
+  "host": "172.26.245.189",
+  "port": 5434,
+  "seconds": 179.67,
+  "suite": "five related files; three legacy pdftotext cases deselected",
+  "scope": "Real PostgreSQL/PostGIS SQL and in-process HTTP ASGI; synthetic fixtures only",
+  "connection_termination": "disabled",
+  "database_deleted": false,
+  "limitations": [
+    "Not HTTP-to-Celery end-to-end",
+    "Not complete backend regression",
+    "No real project data"
+  ]
+}

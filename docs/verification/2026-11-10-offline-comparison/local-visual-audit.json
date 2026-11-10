@@ -1,0 +1,35 @@
+[
+  {
+    "alias": "large_foundation",
+    "sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+    "sha256_unchanged": true,
+    "thumbnail_max_side_px": 1800,
+    "render_exit_code": 0,
+    "visual_inspected": true,
+    "semantic_revision_confirmed": false,
+    "annotations_count": null,
+    "annotations_status": "reader_not_available"
+  },
+  {
+    "alias": "a4_foundation",
+    "sha256": "de3518b44cb21ba725afbca5a700abb45159566d175ea209983cfc96e8ff2fb4",
+    "sha256_unchanged": true,
+    "thumbnail_max_side_px": 1800,
+    "render_exit_code": 0,
+    "visual_inspected": true,
+    "semantic_revision_confirmed": false,
+    "annotations_count": null,
+    "annotations_status": "reader_not_available"
+  },
+  {
+    "alias": "large_slab",
+    "sha256": "b40555c264e4f4ed4040a66c9332a0c4feac97b763c65d05fc6e03bc726474ef",
+    "sha256_unchanged": true,
+    "thumbnail_max_side_px": 1800,
+    "render_exit_code": 0,
+    "visual_inspected": true,
+    "semantic_revision_confirmed": false,
+    "annotations_count": null,
+    "annotations_status": "reader_not_available"
+  }
+]

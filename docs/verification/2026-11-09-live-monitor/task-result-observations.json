@@ -1,0 +1,83 @@
+[
+  {
+    "snapshot_at": "2026-11-09T00:35:19.163533+00:00",
+    "task_id": "a9695033-ac2c-4758-84f2-634f42b19f61",
+    "task_status": "COMPLETED",
+    "result_status": "warning",
+    "phase": "DONE",
+    "members_created": 71,
+    "data_committed": true,
+    "calculation_completed": true,
+    "warning_codes": [
+      "W_GRID_REF_PARTIAL",
+      "W_SCHEDULE_EMPTY"
+    ],
+    "result_keys": [
+      "pages",
+      "phase",
+      "status",
+      "message",
+      "warning",
+      "progress",
+      "warnings",
+      "error_code",
+      "calculation",
+      "total_pages",
+      "data_committed",
+      "members_created",
+      "schedule_matched",
+      "calculation_completed"
+    ]
+  },
+  {
+    "snapshot_at": "2026-11-09T00:51:55.083202+00:00",
+    "task_id": "74f18996-06de-43c5-90b6-583c4ab86703",
+    "task_status": "COMPLETED",
+    "result_status": "warning",
+    "phase": "DONE",
+    "members_created": 66,
+    "data_committed": true,
+    "calculation_completed": true,
+    "warning_codes": [
+      "W_GRID_REF_PARTIAL",
+      "W_SCHEDULE_EMPTY"
+    ],
+    "result_keys": [
+      "pages",
+      "phase",
+      "status",
+      "message",
+      "warning",
+      "progress",
+      "warnings",
+      "error_code",
+      "calculation",
+      "total_pages",
+      "data_committed",
+      "members_created",
+      "schedule_matched",
+      "calculation_completed"
+    ]
+  },
+  {
+    "snapshot_at": "2026-11-09T00:58:53.871064+00:00",
+    "task_id": "7e68d56a-6bf5-4ba2-8bd6-825a80dda5df",
+    "task_status": "COMPLETED",
+    "result_status": "warning",
+    "phase": null,
+    "members_created": null,
+    "data_committed": null,
+    "calculation_completed": null,
+    "warning_codes": [],
+    "result_keys": [
+      "mode",
+      "status",
+      "message",
+      "progress",
+      "estimation_a",
+      "stale_cleared",
+      "execution_time_ms",
+      "cache_ineligible_count"
+    ]
+  }
+]

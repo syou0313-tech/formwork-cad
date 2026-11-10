@@ -1,0 +1,26 @@
+[
+  {
+    "step": "heads",
+    "exit_code": 0
+  },
+  {
+    "step": "upgrade",
+    "exit_code": 0
+  },
+  {
+    "step": "current",
+    "exit_code": 0
+  },
+  {
+    "step": "downgrade",
+    "exit_code": 0
+  },
+  {
+    "step": "reupgrade",
+    "exit_code": 0
+  },
+  {
+    "step": "finalcurrent",
+    "exit_code": 0
+  }
+]

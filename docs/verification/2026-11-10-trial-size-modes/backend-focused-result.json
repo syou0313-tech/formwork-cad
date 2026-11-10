@@ -1,0 +1,56 @@
+{
+  "checked_at": "2026-11-09T19:10:31.196360+00:00",
+  "scope": "pure_offline_tests_only",
+  "runs": [
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_local_trial_contract*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_trial_size*.py",
+        "-v"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "source_unchanged": true,
+  "sha256_before": {
+    "backend/src/services/local_trial_contract.py": "7f785ae798b14eedebf35231341289029a1656a24dd7d4f41612fc7eb5938845",
+    "backend/src/services/disabled_ai_adapter.py": "bec39bf00adc8767d172ab287894af142a3b25dce3d54d943798d7c4f5f56598",
+    "backend/src/services/trial_size_modes.py": "e5d5e47782c7c5bf6a1846a0456d56fd0a7378d0827f8ad4ea9d630752df5e1c",
+    "backend/tests/test_local_trial_contract.py": "00beeecb4d17081ce3cd5b56a6dd819bed34427eae3715b8c717193ad73bdd1e",
+    "backend/tests/test_local_trial_contract_independent.py": "ed26037b7cd53e7baeff381dbb7d9d316de132a426653dc41de8266d21211d02",
+    "backend/tests/test_trial_size_modes.py": "d72d57b6131997d7ea6c6534ac3c35aa8cdd99bd0ee1ee1da7eeeb2380cbc733"
+  },
+  "sha256_after": {
+    "backend/src/services/local_trial_contract.py": "7f785ae798b14eedebf35231341289029a1656a24dd7d4f41612fc7eb5938845",
+    "backend/src/services/disabled_ai_adapter.py": "bec39bf00adc8767d172ab287894af142a3b25dce3d54d943798d7c4f5f56598",
+    "backend/src/services/trial_size_modes.py": "e5d5e47782c7c5bf6a1846a0456d56fd0a7378d0827f8ad4ea9d630752df5e1c",
+    "backend/tests/test_local_trial_contract.py": "00beeecb4d17081ce3cd5b56a6dd819bed34427eae3715b8c717193ad73bdd1e",
+    "backend/tests/test_local_trial_contract_independent.py": "ed26037b7cd53e7baeff381dbb7d9d316de132a426653dc41de8266d21211d02",
+    "backend/tests/test_trial_size_modes.py": "d72d57b6131997d7ea6c6534ac3c35aa8cdd99bd0ee1ee1da7eeeb2380cbc733"
+  },
+  "provider_calls": 0,
+  "real_contract_connected": false,
+  "full_backend_suite": "not_run_by_this_runner"
+}

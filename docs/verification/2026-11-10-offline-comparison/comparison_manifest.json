@@ -1,0 +1,51 @@
+{
+  "schema_version": "offline-comparison-v1",
+  "real_methods": {
+    "current_bulk": {
+      "status": "not_run",
+      "execution_support": "unsupported",
+      "blockers": [
+        "frozen_legacy_adapter_and_configuration_not_connected"
+      ],
+      "metrics": null
+    },
+    "prompt_schema_only": {
+      "status": "not_run",
+      "execution_support": "unsupported",
+      "blockers": [
+        "bulk_with_format_only_delta_not_connected"
+      ],
+      "metrics": null
+    },
+    "staged": {
+      "status": "not_run",
+      "execution_support": "unsupported",
+      "blockers": [
+        "real_handler_and_independent_field_catalog_not_connected",
+        "faces_and_later_stage_progress_not_connected"
+      ],
+      "metrics": null
+    },
+    "staged_crosscheck_independent": {
+      "status": "not_run",
+      "execution_support": "unsupported",
+      "blockers": [
+        "real_handler_and_independent_field_catalog_not_connected",
+        "authenticated_original_rereading_not_connected"
+      ],
+      "metrics": null
+    }
+  },
+  "controlled_conditions": {
+    "source": "same_immutable_source_sha_pages_revision_scope",
+    "oracle": "separately_human_adjudicated_member_ids_dimensions_orientation_quantities_and_holds",
+    "model": "same_explicit_provider_model_snapshot_and_parameters",
+    "budget": "same_preapproved_caps_report_actual_usage_and_stops",
+    "trials": "paired_prespecified_repetitions_no_best_run_selection",
+    "timing": "same_review_protocol_blinded_order_report_abstentions",
+    "format_only": "bulk_input_and_semantics_unchanged_only_prompt_schema_delta",
+    "crosscheck": "staged_output_plus_separate_original_source_observations_never_candidate_replay"
+  },
+  "synthetic_execution": "separate_component_replays_not_four_way_results",
+  "selection_or_rollout_permitted": false
+}

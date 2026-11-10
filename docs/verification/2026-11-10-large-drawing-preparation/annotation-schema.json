@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Partial local drawing transcription, never quantity truth",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "scope",
+    "business_truth_complete",
+    "source_metadata_file",
+    "clip_evidence_file",
+    "candidate_inputs_used",
+    "saved_member_count_used_as_truth",
+    "prior_truth_used",
+    "external_ai_calls",
+    "annotations",
+    "unverified"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "scope": {
+      "const": "partial local observations; not complete or authoritative ground truth"
+    },
+    "business_truth_complete": {
+      "const": false
+    },
+    "source_metadata_file": {
+      "const": "source-metadata.json"
+    },
+    "clip_evidence_file": {
+      "const": "local-clip-evidence.json"
+    },
+    "candidate_inputs_used": {
+      "const": []
+    },
+    "saved_member_count_used_as_truth": {
+      "const": false
+    },
+    "prior_truth_used": {
+      "const": false
+    },
+    "external_ai_calls": {
+      "const": 0
+    },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "source_sha256",
+          "page_index",
+          "roi_id",
+          "crop_png_sha256",
+          "crop_bbox_px",
+          "page_bbox_px",
+          "page_bbox_pdf_pt",
+          "raw_lines",
+          "status",
+          "verification_scope",
+          "method",
+          "independent_of_saved_candidates",
+          "adopted_as_business_truth",
+          "normalized_value",
+          "unit",
+          "member_identity",
+          "dimension_axis",
+          "semantic_revision"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "page_index": {
+            "const": 0
+          },
+          "roi_id": {
+            "type": "string"
+          },
+          "crop_png_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "crop_bbox_px": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "page_bbox_px": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "page_bbox_pdf_pt": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "raw_lines": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "const": "visually_observed_transcription"
+          },
+          "verification_scope": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "independent_of_saved_candidates": {
+            "const": true
+          },
+          "adopted_as_business_truth": {
+            "const": false
+          },
+          "normalized_value": {
+            "type": "null"
+          },
+          "unit": {
+            "type": "null"
+          },
+          "member_identity": {
+            "type": "null"
+          },
+          "dimension_axis": {
+            "type": "null"
+          },
+          "semantic_revision": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "unverified": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

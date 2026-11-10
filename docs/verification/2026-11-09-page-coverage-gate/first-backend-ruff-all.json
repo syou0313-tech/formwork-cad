@@ -1,0 +1,3387 @@
+[
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 68,
+      "row": 28
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\calculation.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import logging\nimport uuid\nfrom datetime import datetime, timedelta, timezone\nfrom typing import Literal\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Depends, HTTPException, status\nfrom pydantic import BaseModel, Field\nfrom sqlalchemy import case, select, update\nfrom sqlalchemy import delete as sa_delete\nfrom sqlalchemy.exc import IntegrityError\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom src.api.deps import (\n    get_current_org_id,\n    get_current_user,\n    get_db,\n    require_member_role,\n    require_project_editable,\n)\nfrom src.db.models import BackgroundTask, Project, TaskStatus, User\nfrom src.services.bottom_formwork import BottomFormworkResponse\nfrom src.services.calculation_service import CalculationService\nfrom src.services.calculation_staleness import stale_export_warning\nfrom src.services.quantity_read_service import QuantityReadService\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 30
+          },
+          "location": {
+            "column": 1,
+            "row": 4
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 4
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 4,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 362
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\calculation.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 362
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 362,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 105,
+      "row": 373
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\calculation.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "    from src.services.drawing_coverage_review import (\n        apply_coverage_completion,\n        project_drawing_coverage,\n    )\n",
+          "end_location": {
+            "column": 1,
+            "row": 374
+          },
+          "location": {
+            "column": 1,
+            "row": 373
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 5,
+      "row": 373
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 373,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 373
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\calculation.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 373
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 373,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "F821",
+    "end_location": {
+      "column": 26,
+      "row": 173
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\drawings.py",
+    "fix": null,
+    "location": {
+      "column": 19,
+      "row": 173
+    },
+    "message": "Undefined name `project`",
+    "noqa_row": 173,
+    "url": "https://docs.astral.sh/ruff/rules/undefined-name"
+  },
+  {
+    "cell": null,
+    "code": "F821",
+    "end_location": {
+      "column": 12,
+      "row": 175
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\drawings.py",
+    "fix": null,
+    "location": {
+      "column": 5,
+      "row": 175
+    },
+    "message": "Undefined name `project`",
+    "noqa_row": 175,
+    "url": "https://docs.astral.sh/ruff/rules/undefined-name"
+  },
+  {
+    "cell": null,
+    "code": "F821",
+    "end_location": {
+      "column": 35,
+      "row": 175
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\drawings.py",
+    "fix": null,
+    "location": {
+      "column": 28,
+      "row": 175
+    },
+    "message": "Undefined name `project`",
+    "noqa_row": 175,
+    "url": "https://docs.astral.sh/ruff/rules/undefined-name"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 2,
+      "row": 49
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import functools\nimport math\nfrom datetime import datetime\nfrom typing import Literal\nfrom uuid import UUID\n\nfrom fastapi import APIRouter, Depends, HTTPException, status\nfrom geoalchemy2.shape import to_shape\nfrom pydantic import BaseModel, Field, field_validator\nfrom sqlalchemy import func, select\nfrom sqlalchemy.exc import DBAPIError, IntegrityError\nfrom sqlalchemy.ext.asyncio import AsyncSession\nfrom sqlalchemy.orm import selectinload\n\nfrom src.api.deps import (\n    get_current_org_id,\n    get_current_user,\n    get_db,\n    require_project_editable,\n)\nfrom src.core.permissions import Role, has_permission\nfrom src.db.models import (\n    Drawing,\n    Floor,\n    Grid,\n    Member,\n    MemberSchedule,\n    Opening,\n    OperationLog,\n    Project,\n    User,\n)\nfrom src.services.calculation_staleness import (\n    QUANTITY_SETTING_KEYS,\n    mark_stale,\n    stale_reason_for_settings,\n)\nfrom src.services.member_input_review import build_input_status\nfrom src.services.operation_log_service import (\n    ACTION_PROJECT_DELETE,\n    build_entry,\n    log_operations,\n    log_org_event,\n    plain_value,\n)\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 51
+          },
+          "location": {
+            "column": 1,
+            "row": 4
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 4
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 4,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 89,
+      "row": 104
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 104
+    },
+    "message": "Line too long (121 > 100)",
+    "noqa_row": 104,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 94,
+      "row": 107
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 107
+    },
+    "message": "Line too long (131 > 100)",
+    "noqa_row": 107,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 86,
+      "row": 109
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 109
+    },
+    "message": "Line too long (115 > 100)",
+    "noqa_row": 109,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 344
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 344
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 344,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 365
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 365
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 365,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 120,
+      "row": 574
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 574
+    },
+    "message": "Line too long (119 > 100)",
+    "noqa_row": 574,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 81,
+      "row": 1097
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 1097
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 1097,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 1125
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1125
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 1125,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 92,
+      "row": 1149
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\api\\projects.py",
+    "fix": null,
+    "location": {
+      "column": 80,
+      "row": 1149
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 1149,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 9,
+      "row": 30
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 9,
+            "row": 30
+          },
+          "location": {
+            "column": 1,
+            "row": 30
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 30
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 41,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 9,
+      "row": 38
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": {
+      "applicability": "unsafe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 9,
+            "row": 38
+          },
+          "location": {
+            "column": 1,
+            "row": 38
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 38
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 41,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 110,
+      "row": 126
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 126
+    },
+    "message": "Line too long (109 > 100)",
+    "noqa_row": 126,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 114,
+      "row": 128
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 128
+    },
+    "message": "Line too long (113 > 100)",
+    "noqa_row": 128,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 87,
+      "row": 135
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 135
+    },
+    "message": "Line too long (117 > 100)",
+    "noqa_row": 135,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 108,
+      "row": 200
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 200
+    },
+    "message": "Line too long (107 > 100)",
+    "noqa_row": 200,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 108,
+      "row": 303
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 303
+    },
+    "message": "Line too long (107 > 100)",
+    "noqa_row": 303,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 44,
+      "row": 317
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 43,
+      "row": 317
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 317,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 43,
+      "row": 319
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 42,
+      "row": 319
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 319,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 117,
+      "row": 355
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 355
+    },
+    "message": "Line too long (116 > 100)",
+    "noqa_row": 355,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 53,
+      "row": 365
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 52,
+      "row": 365
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 365,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 116,
+      "row": 365
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 365
+    },
+    "message": "Line too long (115 > 100)",
+    "noqa_row": 365,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 46,
+      "row": 367
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 45,
+      "row": 367
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 367,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 367
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\calculation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 367
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 367,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 58,
+      "row": 8
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import hashlib\nimport json\nimport re\nfrom collections import Counter, defaultdict\n\nfrom sqlalchemy import select\n\nfrom src.db.models import Drawing, Floor, Member, Project\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 10
+          },
+          "location": {
+            "column": 1,
+            "row": 2
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 2
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 2,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 69,
+      "row": 30
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 66,
+      "row": 30
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 30,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 70,
+      "row": 40
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 66,
+      "row": 40
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 40,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 67,
+      "row": 43
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 64,
+      "row": 43
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 43,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 75,
+      "row": 46
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 66,
+      "row": 46
+    },
+    "message": "Line too long (116 > 100)",
+    "noqa_row": 46,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 118,
+      "row": 72
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 72
+    },
+    "message": "Line too long (117 > 100)",
+    "noqa_row": 72,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 93
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 93
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 93,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 117,
+      "row": 105
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 105
+    },
+    "message": "Line too long (116 > 100)",
+    "noqa_row": 105,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 123
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 123
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 123,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 110,
+      "row": 135
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 135
+    },
+    "message": "Line too long (109 > 100)",
+    "noqa_row": 135,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 119,
+      "row": 159
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 159
+    },
+    "message": "Line too long (118 > 100)",
+    "noqa_row": 159,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 109,
+      "row": 169
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\drawing_coverage_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 169
+    },
+    "message": "Line too long (108 > 100)",
+    "noqa_row": 169,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 42,
+      "row": 66
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import logging\nimport math\nfrom decimal import Decimal, InvalidOperation\nfrom uuid import UUID\n\nfrom shapely import wkt as shapely_wkt\nfrom shapely.geometry import box\nfrom shapely.ops import unary_union\nfrom sqlalchemy import text\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom src.db.queries.spatial_queries import (\n    HUMAN_REVIEW_PREDICATE,\n    INPUT_REVIEW_PREDICATE,\n    MEMBER_WRITABLE_PREDICATE,\n    SCHEDULE_GAP_PREDICATE,\n    SCHEDULE_GAP_REASON,\n)\nfrom src.services.auxiliary_items_service import AuxiliaryItemsService\nfrom src.services.bottom_formwork import bottom_formwork\nfrom src.services.breakdown_axes import (\n    FORMWORK_TYPE_LABELS,  # noqa: F401  既存の import 元を壊さないための再エクスポート\n    LOCATION_TYPE_LABELS,  # noqa: F401  （実体は breakdown_axes・2026-08-03 移設）\n    axes_for_member,\n    build_breakdown_context,\n    core_item_key,\n    core_item_key_candidates,\n    row_group_key,\n    row_sort_key,\n)\nfrom src.services.breakdown_axes import (\n    classification_label as _classification_label,\n)\nfrom src.services.calculation_constants import (\n    CONNECTION_THRESHOLD,\n    HYBRID_B_TYPES,\n    OPENING_AWARE_TYPES,\n    SMALL_OPENING_THRESHOLD,\n    opening_deduction_area,\n    resolve_small_opening_threshold,\n)\nfrom src.services.formwork_result import FormworkResult\nfrom src.services.member_input_requirements import (\n    calculation_completion,\n    dimension_issue_message,\n    missing_required_dimensions,\n)\nfrom src.services.opening_service import OpeningProcessingService\nfrom src.services.quantity_validation import stored_quantity_errors, valid_quantity_value\nfrom src.services.slope_formwork import (\n    SLOPE_AWARE_TYPES,\n    resolve_slope_n,\n    slope_top_area,\n)\nfrom src.services.special_formwork_service import (\n    SPECIAL_LABELS,\n    SPECIAL_TYPES,\n    SpecialFormworkService,\n)\nfrom src.utils.jis_round import jis_round\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 69
+          },
+          "location": {
+            "column": 1,
+            "row": 13
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 13
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 13,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 64
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 64
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 64,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 71,
+      "row": 84
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 53,
+      "row": 84
+    },
+    "message": "Line too long (136 > 100)",
+    "noqa_row": 84,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 170
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 170
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 170,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 213
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 213
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 213,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 117,
+      "row": 247
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 247
+    },
+    "message": "Line too long (116 > 100)",
+    "noqa_row": 247,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 69,
+      "row": 280
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 66,
+      "row": 280
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 280,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 106,
+      "row": 292
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 292
+    },
+    "message": "Line too long (105 > 100)",
+    "noqa_row": 292,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 739
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 739
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 739,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 764
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 764
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 764,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 119,
+      "row": 768
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 768
+    },
+    "message": "Line too long (118 > 100)",
+    "noqa_row": 768,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 84,
+      "row": 777
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 83,
+      "row": 777
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 777,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 110,
+      "row": 882
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 882
+    },
+    "message": "Line too long (109 > 100)",
+    "noqa_row": 882,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 884
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 884
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 884,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 112,
+      "row": 887
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 887
+    },
+    "message": "Line too long (111 > 100)",
+    "noqa_row": 887,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 86,
+      "row": 889
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 78,
+      "row": 889
+    },
+    "message": "Line too long (114 > 100)",
+    "noqa_row": 889,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 72,
+      "row": 899
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 72,
+      "row": 899
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 899,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 80,
+      "row": 900
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 77,
+      "row": 900
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 900,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 1080
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1080
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 1080,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 1097
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1097
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 1097,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 107,
+      "row": 1163
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1163
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 1163,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 111,
+      "row": 1178
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 98,
+      "row": 1178
+    },
+    "message": "Line too long (113 > 100)",
+    "noqa_row": 1178,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 1309
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1309
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 1309,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 1314
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1314
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 1314,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 1398
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1398
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 1398,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 100,
+      "row": 1400
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 98,
+      "row": 1400
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 1400,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 1411
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1411
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 1411,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 97,
+      "row": 1462
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 1462
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 1462,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 147,
+      "row": 1471
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 99,
+      "row": 1471
+    },
+    "message": "Line too long (152 > 100)",
+    "noqa_row": 1471,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 117,
+      "row": 1473
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 99,
+      "row": 1473
+    },
+    "message": "Line too long (122 > 100)",
+    "noqa_row": 1473,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 85,
+      "row": 1490
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 71,
+      "row": 1490
+    },
+    "message": "Line too long (127 > 100)",
+    "noqa_row": 1490,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 1495
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1495
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 1495,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 1497
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1497
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 1497,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 92,
+      "row": 1564
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 74,
+      "row": 1564
+    },
+    "message": "Line too long (134 > 100)",
+    "noqa_row": 1564,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 112,
+      "row": 1573
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1573
+    },
+    "message": "Line too long (111 > 100)",
+    "noqa_row": 1573,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 1606
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1606
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 1606,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 95,
+      "row": 1622
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 1622
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 1622,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 101,
+      "row": 1654
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 90,
+      "row": 1654
+    },
+    "message": "Line too long (111 > 100)",
+    "noqa_row": 1654,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 96,
+      "row": 1691
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 89,
+      "row": 1691
+    },
+    "message": "Line too long (107 > 100)",
+    "noqa_row": 1691,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 1902
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 1902
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 1902,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 93,
+      "row": 1925
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 92,
+      "row": 1925
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 1925,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 114,
+      "row": 1951
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 92,
+      "row": 1951
+    },
+    "message": "Line too long (122 > 100)",
+    "noqa_row": 1951,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 95,
+      "row": 2001
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 2001
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 2001,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 94,
+      "row": 2028
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 91,
+      "row": 2028
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 2028,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 95,
+      "row": 2048
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\estimation_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 2048
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 2048,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 87,
+      "row": 12
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import csv\nimport io\nfrom io import BytesIO, StringIO\nfrom typing import Any, Dict, List\n\nimport ezdxf\nimport pandas as pd\nfrom reportlab.lib.pagesizes import A4\nfrom reportlab.pdfgen import canvas\nfrom shapely import wkt\n\nfrom src.services.calculation_constants import EDGE_FACE_RULE_NOTE\nfrom src.services.export_notice import report_notice, row_is_excluded, row_review_note\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 14
+          },
+          "location": {
+            "column": 1,
+            "row": 1
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 1
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 1,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 11,
+      "row": 1
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 2
+          },
+          "location": {
+            "column": 1,
+            "row": 1
+          }
+        }
+      ],
+      "message": "Remove unused import: `csv`"
+    },
+    "location": {
+      "column": 8,
+      "row": 1
+    },
+    "message": "`csv` imported but unused",
+    "noqa_row": 1,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 23,
+      "row": 4
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 5
+          },
+          "location": {
+            "column": 1,
+            "row": 4
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 20,
+      "row": 4
+    },
+    "message": "`typing.Any` imported but unused",
+    "noqa_row": 4,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 29,
+      "row": 4
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 5
+          },
+          "location": {
+            "column": 1,
+            "row": 4
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 25,
+      "row": 4
+    },
+    "message": "`typing.Dict` imported but unused",
+    "noqa_row": 4,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 35,
+      "row": 4
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 5
+          },
+          "location": {
+            "column": 1,
+            "row": 4
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 31,
+      "row": 4
+    },
+    "message": "`typing.List` imported but unused",
+    "noqa_row": 4,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 101,
+      "row": 24
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 90,
+      "row": 24
+    },
+    "message": "Line too long (111 > 100)",
+    "noqa_row": 24,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 28
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 90,
+      "row": 28
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 28,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 94,
+      "row": 48
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 48
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 48,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 120,
+      "row": 49
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 49
+    },
+    "message": "Line too long (138 > 100)",
+    "noqa_row": 49,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 155,
+      "row": 50
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 50
+    },
+    "message": "Line too long (154 > 100)",
+    "noqa_row": 50,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 123,
+      "row": 59
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 59
+    },
+    "message": "Line too long (122 > 100)",
+    "noqa_row": 59,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 107,
+      "row": 80
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 80
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 80,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 104
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 104
+    },
+    "message": "Line too long (109 > 100)",
+    "noqa_row": 104,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 110
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 97,
+      "row": 110
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 110,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 114,
+      "row": 111
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 93,
+      "row": 111
+    },
+    "message": "Line too long (121 > 100)",
+    "noqa_row": 111,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 115
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 115
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 115,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 126
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 98,
+      "row": 126
+    },
+    "message": "Line too long (107 > 100)",
+    "noqa_row": 126,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 107,
+      "row": 127
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 98,
+      "row": 127
+    },
+    "message": "Line too long (109 > 100)",
+    "noqa_row": 127,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 9,
+      "row": 148
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 9,
+            "row": 148
+          },
+          "location": {
+            "column": 1,
+            "row": 148
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 148
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 148,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 9,
+      "row": 155
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 9,
+            "row": 155
+          },
+          "location": {
+            "column": 1,
+            "row": 155
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 155
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 155,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 128,
+      "row": 159
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 97,
+      "row": 159
+    },
+    "message": "Line too long (131 > 100)",
+    "noqa_row": 159,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 133,
+      "row": 162
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 162
+    },
+    "message": "Line too long (132 > 100)",
+    "noqa_row": 162,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 127,
+      "row": 167
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 167
+    },
+    "message": "Line too long (126 > 100)",
+    "noqa_row": 167,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 9,
+      "row": 169
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 9,
+            "row": 169
+          },
+          "location": {
+            "column": 1,
+            "row": 169
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 169
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 169,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 13,
+      "row": 174
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 13,
+            "row": 174
+          },
+          "location": {
+            "column": 1,
+            "row": 174
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 174
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 174,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 54,
+      "row": 177
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 53,
+      "row": 177
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 177,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 54,
+      "row": 178
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 53,
+      "row": 178
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 178,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 54,
+      "row": 179
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 53,
+      "row": 179
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 179,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 13,
+      "row": 180
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 13,
+            "row": 180
+          },
+          "location": {
+            "column": 1,
+            "row": 180
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 180
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 180,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 13,
+      "row": 182
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 13,
+            "row": 182
+          },
+          "location": {
+            "column": 1,
+            "row": 182
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 182
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 182,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 17,
+      "row": 199
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 17,
+            "row": 199
+          },
+          "location": {
+            "column": 1,
+            "row": 199
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 199
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 199,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 17,
+      "row": 203
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 17,
+            "row": 203
+          },
+          "location": {
+            "column": 1,
+            "row": 203
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 203
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 203,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "W293",
+    "end_location": {
+      "column": 17,
+      "row": 208
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 17,
+            "row": 208
+          },
+          "location": {
+            "column": 1,
+            "row": 208
+          }
+        }
+      ],
+      "message": "Remove whitespace from blank line"
+    },
+    "location": {
+      "column": 1,
+      "row": 208
+    },
+    "message": "Blank line contains whitespace",
+    "noqa_row": 208,
+    "url": "https://docs.astral.sh/ruff/rules/blank-line-with-whitespace"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 108,
+      "row": 215
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\export_service.py",
+    "fix": null,
+    "location": {
+      "column": 91,
+      "row": 215
+    },
+    "message": "Line too long (117 > 100)",
+    "noqa_row": 215,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 66,
+      "row": 31
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import io\nimport logging\nfrom datetime import datetime\nfrom types import SimpleNamespace\nfrom typing import Any, Dict, List\nfrom uuid import UUID\n\nfrom openpyxl import Workbook\nfrom openpyxl.styles import Alignment, Border, Font, PatternFill, Side\nfrom openpyxl.utils import get_column_letter\nfrom sqlalchemy import text\nfrom sqlalchemy.ext.asyncio import AsyncSession\n\nfrom src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label\nfrom src.services.export_notice import (\n    append_quantity_review_sheet,\n    report_notice,\n    row_is_excluded,\n    row_review_note,\n)\nfrom src.services.quantity_read_service import QuantityReadService\nfrom src.services.spatial_calculation_service_v2 import jis_round\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 33
+          },
+          "location": {
+            "column": 1,
+            "row": 15
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 15
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 15,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 23,
+      "row": 19
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 20
+          },
+          "location": {
+            "column": 1,
+            "row": 19
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 20,
+      "row": 19
+    },
+    "message": "`typing.Any` imported but unused",
+    "noqa_row": 19,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 29,
+      "row": 19
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 20
+          },
+          "location": {
+            "column": 1,
+            "row": 19
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 25,
+      "row": 19
+    },
+    "message": "`typing.Dict` imported but unused",
+    "noqa_row": 19,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "F401",
+    "end_location": {
+      "column": 35,
+      "row": 19
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "",
+          "end_location": {
+            "column": 1,
+            "row": 20
+          },
+          "location": {
+            "column": 1,
+            "row": 19
+          }
+        }
+      ],
+      "message": "Remove unused import"
+    },
+    "location": {
+      "column": 31,
+      "row": 19
+    },
+    "message": "`typing.List` imported but unused",
+    "noqa_row": 19,
+    "url": "https://docs.astral.sh/ruff/rules/unused-import"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 117,
+      "row": 30
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 30
+    },
+    "message": "Line too long (116 > 100)",
+    "noqa_row": 30,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 108,
+      "row": 54
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 100,
+      "row": 54
+    },
+    "message": "Line too long (108 > 100)",
+    "noqa_row": 54,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 57
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 57
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 57,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "F541",
+    "end_location": {
+      "column": 32,
+      "row": 134
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "\"数量集計表（総括）\"",
+          "end_location": {
+            "column": 32,
+            "row": 134
+          },
+          "location": {
+            "column": 20,
+            "row": 134
+          }
+        }
+      ],
+      "message": "Remove extraneous `f` prefix"
+    },
+    "location": {
+      "column": 20,
+      "row": 134
+    },
+    "message": "f-string without any placeholders",
+    "noqa_row": 134,
+    "url": "https://docs.astral.sh/ruff/rules/f-string-missing-placeholders"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 107,
+      "row": 193
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 193
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 193,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 122,
+      "row": 264
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 96,
+      "row": 264
+    },
+    "message": "Line too long (126 > 100)",
+    "noqa_row": 264,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 120,
+      "row": 265
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 98,
+      "row": 265
+    },
+    "message": "Line too long (122 > 100)",
+    "noqa_row": 265,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 332
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 332
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 332,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 333
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\src\\services\\mlit_export_service.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 333
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 333,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 115,
+      "row": 11
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "from copy import deepcopy\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom uuid import uuid4\n\nimport pytest\nfrom sqlalchemy import select, text\n\nfrom src.db.models import Drawing, Floor, Grid, Member, OperationLog, Project\nfrom src.services.member_input_review import (\n    build_input_status,\n    confirm_input,\n    input_fingerprint,\n    review_center_z,\n)\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 14
+          },
+          "location": {
+            "column": 1,
+            "row": 2
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 2
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 2,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 115,
+      "row": 11
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 11
+    },
+    "message": "Line too long (114 > 100)",
+    "noqa_row": 11,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 113,
+      "row": 27
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 27
+    },
+    "message": "Line too long (112 > 100)",
+    "noqa_row": 27,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 114,
+      "row": 29
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 29
+    },
+    "message": "Line too long (113 > 100)",
+    "noqa_row": 29,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 45,
+      "row": 61
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "    from pydantic import ValidationError\n\n    from src.api.members import MemberCreate\n",
+          "end_location": {
+            "column": 1,
+            "row": 62
+          },
+          "location": {
+            "column": 1,
+            "row": 60
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 5,
+      "row": 60
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 60,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 59,
+      "row": 69
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "    from fastapi import HTTPException\n    from sqlalchemy.exc import DBAPIError\n\n    from src.api.members import _translate_member_conflict\n",
+          "end_location": {
+            "column": 1,
+            "row": 70
+          },
+          "location": {
+            "column": 1,
+            "row": 67
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 5,
+      "row": 67
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 67,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 104,
+      "row": 107
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 107
+    },
+    "message": "Line too long (103 > 100)",
+    "noqa_row": 107,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 102,
+      "row": 122
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 122
+    },
+    "message": "Line too long (101 > 100)",
+    "noqa_row": 122,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 118,
+      "row": 128
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 128
+    },
+    "message": "Line too long (117 > 100)",
+    "noqa_row": 128,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 153
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 153
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 153,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 123,
+      "row": 172
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 172
+    },
+    "message": "Line too long (125 > 100)",
+    "noqa_row": 172,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 120,
+      "row": 186
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 186
+    },
+    "message": "Line too long (119 > 100)",
+    "noqa_row": 186,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 116,
+      "row": 190
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 190
+    },
+    "message": "Line too long (115 > 100)",
+    "noqa_row": 190,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 126,
+      "row": 191
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 191
+    },
+    "message": "Line too long (125 > 100)",
+    "noqa_row": 191,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 108,
+      "row": 213
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 213
+    },
+    "message": "Line too long (107 > 100)",
+    "noqa_row": 213,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 107,
+      "row": 215
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_human_input_review.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 215
+    },
+    "message": "Line too long (106 > 100)",
+    "noqa_row": 215,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 2,
+      "row": 10
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "from copy import deepcopy\nfrom types import SimpleNamespace\nfrom uuid import uuid4\n\nimport pytest\n\nfrom src.services.drawing_coverage_review import (\n    apply_coverage_completion,\n    build_drawing_coverage,\n    validate_page_reviews,\n)\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 13
+          },
+          "location": {
+            "column": 1,
+            "row": 2
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 2
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 2,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 96,
+      "row": 26
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 94,
+      "row": 26
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 26,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 96,
+      "row": 30
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 92,
+      "row": 30
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 30,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 91,
+      "row": 63
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 89,
+      "row": 63
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 63,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 103,
+      "row": 78
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 78
+    },
+    "message": "Line too long (102 > 100)",
+    "noqa_row": 78,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 28,
+      "row": 87
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 27,
+      "row": 87
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 87,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 32,
+      "row": 88
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 31,
+      "row": 88
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 88,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 30,
+      "row": 89
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 29,
+      "row": 89
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 89,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 30,
+      "row": 90
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 29,
+      "row": 90
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 90,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 10,
+      "row": 91
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 91
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 91,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 25,
+      "row": 112
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 24,
+      "row": 112
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 112,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 28,
+      "row": 113
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 27,
+      "row": 113
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 113,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 28,
+      "row": 114
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 27,
+      "row": 114
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 114,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E701",
+    "end_location": {
+      "column": 10,
+      "row": 115
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 9,
+      "row": 115
+    },
+    "message": "Multiple statements on one line (colon)",
+    "noqa_row": 115,
+    "url": "https://docs.astral.sh/ruff/rules/multiple-statements-on-one-line-colon"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 105,
+      "row": 120
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 120
+    },
+    "message": "Line too long (104 > 100)",
+    "noqa_row": 120,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "E501",
+    "end_location": {
+      "column": 111,
+      "row": 140
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": null,
+    "location": {
+      "column": 101,
+      "row": 140
+    },
+    "message": "Line too long (110 > 100)",
+    "noqa_row": 140,
+    "url": "https://docs.astral.sh/ruff/rules/line-too-long"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 57,
+      "row": 159
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_gate.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "    import fitz\n\n    from src.services.export_notice import report_notice\n    from src.services.export_service import ExportService\n",
+          "end_location": {
+            "column": 1,
+            "row": 160
+          },
+          "location": {
+            "column": 1,
+            "row": 157
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 5,
+      "row": 157
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 157,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  },
+  {
+    "cell": null,
+    "code": "I001",
+    "end_location": {
+      "column": 59,
+      "row": 20
+    },
+    "filename": "\\\\wsl.localhost\\Ubuntu\\home\\syou\\Projects\\formwork-cad\\backend\\tests\\test_page_coverage_integration.py",
+    "fix": {
+      "applicability": "safe",
+      "edits": [
+        {
+          "content": "import csv\nimport subprocess\nfrom copy import deepcopy\nfrom io import BytesIO, StringIO\nfrom types import SimpleNamespace\nfrom uuid import uuid4\n\nimport pytest\nimport pytest_asyncio\nfrom openpyxl import load_workbook\nfrom sqlalchemy import select, text\n\nfrom src.db.models import CalculationReason, Drawing, Floor, Member, OperationLog, Project\nfrom src.services.member_input_review import confirm_input\n\n\n",
+          "end_location": {
+            "column": 1,
+            "row": 23
+          },
+          "location": {
+            "column": 1,
+            "row": 8
+          }
+        }
+      ],
+      "message": "Organize imports"
+    },
+    "location": {
+      "column": 1,
+      "row": 8
+    },
+    "message": "Import block is un-sorted or un-formatted",
+    "noqa_row": 8,
+    "url": "https://docs.astral.sh/ruff/rules/unsorted-imports"
+  }
+]

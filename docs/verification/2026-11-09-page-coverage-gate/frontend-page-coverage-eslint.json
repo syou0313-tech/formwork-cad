@@ -1,0 +1,21 @@
+{
+  "passed": true,
+  "errorCount": 0,
+  "warningCount": 0,
+  "files": [
+    "src/components/DrawingCoverageReview.tsx",
+    "src/components/DrawingCoverageReview.test.tsx",
+    "src/app/projects/page.tsx",
+    "src/app/projects/page.test.tsx",
+    "src/services/api.ts",
+    "src/components/spreadsheet/BottomFormworkPanel.tsx",
+    "src/__tests__/BottomFormworkPanel.test.tsx",
+    "src/components/CalculationModal.tsx",
+    "src/hooks/useCalculation.test.tsx",
+    "src/types/inputReview.ts",
+    "src/components/ApprovalModal.tsx",
+    "src/components/ApprovalModal.test.tsx",
+    "src/store/useProjectStore.ts",
+    "src/store/useProjectStore.test.ts"
+  ]
+}

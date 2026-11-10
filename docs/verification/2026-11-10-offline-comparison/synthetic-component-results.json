@@ -1,0 +1,3283 @@
+{
+  "manifest": {
+    "schema_version": "offline-comparison-v1",
+    "real_methods": {
+      "current_bulk": {
+        "status": "not_run",
+        "execution_support": "unsupported",
+        "blockers": [
+          "frozen_legacy_adapter_and_configuration_not_connected"
+        ],
+        "metrics": null
+      },
+      "prompt_schema_only": {
+        "status": "not_run",
+        "execution_support": "unsupported",
+        "blockers": [
+          "bulk_with_format_only_delta_not_connected"
+        ],
+        "metrics": null
+      },
+      "staged": {
+        "status": "not_run",
+        "execution_support": "unsupported",
+        "blockers": [
+          "real_handler_and_independent_field_catalog_not_connected",
+          "faces_and_later_stage_progress_not_connected"
+        ],
+        "metrics": null
+      },
+      "staged_crosscheck_independent": {
+        "status": "not_run",
+        "execution_support": "unsupported",
+        "blockers": [
+          "real_handler_and_independent_field_catalog_not_connected",
+          "authenticated_original_rereading_not_connected"
+        ],
+        "metrics": null
+      }
+    },
+    "controlled_conditions": {
+      "source": "same_immutable_source_sha_pages_revision_scope",
+      "oracle": "separately_human_adjudicated_member_ids_dimensions_orientation_quantities_and_holds",
+      "model": "same_explicit_provider_model_snapshot_and_parameters",
+      "budget": "same_preapproved_caps_report_actual_usage_and_stops",
+      "trials": "paired_prespecified_repetitions_no_best_run_selection",
+      "timing": "same_review_protocol_blinded_order_report_abstentions",
+      "format_only": "bulk_input_and_semantics_unchanged_only_prompt_schema_delta",
+      "crosscheck": "staged_output_plus_separate_original_source_observations_never_candidate_replay"
+    },
+    "synthetic_execution": "separate_component_replays_not_four_way_results",
+    "selection_or_rollout_permitted": false
+  },
+  "stage_component": {
+    "mode": "synthetic_stage_adapter_replay",
+    "mock_calls": [
+      "prepare",
+      "schedule",
+      "plan",
+      "match"
+    ],
+    "provider_calls": 0,
+    "records": [
+      {
+        "stage": "prepare",
+        "claim": {
+          "input": {
+            "material": {
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence": [
+                {
+                  "id": "schedule-source",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "page": 1,
+                  "region": null,
+                  "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                },
+                {
+                  "id": "plan-source",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "page": 2,
+                  "region": null,
+                  "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                }
+              ],
+              "observations": [
+                {
+                  "entity_id": "page1",
+                  "field": "role",
+                  "fact": {
+                    "state": "observed",
+                    "value": "schedule",
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "page2",
+                  "field": "role",
+                  "fact": {
+                    "state": "observed",
+                    "value": "plan",
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                }
+              ],
+              "unresolved": []
+            },
+            "dependencies": {}
+          },
+          "page_count": 2,
+          "input_fingerprint": "096dc4984bfd6bf2f7d8f3b514d65334867f77387ee3fd9dc7519929e0b81179"
+        },
+        "artifact": {
+          "version": 1,
+          "input_fingerprint": "096dc4984bfd6bf2f7d8f3b514d65334867f77387ee3fd9dc7519929e0b81179",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "prepare",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              },
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "pages": [
+              {
+                "id": "page1",
+                "page": 1,
+                "role": "schedule",
+                "evidence_ids": [
+                  "schedule-source"
+                ]
+              },
+              {
+                "id": "page2",
+                "page": 2,
+                "role": "plan",
+                "evidence_ids": [
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        }
+      },
+      {
+        "stage": "schedule",
+        "claim": {
+          "input": {
+            "material": {
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence": [
+                {
+                  "id": "schedule-source",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "page": 1,
+                  "region": null,
+                  "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                }
+              ],
+              "observations": [
+                {
+                  "entity_id": "type1",
+                  "field": "type",
+                  "fact": {
+                    "state": "observed",
+                    "value": "beam",
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "type1",
+                  "field": "mark",
+                  "fact": {
+                    "state": "observed",
+                    "value": "B1",
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "type1",
+                  "field": "cross_section.width_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 800,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "type1",
+                  "field": "cross_section.depth_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 1200,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "type1",
+                  "field": "cross_section.thickness_mm",
+                  "fact": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "type1",
+                  "field": "cross_section.diameter_mm",
+                  "fact": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                }
+              ],
+              "unresolved": []
+            },
+            "dependencies": {
+              "prepare:main": {
+                "digest": "de4920bddd83e12bd78e83507e072f32bc4fb587465175b337c5c82cc05fcee9",
+                "payload": {
+                  "schema_version": "import-stages-v1",
+                  "stage": "prepare",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "evidence": [
+                    {
+                      "id": "schedule-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 1,
+                      "region": null,
+                      "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                    },
+                    {
+                      "id": "plan-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 2,
+                      "region": null,
+                      "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                    }
+                  ],
+                  "unresolved": [],
+                  "pages": [
+                    {
+                      "id": "page1",
+                      "page": 1,
+                      "role": "schedule",
+                      "evidence_ids": [
+                        "schedule-source"
+                      ]
+                    },
+                    {
+                      "id": "page2",
+                      "page": 2,
+                      "role": "plan",
+                      "evidence_ids": [
+                        "plan-source"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "page_count": 2,
+          "input_fingerprint": "576545333e974b59d2aa5e192c31d3c6ec481b0746ec1286f1db74ab51688649"
+        },
+        "artifact": {
+          "version": 1,
+          "input_fingerprint": "576545333e974b59d2aa5e192c31d3c6ec481b0746ec1286f1db74ab51688649",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              }
+            ],
+            "unresolved": [],
+            "member_types": [
+              {
+                "id": "type1",
+                "type": "beam",
+                "mark": "B1",
+                "cross_section": {
+                  "width_mm": {
+                    "state": "observed",
+                    "value": 800,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "depth_mm": {
+                    "state": "observed",
+                    "value": 1200,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "thickness_mm": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "diameter_mm": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                "evidence_ids": [
+                  "schedule-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        }
+      },
+      {
+        "stage": "plan",
+        "claim": {
+          "input": {
+            "material": {
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence": [
+                {
+                  "id": "plan-source",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "page": 2,
+                  "region": null,
+                  "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                }
+              ],
+              "observations": [
+                {
+                  "entity_id": "instance1",
+                  "field": "mark",
+                  "fact": {
+                    "state": "observed",
+                    "value": "B1",
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "instance1",
+                  "field": "length_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 5000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "instance1",
+                  "field": "length_reference",
+                  "fact": {
+                    "state": "observed",
+                    "value": "X1-X2",
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "instance1",
+                  "field": "position.x_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 1000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "instance1",
+                  "field": "position.y_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 2000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                {
+                  "entity_id": "instance1",
+                  "field": "position.z_mm",
+                  "fact": {
+                    "state": "observed",
+                    "value": 0,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                }
+              ],
+              "unresolved": []
+            },
+            "dependencies": {
+              "prepare:main": {
+                "digest": "de4920bddd83e12bd78e83507e072f32bc4fb587465175b337c5c82cc05fcee9",
+                "payload": {
+                  "schema_version": "import-stages-v1",
+                  "stage": "prepare",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "evidence": [
+                    {
+                      "id": "schedule-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 1,
+                      "region": null,
+                      "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                    },
+                    {
+                      "id": "plan-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 2,
+                      "region": null,
+                      "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                    }
+                  ],
+                  "unresolved": [],
+                  "pages": [
+                    {
+                      "id": "page1",
+                      "page": 1,
+                      "role": "schedule",
+                      "evidence_ids": [
+                        "schedule-source"
+                      ]
+                    },
+                    {
+                      "id": "page2",
+                      "page": 2,
+                      "role": "plan",
+                      "evidence_ids": [
+                        "plan-source"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "page_count": 2,
+          "input_fingerprint": "cccca6d241a1399b0a1fc44f9769d1aaa8b50713adbf399b883a7066d7db78d6"
+        },
+        "artifact": {
+          "version": 1,
+          "input_fingerprint": "cccca6d241a1399b0a1fc44f9769d1aaa8b50713adbf399b883a7066d7db78d6",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "instances": [
+              {
+                "id": "instance1",
+                "mark": {
+                  "state": "observed",
+                  "value": "B1",
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "position": {
+                  "x_mm": {
+                    "state": "observed",
+                    "value": 1000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "y_mm": {
+                    "state": "observed",
+                    "value": 2000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "z_mm": {
+                    "state": "observed",
+                    "value": 0,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                "length_mm": {
+                  "state": "observed",
+                  "value": 5000,
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "length_reference": {
+                  "state": "observed",
+                  "value": "X1-X2",
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "evidence_ids": [
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        }
+      },
+      {
+        "stage": "match",
+        "claim": {
+          "input": {
+            "material": {
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence": [],
+              "observations": [],
+              "unresolved": []
+            },
+            "dependencies": {
+              "schedule:main": {
+                "digest": "9ed2d8fd762fcc008c1a10a07252dbb0f0601851d4c47b133178003f3d127367",
+                "payload": {
+                  "schema_version": "import-stages-v1",
+                  "stage": "schedule",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "evidence": [
+                    {
+                      "id": "schedule-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 1,
+                      "region": null,
+                      "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                    }
+                  ],
+                  "unresolved": [],
+                  "member_types": [
+                    {
+                      "id": "type1",
+                      "type": "beam",
+                      "mark": "B1",
+                      "cross_section": {
+                        "width_mm": {
+                          "state": "observed",
+                          "value": 800,
+                          "evidence_ids": [
+                            "schedule-source"
+                          ],
+                          "alternatives": []
+                        },
+                        "depth_mm": {
+                          "state": "observed",
+                          "value": 1200,
+                          "evidence_ids": [
+                            "schedule-source"
+                          ],
+                          "alternatives": []
+                        },
+                        "thickness_mm": {
+                          "state": "not_applicable",
+                          "value": null,
+                          "evidence_ids": [
+                            "schedule-source"
+                          ],
+                          "alternatives": []
+                        },
+                        "diameter_mm": {
+                          "state": "not_applicable",
+                          "value": null,
+                          "evidence_ids": [
+                            "schedule-source"
+                          ],
+                          "alternatives": []
+                        }
+                      },
+                      "evidence_ids": [
+                        "schedule-source"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "plan:main": {
+                "digest": "42c74764c7caed7f5d49df52706f5bfec8310ce8d43763b4b85faf2ef2eb524e",
+                "payload": {
+                  "schema_version": "import-stages-v1",
+                  "stage": "plan",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "evidence": [
+                    {
+                      "id": "plan-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 2,
+                      "region": null,
+                      "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                    }
+                  ],
+                  "unresolved": [],
+                  "instances": [
+                    {
+                      "id": "instance1",
+                      "mark": {
+                        "state": "observed",
+                        "value": "B1",
+                        "evidence_ids": [
+                          "plan-source"
+                        ],
+                        "alternatives": []
+                      },
+                      "position": {
+                        "x_mm": {
+                          "state": "observed",
+                          "value": 1000,
+                          "evidence_ids": [
+                            "plan-source"
+                          ],
+                          "alternatives": []
+                        },
+                        "y_mm": {
+                          "state": "observed",
+                          "value": 2000,
+                          "evidence_ids": [
+                            "plan-source"
+                          ],
+                          "alternatives": []
+                        },
+                        "z_mm": {
+                          "state": "observed",
+                          "value": 0,
+                          "evidence_ids": [
+                            "plan-source"
+                          ],
+                          "alternatives": []
+                        }
+                      },
+                      "length_mm": {
+                        "state": "observed",
+                        "value": 5000,
+                        "evidence_ids": [
+                          "plan-source"
+                        ],
+                        "alternatives": []
+                      },
+                      "length_reference": {
+                        "state": "observed",
+                        "value": "X1-X2",
+                        "evidence_ids": [
+                          "plan-source"
+                        ],
+                        "alternatives": []
+                      },
+                      "evidence_ids": [
+                        "plan-source"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "page_count": 2,
+          "input_fingerprint": "17e42cb5683d5b240660697e7f9ba4d265889ec33ebca869582d0a6de86bc2b0"
+        },
+        "artifact": {
+          "version": 1,
+          "input_fingerprint": "17e42cb5683d5b240660697e7f9ba4d265889ec33ebca869582d0a6de86bc2b0",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "match",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              },
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "candidates": [
+              {
+                "id": "candidate1",
+                "type": "beam",
+                "name": "B1",
+                "member_type_id": "type1",
+                "instance_id": "instance1",
+                "status": "matched",
+                "evidence_ids": [
+                  "schedule-source",
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        }
+      },
+      {
+        "stage": "faces",
+        "claim": {
+          "input": {
+            "material": {
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "evidence": [],
+              "observations": []
+            },
+            "dependencies": {
+              "match:main": {
+                "digest": "6c8400ce62891e79270def07290405124cc0cd65f3610b36efde7811386a9b51",
+                "payload": {
+                  "schema_version": "import-stages-v1",
+                  "stage": "match",
+                  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "evidence": [
+                    {
+                      "id": "schedule-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 1,
+                      "region": null,
+                      "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+                    },
+                    {
+                      "id": "plan-source",
+                      "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "page": 2,
+                      "region": null,
+                      "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+                    }
+                  ],
+                  "unresolved": [],
+                  "candidates": [
+                    {
+                      "id": "candidate1",
+                      "type": "beam",
+                      "name": "B1",
+                      "member_type_id": "type1",
+                      "instance_id": "instance1",
+                      "status": "matched",
+                      "evidence_ids": [
+                        "schedule-source",
+                        "plan-source"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "page_count": 2,
+          "input_fingerprint": "f987d153c5d1565a84dba7de09b508ae208de39501aed00b9631d0a382412380"
+        },
+        "artifact": {
+          "version": 1,
+          "input_fingerprint": "f987d153c5d1565a84dba7de09b508ae208de39501aed00b9631d0a382412380",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "faces",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [],
+            "unresolved": [],
+            "status": "deferred",
+            "reason": "not_implemented"
+          },
+          "unresolved": [
+            "E_STAGE_DEFERRED"
+          ]
+        }
+      }
+    ],
+    "db_harness_executed": false,
+    "synthetic_budget": {
+      "rate_manifest": {
+        "version": "synthetic-rate-v1",
+        "model": "synthetic-no-provider",
+        "input_usd_per_million": "1",
+        "output_usd_per_million": "2",
+        "cache_creation_usd_per_million": null,
+        "cache_read_usd_per_million": null
+      },
+      "ledger": {
+        "currency": "USD",
+        "actual_billed_usd": null,
+        "known_estimated_subtotal_usd": "0.00056",
+        "estimated_total_usd": "0.00056",
+        "reserved_usd": "0",
+        "unknown_held_usd": "0",
+        "committed_upper_bound_usd": "4",
+        "has_unknown_usage": false,
+        "blocked_by_overrun": false,
+        "attempts": [
+          {
+            "attempt_id": "prepare",
+            "request_id": "prepare",
+            "upper_bound_usd": "1",
+            "state": "estimated",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 20,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0
+            },
+            "rate": {
+              "version": "synthetic-rate-v1",
+              "model": "synthetic-no-provider",
+              "input_usd_per_million": "1",
+              "output_usd_per_million": "2",
+              "cache_creation_usd_per_million": null,
+              "cache_read_usd_per_million": null
+            },
+            "estimated_usd": "0.00014"
+          },
+          {
+            "attempt_id": "schedule",
+            "request_id": "schedule",
+            "upper_bound_usd": "1",
+            "state": "estimated",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 20,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0
+            },
+            "rate": {
+              "version": "synthetic-rate-v1",
+              "model": "synthetic-no-provider",
+              "input_usd_per_million": "1",
+              "output_usd_per_million": "2",
+              "cache_creation_usd_per_million": null,
+              "cache_read_usd_per_million": null
+            },
+            "estimated_usd": "0.00014"
+          },
+          {
+            "attempt_id": "plan",
+            "request_id": "plan",
+            "upper_bound_usd": "1",
+            "state": "estimated",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 20,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0
+            },
+            "rate": {
+              "version": "synthetic-rate-v1",
+              "model": "synthetic-no-provider",
+              "input_usd_per_million": "1",
+              "output_usd_per_million": "2",
+              "cache_creation_usd_per_million": null,
+              "cache_read_usd_per_million": null
+            },
+            "estimated_usd": "0.00014"
+          },
+          {
+            "attempt_id": "match",
+            "request_id": "match",
+            "upper_bound_usd": "1",
+            "state": "estimated",
+            "usage": {
+              "input_tokens": 100,
+              "output_tokens": 20,
+              "cache_creation_input_tokens": 0,
+              "cache_read_input_tokens": 0
+            },
+            "rate": {
+              "version": "synthetic-rate-v1",
+              "model": "synthetic-no-provider",
+              "input_usd_per_million": "1",
+              "output_usd_per_million": "2",
+              "cache_creation_usd_per_million": null,
+              "cache_read_usd_per_million": null
+            },
+            "estimated_usd": "0.00014"
+          }
+        ]
+      },
+      "usage_origin": "fixed_synthetic_counts_not_token_measurement"
+    },
+    "automatic_correspondence_bridge": "unsupported",
+    "adoption_permitted": false
+  },
+  "review_component": {
+    "schema_version": "independent-reading-comparison-v1",
+    "status": "unresolved",
+    "authority": "proposal_only",
+    "confirmation": "unconfirmed",
+    "adoption_permitted": false,
+    "requires_review": true,
+    "independent_rereading_verified": false,
+    "provenance_status": "synthetic_assertions",
+    "issues": [
+      {
+        "code": "synthetic_assertions_not_independent_rereading",
+        "severity": "blocker",
+        "role": "review",
+        "entity_id": null,
+        "field": null,
+        "candidate_observation_ids": [],
+        "review_observation_ids": [],
+        "candidate_value": null,
+        "review_value": null,
+        "evidence_ids": [],
+        "evidence_refs": []
+      }
+    ],
+    "summary": {
+      "candidate_instances": 1,
+      "review_instances": 1,
+      "issue_count": 1,
+      "comparison_status": "matched",
+      "independent_rereading_verified": false
+    },
+    "correspondence": {
+      "schema_version": "drawing-correspondence-v1",
+      "confirmation": "unconfirmed",
+      "authority": "proposal_only",
+      "requires_review": true,
+      "geometry_status": "unavailable",
+      "member_types": [
+        {
+          "id": "type-observation-1",
+          "entity_id": "type-F2",
+          "source": {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1
+          },
+          "mark": {
+            "state": "observed",
+            "value": "F2",
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "alternatives": []
+          },
+          "floor": {
+            "state": "observed",
+            "value": "1F",
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "alternatives": []
+          },
+          "revision": {
+            "state": "observed",
+            "value": "design-release-1",
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "alternatives": []
+          },
+          "scope": {
+            "state": "observed",
+            "value": "building-A",
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "alternatives": []
+          },
+          "evidence_ids": [
+            "ev-type"
+          ],
+          "member_kind": "foundation",
+          "cross_section": {
+            "width_mm": {
+              "state": "observed",
+              "value": 800,
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "depth_mm": {
+              "state": "observed",
+              "value": 1600,
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "thickness_mm": {
+              "state": "observed",
+              "value": 450,
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "diameter_mm": {
+              "state": "not_applicable",
+              "value": null,
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            }
+          },
+          "section_axes": {
+            "width_axis": {
+              "state": "observed",
+              "value": "local-width",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "depth_axis": {
+              "state": "observed",
+              "value": "local-depth",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            }
+          }
+        }
+      ],
+      "instances": [
+        {
+          "id": "instance-observation-1",
+          "entity_id": "foundation-at-X1-Y1",
+          "source": {
+            "document_id": "plan",
+            "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "page": 2
+          },
+          "mark": {
+            "state": "observed",
+            "value": "F2",
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "floor": {
+            "state": "observed",
+            "value": "1F",
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "revision": {
+            "state": "observed",
+            "value": "design-release-1",
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "scope": {
+            "state": "observed",
+            "value": "building-A",
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "evidence_ids": [
+            "ev-instance"
+          ],
+          "orientation_degrees": {
+            "state": "observed",
+            "value": 90,
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "grid_reference": {
+            "state": "observed",
+            "value": "X1/Y1",
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "alternatives": []
+          },
+          "candidate_type_observation_ids": [
+            "type-observation-1"
+          ]
+        }
+      ],
+      "source_manifest": [
+        {
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page_count": 2,
+          "revision_id": "design-release-1",
+          "scope_id": "building-A"
+        },
+        {
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page_count": 2,
+          "revision_id": "design-release-1",
+          "scope_id": "building-A"
+        }
+      ],
+      "trusted_evidence": [
+        {
+          "id": "ev-type",
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "region": [
+            0.1,
+            0.1,
+            0.9,
+            0.9
+          ],
+          "text_quote": "F2 1F design-release-1 building-A 800 x 1600 mm local-width local-depth"
+        },
+        {
+          "id": "ev-instance",
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page": 2,
+          "region": [
+            0.1,
+            0.1,
+            0.9,
+            0.9
+          ],
+          "text_quote": "F2 1F design-release-1 building-A X1/Y1 90 degrees"
+        }
+      ],
+      "candidates": [
+        {
+          "instance_observation_id": "instance-observation-1",
+          "instance_id": "foundation-at-X1-Y1",
+          "status": "proposed",
+          "member_type_observation_id": "type-observation-1",
+          "member_type_id": "type-F2",
+          "confirmation": "unconfirmed",
+          "requires_review": true,
+          "geometry_status": "unavailable",
+          "candidate_type_observation_ids": [
+            "type-observation-1"
+          ],
+          "candidates": [
+            {
+              "member_type_observation_id": "type-observation-1",
+              "member_type_id": "type-F2",
+              "state": "compatible",
+              "reasons": [],
+              "evidence_ids": [
+                "ev-instance",
+                "ev-type"
+              ]
+            }
+          ],
+          "unresolved_reasons": [],
+          "review_reasons": [
+            "human_review_required",
+            "source_authorization_and_freshness_not_verified"
+          ]
+        }
+      ],
+      "duplicate_observations": [],
+      "unreferenced_type_observation_ids": []
+    },
+    "independent_review": {
+      "schema_version": "independent-reading-observations-v1",
+      "correspondence_digest": "a78a356a83f35e2cecda96c5db5d09923ca8c5a80154de1d3cf3963262f7a0cf",
+      "review_id": "synthetic-review-1",
+      "origin": {
+        "kind": "synthetic_fixture",
+        "method": "literal_synthetic_assertions",
+        "derived_from_candidates": false
+      },
+      "source_manifest": [
+        {
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page_count": 2,
+          "revision_id": "design-release-1",
+          "scope_id": "building-A"
+        },
+        {
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page_count": 2,
+          "revision_id": "design-release-1",
+          "scope_id": "building-A"
+        }
+      ],
+      "trusted_evidence": [
+        {
+          "id": "read-type",
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "region": [
+            0.2,
+            0.2,
+            0.7,
+            0.7
+          ],
+          "text_quote": "Synthetic original assertion F2 width 800 depth 1600 thickness 450 mm"
+        },
+        {
+          "id": "read-plan",
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page": 2,
+          "region": [
+            0.25,
+            0.25,
+            0.75,
+            0.75
+          ],
+          "text_quote": "Synthetic original assertion X1/Y1 F2 orientation 90 degrees"
+        },
+        {
+          "id": "read-schedule-blank",
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 2,
+          "region": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "text_quote": "Synthetic blank schedule page"
+        },
+        {
+          "id": "read-plan-blank",
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page": 1,
+          "region": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "text_quote": "Synthetic blank plan page"
+        }
+      ],
+      "member_types": [
+        {
+          "id": "read-type-1",
+          "entity_id": "type-F2",
+          "source": {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1
+          },
+          "mark": {
+            "state": "observed",
+            "value": "F2",
+            "evidence_ids": [
+              "read-type"
+            ],
+            "alternatives": []
+          },
+          "floor": {
+            "state": "observed",
+            "value": "1F",
+            "evidence_ids": [
+              "read-type"
+            ],
+            "alternatives": []
+          },
+          "revision": {
+            "state": "observed",
+            "value": "design-release-1",
+            "evidence_ids": [
+              "read-type"
+            ],
+            "alternatives": []
+          },
+          "scope": {
+            "state": "observed",
+            "value": "building-A",
+            "evidence_ids": [
+              "read-type"
+            ],
+            "alternatives": []
+          },
+          "evidence_ids": [
+            "read-type"
+          ],
+          "member_kind": "foundation",
+          "cross_section": {
+            "width_mm": {
+              "state": "observed",
+              "value": 800,
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "depth_mm": {
+              "state": "observed",
+              "value": 1600,
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "thickness_mm": {
+              "state": "observed",
+              "value": 450,
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "diameter_mm": {
+              "state": "not_applicable",
+              "value": null,
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            }
+          },
+          "section_axes": {
+            "width_axis": {
+              "state": "observed",
+              "value": "local-width",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "depth_axis": {
+              "state": "observed",
+              "value": "local-depth",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            }
+          }
+        }
+      ],
+      "instances": [
+        {
+          "id": "read-instance-1",
+          "entity_id": "foundation-at-X1-Y1",
+          "source": {
+            "document_id": "plan",
+            "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "page": 2
+          },
+          "mark": {
+            "state": "observed",
+            "value": "F2",
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "floor": {
+            "state": "observed",
+            "value": "1F",
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "revision": {
+            "state": "observed",
+            "value": "design-release-1",
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "scope": {
+            "state": "observed",
+            "value": "building-A",
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "evidence_ids": [
+            "read-plan"
+          ],
+          "orientation_degrees": {
+            "state": "observed",
+            "value": 90,
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "grid_reference": {
+            "state": "observed",
+            "value": "X1/Y1",
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "alternatives": []
+          },
+          "candidate_type_observation_ids": [
+            "read-type-1"
+          ]
+        }
+      ],
+      "coverage": [
+        {
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "state": "complete",
+          "evidence_ids": [
+            "read-type"
+          ]
+        },
+        {
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page": 2,
+          "state": "complete",
+          "evidence_ids": [
+            "read-plan"
+          ]
+        },
+        {
+          "document_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 2,
+          "state": "complete",
+          "evidence_ids": [
+            "read-schedule-blank"
+          ]
+        },
+        {
+          "document_id": "plan",
+          "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "page": 1,
+          "state": "complete",
+          "evidence_ids": [
+            "read-plan-blank"
+          ]
+        }
+      ]
+    },
+    "quantity_preview": null,
+    "evidence": [
+      {
+        "evidence_id": "ev-type",
+        "drawing_id": "schedule",
+        "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "page": 1,
+        "bbox": [
+          0.1,
+          0.1,
+          0.9,
+          0.9
+        ],
+        "text": "F2 1F design-release-1 building-A 800 x 1600 mm local-width local-depth",
+        "observation_id": "type-observation-1",
+        "observation_ids": [
+          "type-observation-1"
+        ],
+        "origin": "candidate"
+      },
+      {
+        "evidence_id": "ev-instance",
+        "drawing_id": "plan",
+        "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "page": 2,
+        "bbox": [
+          0.1,
+          0.1,
+          0.9,
+          0.9
+        ],
+        "text": "F2 1F design-release-1 building-A X1/Y1 90 degrees",
+        "observation_id": "instance-observation-1",
+        "observation_ids": [
+          "instance-observation-1"
+        ],
+        "origin": "candidate"
+      },
+      {
+        "evidence_id": "read-type",
+        "drawing_id": "schedule",
+        "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "page": 1,
+        "bbox": [
+          0.2,
+          0.2,
+          0.7,
+          0.7
+        ],
+        "text": "Synthetic original assertion F2 width 800 depth 1600 thickness 450 mm",
+        "observation_id": "read-type-1",
+        "observation_ids": [
+          "read-type-1"
+        ],
+        "origin": "review"
+      },
+      {
+        "evidence_id": "read-plan",
+        "drawing_id": "plan",
+        "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "page": 2,
+        "bbox": [
+          0.25,
+          0.25,
+          0.75,
+          0.75
+        ],
+        "text": "Synthetic original assertion X1/Y1 F2 orientation 90 degrees",
+        "observation_id": "read-instance-1",
+        "observation_ids": [
+          "read-instance-1"
+        ],
+        "origin": "review"
+      },
+      {
+        "evidence_id": "read-schedule-blank",
+        "drawing_id": "schedule",
+        "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "page": 2,
+        "bbox": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "text": "Synthetic blank schedule page",
+        "observation_id": null,
+        "observation_ids": [],
+        "origin": "review"
+      },
+      {
+        "evidence_id": "read-plan-blank",
+        "drawing_id": "plan",
+        "source_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "page": 1,
+        "bbox": [
+          0,
+          0,
+          1,
+          1
+        ],
+        "text": "Synthetic blank plan page",
+        "observation_id": null,
+        "observation_ids": [],
+        "origin": "review"
+      }
+    ],
+    "limitations": [
+      "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+      "origin_reviewer_and_coverage_assertions_not_authenticated",
+      "matching_values_never_establish_reading_accuracy_or_human_approval",
+      "no_quantity_persistence_adoption_or_harness_stage_progress",
+      "source_may_change_after_final_inspect"
+    ]
+  },
+  "end_to_end_pipeline": "not_run",
+  "real_reading_accuracy": null,
+  "model_cost": null,
+  "human_review_time": null,
+  "provider_calls": 0,
+  "unknown_budget_component": {
+    "mode": "synthetic_unknown_usage",
+    "retry_blocked": true,
+    "ledger": {
+      "currency": "USD",
+      "actual_billed_usd": null,
+      "known_estimated_subtotal_usd": "0",
+      "estimated_total_usd": null,
+      "reserved_usd": "0",
+      "unknown_held_usd": "1",
+      "committed_upper_bound_usd": "1",
+      "has_unknown_usage": true,
+      "blocked_by_overrun": false,
+      "attempts": [
+        {
+          "attempt_id": "interrupted",
+          "request_id": "synthetic-request",
+          "upper_bound_usd": "1",
+          "state": "unknown",
+          "usage": null,
+          "rate": null,
+          "estimated_usd": null
+        }
+      ]
+    }
+  },
+  "synthetic_connected_pipeline": {
+    "bridge": {
+      "mode": "explicit_synthetic_catalog_binding",
+      "correspondence_request": {
+        "member_types": [
+          {
+            "id": "type-observation-1",
+            "entity_id": "beam-type-B1",
+            "source": {
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 800,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 1200,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "local-width",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "local-depth",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "instance-observation-1",
+            "entity_id": "beam-at-X1-Y1",
+            "source": {
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X1/Y1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "type-observation-1"
+            ]
+          }
+        ],
+        "source_manifest": [
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "ev-type",
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "ev-instance",
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          }
+        ]
+      },
+      "stage_artifacts": {
+        "prepare": {
+          "version": 1,
+          "input_fingerprint": "096dc4984bfd6bf2f7d8f3b514d65334867f77387ee3fd9dc7519929e0b81179",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "prepare",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              },
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "pages": [
+              {
+                "id": "page1",
+                "page": 1,
+                "role": "schedule",
+                "evidence_ids": [
+                  "schedule-source"
+                ]
+              },
+              {
+                "id": "page2",
+                "page": 2,
+                "role": "plan",
+                "evidence_ids": [
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        },
+        "schedule": {
+          "version": 1,
+          "input_fingerprint": "576545333e974b59d2aa5e192c31d3c6ec481b0746ec1286f1db74ab51688649",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              }
+            ],
+            "unresolved": [],
+            "member_types": [
+              {
+                "id": "type1",
+                "type": "beam",
+                "mark": "B1",
+                "cross_section": {
+                  "width_mm": {
+                    "state": "observed",
+                    "value": 800,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "depth_mm": {
+                    "state": "observed",
+                    "value": 1200,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "thickness_mm": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "diameter_mm": {
+                    "state": "not_applicable",
+                    "value": null,
+                    "evidence_ids": [
+                      "schedule-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                "evidence_ids": [
+                  "schedule-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        },
+        "plan": {
+          "version": 1,
+          "input_fingerprint": "cccca6d241a1399b0a1fc44f9769d1aaa8b50713adbf399b883a7066d7db78d6",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "instances": [
+              {
+                "id": "instance1",
+                "mark": {
+                  "state": "observed",
+                  "value": "B1",
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "position": {
+                  "x_mm": {
+                    "state": "observed",
+                    "value": 1000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "y_mm": {
+                    "state": "observed",
+                    "value": 2000,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  },
+                  "z_mm": {
+                    "state": "observed",
+                    "value": 0,
+                    "evidence_ids": [
+                      "plan-source"
+                    ],
+                    "alternatives": []
+                  }
+                },
+                "length_mm": {
+                  "state": "observed",
+                  "value": 5000,
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "length_reference": {
+                  "state": "observed",
+                  "value": "X1-X2",
+                  "evidence_ids": [
+                    "plan-source"
+                  ],
+                  "alternatives": []
+                },
+                "evidence_ids": [
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        },
+        "match": {
+          "version": 1,
+          "input_fingerprint": "17e42cb5683d5b240660697e7f9ba4d265889ec33ebca869582d0a6de86bc2b0",
+          "payload": {
+            "schema_version": "import-stages-v1",
+            "stage": "match",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "evidence": [
+              {
+                "id": "schedule-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1,
+                "region": null,
+                "text_quote": "schedule beam B1 width 800 mm depth 1200 mm"
+              },
+              {
+                "id": "plan-source",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2,
+                "region": null,
+                "text_quote": "plan B1 x 1000 mm y 2000 mm z 0 mm length 5000 mm reference X1-X2"
+              }
+            ],
+            "unresolved": [],
+            "candidates": [
+              {
+                "id": "candidate1",
+                "type": "beam",
+                "name": "B1",
+                "member_type_id": "type1",
+                "instance_id": "instance1",
+                "status": "matched",
+                "evidence_ids": [
+                  "schedule-source",
+                  "plan-source"
+                ]
+              }
+            ]
+          },
+          "unresolved": []
+        }
+      },
+      "catalog": {
+        "kind": "synthetic_fixture",
+        "stage_digests": {
+          "prepare": "4c8fb3c3e8734950be6989967df6b854d2fb129b06a15b1ee7a07694d6bda18b",
+          "schedule": "6880ea3b3f57b5e5503307b48e88c246daad59193633b8c86bca4c844ab68e98",
+          "plan": "42a134ac7c9c18c586097e872baed3204f3270485760f62aef1b42824dfc17f2",
+          "match": "baba7e826f842c42e0ea5c8795f99cf1a926414a3ce515239c115526de49b320"
+        },
+        "request": {
+          "member_types": [
+            {
+              "id": "type-observation-1",
+              "entity_id": "beam-type-B1",
+              "source": {
+                "document_id": "schedule",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 1
+              },
+              "mark": {
+                "state": "observed",
+                "value": "B1",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "floor": {
+                "state": "observed",
+                "value": "1F",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "revision": {
+                "state": "observed",
+                "value": "design-release-1",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "scope": {
+                "state": "observed",
+                "value": "building-A",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "member_kind": "beam",
+              "cross_section": {
+                "width_mm": {
+                  "state": "observed",
+                  "value": 800,
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                },
+                "depth_mm": {
+                  "state": "observed",
+                  "value": 1200,
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                },
+                "thickness_mm": {
+                  "state": "not_applicable",
+                  "value": null,
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                },
+                "diameter_mm": {
+                  "state": "not_applicable",
+                  "value": null,
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                }
+              },
+              "section_axes": {
+                "width_axis": {
+                  "state": "observed",
+                  "value": "local-width",
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                },
+                "depth_axis": {
+                  "state": "observed",
+                  "value": "local-depth",
+                  "evidence_ids": [
+                    "ev-type"
+                  ],
+                  "alternatives": []
+                }
+              }
+            }
+          ],
+          "instances": [
+            {
+              "id": "instance-observation-1",
+              "entity_id": "beam-at-X1-Y1",
+              "source": {
+                "document_id": "plan",
+                "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "page": 2
+              },
+              "mark": {
+                "state": "observed",
+                "value": "B1",
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "floor": {
+                "state": "observed",
+                "value": "1F",
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "revision": {
+                "state": "observed",
+                "value": "design-release-1",
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "scope": {
+                "state": "observed",
+                "value": "building-A",
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "orientation_degrees": {
+                "state": "observed",
+                "value": 90,
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "grid_reference": {
+                "state": "observed",
+                "value": "X1/Y1",
+                "evidence_ids": [
+                  "ev-instance"
+                ],
+                "alternatives": []
+              },
+              "candidate_type_observation_ids": [
+                "type-observation-1"
+              ]
+            }
+          ],
+          "source_manifest": [
+            {
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page_count": 2,
+              "revision_id": "design-release-1",
+              "scope_id": "building-A"
+            },
+            {
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page_count": 2,
+              "revision_id": "design-release-1",
+              "scope_id": "building-A"
+            }
+          ],
+          "trusted_evidence": [
+            {
+              "id": "ev-type",
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 1,
+              "region": [
+                0.1,
+                0.1,
+                0.9,
+                0.9
+              ],
+              "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+            },
+            {
+              "id": "ev-instance",
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 2,
+              "region": [
+                0.1,
+                0.1,
+                0.9,
+                0.9
+              ],
+              "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+            }
+          ]
+        },
+        "member_types": [
+          {
+            "stage_id": "type1",
+            "observation_id": "type-observation-1",
+            "entity_id": "beam-type-B1"
+          }
+        ],
+        "instances": [
+          {
+            "stage_id": "instance1",
+            "observation_id": "instance-observation-1",
+            "entity_id": "beam-at-X1-Y1"
+          }
+        ]
+      },
+      "correspondence": {
+        "schema_version": "drawing-correspondence-v1",
+        "confirmation": "unconfirmed",
+        "authority": "proposal_only",
+        "requires_review": true,
+        "geometry_status": "unavailable",
+        "member_types": [
+          {
+            "id": "type-observation-1",
+            "entity_id": "beam-type-B1",
+            "source": {
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 800,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 1200,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "local-width",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "local-depth",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "instance-observation-1",
+            "entity_id": "beam-at-X1-Y1",
+            "source": {
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X1/Y1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "type-observation-1"
+            ]
+          }
+        ],
+        "source_manifest": [
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "ev-type",
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "ev-instance",
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          }
+        ],
+        "candidates": [
+          {
+            "instance_observation_id": "instance-observation-1",
+            "instance_id": "beam-at-X1-Y1",
+            "status": "proposed",
+            "member_type_observation_id": "type-observation-1",
+            "member_type_id": "beam-type-B1",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "type-observation-1"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "type-observation-1",
+                "member_type_id": "beam-type-B1",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "ev-instance",
+                  "ev-type"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          }
+        ],
+        "duplicate_observations": [],
+        "unreferenced_type_observation_ids": []
+      },
+      "automatic_source_reading": false,
+      "adoption_permitted": false
+    },
+    "review": {
+      "schema_version": "independent-reading-comparison-v1",
+      "status": "unresolved",
+      "authority": "proposal_only",
+      "confirmation": "unconfirmed",
+      "adoption_permitted": false,
+      "requires_review": true,
+      "independent_rereading_verified": false,
+      "provenance_status": "synthetic_assertions",
+      "issues": [
+        {
+          "code": "synthetic_assertions_not_independent_rereading",
+          "severity": "blocker",
+          "role": "review",
+          "entity_id": null,
+          "field": null,
+          "candidate_observation_ids": [],
+          "review_observation_ids": [],
+          "candidate_value": null,
+          "review_value": null,
+          "evidence_ids": [],
+          "evidence_refs": []
+        }
+      ],
+      "summary": {
+        "candidate_instances": 1,
+        "review_instances": 1,
+        "issue_count": 1,
+        "comparison_status": "matched",
+        "independent_rereading_verified": false
+      },
+      "correspondence": {
+        "schema_version": "drawing-correspondence-v1",
+        "confirmation": "unconfirmed",
+        "authority": "proposal_only",
+        "requires_review": true,
+        "geometry_status": "unavailable",
+        "member_types": [
+          {
+            "id": "type-observation-1",
+            "entity_id": "beam-type-B1",
+            "source": {
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-type"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-type"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 800,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 1200,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "local-width",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "local-depth",
+                "evidence_ids": [
+                  "ev-type"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "instance-observation-1",
+            "entity_id": "beam-at-X1-Y1",
+            "source": {
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "ev-instance"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X1/Y1",
+              "evidence_ids": [
+                "ev-instance"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "type-observation-1"
+            ]
+          }
+        ],
+        "source_manifest": [
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "ev-type",
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "ev-instance",
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "region": [
+              0.1,
+              0.1,
+              0.9,
+              0.9
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          }
+        ],
+        "candidates": [
+          {
+            "instance_observation_id": "instance-observation-1",
+            "instance_id": "beam-at-X1-Y1",
+            "status": "proposed",
+            "member_type_observation_id": "type-observation-1",
+            "member_type_id": "beam-type-B1",
+            "confirmation": "unconfirmed",
+            "requires_review": true,
+            "geometry_status": "unavailable",
+            "candidate_type_observation_ids": [
+              "type-observation-1"
+            ],
+            "candidates": [
+              {
+                "member_type_observation_id": "type-observation-1",
+                "member_type_id": "beam-type-B1",
+                "state": "compatible",
+                "reasons": [],
+                "evidence_ids": [
+                  "ev-instance",
+                  "ev-type"
+                ]
+              }
+            ],
+            "unresolved_reasons": [],
+            "review_reasons": [
+              "human_review_required",
+              "source_authorization_and_freshness_not_verified"
+            ]
+          }
+        ],
+        "duplicate_observations": [],
+        "unreferenced_type_observation_ids": []
+      },
+      "independent_review": {
+        "schema_version": "independent-reading-observations-v1",
+        "correspondence_digest": "e10bac62ec8d50c71898e183ff78913a0211f870ed573d2e1f16cc593e57d063",
+        "review_id": "synthetic-review-1",
+        "origin": {
+          "kind": "synthetic_fixture",
+          "method": "literal_synthetic_assertions",
+          "derived_from_candidates": false
+        },
+        "source_manifest": [
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page_count": 2,
+            "revision_id": "design-release-1",
+            "scope_id": "building-A"
+          }
+        ],
+        "trusted_evidence": [
+          {
+            "id": "read-type",
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "region": [
+              0.2,
+              0.2,
+              0.7,
+              0.7
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "read-plan",
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "region": [
+              0.25,
+              0.25,
+              0.75,
+              0.75
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "read-schedule-blank",
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "region": [
+              0,
+              0,
+              1,
+              1
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          },
+          {
+            "id": "read-plan-blank",
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "region": [
+              0,
+              0,
+              1,
+              1
+            ],
+            "text_quote": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees"
+          }
+        ],
+        "member_types": [
+          {
+            "id": "read-type-1",
+            "entity_id": "beam-type-B1",
+            "source": {
+              "document_id": "schedule",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 1
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "read-type"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "read-type"
+            ],
+            "member_kind": "beam",
+            "cross_section": {
+              "width_mm": {
+                "state": "observed",
+                "value": 800,
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              },
+              "depth_mm": {
+                "state": "observed",
+                "value": 1200,
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              },
+              "thickness_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              },
+              "diameter_mm": {
+                "state": "not_applicable",
+                "value": null,
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              }
+            },
+            "section_axes": {
+              "width_axis": {
+                "state": "observed",
+                "value": "local-width",
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              },
+              "depth_axis": {
+                "state": "observed",
+                "value": "local-depth",
+                "evidence_ids": [
+                  "read-type"
+                ],
+                "alternatives": []
+              }
+            }
+          }
+        ],
+        "instances": [
+          {
+            "id": "read-instance-1",
+            "entity_id": "beam-at-X1-Y1",
+            "source": {
+              "document_id": "plan",
+              "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "page": 2
+            },
+            "mark": {
+              "state": "observed",
+              "value": "B1",
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "floor": {
+              "state": "observed",
+              "value": "1F",
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "revision": {
+              "state": "observed",
+              "value": "design-release-1",
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "scope": {
+              "state": "observed",
+              "value": "building-A",
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "evidence_ids": [
+              "read-plan"
+            ],
+            "orientation_degrees": {
+              "state": "observed",
+              "value": 90,
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "grid_reference": {
+              "state": "observed",
+              "value": "X1/Y1",
+              "evidence_ids": [
+                "read-plan"
+              ],
+              "alternatives": []
+            },
+            "candidate_type_observation_ids": [
+              "read-type-1"
+            ]
+          }
+        ],
+        "coverage": [
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "state": "complete",
+            "evidence_ids": [
+              "read-type"
+            ]
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "state": "complete",
+            "evidence_ids": [
+              "read-plan"
+            ]
+          },
+          {
+            "document_id": "schedule",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 2,
+            "state": "complete",
+            "evidence_ids": [
+              "read-schedule-blank"
+            ]
+          },
+          {
+            "document_id": "plan",
+            "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "page": 1,
+            "state": "complete",
+            "evidence_ids": [
+              "read-plan-blank"
+            ]
+          }
+        ]
+      },
+      "quantity_preview": null,
+      "evidence": [
+        {
+          "evidence_id": "ev-type",
+          "drawing_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "bbox": [
+            0.1,
+            0.1,
+            0.9,
+            0.9
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": "type-observation-1",
+          "observation_ids": [
+            "type-observation-1"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "ev-instance",
+          "drawing_id": "plan",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 2,
+          "bbox": [
+            0.1,
+            0.1,
+            0.9,
+            0.9
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": "instance-observation-1",
+          "observation_ids": [
+            "instance-observation-1"
+          ],
+          "origin": "candidate"
+        },
+        {
+          "evidence_id": "read-type",
+          "drawing_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "bbox": [
+            0.2,
+            0.2,
+            0.7,
+            0.7
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": "read-type-1",
+          "observation_ids": [
+            "read-type-1"
+          ],
+          "origin": "review"
+        },
+        {
+          "evidence_id": "read-plan",
+          "drawing_id": "plan",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 2,
+          "bbox": [
+            0.25,
+            0.25,
+            0.75,
+            0.75
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": "read-instance-1",
+          "observation_ids": [
+            "read-instance-1"
+          ],
+          "origin": "review"
+        },
+        {
+          "evidence_id": "read-schedule-blank",
+          "drawing_id": "schedule",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 2,
+          "bbox": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": null,
+          "observation_ids": [],
+          "origin": "review"
+        },
+        {
+          "evidence_id": "read-plan-blank",
+          "drawing_id": "plan",
+          "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "page": 1,
+          "bbox": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "text": "Synthetic B1 beam 800 x 1200 mm 1F design-release-1 building-A X1/Y1 90 degrees",
+          "observation_id": null,
+          "observation_ids": [],
+          "origin": "review"
+        }
+      ],
+      "limitations": [
+        "comparison_of_caller_supplied_observations_not_automatic_original_rereading",
+        "origin_reviewer_and_coverage_assertions_not_authenticated",
+        "matching_values_never_establish_reading_accuracy_or_human_approval",
+        "no_quantity_persistence_adoption_or_harness_stage_progress",
+        "source_may_change_after_final_inspect"
+      ]
+    },
+    "mode": "explicit_synthetic_catalog_only_not_real_four_way_comparison"
+  }
+}

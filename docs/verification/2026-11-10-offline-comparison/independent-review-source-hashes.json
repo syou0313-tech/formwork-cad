@@ -1,0 +1,5 @@
+{
+  "backend/src/services/offline_comparison.py": "625c01a6a461bfd3ac6436bcd8f0d3b859b51c69e66a764a5d17989be9360335",
+  "backend/src/services/ai_usage_budget.py": "891250a69a0583111b64f684d9ddbfe1b30230104f59a857e0121ac1a0f76107",
+  "docs/verification/2026-11-10-offline-comparison/pure_tile_planner.py": "4faca97ecc852ff773916d978ee85ad36b6e9fa68c9cb2b264cf68c66ae76331"
+}

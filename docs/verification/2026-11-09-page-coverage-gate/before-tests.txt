@@ -1,0 +1,16 @@
+
+=================================== ERRORS ====================================
+______________ ERROR collecting tests/test_page_coverage_gate.py ______________
+ImportError while importing test module '\\wsl.localhost\Ubuntu\home\syou\Projects\formwork-cad\backend\tests\test_page_coverage_gate.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\importlib\__init__.py:90: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests\test_page_coverage_gate.py:8: in <module>
+    from src.services.drawing_coverage_review import (
+E   ImportError: cannot import name 'validate_page_reviews' from 'src.services.drawing_coverage_review' (\\wsl.localhost\Ubuntu\home\syou\Projects\formwork-cad\backend\src\services\drawing_coverage_review.py)
+=========================== short test summary info ===========================
+ERROR tests/test_page_coverage_gate.py
+!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!
+1 error in 5.05s

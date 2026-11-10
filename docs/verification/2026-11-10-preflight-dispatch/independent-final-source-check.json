@@ -1,0 +1,10 @@
+{
+  "final_exit_code": 0,
+  "final_source_unchanged": true,
+  "checked_python_files": 358,
+  "current_source_mismatches": [],
+  "new_source_and_migration_mismatches": [],
+  "test_summary": "1446 passed, 2 warnings in 165.23s (0:02:45)",
+  "migration_steps_passed": 6,
+  "independent_test_sha256": "1e7f3b74476684ebfc3372c281172b6d2813c2f36098bb83cc00fe509009ffac"
+}

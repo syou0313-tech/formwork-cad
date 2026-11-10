@@ -1,0 +1,14 @@
+ISOLATED_GUARD exact_database=formwork_test_input_evidence_20261109_103006_8d12fb; cases=456; termination disabled
+........................................................................ [ 15%]
+........................................................................ [ 31%]
+........................................................................ [ 47%]
+........................................................................ [ 63%]
+........................................................................ [ 78%]
+........................................................................ [ 94%]
+........................                                                 [100%]
+============================== warnings summary ===============================
+tests/test_operation_log.py::TestAppendOnly::test_no_delete_path_to_operation_logs_in_source
+  <unknown>:143: SyntaxWarning: invalid escape sequence '\l'
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+456 passed, 3 deselected, 1 warning in 583.34s (0:09:43)

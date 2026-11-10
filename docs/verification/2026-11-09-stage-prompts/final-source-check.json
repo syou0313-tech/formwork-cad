@@ -1,0 +1,17 @@
+{
+  "existing_source_changes": [
+    "backend/src/services/import_harness_service.py"
+  ],
+  "other_source_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/import_harness_service.py": "d71b2345b5a538503985f5af4df6160d7b0ffd14bb0f01b40d70cd9a90b43c2c",
+    "backend/src/services/import_stage_adapter.py": "b591d08b440c8b19a5b8f768466737f83bb708be20ec14d731fa5ff6b5b2ac59",
+    "backend/src/services/import_stage_prompts.py": "3f408b56c62bee6583dfc676b29db60957fe3f64bdb149ccfd01b9648de830b7",
+    "backend/tests/test_import_stage_adapter.py": "7a50284920fc9d5dd6699b36e21ccd6bed66fe0324732fc9c34d03026aef9fa3",
+    "backend/tests/test_import_stage_adversarial.py": "4495ec0407b783f01a2f3327ff4faf6b8a8ffdace6197beb4314466bc86181ae",
+    "backend/tests/test_import_stage_integration.py": "a2e2dd9da5bcee9dfa8d967eb2f73f00cea4af05834b5ba89bb854c50e00d4ee",
+    "backend/tests/test_import_stage_prompts.py": "1e4f6637b0a61629bcca09fe7af304f7f7a36953f68034c22fec41a71d1d2d64"
+  }
+}

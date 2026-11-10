@@ -1,0 +1,13 @@
+{
+  "mode": "synthetic_offline_only",
+  "returncode": 0,
+  "source_sha256": {
+    "backend/src/services/ai_usage_budget.py": "891250a69a0583111b64f684d9ddbfe1b30230104f59a857e0121ac1a0f76107",
+    "backend/tests/test_ai_usage_budget_offline.py": "ba93bff7fe6868168a7c39ad76523114885c56447b4d32f39787cfca4b9af212",
+    "docs/verification/2026-11-10-offline-comparison/usage-budget.md": "8d549d4fc1c6d92717e57c63cbc557cc4134dfc0dfab264dd764c3b690fc4021"
+  },
+  "source_unchanged_during_run": true,
+  "actual_model_calls": 0,
+  "actual_billed_usd": null,
+  "production_budget_enforcement": false
+}

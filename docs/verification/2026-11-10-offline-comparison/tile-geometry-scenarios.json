@@ -1,0 +1,122 @@
+[
+  {
+    "page": "a4",
+    "page_px": [
+      1654,
+      2339
+    ],
+    "dpi": 200,
+    "side": 3072,
+    "overlap": 320,
+    "columns": 1,
+    "rows": 1,
+    "tiles": 1,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "a4",
+    "page_px": [
+      1654,
+      2339
+    ],
+    "dpi": 200,
+    "side": 2576,
+    "overlap": 320,
+    "columns": 1,
+    "rows": 1,
+    "tiles": 1,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "a4",
+    "page_px": [
+      1654,
+      2339
+    ],
+    "dpi": 200,
+    "side": 1792,
+    "overlap": 320,
+    "columns": 1,
+    "rows": 2,
+    "tiles": 2,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "a4",
+    "page_px": [
+      1654,
+      2339
+    ],
+    "dpi": 200,
+    "side": 1536,
+    "overlap": 320,
+    "columns": 2,
+    "rows": 2,
+    "tiles": 4,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "large",
+    "page_px": [
+      12571,
+      13427
+    ],
+    "dpi": 200,
+    "side": 3072,
+    "overlap": 320,
+    "columns": 5,
+    "rows": 5,
+    "tiles": 25,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "large",
+    "page_px": [
+      12571,
+      13427
+    ],
+    "dpi": 200,
+    "side": 2576,
+    "overlap": 320,
+    "columns": 6,
+    "rows": 6,
+    "tiles": 36,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "large",
+    "page_px": [
+      12571,
+      13427
+    ],
+    "dpi": 200,
+    "side": 1792,
+    "overlap": 320,
+    "columns": 9,
+    "rows": 9,
+    "tiles": 81,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  },
+  {
+    "page": "large",
+    "page_px": [
+      12571,
+      13427
+    ],
+    "dpi": 200,
+    "side": 1536,
+    "overlap": 320,
+    "columns": 11,
+    "rows": 11,
+    "tiles": 121,
+    "model_resize_avoidance": "unverified",
+    "execution_authorized": false
+  }
+]

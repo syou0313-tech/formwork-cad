@@ -1,0 +1,748 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/tmp/formwork-review-dependency-noe04s0g[39m
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2m別の行の確定から 2.4 秒後に打ち始め、途中で 2.5 秒の再取得が来ても値が残り、その行へ保存される
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2m別の行の確定から 2.4 秒後に打ち始め、途中で 2.5 秒の再取得が来ても値が残り、その行へ保存される
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2mEnter で下へ移った直後に楽観更新と応答が来ても、フォーカスは移動先に残る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2mEnter で下へ移った直後に楽観更新と応答が来ても、フォーカスは移動先に残る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2m列の cell 関数は部材の更新の前後で同じ（作り直すとセルごと捨てられる）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m保存の後始末で編集が閉じない[2m > [22m[2m列の cell 関数は部材の更新の前後で同じ（作り直すとセルごと捨てられる）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m並べ替えの逆順でも、画面で見ていた部材へ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m並べ替えの逆順でも、画面で見ていた部材へ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m絞り込み中は絞り込み後の行番号に惑わされない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m絞り込み中は絞り込み後の行番号に惑わされない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集の途中で前の行が増えても、入力中の部材へ届く（行番号で引かない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集の途中で前の行が増えても、入力中の部材へ届く（行番号で引かない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集の途中で並びが入れ替わっても、入力中の部材へ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集の途中で並びが入れ替わっても、入力中の部材へ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2mグループ表示の代表行は同名・同種別の部材すべてへ届き、他の名前へは届かない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2mグループ表示の代表行は同名・同種別の部材すべてへ届き、他の名前へは届かない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集中の行がデータから消えると保存せず、値を添えて伝える
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定した値は見ていた部材へ届く[2m > [22m[2m編集中の行がデータから消えると保存せず、値を添えて伝える
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mグループの名称を変えて Tab: 作り直された行の幅へ移り、続けて打った値が同じ名前の部材すべてへ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mグループの名称を変えて Tab: 作り直された行の幅へ移り、続けて打った値が同じ名前の部材すべてへ届く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mグループの名称を変えて Shift+Tab: 左にセルが無いので、作り直された行の名称に留まる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mグループの名称を変えて Shift+Tab: 左にセルが無いので、作り直された行の名称に留まる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2m絞り込みから外れる名称を Tab で確定: 隣の部材へ移らず、知らせて、続けて打った値は保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2m絞り込みから外れる名称を Tab で確定: 隣の部材へ移らず、知らせて、続けて打った値は保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2m選択しているだけの行が消えても BODY に落ちず、打てば保存していないと知らせる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2m選択しているだけの行が消えても BODY に落ちず、打てば保存していないと知らせる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mEnter で別の行へ移る時は引き直さない（移動先の行は残っている）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m確定で行が作り直されても、消えても、フォーカスを失わない[2m > [22m[2mEnter で別の行へ移る時は引き直さない（移動先の行は残っている）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m表を広げている間のプロパティ欄の置き場所[2m > [22m[2m操作の帯と集計の欄の外（表の横）に置く。帯の幅を変えないので表が上下に動かない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m表を広げている間のプロパティ欄の置き場所[2m > [22m[2m操作の帯と集計の欄の外（表の横）に置く。帯の幅を変えないので表が上下に動かない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m打った文字列の検証（手書きの独立期待値）[2m > [22m[2m高さに 600 と打って Enter すると保存せず編集を続け、Esc で元の値へ戻る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m打った文字列の検証（手書きの独立期待値）[2m > [22m[2m高さに 600 と打って Enter すると保存せず編集を続け、Esc で元の値へ戻る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m空の階への貼り付け[2m > [22m[2m空の階どうしを切り替えると貼り付けた本文を捨てる（前の階の内容を切替先へ追加しない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m寸法が null の行は 0 と出さず「未入力」を出し、空のまま確定しても保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m寸法が null の行は 0 と出さず「未入力」を出し、空のまま確定しても保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m本当の 0 は 0 と出す
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m本当の 0 は 0 と出す
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mサーバーが未入力と判定した寸法は、保存値が 0 でも「未入力」と出し、空のまま確定しても保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mサーバーが未入力と判定した寸法は、保存値が 0 でも「未入力」と出し、空のまま確定しても保存しない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mサーバーが未入力としていない寸法の 0 は 0 と出す（0 が正当な部材型）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mサーバーが未入力としていない寸法の 0 は 0 と出す（0 が正当な部材型）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m表示の丸めで実値を潰さない（0.12345 を表示のまま確定しても保存しない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2m表示の丸めで実値を潰さない（0.12345 を表示のまま確定しても保存しない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mロック行と削除済みの行は寸法も位置も編集に入らない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m未入力の寸法と位置[2m > [22m[2mロック行と削除済みの行は寸法も位置も編集に入らない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m選択中のセルへ TSV を貼ると複数行が更新され、起点のセルの選択が残る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m選択中のセルへ TSV を貼ると複数行が更新され、起点のセルの選択が残る
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m並べ替えの逆順でも、貼り付けは見ていた行から下へ当たる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m並べ替えの逆順でも、貼り付けは見ていた行から下へ当たる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ [32m✓[39m src/__tests__/EditableCell.test.tsx [2m([22m[2m83 tests[22m[2m)[22m[33m 3278[2mms[22m[39m
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m編集中に 1 値を貼っても部材は更新しない（入力欄への挿入）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m編集中に 1 値を貼っても部材は更新しない（入力欄への挿入）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m編集中に TSV を貼ると行列の経路へ行く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m貼り付けとの共存[2m > [22m[2m編集中に TSV を貼ると行列の経路へ行く
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2mセルのクリックと行の選択[2m > [22m[2mセルをクリックすると、その行が選択される（入力欄への差し替えで選択を失わない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2mセルのクリックと行の選択[2m > [22m[2mセルをクリックすると、その行が選択される（入力欄への差し替えで選択を失わない）
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2mセルのクリックと行の選択[2m > [22m[2m矢印キーの移動では選択を変えない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2mセルのクリックと行の選択[2m > [22m[2m矢印キーの移動では選択を変えない
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m選択でツールバーの段数を変えない[2m > [22m[2m未選択でも一括操作の 3 ボタンは描かれていて、押せない。件数の表示は隠れている
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m選択でツールバーの段数を変えない[2m > [22m[2m未選択でも一括操作の 3 ボタンは描かれていて、押せない。件数の表示は隠れている
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m選択でツールバーの段数を変えない[2m > [22m[2m選択すると同じボタンが押せるようになる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+[90mstderr[2m | src/__tests__/SpreadsheetCellEditing.test.tsx[2m > [22m[2m選択でツールバーの段数を変えない[2m > [22m[2m選択すると同じボタンが押せるようになる
+[22m[39mAn update to SpreadsheetPanel inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+
+ [32m✓[39m src/__tests__/SpreadsheetCellEditing.test.tsx [2m([22m[2m62 tests[22m[2m)[22m[33m 3195[2mms[22m[39m
+     [33m[2m✓[22m[39m 別の行の確定から 2.4 秒後に打ち始め、途中で 2.5 秒の再取得が来ても値が残り、その行へ保存される [33m 522[2mms[22m[39m
+     [33m[2m✓[22m[39m Enter で下へ移った直後に楽観更新と応答が来ても、フォーカスは移動先に残る [33m 378[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m145 passed[39m[22m[90m (145)[39m
+[2m   Start at [22m 00:00:02
+[2m   Duration [22m 4.61s[2m (transform 675ms, setup 136ms, import 1.00s, tests 6.47s, environment 1.05s)[22m
+

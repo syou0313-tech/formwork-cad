@@ -1,0 +1,35 @@
+{
+  "verified_at": "2026-11-09T00:19:45.538329+00:00",
+  "approved": true,
+  "deployment_exit_code": 0,
+  "browser_checks": {
+    "deployed-local": {
+      "exit_code": 0,
+      "passed": 4,
+      "total": 4
+    },
+    "deployed-public": {
+      "exit_code": 0,
+      "passed": 4,
+      "total": 4
+    }
+  },
+  "browser_total_passed": 8,
+  "page_errors": 0,
+  "unexpected_api_writes": 0,
+  "tested_source_hashes_match": true,
+  "other_services_unchanged": {
+    "formwork-backend-dev": true,
+    "formwork-celery-dev": true,
+    "formwork-db-dev": true,
+    "formwork-redis-dev": true,
+    "formwork-ngrok-dev": true
+  },
+  "backup_tag": "formwork-cad-frontend:before-login-fix-20261109-091721",
+  "backup_image_matches": true,
+  "public_unauthenticated_me_status": 401,
+  "frontend_image": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+  "frontend_build_id": "Rk8KY4QgJHBVuoqKbwNoh",
+  "health_checks_passed": true,
+  "passed": true
+}

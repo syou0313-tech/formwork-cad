@@ -1,0 +1,19 @@
+{
+  "exit_code": 0,
+  "duration_seconds": 22.18,
+  "files": [
+    "src/components/MemberInputReviewForm.test.tsx",
+    "src/components/MemberInputReviewForm.evidence.test.tsx",
+    "src/components/MemberInputEvidence.test.tsx",
+    "src/components/DrawingTraceModal.test.tsx",
+    "src/store/memberInputReview.test.ts",
+    "src/store/memberEvidenceReview.test.ts",
+    "src/store/memberSaveQueue.test.ts",
+    "src/store/memberHistory.test.ts",
+    "src/store/useProjectStore.test.ts",
+    "src/__tests__/BottomFormworkPanel.test.tsx"
+  ],
+  "numTotalTests": 142,
+  "numPassedTests": 142,
+  "numFailedTests": 0
+}

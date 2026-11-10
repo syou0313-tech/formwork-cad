@@ -1,0 +1,15 @@
+   ▲ Next.js 15.5.27
+   - Local:        http://127.0.0.1:46547
+   - Network:      http://127.0.0.1:46547
+   - Experiments (use with caution):
+     · proxyTimeout: 900000
+     · middlewareClientMaxBodySize: 105906176
+
+ ✓ Starting...
+ ✓ Ready in 1521ms
+ ○ Compiling /middleware ...
+ ✓ Compiled /middleware in 593ms (115 modules)
+ ○ Compiling /dev/independent-review ...
+ ✓ Compiled /dev/independent-review in 5.3s (796 modules)
+ GET /dev/independent-review 404 in 5825ms
+[?25h

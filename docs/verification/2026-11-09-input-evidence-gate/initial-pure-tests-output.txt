@@ -1,0 +1,1525 @@
+........FFF............................................................. [ 26%]
+........................................................................ [ 53%]
+........................................................................ [ 80%]
+....................................................                     [100%]
+================================== FAILURES ===================================
+_______ test_estimation_skips_uncertain_floor_before_any_formula[none] ________
+
+lock = 'none'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000028757BF4920>
+
+    @pytest.mark.parametrize("lock", ["none", "manual", "approval"])
+    async def test_estimation_skips_uncertain_floor_before_any_formula(lock, monkeypatch):
+        import src.services.estimation_service as service
+        row = ambiguous(is_locked=lock == "manual", is_locked_by_approval=lock == "approval")
+        neighbor = member(floor_id=row.floor_id)
+        rows = [row, neighbor]
+        db = AsyncMock()
+        async def execute(sql, *args, **kwargs):
+            query = str(sql)
+            if "SELECT m.id, m.name" in query:
+                return SimpleNamespace(fetchall=lambda: rows)
+            if "SELECT o.member_id" in query:
+                return SimpleNamespace(fetchall=lambda: [])
+            if "SELECT settings, quantity_basis" in query:
+                return SimpleNamespace(fetchone=lambda: SimpleNamespace(settings={}, quantity_basis="design"))
+            return SimpleNamespace(scalar=lambda: True)
+        db.execute.side_effect = execute
+        def forbidden(*args):
+            raise AssertionError("Unresolved geometry must not reach formulas")
+        monkeypatch.setattr(service.EstimationService, "_calc_foundation", forbidden)
+        monkeypatch.setattr(service.EstimationService, "_calc_column", forbidden)
+        monkeypatch.setattr(service, "_apply_concrete_geometry", forbidden)
+        monkeypatch.setattr(service.OpeningProcessingService, "log_calculation_reason", AsyncMock())
+        summary = AsyncMock(return_value={})
+        monkeypatch.setattr(service, "build_summary", summary)
+>       result = await service.EstimationService.calculate_project(db, uuid4())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_input_evidence_quantities.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+db = <AsyncMock id='2780315615648'>
+project_id = UUID('d09252f1-5fda-4734-b30f-af41d8bdce39')
+
+    @staticmethod
+    async def calculate_project(db: AsyncSession, project_id: UUID) -> dict:
+        """
+        プロジェクト全体の型枠面積を積算基準に基づいて計算
+    
+        Returns:
+            dict: {
+                "results": [FormworkResult, ...],
+                "summary": { by_type, by_breakdown, by_classification, total },
+                "mode": "estimation_standard"
+            }
+        """
+        # 全部材を取得（階・部材種別でソート）
+        sql = text("""
+            SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
+                   m.pos_x, m.pos_y, m.pos_z,
+                   f.name as floor_name, f.elevation,
+                   -- 階高（支保工の階高区分の材料・2026-08-03 段階3-2）。
+                   -- 人が階の設定で入れる値で、NULL は「未入力」。
+                   -- ここを落とすと breakdown_axes.axes_for_member が
+                   -- 常に「階高未設定」になり、階高区分の単価が永久に引かれない
+                   f.story_height,
+                   m.floor_id,
+                   m.formwork_type, m.location_type,
+                   m.is_locked,
+                   -- 承認による凍結（2026-08-03 段階4）。採用系統の選択には**使わない**が、
+                   -- 凍結中は下の UPDATE が書込ガードで弾かれる＝保存値が正になるため、
+                   -- 採用値を「その場の再計算値」から「保存値」へ切り替える判定に要る。
+                   -- ここを落とすと承認済み案件で画面と提出帳票の合計が食い違う
+                   m.is_locked_by_approval,
+                   m.formwork_area, m.formwork_area_sfcgal,
+                   m.concrete_volume,
+                ST_Area(m.geometry) AS footprint_area,
+                ST_AsText(m.geometry, 17) AS plan_wkt,
+                (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
+                   (SELECT r.input_values FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_inputs,
+                   (SELECT r.reasoning FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b_error'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_error_reason,
+                   -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
+                   -- ここに載せないと人が入れた値が計算関数まで届かず、
+                   -- 階段が黙って過小のままになる。
+                   -- 落ちたら tests/test_stair_properties_read_path.py が赤になる
+                   m.properties,
+                   -- 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+                   -- ここを落とすと _calc_slab の getattr が既定 None を拾い、
+                   -- 人が選んだ「底面不要」が A式だけ黙って無視される
+                   -- （B式は効くため A/B が食い違う。実測で一度嵌った）
+                   m.bottom_face_policy,
+                   m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+                   m.source_drawing_id, m.source_page, m.source_bbox,
+                   m.ai_extracted, m.is_confirmed, m.needs_review,
+                   m.review_reason, m.review_source, m.confidence_score
+            FROM members m
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+              AND COALESCE(m.is_deleted, false) = false
+            ORDER BY f.elevation, m.type, m.name
+        """)
+        result = await db.execute(sql, {"pid": project_id})
+        members = result.fetchall()
+    
+        # 開口部を取得（S9: area=控除面積SSoT・shape/diameter=円形の表示用）
+        opening_sql = text("""
+            SELECT o.member_id, o.width, o.height, o.name, o.type,
+                   o.area, o.shape, o.diameter
+            FROM openings o
+            JOIN members m ON o.member_id = m.id
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+        """)
+        opening_result = await db.execute(opening_sql, {"pid": project_id})
+        openings_by_member = {}
+        for o in opening_result.fetchall():
+            mid = str(o.member_id)
+            if mid not in openings_by_member:
+                openings_by_member[mid] = []
+            openings_by_member[mid].append(o)
+    
+        # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
+        # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
+        settings_row = (await db.execute(
+            text("SELECT settings, quantity_basis, calculation_stale_at FROM projects WHERE id = :pid"),
+            {"pid": project_id})).fetchone()
+        opening_threshold = resolve_small_opening_threshold(
+            settings_row.settings if settings_row else None)
+        # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
+        # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
+        slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
+    
+        # 部材別計算
+        results = []
+        missing_by_member = {}
+        saved_errors_by_member = {}
+        input_status_by_member = {}
+        volume_evidence_by_member = {}
+        from src.services.member_input_review import build_input_status
+        from src.services.member_evidence_review import attach_evidence_source_contexts
+        from src.services.quantity_validation import evidence_quantity_errors
+    
+        inputs = [dict(m._mapping) for m in members]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        input_status_by_member = {
+            str(item["id"]): build_input_status(
+                item, quantity_basis=settings_row.quantity_basis if settings_row else None)
+            for item in inputs
+        }
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+        # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
+        floor_members = {}
+        for m in members:
+            if (str(m.id) in evidence_errors or
+                    missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
+                continue
+            floor_members.setdefault(str(m.floor_id), []).append(m)
+    
+        for m in members:
+            mid = str(m.id)
+            fid = str(m.floor_id)
+            w, h, d = m.width or 0, m.height or 0, m.depth or 0
+    
+            # S1-3: 寸法バリデーション
+            missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
+            missing_by_member[mid] = missing
+            saved_errors = []
+            if m.is_locked or m.is_locked_by_approval:
+                held_area = (m.formwork_area if m.is_locked else
+                             m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                             else m.formwork_area)
+                saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
+            elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                  and not valid_quantity_value(m.formwork_area_sfcgal)):
+                # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
+                saved_errors = ["保存された面積が不正です"]
+            saved_errors_by_member[mid] = saved_errors
+            if missing or saved_errors or mid in evidence_errors:
+                guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+                            if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
+                r = FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type=m.type,
+                    gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                    reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                    bottom_formwork=bottom_formwork('formula_a', unavailable=(
+                        'DIMENSIONS_MISSING' if missing else
+                        'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
+                )
+                # 型枠区分を反映
+                ft = getattr(m, "formwork_type", None)
+                lt = getattr(m, "location_type", None)
+                r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+                r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                results.append(r)
+                continue
+    
+            openings = openings_by_member.get(mid, [])
+            adjacent = floor_members.get(fid, [])
+    
+            if m.type == 'COL':
+                r = EstimationService._calc_column(m, w, h, d, adjacent)
+            elif m.type in ('GIR', 'BEM'):
+                r = EstimationService._calc_beam(m, w, h, d, adjacent)
+            elif m.type == 'WAL':
+                r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type == 'SLB':
+                r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type in ('FND',):
+                r = EstimationService._calc_foundation(m, w, h, d)
+            elif m.type in ('FGB',):
+                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
+            elif m.type == 'PAR':
+                r = EstimationService._calc_parapet(m, w, h, d)
+            elif m.type == 'STR':
+                r = EstimationService._calc_stairs(m, w, h, d)
+            # S2: 追加5部材型
+            elif m.type == 'RWL':
+                r = EstimationService._calc_retaining_wall(m, w, h, d)
+            elif m.type == 'PIT':
+                r = EstimationService._calc_pit(m, w, h, d)
+            elif m.type == 'DOM':
+                r = EstimationService._calc_doma(m, w, h, d)
+            elif m.type == 'EVE':
+                r = EstimationService._calc_eave(m, w, h, d)
+            elif m.type == 'HRW':
+                r = EstimationService._calc_handrail_wall(m, w, h, d)
+            # S1-C: 特殊型枠
+            elif m.type == 'MIZ':
+                r = SpecialFormworkService._calc_miz(m, w, h, d)
+            elif m.type == 'KMB':
+                r = SpecialFormworkService._calc_kmb(m, w, h, d)
+            elif m.type == 'JTK':
+                r = SpecialFormworkService._calc_jtk(m, w, h, d)
+            elif m.type == 'YDS':
+                r = SpecialFormworkService._calc_yds(m, w, h, d)
+            elif m.type == 'LAS':
+                r = SpecialFormworkService._calc_las(m, w, h, d)
+            elif m.type == 'UCH':
+                r = SpecialFormworkService._calc_uch(m, w, h, d)
+            elif m.type == 'SUC':
+                r = SpecialFormworkService._calc_suc(m, w, h, d)
+            else:
+                r = EstimationService._calc_generic(m, w, h, d)
+    
+            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+            #
+            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+            if m.type in SLOPE_AWARE_TYPES:
+                slope_area, slope_reasons = slope_top_area(
+                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                if slope_area > 0:
+                    r.gross_area += slope_area
+                    r.net_area += slope_area
+                r.reasons.extend(slope_reasons)
+    
+            # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
+            # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
+            # 「開口を入れたのに数量が変わらない」理由が一切見えない。
+            # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
+            if openings and m.type not in OPENING_AWARE_TYPES:
+                ignored_area = sum(
+                    opening_deduction_area(o.width, o.height,
+                                           getattr(o, "area", None))
+                    for o in openings
+                )
+                r.reasons.append(
+                    f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
+                    f"{m.type}型枠では数量に反映していない"
+                    f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
+                )
+    
+            # 型枠区分を結果に反映（S1-B 追加）
+            if r.bottom_formwork is not None and (w <= 0 or d <= 0):
+                r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
+            if r.bottom_formwork is None:
+                no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
+                r.bottom_formwork = bottom_formwork(
+                    'formula_a',
+                    reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
+                    unavailable=('CALCULATION_ERROR' if r.has_error else
+                                 'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
+                )
+            volume_evidence_by_member[mid] = _apply_concrete_geometry(m, r)
+            if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
+                r.has_error = True
+                r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
+    
+            # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
+            ft = getattr(m, "formwork_type", None)
+            lt = getattr(m, "location_type", None)
+            r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+            r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+    
+            results.append(r)
+    
+        # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
+        # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
+        await db.execute(
+            text("""
+                DELETE FROM calculation_reasons
+                WHERE project_id = :pid
+                  AND calculation_type IN ('formwork', 'error')
+                  AND member_id IN (SELECT id FROM members WHERE
+                      COALESCE(is_locked, false) = false
+                      AND COALESCE(is_locked_by_approval, false) = false)
+            """),
+            {"pid": project_id},
+        )
+    
+        # 計算根拠の input_values 生成用に部材行マップを作成
+        member_by_id = {str(m.id): m for m in members}
+    
+        # DB更新: estimation_area カラム + needs_review + 計算根拠ログ
+        for r in results:
+            if r.has_error:
+                # S1-3: エラー部材 → needs_review=TRUE + review_reason
+                # 人が書いた理由文はエラー文で上書きしない（HUMAN_REVIEW_PREDICATE・2026-08-06）
+                error_reason = "; ".join(r.reasons)
+                unavailable_value = "NULL" if r.member_id in evidence_errors else "0"
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = {unavailable_value},
+                        formwork_area_sfcgal = NULL,
+                        concrete_volume = {unavailable_value},
+                        effective_area = {unavailable_value},
+                        needs_review = TRUE,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                             THEN review_reason ELSE :reason END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "reason": error_reason[:255],  # members.review_reason の保存上限
+                    "mid": r.member_id,
+                })
+            else:
+                # S2-8: effective_area = net_area（開口控除後の値）
+                # needs_review は「積算が立てたフラグ」だけを消す。取込が立てた
+                # 「符号表にこの階の断面が無い」（SCHEDULE_GAP_PREDICATE・2026-08-02）と
+                # 人が立てた要レビュー（HUMAN_REVIEW_PREDICATE・2026-08-06）は消さない
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = :fw,
+                        concrete_volume = :cv,
+                        effective_area = :ea,
+                        needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                                 OR {SCHEDULE_GAP_PREDICATE}
+                                                 OR ({INPUT_REVIEW_PREDICATE})
+                                            THEN TRUE ELSE FALSE END,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                                             WHEN {INPUT_REVIEW_PREDICATE}
+                                             THEN ai_extracted->>'input_review_reason'
+                                             WHEN {SCHEDULE_GAP_PREDICATE}
+                                             THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
+                                             ELSE NULL END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "fw": jis_round(r.net_area, 2),
+                    "cv": jis_round(r.concrete_volume, 3),
+                    "ea": jis_round(r.net_area, 2),
+                    "mid": r.member_id,
+                })
+    
+            # 計算根拠ログ（公共工事監査用・reason ごとに 1 行）
+            member = member_by_id.get(r.member_id)
+            if member is None:
+                continue
+            if bool(member.is_locked_by_approval):
+                continue
+            if bool(member.is_locked):
+                existing_reason = (await db.execute(text("""
+                    SELECT EXISTS (SELECT 1 FROM calculation_reasons
+                        WHERE project_id=:pid AND member_id=:mid
+                          AND calculation_type IN ('formwork', 'error'))
+                """), {"pid": project_id, "mid": member.id})).scalar()
+                if existing_reason:
+                    continue
+            input_values = {
+                "width": float(member.width or 0),
+                "depth": float(member.depth or 0),
+                "height": float(member.height or 0),
+                "gross_area": jis_round(r.gross_area, 2),
+                "deduction": jis_round(r.deduction, 2),
+                "net_area": jis_round(r.net_area, 2),
+                "concrete_volume": jis_round(r.concrete_volume, 3),
+                "concrete_volume_basis": volume_evidence_by_member.get(r.member_id),
+                "bottom_formwork": r.bottom_formwork or bottom_formwork(
+                    'formula_a', unavailable='CALCULATION_ERROR'),
+            }
+            for reason_text in r.reasons:
+                await OpeningProcessingService.log_calculation_reason(
+                    db=db,
+                    project_id=project_id,
+                    member_id=member.id,
+                    calculation_type="error" if r.has_error else "formwork",
+                    rule_applied=f"{r.member_type}型枠計算",
+                    input_values=input_values,
+                    output_value=jis_round(r.net_area, 2),
+                    reasoning=reason_text[:500],  # CalculationReason.reasoning VARCHAR(500)
+                )
+    
+        await db.commit()
+    
+        # 採用値（契約数量のSSoT）を部材ごとに一度だけ確定し、明細行とサマリの両方で同一値を使う。
+        # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致:
+        #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
+        #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
+        #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
+        # ロック/承認凍結の保存値が欠ける場合は対象外。新計算値で埋めない。
+        # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
+        adopted_by_member: dict = {}
+        excluded_ids = set()
+        for r in results:
+            _m = member_by_id.get(r.member_id)
+            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            # 承認による凍結。上の UPDATE は MEMBER_WRITABLE_PREDICATE で弾かれるので、
+            # 凍結中の部材の保存値は「この関数が今計算した値」ではない
+            _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
+            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
+            if (r.member_id in evidence_errors
+                    or missing_by_member[r.member_id] or saved_errors_by_member[r.member_id]
+                    or (r.has_error and not (_locked or _frozen))):
+                # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
+                _fw, _cv, _src = 0.0, 0.0, "excluded"
+                excluded_ids.add(r.member_id)
+            elif _locked and _m is not None and _m.formwork_area is not None:
+                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume), "locked"
+            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
+                _fw, _cv, _src = (float(_sfcgal),
+                                  float(_m.concrete_volume) if _frozen else r.concrete_volume,
+                                  "geometry_b")
+            elif _frozen and _m is not None and _m.formwork_area is not None:
+                # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
+                #
+                # 安全率は承認時に formwork_area / formwork_area_sfcgal の**保存値**へ
+                # 乗算する方式（段階4-3）。geometry_b は保存値（_sfcgal）を読むので
+                # 係数が乗った値になるが、estimation_a だけは r.net_area＝
+                # **この関数がその場で計算し直した係数適用前の値**を採っていた。
+                # members への UPDATE は書込ガードで弾かれるため保存値は ×1.1 のまま。
+                # 結果、承認後は画面（calculate_project）が帳票（QuantityReadService）より
+                # 安全率の分だけ小さい数字を出していた（実測: 16.99 vs 17.37）。
+                # 凍結中は保存値が正。ここを保存値にすると
+                # quantity_read_service.adopt() と完全に同じ規則になる。
+                _fw, _cv, _src = (float(_m.formwork_area),
+                                  float(_m.concrete_volume), "estimation_a")
+            else:
+                _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
+            adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
+    
+        # サマリー（集計は build_summary ただ1本。帳票の読み取り専用経路
+        # （quantity_read_service）も同じ関数を通すため、画面と提出帳票で
+        # 合計が食い違うことが構造的に起きない・2026-08-03 段階4-2）
+        summary = await build_summary(
+            db=db,
+            project_id=project_id,
+            members=[m for m in members if str(m.id) not in excluded_ids],
+            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in excluded_ids},
+            results=[r for r in results if r.member_id not in excluded_ids],
+            adopted_by_member=adopted_by_member,
+        )
+    
+        response = {
+            "results": [
+                {
+                    "member_id": r.member_id,
+                    "member_name": r.member_name,
+                    "member_type": r.member_type,
+                    "formwork_type": r.formwork_type,       # S1-B 追加
+                    "location_type": r.location_type,       # S1-B 追加
+                    "gross_area": jis_round(r.gross_area, 2),
+                    "deduction": jis_round(r.deduction, 2),
+                    "net_area": jis_round(r.net_area, 2),
+                    # 採用値（契約数量）と出所。明細行の合計が総合計と常に一致する唯一のカラム
+                    "adopted_area": adopted_by_member[r.member_id][0],
+                    "area_source": adopted_by_member[r.member_id][2],
+                    "concrete_volume": adopted_by_member[r.member_id][1],
+                    "reasons": r.reasons,
+                    "has_error": r.has_error,
+                    "calculation_status": "excluded" if r.member_id in excluded_ids else "calculated",
+                    "missing_fields": missing_by_member[r.member_id],
+                    "input_status": input_status_by_member[r.member_id],
+                }
+                for r in results
+            ],
+            "summary": summary,
+            "completion": calculation_completion(
+                len(results) - len(excluded_ids), len(excluded_ids),
+                sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
+                    for s in input_status_by_member.values()),
+>               stale=bool(settings_row and settings_row.calculation_stale_at is not None),
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            ),
+            "mode": "estimation_standard",
+            "standard": "公共建築数量積算基準（令和5年改定）",
+        }
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'calculation_stale_at'
+
+src\services\estimation_service.py:1100: AttributeError
+______ test_estimation_skips_uncertain_floor_before_any_formula[manual] _______
+
+lock = 'manual'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000028757BB9430>
+
+    @pytest.mark.parametrize("lock", ["none", "manual", "approval"])
+    async def test_estimation_skips_uncertain_floor_before_any_formula(lock, monkeypatch):
+        import src.services.estimation_service as service
+        row = ambiguous(is_locked=lock == "manual", is_locked_by_approval=lock == "approval")
+        neighbor = member(floor_id=row.floor_id)
+        rows = [row, neighbor]
+        db = AsyncMock()
+        async def execute(sql, *args, **kwargs):
+            query = str(sql)
+            if "SELECT m.id, m.name" in query:
+                return SimpleNamespace(fetchall=lambda: rows)
+            if "SELECT o.member_id" in query:
+                return SimpleNamespace(fetchall=lambda: [])
+            if "SELECT settings, quantity_basis" in query:
+                return SimpleNamespace(fetchone=lambda: SimpleNamespace(settings={}, quantity_basis="design"))
+            return SimpleNamespace(scalar=lambda: True)
+        db.execute.side_effect = execute
+        def forbidden(*args):
+            raise AssertionError("Unresolved geometry must not reach formulas")
+        monkeypatch.setattr(service.EstimationService, "_calc_foundation", forbidden)
+        monkeypatch.setattr(service.EstimationService, "_calc_column", forbidden)
+        monkeypatch.setattr(service, "_apply_concrete_geometry", forbidden)
+        monkeypatch.setattr(service.OpeningProcessingService, "log_calculation_reason", AsyncMock())
+        summary = AsyncMock(return_value={})
+        monkeypatch.setattr(service, "build_summary", summary)
+>       result = await service.EstimationService.calculate_project(db, uuid4())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_input_evidence_quantities.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+db = <AsyncMock id='2780315759344'>
+project_id = UUID('95a3d5bf-a851-42d1-806b-adb7493a2143')
+
+    @staticmethod
+    async def calculate_project(db: AsyncSession, project_id: UUID) -> dict:
+        """
+        プロジェクト全体の型枠面積を積算基準に基づいて計算
+    
+        Returns:
+            dict: {
+                "results": [FormworkResult, ...],
+                "summary": { by_type, by_breakdown, by_classification, total },
+                "mode": "estimation_standard"
+            }
+        """
+        # 全部材を取得（階・部材種別でソート）
+        sql = text("""
+            SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
+                   m.pos_x, m.pos_y, m.pos_z,
+                   f.name as floor_name, f.elevation,
+                   -- 階高（支保工の階高区分の材料・2026-08-03 段階3-2）。
+                   -- 人が階の設定で入れる値で、NULL は「未入力」。
+                   -- ここを落とすと breakdown_axes.axes_for_member が
+                   -- 常に「階高未設定」になり、階高区分の単価が永久に引かれない
+                   f.story_height,
+                   m.floor_id,
+                   m.formwork_type, m.location_type,
+                   m.is_locked,
+                   -- 承認による凍結（2026-08-03 段階4）。採用系統の選択には**使わない**が、
+                   -- 凍結中は下の UPDATE が書込ガードで弾かれる＝保存値が正になるため、
+                   -- 採用値を「その場の再計算値」から「保存値」へ切り替える判定に要る。
+                   -- ここを落とすと承認済み案件で画面と提出帳票の合計が食い違う
+                   m.is_locked_by_approval,
+                   m.formwork_area, m.formwork_area_sfcgal,
+                   m.concrete_volume,
+                ST_Area(m.geometry) AS footprint_area,
+                ST_AsText(m.geometry, 17) AS plan_wkt,
+                (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
+                   (SELECT r.input_values FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_inputs,
+                   (SELECT r.reasoning FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b_error'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_error_reason,
+                   -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
+                   -- ここに載せないと人が入れた値が計算関数まで届かず、
+                   -- 階段が黙って過小のままになる。
+                   -- 落ちたら tests/test_stair_properties_read_path.py が赤になる
+                   m.properties,
+                   -- 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+                   -- ここを落とすと _calc_slab の getattr が既定 None を拾い、
+                   -- 人が選んだ「底面不要」が A式だけ黙って無視される
+                   -- （B式は効くため A/B が食い違う。実測で一度嵌った）
+                   m.bottom_face_policy,
+                   m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+                   m.source_drawing_id, m.source_page, m.source_bbox,
+                   m.ai_extracted, m.is_confirmed, m.needs_review,
+                   m.review_reason, m.review_source, m.confidence_score
+            FROM members m
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+              AND COALESCE(m.is_deleted, false) = false
+            ORDER BY f.elevation, m.type, m.name
+        """)
+        result = await db.execute(sql, {"pid": project_id})
+        members = result.fetchall()
+    
+        # 開口部を取得（S9: area=控除面積SSoT・shape/diameter=円形の表示用）
+        opening_sql = text("""
+            SELECT o.member_id, o.width, o.height, o.name, o.type,
+                   o.area, o.shape, o.diameter
+            FROM openings o
+            JOIN members m ON o.member_id = m.id
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+        """)
+        opening_result = await db.execute(opening_sql, {"pid": project_id})
+        openings_by_member = {}
+        for o in opening_result.fetchall():
+            mid = str(o.member_id)
+            if mid not in openings_by_member:
+                openings_by_member[mid] = []
+            openings_by_member[mid].append(o)
+    
+        # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
+        # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
+        settings_row = (await db.execute(
+            text("SELECT settings, quantity_basis, calculation_stale_at FROM projects WHERE id = :pid"),
+            {"pid": project_id})).fetchone()
+        opening_threshold = resolve_small_opening_threshold(
+            settings_row.settings if settings_row else None)
+        # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
+        # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
+        slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
+    
+        # 部材別計算
+        results = []
+        missing_by_member = {}
+        saved_errors_by_member = {}
+        input_status_by_member = {}
+        volume_evidence_by_member = {}
+        from src.services.member_input_review import build_input_status
+        from src.services.member_evidence_review import attach_evidence_source_contexts
+        from src.services.quantity_validation import evidence_quantity_errors
+    
+        inputs = [dict(m._mapping) for m in members]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        input_status_by_member = {
+            str(item["id"]): build_input_status(
+                item, quantity_basis=settings_row.quantity_basis if settings_row else None)
+            for item in inputs
+        }
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+        # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
+        floor_members = {}
+        for m in members:
+            if (str(m.id) in evidence_errors or
+                    missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
+                continue
+            floor_members.setdefault(str(m.floor_id), []).append(m)
+    
+        for m in members:
+            mid = str(m.id)
+            fid = str(m.floor_id)
+            w, h, d = m.width or 0, m.height or 0, m.depth or 0
+    
+            # S1-3: 寸法バリデーション
+            missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
+            missing_by_member[mid] = missing
+            saved_errors = []
+            if m.is_locked or m.is_locked_by_approval:
+                held_area = (m.formwork_area if m.is_locked else
+                             m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                             else m.formwork_area)
+                saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
+            elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                  and not valid_quantity_value(m.formwork_area_sfcgal)):
+                # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
+                saved_errors = ["保存された面積が不正です"]
+            saved_errors_by_member[mid] = saved_errors
+            if missing or saved_errors or mid in evidence_errors:
+                guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+                            if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
+                r = FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type=m.type,
+                    gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                    reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                    bottom_formwork=bottom_formwork('formula_a', unavailable=(
+                        'DIMENSIONS_MISSING' if missing else
+                        'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
+                )
+                # 型枠区分を反映
+                ft = getattr(m, "formwork_type", None)
+                lt = getattr(m, "location_type", None)
+                r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+                r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                results.append(r)
+                continue
+    
+            openings = openings_by_member.get(mid, [])
+            adjacent = floor_members.get(fid, [])
+    
+            if m.type == 'COL':
+                r = EstimationService._calc_column(m, w, h, d, adjacent)
+            elif m.type in ('GIR', 'BEM'):
+                r = EstimationService._calc_beam(m, w, h, d, adjacent)
+            elif m.type == 'WAL':
+                r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type == 'SLB':
+                r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type in ('FND',):
+                r = EstimationService._calc_foundation(m, w, h, d)
+            elif m.type in ('FGB',):
+                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
+            elif m.type == 'PAR':
+                r = EstimationService._calc_parapet(m, w, h, d)
+            elif m.type == 'STR':
+                r = EstimationService._calc_stairs(m, w, h, d)
+            # S2: 追加5部材型
+            elif m.type == 'RWL':
+                r = EstimationService._calc_retaining_wall(m, w, h, d)
+            elif m.type == 'PIT':
+                r = EstimationService._calc_pit(m, w, h, d)
+            elif m.type == 'DOM':
+                r = EstimationService._calc_doma(m, w, h, d)
+            elif m.type == 'EVE':
+                r = EstimationService._calc_eave(m, w, h, d)
+            elif m.type == 'HRW':
+                r = EstimationService._calc_handrail_wall(m, w, h, d)
+            # S1-C: 特殊型枠
+            elif m.type == 'MIZ':
+                r = SpecialFormworkService._calc_miz(m, w, h, d)
+            elif m.type == 'KMB':
+                r = SpecialFormworkService._calc_kmb(m, w, h, d)
+            elif m.type == 'JTK':
+                r = SpecialFormworkService._calc_jtk(m, w, h, d)
+            elif m.type == 'YDS':
+                r = SpecialFormworkService._calc_yds(m, w, h, d)
+            elif m.type == 'LAS':
+                r = SpecialFormworkService._calc_las(m, w, h, d)
+            elif m.type == 'UCH':
+                r = SpecialFormworkService._calc_uch(m, w, h, d)
+            elif m.type == 'SUC':
+                r = SpecialFormworkService._calc_suc(m, w, h, d)
+            else:
+                r = EstimationService._calc_generic(m, w, h, d)
+    
+            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+            #
+            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+            if m.type in SLOPE_AWARE_TYPES:
+                slope_area, slope_reasons = slope_top_area(
+                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                if slope_area > 0:
+                    r.gross_area += slope_area
+                    r.net_area += slope_area
+                r.reasons.extend(slope_reasons)
+    
+            # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
+            # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
+            # 「開口を入れたのに数量が変わらない」理由が一切見えない。
+            # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
+            if openings and m.type not in OPENING_AWARE_TYPES:
+                ignored_area = sum(
+                    opening_deduction_area(o.width, o.height,
+                                           getattr(o, "area", None))
+                    for o in openings
+                )
+                r.reasons.append(
+                    f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
+                    f"{m.type}型枠では数量に反映していない"
+                    f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
+                )
+    
+            # 型枠区分を結果に反映（S1-B 追加）
+            if r.bottom_formwork is not None and (w <= 0 or d <= 0):
+                r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
+            if r.bottom_formwork is None:
+                no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
+                r.bottom_formwork = bottom_formwork(
+                    'formula_a',
+                    reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
+                    unavailable=('CALCULATION_ERROR' if r.has_error else
+                                 'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
+                )
+            volume_evidence_by_member[mid] = _apply_concrete_geometry(m, r)
+            if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
+                r.has_error = True
+                r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
+    
+            # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
+            ft = getattr(m, "formwork_type", None)
+            lt = getattr(m, "location_type", None)
+            r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+            r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+    
+            results.append(r)
+    
+        # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
+        # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
+        await db.execute(
+            text("""
+                DELETE FROM calculation_reasons
+                WHERE project_id = :pid
+                  AND calculation_type IN ('formwork', 'error')
+                  AND member_id IN (SELECT id FROM members WHERE
+                      COALESCE(is_locked, false) = false
+                      AND COALESCE(is_locked_by_approval, false) = false)
+            """),
+            {"pid": project_id},
+        )
+    
+        # 計算根拠の input_values 生成用に部材行マップを作成
+        member_by_id = {str(m.id): m for m in members}
+    
+        # DB更新: estimation_area カラム + needs_review + 計算根拠ログ
+        for r in results:
+            if r.has_error:
+                # S1-3: エラー部材 → needs_review=TRUE + review_reason
+                # 人が書いた理由文はエラー文で上書きしない（HUMAN_REVIEW_PREDICATE・2026-08-06）
+                error_reason = "; ".join(r.reasons)
+                unavailable_value = "NULL" if r.member_id in evidence_errors else "0"
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = {unavailable_value},
+                        formwork_area_sfcgal = NULL,
+                        concrete_volume = {unavailable_value},
+                        effective_area = {unavailable_value},
+                        needs_review = TRUE,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                             THEN review_reason ELSE :reason END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "reason": error_reason[:255],  # members.review_reason の保存上限
+                    "mid": r.member_id,
+                })
+            else:
+                # S2-8: effective_area = net_area（開口控除後の値）
+                # needs_review は「積算が立てたフラグ」だけを消す。取込が立てた
+                # 「符号表にこの階の断面が無い」（SCHEDULE_GAP_PREDICATE・2026-08-02）と
+                # 人が立てた要レビュー（HUMAN_REVIEW_PREDICATE・2026-08-06）は消さない
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = :fw,
+                        concrete_volume = :cv,
+                        effective_area = :ea,
+                        needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                                 OR {SCHEDULE_GAP_PREDICATE}
+                                                 OR ({INPUT_REVIEW_PREDICATE})
+                                            THEN TRUE ELSE FALSE END,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                                             WHEN {INPUT_REVIEW_PREDICATE}
+                                             THEN ai_extracted->>'input_review_reason'
+                                             WHEN {SCHEDULE_GAP_PREDICATE}
+                                             THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
+                                             ELSE NULL END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "fw": jis_round(r.net_area, 2),
+                    "cv": jis_round(r.concrete_volume, 3),
+                    "ea": jis_round(r.net_area, 2),
+                    "mid": r.member_id,
+                })
+    
+            # 計算根拠ログ（公共工事監査用・reason ごとに 1 行）
+            member = member_by_id.get(r.member_id)
+            if member is None:
+                continue
+            if bool(member.is_locked_by_approval):
+                continue
+            if bool(member.is_locked):
+                existing_reason = (await db.execute(text("""
+                    SELECT EXISTS (SELECT 1 FROM calculation_reasons
+                        WHERE project_id=:pid AND member_id=:mid
+                          AND calculation_type IN ('formwork', 'error'))
+                """), {"pid": project_id, "mid": member.id})).scalar()
+                if existing_reason:
+                    continue
+            input_values = {
+                "width": float(member.width or 0),
+                "depth": float(member.depth or 0),
+                "height": float(member.height or 0),
+                "gross_area": jis_round(r.gross_area, 2),
+                "deduction": jis_round(r.deduction, 2),
+                "net_area": jis_round(r.net_area, 2),
+                "concrete_volume": jis_round(r.concrete_volume, 3),
+                "concrete_volume_basis": volume_evidence_by_member.get(r.member_id),
+                "bottom_formwork": r.bottom_formwork or bottom_formwork(
+                    'formula_a', unavailable='CALCULATION_ERROR'),
+            }
+            for reason_text in r.reasons:
+                await OpeningProcessingService.log_calculation_reason(
+                    db=db,
+                    project_id=project_id,
+                    member_id=member.id,
+                    calculation_type="error" if r.has_error else "formwork",
+                    rule_applied=f"{r.member_type}型枠計算",
+                    input_values=input_values,
+                    output_value=jis_round(r.net_area, 2),
+                    reasoning=reason_text[:500],  # CalculationReason.reasoning VARCHAR(500)
+                )
+    
+        await db.commit()
+    
+        # 採用値（契約数量のSSoT）を部材ごとに一度だけ確定し、明細行とサマリの両方で同一値を使う。
+        # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致:
+        #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
+        #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
+        #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
+        # ロック/承認凍結の保存値が欠ける場合は対象外。新計算値で埋めない。
+        # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
+        adopted_by_member: dict = {}
+        excluded_ids = set()
+        for r in results:
+            _m = member_by_id.get(r.member_id)
+            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            # 承認による凍結。上の UPDATE は MEMBER_WRITABLE_PREDICATE で弾かれるので、
+            # 凍結中の部材の保存値は「この関数が今計算した値」ではない
+            _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
+            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
+            if (r.member_id in evidence_errors
+                    or missing_by_member[r.member_id] or saved_errors_by_member[r.member_id]
+                    or (r.has_error and not (_locked or _frozen))):
+                # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
+                _fw, _cv, _src = 0.0, 0.0, "excluded"
+                excluded_ids.add(r.member_id)
+            elif _locked and _m is not None and _m.formwork_area is not None:
+                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume), "locked"
+            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
+                _fw, _cv, _src = (float(_sfcgal),
+                                  float(_m.concrete_volume) if _frozen else r.concrete_volume,
+                                  "geometry_b")
+            elif _frozen and _m is not None and _m.formwork_area is not None:
+                # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
+                #
+                # 安全率は承認時に formwork_area / formwork_area_sfcgal の**保存値**へ
+                # 乗算する方式（段階4-3）。geometry_b は保存値（_sfcgal）を読むので
+                # 係数が乗った値になるが、estimation_a だけは r.net_area＝
+                # **この関数がその場で計算し直した係数適用前の値**を採っていた。
+                # members への UPDATE は書込ガードで弾かれるため保存値は ×1.1 のまま。
+                # 結果、承認後は画面（calculate_project）が帳票（QuantityReadService）より
+                # 安全率の分だけ小さい数字を出していた（実測: 16.99 vs 17.37）。
+                # 凍結中は保存値が正。ここを保存値にすると
+                # quantity_read_service.adopt() と完全に同じ規則になる。
+                _fw, _cv, _src = (float(_m.formwork_area),
+                                  float(_m.concrete_volume), "estimation_a")
+            else:
+                _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
+            adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
+    
+        # サマリー（集計は build_summary ただ1本。帳票の読み取り専用経路
+        # （quantity_read_service）も同じ関数を通すため、画面と提出帳票で
+        # 合計が食い違うことが構造的に起きない・2026-08-03 段階4-2）
+        summary = await build_summary(
+            db=db,
+            project_id=project_id,
+            members=[m for m in members if str(m.id) not in excluded_ids],
+            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in excluded_ids},
+            results=[r for r in results if r.member_id not in excluded_ids],
+            adopted_by_member=adopted_by_member,
+        )
+    
+        response = {
+            "results": [
+                {
+                    "member_id": r.member_id,
+                    "member_name": r.member_name,
+                    "member_type": r.member_type,
+                    "formwork_type": r.formwork_type,       # S1-B 追加
+                    "location_type": r.location_type,       # S1-B 追加
+                    "gross_area": jis_round(r.gross_area, 2),
+                    "deduction": jis_round(r.deduction, 2),
+                    "net_area": jis_round(r.net_area, 2),
+                    # 採用値（契約数量）と出所。明細行の合計が総合計と常に一致する唯一のカラム
+                    "adopted_area": adopted_by_member[r.member_id][0],
+                    "area_source": adopted_by_member[r.member_id][2],
+                    "concrete_volume": adopted_by_member[r.member_id][1],
+                    "reasons": r.reasons,
+                    "has_error": r.has_error,
+                    "calculation_status": "excluded" if r.member_id in excluded_ids else "calculated",
+                    "missing_fields": missing_by_member[r.member_id],
+                    "input_status": input_status_by_member[r.member_id],
+                }
+                for r in results
+            ],
+            "summary": summary,
+            "completion": calculation_completion(
+                len(results) - len(excluded_ids), len(excluded_ids),
+                sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
+                    for s in input_status_by_member.values()),
+>               stale=bool(settings_row and settings_row.calculation_stale_at is not None),
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            ),
+            "mode": "estimation_standard",
+            "standard": "公共建築数量積算基準（令和5年改定）",
+        }
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'calculation_stale_at'
+
+src\services\estimation_service.py:1100: AttributeError
+_____ test_estimation_skips_uncertain_floor_before_any_formula[approval] ______
+
+lock = 'approval'
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x0000028757C14950>
+
+    @pytest.mark.parametrize("lock", ["none", "manual", "approval"])
+    async def test_estimation_skips_uncertain_floor_before_any_formula(lock, monkeypatch):
+        import src.services.estimation_service as service
+        row = ambiguous(is_locked=lock == "manual", is_locked_by_approval=lock == "approval")
+        neighbor = member(floor_id=row.floor_id)
+        rows = [row, neighbor]
+        db = AsyncMock()
+        async def execute(sql, *args, **kwargs):
+            query = str(sql)
+            if "SELECT m.id, m.name" in query:
+                return SimpleNamespace(fetchall=lambda: rows)
+            if "SELECT o.member_id" in query:
+                return SimpleNamespace(fetchall=lambda: [])
+            if "SELECT settings, quantity_basis" in query:
+                return SimpleNamespace(fetchone=lambda: SimpleNamespace(settings={}, quantity_basis="design"))
+            return SimpleNamespace(scalar=lambda: True)
+        db.execute.side_effect = execute
+        def forbidden(*args):
+            raise AssertionError("Unresolved geometry must not reach formulas")
+        monkeypatch.setattr(service.EstimationService, "_calc_foundation", forbidden)
+        monkeypatch.setattr(service.EstimationService, "_calc_column", forbidden)
+        monkeypatch.setattr(service, "_apply_concrete_geometry", forbidden)
+        monkeypatch.setattr(service.OpeningProcessingService, "log_calculation_reason", AsyncMock())
+        summary = AsyncMock(return_value={})
+        monkeypatch.setattr(service, "build_summary", summary)
+>       result = await service.EstimationService.calculate_project(db, uuid4())
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_input_evidence_quantities.py:118: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+db = <AsyncMock id='2780316127536'>
+project_id = UUID('1e7e001d-9a2a-4438-8ded-ebc9b0f643a1')
+
+    @staticmethod
+    async def calculate_project(db: AsyncSession, project_id: UUID) -> dict:
+        """
+        プロジェクト全体の型枠面積を積算基準に基づいて計算
+    
+        Returns:
+            dict: {
+                "results": [FormworkResult, ...],
+                "summary": { by_type, by_breakdown, by_classification, total },
+                "mode": "estimation_standard"
+            }
+        """
+        # 全部材を取得（階・部材種別でソート）
+        sql = text("""
+            SELECT m.id, m.name, m.type, m.width, m.height, m.depth,
+                   m.pos_x, m.pos_y, m.pos_z,
+                   f.name as floor_name, f.elevation,
+                   -- 階高（支保工の階高区分の材料・2026-08-03 段階3-2）。
+                   -- 人が階の設定で入れる値で、NULL は「未入力」。
+                   -- ここを落とすと breakdown_axes.axes_for_member が
+                   -- 常に「階高未設定」になり、階高区分の単価が永久に引かれない
+                   f.story_height,
+                   m.floor_id,
+                   m.formwork_type, m.location_type,
+                   m.is_locked,
+                   -- 承認による凍結（2026-08-03 段階4）。採用系統の選択には**使わない**が、
+                   -- 凍結中は下の UPDATE が書込ガードで弾かれる＝保存値が正になるため、
+                   -- 採用値を「その場の再計算値」から「保存値」へ切り替える判定に要る。
+                   -- ここを落とすと承認済み案件で画面と提出帳票の合計が食い違う
+                   m.is_locked_by_approval,
+                   m.formwork_area, m.formwork_area_sfcgal,
+                   m.concrete_volume,
+                ST_Area(m.geometry) AS footprint_area,
+                ST_AsText(m.geometry, 17) AS plan_wkt,
+                (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
+                   (SELECT r.input_values FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_inputs,
+                   (SELECT r.reasoning FROM calculation_reasons r
+                    WHERE r.project_id = f.project_id AND r.member_id = m.id
+                      AND r.calculation_type = 'formwork_b_error'
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS b_error_reason,
+                   -- 部材固有の属性（階段の段数・蹴上・側板のせい・踊り場）。
+                   -- ここに載せないと人が入れた値が計算関数まで届かず、
+                   -- 階段が黙って過小のままになる。
+                   -- 落ちたら tests/test_stair_properties_read_path.py が赤になる
+                   m.properties,
+                   -- 耐圧盤・土間の底面型枠ポリシー（2026-08-06 S3）。
+                   -- ここを落とすと _calc_slab の getattr が既定 None を拾い、
+                   -- 人が選んだ「底面不要」が A式だけ黙って無視される
+                   -- （B式は効くため A/B が食い違う。実測で一度嵌った）
+                   m.bottom_face_policy,
+                   m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
+                   m.source_drawing_id, m.source_page, m.source_bbox,
+                   m.ai_extracted, m.is_confirmed, m.needs_review,
+                   m.review_reason, m.review_source, m.confidence_score
+            FROM members m
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+              AND COALESCE(m.is_deleted, false) = false
+            ORDER BY f.elevation, m.type, m.name
+        """)
+        result = await db.execute(sql, {"pid": project_id})
+        members = result.fetchall()
+    
+        # 開口部を取得（S9: area=控除面積SSoT・shape/diameter=円形の表示用）
+        opening_sql = text("""
+            SELECT o.member_id, o.width, o.height, o.name, o.type,
+                   o.area, o.shape, o.diameter
+            FROM openings o
+            JOIN members m ON o.member_id = m.id
+            JOIN floors f ON m.floor_id = f.id
+            WHERE f.project_id = :pid
+        """)
+        opening_result = await db.execute(opening_sql, {"pid": project_id})
+        openings_by_member = {}
+        for o in opening_result.fetchall():
+            mid = str(o.member_id)
+            if mid not in openings_by_member:
+                openings_by_member[mid] = []
+            openings_by_member[mid].append(o)
+    
+        # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
+        # B式（spatial_calculation_service_v2）と同じ resolve を通す＝A/B対称
+        settings_row = (await db.execute(
+            text("SELECT settings, quantity_basis, calculation_stale_at FROM projects WHERE id = :pid"),
+            {"pid": project_id})).fetchone()
+        opening_threshold = resolve_small_opening_threshold(
+            settings_row.settings if settings_row else None)
+        # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
+        # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
+        slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
+    
+        # 部材別計算
+        results = []
+        missing_by_member = {}
+        saved_errors_by_member = {}
+        input_status_by_member = {}
+        volume_evidence_by_member = {}
+        from src.services.member_input_review import build_input_status
+        from src.services.member_evidence_review import attach_evidence_source_contexts
+        from src.services.quantity_validation import evidence_quantity_errors
+    
+        inputs = [dict(m._mapping) for m in members]
+        await attach_evidence_source_contexts(db, inputs, project_id)
+        input_status_by_member = {
+            str(item["id"]): build_input_status(
+                item, quantity_basis=settings_row.quantity_basis if settings_row else None)
+            for item in inputs
+        }
+        evidence_errors = evidence_quantity_errors(inputs, input_status_by_member)
+        # 未解決の仮形状を隣接部材の控除へ使わない。同じ階の採用も保留する。
+        floor_members = {}
+        for m in members:
+            if (str(m.id) in evidence_errors or
+                    missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)):
+                continue
+            floor_members.setdefault(str(m.floor_id), []).append(m)
+    
+        for m in members:
+            mid = str(m.id)
+            fid = str(m.floor_id)
+            w, h, d = m.width or 0, m.height or 0, m.depth or 0
+    
+            # S1-3: 寸法バリデーション
+            missing = missing_required_dimensions(m.type, m.width, m.depth, m.height, m.properties)
+            missing_by_member[mid] = missing
+            saved_errors = []
+            if m.is_locked or m.is_locked_by_approval:
+                held_area = (m.formwork_area if m.is_locked else
+                             m.formwork_area_sfcgal if m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                             else m.formwork_area)
+                saved_errors = stored_quantity_errors(held_area, m.concrete_volume)
+            elif (m.type in HYBRID_B_TYPES and m.formwork_area_sfcgal is not None
+                  and not valid_quantity_value(m.formwork_area_sfcgal)):
+                # 再計算Aの応答でも保存Bを優先採用するため、未ロックのB不正値も止める。
+                saved_errors = ["保存された面積が不正です"]
+            saved_errors_by_member[mid] = saved_errors
+            if missing or saved_errors or mid in evidence_errors:
+                guidance = (dimension_issue_message(missing) + "。部材一覧表で寸法を入力してください"
+                            if missing else " / ".join(evidence_errors.get(mid, []) + saved_errors))
+                r = FormworkResult(
+                    member_id=str(m.id), member_name=m.name, member_type=m.type,
+                    gross_area=0, deduction=0, net_area=0, concrete_volume=0,
+                    reasons=[f"計算スキップ: {guidance}"], has_error=True,
+                    bottom_formwork=bottom_formwork('formula_a', unavailable=(
+                        'DIMENSIONS_MISSING' if missing else
+                        'INPUT_EVIDENCE_UNRESOLVED' if mid in evidence_errors else 'CALCULATION_ERROR')),
+                )
+                # 型枠区分を反映
+                ft = getattr(m, "formwork_type", None)
+                lt = getattr(m, "location_type", None)
+                r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+                r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+                results.append(r)
+                continue
+    
+            openings = openings_by_member.get(mid, [])
+            adjacent = floor_members.get(fid, [])
+    
+            if m.type == 'COL':
+                r = EstimationService._calc_column(m, w, h, d, adjacent)
+            elif m.type in ('GIR', 'BEM'):
+                r = EstimationService._calc_beam(m, w, h, d, adjacent)
+            elif m.type == 'WAL':
+                r = EstimationService._calc_wall(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type == 'SLB':
+                r = EstimationService._calc_slab(m, w, h, d, openings,
+                                                 opening_threshold, adjacent)
+            elif m.type in ('FND',):
+                r = EstimationService._calc_foundation(m, w, h, d)
+            elif m.type in ('FGB',):
+                r = EstimationService._calc_foundation_beam(m, w, h, d, adjacent)
+            elif m.type == 'PAR':
+                r = EstimationService._calc_parapet(m, w, h, d)
+            elif m.type == 'STR':
+                r = EstimationService._calc_stairs(m, w, h, d)
+            # S2: 追加5部材型
+            elif m.type == 'RWL':
+                r = EstimationService._calc_retaining_wall(m, w, h, d)
+            elif m.type == 'PIT':
+                r = EstimationService._calc_pit(m, w, h, d)
+            elif m.type == 'DOM':
+                r = EstimationService._calc_doma(m, w, h, d)
+            elif m.type == 'EVE':
+                r = EstimationService._calc_eave(m, w, h, d)
+            elif m.type == 'HRW':
+                r = EstimationService._calc_handrail_wall(m, w, h, d)
+            # S1-C: 特殊型枠
+            elif m.type == 'MIZ':
+                r = SpecialFormworkService._calc_miz(m, w, h, d)
+            elif m.type == 'KMB':
+                r = SpecialFormworkService._calc_kmb(m, w, h, d)
+            elif m.type == 'JTK':
+                r = SpecialFormworkService._calc_jtk(m, w, h, d)
+            elif m.type == 'YDS':
+                r = SpecialFormworkService._calc_yds(m, w, h, d)
+            elif m.type == 'LAS':
+                r = SpecialFormworkService._calc_las(m, w, h, d)
+            elif m.type == 'UCH':
+                r = SpecialFormworkService._calc_uch(m, w, h, d)
+            elif m.type == 'SUC':
+                r = SpecialFormworkService._calc_suc(m, w, h, d)
+            else:
+                r = EstimationService._calc_generic(m, w, h, d)
+    
+            # 傾斜上面の型枠（勾配 n/10 超・ハンチ・2026-08-12）。
+            # 部材ごとの _calc_* に散らさず **合流点で1回だけ** 足す。
+            # 判定規則（H/L > n/10・建築数量積算基準 n=3）は slope_formwork が唯一の
+            # 情報源で、幾何B側も同じ関数を通る（A/B で食い違わせない）。
+            #
+            # ⚠ 入力が無ければ 0 のまま。ただし対象部材型では **理由を必ず残す**
+            #   （「勾配を入れていないから 0」と「勾配が基準以下だから 0」は意味が違う）。
+            if m.type in SLOPE_AWARE_TYPES:
+                slope_area, slope_reasons = slope_top_area(
+                    m.type, getattr(m, "properties", None), w, h, d, slope_n)
+                if slope_area > 0:
+                    r.gross_area += slope_area
+                    r.net_area += slope_area
+                r.reasons.extend(slope_reasons)
+    
+            # 開口を数量へ反映するのは壁・スラブだけ（積算A・幾何Bとも）。
+            # それ以外の部材型に登録された開口を黙って捨てると、入力した人には
+            # 「開口を入れたのに数量が変わらない」理由が一切見えない。
+            # 数量は動かさず（根拠のない控除を入れない）、無視した事実だけを根拠文に残す。
+            if openings and m.type not in OPENING_AWARE_TYPES:
+                ignored_area = sum(
+                    opening_deduction_area(o.width, o.height,
+                                           getattr(o, "area", None))
+                    for o in openings
+                )
+                r.reasons.append(
+                    f"開口{len(openings)}件（合計 {jis_round(ignored_area, 2)} m²）は"
+                    f"{m.type}型枠では数量に反映していない"
+                    f"（反映対象は壁(WAL)・スラブ(SLB)のみ）"
+                )
+    
+            # 型枠区分を結果に反映（S1-B 追加）
+            if r.bottom_formwork is not None and (w <= 0 or d <= 0):
+                r.bottom_formwork = bottom_formwork('formula_a', unavailable='DIMENSIONS_MISSING')
+            if r.bottom_formwork is None:
+                no_bottom_types = {'COL', 'WAL', 'FND', 'PAR', 'RWL', 'DOM', 'HRW', 'YDS', 'SUC'}
+                r.bottom_formwork = bottom_formwork(
+                    'formula_a',
+                    reason='NO_BOTTOM_IN_FORMULA' if m.type in no_bottom_types and not r.has_error else None,
+                    unavailable=('CALCULATION_ERROR' if r.has_error else
+                                 'UNSUPPORTED_MEMBER_TYPE' if m.type not in no_bottom_types else None),
+                )
+            volume_evidence_by_member[mid] = _apply_concrete_geometry(m, r)
+            if getattr(m, "b_error_reason", None) is not None and not (m.is_locked or m.is_locked_by_approval):
+                r.has_error = True
+                r.reasons.append(m.b_error_reason or "立体計算が失敗しています。形状を確認して再計算してください")
+    
+            # SA Enum / 文字列 / None の 3 ケースに対応（None 時は DB default の文字列）
+            ft = getattr(m, "formwork_type", None)
+            lt = getattr(m, "location_type", None)
+            r.formwork_type = (ft.value if hasattr(ft, "value") else (ft or "NORMAL"))
+            r.location_type = (lt.value if hasattr(lt, "value") else (lt or "ABOVE_GROUND"))
+    
+            results.append(r)
+    
+        # 計算根拠の冪等化: 同一プロジェクトの A系統（積算式・calculation_type='formwork'）のみ削除。
+        # B系統（幾何・'formwork_b'）の根拠は SpatialCalculationServiceV2 側が自系統で管理するため消さない
+        await db.execute(
+            text("""
+                DELETE FROM calculation_reasons
+                WHERE project_id = :pid
+                  AND calculation_type IN ('formwork', 'error')
+                  AND member_id IN (SELECT id FROM members WHERE
+                      COALESCE(is_locked, false) = false
+                      AND COALESCE(is_locked_by_approval, false) = false)
+            """),
+            {"pid": project_id},
+        )
+    
+        # 計算根拠の input_values 生成用に部材行マップを作成
+        member_by_id = {str(m.id): m for m in members}
+    
+        # DB更新: estimation_area カラム + needs_review + 計算根拠ログ
+        for r in results:
+            if r.has_error:
+                # S1-3: エラー部材 → needs_review=TRUE + review_reason
+                # 人が書いた理由文はエラー文で上書きしない（HUMAN_REVIEW_PREDICATE・2026-08-06）
+                error_reason = "; ".join(r.reasons)
+                unavailable_value = "NULL" if r.member_id in evidence_errors else "0"
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = {unavailable_value},
+                        formwork_area_sfcgal = NULL,
+                        concrete_volume = {unavailable_value},
+                        effective_area = {unavailable_value},
+                        needs_review = TRUE,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                             THEN review_reason ELSE :reason END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "reason": error_reason[:255],  # members.review_reason の保存上限
+                    "mid": r.member_id,
+                })
+            else:
+                # S2-8: effective_area = net_area（開口控除後の値）
+                # needs_review は「積算が立てたフラグ」だけを消す。取込が立てた
+                # 「符号表にこの階の断面が無い」（SCHEDULE_GAP_PREDICATE・2026-08-02）と
+                # 人が立てた要レビュー（HUMAN_REVIEW_PREDICATE・2026-08-06）は消さない
+                await db.execute(text(f"""
+                    UPDATE members SET
+                        formwork_area = :fw,
+                        concrete_volume = :cv,
+                        effective_area = :ea,
+                        needs_review = CASE WHEN {HUMAN_REVIEW_PREDICATE}
+                                                 OR {SCHEDULE_GAP_PREDICATE}
+                                                 OR ({INPUT_REVIEW_PREDICATE})
+                                            THEN TRUE ELSE FALSE END,
+                        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE} THEN review_reason
+                                             WHEN {INPUT_REVIEW_PREDICATE}
+                                             THEN ai_extracted->>'input_review_reason'
+                                             WHEN {SCHEDULE_GAP_PREDICATE}
+                                             THEN COALESCE(review_reason, '{SCHEDULE_GAP_REASON}')
+                                             ELSE NULL END
+                    WHERE id = :mid
+                      AND {MEMBER_WRITABLE_PREDICATE}
+                """), {
+                    "fw": jis_round(r.net_area, 2),
+                    "cv": jis_round(r.concrete_volume, 3),
+                    "ea": jis_round(r.net_area, 2),
+                    "mid": r.member_id,
+                })
+    
+            # 計算根拠ログ（公共工事監査用・reason ごとに 1 行）
+            member = member_by_id.get(r.member_id)
+            if member is None:
+                continue
+            if bool(member.is_locked_by_approval):
+                continue
+            if bool(member.is_locked):
+                existing_reason = (await db.execute(text("""
+                    SELECT EXISTS (SELECT 1 FROM calculation_reasons
+                        WHERE project_id=:pid AND member_id=:mid
+                          AND calculation_type IN ('formwork', 'error'))
+                """), {"pid": project_id, "mid": member.id})).scalar()
+                if existing_reason:
+                    continue
+            input_values = {
+                "width": float(member.width or 0),
+                "depth": float(member.depth or 0),
+                "height": float(member.height or 0),
+                "gross_area": jis_round(r.gross_area, 2),
+                "deduction": jis_round(r.deduction, 2),
+                "net_area": jis_round(r.net_area, 2),
+                "concrete_volume": jis_round(r.concrete_volume, 3),
+                "concrete_volume_basis": volume_evidence_by_member.get(r.member_id),
+                "bottom_formwork": r.bottom_formwork or bottom_formwork(
+                    'formula_a', unavailable='CALCULATION_ERROR'),
+            }
+            for reason_text in r.reasons:
+                await OpeningProcessingService.log_calculation_reason(
+                    db=db,
+                    project_id=project_id,
+                    member_id=member.id,
+                    calculation_type="error" if r.has_error else "formwork",
+                    rule_applied=f"{r.member_type}型枠計算",
+                    input_values=input_values,
+                    output_value=jis_round(r.net_area, 2),
+                    reasoning=reason_text[:500],  # CalculationReason.reasoning VARCHAR(500)
+                )
+    
+        await db.commit()
+    
+        # 採用値（契約数量のSSoT）を部材ごとに一度だけ確定し、明細行とサマリの両方で同一値を使う。
+        # 採用規則は読込ハイブリッド（calculation_service.py の CASE）と完全一致:
+        #   ロック部材        = DB保存済みの人間確定値（D1・P1ガードで再計算から保護）
+        #   HYBRID_B_TYPES   = formwork_area_sfcgal（幾何×積算基準補正層・第2段）
+        #   それ以外          = 積算式の新計算値（特殊型枠7種・形状特異型）
+        # ロック/承認凍結の保存値が欠ける場合は対象外。新計算値で埋めない。
+        # 丸めは「部材単位で jis_round(2) → 単純和」に統一（行合計と総合計の不一致防止）
+        adopted_by_member: dict = {}
+        excluded_ids = set()
+        for r in results:
+            _m = member_by_id.get(r.member_id)
+            _locked = bool(getattr(_m, "is_locked", False)) if _m is not None else False
+            # 承認による凍結。上の UPDATE は MEMBER_WRITABLE_PREDICATE で弾かれるので、
+            # 凍結中の部材の保存値は「この関数が今計算した値」ではない
+            _frozen = bool(getattr(_m, "is_locked_by_approval", False)) if _m is not None else False
+            _sfcgal = getattr(_m, "formwork_area_sfcgal", None) if _m is not None else None
+            if (r.member_id in evidence_errors
+                    or missing_by_member[r.member_id] or saved_errors_by_member[r.member_id]
+                    or (r.has_error and not (_locked or _frozen))):
+                # 不足入力や失敗結果を、前回のB数量で成功に見せない。手動保存値は変更しない。
+                _fw, _cv, _src = 0.0, 0.0, "excluded"
+                excluded_ids.add(r.member_id)
+            elif _locked and _m is not None and _m.formwork_area is not None:
+                _fw, _cv, _src = float(_m.formwork_area), float(_m.concrete_volume), "locked"
+            elif r.member_type in HYBRID_B_TYPES and _sfcgal is not None:
+                _fw, _cv, _src = (float(_sfcgal),
+                                  float(_m.concrete_volume) if _frozen else r.concrete_volume,
+                                  "geometry_b")
+            elif _frozen and _m is not None and _m.formwork_area is not None:
+                # 承認済み案件で画面と提出帳票が食い違っていた欠陥の是正（2026-08-03 段階4）。
+                #
+                # 安全率は承認時に formwork_area / formwork_area_sfcgal の**保存値**へ
+                # 乗算する方式（段階4-3）。geometry_b は保存値（_sfcgal）を読むので
+                # 係数が乗った値になるが、estimation_a だけは r.net_area＝
+                # **この関数がその場で計算し直した係数適用前の値**を採っていた。
+                # members への UPDATE は書込ガードで弾かれるため保存値は ×1.1 のまま。
+                # 結果、承認後は画面（calculate_project）が帳票（QuantityReadService）より
+                # 安全率の分だけ小さい数字を出していた（実測: 16.99 vs 17.37）。
+                # 凍結中は保存値が正。ここを保存値にすると
+                # quantity_read_service.adopt() と完全に同じ規則になる。
+                _fw, _cv, _src = (float(_m.formwork_area),
+                                  float(_m.concrete_volume), "estimation_a")
+            else:
+                _fw, _cv, _src = r.net_area, r.concrete_volume, "estimation_a"
+            adopted_by_member[r.member_id] = (jis_round(_fw, 2), jis_round(_cv, 3), _src)
+    
+        # サマリー（集計は build_summary ただ1本。帳票の読み取り専用経路
+        # （quantity_read_service）も同じ関数を通すため、画面と提出帳票で
+        # 合計が食い違うことが構造的に起きない・2026-08-03 段階4-2）
+        summary = await build_summary(
+            db=db,
+            project_id=project_id,
+            members=[m for m in members if str(m.id) not in excluded_ids],
+            member_by_id={mid: m for mid, m in member_by_id.items() if mid not in excluded_ids},
+            results=[r for r in results if r.member_id not in excluded_ids],
+            adopted_by_member=adopted_by_member,
+        )
+    
+        response = {
+            "results": [
+                {
+                    "member_id": r.member_id,
+                    "member_name": r.member_name,
+                    "member_type": r.member_type,
+                    "formwork_type": r.formwork_type,       # S1-B 追加
+                    "location_type": r.location_type,       # S1-B 追加
+                    "gross_area": jis_round(r.gross_area, 2),
+                    "deduction": jis_round(r.deduction, 2),
+                    "net_area": jis_round(r.net_area, 2),
+                    # 採用値（契約数量）と出所。明細行の合計が総合計と常に一致する唯一のカラム
+                    "adopted_area": adopted_by_member[r.member_id][0],
+                    "area_source": adopted_by_member[r.member_id][2],
+                    "concrete_volume": adopted_by_member[r.member_id][1],
+                    "reasons": r.reasons,
+                    "has_error": r.has_error,
+                    "calculation_status": "excluded" if r.member_id in excluded_ids else "calculated",
+                    "missing_fields": missing_by_member[r.member_id],
+                    "input_status": input_status_by_member[r.member_id],
+                }
+                for r in results
+            ],
+            "summary": summary,
+            "completion": calculation_completion(
+                len(results) - len(excluded_ids), len(excluded_ids),
+                sum(bool(s["confirmation_required"]) and not s["is_confirmed"]
+                    for s in input_status_by_member.values()),
+>               stale=bool(settings_row and settings_row.calculation_stale_at is not None),
+                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+            ),
+            "mode": "estimation_standard",
+            "standard": "公共建築数量積算基準（令和5年改定）",
+        }
+E       AttributeError: 'types.SimpleNamespace' object has no attribute 'calculation_stale_at'
+
+src\services\estimation_service.py:1100: AttributeError
+=========================== short test summary info ===========================
+FAILED tests/test_input_evidence_quantities.py::test_estimation_skips_uncertain_floor_before_any_formula[none]
+FAILED tests/test_input_evidence_quantities.py::test_estimation_skips_uncertain_floor_before_any_formula[manual]
+FAILED tests/test_input_evidence_quantities.py::test_estimation_skips_uncertain_floor_before_any_formula[approval]
+3 failed, 265 passed in 23.03s

@@ -1,0 +1,19 @@
+test_affine_corner_mapping (test_clipped_renderer.ClipTests.test_affine_corner_mapping) ... ok
+test_bad_pdf_rejected (test_clipped_renderer.ClipTests.test_bad_pdf_rejected) ... ok
+test_disjoint_coverage_is_not_successful_full_page (test_clipped_renderer.ClipTests.test_disjoint_coverage_is_not_successful_full_page) ... ok
+test_duplicate_overlap_not_double_counted (test_clipped_renderer.ClipTests.test_duplicate_overlap_not_double_counted) ... ok
+test_geometry_mismatch_rejected (test_clipped_renderer.ClipTests.test_geometry_mismatch_rejected) ... ok
+test_huge_page_small_clip_bounded (test_clipped_renderer.ClipTests.test_huge_page_small_clip_bounded) ... ok
+test_limits_and_invalid_types (test_clipped_renderer.ClipTests.test_limits_and_invalid_types) ... ok
+test_memory_limit_real_child (test_clipped_renderer.ClipTests.test_memory_limit_real_child) ... ok
+test_rotation_cropbox_and_one_pixel_edges_match_whole (test_clipped_renderer.ClipTests.test_rotation_cropbox_and_one_pixel_edges_match_whole) ... ok
+test_source_byte_limit (test_clipped_renderer.ClipTests.test_source_byte_limit) ... ok
+test_source_change_rejected (test_clipped_renderer.ClipTests.test_source_change_rejected) ... ok
+test_timeout_real_child_is_killed (test_clipped_renderer.ClipTests.test_timeout_real_child_is_killed) ... ok
+test_fractional_box_and_dpi_pixels_and_marker_affine (test_clipped_renderer_independent.IndependentClipTests.test_fractional_box_and_dpi_pixels_and_marker_affine) ... ok
+test_rounding_tolerance_is_not_claimed_as_exact_coverage (test_clipped_renderer_independent.IndependentClipTests.test_rounding_tolerance_is_not_claimed_as_exact_coverage) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 3.077s
+
+OK

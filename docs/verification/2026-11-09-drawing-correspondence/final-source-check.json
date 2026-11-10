@@ -1,0 +1,13 @@
+{
+  "existing_source_changes": [],
+  "other_source_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/drawing_correspondence.py": "4cd6f4ccbd6baf0f48ce58e958b7e2d1474448af76eb925c2324d7aa6ca9fca2",
+    "backend/src/services/drawing_correspondence_adapter.py": "d77ddb5344bdefd79cfcc92615ab66227c6c3be7a9d63e942387a426ebfef818",
+    "backend/tests/test_drawing_correspondence.py": "0f1271d4e6553e62f31b30cae75f9f6a642090a12ed71b7922191753d333f4f3",
+    "backend/tests/test_drawing_correspondence_adapter.py": "2ce0191305a3c91b774fb11ba910e950527e3dd11415005854f171e1645e7339",
+    "backend/tests/test_drawing_correspondence_adversarial.py": "e3f665dd6410b97bdac759961c5007854017306f8dfb5977981d3bfdbfe7138f"
+  }
+}

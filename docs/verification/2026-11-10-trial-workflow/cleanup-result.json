@@ -1,0 +1,28 @@
+{
+  "checked_at_utc": "2026-11-09T21:07:00.800884+00:00",
+  "temporary_next_port_closed": true,
+  "containers": [
+    {
+      "name": "fw-trial-acceptance-50aace7fb7-db",
+      "absent": true
+    },
+    {
+      "name": "fw-trial-acceptance-50aace7fb7-redis",
+      "absent": true
+    },
+    {
+      "name": "fw-trial-acceptance-50aace7fb7-api",
+      "absent": true
+    },
+    {
+      "name": "fw-trial-acceptance-50aace7fb7-worker",
+      "absent": true
+    }
+  ],
+  "network": {
+    "name": "fw-trial-acceptance-50aace7fb7-net",
+    "absent": true
+  },
+  "evidence_preserved": true,
+  "all_temporary_services_stopped": true
+}

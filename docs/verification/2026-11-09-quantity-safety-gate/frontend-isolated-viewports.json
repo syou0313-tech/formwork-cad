@@ -1,0 +1,113 @@
+{
+  "passed": true,
+  "mode": "real TSX DOM and generated project CSS in isolated Chrome, API/auth stand-ins",
+  "checks": [
+    {
+      "fixture": "partial",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshot": "isolated-partial-1366x900.png",
+      "measurements": {
+        "width": 1366,
+        "scrollWidth": 1366,
+        "cards": [
+          {
+            "text": "部分計算\n設計図拾い\n未確定・一部計算\n階数\n— 階\n部材数\n— 個\n型枠面積（小計）\n4.00 m²\nコンクリート（小計）\n0.001 m³\n\n未計算 1件・未確認 2件\n\n作成: 2026/11/9\n🗑️",
+            "x": 107,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          }
+        ]
+      },
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "zero",
+      "viewport": [
+        1366,
+        900
+      ],
+      "screenshot": "isolated-zero-1366x900.png",
+      "measurements": {
+        "width": 1366,
+        "scrollWidth": 1366,
+        "cards": [
+          {
+            "text": "ゼロ保存済み\n設計図拾い\n✓ 計算済み\n階数\n— 階\n部材数\n— 個\n型枠面積\n0.00 m²\nコンクリート\n0.000 m³\n作成: 2026/11/9\n🗑️",
+            "x": 107,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          },
+          {
+            "text": "未保存\n設計図拾い\n未計算\n階数\n— 階\n部材数\n— 個\n型枠面積\n—\nコンクリート\n—\n作成: 2026/11/9\n🗑️",
+            "x": 499,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          }
+        ]
+      },
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "partial",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshot": "isolated-partial-1920x900.png",
+      "measurements": {
+        "width": 1920,
+        "scrollWidth": 1920,
+        "cards": [
+          {
+            "text": "部分計算\n設計図拾い\n未確定・一部計算\n階数\n— 階\n部材数\n— 個\n型枠面積（小計）\n4.00 m²\nコンクリート（小計）\n0.001 m³\n\n未計算 1件・未確認 2件\n\n作成: 2026/11/9\n🗑️",
+            "x": 384,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          }
+        ]
+      },
+      "external_requests_blocked": 0
+    },
+    {
+      "fixture": "zero",
+      "viewport": [
+        1920,
+        900
+      ],
+      "screenshot": "isolated-zero-1920x900.png",
+      "measurements": {
+        "width": 1920,
+        "scrollWidth": 1920,
+        "cards": [
+          {
+            "text": "ゼロ保存済み\n設計図拾い\n✓ 計算済み\n階数\n— 階\n部材数\n— 個\n型枠面積\n0.00 m²\nコンクリート\n0.000 m³\n作成: 2026/11/9\n🗑️",
+            "x": 384,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          },
+          {
+            "text": "未保存\n設計図拾い\n未計算\n階数\n— 階\n部材数\n— 個\n型枠面積\n—\nコンクリート\n—\n作成: 2026/11/9\n🗑️",
+            "x": 776,
+            "width": 368,
+            "scrollWidth": 366,
+            "clientWidth": 366
+          }
+        ]
+      },
+      "external_requests_blocked": 0
+    }
+  ],
+  "limitations": [
+    "Not running Next app or live API",
+    "Offline system-font fallback instead of downloaded Inter",
+    "Static rendered DOM, not interactions"
+  ]
+}

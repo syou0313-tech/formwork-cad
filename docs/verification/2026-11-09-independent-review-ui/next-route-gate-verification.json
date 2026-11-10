@@ -1,0 +1,37 @@
+{
+  "passed": true,
+  "checks": [
+    {
+      "case": "production-opt-in",
+      "status": 404,
+      "demo_visible": false,
+      "hostname": "127.0.0.1",
+      "source": "isolated-copy",
+      "only_request": "/dev/independent-review",
+      "own_process_stopped": true
+    },
+    {
+      "case": "development-default",
+      "status": 404,
+      "demo_visible": false,
+      "hostname": "127.0.0.1",
+      "source": "isolated-copy",
+      "only_request": "/dev/independent-review",
+      "own_process_stopped": true
+    },
+    {
+      "case": "development-opt-in",
+      "status": 200,
+      "demo_visible": true,
+      "hostname": "127.0.0.1",
+      "source": "isolated-copy",
+      "only_request": "/dev/independent-review",
+      "own_process_stopped": true
+    }
+  ],
+  "limits": [
+    "Synthetic local middleware cookie only; no real authentication or backend request.",
+    "HTTP response check, not full CAD workflow.",
+    "No existing dev/public ports or deployed services used."
+  ]
+}

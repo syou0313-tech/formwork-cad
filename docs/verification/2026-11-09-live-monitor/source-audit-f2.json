@@ -1,0 +1,27 @@
+{
+  "finding": "source_dimension_mismatch",
+  "member_id": "6361b795-32e1-4635-ac41-357a649563a5",
+  "member_symbol": "F2",
+  "source_location": "X4/Y1",
+  "source_dimensions_m": [
+    0.8,
+    1.6,
+    0.45
+  ],
+  "read_dimensions_m": [
+    1.6,
+    1.6,
+    0.45
+  ],
+  "source_gross_formwork_area_m2": 2.16,
+  "read_gross_formwork_area_m2": 2.88,
+  "saved_formwork_b_area_m2": 2.88,
+  "source_gross_volume_m3": 0.576,
+  "read_gross_volume_m3": 1.152,
+  "saved_concrete_volume": null,
+  "is_confirmed": false,
+  "source_verified_by": "direct inspection of original PDF dimension annotations",
+  "original_drawing_stored_in_git": false,
+  "private_source_image": "/tmp/formwork-live-monitor-20261109/foundation-f2-detail.png",
+  "note": "Gross quantities before any connection or opening deductions; this is an AI input error, not proof of arithmetic failure."
+}

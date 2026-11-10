@@ -1,0 +1,1547 @@
+..........F.....................................EEEEEEEEEEE............. [ 81%]
+................                                                         [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of TestImportApiEntrance.test_background_task_can_be_claimed_only_once _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_background_task_can_be_claimed_only_once>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961119da0>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x724961118220>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+___ ERROR at setup of TestImportApiEntrance.test_inspect_returns_page_count ____
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_inspect_returns_page_count>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x7249607ce980>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607ce700>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_inspect_returns_multipage_tiff_count _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_inspect_returns_multipage_tiff_count>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961118220>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x724961119d00>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_inspect_jww_dependency_failure_is_server_error _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_inspect_jww_dependency_failure_is_server_error>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961119f80>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249611196c0>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_import_ai_page_out_of_range_400 _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_import_ai_page_out_of_range_400>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961119d00>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x724961119c60>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_import_ai_tiff_page_out_of_range_400 _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_import_ai_tiff_page_out_of_range_400>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x7249607cfec0>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607cd940>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+__ ERROR at setup of TestImportApiEntrance.test_import_ai_fake_extension_400 ___
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_import_ai_fake_extension_400>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961119c60>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x724961119d00>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_dispatch_failure_ends_task_and_removes_temporary_input _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_dispatch_failure_ends_task_and_removes_temporary_input>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x7249607ce840>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607ce980>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_dispatch_cleanup_error_does_not_replace_503 _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_dispatch_cleanup_error_does_not_replace_503>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x724961119d00>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607cef20>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+_ ERROR at setup of TestImportApiEntrance.test_classify_dispatch_failure_ends_pending_task _
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_classify_dispatch_failure_ends_pending_task>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x7249607ceca0>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607cfd80>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+______ ERROR at setup of TestImportApiEntrance.test_inspect_cross_org_404 ______
+
+request = <SubRequest 'async_db_engine' for <Coroutine test_inspect_cross_org_404>>
+kwargs = {'exclusive_test_database': None}
+func = <function async_db_engine at 0x724964ddc2c0>
+event_loop_fixture_id = 'event_loop'
+setup = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.setup at 0x7249607cdda0>
+finalizer = <function _wrap_asyncgen_fixture.<locals>._asyncgen_fixture_wrapper.<locals>.finalizer at 0x7249607ce840>
+
+    @functools.wraps(fixture)
+    def _asyncgen_fixture_wrapper(request: FixtureRequest, **kwargs: Any):
+        func = _perhaps_rebind_fixture_func(fixture, request.instance)
+        event_loop_fixture_id = _get_event_loop_fixture_id_for_async_fixture(
+            request, func
+        )
+        event_loop = request.getfixturevalue(event_loop_fixture_id)
+        kwargs.pop(event_loop_fixture_id, None)
+        gen_obj = func(**_add_kwargs(func, kwargs, event_loop, request))
+    
+        async def setup():
+            res = await gen_obj.__anext__()  # type: ignore[union-attr]
+            return res
+    
+        def finalizer() -> None:
+            """Yield again, to finalize."""
+    
+            async def async_finalizer() -> None:
+                try:
+                    await gen_obj.__anext__()  # type: ignore[union-attr]
+                except StopAsyncIteration:
+                    pass
+                else:
+                    msg = "Async generator fixture didn't stop."
+                    msg += "Yield only once."
+                    raise ValueError(msg)
+    
+            event_loop.run_until_complete(async_finalizer())
+    
+>       result = event_loop.run_until_complete(setup())
+
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:343: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/local/lib/python3.11/asyncio/base_events.py:654: in run_until_complete
+    return future.result()
+/usr/local/lib/python3.11/site-packages/pytest_asyncio/plugin.py:325: in setup
+    res = await gen_obj.__anext__()  # type: ignore[union-attr]
+tests/conftest.py:226: in async_db_engine
+    async with engine.begin() as conn:
+/usr/local/lib/python3.11/contextlib.py:210: in __aenter__
+    return await anext(self.gen)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:1066: in begin
+    async with conn:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/base.py:125: in __aenter__
+    return await self.start(is_ctxmanager=True)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/engine.py:270: in start
+    await greenlet_spawn(self.sync_engine.connect)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:200: in greenlet_spawn
+    result = context.throw(*sys.exc_info())
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3269: in connect
+    return self._connection_cls(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:145: in __init__
+    self._dbapi_connection = engine.raw_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:3293: in raw_connection
+    return self.pool.connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:452: in connect
+    return _ConnectionFairy._checkout(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:1269: in _checkout
+    fairy = _ConnectionRecord.checkout(pool)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:716: in checkout
+    rec = pool._do_get()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:169: in _do_get
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/impl.py:167: in _do_get
+    return self._create_connection()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:393: in _create_connection
+    return _ConnectionRecord(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:678: in __init__
+    self.__connect()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:902: in __connect
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/pool/base.py:898: in __connect
+    self.dbapi_connection = connection = pool._invoke_creator(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/create.py:645: in connect
+    return dialect.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:616: in connect
+    return self.loaded_dbapi.connect(*cargs, **cparams)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:941: in connect
+    await_only(creator_fn(*arg, **kw)),
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/asyncpg/connection.py:2329: in connect
+    return await connect_utils._connect(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:1017: in _connect
+    raise last_error or exceptions.TargetServerAttributeNotMatched(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:991: in _connect
+    conn = await _connect_addr(
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:828: in _connect_addr
+    return await __connect_addr(params, True, *args)
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:873: in __connect_addr
+    tr, pr = await connector
+/usr/local/lib/python3.11/site-packages/asyncpg/connect_utils.py:744: in _create_ssl_connection
+    tr, pr = await loop.create_connection(
+/usr/local/lib/python3.11/asyncio/base_events.py:1086: in create_connection
+    raise exceptions[0]
+/usr/local/lib/python3.11/asyncio/base_events.py:1070: in create_connection
+    sock = await self._connect_sock(
+/usr/local/lib/python3.11/asyncio/base_events.py:974: in _connect_sock
+    await self.sock_connect(sock, address)
+/usr/local/lib/python3.11/asyncio/selector_events.py:638: in sock_connect
+    return await fut
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <_UnixSelectorEventLoop running=False closed=False debug=False>
+fut = None, sock = <socket.socket [closed] fd=-1, family=2, type=1, proto=6>
+address = ('127.0.0.1', 1)
+
+    def _sock_connect_cb(self, fut, sock, address):
+        if fut.done():
+            return
+    
+        try:
+            err = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if err != 0:
+                # Jump to any except clause below.
+>               raise OSError(err, f'Connect call failed {address}')
+E               ConnectionRefusedError: [Errno 111] Connect call failed ('127.0.0.1', 1)
+
+/usr/local/lib/python3.11/asyncio/selector_events.py:678: ConnectionRefusedError
+---------------------------- Captured stdout setup -----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+=================================== FAILURES ===================================
+__________ test_tile_budget_failure_never_calls_ai_or_shrinks_source ___________
+
+    @pytest.mark.asyncio
+    async def test_tile_budget_failure_never_calls_ai_or_shrinks_source():
+        png, _, _ = DrawingPreprocessService.prepare_image(pdf_bytes(), enable_pdf_tiling=True)
+        ai = type("FakeAI", (), {})()
+        ai.extract_anchor_context = AsyncMock()
+        ai.extract_anchor_tile = AsyncMock()
+>       service = TiledExtractionService(tiler=ImageTilingService(tile_size=64, overlap=8, max_tiles=1))
+E       TypeError: TiledExtractionService.__init__() got an unexpected keyword argument 'tiler'
+
+tests/test_pdf_tiled_route.py:123: TypeError
+----------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T12:49:40.082242Z", "level": "INFO", "name": "src.services.drawing_preprocess_service", "message": "PDF preprocess: page 1/2 \u2192 PNG 736 bytes"}
+------------------------------ Captured log call -------------------------------
+INFO     src.services.drawing_preprocess_service:drawing_preprocess_service.py:265 PDF preprocess: page 1/2 → PNG 736 bytes
+=============================== warnings summary ===============================
+../usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254
+  /usr/local/lib/python3.11/site-packages/google/api_core/_python_version_support.py:254: FutureWarning: You are using a Python version (3.11.16) which Google will stop supporting in new releases of google.api_core once it reaches its end of life (2027-10-24). Please upgrade to the latest Python version, or at least Python 3.12, to continue receiving updates for google.api_core past that date.
+    warnings.warn(message, FutureWarning)
+
+src/services/gemini_service.py:16
+  /app/src/services/gemini_service.py:16: FutureWarning: 
+  
+  All support for the `google.generativeai` package has ended. It will no longer be receiving 
+  updates or bug fixes. Please switch to the `google.genai` package as soon as possible.
+  See README for more details:
+  
+  https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/README.md
+  
+    import google.generativeai as genai
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_pdf_tiled_route.py::test_tile_budget_failure_never_calls_ai_or_shrinks_source
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_background_task_can_be_claimed_only_once
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_inspect_returns_page_count
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_inspect_returns_multipage_tiff_count
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_inspect_jww_dependency_failure_is_server_error
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_import_ai_page_out_of_range_400
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_import_ai_tiff_page_out_of_range_400
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_import_ai_fake_extension_400
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_dispatch_failure_ends_task_and_removes_temporary_input
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_dispatch_cleanup_error_does_not_replace_503
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_classify_dispatch_failure_ends_pending_task
+ERROR tests/test_drawing_preprocess.py::TestImportApiEntrance::test_inspect_cross_org_404
+1 failed, 76 passed, 2 warnings, 11 errors in 7.61s

@@ -1,0 +1,148 @@
+[
+  {
+    "path": "",
+    "old": "0.1.0",
+    "new": "0.1.0",
+    "fields": [
+      "devDependencies",
+      "dependencies"
+    ]
+  },
+  {
+    "path": "node_modules/@next/env",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/eslint-plugin-next",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-darwin-arm64",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-darwin-x64",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-linux-arm64-gnu",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "libc",
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-linux-arm64-musl",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "libc",
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-linux-x64-gnu",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "libc",
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-linux-x64-musl",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "libc",
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-win32-arm64-msvc",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/@next/swc-win32-x64-msvc",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/eslint-config-next",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "resolved",
+      "dependencies",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/follow-redirects",
+    "old": "1.16.1",
+    "new": "1.16.3",
+    "fields": [
+      "resolved",
+      "integrity",
+      "version"
+    ]
+  },
+  {
+    "path": "node_modules/next",
+    "old": "15.5.27",
+    "new": "15.5.29",
+    "fields": [
+      "dependencies",
+      "optionalDependencies",
+      "version",
+      "resolved",
+      "integrity"
+    ]
+  }
+]

@@ -1,0 +1,18 @@
+{
+  "existing_source_changes": [
+    "backend/src/services/import_harness_service.py"
+  ],
+  "other_source_unchanged": true,
+  "ast": "passed",
+  "diff_check_exit": 0,
+  "sha256": {
+    "backend/src/services/import_harness_service.py": "9817d5772dee74cb56b19166e383a4480ec927c4bdcb63e19dd06bafdc9e7f21",
+    "backend/src/services/drawing_correspondence_harness.py": "557f58d35dc42185784555b2023b26f6a6135603122eccd2148a2adec875d2f3",
+    "backend/src/services/linked_source_snapshot.py": "5c443ba0d01721fb3d3ec937b8a2f6f014a03d7be5c69f0b86348c2f5a527cb1",
+    "backend/src/services/correspondence_observation_bridge.py": "26df71d9da3439f6fb45f7063e54a3cffc5ded8e21e36057b66f7025bfd715d4",
+    "backend/tests/test_drawing_correspondence_harness.py": "3144758697dab855dbe775c2b628804260f37633824dfdd2b31e68b6fc330e67",
+    "backend/tests/test_linked_source_snapshot.py": "ebe67730c33f9f7e544e7337a59962cc15184c1b03e9c436504151d5ef7964b9",
+    "backend/tests/test_correspondence_observation_bridge.py": "b3de9badb45906f8d23ed7aa8261b2b256bc33904a51bd6a9e9191eae34b47de",
+    "backend/tests/test_correspondence_persistence_adversarial.py": "ced9ade67bd2d410817f0b4704e394c93df19c1bf1cf4b328a25e6ff6d0b5f5e"
+  }
+}

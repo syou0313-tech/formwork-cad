@@ -1,0 +1,8 @@
+{
+  "backend/src/services/persistent_ai_budget.py": "8d71fd3721dbe03a7828bda0be8b6481a4627a0233fbe0fc055f9e0d100feded",
+  "backend/src/services/offline_comparison_adapters.py": "99c685bb81963fdeb742ae0638b6a054217884fe19ffafb388d99be96d9c6f49",
+  "backend/src/db/models.py": "5b55d174495c1c9dc30e1120d7754fcdbcd4682094c8f42be8ca1680b9a08666",
+  "backend/alembic/versions/20261110_persistent_ai_budget.py": "e10d530babbc04961fb6a2fc23819af867387ab143a7cd32c9c4c1a09eab1d78",
+  "backend/tests/test_persistent_ai_budget_independent.py": "a955fd8bb8cfc63b76794be8099e45c19ba21564c8559a28df8995ee83ce8aa2",
+  "backend/tests/test_offline_comparison_adapters_independent.py": "03a3fe92487031dcbfd9967260f2dd659883278f4d2e928bb8cde4e2d2df76ae"
+}

@@ -1,0 +1,23 @@
+{
+  "operations": [
+    {"command": "sudo -n sysctl -w vm.compact_memory=1", "exit_code": 0, "result": "No usable larger blocks appeared in the first snapshot."},
+    {"command": "sudo -n sysctl -w vm.drop_caches=1", "exit_code": 0, "result": "Clean file cache released once; dirty data is not discarded by this kernel operation."},
+    {"command": "sudo -n sysctl -w vm.compact_memory=1", "exit_code": 0, "result": "Compaction after clean cache release."}
+  ],
+  "wsl_probes": [
+    {"stage": "before_recovery", "command": "timeout --kill-after=2s 10s /mnt/c/Windows/System32/wsl.exe --distribution Ubuntu --exec /usr/bin/true", "exit_code": 124},
+    {"stage": "after_recovery", "command": "timeout --kill-after=2s 10s /mnt/c/Windows/System32/wsl.exe --distribution Ubuntu --exec /usr/bin/true", "exit_code": 0, "seconds": 0.132},
+    {"stage": "after_recovery_confirmation", "command": "timeout --kill-after=2s 10s /mnt/c/Windows/System32/wsl.exe --distribution Ubuntu --exec /usr/bin/uname -s -r", "exit_code": 0, "seconds": 0.080, "output": "Linux 6.18.33.2-microsoft-standard-WSL2"}
+  ],
+  "before_operations_worker_counts": {"active": 0, "reserved": 0, "scheduled": 0, "redis_queue": 0},
+  "frontend_test": {"command": "npm test -- --run src/app/login/page.test.tsx", "exit_code": 0, "test_files_passed": 1, "tests_passed": 6, "duration_seconds": 3.28},
+  "public_browser": {"cases_passed": 4, "page_errors": 0, "unexpected_writes": 0, "authentication": "synthetic responses intercepted before reaching the server"},
+  "clock_check": {"wsl_utc": "2026-11-09T07:49:49.962352+00:00", "backend_utc": "2026-11-09T07:49:50+00:00", "windows_utc": "2026-11-09T07:49:51.1866252Z"},
+  "constraints": [
+    "No WSL, Docker, or application restart; no persistent sysctl or WSL settings changes.",
+    "The six CAD service container identities, image hashes, start times and restart counts matched before and after recovery.",
+    "Existing Relay long-wait messages remained visible; successful new sessions do not establish a permanent kernel fix.",
+    "No product source changes, deployment, migration, customer data changes, password reset, commit or push.",
+    "No full backend/frontend suite or build, because the work changed runtime memory state and evidence only."
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "state": "implemented_and_focused_verified_not_deployed",
+  "branch": "codex/cad-preflight-bottom-audit",
+  "head": "3ef8316",
+  "completed_utc": "2026-11-09T11:01:29.969941+00:00",
+  "backend_pure": {
+    "passed": 332,
+    "subtests_passed": 7,
+    "database": "unreachable test-only port 1"
+  },
+  "related_integration": {
+    "passed": 456,
+    "deselected": 3,
+    "formatting": "before formatting of five new files; canonical AST unchanged"
+  },
+  "final_new_integration": {
+    "passed": 53,
+    "after_formatting": true,
+    "source_changed_during_run": []
+  },
+  "frontend": {
+    "vitest_files": 10,
+    "passed": 142,
+    "focused_type_sources": 550,
+    "focused_type_errors": 0,
+    "lint_errors": 0,
+    "lint_warnings": 0,
+    "offline_viewports": 12,
+    "screenshots": 24,
+    "full_tsc_existing_errors": 11
+  },
+  "python_static": {
+    "syntax_modules": 16,
+    "critical_ruff_exit": 0,
+    "new_files_full_ruff_issues": 0
+  },
+  "git_diff_check_exit": 0,
+  "retained_database": "formwork_test_input_evidence_20261109_103006_8d12fb",
+  "independent_review": "Known P1/P2 findings fixed and independently reproduced closed; final logs shared",
+  "not_performed": [
+    "Full backend CI / full production build",
+    "Live HTTP to Celery E2E",
+    "Live authenticated CAD app canvas inspection",
+    "Real project member corrections or recalculation",
+    "Deployment, migrations, service restart, external AI calls, commit or push"
+  ],
+  "limitations": [
+    "Secondary schedule sources without a drawing ID cannot be fully tracked across file replacement.",
+    "Direct file byte replacement without updating stored SHA is outside the source validation guarantee.",
+    "Old AI/drawing-derived v1 confirmation needs review; only strict pure-manual legacy confirmation remains compatible.",
+    "When correspondence is unresolved, same-floor quantities are conservatively excluded because a complete saved dependency graph is unavailable.",
+    "Protected frontend files were not edited but this stage did not capture their initial hashes."
+  ]
+}

@@ -1,0 +1,345 @@
+{
+  "at": "2026-11-09T01:34:36.194485+00:00",
+  "running": false,
+  "iterations": 82,
+  "healthy": true,
+  "projects": [
+    {
+      "id": "05cb8240-86eb-43f6-85b8-690dc4fe1bb0",
+      "stats": {
+        "members": 157,
+        "confirmed": 0,
+        "calculated": 157,
+        "fingerprint": "d6432dfa7d8e9d5ff9670f5e88c41af1",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.111444",
+      "created_at": "2026-08-01T22:33:59.952199",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "1b833a18-f503-47e8-a084-25c287e804d6",
+      "stats": {
+        "members": 471,
+        "confirmed": 0,
+        "calculated": 471,
+        "fingerprint": "0a5046c0b0e5169126d7485c7b834db0",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.112122",
+      "created_at": "2026-08-01T22:34:01.183578",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "32b3b896-a347-43a1-8e66-9e1feab9ad0b",
+      "stats": null,
+      "status": null,
+      "drawings": 2,
+      "stale_at": "2026-11-08T04:40:15.11546",
+      "created_at": "2026-11-06T07:13:24.886043",
+      "calculations": 0,
+      "last_drawing": "2026-11-06T07:13:52.92303",
+      "last_calculation": null
+    },
+    {
+      "id": "3fdb2949-ceb8-4c6c-a1c6-2f4dd3ff6920",
+      "stats": {
+        "members": 41,
+        "confirmed": 0,
+        "calculated": 41,
+        "fingerprint": "29b94c124b4054e1f5d9a749f14d852a",
+        "needs_review": 20,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 1,
+      "stale_at": "2026-11-08T04:40:15.108896",
+      "created_at": "2026-10-08T08:09:02.187836",
+      "calculations": 0,
+      "last_drawing": "2026-10-08T08:09:02.209082",
+      "last_calculation": null
+    },
+    {
+      "id": "45e3180f-0de0-46a4-9c49-8ee8b5026b5d",
+      "stats": {
+        "members": 157,
+        "confirmed": 0,
+        "calculated": 157,
+        "fingerprint": "cfbf9a8fdc1cbdefb072ccabe06fbdf6",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 1,
+      "stale_at": "2026-11-08T04:40:15.110219",
+      "created_at": "2026-07-31T05:58:20.130415",
+      "calculations": 1,
+      "last_drawing": "2026-07-31T05:58:20.201902",
+      "last_calculation": "2026-08-01T05:25:52.830873"
+    },
+    {
+      "id": "462a2e57-3bba-4295-b062-b3ea33d8a704",
+      "stats": {
+        "members": 49,
+        "confirmed": 3,
+        "calculated": 49,
+        "fingerprint": "4fb6635fbcd6a32038ad3b02a468a640",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 1,
+      "stale_at": "2026-11-08T04:40:15.103581",
+      "created_at": "2026-08-06T07:36:30.475283",
+      "calculations": 0,
+      "last_drawing": "2026-08-06T07:47:01.124379",
+      "last_calculation": null
+    },
+    {
+      "id": "5a1b0000-0000-4000-a000-000000000104",
+      "stats": {
+        "members": 1,
+        "confirmed": 0,
+        "calculated": 1,
+        "fingerprint": "6f3d2c09c9cd79e35d9733ac89790504",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.10756",
+      "created_at": "2026-08-01T09:57:53.35412",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "675d1261-7313-4b33-a869-74ed746645b4",
+      "stats": {
+        "members": 364,
+        "confirmed": 358,
+        "calculated": 364,
+        "fingerprint": "cab7a25c52bca309861842243890705c",
+        "needs_review": 4,
+        "negative_quantities": 0
+      },
+      "status": "draft",
+      "drawings": 1,
+      "stale_at": "2026-11-08T04:40:15.114748",
+      "created_at": "2026-08-26T15:25:00.422158",
+      "calculations": 8,
+      "last_drawing": "2026-08-26T15:25:00.422158",
+      "last_calculation": "2026-08-26T16:03:44.771325"
+    },
+    {
+      "id": "84553c9e-249e-47b2-9d7b-c293163eb719",
+      "stats": null,
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.10823",
+      "created_at": "2026-09-08T02:25:15.735776",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+      "stats": {
+        "members": 66,
+        "confirmed": 0,
+        "calculated": 66,
+        "fingerprint": "16ea696755895d35f2d1171e90c883e1",
+        "needs_review": 66,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 3,
+      "stale_at": "2026-11-09T00:44:57.294028",
+      "created_at": "2026-11-09T00:37:00.707156",
+      "calculations": 0,
+      "last_drawing": "2026-11-09T00:39:00.510822",
+      "last_calculation": null
+    },
+    {
+      "id": "a356218a-fb96-4756-ba98-56b1f1d59db7",
+      "stats": {
+        "members": 9,
+        "confirmed": 0,
+        "calculated": 9,
+        "fingerprint": "22b3df07e2de203edea35b637037a5a3",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 2,
+      "stale_at": "2026-11-08T04:40:15.106684",
+      "created_at": "2026-08-18T02:22:44.513223",
+      "calculations": 0,
+      "last_drawing": "2026-08-18T02:49:09.569296",
+      "last_calculation": null
+    },
+    {
+      "id": "b4491018-5fdc-4ed7-add4-9b1338304e4b",
+      "stats": {
+        "members": 43,
+        "confirmed": 0,
+        "calculated": 43,
+        "fingerprint": "f63056b3b40abfe72b8113d1e60f150b",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 1,
+      "stale_at": "2026-11-08T04:40:15.109578",
+      "created_at": "2026-10-08T08:08:55.637671",
+      "calculations": 0,
+      "last_drawing": "2026-10-08T08:08:55.677409",
+      "last_calculation": null
+    },
+    {
+      "id": "bb491873-b0a4-4a79-a603-b45253587f62",
+      "stats": {
+        "members": 785,
+        "confirmed": 0,
+        "calculated": 785,
+        "fingerprint": "ff8cf67c1bf5ccf73c334b28be52c48c",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.112785",
+      "created_at": "2026-08-01T04:45:39.34947",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "c615783c-e375-4a20-8065-3eb122def7ba",
+      "stats": {
+        "members": 471,
+        "confirmed": 0,
+        "calculated": 471,
+        "fingerprint": "0aafe99d3c7bac4ea682368c5f2c1964",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.110797",
+      "created_at": "2026-08-01T21:22:29.157814",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    },
+    {
+      "id": "cd781ad8-2f53-4851-a705-6d21e7081b7b",
+      "stats": {
+        "members": 785,
+        "confirmed": 0,
+        "calculated": 785,
+        "fingerprint": "53cca5a8c0df0d366cf0b74c851b9007",
+        "needs_review": 0,
+        "negative_quantities": 0
+      },
+      "status": null,
+      "drawings": 0,
+      "stale_at": "2026-11-08T04:40:15.113605",
+      "created_at": "2026-08-01T22:34:02.501754",
+      "calculations": 0,
+      "last_drawing": null,
+      "last_calculation": null
+    }
+  ],
+  "tasks": [
+    {
+      "id": "7e68d56a-6bf5-4ba2-8bd6-825a80dda5df",
+      "name": "Calculate Quantities for Project a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:53:23.496482+00:00",
+      "updated_at": "2026-11-09T00:58:03.271558+00:00",
+      "data_committed": null,
+      "members_created": null,
+      "calculation_completed": null
+    },
+    {
+      "id": "74f18996-06de-43c5-90b6-583c4ab86703",
+      "name": "ai-import-batch-a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:39:33.499005+00:00",
+      "updated_at": "2026-11-09T00:49:34.352794+00:00",
+      "data_committed": true,
+      "members_created": 66,
+      "calculation_completed": true
+    },
+    {
+      "id": "a5da0e15-2181-4890-8b34-81b85d3c572b",
+      "name": "ai-classify-a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:39:27.116279+00:00",
+      "updated_at": "2026-11-09T00:39:27.192134+00:00",
+      "data_committed": null,
+      "members_created": null,
+      "calculation_completed": null
+    },
+    {
+      "id": "cca69d12-9fc9-4b7e-8a72-26399ae33eab",
+      "name": "ai-classify-a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:37:44.433522+00:00",
+      "updated_at": "2026-11-09T00:37:44.503624+00:00",
+      "data_committed": null,
+      "members_created": null,
+      "calculation_completed": null
+    },
+    {
+      "id": "379dd40c-c3c2-4826-93a5-675bb1370021",
+      "name": "Calculate Quantities for Project 8d523579-4222-4e79-a2dc-6f1b46d3987f",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:35:40.112843+00:00",
+      "updated_at": "2026-11-09T00:36:35.522928+00:00",
+      "data_committed": null,
+      "members_created": null,
+      "calculation_completed": null
+    },
+    {
+      "id": "a9695033-ac2c-4758-84f2-634f42b19f61",
+      "name": "ai-import-batch-8d523579-4222-4e79-a2dc-6f1b46d3987f",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:21:54.964108+00:00",
+      "updated_at": "2026-11-09T00:30:20.932039+00:00",
+      "data_committed": true,
+      "members_created": 71,
+      "calculation_completed": true
+    },
+    {
+      "id": "30bff5b2-e9fe-4f90-9581-def017d9277b",
+      "name": "ai-classify-8d523579-4222-4e79-a2dc-6f1b46d3987f",
+      "status": "COMPLETED",
+      "has_error": false,
+      "created_at": "2026-11-09T00:21:44.84507+00:00",
+      "updated_at": "2026-11-09T00:21:47.004376+00:00",
+      "data_committed": null,
+      "members_created": null,
+      "calculation_completed": null
+    }
+  ],
+  "sessions": [],
+  "remaining_seconds": 28
+}

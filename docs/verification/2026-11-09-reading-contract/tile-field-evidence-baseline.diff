@@ -1,0 +1,54 @@
+diff --git a/backend/src/services/tiled_extraction_service.py b/backend/src/services/tiled_extraction_service.py
+index 4b8adab..d2141ed 100644
+--- a/backend/src/services/tiled_extraction_service.py
++++ b/backend/src/services/tiled_extraction_service.py
+@@ -73,6 +73,7 @@ _CONTRACT_QUANTITY_FIELDS = frozenset(
+         "properties.pitch_mm",
+         "properties.riser",
+         "properties.tread",
++        "properties.on_ground",
+     }
+ )
+ _MEMBER_NUMERIC_FIELDS = (
+@@ -478,6 +479,9 @@ class TiledExtractionService:
+             return
+         if not isinstance(properties, dict):
+             raise _InvalidMemberNumeric("properties")
++        on_ground = properties.get("on_ground")
++        if on_ground is not None and type(on_ground) is not bool:
++            raise _InvalidMemberNumeric("properties.on_ground")
+         for field_name in _PROPERTY_NUMERIC_FIELDS:
+             value = properties.get(field_name)
+             if value is not None and cls._finite_number(value) is None:
+@@ -1011,9 +1015,9 @@ class TiledExtractionService:
+         locator_source: _Observation | None,
+     ) -> dict[str, Any] | None:
+         field_names = (
+-            "width", "depth", "height", "pos_z",
++            "width", "depth", "height", "length_m", "pos_z",
+             "properties.count", "properties.step_count", "properties.pitch_mm",
+-            "properties.riser", "properties.tread",
++            "properties.riser", "properties.tread", "properties.on_ground",
+             "relative_x", "relative_y", "grid_x", "grid_y", "grid_location",
+             "direction", "endpoints",
+         )
+@@ -1297,6 +1301,19 @@ class TiledExtractionService:
+                 cluster, winner, grids, member, locator_source
+             )
+             if finding is not None:
++                # Candidate selection is not conflict resolution. Retain every
++                # quantity/locator alternative for the shared reading contract,
++                # and block ordinary confirmation until the source is checked.
++                conflicts = finding["detail"]["conflicts"]
++                fields = [conflict["field"] for conflict in conflicts]
++                member["_reading_conflict_fields"] = fields
++                member["_reading_conflicts"] = copy.deepcopy(conflicts)
++                evidence = ExtractionValidationService.normalize_input_evidence(member)
++                evidence["unresolved_fields"] = list(dict.fromkeys([
++                    *evidence["unresolved_fields"],
++                    *(f"tile.{field_name}" for field_name in fields),
++                ]))
++                member["input_evidence"] = evidence
+                 findings.append(finding)
+ 
+         findings.sort(

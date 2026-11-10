@@ -1,0 +1,50 @@
+{
+  "command": [
+    "docker",
+    "run",
+    "--rm",
+    "--pull",
+    "never",
+    "--network",
+    "none",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--mount",
+    "type=bind,source=/home/syou/Projects/formwork-cad/backend,target=/app,readonly",
+    "--workdir",
+    "/app",
+    "-e",
+    "PYTHONDONTWRITEBYTECODE=1",
+    "-e",
+    "GEMINI_API_KEY=",
+    "-e",
+    "ANTHROPIC_API_KEY=",
+    "-e",
+    "OPENAI_API_KEY=",
+    "--entrypoint",
+    "python",
+    "formwork-cad-backend",
+    "-B",
+    "-m",
+    "pytest",
+    "tests/test_drawing_correspondence_adapter.py",
+    "--noconftest",
+    "-q",
+    "-p",
+    "no:cacheprovider",
+    "--tb=short",
+    "-k",
+    "scope_accepts_database_uuid_subclasses or scope_uuid_compatibility or manifest_remains_json_strings"
+  ],
+  "exit_code": 0,
+  "source_unchanged": true,
+  "before_sha256": {
+    "backend/src/services/drawing_correspondence_adapter.py": "d77ddb5344bdefd79cfcc92615ab66227c6c3be7a9d63e942387a426ebfef818",
+    "backend/tests/test_drawing_correspondence_adapter.py": "2ce0191305a3c91b774fb11ba910e950527e3dd11415005854f171e1645e7339"
+  },
+  "after_sha256": {
+    "backend/src/services/drawing_correspondence_adapter.py": "d77ddb5344bdefd79cfcc92615ab66227c6c3be7a9d63e942387a426ebfef818",
+    "backend/tests/test_drawing_correspondence_adapter.py": "2ce0191305a3c91b774fb11ba910e950527e3dd11415005854f171e1645e7339"
+  }
+}

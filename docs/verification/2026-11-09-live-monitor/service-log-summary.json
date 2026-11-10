@@ -1,0 +1,88 @@
+{
+  "kind": "log_metadata_read_only",
+  "containers": [
+    {
+      "container": "formwork-backend-dev",
+      "command_exit_code": 0,
+      "since": "2026-11-09T00:20:00Z",
+      "level_counts": {
+        "INFO": 21759,
+        "WARNING": 9
+      },
+      "error_or_critical_lines": 0,
+      "traceback_exception_classes": {},
+      "raw_logs_saved": false
+    },
+    {
+      "container": "formwork-celery-dev",
+      "command_exit_code": 0,
+      "since": "2026-11-09T00:20:00Z",
+      "level_counts": {
+        "INFO": 87,
+        "WARNING": 12,
+        "ERROR": 10
+      },
+      "error_or_critical_lines": 10,
+      "traceback_exception_classes": {
+        "RuntimeError": 20
+      },
+      "raw_logs_saved": false
+    }
+  ],
+  "observed_at": "2026-11-09T01:25:56.417724+00:00",
+  "connection_close_error_events": [
+    {
+      "timestamp_utc": "2026-11-09T00:21:49.196000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:21:49.208000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:30:20.937000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:30:20.939000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:37:46.578000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:37:46.580000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:39:29.033000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:39:29.037000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:49:34.358000+00:00",
+      "kind": "exception_closing_async_connection"
+    },
+    {
+      "timestamp_utc": "2026-11-09T00:49:34.359000+00:00",
+      "kind": "exception_closing_async_connection"
+    }
+  ],
+  "interpretation": {
+    "observed_tasks_finished": true,
+    "same_loop_cleanup_used_in_classify_and_batch": false,
+    "source_locations": [
+      "backend/src/tasks/calculation_tasks.py:1031",
+      "backend/src/tasks/calculation_tasks.py:1061",
+      "backend/src/tasks/calculation_tasks.py:1153",
+      "backend/src/tasks/calculation_tasks.py:1182"
+    ],
+    "quantity_error_causation_proven": false,
+    "long_term_connection_effect_verified": false,
+    "product_modified": false
+  }
+}

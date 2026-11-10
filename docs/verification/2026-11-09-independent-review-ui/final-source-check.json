@@ -1,0 +1,22 @@
+{
+  "existing_source_changes": [],
+  "new_source_sha256": {
+    "backend/src/services/independent_reading_review.py": "06ac581f960ff0eefff6cf8c5995d4ed1045d43ad999d83a1edd6fe7589e8e2a",
+    "backend/tests/test_independent_reading_adversarial.py": "b397dc7f101b889bc174efc7007ce55045f712f9e81be094364d7ecb1bfa3cdc",
+    "backend/tests/test_independent_reading_integration.py": "3269fe84cf64c0d4fce6b12efdd3ec9216c136a17996805f04fe5073b993eea0",
+    "backend/tests/test_independent_reading_review.py": "67e846f02eb9d8080581327a604fe7defc615fd1c762c3ca921ba8da46fa87f9",
+    "frontend/src/features/independent-review/IndependentReviewDemo.tsx": "0009d60f711e80b8e078fc8b74203efb8ab40b0639cd4de4857fe933e2ae71dd",
+    "frontend/src/features/independent-review/IndependentReviewPreview.adversarial.test.tsx": "cad46157544436270e73f9e9034b698c0f850708f09d84baa935d8ada34a298d",
+    "frontend/src/features/independent-review/IndependentReviewPreview.test.tsx": "7042dbb7b3bdcbf685b38ac09728afcff714e9d237accaa3d0508b2aeb32a6f5",
+    "frontend/src/features/independent-review/IndependentReviewPreview.tsx": "eab9e36be30f18182afcc0e15949c45c5059779a868c291ab9f6a682a3a92130",
+    "frontend/src/features/independent-review/independentReviewFixture.ts": "7f6ab5a81be29fbd2a5da19066921e905f39b718f30165cc1ea07e6045549c0e",
+    "frontend/src/features/independent-review/independentReviewGate.ts": "9c00e15ed9857a34908d40c8927531e61c722046a68b5970fa790ab36a47757d",
+    "frontend/src/features/independent-review/independentReviewModel.test.ts": "b79f0e6cc04ba5cdb3248668d1faf3bbf49907d20796a6081d895dab0b811dfe",
+    "frontend/src/features/independent-review/independentReviewModel.ts": "5a4bb28b3c5f1168cbe9e1e133d1312a9abf78014508e3d737fa71750386f585",
+    "frontend/src/features/independent-review/independentReviewTypes.ts": "a4166fb70ad3cbe50215097b8d829fddf5b5d5d1070199ff91b51b8f8d98f1e5",
+    "frontend/src/app/dev/independent-review/page.tsx": "8c4e1bc1ee7dfd3c864a3c348fef82e6d66086194270c2523d1d3aa4676e115a"
+  },
+  "python_ast": "passed",
+  "git_diff_check_exit": 0,
+  "git_diff_check_output": ""
+}

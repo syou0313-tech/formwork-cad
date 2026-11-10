@@ -1,0 +1,397 @@
+ISOLATED_GUARD database=formwork_test_page_gate_20261109_081142_debf72; 253 related cases; connection termination disabled
+...F.F.................................F.FFF.....F..FFFF................ [ 28%]
+....................F................................................... [ 56%]
+...............................................FFFF..................... [ 85%]
+.....................................                                    [100%]
+================================== FAILURES ===================================
+_________________ test_member_source_page_cannot_be_excluded __________________
+tests\test_page_coverage_integration.py:298: in test_member_source_page_cannot_be_excluded
+    assert "部材が紐付く頁" in error["detail"]
+                        ^^^^^^^^^^^^^^^
+E   KeyError: 'detail'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T17:20:21.100491Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage - 200 (14.46ms)", "method": "GET", "path": "/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage", "status_code": 200, "process_time_ms": 14.46, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:21.101538Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T17:20:21.118949Z", "level": "INFO", "name": "src.main", "message": "POST /api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage - 422 (13.30ms)", "method": "POST", "path": "/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage", "status_code": 422, "process_time_ms": 13.3, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:21.118949Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: POST http://test/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage \"HTTP/1.1 422 Unprocessable Entity\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage - 200 (14.46ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 POST /api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage - 422 (13.30ms)
+INFO     httpx:_client.py:1740 HTTP Request: POST http://test/api/projects/56ee4ceb-2e70-427b-938a-d68710273859/drawing-coverage "HTTP/1.1 422 Unprocessable Entity"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ test_second_reviewer_cannot_overwrite_a_concurrently_saved_draft _______
+tests\test_page_coverage_integration.py:359: in test_second_reviewer_cannot_overwrite_a_concurrently_saved_draft
+    assert "確認記録が変わりました" in error["detail"]
+                            ^^^^^^^^^^^^^^^
+E   KeyError: 'detail'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+---------------------------- Captured stdout call -----------------------------
+{"timestamp": "2026-11-09T17:20:25.448406Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (16.85ms)", "method": "GET", "path": "/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage", "status_code": 200, "process_time_ms": 16.85, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:25.448406Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T17:20:25.466178Z", "level": "INFO", "name": "src.main", "message": "GET /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (16.27ms)", "method": "GET", "path": "/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage", "status_code": 200, "process_time_ms": 16.27, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:25.468687Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: GET http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T17:20:25.520517Z", "level": "INFO", "name": "src.main", "message": "POST /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (50.82ms)", "method": "POST", "path": "/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage", "status_code": 200, "process_time_ms": 50.82, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:25.521503Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: POST http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage \"HTTP/1.1 200 OK\""}
+{"timestamp": "2026-11-09T17:20:25.591082Z", "level": "INFO", "name": "src.main", "message": "POST /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 409 (58.39ms)", "method": "POST", "path": "/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage", "status_code": 409, "process_time_ms": 58.39, "client_ip": "127.0.0.1"}
+{"timestamp": "2026-11-09T17:20:25.594865Z", "level": "INFO", "name": "httpx", "message": "HTTP Request: POST http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage \"HTTP/1.1 409 Conflict\""}
+------------------------------ Captured log call ------------------------------
+INFO     src.main:main.py:123 GET /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (16.85ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 GET /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (16.27ms)
+INFO     httpx:_client.py:1740 HTTP Request: GET http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 POST /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 200 (50.82ms)
+INFO     httpx:_client.py:1740 HTTP Request: POST http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage "HTTP/1.1 200 OK"
+INFO     src.main:main.py:123 POST /api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage - 409 (58.39ms)
+INFO     httpx:_client.py:1740 HTTP Request: POST http://test/api/projects/bf9fbe8a-990f-4610-a3ad-bb14456065d3/drawing-coverage "HTTP/1.1 409 Conflict"
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+____________ TestDrawingService.test_save_and_thumbnail_roundtrip _____________
+tests\test_drawings.py:61: in test_save_and_thumbnail_roundtrip
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\339bc55e-03a5-49fc-bb15-d50f73c34a9b'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_additional_image_save_and_thumbnail[plan.webp-WEBP-image/webp] _
+tests\test_drawings.py:100: in test_additional_image_save_and_thumbnail
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\5c7073b0-f923-451c-b316-ff1f5f577e23'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_additional_image_save_and_thumbnail[plan.bmp-BMP-image/bmp] _
+tests\test_drawings.py:100: in test_additional_image_save_and_thumbnail
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\3e4c9e72-8973-478d-8900-ad443199ca9f'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+________ TestDrawingService.test_multipage_tiff_save_and_page_preview _________
+tests\test_drawings.py:112: in test_multipage_tiff_save_and_page_preview
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\d7e96102-be49-48c3-ba43-947af46866af'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+__ TestDrawingService.test_jww_original_is_stored_without_manual_conversion ___
+tests\test_drawings.py:165: in test_jww_original_is_stored_without_manual_conversion
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\93947696-7242-440c-98c0-4cdd4543b779'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+______ TestDrawingService.test_legacy_drawing_is_fully_revalidated_once _______
+tests\test_drawings.py:207: in test_legacy_drawing_is_fully_revalidated_once
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\89c2822a-0e6b-4240-a46e-611f9350f902'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ TestDrawingService.test_legacy_corrupt_image_is_not_trusted_by_stored_page_count _
+tests\test_drawings.py:233: in test_legacy_corrupt_image_is_not_trusted_by_stored_page_count
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\192784d9-3216-42dd-a95e-1ed8e4cc68ff'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+__ TestDrawingService.test_delete_commit_failure_restores_original_and_cache __
+tests\test_drawings.py:253: in test_delete_commit_failure_restores_original_and_cache
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\bb3ce07b-1d8d-45bc-8b6a-4509044d1abd'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_____________ TestDrawingService.test_thumbnail_page_out_of_range _____________
+tests\test_drawings.py:283: in test_thumbnail_page_out_of_range
+    row = await DrawingService.save_upload(
+src\services\drawing_service.py:150: in save_upload
+    await asyncio.to_thread(os.makedirs, dir_path, exist_ok=True)
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\asyncio\threads.py:25: in to_thread
+    return await loop.run_in_executor(None, func_call)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\syou\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py:59: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+<frozen os>:225: in makedirs
+    ???
+E   PermissionError: [WinError 5] アクセスが拒否されました。: './uploads\\drawings\\d4264afb-d91e-4e86-a2a7-c149a612f415'
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+________ test_high_confidence_ai_is_reported_as_unconfirmed_candidate _________
+tests\test_calculation_input_completion.py:118: in test_high_confidence_ai_is_reported_as_unconfirmed_candidate
+    assert result["completion"] == dict(status="partial", calculated_count=1, excluded_count=0, unconfirmed_count=1)
+E   AssertionError: assert {'calculated_...partial', ...} == {'calculated_...med_count': 1}
+E     
+E     Omitting 4 identical items, use -vv to show
+E     Left contains 1 more item:
+E     {'drawing_coverage': {'excluded_page_count': 0,
+E                           'failed_page_count': 0,
+E                           'issues': ['出典図面・頁が不明または範囲外の部材 1件',
+E                                      '確認履歴または部材の出典が残っていますが、照合対象の図面がありません'],...
+E     
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_report_read_excludes_missing_or_latest_error_and_preserves_db[False-False] _
+tests\test_report_input_status_exports.py:79: in test_report_read_excludes_missing_or_latest_error_and_preserves_db
+    assert report["completion"] == dict(status="partial", calculated_count=2,
+E   AssertionError: assert {'calculated_...partial', ...} == {'calculated_...med_count': 1}
+E     
+E     Omitting 4 identical items, use -vv to show
+E     Left contains 1 more item:
+E     {'drawing_coverage': {'excluded_page_count': 0,
+E                           'failed_page_count': 0,
+E                           'issues': ['出典図面・頁が不明または範囲外の部材 1件',
+E                                      '確認履歴または部材の出典が残っていますが、照合対象の図面がありません'],...
+E     
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_report_read_excludes_missing_or_latest_error_and_preserves_db[False-True] _
+tests\test_report_input_status_exports.py:79: in test_report_read_excludes_missing_or_latest_error_and_preserves_db
+    assert report["completion"] == dict(status="partial", calculated_count=2,
+E   AssertionError: assert {'calculated_...partial', ...} == {'calculated_...med_count': 1}
+E     
+E     Omitting 4 identical items, use -vv to show
+E     Left contains 1 more item:
+E     {'drawing_coverage': {'excluded_page_count': 0,
+E                           'failed_page_count': 0,
+E                           'issues': ['出典図面・頁が不明または範囲外の部材 1件',
+E                                      '確認履歴または部材の出典が残っていますが、照合対象の図面がありません'],...
+E     
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_report_read_excludes_missing_or_latest_error_and_preserves_db[True-False] _
+tests\test_report_input_status_exports.py:79: in test_report_read_excludes_missing_or_latest_error_and_preserves_db
+    assert report["completion"] == dict(status="partial", calculated_count=2,
+E   AssertionError: assert {'calculated_...partial', ...} == {'calculated_...med_count': 1}
+E     
+E     Omitting 4 identical items, use -vv to show
+E     Left contains 1 more item:
+E     {'drawing_coverage': {'excluded_page_count': 0,
+E                           'failed_page_count': 0,
+E                           'issues': ['出典図面・頁が不明または範囲外の部材 1件',
+E                                      '確認履歴または部材の出典が残っていますが、照合対象の図面がありません'],...
+E     
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+_ test_report_read_excludes_missing_or_latest_error_and_preserves_db[True-True] _
+tests\test_report_input_status_exports.py:79: in test_report_read_excludes_missing_or_latest_error_and_preserves_db
+    assert report["completion"] == dict(status="partial", calculated_count=2,
+E   AssertionError: assert {'calculated_...partial', ...} == {'calculated_...med_count': 1}
+E     
+E     Omitting 4 identical items, use -vv to show
+E     Left contains 1 more item:
+E     {'drawing_coverage': {'excluded_page_count': 0,
+E                           'failed_page_count': 0,
+E                           'issues': ['出典図面・頁が不明または範囲外の部材 1件',
+E                                      '確認履歴または部材の出典が残っていますが、照合対象の図面がありません'],...
+E     
+E     ...Full output truncated (7 lines hidden), use '-vv' to show
+---------------------------- Captured stdout setup ----------------------------
+DEBUG_FIXTURE: Setting up async_db_engine...
+DEBUG_FIXTURE: Creating extensions/tables...
+DEBUG_FIXTURE: Tables created.
+DEBUG_FIXTURE: Creating session...
+-------------------------- Captured stdout teardown ---------------------------
+DEBUG_FIXTURE: Rolling back session...
+DEBUG_FIXTURE: Tearing down async_db_engine...
+DEBUG_FIXTURE: Engine disposed.
+=========================== short test summary info ===========================
+FAILED tests/test_page_coverage_integration.py::test_member_source_page_cannot_be_excluded
+FAILED tests/test_page_coverage_integration.py::test_second_reviewer_cannot_overwrite_a_concurrently_saved_draft
+FAILED tests/test_drawings.py::TestDrawingService::test_save_and_thumbnail_roundtrip
+FAILED tests/test_drawings.py::TestDrawingService::test_additional_image_save_and_thumbnail[plan.webp-WEBP-image/webp]
+FAILED tests/test_drawings.py::TestDrawingService::test_additional_image_save_and_thumbnail[plan.bmp-BMP-image/bmp]
+FAILED tests/test_drawings.py::TestDrawingService::test_multipage_tiff_save_and_page_preview
+FAILED tests/test_drawings.py::TestDrawingService::test_jww_original_is_stored_without_manual_conversion
+FAILED tests/test_drawings.py::TestDrawingService::test_legacy_drawing_is_fully_revalidated_once
+FAILED tests/test_drawings.py::TestDrawingService::test_legacy_corrupt_image_is_not_trusted_by_stored_page_count
+FAILED tests/test_drawings.py::TestDrawingService::test_delete_commit_failure_restores_original_and_cache
+FAILED tests/test_drawings.py::TestDrawingService::test_thumbnail_page_out_of_range
+FAILED tests/test_calculation_input_completion.py::test_high_confidence_ai_is_reported_as_unconfirmed_candidate
+FAILED tests/test_report_input_status_exports.py::test_report_read_excludes_missing_or_latest_error_and_preserves_db[False-False]
+FAILED tests/test_report_input_status_exports.py::test_report_read_excludes_missing_or_latest_error_and_preserves_db[False-True]
+FAILED tests/test_report_input_status_exports.py::test_report_read_excludes_missing_or_latest_error_and_preserves_db[True-False]
+FAILED tests/test_report_input_status_exports.py::test_report_read_excludes_missing_or_latest_error_and_preserves_db[True-True]
+16 failed, 237 passed, 3 deselected in 246.01s (0:04:06)

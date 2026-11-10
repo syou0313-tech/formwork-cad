@@ -1,0 +1,25 @@
+{
+  "exit_code": 0,
+  "passed": 122,
+  "new_nullable_cases": 6,
+  "warnings": 2,
+  "duration_seconds": 0.93,
+  "isolation": "network none; read-only source; no usable DB endpoint; blank external AI keys",
+  "targets": [
+    "test_tile_field_evidence.py",
+    "test_tile_reading_contract.py",
+    "test_tiled_extraction_service.py"
+  ],
+  "sha256": {
+    "backend/src/services/tiled_extraction_service.py": "09d5795e4b56af093ffe896de8d42e87d9933fc415606dbdd187ac1b26b67035",
+    "backend/tests/test_tile_field_evidence.py": "0cce1c98872af85fbf548feb25d981b0b08766ada14d53b1cc90efff8ab3600d",
+    "backend/tests/test_tile_reading_contract.py": "7c2141b6b1307c5d28fbae826904f3464450a8de30e40af216c9fa71d8942668"
+  },
+  "checks": [
+    "AST passed",
+    "scoped diff --check passed"
+  ],
+  "limits": [
+    "Synthetic only; not full CI or DB/HTTP/Celery"
+  ]
+}

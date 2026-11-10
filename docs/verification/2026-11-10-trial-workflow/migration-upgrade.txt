@@ -1,0 +1,39 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0a01f87cb5cb, initial_from_models_20260413
+INFO  [alembic.runtime.migration] Running upgrade 0a01f87cb5cb -> dd6d6bd14ac5, add_indexes_and_security
+INFO  [alembic.runtime.migration] Running upgrade dd6d6bd14ac5 -> a1b2c3d4e5f6, subscriptions_and_quota
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> 20260513_formwork, add formwork_type and location_type to members
+INFO  [alembic.runtime.migration] Running upgrade 20260513_formwork -> 20260611_bool_defaults, members の boolean 列に server_default false + 既存 NULL バックフィル
+INFO  [alembic.runtime.migration] Running upgrade 20260611_bool_defaults -> 20260612_org_settings, organization_settings テーブル追加（組織別の暗号化設定・Gemini APIキー保管用）
+INFO  [alembic.runtime.migration] Running upgrade 20260612_org_settings -> 20260728_nd_gist, members の 3D 幾何列に ND GIST インデックス追加
+INFO  [alembic.runtime.migration] Running upgrade 20260728_nd_gist -> 20260728_member_schedules, 部材符号表（断面リスト読み取り結果）テーブル追加
+INFO  [alembic.runtime.migration] Running upgrade 20260728_member_schedules -> 20260728_drawings, 図面ファイル保管テーブル追加
+INFO  [alembic.runtime.migration] Running upgrade 20260728_drawings -> 20260728_unit_prices, 単価マスタテーブル追加
+INFO  [alembic.runtime.migration] Running upgrade 20260728_unit_prices -> 20260730_member_source, 部材に図面出所（drawing/page/bbox/AI読取値）を追加
+INFO  [alembic.runtime.migration] Running upgrade 20260730_member_source -> 20260731_drawing_page_roles, 図面に頁役割分類（page_roles）を追加
+INFO  [alembic.runtime.migration] Running upgrade 20260731_drawing_page_roles -> 20260731_bool_defaults_auth, organizations / users / openings の boolean 列に server_default + NULL バックフィル
+INFO  [alembic.runtime.migration] Running upgrade 20260731_bool_defaults_auth -> 20260801_member_props, 部材に properties（JSONB）を追加
+INFO  [alembic.runtime.migration] Running upgrade 20260801_member_props -> 20260802_sched_floor, 符号表を階別断面に対応させる（一意キーへ floor_scope を追加）
+INFO  [alembic.runtime.migration] Running upgrade 20260802_sched_floor -> 20260803_uprice_axes, 単価キーに部位グループの軸を足せるよう item_key を広げる
+INFO  [alembic.runtime.migration] Running upgrade 20260803_uprice_axes -> 20260803_aux_override, 補助項目の数量を人が上書きできるようにする（上書き値・理由・上書き者・日時）
+INFO  [alembic.runtime.migration] Running upgrade 20260803_aux_override -> 20260803_floor_sh, 階に階高（story_height）を持たせる — 支保工の階高区分の入力元
+INFO  [alembic.runtime.migration] Running upgrade 20260803_floor_sh -> 20260803_uprice_labor, 単価に労務比率の列を足す（法定福利費を労務費ベースにするため）
+INFO  [alembic.runtime.migration] Running upgrade 20260803_uprice_labor -> 20260803_approval_lock, 承認の不変性 — 承認由来ロックの分離と、安全率適用前の元値の保持
+INFO  [alembic.runtime.migration] Running upgrade 20260803_approval_lock -> 20260803_operation_logs, 人手修正の監査ログ（operation_logs）を正式なテーブルとして作る
+INFO  [alembic.runtime.migration] Running upgrade 20260803_operation_logs -> 20260803_calc_stale, 再計算が必要な状態（stale）を案件単位で持つ — 2026-08-03 段階4-6
+INFO  [alembic.runtime.migration] Running upgrade 20260803_calc_stale -> 20260803_users_email_uq, users.email に一意制約 + invitations.allow_transfer（2社目投入の前提・段階5-1）
+INFO  [alembic.runtime.migration] Running upgrade 20260803_users_email_uq -> 20260803_bg_task_org, background_tasks に organization_id を足してテナント境界を引く
+INFO  [alembic.runtime.migration] Running upgrade 20260803_bg_task_org -> 20260804_invite_hardening, メールの大小無視一意化 + 転籍の記録 + 転籍受諾の試行回数（段階5-確定）
+INFO  [alembic.runtime.migration] Running upgrade 20260804_invite_hardening -> 20260806_review_source, 人が立てた要レビューの出所列（members.review_source）
+INFO  [alembic.runtime.migration] Running upgrade 20260806_review_source -> 20260806_bottom_face_policy, 耐圧盤・土間の底面型枠ポリシー列（members.bottom_face_policy）
+INFO  [alembic.runtime.migration] Running upgrade 20260806_bottom_face_policy -> 20260806_org_audit_logs, 案件削除に耐える組織スコープの監査証跡（org_audit_logs）
+INFO  [alembic.runtime.migration] Running upgrade 20260806_org_audit_logs -> 20260807_opening_shape, 開口の形状（円形）対応列（openings.shape / openings.diameter）
+INFO  [alembic.runtime.migration] Running upgrade 20260807_opening_shape -> 20260810_quantity_basis, 拾いの基準（設計図/施工図）と現場紐付け（projects.quantity_basis / related_project_id）
+INFO  [alembic.runtime.migration] Running upgrade 20260810_quantity_basis -> 20260812_uprice_prod, 単価に歩掛の列を足す（労務費を制度の算出式にするため）
+INFO  [alembic.runtime.migration] Running upgrade 20260812_uprice_prod -> 20260826_drawing_validation, 図面原本の完全検証バージョンとSHA-256を保存する
+INFO  [alembic.runtime.migration] Running upgrade 20260826_drawing_validation -> 20260827_active_calculation_task, 同一組織・案件の走行中積算taskを1件に制限する
+INFO  [alembic.runtime.migration] Running upgrade 20260827_active_calculation_task -> 20260831_staged_import_sessions, 段階AI取込のセッション・候補・タイル再開点を追加する
+INFO  [alembic.runtime.migration] Running upgrade 20260831_staged_import_sessions -> 20261110_persistent_ai_budget, Persistent opt-in AI budget reservation ledger; no live transport enabled.
+INFO  [alembic.runtime.migration] Running upgrade 20261110_persistent_ai_budget -> 20261110_preflight_dispatch, Synthetic preflight fixture record; never production consent.
+INFO  [alembic.runtime.migration] Running upgrade 20261110_preflight_dispatch -> 20261110_local_trial_workflow, Persist manually selected local trial preparation, consent and budget scope.
