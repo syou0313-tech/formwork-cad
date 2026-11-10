@@ -1,0 +1,292 @@
+{
+  "started_at_utc": "2026-11-10T07:28:37.347757+00:00",
+  "prefix": "fwrecov-e2e-e3c043a8",
+  "image_tag": "formwork-cad-backend:trial-live-fixed-20261110",
+  "containers": {
+    "api-a": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 1082,
+      "suspicious_log_lines": []
+    },
+    "worker-a": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 177,
+      "suspicious_log_lines": [
+        "[2026-11-10 07:29:19,325: ERROR/ForkPoolWorker-2] Excel export failed: 'Settings' object has no attribute 'database_url'",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "[2026-11-10 07:29:19,345: ERROR/MainProcess] Pool callback raised exception: ValueError('Exception information must include the exception type')",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):"
+      ]
+    }
+  },
+  "phases": {
+    "A": {
+      "live_enabled": false,
+      "http": [
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/c121254e-c451-4d25-8e42-f2bfb1516892/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/95a0fc0d-c4de-4264-87e3-9d2d50d2186b/calculation/recalc",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/95a0fc0d-c4de-4264-87e3-9d2d50d2186b/calculation/recalc",
+          "status": 202
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects/95a0fc0d-c4de-4264-87e3-9d2d50d2186b/calculation?mode=standard",
+          "status": 200
+        }
+      ],
+      "health": {
+        "status": "healthy",
+        "db": "connected"
+      },
+      "alembic_version": "20261110_local_trial_workflow",
+      "versions": {
+        "celery": "5.3.6",
+        "kombu": "5.6.2",
+        "billiard": "4.3.2",
+        "amqp": "5.4.2",
+        "redis": "5.0.1",
+        "vine": "5.1.0",
+        "sqlalchemy": "2.0.25",
+        "asyncpg": "0.29.0",
+        "fastapi": "0.109.0"
+      },
+      "pool": {
+        "implementation": "celery.concurrency.prefork:TaskPool",
+        "max-concurrency": 2,
+        "processes": [
+          21,
+          22
+        ]
+      },
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute"
+      ],
+      "member_posts": [
+        {
+          "name": "C1",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C2",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C3",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C4",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "G1",
+          "type": "GIR",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "G2",
+          "type": "GIR",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "S1",
+          "type": "SLB",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "W1",
+          "type": "WAL",
+          "status": 200,
+          "detail": null
+        }
+      ],
+      "members_in_db": 8,
+      "recalc": [
+        {
+          "round": 1,
+          "post_status": 202,
+          "accepted": {
+            "message": "再計算タスクを受け付けました",
+            "task_id": "17f878e2-0c6a-4a8b-85e8-10a38a61714f",
+            "celery_task_id": "a4cb88a8-0cb2-4d97-88ca-a161f26db4db",
+            "status": "ACCEPTED"
+          },
+          "seconds": 3.0,
+          "final_http_status": {
+            "id": "17f878e2-0c6a-4a8b-85e8-10a38a61714f",
+            "status": "COMPLETED",
+            "result": {
+              "mode": "optimized_batch",
+              "status": "success",
+              "message": "計算完了",
+              "progress": 100,
+              "estimation_a": {
+                "calculated": 8,
+                "total_formwork": 111.81
+              },
+              "stale_cleared": true,
+              "execution_time_ms": 2108,
+              "cache_ineligible_count": 0
+            },
+            "error": null,
+            "created_at": "2026-11-10T07:29:12.762927+00:00",
+            "updated_at": "2026-11-10T07:29:15.539941+00:00"
+          },
+          "db_row": "COMPLETED||100|計算完了"
+        },
+        {
+          "round": 2,
+          "post_status": 202,
+          "accepted": {
+            "message": "再計算タスクを受け付けました",
+            "task_id": "a04fe358-83ae-41ce-ac37-508c6667c97a",
+            "celery_task_id": "2476a787-3a76-4676-a4ac-12b29c0c217e",
+            "status": "ACCEPTED"
+          },
+          "seconds": 1.0,
+          "final_http_status": {
+            "id": "a04fe358-83ae-41ce-ac37-508c6667c97a",
+            "status": "COMPLETED",
+            "result": {
+              "mode": "skipped",
+              "status": "success",
+              "message": "計算完了",
+              "progress": 100,
+              "estimation_a": {
+                "calculated": 8,
+                "total_formwork": 111.81
+              },
+              "stale_cleared": false,
+              "execution_time_ms": 50,
+              "cache_ineligible_count": 0
+            },
+            "error": null,
+            "created_at": "2026-11-10T07:29:16.307654+00:00",
+            "updated_at": "2026-11-10T07:29:16.556947+00:00"
+          },
+          "db_row": "COMPLETED||100|計算完了"
+        }
+      ],
+      "calculation_get_status": 200,
+      "calculation_summary": {
+        "total_formwork_area": 111.81,
+        "total_concrete_volume": 15.543,
+        "mode": "standard",
+        "project_id": "95a0fc0d-c4de-4264-87e3-9d2d50d2186b"
+      },
+      "db_counts": {
+        "background_tasks_completed": "2",
+        "calculation_reasons": "85",
+        "calculation_histories": "0",
+        "snapshots": "2"
+      }
+    }
+  },
+  "real_provider_requests": 0,
+  "customer_files_used": false,
+  "public_stack_touched": false,
+  "image_id": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+  "db_image_id": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+  "redis_image_id": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+  "public_before": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+    "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+    "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+  },
+  "source_file_count": 421,
+  "fixed_matches_worktree_before": true,
+  "frozen_matches_fixed": true,
+  "network_internal": true,
+  "error": "RuntimeError: command failed (1): docker exec fwrecov-e2e-e3c043a8-api-a python -B e2e_support.py ...    out[\"state\"] = handle.state\n                   ^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/result.py\", line 503, in state\n    return self._get_task_meta()['status']\n           ^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/result.py\", line 442, in _get_task_meta\n    return self._maybe_set_cache(self.backend.get_task_meta(self.id))\n                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/backends/base.py\", line 608, in get_task_meta\n    meta = self._get_task_meta_for(task_id)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/backends/base.py\", line 998, in _get_task_meta_for\n    return self.decode_result(meta)\n           ^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/backends/base.py\", line 425, in decode_result\n    return self.meta_from_decoded(self.decode(payload))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/backends/base.py\", line 421, in meta_from_decoded\n    meta['result'] = self.exception_to_python(meta['result'])\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.11/site-packages/celery/backends/base.py\", line 356, in exception_to_python\n    raise ValueError(\"Exception infor",
+  "frozen_unchanged": true,
+  "fixed_matches_worktree_after": true,
+  "cleanup": {
+    "containers_left": [],
+    "networks_left": [],
+    "workspace_removed": true
+  },
+  "public_after": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+    "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+    "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+  },
+  "public_unchanged": true,
+  "image_tag_still_matches": true,
+  "finished_at_utc": "2026-11-10T07:29:26.252732+00:00"
+}

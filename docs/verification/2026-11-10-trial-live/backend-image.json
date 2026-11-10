@@ -1,0 +1,9 @@
+{
+  "image_id": "sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+  "image_sources_match_frozen": true,
+  "files": 223,
+  "python": "3.11.18",
+  "pypdf": "7.0.0",
+  "pip_check_exit_code": 0,
+  "build_exit_code": 0
+}

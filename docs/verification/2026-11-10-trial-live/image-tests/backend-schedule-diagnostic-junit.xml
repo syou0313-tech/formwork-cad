@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.378" timestamp="2026-11-09T22:12:27.051343+00:00" hostname="402c418b8f63"><testcase classname="tests.test_member_schedules.TestScheduleGapSurvivesCalculation" name="test_confirmed_member_stops_being_flagged" time="1.135"><failure message="fastapi.exceptions.HTTPException: 422: 入力を確認できません: 寸法候補の採用区分と対象寸法の対応 / 高さの読取根拠 / level.center">tests/test_member_schedules.py:633: in test_confirmed_member_stops_being_flagged
+    confirm_input(c1, confirmer_id, basis)
+src/services/member_input_review.py:165: in confirm_input
+    raise HTTPException(status_code=422, detail="入力を確認できません: " + " / ".join(state["issues"]))
+E   fastapi.exceptions.HTTPException: 422: 入力を確認できません: 寸法候補の採用区分と対象寸法の対応 / 高さの読取根拠 / level.center</failure></testcase></testsuite></testsuites>

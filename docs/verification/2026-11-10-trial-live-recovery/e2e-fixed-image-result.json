@@ -1,0 +1,561 @@
+{
+  "started_at_utc": "2026-11-10T07:29:54.884257+00:00",
+  "prefix": "fwrecov-e2e-f1b38f51",
+  "image_tag": "formwork-cad-backend:trial-live-fixed-20261110",
+  "containers": {
+    "worker-a": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 188,
+      "suspicious_log_lines": [
+        "[2026-11-10 07:30:43,800: ERROR/ForkPoolWorker-2] Excel export failed: 'Settings' object has no attribute 'database_url'",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "[2026-11-10 07:30:43,822: ERROR/MainProcess] Pool callback raised exception: ValueError('Exception information must include the exception type')",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):"
+      ]
+    },
+    "api-a": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 1240,
+      "suspicious_log_lines": []
+    },
+    "worker-b": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 97,
+      "suspicious_log_lines": []
+    },
+    "api-b": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 1846,
+      "suspicious_log_lines": []
+    }
+  },
+  "phases": {
+    "A": {
+      "live_enabled": false,
+      "http": [
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/members",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/70b5c9be-2be0-4111-9086-d27eb25f3c47/calculation/recalc",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/70b5c9be-2be0-4111-9086-d27eb25f3c47/calculation/recalc",
+          "status": 202
+        },
+        {
+          "method": "GET",
+          "path": "/api/projects/70b5c9be-2be0-4111-9086-d27eb25f3c47/calculation?mode=standard",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/70b5c9be-2be0-4111-9086-d27eb25f3c47/calculation/recalc",
+          "status": 202
+        }
+      ],
+      "health": {
+        "status": "healthy",
+        "db": "connected"
+      },
+      "alembic_version": "20261110_local_trial_workflow",
+      "versions": {
+        "celery": "5.3.6",
+        "kombu": "5.6.2",
+        "billiard": "4.3.2",
+        "amqp": "5.4.2",
+        "redis": "5.0.1",
+        "vine": "5.1.0",
+        "sqlalchemy": "2.0.25",
+        "asyncpg": "0.29.0",
+        "fastapi": "0.109.0"
+      },
+      "pool": {
+        "implementation": "celery.concurrency.prefork:TaskPool",
+        "max-concurrency": 2,
+        "processes": [
+          20,
+          21
+        ]
+      },
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute"
+      ],
+      "member_posts": [
+        {
+          "name": "C1",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C2",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C3",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "C4",
+          "type": "COL",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "G1",
+          "type": "GIR",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "G2",
+          "type": "GIR",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "S1",
+          "type": "SLB",
+          "status": 200,
+          "detail": null
+        },
+        {
+          "name": "W1",
+          "type": "WAL",
+          "status": 200,
+          "detail": null
+        }
+      ],
+      "members_in_db": 8,
+      "recalc": [
+        {
+          "round": 1,
+          "post_status": 202,
+          "accepted": {
+            "message": "再計算タスクを受け付けました",
+            "task_id": "648c3fcb-a050-4364-afef-4805b39fb0ca",
+            "celery_task_id": "de65e3cf-d168-4bfe-9726-a05b41543425",
+            "status": "ACCEPTED"
+          },
+          "seconds": 5.2,
+          "final_http_status": {
+            "id": "648c3fcb-a050-4364-afef-4805b39fb0ca",
+            "status": "COMPLETED",
+            "result": {
+              "mode": "optimized_batch",
+              "status": "success",
+              "message": "計算完了",
+              "progress": 100,
+              "estimation_a": {
+                "calculated": 8,
+                "total_formwork": 111.81
+              },
+              "stale_cleared": true,
+              "execution_time_ms": 3347,
+              "cache_ineligible_count": 0
+            },
+            "error": null,
+            "created_at": "2026-11-10T07:30:33.996037+00:00",
+            "updated_at": "2026-11-10T07:30:39.101630+00:00"
+          },
+          "db_row": "COMPLETED||100|計算完了"
+        },
+        {
+          "round": 2,
+          "post_status": 202,
+          "accepted": {
+            "message": "再計算タスクを受け付けました",
+            "task_id": "74c6e48e-7bf9-4edd-a7bf-64cf0d41af28",
+            "celery_task_id": "0beafe0b-5643-4e4d-98a0-c15927b6cb17",
+            "status": "ACCEPTED"
+          },
+          "seconds": 1.0,
+          "final_http_status": {
+            "id": "74c6e48e-7bf9-4edd-a7bf-64cf0d41af28",
+            "status": "COMPLETED",
+            "result": {
+              "mode": "skipped",
+              "status": "success",
+              "message": "計算完了",
+              "progress": 100,
+              "estimation_a": {
+                "calculated": 8,
+                "total_formwork": 111.81
+              },
+              "stale_cleared": false,
+              "execution_time_ms": 98,
+              "cache_ineligible_count": 0
+            },
+            "error": null,
+            "created_at": "2026-11-10T07:30:40.063768+00:00",
+            "updated_at": "2026-11-10T07:30:40.533830+00:00"
+          },
+          "db_row": "COMPLETED||100|計算完了"
+        }
+      ],
+      "calculation_get_status": 200,
+      "calculation_summary": {
+        "total_formwork_area": 111.81,
+        "total_concrete_volume": 15.543,
+        "mode": "standard",
+        "project_id": "70b5c9be-2be0-4111-9086-d27eb25f3c47"
+      },
+      "db_counts": {
+        "background_tasks_completed": "2",
+        "calculation_reasons": "85",
+        "calculation_histories": "0",
+        "snapshots": "2"
+      },
+      "export_project_excel": {
+        "task": "export_project_excel",
+        "celery_task_id": "52e8f11d-a77a-4ca8-8115-3823c17c9b68",
+        "exception_type": "ValueError",
+        "exception": "Exception information must include the exception type",
+        "state_read_error": "ValueError: Exception information must include the exception type"
+      },
+      "local_trial_noop": {
+        "task": "local_trial.execute",
+        "celery_task_id": "d3757c1b-6dd7-4d39-8294-348fe888ade7",
+        "succeeded_in_worker_log": true
+      },
+      "recalc_after_failed_task": {
+        "post_status": 202,
+        "final_status": "COMPLETED",
+        "result": {
+          "mode": "skipped",
+          "status": "success",
+          "message": "計算完了",
+          "progress": 100,
+          "estimation_a": {
+            "calculated": 8,
+            "total_formwork": 111.81
+          },
+          "stale_cleared": false,
+          "execution_time_ms": 76,
+          "cache_ineligible_count": 0
+        }
+      },
+      "pool_after": [
+        20,
+        21
+      ],
+      "worker_task_log": [
+        "[2026-11-10 07:30:34,368: INFO/MainProcess] Task calculate_project_geometries[de65e3cf-d168-4bfe-9726-a05b41543425] received",
+        "[2026-11-10 07:30:39,129: INFO/ForkPoolWorker-2] Task calculate_project_geometries[de65e3cf-d168-4bfe-9726-a05b41543425] succeeded in 4.75960779102752s: {'status': 'success', 'project_id': '70b5c9be-2be0-4111-9086-d27eb25f3c47', 'result': {'status': 'success',",
+        "[2026-11-10 07:30:40,153: INFO/MainProcess] Task calculate_project_geometries[0beafe0b-5643-4e4d-98a0-c15927b6cb17] received",
+        "[2026-11-10 07:30:40,578: INFO/ForkPoolWorker-2] Task calculate_project_geometries[0beafe0b-5643-4e4d-98a0-c15927b6cb17] succeeded in 0.4237129190005362s: {'status': 'success', 'project_id': '70b5c9be-2be0-4111-9086-d27eb25f3c47', 'result': {'status': 'cache_h",
+        "[2026-11-10 07:30:42,736: INFO/MainProcess] Task export_project_excel[52e8f11d-a77a-4ca8-8115-3823c17c9b68] received",
+        "[2026-11-10 07:30:45,967: INFO/MainProcess] Task local_trial.execute[d3757c1b-6dd7-4d39-8294-348fe888ade7] received",
+        "[2026-11-10 07:30:46,079: INFO/ForkPoolWorker-2] Task local_trial.execute[d3757c1b-6dd7-4d39-8294-348fe888ade7] succeeded in 0.1100252729956992s: None",
+        "[2026-11-10 07:30:51,220: INFO/MainProcess] Task calculate_project_geometries[b45900fa-dc40-425c-844e-dd9714e8f0fa] received",
+        "[2026-11-10 07:30:51,913: INFO/ForkPoolWorker-2] Task calculate_project_geometries[b45900fa-dc40-425c-844e-dd9714e8f0fa] succeeded in 0.6742506219889037s: {'status': 'success', 'project_id': '70b5c9be-2be0-4111-9086-d27eb25f3c47', 'result': {'status': 'cache_h"
+      ],
+      "pool_children_seen": [
+        "ForkPoolWorker-2"
+      ],
+      "status": "passed"
+    },
+    "B": {
+      "live_enabled": true,
+      "env_ai_keys_empty": true,
+      "provider_key": "synthetic organization setting in disposable DB",
+      "runs": [
+        {
+          "region_count": 1,
+          "api_http": [
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preview",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/39438fef-0eeb-42a7-9de9-ed7775570fce/images/0",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/39438fef-0eeb-42a7-9de9-ed7775570fce/approval",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/39438fef-0eeb-42a7-9de9-ed7775570fce/execute",
+              "status": 202
+            }
+          ],
+          "final_status": "review_ready",
+          "quantity_adoption": false,
+          "synthetic_transport_calls": 3,
+          "expected_calls": 3,
+          "transport_models": [
+            "claude-fable-5-1",
+            "claude-fable-5-1",
+            "claude-sonnet-5-5"
+          ],
+          "transport_pids": [
+            21
+          ],
+          "image_digests_match": true,
+          "payload_digests_match": true,
+          "database": {
+            "status": "review_ready",
+            "attempt_count": 3,
+            "manifest_calls": 3,
+            "attempt_states": [
+              "estimated",
+              "estimated",
+              "estimated"
+            ],
+            "committed_usd": "22.839680000000000000000000",
+            "quantity_adoption": false,
+            "member_count": 8,
+            "payload_digests": [
+              "e60933b3ba6cc9e9930de490de0de9819e0c2a5df83c5acd2abd3b158cb94d13",
+              "9a06943bb7bca52e962c838d4d9d4933f62c8c6974c6c441354f99f3232e940c",
+              "e6b87e3bd37f8961bd41b0641990b261adb891a191e474613e0df0a218e2a278"
+            ]
+          },
+          "duplicate_delivery_additional_calls": 0
+        },
+        {
+          "region_count": 4,
+          "api_http": [
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preview",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/images/0",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/images/1",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/images/2",
+              "status": 200
+            },
+            {
+              "method": "GET",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/images/3",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/approval",
+              "status": 200
+            },
+            {
+              "method": "POST",
+              "path": "/api/floors/fa95b798-8279-41e6-abcf-520c1758b12b/local-trial-preparations/6932af04-2603-445e-95b2-451b31b77ccd/execute",
+              "status": 202
+            }
+          ],
+          "final_status": "review_ready",
+          "quantity_adoption": false,
+          "synthetic_transport_calls": 12,
+          "expected_calls": 12,
+          "transport_models": [
+            "claude-fable-5-1",
+            "claude-fable-5-1",
+            "claude-sonnet-5-5",
+            "claude-fable-5-1",
+            "claude-fable-5-1",
+            "claude-sonnet-5-5",
+            "claude-fable-5-1",
+            "claude-fable-5-1",
+            "claude-sonnet-5-5",
+            "claude-fable-5-1",
+            "claude-fable-5-1",
+            "claude-sonnet-5-5"
+          ],
+          "transport_pids": [
+            21
+          ],
+          "image_digests_match": true,
+          "payload_digests_match": true,
+          "database": {
+            "status": "review_ready",
+            "attempt_count": 12,
+            "manifest_calls": 12,
+            "attempt_states": [
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated",
+              "estimated"
+            ],
+            "committed_usd": "91.358720000000000000000000",
+            "quantity_adoption": false,
+            "member_count": 8,
+            "payload_digests": [
+              "e93d600dbe949df9fa1cb431ddf2ec4fe3ba4283279ba285acbdf2a6d8aa8d52",
+              "1da3d52e1bba2fd9b6885c601e8d6b63321349ca81fad98a382db49283d0477d",
+              "0281cb0ea681d93aa911be5f23b2029787ea1f16d319232e8319d39c035dab7a",
+              "a4ef420a999948b619871741296907357d4bc7e7971a0af2101a9d4022e0e02b",
+              "bf21ddef4ca8cecf0591bd4155322a913e004e7d88ebe6af76ed396a37727ffb",
+              "4933f84156cebdb160eaca6a63d3cabf204744da8bbe31cc57af1a7f8fbd0796",
+              "d8d26735919bef7be964670699586f145e30edd9fbc6906d49b9a738c796e3ea",
+              "42dd24cca995d56c5cb8fccb4a9b55376c16ad4d21092df261107d1444d0e1c9",
+              "0219a2fef8ccccaf1815e3b362f9b4fdd57ae60f959d500fde41b688a30fde98",
+              "b1a28b99c2216c286d832b54a14ad3cde4968a91a8bf1600d802597f62485a1f",
+              "3a9dcffd941b50f8a6c769ec8d6eeaaab3d2a341f7c6fc9b5e5d07233e39879c",
+              "c2ad17d9d6976de887641295763558397c007e323949949ce910c3c7d5dbade0"
+            ]
+          },
+          "duplicate_delivery_additional_calls": 0
+        }
+      ],
+      "health": {
+        "status": "healthy",
+        "db": "connected"
+      },
+      "pool": {
+        "implementation": "celery.concurrency.prefork:TaskPool",
+        "max-concurrency": 2,
+        "processes": [
+          20,
+          21
+        ]
+      },
+      "transport_pids_are_pool_children": true,
+      "worker_task_log": [
+        "[2026-11-10 07:31:17,206: INFO/MainProcess] Task local_trial.execute[4773e40d-90af-4bfc-9db5-278714048890] received",
+        "[2026-11-10 07:31:17,927: INFO/ForkPoolWorker-2] Task local_trial.execute[4773e40d-90af-4bfc-9db5-278714048890] succeeded in 0.7172652739682235s: None",
+        "[2026-11-10 07:31:22,198: INFO/MainProcess] Task local_trial.execute[754c32a9-0fbb-489d-8ecf-1fbf4e5ff459] received",
+        "[2026-11-10 07:31:22,340: INFO/ForkPoolWorker-2] Task local_trial.execute[754c32a9-0fbb-489d-8ecf-1fbf4e5ff459] succeeded in 0.13661926495842636s: None",
+        "[2026-11-10 07:31:27,543: INFO/MainProcess] Task local_trial.execute[2a41c598-be9d-409c-a710-c3ef21511bb8] received",
+        "[2026-11-10 07:31:28,555: INFO/ForkPoolWorker-2] Task local_trial.execute[2a41c598-be9d-409c-a710-c3ef21511bb8] succeeded in 1.0107894490356557s: None",
+        "[2026-11-10 07:31:31,770: INFO/MainProcess] Task local_trial.execute[906f51fa-94e0-487e-802f-3331a27043d1] received",
+        "[2026-11-10 07:31:31,921: INFO/ForkPoolWorker-2] Task local_trial.execute[906f51fa-94e0-487e-802f-3331a27043d1] succeeded in 0.1500132160144858s: None"
+      ],
+      "status": "passed"
+    }
+  },
+  "real_provider_requests": 0,
+  "customer_files_used": false,
+  "public_stack_touched": false,
+  "image_id": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+  "db_image_id": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+  "redis_image_id": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+  "public_before": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+    "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+    "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+  },
+  "source_file_count": 421,
+  "fixed_matches_worktree_before": true,
+  "frozen_matches_fixed": true,
+  "network_internal": true,
+  "frozen_unchanged": true,
+  "fixed_matches_worktree_after": true,
+  "cleanup": {
+    "containers_left": [],
+    "networks_left": [],
+    "workspace_removed": true
+  },
+  "public_after": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+    "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+    "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+  },
+  "public_unchanged": true,
+  "image_tag_still_matches": true,
+  "finished_at_utc": "2026-11-10T07:31:44.465040+00:00"
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="3" skipped="0" tests="3" time="2.520" timestamp="2026-11-09T22:03:38.637778+00:00" hostname="0239bbef4228"><testcase classname="tests.test_export_api.TestMLITExport" name="test_mlit_uses_adopted_area_rule" time="0.744"><failure message="AssertionError: {&quot;error&quot;:{&quot;code&quot;:&quot;PROJECT_NOT_CALCULATED&quot;,&quot;message&quot;:&quot;このプロジェクトは未計算です（3部材すべて数量が未保存）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（C1）。ロックを解除してから積算を実行してください。積算を実行してから出力してください（出力時に自動で計算はしません。いつ確定した数量かが分からなくなるためです）&quot;,&quot;details&quot;:{&quot;project_id&quot;:&quot;e14edfcf-5f8b-420f-943e-55f68dbcf0b2&quot;,&quot;member_count&quot;:3,&quot;missing_count&quot;:3,&quot;missing_members&quot;:[&quot;C1&quot;,&quot;C2&quot;,&quot;M1&quot;],&quot;locked_count&quot;:1,&quot;locked_members&quot;:[&quot;C1&quot;],&quot;approval_frozen_count&quot;:0,&quot;approval_frozen_members&quot;:[]}}}&#10;assert 409 == 200&#10; +  where 409 = &lt;Response [409 Conflict]&gt;.status_code">tests/test_export_api.py:343: in test_mlit_uses_adopted_area_rule
+    assert resp.status_code == 200, resp.text
+E   AssertionError: {"error":{"code":"PROJECT_NOT_CALCULATED","message":"このプロジェクトは未計算です（3部材すべて数量が未保存）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（C1）。ロックを解除してから積算を実行してください。積算を実行してから出力してください（出力時に自動で計算はしません。いつ確定した数量かが分からなくなるためです）","details":{"project_id":"e14edfcf-5f8b-420f-943e-55f68dbcf0b2","member_count":3,"missing_count":3,"missing_members":["C1","C2","M1"],"locked_count":1,"locked_members":["C1"],"approval_frozen_count":0,"approval_frozen_members":[]}}}
+E   assert 409 == 200
+E    +  where 409 = &lt;Response [409 Conflict]&gt;.status_code</failure></testcase><testcase classname="tests.test_export_api.TestAuditReportSingleSource" name="test_detail_total_equals_cover_total" time="0.672"><failure message="src.services.quantity_read_service.ProjectNotCalculatedError: 未計算の部材が 1/3 件あります（W1）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（W1）。ロックを解除してから積算を実行してください">tests/test_export_api.py:471: in test_detail_total_equals_cover_total
+    data = await AuditReportService.build_report_data(
+src/services/audit_report_service.py:144: in build_report_data
+    calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+src/services/quantity_read_service.py:310: in read_project_quantities
+    QuantityReadService._raise_not_calculated(
+src/services/quantity_read_service.py:445: in _raise_not_calculated
+    raise ProjectNotCalculatedError(
+E   src.services.quantity_read_service.ProjectNotCalculatedError: 未計算の部材が 1/3 件あります（W1）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（W1）。ロックを解除してから積算を実行してください</failure></testcase><testcase classname="tests.test_export_api.TestApprovedProjectReportsFrozenQuantity" name="test_estimation_a_member_includes_safety_factor" time="0.669"><failure message="src.services.quantity_read_service.ProjectNotCalculatedError: 未計算の部材が 1/3 件あります（W1）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（W1）。ロックを解除してから積算を実行してください">tests/test_export_api.py:1068: in test_estimation_a_member_includes_safety_factor
+    before = await AuditReportService.build_report_data(
+src/services/audit_report_service.py:144: in build_report_data
+    calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+src/services/quantity_read_service.py:310: in read_project_quantities
+    QuantityReadService._raise_not_calculated(
+src/services/quantity_read_service.py:445: in _raise_not_calculated
+    raise ProjectNotCalculatedError(
+E   src.services.quantity_read_service.ProjectNotCalculatedError: 未計算の部材が 1/3 件あります（W1）。ロック（人が確定）中のため積算しても数量が入らない部材が1件あります（W1）。ロックを解除してから積算を実行してください</failure></testcase></testsuite></testsuites>

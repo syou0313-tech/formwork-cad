@@ -1,0 +1,84 @@
+{
+  "label": "t-plus-69min",
+  "at_utc": "2026-11-10T09:43:09.081811+00:00",
+  "services": {
+    "backend": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "celery": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "frontend": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "db": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "redis": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "ngrok": {
+      "same_container": true,
+      "same_start": true,
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    }
+  },
+  "health": {
+    "backend": 200,
+    "frontend_proxy": 200,
+    "public": 200
+  },
+  "celery_from_api_container": {
+    "nodes": 1,
+    "pong": true,
+    "active": 0,
+    "reserved": 0
+  },
+  "log_scan": {
+    "backend": {
+      "tracebacks": 0,
+      "version_mismatch": 0,
+      "error_lines": 0
+    },
+    "celery": {
+      "tracebacks": 0,
+      "version_mismatch": 0,
+      "error_lines": 0
+    },
+    "frontend": {
+      "tracebacks": 0,
+      "version_mismatch": 0,
+      "error_lines": 0
+    }
+  },
+  "project_labelled_containers": 6,
+  "stable": true
+}

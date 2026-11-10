@@ -1,0 +1,44 @@
+{
+ "started_at_utc": "2026-11-10T07:29:54.884257+00:00",
+ "prefix": "fwrecov-e2e-f1b38f51",
+ "image_tag": "formwork-cad-backend:trial-live-fixed-20261110",
+ "real_provider_requests": 0,
+ "customer_files_used": false,
+ "public_stack_touched": false,
+ "image_id": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+ "db_image_id": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+ "redis_image_id": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+ "public_before": {
+  "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+  "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+  "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+  "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+  "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+ },
+ "source_file_count": 421,
+ "fixed_matches_worktree_before": true,
+ "frozen_matches_fixed": true,
+ "network_internal": true,
+ "frozen_unchanged": true,
+ "fixed_matches_worktree_after": true,
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "workspace_removed": true
+ },
+ "public_after": {
+  "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+  "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+  "formwork-backend-dev": "2026-11-09T22:27:53.875150819Z sha256:795c5e1aa27f5aa6b5825d329fe90b5c46d107cae3294e880a41f624de7ef6f6",
+  "formwork-frontend-dev": "2026-11-09T00:17:29.870780264Z sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+  "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c"
+ },
+ "public_unchanged": true,
+ "image_tag_still_matches": true,
+ "finished_at_utc": "2026-11-10T07:31:44.465040+00:00",
+ "phase_status": {
+  "A": "passed",
+  "B": "passed"
+ }
+}
+exit=0

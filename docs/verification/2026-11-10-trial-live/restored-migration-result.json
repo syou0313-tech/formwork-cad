@@ -1,0 +1,85 @@
+{
+  "backup_sha256": "aa50ed46938021e143f5ff45e3eed5d40b7ee5cd09c510066586172769bf8fd0",
+  "migration_hashes": {
+    "alembic/env.py": "a565d66d018ea076ae00b626c41d720eabf0a620a11ddeb0ac1624eea050e997",
+    "alembic/versions/20260413_initial_from_models_20260413_0a01f87cb5cb.py": "4d91fb0ef9aa2cbcf7c164d16f8b5fa41a146f809ef1f0e81b149da6a1f72cae",
+    "alembic/versions/20260420_add_indexes_and_security_dd6d6bd14ac5.py": "bef910f96403b34c5b2fcab7a487ba212d101cd5bff2c28d70f9ec50686f60bb",
+    "alembic/versions/20260421_subscriptions_and_quota_a1b2c3d4e5f6.py": "8079c3bfd3f543c27b480d77a1f0202f0416f0309c0d686b872e987be842ca56",
+    "alembic/versions/20260513_add_formwork_classification.py": "d6c2721655bd516bace688c7f1e937da736e04c86ff4aa87b3d2f4f6eab68ba8",
+    "alembic/versions/20260611_bool_defaults_backfill.py": "6c0710ca4d0369033f99bcd51acdd0b1e7e092a71f3359157c254da01685d4b7",
+    "alembic/versions/20260612_org_settings.py": "05b5c188798f743d9324f58d78377c39e94b2e1b9ffbb1b35a98946ca193a3f4",
+    "alembic/versions/20260728_drawings.py": "874d45705dd74660c7194a294163ac0c2a37fa05c156de55d5a2a7a6ea903fbd",
+    "alembic/versions/20260728_member_schedules.py": "27d9e075c4b03052161b53e90fee8098205730f0857b5e358d554e73c88396d1",
+    "alembic/versions/20260728_spatial_nd_gist.py": "daf7b988814afb38374ecaab346b026aeddf6eeb60a6cdda790cda139d304785",
+    "alembic/versions/20260728_unit_prices.py": "a2fb0e91ffac303e36cd8c508eb148a1d51e9859a8127379a172fb443b62f30f",
+    "alembic/versions/20260730_member_source_provenance.py": "19f1a30f2d09a13a965f6f6523ccdb10462093066065a5b9075a52069260620f",
+    "alembic/versions/20260731_bool_defaults_auth.py": "52ca7596b9e11fe831d5c7628ed2480ce0a681f58428281f2aaf18ef11b237b7",
+    "alembic/versions/20260731_drawing_page_roles.py": "39bacc25f0a6b05bdf4db6251c5b02ef0875aa0e98603f387c5ce9116f5befd7",
+    "alembic/versions/20260801_member_properties.py": "300411edb14e007ac1e157700523594af1f8c6f23fa612807daec46e4e086d62",
+    "alembic/versions/20260802_schedule_floor_scope.py": "b6992635af93675b40e0c02b991c7b51f6ae42aec224b4c23c2c5129d4d3856e",
+    "alembic/versions/20260803_approval_immutability.py": "4aa27565e4e86d0b3f04b6a4090a7e350afeef214a7ffdc673827504b7c9c9df",
+    "alembic/versions/20260803_auxiliary_item_overrides.py": "f0b8dbeaa0e8be279b4fe8bff620c5e95aa0d16c08452761ff7d44b3e30fa4c8",
+    "alembic/versions/20260803_background_task_org.py": "c0a4c79088fb235839cb0685bfc5a25c42555ce0e2c97f50e71c92882a123b12",
+    "alembic/versions/20260803_calculation_staleness.py": "25d91ae59687217a6566ccdf8a57db2e5583fba36203344fb9b1f4a8c00c22ed",
+    "alembic/versions/20260803_floor_story_height.py": "d7b9bf620959d7226e2bd57189ac8e984f37b031c8e5f7a6e200921d722f19a0",
+    "alembic/versions/20260803_operation_logs.py": "763d8658a94666c27723d5fcc691e0dec0f666ac37ef1cb93e30b83f8c56f1be",
+    "alembic/versions/20260803_unit_price_item_key_axes.py": "7a9be4ddf7649b824a4adc16fe6b0afab763e6f0754d9a0aee8de2385861674a",
+    "alembic/versions/20260803_unit_price_labor_ratio.py": "151b84333f8d4da098047a6b6a4e2367140b37044040042a2e009ed66189d0ac",
+    "alembic/versions/20260803_users_email_unique.py": "555c912416e76d98944477427182c7ec79f43ca51f02d0889f0c236fcd2777ec",
+    "alembic/versions/20260804_invitation_hardening.py": "26a6cd79022392e6dd893494f369e71476415d45e2d89dbb004aa0e037c0ced7",
+    "alembic/versions/20260806_bottom_face_policy.py": "efb0b2d6117cd4cc1a403fcb40f3446174805b12d55907ffa9b034749b082e38",
+    "alembic/versions/20260806_org_audit_logs.py": "a900bb3499a51b15bcd72e557bac70656c7e814bebd6161d4b0f4161a2533da8",
+    "alembic/versions/20260806_review_source.py": "3e18d25e929e9b08392e24edf797c5431d896db72623555bb73069c579a07965",
+    "alembic/versions/20260807_opening_shape.py": "49a2a9718d2b1bc286e09d2a0c84639b278f289f3adb52db487aa701d2534ee3",
+    "alembic/versions/20260810_quantity_basis.py": "ee74bfa79eaa08eb7a65769c22e953bc27c3e1c3c6948c170d3bd23540110095",
+    "alembic/versions/20260812_unit_price_productivity.py": "189676defe75aaa307229d1a317660bbc57a73af9f6bb2a49339d9a794efd11a",
+    "alembic/versions/20260826_drawing_validation.py": "7a0f135be662bd65b67fd4e3b4336471cd5936d5bbfba04726f039014d3f0842",
+    "alembic/versions/20260827_active_calculation_task.py": "1251ed0385dcca002ecc6e679ddc67d17c39e2b04ccc4a3da7c13ed7015d7154",
+    "alembic/versions/20260831_staged_import_sessions.py": "475e3eefc0592b4f620d0042de6db82a7e6b5d247df260fbb683bccb074be88f",
+    "alembic/versions/20261110_local_trial_workflow.py": "471c7226f927df43f55421ac8e1925e5c863dbb1816572eea59ea43cd2a4f5b6",
+    "alembic/versions/20261110_persistent_ai_budget.py": "e10d530babbc04961fb6a2fc23819af867387ab143a7cd32c9c4c1a09eab1d78",
+    "alembic/versions/20261110_preflight_dispatch.py": "8cb70a247e229dbf8f0dd87d36bcf0d6155e84e00493ba1816976fa2b24b1c71"
+  },
+  "network_internal": true,
+  "real_provider_requests": 0,
+  "steps": [
+    {
+      "name": "network",
+      "exit_code": 0
+    },
+    {
+      "name": "database",
+      "exit_code": 0
+    },
+    {
+      "name": "empty-database",
+      "exit_code": 0
+    },
+    {
+      "name": "data",
+      "exit_code": 0
+    },
+    {
+      "name": "migration",
+      "exit_code": 0
+    },
+    {
+      "name": "head",
+      "exit_code": 0
+    },
+    {
+      "name": "cleanup-db",
+      "exit_code": 0
+    },
+    {
+      "name": "cleanup-network",
+      "exit_code": 0
+    }
+  ],
+  "existing_tables": 28,
+  "existing_rows": 19748,
+  "existing_tables_unchanged": true,
+  "public_backup_matches_baseline": true,
+  "head": "20261110_local_trial_workflow",
+  "migration_source_unchanged": true
+}

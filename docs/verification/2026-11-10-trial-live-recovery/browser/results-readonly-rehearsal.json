@@ -1,0 +1,743 @@
+{
+  "profile": "read_only_ui_verification",
+  "started_at": "2026-11-10T07:58:20.907Z",
+  "script_sha256": "fa9f76ed03cbf1628fa92b2dbf3fd92d20e0eee16497d05662aee4341c1a52a7",
+  "rehearsal": true,
+  "origins": [
+    "rehearsal"
+  ],
+  "widths": [
+    1366,
+    1920
+  ],
+  "image_policy": "existing_cache_only",
+  "cached_image_keys": 2,
+  "ngrok_skip_header": false,
+  "checks": [
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "anonymous",
+      "name": "login-screen",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "anonymous",
+      "name": "unauthenticated-project-redirects-to-login",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "session-is-accepted",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "cad-project-and-requested-floor",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "bottom-tab",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "input-review-open-and-close-without-save",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "import-view-open-and-close-without-sending",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "reading-review-and-trial-panel-display-only",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "admin-statistics-and-ai-settings-without-save",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "name": "project-and-members-unchanged",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "anonymous",
+      "name": "login-screen",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "anonymous",
+      "name": "unauthenticated-project-redirects-to-login",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "session-is-accepted",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "cad-project-and-requested-floor",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "bottom-tab",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "input-review-open-and-close-without-save",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "import-view-open-and-close-without-sending",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "reading-review-and-trial-panel-display-only",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "admin-statistics-and-ai-settings-without-save",
+      "status": "passed"
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "name": "project-and-members-unchanged",
+      "status": "passed"
+    }
+  ],
+  "api_responses": [
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/auth/me",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/tasks/active",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/readiness",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/readiness",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/quantities/bottom-formwork",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings/<value>/pages/<value>/image",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/members/<value>/openings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/<value>/status",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/schedules",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/floors/<value>/reading-review",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings/<value>/pages/<value>/image",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/admin/stats",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/admin/users",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/admin/settings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/admin/ai-prompt",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/admin/ai-config",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/auth/me",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/tasks/active",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/readiness",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/readiness",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/quantities/bottom-formwork",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings/<value>/pages/<value>/image",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/members/<value>/openings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings/<value>/pages/<value>/image",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/<value>/status",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/schedules",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/floors/<value>/reading-review",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/drawings/<value>/pages/<value>/image",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>/calculation",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/admin/stats",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/admin/users",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/admin/settings",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/admin/ai-prompt",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/admin/ai-config",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/projects/<value>",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "path": "/api/floors/<value>/members",
+      "method": "GET",
+      "status": 200,
+      "inspection": true
+    }
+  ],
+  "asset_failures": [],
+  "page_errors": [],
+  "console_errors": 0,
+  "blocked": {
+    "write": [],
+    "auth_refresh": [],
+    "cross_origin": [],
+    "trial_state_get": [],
+    "uncached_image": []
+  },
+  "request_methods": {
+    "GET": 187
+  },
+  "fonts": 18,
+  "ngrok_assets": 0,
+  "ngrok_interstitials": [
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "anonymous",
+      "detected": false
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "detected": false
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "anonymous",
+      "detected": false
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "detected": false
+    }
+  ],
+  "image_requests_sent": 5,
+  "snapshots": [
+    {
+      "origin": "rehearsal",
+      "width": 1366,
+      "mode": "session",
+      "project_before": "42a40e60a50747affac23c0263f3f4148beb64a50c89d944bbe0edbfa43409e3",
+      "project_after": "42a40e60a50747affac23c0263f3f4148beb64a50c89d944bbe0edbfa43409e3",
+      "members_before": "fea1c20ba4ed673b571b681429993be06356972ed41b3f89ef9bd9eb793150e0",
+      "members_after": "fea1c20ba4ed673b571b681429993be06356972ed41b3f89ef9bd9eb793150e0",
+      "unchanged": true
+    },
+    {
+      "origin": "rehearsal",
+      "width": 1920,
+      "mode": "session",
+      "project_before": "42a40e60a50747affac23c0263f3f4148beb64a50c89d944bbe0edbfa43409e3",
+      "project_after": "42a40e60a50747affac23c0263f3f4148beb64a50c89d944bbe0edbfa43409e3",
+      "members_before": "fea1c20ba4ed673b571b681429993be06356972ed41b3f89ef9bd9eb793150e0",
+      "members_after": "fea1c20ba4ed673b571b681429993be06356972ed41b3f89ef9bd9eb793150e0",
+      "unchanged": true
+    }
+  ],
+  "screenshots_private": 16,
+  "login_submitted": false,
+  "trial_preview_or_preparation": false,
+  "external_ai_approval_or_execution": false,
+  "customer_artifacts_in_repository": false,
+  "session_minutes_left_at_start": 44,
+  "browser_version": "147.0.7727.15",
+  "session_minutes_left_at_end": 44,
+  "finished_at": "2026-11-10T07:59:18.635Z",
+  "failed_checks": 0,
+  "skipped_checks": 0,
+  "failed_api_responses": [],
+  "blocked_counts": {
+    "write": 0,
+    "auth_refresh": 0,
+    "cross_origin": 0,
+    "trial_state_get": 0,
+    "uncached_image": 0
+  },
+  "unintended_write_requests": 0,
+  "exit_code": 0
+}

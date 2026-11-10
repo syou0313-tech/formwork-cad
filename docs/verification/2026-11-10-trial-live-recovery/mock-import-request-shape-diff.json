@@ -1,0 +1,211 @@
+{
+ "note": "Offline probe (no request sent): response_schema/system prompt passed by AIVisionService to the provider adapter, HEAD (git show) vs frozen fixed source. Container: fixed image, --network none.",
+ "HEAD_3ef8316": {
+  "extract_anchor_layout": {
+   "use_pro": true,
+   "system_chars": 4852,
+   "system_sha": "61647f34add6",
+   "schema_chars": 4302,
+   "schema_sha": "f2c5aa836295",
+   "within_api_limits": false,
+   "member_required": [
+    "type",
+    "name",
+    "is_anchor",
+    "relative_x",
+    "relative_y",
+    "pickup_order"
+   ],
+   "member_props": [
+    "bbox_2d",
+    "confidence",
+    "depth",
+    "direction",
+    "from_grid",
+    "grid_location",
+    "height",
+    "input_evidence",
+    "is_anchor",
+    "length_m",
+    "name",
+    "pickup_order",
+    "pos_z",
+    "properties",
+    "relative_x",
+    "relative_y",
+    "to_grid",
+    "type",
+    "width"
+   ]
+  },
+  "classify_page": {
+   "use_pro": false,
+   "system_chars": 456,
+   "system_sha": "0bad5b2edd21",
+   "schema_chars": 257,
+   "schema_sha": "7f89ce80a80a",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_member_schedule": {
+   "use_pro": true,
+   "system_chars": 630,
+   "system_sha": "4195638bdb5d",
+   "schema_chars": 473,
+   "schema_sha": "e6aa6be6aaf7",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_anchor_context": {
+   "use_pro": true,
+   "system_chars": 511,
+   "system_sha": "ed16fcf456bf",
+   "schema_chars": 1130,
+   "schema_sha": "5a4ae9658a41",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_anchor_tile": {
+   "use_pro": true,
+   "system_chars": 1877,
+   "system_sha": "2b3110200d68",
+   "schema_chars": 3256,
+   "schema_sha": "7aeed8544c25",
+   "within_api_limits": false,
+   "member_required": [
+    "type",
+    "name",
+    "bbox_2d"
+   ],
+   "member_props": [
+    "bbox_2d",
+    "confidence",
+    "depth",
+    "direction",
+    "from_grid",
+    "grid_location",
+    "grid_x",
+    "grid_y",
+    "height",
+    "input_evidence",
+    "is_anchor",
+    "name",
+    "pickup_order",
+    "pos_z",
+    "properties",
+    "relative_x",
+    "relative_y",
+    "to_grid",
+    "type",
+    "width"
+   ]
+  }
+ },
+ "fixed_source": {
+  "extract_anchor_layout": {
+   "use_pro": true,
+   "system_chars": 5480,
+   "system_sha": "91b131cb5c5f",
+   "schema_chars": 5421,
+   "schema_sha": "2fa8dc48b2c4",
+   "within_api_limits": false,
+   "member_required": [
+    "type",
+    "name",
+    "bbox_2d"
+   ],
+   "member_props": [
+    "bbox_2d",
+    "confidence",
+    "depth",
+    "direction",
+    "from_grid",
+    "grid_location",
+    "grid_x",
+    "grid_y",
+    "height",
+    "input_evidence",
+    "is_anchor",
+    "length_m",
+    "name",
+    "pickup_order",
+    "pos_z",
+    "properties",
+    "relative_x",
+    "relative_y",
+    "to_grid",
+    "type",
+    "width"
+   ]
+  },
+  "classify_page": {
+   "use_pro": false,
+   "system_chars": 456,
+   "system_sha": "0bad5b2edd21",
+   "schema_chars": 257,
+   "schema_sha": "7f89ce80a80a",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_member_schedule": {
+   "use_pro": true,
+   "system_chars": 650,
+   "system_sha": "a791880dc421",
+   "schema_chars": 473,
+   "schema_sha": "e6aa6be6aaf7",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_anchor_context": {
+   "use_pro": true,
+   "system_chars": 511,
+   "system_sha": "ed16fcf456bf",
+   "schema_chars": 1130,
+   "schema_sha": "5a4ae9658a41",
+   "within_api_limits": true,
+   "member_required": null,
+   "member_props": []
+  },
+  "extract_anchor_tile": {
+   "use_pro": true,
+   "system_chars": 2580,
+   "system_sha": "9b03404f5f13",
+   "schema_chars": 4367,
+   "schema_sha": "8fdcb2c1aaa9",
+   "within_api_limits": false,
+   "member_required": [
+    "type",
+    "name",
+    "bbox_2d"
+   ],
+   "member_props": [
+    "bbox_2d",
+    "confidence",
+    "depth",
+    "direction",
+    "from_grid",
+    "grid_location",
+    "grid_x",
+    "grid_y",
+    "height",
+    "input_evidence",
+    "is_anchor",
+    "length_m",
+    "name",
+    "pickup_order",
+    "pos_z",
+    "properties",
+    "relative_x",
+    "relative_y",
+    "to_grid",
+    "type",
+    "width"
+   ]
+  }
+ }
+}

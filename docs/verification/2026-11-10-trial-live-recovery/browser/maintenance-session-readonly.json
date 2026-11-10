@@ -1,0 +1,16 @@
+{
+  "actor_id": "663bcdee-8333-43bf-9d6f-fb647a1cfaa7",
+  "organization_id": "0d78d371-6941-430b-a444-4bf818a7e233",
+  "project_id": "a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+  "role": "owner",
+  "authentication": "short_lived_maintenance_cookie",
+  "normal_password_login_tested": false,
+  "issued_at_utc": "2026-11-10T08:38:20.041897+00:00",
+  "expires_at_utc": "2026-11-10T09:23:20.041897+00:00",
+  "trial_live_enabled": false,
+  "trial_organization_matches": false,
+  "user_records_changed": false,
+  "refresh_token_created": false,
+  "container": "formwork-backend-dev",
+  "cookie_file_mode": "0o600"
+}

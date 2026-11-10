@@ -1,0 +1,2685 @@
+{
+  "started_at_utc": "2026-11-10T08:52:12.706630+00:00",
+  "prefix": "fwrecov-import-cf83e255",
+  "image_tag": "formwork-cad-backend:trial-live-fixed-20261110",
+  "containers": {
+    "api-default": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 82,
+      "hard_bad_log_lines": [],
+      "traceback_lines": 0,
+      "connection_close_error_blocks": 0,
+      "event_loop_closed_lines": 0,
+      "worker_lost_lines": 0,
+      "error_level_lines": [],
+      "tracebacks_not_explained_by_connection_close": 0
+    },
+    "worker-a": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 268,
+      "hard_bad_log_lines": [
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):"
+      ],
+      "traceback_lines": 4,
+      "connection_close_error_blocks": 4,
+      "event_loop_closed_lines": 4,
+      "worker_lost_lines": 0,
+      "error_level_lines": [
+        "[2026-11-10 08:52:47,952: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x708aecbf5a80>>",
+        "[2026-11-10 08:52:47,956: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x708aecbf4040>>",
+        "[2026-11-10 08:52:48,941: ERROR/ForkPoolWorker-2] AI Extraction Failed: Anthropic APIキーが設定されていません",
+        "[2026-11-10 08:52:49,732: ERROR/ForkPoolWorker-2] Schedule Extraction Failed: Anthropic APIキーが設定されていません",
+        "[2026-11-10 08:52:49,996: ERROR/ForkPoolWorker-2] AI Extraction Failed: Anthropic APIキーが設定されていません",
+        "[2026-11-10 08:52:50,004: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x708aec9fa3e0>>",
+        "[2026-11-10 08:52:50,009: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x708aecbf5a80>>"
+      ],
+      "tracebacks_not_explained_by_connection_close": 0
+    },
+    "worker-b": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 625,
+      "hard_bad_log_lines": [
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):",
+        "Traceback (most recent call last):"
+      ],
+      "traceback_lines": 12,
+      "connection_close_error_blocks": 12,
+      "event_loop_closed_lines": 12,
+      "worker_lost_lines": 0,
+      "error_level_lines": [
+        "[2026-11-10 08:53:15,041: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e601a80>>",
+        "[2026-11-10 08:53:15,045: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e77e200>>",
+        "[2026-11-10 08:53:24,372: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12db70>>",
+        "[2026-11-10 08:53:24,374: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e25db70>>",
+        "[2026-11-10 08:53:31,177: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12d6c0>>",
+        "[2026-11-10 08:53:31,179: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12dc60>>",
+        "[2026-11-10 08:53:35,999: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12f880>>",
+        "[2026-11-10 08:53:36,002: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12ee30>>",
+        "[2026-11-10 08:53:38,799: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12e3e0>>",
+        "[2026-11-10 08:53:38,801: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12f880>>",
+        "[2026-11-10 08:53:42,123: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551de14400>>",
+        "[2026-11-10 08:53:42,125: ERROR/ForkPoolWorker-2] Exception closing connection <AdaptedConnection <asyncpg.connection.Connection object at 0x7b551e12fa60>>"
+      ],
+      "tracebacks_not_explained_by_connection_close": 0
+    },
+    "api": {
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "restart_count": 0,
+      "running": true,
+      "oom_killed": false,
+      "exit_code": 0,
+      "log_lines": 1771,
+      "hard_bad_log_lines": [],
+      "traceback_lines": 0,
+      "connection_close_error_blocks": 0,
+      "event_loop_closed_lines": 0,
+      "worker_lost_lines": 0,
+      "error_level_lines": [],
+      "tracebacks_not_explained_by_connection_close": 0
+    }
+  },
+  "phases": {
+    "A": {
+      "description": "use_mock via HTTP; non-mock tasks without any key",
+      "http": [
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai",
+          "query": "use_mock=true&mode=replace",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai",
+          "query": "use_mock=true&mode=append",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai/inspect",
+          "query": "",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/drawings",
+          "query": "",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/drawings/8183763e-64bd-447f-ac89-ed15369dc0ef/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai",
+          "query": "drawing_id=8183763e-64bd-447f-ac89-ed15369dc0ef&page=2&mode=append",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai/batch",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai",
+          "query": "use_mock=true",
+          "status": 403
+        }
+      ],
+      "health": {
+        "status": "healthy",
+        "db": "connected"
+      },
+      "alembic_version": "20261110_local_trial_workflow",
+      "versions": {
+        "celery": "5.3.6",
+        "kombu": "5.6.2",
+        "billiard": "4.3.2",
+        "amqp": "5.4.2",
+        "redis": "5.0.1",
+        "vine": "5.1.0",
+        "sqlalchemy": "2.0.25",
+        "asyncpg": "0.29.0",
+        "fastapi": "0.109.0",
+        "httpx": "0.28.1",
+        "reportlab": "4.0.9",
+        "pdf2image": "1.17.0",
+        "pillow": "10.2.0"
+      },
+      "pool": {
+        "implementation": "celery.concurrency.prefork:TaskPool",
+        "max-concurrency": 2,
+        "processes": [
+          21,
+          22
+        ]
+      },
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute"
+      ],
+      "steps": [
+        {
+          "label": "A1 import_ai_layout use_mock=true (file attached, replace)",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "6e28f0f8-eff4-48b5-b2de-aa6ab195c380",
+            "status": "PENDING",
+            "page": 1,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": null
+          },
+          "task_id": "6e28f0f8-eff4-48b5-b2de-aa6ab195c380",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.6,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "progress": 100,
+            "message": "AI解析完了",
+            "members_created": 8,
+            "schedule_matched": 0,
+            "data_committed": true,
+            "calculation_completed": true,
+            "error_code": null,
+            "warning": "X寸法不整合: AI=7.000m, 計算=7.600m (差=0.600m); Y寸法不整合: AI=6.000m, 計算=6.600m (差=0.600m)"
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        },
+        {
+          "label": "A1b import_ai_layout use_mock=true (no file, append)",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "0720a290-8108-4fd7-a18e-8163334a1703",
+            "status": "PENDING",
+            "page": 1,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": null
+          },
+          "task_id": "0720a290-8108-4fd7-a18e-8163334a1703",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.0,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "progress": 100,
+            "message": "AI解析完了",
+            "members_created": 8,
+            "schedule_matched": 0,
+            "data_committed": true,
+            "calculation_completed": true,
+            "error_code": null,
+            "warning": "X寸法不整合: AI=7.000m, 計算=7.600m (差=0.600m); Y寸法不整合: AI=6.000m, 計算=6.600m (差=0.600m)"
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        },
+        {
+          "label": "A3 classify_drawing_pages without key",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "b5837de3-66ab-4274-baf3-7c77933b5172",
+            "status": "PENDING",
+            "message": "頁の種類判定を開始しました"
+          },
+          "task_id": "b5837de3-66ab-4274-baf3-7c77933b5172",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.0,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "warning",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）。うち4頁は判定できませんでした（頁 1, 2, 3, 4）。取り込む頁か必ず確認してください",
+            "total_pages": 4,
+            "unclassified_pages": [
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": false,
+              "page": 1,
+              "role": "OTHER",
+              "error": "Anthropic APIキーが設定されていません",
+              "title": null,
+              "confidence": 0.0,
+              "floor_label": null
+            },
+            {
+              "ok": false,
+              "page": 2,
+              "role": "OTHER",
+              "error": "Anthropic APIキーが設定されていません",
+              "title": null,
+              "confidence": 0.0,
+              "floor_label": null
+            },
+            {
+              "ok": false,
+              "page": 3,
+              "role": "OTHER",
+              "error": "Anthropic APIキーが設定されていません",
+              "title": null,
+              "confidence": 0.0,
+              "floor_label": null
+            },
+            {
+              "ok": false,
+              "page": 4,
+              "role": "OTHER",
+              "error": "Anthropic APIキーが設定されていません",
+              "title": null,
+              "confidence": 0.0,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        },
+        {
+          "label": "A4 import_ai_layout use_mock=false without key (drawing_id, page 2, append)",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "871cbeb3-d057-4cd6-be6b-7adcd48ce86a",
+            "status": "PENDING",
+            "page": 2,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": {
+              "code": "W_SCHEDULE_EMPTY",
+              "message": "符号表（断面リスト）が未読込です。寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を実行することを推奨します。"
+            }
+          },
+          "task_id": "871cbeb3-d057-4cd6-be6b-7adcd48ce86a",
+          "http_status_sequence": [
+            "PENDING",
+            "FAILED"
+          ],
+          "seconds": 0.5,
+          "final_status": "FAILED",
+          "error": "Anthropic APIキーが設定されていません",
+          "result": {
+            "status": "failed",
+            "progress": 100,
+            "message": "エラー: Anthropic APIキーが設定されていません",
+            "members_created": 0,
+            "schedule_matched": 0,
+            "data_committed": false,
+            "calculation_completed": false,
+            "error_code": null,
+            "warning": null
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "FAILED",
+            "error": "Anthropic APIキーが設定されていません",
+            "celery_task_id": ""
+          }
+        },
+        {
+          "label": "A5 import_ai_batch without key",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "6b594141-78fc-477c-aa03-9bbfd5b41500",
+            "status": "PENDING",
+            "message": "一括取込を開始しました（全2頁）"
+          },
+          "task_id": "6b594141-78fc-477c-aa03-9bbfd5b41500",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "FAILED"
+          ],
+          "seconds": 1.1,
+          "final_status": "FAILED",
+          "error": null,
+          "result": {
+            "status": "failed",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "すべての頁の取り込みに失敗しました",
+            "members_created": 0,
+            "schedule_matched": 0,
+            "data_committed": false,
+            "calculation_completed": false,
+            "calculation": null,
+            "error_code": null,
+            "total_pages": 2,
+            "warning": null
+          },
+          "result_keys": [
+            "calculation",
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "members_created",
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "schedule_matched",
+            "status",
+            "total_pages",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "page": 1,
+              "role": "SCHEDULE",
+              "errors": [
+                {
+                  "code": "E_AI_PARSE",
+                  "message": "Anthropic APIキーが設定されていません"
+                }
+              ],
+              "status": "failed"
+            },
+            {
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "step": "AI_VISION",
+              "errors": [
+                {
+                  "code": "E_INTERNAL",
+                  "message": "Anthropic APIキーが設定されていません"
+                }
+              ],
+              "status": "failed",
+              "floor_id": "0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e",
+              "tiled_import": null,
+              "tile_findings": []
+            }
+          ],
+          "db_row": {
+            "name": "ai-import-batch-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "FAILED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        }
+      ],
+      "db_after_A1": {
+        "members": 8,
+        "members_confirmed": 0,
+        "calculation_reasons": 4,
+        "anchors": 2,
+        "snapshots": 1,
+        "member_schedules": 0,
+        "drawings": 0,
+        "import_sessions": 0,
+        "import_candidates": 0,
+        "calculation_histories": 0,
+        "members_by_floor_type": [
+          [
+            "1F",
+            "COL",
+            "4"
+          ],
+          [
+            "1F",
+            "GIR",
+            "2"
+          ],
+          [
+            "1F",
+            "SLB",
+            "1"
+          ],
+          [
+            "1F",
+            "WAL",
+            "1"
+          ]
+        ]
+      },
+      "db_after_A1b": {
+        "members": 16,
+        "members_confirmed": 0,
+        "calculation_reasons": 8,
+        "anchors": 2,
+        "snapshots": 1,
+        "member_schedules": 0,
+        "drawings": 0,
+        "import_sessions": 0,
+        "import_candidates": 0,
+        "calculation_histories": 0,
+        "members_by_floor_type": [
+          [
+            "1F",
+            "COL",
+            "8"
+          ],
+          [
+            "1F",
+            "GIR",
+            "4"
+          ],
+          [
+            "1F",
+            "SLB",
+            "2"
+          ],
+          [
+            "1F",
+            "WAL",
+            "2"
+          ]
+        ]
+      },
+      "inspect": {
+        "status": 200,
+        "body": {
+          "mime": "application/pdf",
+          "is_pdf": true,
+          "page_count": 4
+        }
+      },
+      "drawing_upload": {
+        "status": 200,
+        "drawing_id": "8183763e-64bd-447f-ac89-ed15369dc0ef",
+        "page_count": 4,
+        "mime": "application/pdf"
+      },
+      "db_after_no_key_steps": {
+        "members": 16,
+        "members_confirmed": 0,
+        "calculation_reasons": 8,
+        "anchors": 2,
+        "snapshots": 1,
+        "member_schedules": 0,
+        "drawings": 1,
+        "import_sessions": 0,
+        "import_candidates": 0,
+        "calculation_histories": 0,
+        "members_by_floor_type": [
+          [
+            "1F",
+            "COL",
+            "8"
+          ],
+          [
+            "1F",
+            "GIR",
+            "4"
+          ],
+          [
+            "1F",
+            "SLB",
+            "2"
+          ],
+          [
+            "1F",
+            "WAL",
+            "2"
+          ]
+        ]
+      },
+      "no_key_steps_left_members_unchanged": true,
+      "page_roles_after_no_key_classify": [
+        {
+          "ok": false,
+          "page": 1,
+          "role": "OTHER",
+          "error": "Anthropic APIキーが設定されていません",
+          "title": null,
+          "confidence": 0.0,
+          "floor_label": null
+        },
+        {
+          "ok": false,
+          "page": 2,
+          "role": "OTHER",
+          "error": "Anthropic APIキーが設定されていません",
+          "title": null,
+          "confidence": 0.0,
+          "floor_label": null
+        },
+        {
+          "ok": false,
+          "page": 3,
+          "role": "OTHER",
+          "error": "Anthropic APIキーが設定されていません",
+          "title": null,
+          "confidence": 0.0,
+          "floor_label": null
+        },
+        {
+          "ok": false,
+          "page": 4,
+          "role": "OTHER",
+          "error": "Anthropic APIキーが設定されていません",
+          "title": null,
+          "confidence": 0.0,
+          "floor_label": null
+        }
+      ],
+      "use_mock_with_default_setting": {
+        "status": 403,
+        "body": "{\"error\": {\"code\": \"FORBIDDEN\", \"message\": \"デモ用の解析はこの環境では使えません。図面ファイルを選んで取り込んでください。\", \"details\": {}}}",
+        "background_tasks_added": 0
+      },
+      "pool_after": [
+        21,
+        22
+      ],
+      "pool_children_unchanged": true,
+      "uploads_tmp_left": [],
+      "worker_evidence": [
+        {
+          "label": "A1 import_ai_layout use_mock=true (file attached, replace)",
+          "celery_task_id": "8d0e4928-00db-4494-814b-3f331e20a642",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 1.33
+        },
+        {
+          "label": "A1b import_ai_layout use_mock=true (no file, append)",
+          "celery_task_id": "ed168761-7e31-4ef2-9019-ead792e25b1d",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.58
+        },
+        {
+          "label": "A3 classify_drawing_pages without key",
+          "celery_task_id": "98f1941c-b702-4183-afa5-395e822b6979",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.72
+        },
+        {
+          "label": "A4 import_ai_layout use_mock=false without key (drawing_id, page 2, append)",
+          "celery_task_id": "905d1372-98bc-4f0e-b7cf-dcaed2267bfb",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.4
+        },
+        {
+          "label": "A5 import_ai_batch without key",
+          "celery_task_id": "563f251b-8c5c-4a86-a1d3-a92051ca61a5",
+          "task_name": "import_ai_batch",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.64
+        }
+      ],
+      "worker_task_log": [
+        "[2026-11-10 08:52:42,973: INFO/MainProcess] Task import_ai_layout[8d0e4928-00db-4494-814b-3f331e20a642] received",
+        "[2026-11-10 08:52:44,306: INFO/ForkPoolWorker-2] Task import_ai_layout[8d0e4928-00db-4494-814b-3f331e20a642] succeeded in 1.330941107997205s: {'status': 'success', 'project_id': 'e1d411e7-fbb0-4bda-a2",
+        "[2026-11-10 08:52:45,310: INFO/MainProcess] Task import_ai_layout[ed168761-7e31-4ef2-9019-ead792e25b1d] received",
+        "[2026-11-10 08:52:45,889: INFO/ForkPoolWorker-2] Task import_ai_layout[ed168761-7e31-4ef2-9019-ead792e25b1d] succeeded in 0.5771555399987847s: {'status': 'success', 'project_id': 'e1d411e7-fbb0-4bda-a",
+        "[2026-11-10 08:52:47,233: INFO/MainProcess] Task classify_drawing_pages[98f1941c-b702-4183-afa5-395e822b6979] received",
+        "[2026-11-10 08:52:47,958: INFO/ForkPoolWorker-2] Task classify_drawing_pages[98f1941c-b702-4183-afa5-395e822b6979] succeeded in 0.7217329199775122s: {'status': 'success', 'drawing_id': '8183763e-64bd-",
+        "[2026-11-10 08:52:48,557: INFO/MainProcess] Task import_ai_layout[905d1372-98bc-4f0e-b7cf-dcaed2267bfb] received",
+        "[2026-11-10 08:52:48,958: INFO/ForkPoolWorker-2] Task import_ai_layout[905d1372-98bc-4f0e-b7cf-dcaed2267bfb] succeeded in 0.4003493430209346s: {'status': 'success', 'project_id': 'e1d411e7-fbb0-4bda-a",
+        "[2026-11-10 08:52:49,367: INFO/MainProcess] Task import_ai_batch[563f251b-8c5c-4a86-a1d3-a92051ca61a5] received",
+        "[2026-11-10 08:52:50,010: INFO/ForkPoolWorker-2] Task import_ai_batch[563f251b-8c5c-4a86-a1d3-a92051ca61a5] succeeded in 0.6424072249792516s: {'status': 'failed', 'project_id': 'e1d411e7-fbb0-4bda-a24"
+      ],
+      "status": "passed"
+    },
+    "B": {
+      "description": "non-mock code path end to end; provider replaced by an in-process synthetic responder",
+      "env_ai_keys_empty": true,
+      "provider_key": "synthetic organization setting in disposable DB",
+      "http": [
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings",
+          "query": "",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings/04c5f4af-f989-4347-8c75-059003735359/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/floors/217c9d9e-44dd-4420-a806-5977407a4117/import/ai",
+          "query": "drawing_id=04c5f4af-f989-4347-8c75-059003735359&page=2&mode=replace",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/floors/217c9d9e-44dd-4420-a806-5977407a4117/import/ai",
+          "query": "drawing_id=04c5f4af-f989-4347-8c75-059003735359&page=1&mode=replace",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/floors/217c9d9e-44dd-4420-a806-5977407a4117/import/ai/batch",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/floors/97bae06e-f013-43b3-a318-e7bb59eb8088/import/ai",
+          "query": "page=3&mode=append",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings/04c5f4af-f989-4347-8c75-059003735359/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings/04c5f4af-f989-4347-8c75-059003735359/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings/04c5f4af-f989-4347-8c75-059003735359/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/c4297128-8843-4d62-b36a-0f5e804ba604/drawings/04c5f4af-f989-4347-8c75-059003735359/classify-pages",
+          "query": "",
+          "status": 202
+        },
+        {
+          "method": "POST",
+          "path": "/api/projects/e1d411e7-fbb0-4bda-a241-53a34b1d3048/floors/0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e/import/ai",
+          "query": "use_mock=true&mode=append",
+          "status": 202
+        }
+      ],
+      "org_key": {
+        "setting_key": "anthropic_api_key"
+      },
+      "pool": {
+        "implementation": "celery.concurrency.prefork:TaskPool",
+        "max-concurrency": 2,
+        "processes": [
+          21,
+          22
+        ]
+      },
+      "steps": [
+        {
+          "label": "B1 classify_drawing_pages",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "11ee05f3-a49d-4260-9171-2039b7e52a6b",
+            "status": "PENDING",
+            "message": "頁の種類判定を開始しました"
+          },
+          "task_id": "11ee05f3-a49d-4260-9171-2039b7e52a6b",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.5,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）",
+            "total_pages": 4,
+            "unclassified_pages": []
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": true,
+              "page": 1,
+              "role": "SCHEDULE",
+              "title": "SYNTHETIC SCHEDULE",
+              "confidence": 0.9,
+              "floor_label": null
+            },
+            {
+              "ok": true,
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 1F PLAN",
+              "confidence": 0.9,
+              "floor_label": "1F"
+            },
+            {
+              "ok": true,
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 2F PLAN",
+              "confidence": 0.9,
+              "floor_label": "2F"
+            },
+            {
+              "ok": true,
+              "page": 4,
+              "role": "COVER_OR_NOTES",
+              "title": "SYNTHETIC COVER",
+              "confidence": 0.9,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "classify_page",
+              "page": 1,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 2,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 3,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 4,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 0,
+            "members_confirmed": 0,
+            "calculation_reasons": 0,
+            "anchors": 0,
+            "snapshots": 0,
+            "member_schedules": 0,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": []
+          }
+        },
+        {
+          "label": "B2 import_ai_layout stored drawing page 2 -> 1F (replace)",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "a8e54866-9ae5-47eb-ac90-d8efb1ae72d2",
+            "status": "PENDING",
+            "page": 2,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": {
+              "code": "W_SCHEDULE_EMPTY",
+              "message": "符号表（断面リスト）が未読込です。寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を実行することを推奨します。"
+            }
+          },
+          "task_id": "a8e54866-9ae5-47eb-ac90-d8efb1ae72d2",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.5,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "warning",
+            "progress": 100,
+            "message": "AI解析完了（警告1件）",
+            "members_created": 8,
+            "schedule_matched": 0,
+            "data_committed": true,
+            "calculation_completed": true,
+            "error_code": null,
+            "warning": "X寸法不整合: AI=7.000m, 計算=7.600m (差=0.600m); Y寸法不整合: AI=6.000m, 計算=6.600m (差=0.600m)"
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [
+            "W_SCHEDULE_EMPTY"
+          ],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "extract_anchor_layout",
+              "page": 2,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 8,
+            "members_confirmed": 0,
+            "calculation_reasons": 12,
+            "anchors": 2,
+            "snapshots": 1,
+            "member_schedules": 0,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B3 import_ai_layout stored drawing page 1 (schedule page) -> gate reject",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "0a5512a5-adc5-4ae2-88d4-5cea51614b2b",
+            "status": "PENDING",
+            "page": 1,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": {
+              "code": "W_SCHEDULE_EMPTY",
+              "message": "符号表（断面リスト）が未読込です。寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を実行することを推奨します。"
+            }
+          },
+          "task_id": "0a5512a5-adc5-4ae2-88d4-5cea51614b2b",
+          "http_status_sequence": [
+            "PENDING",
+            "FAILED"
+          ],
+          "seconds": 0.5,
+          "final_status": "FAILED",
+          "error": "このページは伏図ではないようです（AI判定: SCHEDULE）。伏図（床伏図・基礎伏図・梁伏図）のページを選び直してください。",
+          "result": {
+            "status": "rejected",
+            "progress": 100,
+            "message": "取り込みを中止しました: このページは伏図ではないようです（AI判定: SCHEDULE）。伏図（床伏図・基礎伏図・梁伏図）のページを選び直してください。",
+            "members_created": 0,
+            "schedule_matched": 0,
+            "data_committed": false,
+            "calculation_completed": false,
+            "error_code": "E_PAGE_NOT_PLAN",
+            "warning": null
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "FAILED",
+            "error": "このページは伏図ではないようです（AI判定: SCHEDULE）。伏図（床伏図・基礎伏図・梁伏図）のページを選び直してください。",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "extract_anchor_layout",
+              "page": 1,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 8,
+            "members_confirmed": 0,
+            "calculation_reasons": 12,
+            "anchors": 2,
+            "snapshots": 1,
+            "member_schedules": 0,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B4 import_ai_batch pages 1(SCHEDULE) 2(1F) 3(2F) replace",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "af4d5015-c08e-4077-81d9-968788143282",
+            "status": "PENDING",
+            "message": "一括取込を開始しました（全3頁）"
+          },
+          "task_id": "af4d5015-c08e-4077-81d9-968788143282",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 2.1,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "一括取込完了（全3頁）",
+            "members_created": 16,
+            "schedule_matched": 16,
+            "data_committed": true,
+            "calculation_completed": true,
+            "calculation": null,
+            "error_code": null,
+            "total_pages": 3,
+            "warning": null
+          },
+          "result_keys": [
+            "calculation",
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "members_created",
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "schedule_matched",
+            "status",
+            "total_pages",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "page": 1,
+              "role": "SCHEDULE",
+              "saved": 8,
+              "status": "done",
+              "floor_scope": "共通"
+            },
+            {
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "status": "done",
+              "floor_id": "217c9d9e-44dd-4420-a806-5977407a4117",
+              "tiled_import": null,
+              "tile_findings": [],
+              "members_created": 8,
+              "schedule_matched": 8
+            },
+            {
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "status": "done",
+              "floor_id": "97bae06e-f013-43b3-a318-e7bb59eb8088",
+              "tiled_import": null,
+              "tile_findings": [],
+              "members_created": 8,
+              "schedule_matched": 8
+            }
+          ],
+          "db_row": {
+            "name": "ai-import-batch-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "extract_member_schedule",
+              "page": 1,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            },
+            {
+              "kind": "extract_anchor_layout",
+              "page": 2,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            },
+            {
+              "kind": "extract_anchor_layout",
+              "page": 3,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 16,
+            "members_confirmed": 0,
+            "calculation_reasons": 16,
+            "anchors": 2,
+            "snapshots": 3,
+            "member_schedules": 8,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ],
+              [
+                "2F",
+                "COL",
+                "4"
+              ],
+              [
+                "2F",
+                "GIR",
+                "2"
+              ],
+              [
+                "2F",
+                "SLB",
+                "1"
+              ],
+              [
+                "2F",
+                "WAL",
+                "1"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B5 import_ai_layout direct upload page 3 -> 2F (append)",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "bc34e581-84cf-449e-a1cf-bf89360a690e",
+            "status": "PENDING",
+            "page": 3,
+            "message": "AI解析をバックグラウンドで開始しました",
+            "warning": null
+          },
+          "task_id": "bc34e581-84cf-449e-a1cf-bf89360a690e",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.6,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "progress": 100,
+            "message": "AI解析完了",
+            "members_created": 8,
+            "schedule_matched": 8,
+            "data_committed": true,
+            "calculation_completed": true,
+            "error_code": null,
+            "warning": "X寸法不整合: AI=7.000m, 計算=7.600m (差=0.600m); Y寸法不整合: AI=6.000m, 計算=6.600m (差=0.600m)"
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "extract_anchor_layout",
+              "page": 3,
+              "model": "claude-fable-5-1",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 24,
+            "members_confirmed": 0,
+            "calculation_reasons": 20,
+            "anchors": 2,
+            "snapshots": 3,
+            "member_schedules": 8,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ],
+              [
+                "2F",
+                "COL",
+                "8"
+              ],
+              [
+                "2F",
+                "GIR",
+                "4"
+              ],
+              [
+                "2F",
+                "SLB",
+                "2"
+              ],
+              [
+                "2F",
+                "WAL",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 1",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "dd76ec58-2a29-4340-9b06-7d36ca00000b",
+            "status": "PENDING",
+            "message": "頁の種類判定を開始しました"
+          },
+          "task_id": "dd76ec58-2a29-4340-9b06-7d36ca00000b",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.1,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）",
+            "total_pages": 4,
+            "unclassified_pages": []
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": true,
+              "page": 1,
+              "role": "SCHEDULE",
+              "title": "SYNTHETIC SCHEDULE",
+              "confidence": 0.9,
+              "floor_label": null
+            },
+            {
+              "ok": true,
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 1F PLAN",
+              "confidence": 0.9,
+              "floor_label": "1F"
+            },
+            {
+              "ok": true,
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 2F PLAN",
+              "confidence": 0.9,
+              "floor_label": "2F"
+            },
+            {
+              "ok": true,
+              "page": 4,
+              "role": "COVER_OR_NOTES",
+              "title": "SYNTHETIC COVER",
+              "confidence": 0.9,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "classify_page",
+              "page": 1,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 2,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 3,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 4,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 24,
+            "members_confirmed": 0,
+            "calculation_reasons": 20,
+            "anchors": 2,
+            "snapshots": 3,
+            "member_schedules": 8,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ],
+              [
+                "2F",
+                "COL",
+                "8"
+              ],
+              [
+                "2F",
+                "GIR",
+                "4"
+              ],
+              [
+                "2F",
+                "SLB",
+                "2"
+              ],
+              [
+                "2F",
+                "WAL",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 2",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "b7c93e92-3411-4204-8deb-78188f90398b",
+            "status": "PENDING",
+            "message": "頁の種類判定を開始しました"
+          },
+          "task_id": "b7c93e92-3411-4204-8deb-78188f90398b",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.1,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）",
+            "total_pages": 4,
+            "unclassified_pages": []
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": true,
+              "page": 1,
+              "role": "SCHEDULE",
+              "title": "SYNTHETIC SCHEDULE",
+              "confidence": 0.9,
+              "floor_label": null
+            },
+            {
+              "ok": true,
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 1F PLAN",
+              "confidence": 0.9,
+              "floor_label": "1F"
+            },
+            {
+              "ok": true,
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 2F PLAN",
+              "confidence": 0.9,
+              "floor_label": "2F"
+            },
+            {
+              "ok": true,
+              "page": 4,
+              "role": "COVER_OR_NOTES",
+              "title": "SYNTHETIC COVER",
+              "confidence": 0.9,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "classify_page",
+              "page": 1,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 2,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 3,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 4,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 24,
+            "members_confirmed": 0,
+            "calculation_reasons": 20,
+            "anchors": 2,
+            "snapshots": 3,
+            "member_schedules": 8,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ],
+              [
+                "2F",
+                "COL",
+                "8"
+              ],
+              [
+                "2F",
+                "GIR",
+                "4"
+              ],
+              [
+                "2F",
+                "SLB",
+                "2"
+              ],
+              [
+                "2F",
+                "WAL",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 3",
+          "post_status": 202,
+          "accepted": {
+            "task_id": "e53e7cf6-24d1-45b4-80d3-0f46658702a2",
+            "status": "PENDING",
+            "message": "頁の種類判定を開始しました"
+          },
+          "task_id": "e53e7cf6-24d1-45b4-80d3-0f46658702a2",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.0,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）",
+            "total_pages": 4,
+            "unclassified_pages": []
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": true,
+              "page": 1,
+              "role": "SCHEDULE",
+              "title": "SYNTHETIC SCHEDULE",
+              "confidence": 0.9,
+              "floor_label": null
+            },
+            {
+              "ok": true,
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 1F PLAN",
+              "confidence": 0.9,
+              "floor_label": "1F"
+            },
+            {
+              "ok": true,
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 2F PLAN",
+              "confidence": 0.9,
+              "floor_label": "2F"
+            },
+            {
+              "ok": true,
+              "page": 4,
+              "role": "COVER_OR_NOTES",
+              "title": "SYNTHETIC COVER",
+              "confidence": 0.9,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          },
+          "db_connections_after": {
+            "idle": 1
+          },
+          "synthetic_calls": [
+            {
+              "kind": "classify_page",
+              "page": 1,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 2,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 3,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            },
+            {
+              "kind": "classify_page",
+              "page": 4,
+              "model": "claude-sonnet-5-5",
+              "pid": 22
+            }
+          ],
+          "db_counts": {
+            "members": 24,
+            "members_confirmed": 0,
+            "calculation_reasons": 20,
+            "anchors": 2,
+            "snapshots": 3,
+            "member_schedules": 8,
+            "drawings": 1,
+            "import_sessions": 0,
+            "import_candidates": 0,
+            "calculation_histories": 0,
+            "members_by_floor_type": [
+              [
+                "1F",
+                "COL",
+                "4"
+              ],
+              [
+                "1F",
+                "GIR",
+                "2"
+              ],
+              [
+                "1F",
+                "SLB",
+                "1"
+              ],
+              [
+                "1F",
+                "WAL",
+                "1"
+              ],
+              [
+                "2F",
+                "COL",
+                "8"
+              ],
+              [
+                "2F",
+                "GIR",
+                "4"
+              ],
+              [
+                "2F",
+                "SLB",
+                "2"
+              ],
+              [
+                "2F",
+                "WAL",
+                "2"
+              ]
+            ]
+          }
+        },
+        {
+          "label": "B7a concurrent classify_drawing_pages",
+          "post_status": 202,
+          "task_id": "98c37e41-9248-48ef-b451-e0bf453a9a39",
+          "http_status_sequence": [
+            "PENDING",
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 1.0,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "phase": "DONE",
+            "progress": 100,
+            "message": "頁の種類を判定しました（全4頁）",
+            "total_pages": 4,
+            "unclassified_pages": []
+          },
+          "result_keys": [
+            "message",
+            "pages",
+            "phase",
+            "progress",
+            "status",
+            "total_pages",
+            "unclassified_pages"
+          ],
+          "warning_codes": [],
+          "pages": [
+            {
+              "ok": true,
+              "page": 1,
+              "role": "SCHEDULE",
+              "title": "SYNTHETIC SCHEDULE",
+              "confidence": 0.9,
+              "floor_label": null
+            },
+            {
+              "ok": true,
+              "page": 2,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 1F PLAN",
+              "confidence": 0.9,
+              "floor_label": "1F"
+            },
+            {
+              "ok": true,
+              "page": 3,
+              "role": "FLOOR_PLAN",
+              "title": "SYNTHETIC 2F PLAN",
+              "confidence": 0.9,
+              "floor_label": "2F"
+            },
+            {
+              "ok": true,
+              "page": 4,
+              "role": "COVER_OR_NOTES",
+              "title": "SYNTHETIC COVER",
+              "confidence": 0.9,
+              "floor_label": null
+            }
+          ],
+          "db_row": {
+            "name": "ai-classify-c4297128-8843-4d62-b36a-0f5e804ba604",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        },
+        {
+          "label": "B7b concurrent import_ai_layout use_mock=true",
+          "post_status": 202,
+          "task_id": "b5d1e568-e718-4315-87d0-7203da7fbbaf",
+          "http_status_sequence": [
+            "RUNNING",
+            "COMPLETED"
+          ],
+          "seconds": 0.5,
+          "final_status": "COMPLETED",
+          "error": null,
+          "result": {
+            "status": "success",
+            "progress": 100,
+            "message": "AI解析完了",
+            "members_created": 8,
+            "schedule_matched": 0,
+            "data_committed": true,
+            "calculation_completed": true,
+            "error_code": null,
+            "warning": "X寸法不整合: AI=7.000m, 計算=7.600m (差=0.600m); Y寸法不整合: AI=6.000m, 計算=6.600m (差=0.600m)"
+          },
+          "result_keys": [
+            "calculation_completed",
+            "data_committed",
+            "error_code",
+            "errors",
+            "members_created",
+            "message",
+            "progress",
+            "resolved_count",
+            "schedule_matched",
+            "snapshot_id",
+            "status",
+            "tile_findings",
+            "tiled_import",
+            "warning",
+            "warnings"
+          ],
+          "warning_codes": [],
+          "pages": null,
+          "db_row": {
+            "name": "ai-import-e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+            "status": "COMPLETED",
+            "error": "",
+            "celery_task_id": ""
+          }
+        }
+      ],
+      "drawing_upload": {
+        "status": 200,
+        "drawing_id": "04c5f4af-f989-4347-8c75-059003735359",
+        "page_count": 4
+      },
+      "db_connections_before_steps": {
+        "idle": 1
+      },
+      "page_roles_saved": [
+        {
+          "ok": true,
+          "page": 1,
+          "role": "SCHEDULE",
+          "title": "SYNTHETIC SCHEDULE",
+          "confidence": 0.9,
+          "floor_label": null
+        },
+        {
+          "ok": true,
+          "page": 2,
+          "role": "FLOOR_PLAN",
+          "title": "SYNTHETIC 1F PLAN",
+          "confidence": 0.9,
+          "floor_label": "1F"
+        },
+        {
+          "ok": true,
+          "page": 3,
+          "role": "FLOOR_PLAN",
+          "title": "SYNTHETIC 2F PLAN",
+          "confidence": 0.9,
+          "floor_label": "2F"
+        },
+        {
+          "ok": true,
+          "page": 4,
+          "role": "COVER_OR_NOTES",
+          "title": "SYNTHETIC COVER",
+          "confidence": 0.9,
+          "floor_label": null
+        }
+      ],
+      "db_connections_after_repeats": {
+        "idle": 1
+      },
+      "db_connections_end": {
+        "idle": 1
+      },
+      "uploads_tmp_left": [],
+      "member_input_state": [
+        [
+          "1F",
+          "COL",
+          "C1",
+          "f",
+          "0.6",
+          "0.6",
+          "3.5"
+        ],
+        [
+          "1F",
+          "COL",
+          "C2",
+          "f",
+          "0.6",
+          "0.6",
+          "3.5"
+        ],
+        [
+          "1F",
+          "COL",
+          "C3",
+          "f",
+          "0.6",
+          "0.6",
+          "3.5"
+        ],
+        [
+          "1F",
+          "COL",
+          "C4",
+          "f",
+          "0.6",
+          "0.6",
+          "3.5"
+        ],
+        [
+          "1F",
+          "GIR",
+          "G1",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "1F",
+          "GIR",
+          "G2",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "1F",
+          "SLB",
+          "S1",
+          "f",
+          "7",
+          "6",
+          "0.15"
+        ],
+        [
+          "1F",
+          "WAL",
+          "W1",
+          "f",
+          "0.18",
+          "6",
+          "3"
+        ],
+        [
+          "2F",
+          "COL",
+          "C1",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C1",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C2",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C2",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C3",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C3",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C4",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "COL",
+          "C4",
+          "f",
+          "0.6",
+          "0.6",
+          "0"
+        ],
+        [
+          "2F",
+          "GIR",
+          "G1",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "2F",
+          "GIR",
+          "G1",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "2F",
+          "GIR",
+          "G2",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "2F",
+          "GIR",
+          "G2",
+          "f",
+          "0.3",
+          "0",
+          "0.8"
+        ],
+        [
+          "2F",
+          "SLB",
+          "S1",
+          "f",
+          "7",
+          "6",
+          "0.15"
+        ],
+        [
+          "2F",
+          "SLB",
+          "S1",
+          "f",
+          "7",
+          "6",
+          "0.15"
+        ],
+        [
+          "2F",
+          "WAL",
+          "W1",
+          "f",
+          "0.18",
+          "6",
+          "3"
+        ],
+        [
+          "2F",
+          "WAL",
+          "W1",
+          "f",
+          "0.18",
+          "6",
+          "3"
+        ]
+      ],
+      "member_schedule_rows": [
+        [
+          "{\"depth\": 0.6, \"width\": 0.6, \"height\": null, \"symbol\": \"C1\", \"remarks\": \"600x600\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"COL\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": 0.6, \"width\": 0.6, \"height\": null, \"symbol\": \"C2\", \"remarks\": \"600x600\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"COL\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": 0.6, \"width\": 0.6, \"height\": null, \"symbol\": \"C3\", \"remarks\": \"600x600\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"COL\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": 0.6, \"width\": 0.6, \"height\": null, \"symbol\": \"C4\", \"remarks\": \"600x600\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"COL\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": 0.8, \"width\": 0.3, \"height\": null, \"symbol\": \"G1\", \"remarks\": \"300x800\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"GIR\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": 0.8, \"width\": 0.3, \"height\": null, \"symbol\": \"G2\", \"remarks\": \"300x800\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"GIR\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": null, \"width\": 0.15, \"height\": null, \"symbol\": \"S1\", \"remarks\": \"t=150\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"SLB\", \"source_page\": 1}"
+        ],
+        [
+          "{\"depth\": null, \"width\": 0.18, \"height\": null, \"symbol\": \"W1\", \"remarks\": \"t=180\", \"is_manual\": false, \"confidence\": 0.9, \"floor_scope\": \"共通\", \"member_type\": \"WAL\", \"source_page\": 1}"
+        ]
+      ],
+      "synthetic_transport_calls": 26,
+      "transport_pids": [
+        22
+      ],
+      "transport_pids_are_pool_children": true,
+      "all_calls_used_synthetic_key": true,
+      "request_shapes_as_built_by_code": {
+        "classify_page": {
+          "count": 20,
+          "shape": {
+            "endpoint": "https://api.anthropic.com/v1/messages",
+            "anthropic_version": "2023-06-01",
+            "header_names": [
+              "anthropic-version",
+              "content-type",
+              "x-api-key"
+            ],
+            "top_level_keys": [
+              "max_tokens",
+              "messages",
+              "model",
+              "output_config",
+              "stream",
+              "system"
+            ],
+            "model": "claude-sonnet-5-5",
+            "max_tokens": 65536,
+            "stream": true,
+            "output_config_keys": [
+              "effort",
+              "format"
+            ],
+            "effort": "medium",
+            "format_type": "json_schema",
+            "schema_embedded_in_prompt": false,
+            "content_block_types": [
+              "image",
+              "text"
+            ],
+            "media_type": "image/png",
+            "pdf_text_evidence_in_prompt": false
+          },
+          "image_sizes": [
+            [
+              1170,
+              827
+            ]
+          ],
+          "system_chars": [
+            456
+          ],
+          "user_text_chars": [
+            51
+          ],
+          "consistent": true
+        },
+        "extract_anchor_layout": {
+          "count": 5,
+          "shape": {
+            "endpoint": "https://api.anthropic.com/v1/messages",
+            "anthropic_version": "2023-06-01",
+            "header_names": [
+              "anthropic-version",
+              "content-type",
+              "x-api-key"
+            ],
+            "top_level_keys": [
+              "max_tokens",
+              "messages",
+              "model",
+              "output_config",
+              "stream",
+              "system"
+            ],
+            "model": "claude-fable-5-1",
+            "max_tokens": 65536,
+            "stream": true,
+            "output_config_keys": [
+              "effort"
+            ],
+            "effort": "high",
+            "format_type": null,
+            "schema_embedded_in_prompt": true,
+            "content_block_types": [
+              "image",
+              "text"
+            ],
+            "media_type": "image/png",
+            "pdf_text_evidence_in_prompt": true
+          },
+          "image_sizes": [
+            [
+              2339,
+              1654
+            ]
+          ],
+          "system_chars": [
+            5480
+          ],
+          "user_text_chars": [
+            7683,
+            8962
+          ],
+          "consistent": true
+        },
+        "extract_member_schedule": {
+          "count": 1,
+          "shape": {
+            "endpoint": "https://api.anthropic.com/v1/messages",
+            "anthropic_version": "2023-06-01",
+            "header_names": [
+              "anthropic-version",
+              "content-type",
+              "x-api-key"
+            ],
+            "top_level_keys": [
+              "max_tokens",
+              "messages",
+              "model",
+              "output_config",
+              "stream",
+              "system"
+            ],
+            "model": "claude-fable-5-1",
+            "max_tokens": 65536,
+            "stream": true,
+            "output_config_keys": [
+              "effort",
+              "format"
+            ],
+            "effort": "high",
+            "format_type": "json_schema",
+            "schema_embedded_in_prompt": false,
+            "content_block_types": [
+              "image",
+              "text"
+            ],
+            "media_type": "image/png",
+            "pdf_text_evidence_in_prompt": false
+          },
+          "image_sizes": [
+            [
+              2339,
+              1654
+            ]
+          ],
+          "system_chars": [
+            650
+          ],
+          "user_text_chars": [
+            65
+          ],
+          "consistent": true
+        }
+      },
+      "pool_after": [
+        21,
+        22
+      ],
+      "pool_children_unchanged": true,
+      "worker_evidence": [
+        {
+          "label": "B1 classify_drawing_pages",
+          "celery_task_id": "81c2d240-eac3-46ae-856f-ab5c585a570d",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 1.27
+        },
+        {
+          "label": "B2 import_ai_layout stored drawing page 2 -> 1F (replace)",
+          "celery_task_id": "307815c6-e346-41bf-9bda-cc6248f6e746",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 1.09
+        },
+        {
+          "label": "B3 import_ai_layout stored drawing page 1 (schedule page) -> gate reject",
+          "celery_task_id": "ac6b8697-60c7-4293-9845-447880945a76",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.42
+        },
+        {
+          "label": "B4 import_ai_batch pages 1(SCHEDULE) 2(1F) 3(2F) replace",
+          "celery_task_id": "7afe12b2-2510-42e7-9745-5353386d23a8",
+          "task_name": "import_ai_batch",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 2.05
+        },
+        {
+          "label": "B5 import_ai_layout direct upload page 3 -> 2F (append)",
+          "celery_task_id": "ecde1636-684c-42d9-844c-b4ee449c2eb0",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 1.54
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 1",
+          "celery_task_id": "a4e6861b-bdbd-473e-87de-581333ae8159",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.82
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 2",
+          "celery_task_id": "0df81075-7fc1-42c0-a047-8fdcdd5113ed",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.86
+        },
+        {
+          "label": "B6 classify_drawing_pages repeat 3",
+          "celery_task_id": "c3b4ce9b-888e-4249-b94f-a83cfbd68dc4",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.63
+        },
+        {
+          "label": "B7a concurrent classify_drawing_pages",
+          "celery_task_id": "76fe157f-d45c-4853-8132-1b3192c3f966",
+          "task_name": "classify_drawing_pages",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-2",
+          "seconds": 0.78
+        },
+        {
+          "label": "B7b concurrent import_ai_layout use_mock=true",
+          "celery_task_id": "41382fca-a6eb-49dd-8855-67f2e89fa5a6",
+          "task_name": "import_ai_layout",
+          "outcome": "succeeded",
+          "pool_child": "ForkPoolWorker-1",
+          "seconds": 1.84
+        }
+      ],
+      "worker_task_log": [
+        "[2026-11-10 08:53:13,782: INFO/MainProcess] Task classify_drawing_pages[81c2d240-eac3-46ae-856f-ab5c585a570d] received",
+        "[2026-11-10 08:53:15,048: INFO/ForkPoolWorker-2] Task classify_drawing_pages[81c2d240-eac3-46ae-856f-ab5c585a570d] succeeded in 1.2653829240007326s: {'status': 'success', 'drawing_id': '04c5f4af-f989-",
+        "[2026-11-10 08:53:17,048: INFO/MainProcess] Task import_ai_layout[307815c6-e346-41bf-9bda-cc6248f6e746] received",
+        "[2026-11-10 08:53:18,138: INFO/ForkPoolWorker-2] Task import_ai_layout[307815c6-e346-41bf-9bda-cc6248f6e746] succeeded in 1.08946664998075s: {'status': 'success', 'project_id': 'c4297128-8843-4d62-b36",
+        "[2026-11-10 08:53:20,240: INFO/MainProcess] Task import_ai_layout[ac6b8697-60c7-4293-9845-447880945a76] received",
+        "[2026-11-10 08:53:20,662: INFO/ForkPoolWorker-2] Task import_ai_layout[ac6b8697-60c7-4293-9845-447880945a76] succeeded in 0.4217336240108125s: {'status': 'success', 'project_id': 'c4297128-8843-4d62-b",
+        "[2026-11-10 08:53:22,332: INFO/MainProcess] Task import_ai_batch[7afe12b2-2510-42e7-9745-5353386d23a8] received",
+        "[2026-11-10 08:53:24,386: INFO/ForkPoolWorker-2] Task import_ai_batch[7afe12b2-2510-42e7-9745-5353386d23a8] succeeded in 2.0528617059462704s: {'status': 'success', 'project_id': 'c4297128-8843-4d62-b3",
+        "[2026-11-10 08:53:26,478: INFO/MainProcess] Task import_ai_layout[ecde1636-684c-42d9-844c-b4ee449c2eb0] received",
+        "[2026-11-10 08:53:28,022: INFO/ForkPoolWorker-2] Task import_ai_layout[ecde1636-684c-42d9-844c-b4ee449c2eb0] succeeded in 1.5401805670117028s: {'status': 'success', 'project_id': 'c4297128-8843-4d62-b",
+        "[2026-11-10 08:53:30,353: INFO/MainProcess] Task classify_drawing_pages[a4e6861b-bdbd-473e-87de-581333ae8159] received",
+        "[2026-11-10 08:53:31,181: INFO/ForkPoolWorker-2] Task classify_drawing_pages[a4e6861b-bdbd-473e-87de-581333ae8159] succeeded in 0.8241189690306783s: {'status': 'success', 'drawing_id': '04c5f4af-f989-",
+        "[2026-11-10 08:53:33,545: INFO/MainProcess] Task classify_drawing_pages[0df81075-7fc1-42c0-a047-8fdcdd5113ed] received",
+        "[2026-11-10 08:53:36,004: INFO/ForkPoolWorker-2] Task classify_drawing_pages[0df81075-7fc1-42c0-a047-8fdcdd5113ed] succeeded in 0.8598319070297293s: {'status': 'success', 'drawing_id': '04c5f4af-f989-",
+        "[2026-11-10 08:53:38,173: INFO/MainProcess] Task classify_drawing_pages[c3b4ce9b-888e-4249-b94f-a83cfbd68dc4] received",
+        "[2026-11-10 08:53:38,805: INFO/ForkPoolWorker-2] Task classify_drawing_pages[c3b4ce9b-888e-4249-b94f-a83cfbd68dc4] succeeded in 0.6319008489954285s: {'status': 'success', 'drawing_id': '04c5f4af-f989-",
+        "[2026-11-10 08:53:41,343: INFO/MainProcess] Task classify_drawing_pages[76fe157f-d45c-4853-8132-1b3192c3f966] received",
+        "[2026-11-10 08:53:41,379: INFO/MainProcess] Task import_ai_layout[41382fca-a6eb-49dd-8855-67f2e89fa5a6] received",
+        "[2026-11-10 08:53:42,127: INFO/ForkPoolWorker-2] Task classify_drawing_pages[76fe157f-d45c-4853-8132-1b3192c3f966] succeeded in 0.7825613400200382s: {'status': 'success', 'drawing_id': '04c5f4af-f989-",
+        "[2026-11-10 08:53:43,225: INFO/ForkPoolWorker-1] Task import_ai_layout[41382fca-a6eb-49dd-8855-67f2e89fa5a6] succeeded in 1.8426440699840896s: {'status': 'success', 'project_id': 'e1d411e7-fbb0-4bda-a"
+      ],
+      "pool_children_that_finished_tasks": [
+        "ForkPoolWorker-1",
+        "ForkPoolWorker-2"
+      ],
+      "status": "passed"
+    }
+  },
+  "real_provider_requests": 0,
+  "customer_files_used": false,
+  "public_stack_touched": false,
+  "image_id": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+  "db_image": {
+    "tag": "postgis/postgis:17-3.5",
+    "id": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409"
+  },
+  "redis_image": {
+    "tag": "redis:7-alpine",
+    "id": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+  },
+  "image_compose_labels": {
+    "formwork-cad-backend:trial-live-fixed-20261110": null,
+    "postgis/postgis:17-3.5": {
+      "maintainer": "PostGIS Project - https://postgis.net",
+      "org.opencontainers.image.description": "PostGIS 3.5.2+dfsg-1.pgdg110+1 spatial database extension with PostgreSQL 17 bullseye",
+      "org.opencontainers.image.source": "https://github.com/postgis/docker-postgis"
+    },
+    "redis:7-alpine": null
+  },
+  "public_before": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e 0",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565 0",
+    "formwork-backend-dev": "2026-11-10T08:33:12.112771338Z sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b 0",
+    "formwork-celery-dev": "2026-11-10T08:32:32.039521884Z sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b 0",
+    "formwork-frontend-dev": "2026-11-10T08:33:29.027988665Z sha256:6bc73ce58dfc4df28e3291328af4f596dc2b9ba3f5b7e68306173050d3ecc43a 0",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c 0"
+  },
+  "source_file_count": 421,
+  "fixed_matches_worktree_before": true,
+  "frozen_matches_fixed": true,
+  "network_internal": true,
+  "compose_project_guard_checks": 7,
+  "synthetic_pdf": {
+    "bytes": 3692,
+    "sha256": "cc97b1f83a41d729799dee03bd8dfde93352b4c1f51c7c797e87842af13f80fe",
+    "pages": 4
+  },
+  "fixture_ids": {
+    "organization_id": "67343b27-7f4c-4e1a-8e8d-950edde11419",
+    "actor_id": "c08cbf29-4600-484c-a765-db8dc0d767d8",
+    "project_a": "e1d411e7-fbb0-4bda-a241-53a34b1d3048",
+    "floor_a": "0a9fed0c-6bcf-4cda-b5ce-3c6d86bad24e",
+    "project_b": "c4297128-8843-4d62-b36a-0f5e804ba604",
+    "floor_b1": "217c9d9e-44dd-4420-a806-5977407a4117",
+    "floor_b2": "97bae06e-f013-43b3-a318-e7bb59eb8088"
+  },
+  "frozen_unchanged": true,
+  "fixed_matches_worktree_after": true,
+  "cleanup": {
+    "containers_left": [],
+    "networks_left": [],
+    "workspace_removed": true
+  },
+  "compose_project_members_after": [
+    "formwork-backend-dev",
+    "formwork-celery-dev",
+    "formwork-db-dev",
+    "formwork-frontend-dev",
+    "formwork-ngrok-dev",
+    "formwork-redis-dev"
+  ],
+  "public_after": {
+    "formwork-db-dev": "2026-11-04T15:34:43.204241397Z sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e 0",
+    "formwork-redis-dev": "2026-11-04T15:34:42.784743459Z sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565 0",
+    "formwork-backend-dev": "2026-11-10T08:33:12.112771338Z sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b 0",
+    "formwork-celery-dev": "2026-11-10T08:32:32.039521884Z sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b 0",
+    "formwork-frontend-dev": "2026-11-10T08:33:29.027988665Z sha256:6bc73ce58dfc4df28e3291328af4f596dc2b9ba3f5b7e68306173050d3ecc43a 0",
+    "formwork-ngrok-dev": "2026-11-04T15:34:43.175125409Z sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c 0"
+  },
+  "public_unchanged": true,
+  "image_tag_still_matches": true,
+  "finished_at_utc": "2026-11-10T08:53:56.505284+00:00"
+}

@@ -1,0 +1,40 @@
+{
+  "project_id": "a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+  "floor_id": "69fa89e1-57f7-4790-99db-61f8caa88392",
+  "drawing_id": "0241603e-dd47-4c53-bf6c-a98681520eb0",
+  "source_sha256": "dfc12649764ba3452989edd4b83246708998049bb0525b8b04fa3e3df43c972b",
+  "page": 1,
+  "mode": "small",
+  "regions": [
+    [
+      0.35806618407445706,
+      0.4246108587175095,
+      0.5004176278736775,
+      0.5578870931704774
+    ]
+  ],
+  "image": {
+    "pixel_bbox": [
+      4501,
+      5701,
+      6291,
+      7491
+    ],
+    "width": 1790,
+    "height": 1790,
+    "sha256": "082f6360c37af549b77b8bd34b2c5fca8076b932f30d7e8a98cfd91735b305c7",
+    "size_bytes": 110695
+  },
+  "resampled": false,
+  "planned_calls": 3,
+  "api_subtotal_reservation_usd": "22.83968",
+  "invoice_total_limit": null,
+  "manual_image_inspection_completed": true,
+  "manual_observations": [
+    "F1 / 450 / -900",
+    "FG1 / 400 / -80(-200) / 150+600",
+    "F2 / 450 / -900",
+    "X1 / X2 / 8,500"
+  ],
+  "observations_are_not_quantity_approval": true
+}

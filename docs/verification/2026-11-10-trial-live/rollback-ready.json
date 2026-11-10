@@ -1,0 +1,9 @@
+{
+  "old_backend_image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+  "old_frontend_image": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+  "old_backend_source_count": 133,
+  "source_is_image_copy": true,
+  "private_runtime_env_retained": true,
+  "current_migrations_retained_to_avoid_downgrade": true,
+  "rollback_compose": "/home/syou/backups/formwork-cad/trial-live-20261110-0645/rollback/compose.yml"
+}

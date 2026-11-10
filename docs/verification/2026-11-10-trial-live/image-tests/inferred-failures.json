@@ -1,0 +1,142 @@
+{
+  "inferred_only": true,
+  "completed_progress_symbols": 4392,
+  "collected_nodeids": 4752,
+  "inferred_failures": [
+    {
+      "index": 148,
+      "nodeid": "tests/test_audit_report_uncertainty.py::test_partial_page_coverage_alone_keeps_pdf_uncertain",
+      "status": "F"
+    },
+    {
+      "index": 272,
+      "nodeid": "tests/test_baseline_snapshot.py::TestCurrentQuantitiesMatchBaseline::test_no_unintended_quantity_drift",
+      "status": "F"
+    },
+    {
+      "index": 393,
+      "nodeid": "tests/test_calculation.py::TestCalculationService::test_column_wall_interference",
+      "status": "F"
+    },
+    {
+      "index": 394,
+      "nodeid": "tests/test_calculation.py::TestCalculationService::test_small_beam_wall_interference",
+      "status": "F"
+    },
+    {
+      "index": 395,
+      "nodeid": "tests/test_calculation.py::TestCalculationService::test_wall_simple",
+      "status": "F"
+    },
+    {
+      "index": 1412,
+      "nodeid": "tests/test_export_api.py::TestMLITExport::test_mlit_uses_adopted_area_rule",
+      "status": "F"
+    },
+    {
+      "index": 1416,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_detail_total_equals_cover_total",
+      "status": "F"
+    },
+    {
+      "index": 1417,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_area_source_always_present",
+      "status": "F"
+    },
+    {
+      "index": 1418,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_geometry_b_member_has_b_side_basis",
+      "status": "F"
+    },
+    {
+      "index": 1420,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_edge_face_exclude_project_totals_match",
+      "status": "F"
+    },
+    {
+      "index": 1421,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_approved_project_imprints_approver_and_snapshot",
+      "status": "F"
+    },
+    {
+      "index": 1422,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_draft_project_is_not_shown_as_approved",
+      "status": "F"
+    },
+    {
+      "index": 1423,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_draft_project_with_settings_is_not_shown_as_approved",
+      "status": "F"
+    },
+    {
+      "index": 1424,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_approved_locked_member_basis_connects_the_numbers",
+      "status": "F"
+    },
+    {
+      "index": 1426,
+      "nodeid": "tests/test_export_api.py::TestAuditReportSingleSource::test_pdf_binary_is_generated",
+      "status": "F"
+    },
+    {
+      "index": 1427,
+      "nodeid": "tests/test_export_api.py::TestSafetyFactorIsVisibleForEverySource::test_geometry_b_member_shows_safety_factor_derivation",
+      "status": "F"
+    },
+    {
+      "index": 1428,
+      "nodeid": "tests/test_export_api.py::TestSafetyFactorIsVisibleForEverySource::test_no_safety_factor_means_no_derivation_line",
+      "status": "F"
+    },
+    {
+      "index": 1440,
+      "nodeid": "tests/test_export_api.py::TestReadOnlyPathMatchesAdoptionRule::test_adopted_values_equal_snapshot_tool",
+      "status": "F"
+    },
+    {
+      "index": 1441,
+      "nodeid": "tests/test_export_api.py::TestReadOnlyPathMatchesAdoptionRule::test_summary_equals_calculate_project",
+      "status": "F"
+    },
+    {
+      "index": 1442,
+      "nodeid": "tests/test_export_api.py::TestApprovedProjectReportsFrozenQuantity::test_estimation_a_member_includes_safety_factor",
+      "status": "F"
+    },
+    {
+      "index": 3488,
+      "nodeid": "tests/test_member_schedules.py::TestScheduleGapSurvivesCalculation::test_confirmed_member_stops_being_flagged",
+      "status": "F"
+    },
+    {
+      "index": 3781,
+      "nodeid": "tests/test_org_scope.py::TestWriteRouteCoverage::test_every_write_route_is_in_the_matrix",
+      "status": "F"
+    },
+    {
+      "index": 3788,
+      "nodeid": "tests/test_org_scope.py::TestRawSqlWritesAreScoped::test_unscoped_raw_writes_have_a_written_reason",
+      "status": "F"
+    },
+    {
+      "index": 3789,
+      "nodeid": "tests/test_org_scope.py::TestRawSqlWritesAreScoped::test_reviewed_entries_are_not_stale",
+      "status": "F"
+    },
+    {
+      "index": 3811,
+      "nodeid": "tests/test_org_scope.py::TestReadRouteCoverage::test_every_read_route_is_in_the_matrix",
+      "status": "F"
+    },
+    {
+      "index": 4080,
+      "nodeid": "tests/test_quantity_basis.py::TestBasisOnExports::test_mlit_sheets_show_basis",
+      "status": "F"
+    },
+    {
+      "index": 4081,
+      "nodeid": "tests/test_quantity_basis.py::TestBasisOnExports::test_breakdown_and_audit_report_show_basis",
+      "status": "F"
+    }
+  ]
+}

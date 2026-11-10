@@ -1,0 +1,61 @@
+{
+  "release": "/home/syou/backups/formwork-cad/trial-live-20261110-0645",
+  "proof": "/home/syou/Projects/formwork-cad/docs/verification/2026-11-10-trial-live",
+  "images_before": {
+    "backend": {
+      "id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "tag": "formwork-cad-backend:before-trial-20261110"
+    },
+    "celery": {
+      "id": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "tag": "formwork-cad-celery:before-trial-20261110"
+    },
+    "frontend": {
+      "id": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+      "tag": "formwork-cad-frontend:before-trial-20261110"
+    }
+  },
+  "containers_before": {
+    "backend": {
+      "id": "b3b6baf8f1a21525759f3816c3d9a37bca96a07203cc2ceab14cdffff3a9353f",
+      "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "started_at": "2026-11-09T00:12:58.238515842Z",
+      "running": true
+    },
+    "celery": {
+      "id": "d76312905de7b9c600179a4c263263d299d4b6ed67a1c2a3fffdbbca63ec4eec",
+      "image": "sha256:e96015638580cf54e8e61df3f22ccb80077bfd3fb1f25cfff48e538e614c7849",
+      "started_at": "2026-11-09T00:13:17.348227737Z",
+      "running": true
+    },
+    "frontend": {
+      "id": "1f8e7ce7e11e3b957d317d1353d4efd5ae21b4230ceff21b6291e6ad169a5c6d",
+      "image": "sha256:88125808b8e45be177f50bd6ccdd9c22ca3774823b17d56bf317bfe9eb703822",
+      "started_at": "2026-11-09T00:17:29.870780264Z",
+      "running": true
+    },
+    "db": {
+      "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+      "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+      "started_at": "2026-11-04T15:34:43.204241397Z",
+      "running": true
+    },
+    "redis": {
+      "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+      "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+      "started_at": "2026-11-04T15:34:42.784743459Z",
+      "running": true
+    },
+    "ngrok": {
+      "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+      "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+      "started_at": "2026-11-04T15:34:43.175125409Z",
+      "running": true
+    }
+  },
+  "created_at_utc": "2026-11-09T21:42:22.789382+00:00",
+  "project_id": "a01dc7aa-9023-4851-8e38-3f90dfb133ed",
+  "floor_id": "69fa89e1-57f7-4790-99db-61f8caa88392",
+  "organization_id": "0d78d371-6941-430b-a444-4bf818a7e233",
+  "operator_id": "663bcdee-8333-43bf-9d6f-fb647a1cfaa7"
+}

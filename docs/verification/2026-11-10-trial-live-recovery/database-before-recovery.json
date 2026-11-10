@@ -1,0 +1,114 @@
+{
+  "anchors": {
+    "count": 10,
+    "digest": "199e94c68f4421b5f003b32f307247b0"
+  },
+  "auxiliary_item_overrides": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "background_tasks": {
+    "count": 129,
+    "digest": "0d012d2056990ab1a9bdb46c81681289"
+  },
+  "calculation_histories": {
+    "count": 9,
+    "digest": "81d46ed013fa1e25d1e7d07e89e11627"
+  },
+  "calculation_reasons": {
+    "count": 15654,
+    "digest": "e07006fcf48372fd60c9d9e8a347eef3"
+  },
+  "drawings": {
+    "count": 12,
+    "digest": "87797fb25833a7d3ddb33871382fa962"
+  },
+  "floors": {
+    "count": 34,
+    "digest": "acc30ddf236a908004e5a42656e7e49b"
+  },
+  "grids": {
+    "count": 302,
+    "digest": "b654f4978d9b8e614622b511de730cd2"
+  },
+  "import_candidates": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "import_sessions": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "import_tile_checkpoints": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "invitations": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "member_schedules": {
+    "count": 16,
+    "digest": "a0fa7b7c6d67602b3412c232f570cc38"
+  },
+  "member_snapshots": {
+    "count": 2,
+    "digest": "f2f239783e49b4023d8fbd2567866fea"
+  },
+  "members": {
+    "count": 3399,
+    "digest": "18373ea224d1d2f2c0970026ff504598"
+  },
+  "openings": {
+    "count": 1,
+    "digest": "9ee901afc043eab4caabe3a4f8134e43"
+  },
+  "operation_logs": {
+    "count": 54,
+    "digest": "1ba2400d6406fec132470b42d06a1ddf"
+  },
+  "org_audit_logs": {
+    "count": 40,
+    "digest": "358619dc8e2277018a111cc9e246f298"
+  },
+  "organization_settings": {
+    "count": 1,
+    "digest": "efafc49b390c9d60109b45b0132f4a39"
+  },
+  "organizations": {
+    "count": 3,
+    "digest": "e5cc49b622d7a554595199734a64b386"
+  },
+  "projects": {
+    "count": 15,
+    "digest": "b980fbc884abc6668c072a271fac904a"
+  },
+  "rebars": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "refresh_tokens": {
+    "count": 37,
+    "digest": "eac382e21f042df5d8ea5e8e5d8cbe5e"
+  },
+  "snapshots": {
+    "count": 21,
+    "digest": "53c8e836f0f9c9faac30e104ed75f142"
+  },
+  "subscriptions": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "unit_prices": {
+    "count": 2,
+    "digest": "a53f3726cd06f852f925e658aeb6507b"
+  },
+  "usage_logs": {
+    "count": 0,
+    "digest": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "users": {
+    "count": 7,
+    "digest": "61ab81f88817545c5ba93a15682f28b0"
+  }
+}
