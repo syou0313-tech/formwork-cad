@@ -1,0 +1,757 @@
+{
+ "generated_at_utc": "2026-11-10T20:12:49.434957+00:00",
+ "commit": "e3bcb1609892a8c0f7e65ec4a4fc6340efcfb6ab",
+ "backend_tree": "d0b007dac98a73c9947512965562fde175ae6c94",
+ "image": "formwork-cad-backend:constraints-check-20261110",
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "dump_sha256": "dbfd89f555260a3860275e3be54b80aa06a72624627456c86a02016cfe269801",
+ "restore": {
+  "returncode": 0,
+  "seconds": 2.7
+ },
+ "alembic": "20261110_local_trial_workflow",
+ "runs": {
+  "default": {
+   "projects": {
+    "462a2e57": {
+     "members": 49,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 76.7,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 6,
+     "floors_share_elevation": null
+    },
+    "a356218a": {
+     "members": 9,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 10.1,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 1,
+     "floors_share_elevation": null
+    },
+    "675d1261": {
+     "members": 364,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 407.2,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "floors_share_elevation": null
+    },
+    "b4491018": {
+     "members": 43,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 56.5,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 3,
+     "floors_share_elevation": null
+    },
+    "3fdb2949": {
+     "members": 41,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 10.1,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "floors_share_elevation": null
+    },
+    "45e3180f": {
+     "members": 157,
+     "put_settings": null,
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 58.5,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 27,
+     "floors_share_elevation": null
+    }
+   },
+   "worker_log": {
+    "received": 6,
+    "succeeded": 6,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "ns_first": {
+   "projects": {
+    "462a2e57": {
+     "members": 49,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": null,
+       "same_type_order": "ns_first",
+       "foundation_beam_column": null,
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 66.6,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ns_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 6,
+     "floors_share_elevation": null
+    },
+    "a356218a": {
+     "members": 9,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": null,
+       "same_type_order": "ns_first",
+       "foundation_beam_column": null,
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 10.2,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ns_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 1,
+     "floors_share_elevation": null
+    },
+    "3fdb2949": {
+     "members": 41,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": null,
+       "same_type_order": "ns_first",
+       "foundation_beam_column": null,
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 12.1,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ns_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "floors_share_elevation": null
+    }
+   },
+   "worker_log": {
+    "received": 9,
+    "succeeded": 9,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "beam_through": {
+   "projects": {
+    "675d1261": {
+     "members": 364,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": null,
+       "same_type_order": null,
+       "foundation_beam_column": "beam_through",
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 536.0,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "beam_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "floors_share_elevation": null
+    },
+    "b4491018": {
+     "members": 43,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": null,
+       "same_type_order": null,
+       "foundation_beam_column": "beam_through",
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 75.0,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "beam_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 3,
+     "floors_share_elevation": null
+    }
+   },
+   "worker_log": {
+    "received": 11,
+    "succeeded": 11,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "wall": {
+   "projects": {
+    "462a2e57": {
+     "members": 49,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": "wall",
+       "same_type_order": null,
+       "foundation_beam_column": null,
+       "cross_floor_contacts": null
+      }
+     },
+     "post_status": 202,
+     "final_status": "COMPLETED",
+     "seconds": 71.1,
+     "has_error": false,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "wall",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 6,
+     "floors_share_elevation": null
+    }
+   },
+   "worker_log": {
+    "received": 12,
+    "succeeded": 12,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  }
+ },
+ "comparison": {
+  "totals": {
+   "default": {
+    "n": 491,
+    "match": 486,
+    "match_gross_reading": 0,
+    "mismatch": 5,
+    "no_value": 0
+   },
+   "ns_first": {
+    "n": 59,
+    "match": 58,
+    "match_gross_reading": 0,
+    "mismatch": 1,
+    "no_value": 0
+   },
+   "beam_through": {
+    "n": 299,
+    "match": 286,
+    "match_gross_reading": 13,
+    "mismatch": 0,
+    "no_value": 0
+   },
+   "wall": {
+    "n": 22,
+    "match": 19,
+    "match_gross_reading": 0,
+    "mismatch": 1,
+    "no_value": 2
+   }
+  },
+  "by_variant_source_project_type": {
+   "beam_through foundation_beam_through 675d1261 FGB": {
+    "n": 172,
+    "match": 159,
+    "match_gross_reading": 13,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "5570.20",
+    "expected_total": "5587.31"
+   },
+   "beam_through foundation_beam_through 675d1261 FND": {
+    "n": 96,
+    "match": 96,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 1,
+    "product_total": "2300.84",
+    "expected_total": "2300.84"
+   },
+   "beam_through foundation_beam_through b4491018 FGB": {
+    "n": 23,
+    "match": 23,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "342.36",
+    "expected_total": "342.36"
+   },
+   "beam_through foundation_beam_through b4491018 FND": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "166.32",
+    "expected_total": "166.32"
+   },
+   "default foundation_column_through 675d1261 FGB": {
+    "n": 172,
+    "match": 172,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "5324.05",
+    "expected_total": "5324.05"
+   },
+   "default foundation_column_through b4491018 FGB": {
+    "n": 23,
+    "match": 23,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "339.46",
+    "expected_total": "339.46"
+   },
+   "default foundation_fnd 675d1261 FND": {
+    "n": 96,
+    "match": 96,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 1,
+    "product_total": "2300.84",
+    "expected_total": "2300.84"
+   },
+   "default foundation_fnd b4491018 FND": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "166.32",
+    "expected_total": "166.32"
+   },
+   "default frame_baseline 45e3180f COL": {
+    "n": 40,
+    "match": 40,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "532.00",
+    "expected_total": "532.00"
+   },
+   "default frame_baseline 45e3180f GIR": {
+    "n": 66,
+    "match": 66,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "673.60",
+    "expected_total": "673.60"
+   },
+   "default frame_baseline 45e3180f SLB": {
+    "n": 27,
+    "match": 27,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "1089.16",
+    "expected_total": "1089.16"
+   },
+   "default wall_slab_ew 3fdb2949 WAL": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "259.65",
+    "expected_total": "259.65"
+   },
+   "default wall_slab_ew 462a2e57 SLB": {
+    "n": 15,
+    "match": 12,
+    "match_gross_reading": 0,
+    "mismatch": 3,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "411.45",
+    "expected_total": "412.44"
+   },
+   "default wall_slab_ew 462a2e57 WAL": {
+    "n": 27,
+    "match": 25,
+    "match_gross_reading": 0,
+    "mismatch": 2,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "1030.24",
+    "expected_total": "1030.49"
+   },
+   "default wall_slab_ew a356218a SLB": {
+    "n": 1,
+    "match": 1,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "99.42",
+    "expected_total": "99.42"
+   },
+   "default wall_slab_ew a356218a WAL": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "448.49",
+    "expected_total": "448.48"
+   },
+   "ns_first wall_slab_ns 3fdb2949 WAL": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "259.50",
+    "expected_total": "259.50"
+   },
+   "ns_first wall_slab_ns 462a2e57 SLB": {
+    "n": 15,
+    "match": 14,
+    "match_gross_reading": 0,
+    "mismatch": 1,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "411.45",
+    "expected_total": "412.62"
+   },
+   "ns_first wall_slab_ns 462a2e57 WAL": {
+    "n": 27,
+    "match": 27,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "1028.56",
+    "expected_total": "1028.56"
+   },
+   "ns_first wall_slab_ns a356218a SLB": {
+    "n": 1,
+    "match": 1,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "99.42",
+    "expected_total": "99.42"
+   },
+   "ns_first wall_slab_ns a356218a WAL": {
+    "n": 8,
+    "match": 8,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "450.89",
+    "expected_total": "450.88"
+   },
+   "wall frame_462_beams_wall 462a2e57 GIR": {
+    "n": 7,
+    "match": 4,
+    "match_gross_reading": 0,
+    "mismatch": 1,
+    "no_value": 2,
+    "locked": 0,
+    "product_total": "16.51",
+    "expected_total": "16.45"
+   },
+   "wall frame_462_slabs_wall 462a2e57 SLB": {
+    "n": 15,
+    "match": 15,
+    "match_gross_reading": 0,
+    "mismatch": 0,
+    "no_value": 0,
+    "locked": 0,
+    "product_total": "400.04",
+    "expected_total": "400.04"
+   }
+  }
+ },
+ "private_detail": "/home/syou/backups/formwork-cad/quantity-options-20261111/compare-detail.json",
+ "note": "部材別の値・名前は顧客のデータなので非公開の private_detail にだけ置く。ここは件数・合計・時間だけ。",
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-10T20:12:56.069926+00:00"
+ },
+ "timing": {
+  "commit": "cbe0f2e4e13414f8497f00d895407f55bd73d591",
+  "backend_tree": "211fbc43252d0d0844864b124d431bf3b15d1f7b",
+  "note": "処理時間だけの測定（2026-08-01 の多階の検証用案件。手計算の照合はしない）。1 件ずつ・ほかの重い処理なし・HTTP の往復と 2 秒ごとの確認を含む",
+  "projects": {
+   "cd781ad8": {
+    "members": 785,
+    "post_status": 202,
+    "final_status": "COMPLETED",
+    "seconds": 274.9,
+    "has_error": false
+   },
+   "1b833a18": {
+    "members": 471,
+    "post_status": 202,
+    "final_status": "COMPLETED",
+    "seconds": 159.5,
+    "has_error": false
+   }
+  },
+  "worker_log": {
+   "received": 2,
+   "succeeded": 2,
+   "raised": 0,
+   "tracebacks": 0
+  },
+  "previous_code_reference": {
+   "cd781ad8": 136.9,
+   "1b833a18": 84.5,
+   "note": "11-10 の計算（realdata-drift-result.json・2 件ずつ同時に流した値）"
+  },
+  "soft_time_limit_seconds": 1800,
+  "cleanup": {
+   "containers_left": [],
+   "networks_left": [],
+   "compose_is_public_six": true,
+   "public_unchanged": true,
+   "image_unchanged": true,
+   "source_removed": true,
+   "finished_at_utc": "2026-11-10T20:23:12.528530+00:00"
+  }
+ },
+ "runs_note": "runs の default・ns_first・beam_through・wall は commit e3bcb16（計算の経路は 2f90e43 と同じ）。そこに記録した底盤の候補の件数は、レビューの後に絞った規則（上に壁が立つだけでは出さない・最も低い床板は高さ 0m 以下の時だけ）より前のもの。timing は cbe0f2e（最も低い床板の規則の変更の前）"
+}

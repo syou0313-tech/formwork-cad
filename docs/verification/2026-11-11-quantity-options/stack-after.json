@@ -1,0 +1,126 @@
+{
+ "up": {
+  "stack_id": "de9e40f2",
+  "started_at_utc": "2026-11-10T19:41:31.936323+00:00",
+  "worktree": "/home/syou/worktrees/formwork-cad/quantity-options",
+  "commit": "2f90e43bcb761ea65e56cd2de86dffa2299b4483",
+  "backend_tree": "d0b007dac98a73c9947512965562fde175ae6c94",
+  "names": {
+   "db": "fwqo-stack-de9e40f2-db",
+   "redis": "fwqo-stack-de9e40f2-redis",
+   "api": "fwqo-stack-de9e40f2-api",
+   "worker": "fwqo-stack-de9e40f2-worker"
+  },
+  "networks": {
+   "internal": "fwqo-stack-de9e40f2-int",
+   "published": "fwqo-stack-de9e40f2-pub"
+  },
+  "port": 8831,
+  "base": "http://127.0.0.1:8831",
+  "work": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-stack-after/work-de9e40f2",
+  "frozen": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-stack-after/work-de9e40f2/backend",
+  "image_tags": {
+   "backend": "formwork-cad-backend:constraints-check-20261110",
+   "db": "postgis/postgis:17-3.5",
+   "redis": "redis:7-alpine"
+  },
+  "image_ids": {
+   "backend": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+   "db": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+   "redis": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+  },
+  "public_image_ids": {
+   "formwork-db-dev": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+   "formwork-redis-dev": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565"
+  },
+  "frozen_files": 641,
+  "frozen_sha256": "3533002a28bfad600fb588adccf1e26aa73cb2730bece4212537c921705872ac",
+  "frozen_entrypoint_executable": true,
+  "internal_network_is_internal": true,
+  "tables_before_entrypoint": 0,
+  "alembic_after_entrypoint": "20261110_local_trial_workflow",
+  "alembic_heads_in_source": "20261110_local_trial_workflow (head)",
+  "alembic_at_head": true,
+  "tables_after_entrypoint": 36,
+  "postgis_full_version": "POSTGIS=\"3.5.2 dea6d0a\" [EXTENSION] PGSQL=\"170\" GEOS=\"3.9.0-CAPI-1.16.2\" SFCGAL=\"1.3.8\" PROJ=\"7.2.1 NETWORK_ENABLED=OFF URL_ENDPOINT=https://cdn.proj.org USER_WRITABLE_DIRECTORY=/var/lib/postgresql/.local/share/proj DATABASE_PATH=/usr/share/proj/proj.db\" (compiled against PROJ 7.2.1) LIBXML=\"2.9.10\" LIBJSON=\"0.15\" LIBPROTOBUF=\"1.3.3\" WAGYU=\"0.5.0 (Internal)\"",
+  "sfcgal_extension": "3.5.2",
+  "worker_ping": {
+   "celery@8001aecd7f7f": {
+    "ok": "pong"
+   }
+  },
+  "worker_command": [
+   "celery",
+   "-A",
+   "src.celery_app:celery_app",
+   "worker",
+   "--loglevel=info",
+   "--concurrency=2"
+  ],
+  "seed": {
+   "database": "formwork_qo",
+   "empty_before_seed": true,
+   "organizations_users_after": [
+    1,
+    1
+   ]
+  },
+  "login_check": {
+   "login": {
+    "status": 200,
+    "ok": true
+   },
+   "projects": {
+    "status": 200,
+    "ok": true
+   }
+  },
+  "published": {
+   "fwqo-stack-de9e40f2-db": {
+    "5432/tcp": []
+   },
+   "fwqo-stack-de9e40f2-redis": {
+    "6379/tcp": []
+   },
+   "fwqo-stack-de9e40f2-api": {
+    "8000/tcp": [
+     "127.0.0.1:8831"
+    ]
+   },
+   "fwqo-stack-de9e40f2-worker": {
+    "8000/tcp": []
+   }
+  },
+  "only_api_published_on_loopback": true,
+  "up_finished_at_utc": "2026-11-10T19:42:21.574380+00:00",
+  "label_checks_all_ok": true,
+  "label_checks": 4
+ },
+ "down": {
+  "stack_id": "de9e40f2",
+  "finished_at_utc": "2026-11-10T19:47:19.021482+00:00",
+  "containers_removed": [
+   "fwqo-stack-de9e40f2-worker",
+   "fwqo-stack-de9e40f2-api",
+   "fwqo-stack-de9e40f2-redis",
+   "fwqo-stack-de9e40f2-db"
+  ],
+  "networks_removed": [
+   "fwqo-stack-de9e40f2-int",
+   "fwqo-stack-de9e40f2-pub"
+  ],
+  "anonymous_volumes_removed": 2,
+  "containers_left": [],
+  "networks_left": [],
+  "volumes_left": [],
+  "workspace_removed": true,
+  "credentials_removed": true,
+  "port_free_after": true,
+  "compose_members_unchanged": true,
+  "public_containers_unchanged": true,
+  "fwfix_containers_unchanged": true,
+  "other_containers_changed": [],
+  "image_tag_unchanged": true,
+  "clean": true
+ }
+}
