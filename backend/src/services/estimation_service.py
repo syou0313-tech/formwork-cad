@@ -34,11 +34,17 @@ from src.services.breakdown_axes import (
 )
 from src.services.calculation_constants import (
     CONNECTION_THRESHOLD,
+    FOUNDATION_BEAM_COLUMN_THROUGH,
     HYBRID_B_TYPES,
     OPENING_AWARE_TYPES,
     SMALL_OPENING_THRESHOLD,
+    STRUCTURE_TYPE_WALL,
+    WALL_STRUCTURE_SLAB_TYPES,
+    WALL_STRUCTURE_WALL_TYPES,
     opening_deduction_area,
+    resolve_foundation_beam_column,
     resolve_small_opening_threshold,
+    resolve_structure_type,
 )
 from src.services.slope_formwork import (
     SLOPE_AWARE_TYPES,
@@ -167,10 +173,12 @@ def _free_end_area(m, w, h, d, along_x: bool, adjacent) -> tuple[float, list[str
     return total, reasons
 
 
-def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset()) -> tuple[dict, list[str]]:
+def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset(),
+                               always_types=frozenset(), always_label="") -> tuple[dict, list[str]]:
     """長手の側面への接続を 1 か所（面×相手）ごとに 1.0㎡ で判定し、引く矩形を面ごとに返す。
 
     端の面は _free_end_area が扱うので、ここでは長手に沿う 2 面だけを見る。
+    always_types の相手は通則(2)2) の面積によらず引く接続部（壁式構造の壁と床板など）。
     """
     mine = _member_box(m, w, h, d)
     long_x = w > d
@@ -186,7 +194,10 @@ def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset()) -> 
             if rect is None:
                 continue
             label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rect.area, 2)} m²"
-            if _exceeds_connection_threshold(rect.area):
+            if adj.type in always_types:
+                deducted.setdefault(face, []).append(rect)
+                reasons.append(f"{label} → {always_label}（面積閾値なし）→ 控除対象")
+            elif _exceeds_connection_threshold(rect.area):
                 deducted.setdefault(face, []).append(rect)
                 reasons.append(f"{label} > {CONNECTION_THRESHOLD}m² → 控除対象")
             else:
@@ -730,6 +741,15 @@ class EstimationService:
             {"pid": project_id})).fetchone()
         opening_threshold = resolve_small_opening_threshold(
             settings_row.settings if settings_row else None)
+        # 積算の設定のうち、A 式の接続部の判定に効くもの（2026-11-11・B 式と同じ resolve）。
+        #   構造の種類: 壁式構造なら壁と床板の接続部を面積によらず引く（通則(2)2)）
+        #   基礎梁と柱: 柱を通すなら、同じ幅の基礎梁と柱の接続部を柱で面積によらず引く（同一幅の柱と梁等）
+        # A 式は部材ごとの入力の箱で計算し、区分の順序による内法の切り取り（B 式の立体の減算）は
+        # 持たない。同じ種類の順序・別の階の判定も A 式には無い（隣接は同じ階の部材だけ）
+        wall_structure = resolve_structure_type(
+            settings_row.settings if settings_row else None) == STRUCTURE_TYPE_WALL
+        column_through = resolve_foundation_beam_column(
+            settings_row.settings if settings_row else None) == FOUNDATION_BEAM_COLUMN_THROUGH
         # 傾斜上面の勾配閾値 n（n/10 超で上面型枠を計測・建築数量積算基準 n=3）。
         # 小開口と同じく案件設定で上書きでき、B式も同じ resolve を通す＝A/B対称
         slope_n = resolve_slope_n(settings_row.settings if settings_row else None)
@@ -802,15 +822,17 @@ class EstimationService:
             adjacent = floor_members.get(fid, [])
 
             if m.type == 'COL':
-                r = EstimationService._calc_column(m, w, h, d, adjacent)
+                r = EstimationService._calc_column(m, w, h, d, adjacent, column_through=column_through)
             elif m.type in ('GIR', 'BEM'):
                 r = EstimationService._calc_beam(m, w, h, d, adjacent)
             elif m.type == 'WAL':
                 r = EstimationService._calc_wall(m, w, h, d, openings,
-                                                 opening_threshold, adjacent)
+                                                 opening_threshold, adjacent,
+                                                 wall_structure=wall_structure)
             elif m.type == 'SLB':
                 r = EstimationService._calc_slab(m, w, h, d, openings,
-                                                 opening_threshold, adjacent)
+                                                 opening_threshold, adjacent,
+                                                 wall_structure=wall_structure)
             elif m.type in ('FND',):
                 r = EstimationService._calc_foundation(m, w, h, d)
             elif m.type in ('FGB',):
@@ -1111,13 +1133,16 @@ class EstimationService:
     # ================================================================
 
     @staticmethod
-    def _calc_column(m, w, h, d, adjacent) -> FormworkResult:
+    def _calc_column(m, w, h, d, adjacent, column_through: bool = True) -> FormworkResult:
         """
         柱: 周長 × 高さ
 
         - 高さ = 梁下まで（seed データでは既に梁下高さ）
         - 梁取付部は XYZ の実接触面積を評価し、同幅・同じ横断位置の柱梁は
           面積にかかわらず控除する（基準 第4編第2章第2節1(2)2）。
+        - 基礎梁と柱の取り合いで柱を通す時（column_through・案件設定の既定）は、同じ幅で取り付く
+          基礎梁も「同一幅の柱と梁等」として面積にかかわらず控除する（柱が基礎梁の「さきの部分」・
+          2026-11-11）。幅の違う基礎梁と、基礎梁を通す時は従来どおり 1.0m² で判定する。
         - その他の接続（梁以外の壁・床板なども含む）は部材の順序に関係なく、
           1 か所（面×相手）あたり 1.0m² 以下なら控除しない。
           通し梁は2面を評価し、同一面の重複接続は一度だけ控除する。
@@ -1135,8 +1160,10 @@ class EstimationService:
             col_x0, col_x1 = m.pos_x - w / 2, m.pos_x + w / 2
             col_y0, col_y1 = m.pos_y - d / 2, m.pos_y + d / 2
 
+            # 柱を通す時の同じ幅の基礎梁（下の 1.0㎡ 判定から外す面を覚える）
+            same_width_foundation_faces = set()
             for adj in adjacent:
-                if adj.type not in ('GIR', 'BEM') or adj.id == m.id:
+                if adj.type not in (('GIR', 'BEM', 'FGB') if column_through else ('GIR', 'BEM')) or adj.id == m.id:
                     continue
                 bw, bh, bd = adj.width or 0, adj.height or 0, adj.depth or 0
                 beam_x0, beam_x1 = adj.pos_x - bw / 2, adj.pos_x + bw / 2
@@ -1160,6 +1187,8 @@ class EstimationService:
                     abs(cross0 - col_cross0) <= WIDTH_TOL
                     and abs(cross1 - col_cross1) <= WIDTH_TOL
                 )
+                if adj.type == 'FGB' and not equal_width:
+                    continue  # 幅の違う基礎梁は従来どおり下の「梁以外の接続」で 1.0㎡ 判定する
                 contact_area = (contact1 - contact0) * (z1 - z0)
                 for side, covered in (
                     ('-', run0 < col_run0 - TOL and run1 >= col_run0 - TOL),
@@ -1167,7 +1196,10 @@ class EstimationService:
                 ):
                     if not covered:
                         continue
-                    label = f"梁({adj.name})接続({axis}{side}面) {jis_round(contact_area, 2)} m²"
+                    if adj.type == 'FGB':
+                        same_width_foundation_faces.add((adj.id, (axis, side)))
+                    label = (f"{'基礎梁' if adj.type == 'FGB' else '梁'}({adj.name})接続({axis}{side}面)"
+                             f" {jis_round(contact_area, 2)} m²")
                     if equal_width or _exceeds_connection_threshold(contact_area):
                         contact_faces.setdefault((axis, side), []).append(box(contact0, z0, contact1, z1))
                         rule = (
@@ -1184,6 +1216,8 @@ class EstimationService:
                 if adj.type in ('GIR', 'BEM'):
                     continue
                 for face, rectangle in _side_contacts(column_box, _member_box(adj)).items():
+                    if (adj.id, face) in same_width_foundation_faces:
+                        continue  # 上で同一幅の柱と梁等として引いた面
                     label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rectangle.area, 2)} m²"
                     if _exceeds_connection_threshold(rectangle.area):
                         contact_faces.setdefault(face, []).append(rectangle)
@@ -1443,7 +1477,7 @@ class EstimationService:
     @staticmethod
     def _calc_wall(m, w, h, d, openings,
                    opening_threshold: float = SMALL_OPENING_THRESHOLD,
-                   adjacent=()) -> FormworkResult:
+                   adjacent=(), wall_structure: bool = False) -> FormworkResult:
         """
         壁: 両面 × 面積
 
@@ -1451,6 +1485,8 @@ class EstimationService:
         - 両端: 他の部材に接している部分は拾わず、空いている部分（袖壁の端など）を足す
         - 長手の面への接続は 1 か所 1.0m² を超えたら控除する。
           階段は引かない（基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」）
+        - 壁式構造（wall_structure・案件設定）では床板との接続部を面積によらず引く
+          （通則(2)2)「壁式構造における壁と床板の接続部」・2026-11-11）
         - 開口: 閾値（既定 0.5m²・案件設定で上書き可）以下は控除しない。
           控除面積は opening_deduction_area（円形は area=π/4·d² が SSoT）
         """
@@ -1501,7 +1537,10 @@ class EstimationService:
             free_ends, end_reasons = _free_end_area(m, w, h, d, w > d, adjacent)
             gross += free_ends
             reasons.extend(end_reasons)
-            side_deductions, side_reasons = _threshold_side_deductions(m, w, h, d, adjacent, skip_types={'STR'})
+            side_deductions, side_reasons = _threshold_side_deductions(
+                m, w, h, d, adjacent, skip_types={'STR'},
+                always_types=frozenset(WALL_STRUCTURE_SLAB_TYPES) if wall_structure else frozenset(),
+                always_label="壁式構造の壁と床板（基準 第4編第2章第2節1(2)2）")
             reasons.extend(side_reasons)
             deduction += sum(unary_union(rectangles).area for rectangles in side_deductions.values())
 
@@ -1522,12 +1561,14 @@ class EstimationService:
     @staticmethod
     def _calc_slab(m, w, h, d, openings,
                    opening_threshold: float = SMALL_OPENING_THRESHOLD,
-                   adjacent=()) -> FormworkResult:
+                   adjacent=(), wall_structure: bool = False) -> FormworkResult:
         """
         スラブ: 底面のみ（基準 (4)2)「型枠の数量は、コンクリートの底面の面積とする」）
 
         - 面積 = 幅 × 奥行から、梁・基礎と重なる範囲を除いた内法
         - 柱・壁などとの取り合いは 1 か所 1.0m² を超えたら控除する（通則(2)2)）
+        - 壁式構造（wall_structure・案件設定）では床板は壁の内法（(4)1) 但し書き）。壁との取り合いは
+          面積によらず底面から除く（通則(2)2)「壁式構造における壁と床板の接続部」・2026-11-11）
         - 外周の厚みは拾わない
         - 開口（階段穴・マンホール等）: 1箇所あたり閾値（既定 0.5m²・案件設定で
           上書き可）以下は控除しない。控除面積は opening_deduction_area
@@ -1600,6 +1641,9 @@ class EstimationService:
                 if crosses and adj.type in ('GIR', 'BEM', 'FGB', 'FND'):
                     connected.append(rectangle)
                     reasons.append(f"{label} → 内法の外なので底面から除く")
+                elif wall_structure and adj.type in WALL_STRUCTURE_WALL_TYPES:
+                    connected.append(rectangle)
+                    reasons.append(f"{label} → 壁式構造の床板は壁の内法なので底面から除く（面積閾値なし）")
                 elif _exceeds_connection_threshold(rectangle.area):
                     connected.append(rectangle)
                     reasons.append(f"{label} > {CONNECTION_THRESHOLD}m² → 控除対象")

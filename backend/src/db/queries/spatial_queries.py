@@ -46,9 +46,14 @@ from src.db.geometry_hash import (
     geometry_hash_sql_expression,
 )
 from src.services.calculation_constants import (
+    COLUMN_THROUGH_ORDER,
     NO_SUBTRACTION_PAIRS,
     PRIORITY_MAP,
     SAME_TYPE_ORDERED_TYPES,
+    WALL_STRUCTURE_PRIORITY_MAP,
+    WALL_STRUCTURE_SLAB_TYPES,
+    WALL_STRUCTURE_WALL_TYPES,
+    member_cuts,
 )
 from src.services.special_formwork_service import SPECIAL_TYPES
 
@@ -563,8 +568,13 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
 
-# 優先順位の単一情報源は calculation_constants.PRIORITY_MAP。
-# SQL 関数・減算チェーンの両方をここから生成し、定義の三重化（定数/SQL/チェーン）を解消する。
+# 区分の順序の単一情報源は calculation_constants（PRIORITY_MAP・WALL_STRUCTURE_PRIORITY_MAP・
+# COLUMN_THROUGH_ORDER・member_precedes）。減算チェーン（build_priority_chain）と SQL の順序の式
+# （member_rank_sql・type_precedes_sql）をここから生成し、案件の設定（構造の種類・基礎梁と柱）を
+# どの経路でも同じ値で受ける（2026-11-11。それまでは順位が固定で、pg_temp.get_priority が CASE の写しだった）。
+#
+# pg_temp.get_priority は案件の設定を受けない固定の順位（ラーメン構造）なので、数量の経路では使わない。
+# 使っていない旧版の CALC_FORMWORK_AREAS_MAIN と、ヘルパーを作るだけの試験・ベンチのために残す。
 _PRIORITY_CASE_ARMS = "\n        ".join(
     f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items()
 )
@@ -582,33 +592,69 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 """)
 
 
-def build_priority_chain() -> list:
-    """PRIORITY_MAP から優先順位減算チェーンを生成する。
+def build_priority_chain(settings) -> list:
+    """区分の順序（案件の設定）から優先順位減算チェーンを生成する。
 
     返り値: [(target_type, [subtrahend_types...]), ...]
-    - 数値が小さい型ほど強い（減算されない側）
-    - target は自分より強い型すべてを減算者として持つ
+    - target は自分の「さきの部分」になる種類すべてを減算者として持つ（calculation_constants.member_cuts:
+      構造の種類で順位が変わり、基礎梁と柱は foundation_beam_column で入れ替わる。引かない組は除く）
+    - 同じ種類にも順序を付ける種類は自分の種類も持つ（same_type_filter_sql で位置の順に絞る）
     - OPN（開口）は部材間ブーリアンの対象外（openings テーブルで別処理）
+    settings は案件の settings（必須。渡し忘れを既定の順序で黙って通さない）。
     """
     types = [t for t in PRIORITY_MAP if t != 'OPN']
     chain = []
     for target in types:
-        subs = [s for s in types if PRIORITY_MAP[s] < PRIORITY_MAP[target]
-                and (target, s) not in NO_SUBTRACTION_PAIRS]
+        subs = [s for s in types if member_cuts(s, target, settings)]
         if target in SAME_TYPE_ORDERED_TYPES:
-            subs.append(target)  # 同じ種類の梁どうしは same_type_filter_sql で順序を絞る
+            subs.append(target)  # 同じ種類どうしは same_type_filter_sql で順序を絞る
         if subs:
             chain.append((target, subs))
     return chain
 
 
 # 案件の設定（calculation_constants.geometry_option_params）をバインド変数で受ける。
-#   :ns_first     … 同じ種類の部材が交わる所で南北方向に長い部材を先にする（既定 false）
-#   :cross_floor  … 別の階の部材とも重なり・接続を判定する（既定 true）
+#   :ns_first       … 同じ種類の部材が交わる所で南北方向に長い部材を先にする（既定 false）
+#   :cross_floor    … 別の階の部材とも重なり・接続を判定する（既定 true）
+#   :wall_structure … 壁式構造の区分の順序と、壁と床板の接続部の扱い（既定 false＝ラーメン構造）
+#   :column_through … 基礎梁と柱の取り合いで柱を通す（既定 true）
 # 文字列に値を埋め込まず、どの経路も同じ SQL で同じ値を受ける。渡し忘れはエラーになる
 # （既定値を持たせるのは試験が直接実行する面の接触の SQL だけ）。
 SAME_TYPE_NS_FIRST_SQL = "CAST(:ns_first AS boolean)"
 CROSS_FLOOR_SQL = "CAST(:cross_floor AS boolean)"
+WALL_STRUCTURE_SQL = "CAST(:wall_structure AS boolean)"
+COLUMN_THROUGH_SQL = "CAST(:column_through AS boolean)"
+
+# 壁式構造の壁と床板の接続部の規則名（面の接触の SQL が付け、補正層が面積によらず引く）。
+#   mlit_wall_slab_first … 壁の面に床板が接する（壁がさきの部分）
+#   mlit_wall_slab_inner … 床板の底面が壁に載る（床板は壁の内法）
+WALL_SLAB_RULES = ('mlit_wall_slab_first', 'mlit_wall_slab_inner')
+
+
+def member_rank_sql(type_expr: str) -> str:
+    """区分の順位の式（数の小さい方が「さきの部分」）。構造の種類（:wall_structure）で変わる。
+
+    calculation_constants.member_priority_map と同じ値（試験で全種類を照合）。
+    """
+    arms = []
+    for kind, rahmen in PRIORITY_MAP.items():
+        wall = WALL_STRUCTURE_PRIORITY_MAP.get(kind, rahmen)
+        value = (str(rahmen) if wall == rahmen
+                 else f"CASE WHEN {WALL_STRUCTURE_SQL} THEN {wall} ELSE {rahmen} END")
+        arms.append(f"WHEN '{kind}' THEN {value}")
+    return f"(CASE {type_expr} {' '.join(arms)} ELSE 99 END)"
+
+
+def type_precedes_sql(first_type: str, second_type: str) -> str:
+    """種類 first_type が種類 second_type の「さきの部分」である条件（区分の順序と案件の設定）。
+
+    calculation_constants.member_precedes と同じ規則（試験で全組×設定を照合）。基礎梁と柱は
+    :column_through の時だけ順位にかかわらず柱が先。同じ種類どうしは偽（位置の順序は別の式）。
+    """
+    early, late = COLUMN_THROUGH_ORDER
+    return (f"((({member_rank_sql(first_type)}) < ({member_rank_sql(second_type)}) "
+            f"AND NOT ({COLUMN_THROUGH_SQL} AND {first_type} = '{late}' AND {second_type} = '{early}')) "
+            f"OR ({COLUMN_THROUGH_SQL} AND {first_type} = '{early}' AND {second_type} = '{late}'))")
 
 
 def _same_type_order_key(alias: str) -> str:
@@ -656,12 +702,17 @@ def partner_floor_sql(partner_floor: str, target_floor: str) -> str:
 
 
 def precedes_sql(first: str, second: str) -> str:
-    """first が second から引かれる「さきの部分」である条件。pg_temp.get_priority が要る。"""
+    """first が second から引かれる「さきの部分」である条件（部材の別名どうし）。
+
+    減算チェーン（build_priority_chain）と同じ規則: 種類の順序（type_precedes_sql）で、引かない組を除き、
+    同じ種類は位置の順序。バインド変数 :wall_structure・:column_through・:ns_first が要る
+    （pg_temp の関数は使わないので、計算の接続でなくても使える＝確定前の確認と同じ式）。
+    """
     exempt = " OR ".join(
         f"({second}.type = '{late}' AND {first}.type = '{early}')"
         for late, early in sorted(NO_SUBTRACTION_PAIRS))
     ordered = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
-    return (f"((pg_temp.get_priority({first}.type) < pg_temp.get_priority({second}.type) AND NOT ({exempt})) "
+    return (f"(({type_precedes_sql(f'{first}.type', f'{second}.type')} AND NOT ({exempt})) "
             f"OR ({first}.type = {second}.type AND {first}.type IN ({ordered}) "
             f"AND {_same_type_order_key(first)} < {_same_type_order_key(second)}))")
 
@@ -878,6 +929,8 @@ FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geome
 #   選んでいないため、そのまま実行すると SQL エラーになる（2026-08-02 に確認）。
 #   復活させるなら列の欠落を直すこと。階の条件は 2026-08-02 の「同じ階だけ」のままで、
 #   2026-11-11 に v5.0 側を floor_pair_sql（高さの違う階とも判定）へ変えた時に揃えていない。
+#   順序も固定の pg_temp.get_priority のままで、案件の設定（構造の種類・基礎梁と柱）を受けない
+#   （v5.0 側は type_precedes_sql）。
 CALC_FORMWORK_AREAS_MAIN = text("""
 WITH RECURSIVE 
 face_dump AS (
@@ -2408,12 +2461,13 @@ LEFT JOIN LATERAL (
     CROSS JOIN LATERAL (
         -- MLIT R5 第4編第2章第2節1(2)2。1㎡免除は「その他」の接続だけ。
         -- 体積切除のpriorityは変更せず、確認できる軸平行の側面接触だけ追加する。
-        -- 壁式の分類や不整形の同幅をここで推測しない。
+        -- 壁式構造かどうかは推測しない（案件の設定 :wall_structure だけで決める）。不整形の同幅も推測しない。
         SELECT CASE
             -- (5)2)「階段スラブによる壁の型枠の欠除はないものとする」。面積によらず引かない
             WHEN sf.type = 'WAL' AND m2.type = 'STR' THEN 'mlit_stair_wall'
-            -- さきの部分に切られてできた面は、部材の外形の面ではなく接続部そのもの。面積によらず拾わない
-            WHEN sf.is_box AND pg_temp.get_priority(m2.type) <= pg_temp.get_priority(sf.type)
+            -- さきの部分に切られてできた面は、部材の外形の面ではなく接続部そのもの。面積によらず拾わない。
+            -- 「相手があとの部分ではない」（同じ順位を含む）は区分の順序と案件の設定で決める（type_precedes_sql）
+            WHEN sf.is_box AND NOT {sf_precedes_m2}
                  AND ((ABS(ST_X(sf.outward_normal)) > 0.999999
                        AND ABS(ST_XMin(sf.face_geom)-ST_XMin(sf.solid)) > 1e-6
                        AND ABS(ST_XMax(sf.face_geom)-ST_XMax(sf.solid)) > 1e-6)
@@ -2428,12 +2482,22 @@ LEFT JOIN LATERAL (
                 THEN CASE WHEN verified.verified THEN 'mlit_beam_slab_first' ELSE 'mlit_beam_slab_unverified' END
             WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM','FGB') AND verified.verified
                 THEN 'mlit_later_part'
+            -- 壁式構造（案件設定 structure_type='wall'・2026-11-11）。通則(2)2)「壁式構造における壁と床板の
+            -- 接続部」は面積によらず「さきの部分」（壁）で引く。床板は壁の内法（第2節 (4)1) 但し書き）なので、
+            -- 壁に載る床板の底面も面積によらず除く。接続の範囲は補正層で、床板（壁）を先に切った部材
+            -- （小梁など）の接続を除いてから引く（相手の立体は元の形なので、切られた所を含むため）
+            WHEN {wall_structure} AND sf.type IN ({wall_types}) AND m2.type IN ({slab_types})
+                THEN 'mlit_wall_slab_first'
+            WHEN {wall_structure} AND sf.type IN ({slab_types}) AND m2.type IN ({wall_types})
+                THEN 'mlit_wall_slab_inner'
             -- 相手の梁が柱で切られていても（梁を柱芯まで入力）元の立体の幅で同幅を判定する
             WHEN sf.is_axis_rect AND sf.is_box AND bf.is_box
                          AND sf.is_uncut_box
                          AND sf.face_kind = 'side' THEN
             CASE
-            WHEN sf.type = 'COL' AND m2.type IN ('GIR', 'BEM') AND (
+            -- 同一幅の柱と梁等（通則(2)2)）。基礎梁と柱の取り合いで柱を通す時（:column_through・既定）は
+            -- 柱が基礎梁の「さきの部分」なので、同じ幅の基礎梁も「梁等」として面積によらず柱で引く
+            WHEN sf.type = 'COL' AND (m2.type IN ('GIR', 'BEM') OR ({column_through} AND m2.type = 'FGB')) AND (
                 (ST_XMax(m2.solid_geometry) - ST_XMin(m2.solid_geometry)
                      >= ST_YMax(m2.solid_geometry) - ST_YMin(m2.solid_geometry)
                  AND ABS(ST_X(sf.outward_normal)) > 0.999999
@@ -2473,8 +2537,8 @@ LEFT JOIN LATERAL (
       -- 接する行も候補にする（柱の面×梁・壁、梁の底×壁など）。1.0㎡ の判定は補正層で行う。
       -- 特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない。階段は実際の形を持たず
       -- 箱で接触を測るので、相手にすると段スラブの帯でなく箱の面積を引いてしまう（2026-11-06 反証）。
-      -- NET/DIFF は従来どおり優先順位の高い相手だけ。
-      AND (pg_temp.get_priority(m2.type) < pg_temp.get_priority(sf.type)
+      -- NET/DIFF は従来どおり優先順位の高い相手（さきの部分。区分の順序と案件の設定）だけ。
+      AND ({m2_precedes_sf}
            OR (:include_mlit_contacts AND m2.type NOT IN ({special_types_sql}, 'OPN', 'OTH', 'STR')))
 ) m2 ON true
 LEFT JOIN LATERAL (
@@ -2523,13 +2587,22 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
                                         "sf.floor_id", "sf.floor_elevation"),
         solid_dimensions_valid=solid_dimensions_valid_sql(),
         other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
-        special_types_sql=_SPECIAL_TYPES_SQL)
+        special_types_sql=_SPECIAL_TYPES_SQL,
+        sf_precedes_m2=type_precedes_sql("sf.type", "m2.type"),
+        m2_precedes_sf=type_precedes_sql("m2.type", "sf.type"),
+        wall_structure=WALL_STRUCTURE_SQL,
+        column_through=COLUMN_THROUGH_SQL,
+        wall_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_WALL_TYPES),
+        slab_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_SLAB_TYPES))
 
+
+# 試験・ベンチが直接実行する時の既定値（案件設定の既定と同じ）。積算は案件の値を必ず渡す。
+_FACE_CONTACT_DEFAULTS = dict(include_mlit_contacts=True, cross_floor=True,
+                              wall_structure=False, column_through=True)
 
 # 案件まるごと1回で引く版（単発の検証・ベンチで使う）。既定値は案件設定の既定と同じ
-# （cross_floor=true）。積算は下の階ごとの版に案件の値を必ず渡す。
-CALC_FACE_CONTACTS = text(_calc_face_contacts_sql("TRUE", "TRUE")).bindparams(
-    include_mlit_contacts=True, cross_floor=True)
+# （cross_floor=true・ラーメン構造・柱を通す）。積算は下の階ごとの版に案件の値を必ず渡す。
+CALC_FACE_CONTACTS = text(_calc_face_contacts_sql("TRUE", "TRUE")).bindparams(**_FACE_CONTACT_DEFAULTS)
 
 # 階を1つだけ引く版（2026-08-02 段階2-4）。
 # 面を測るのはその階の部材だけで、相手は scope_members が別の階の候補も含めて持つ
@@ -2539,8 +2612,7 @@ CALC_FACE_CONTACTS = text(_calc_face_contacts_sql("TRUE", "TRUE")).bindparams(
 # この段階だけ286〜344秒かかり、その間ずっと無更新だった）。
 CALC_FACE_CONTACTS_ONE_FLOOR = text(_calc_face_contacts_sql(
     "m.floor_id = CAST(:floor_id AS uuid)",
-    "o.floor_id = CAST(:floor_id AS uuid)")).bindparams(
-        include_mlit_contacts=True, cross_floor=True)
+    "o.floor_id = CAST(:floor_id AS uuid)")).bindparams(**_FACE_CONTACT_DEFAULTS)
 
 # 階の一覧（下から順・名前つき）。階単位に分けて回す側が使う
 LIST_FLOORS_ORDERED = text("""

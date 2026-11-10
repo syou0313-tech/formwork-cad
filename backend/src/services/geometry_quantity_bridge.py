@@ -44,9 +44,18 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 # 積算式 A（estimation_service・bottom_formwork・formwork_result）はどれも使わない（import と grep で確認）。
 # 孤立した直方体だけを扱うこの照合の結果は変わらない。
 # 記録: docs/verification/2026-11-11-quantity-options/engine-fixes-report.md
+# 2026-11-11（選択肢の段）estimation_service.py と calculation_constants.py を見直して更新:
+#   estimation_service の変更は隣接部材のループの中と引数の追加だけ（_calc_column の column_through・
+#   _calc_wall/_calc_slab の wall_structure・_threshold_side_deductions の always_types。どれも既定値つき）。
+#   この照合は _calculate で隣接を空（[] / 既定の ()）にして呼ぶので、新しい分岐に入らない。
+#   calculation_constants の変更は名前の追加だけで、A が以前から使う値（CONNECTION_THRESHOLD・
+#   HYBRID_B_TYPES・OPENING_AWARE_TYPES・SMALL_OPENING_THRESHOLD・opening_deduction_area・
+#   resolve_small_opening_threshold）は変えていない（git diff の削除行で確認）。
+#   bottom_formwork・formwork_result・jis_round は変えていない（sha256 が元のまま）。
+#   記録: docs/verification/2026-11-11-quantity-options/options-backend-report.md
 _CODE = {
-    "services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
-    "services/calculation_constants.py": "5a6f68e2f4aa5df3c29f5f3b1f6e4ad5da2a972ae5028f5dc85eea20e5a62268",
+    "services/estimation_service.py": "8d9f0dd225c0e233d8f2e39dea03f4708288e58f2bed97d0ef36dd0884f286f9",
+    "services/calculation_constants.py": "0a9558a5ab5f885f5cdf3802a8d46e66691b6200d0d04998e4722a7f760fb61b",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",

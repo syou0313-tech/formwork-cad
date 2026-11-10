@@ -77,7 +77,9 @@ def test_resolve_same_type_order_defaults_to_east_west_first(raw, expected):
 def test_resolve_cross_floor_is_on_unless_explicitly_false(raw, expected):
     settings = {} if raw is None else {"cross_floor_contacts": raw}
     assert resolve_cross_floor(settings) is expected
-    assert geometry_option_params(settings) == {"ns_first": False, "cross_floor": expected}
+    # 2026-11-11 の後の段で構造の種類・基礎梁と柱のバインド変数が加わった（既定はラーメン構造・柱を通す）
+    assert geometry_option_params(settings) == {"ns_first": False, "cross_floor": expected,
+                                                "wall_structure": False, "column_through": True}
 
 
 @pytest.mark.parametrize("key,value,label", [

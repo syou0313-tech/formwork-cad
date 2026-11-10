@@ -57,6 +57,8 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
     geometry_option_params,
+    member_cuts,
+    resolve_calculation_options,
 )
 from src.services.calculation_staleness import (
     clear_stale,
@@ -104,16 +106,23 @@ class SpatialCalculationServiceV2:
         )
 
     @staticmethod
-    async def geometry_options(db: AsyncSession, project_id: UUID) -> dict:
-        """幾何計算の SQL に渡す案件設定（:ns_first・:cross_floor）。
-
-        同じ種類の部材が交わる所の順序と、別の階の部材との重なりの判定（2026-11-11）。
-        減算（全件・バッチ・個別の再試行・編集直後）、体積の根拠、面の接触が同じ値を使う。
-        """
+    async def project_settings(db: AsyncSession, project_id: UUID) -> dict | None:
+        """案件の settings（積算の設定の resolve_* と build_priority_chain に渡す元の値）"""
         row = (await db.execute(text(
             "SELECT settings FROM projects WHERE id = :pid"),
             {"pid": str(project_id)})).fetchone()
-        return geometry_option_params(row.settings if row else None)
+        return row.settings if row else None
+
+    @staticmethod
+    async def geometry_options(db: AsyncSession, project_id: UUID) -> dict:
+        """幾何計算の SQL に渡す案件設定（:ns_first・:cross_floor・:wall_structure・:column_through）。
+
+        同じ種類の部材が交わる所の順序、別の階の部材との重なりの判定、構造の種類、基礎梁と柱の
+        取り合い（2026-11-11）。減算（全件・バッチ・個別の再試行・編集直後）、体積の根拠、面の接触、
+        確定前の確認が同じ値を使う。減算チェーンは同じ settings から sq.build_priority_chain で作る。
+        """
+        return geometry_option_params(
+            await SpatialCalculationServiceV2.project_settings(db, project_id))
 
     @staticmethod
     async def ensure_indexes(db: AsyncSession) -> None:
@@ -390,9 +399,10 @@ class SpatialCalculationServiceV2:
             logger.debug(f"Initialized net_geometry for {res.rowcount} members.")
         await db.commit()
 
-        # 優先順位チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源）
-        priority_chain = sq.build_priority_chain()
-        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
+        # 優先順位チェーンは区分の順序（calculation_constants）と案件の設定から生成（単一情報源）
+        settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
+        priority_chain = sq.build_priority_chain(settings)
+        options = geometry_option_params(settings)
 
         total_updated = 0
         for target_type, subtrahend_types in priority_chain:
@@ -677,7 +687,10 @@ class SpatialCalculationServiceV2:
             opening_threshold = resolve_small_opening_threshold(project_settings)
         else:
             opening_threshold = 0.0
-        cross_floor = geometry_option_params(project_settings)["cross_floor"]
+        # 区分の順序（構造の種類・基礎梁と柱）と別の階の判定も、減算と同じ案件の設定で面を測る
+        options = geometry_option_params(project_settings)
+        # 根拠（formwork_b の input_values）に残す、この計算で使った積算の設定
+        calculation_options = resolve_calculation_options(project_settings)
         contact_threshold = CONNECTION_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
 
         # pg_temp ヘルパー関数群（セッションローカル）
@@ -711,7 +724,9 @@ class SpatialCalculationServiceV2:
                 "project_id": str(project_id),
                 "floor_id": str(fr[0]),
                 "include_mlit_contacts": mode == CalculationMode.STANDARD,
-                "cross_floor": cross_floor,
+                "cross_floor": options["cross_floor"],
+                "wall_structure": options["wall_structure"],
+                "column_through": options["column_through"],
             })).all())
             if on_floor_progress is not None:
                 try:
@@ -828,6 +843,47 @@ class SpatialCalculationServiceV2:
                     group = (mid, face["contact_plane"], contact["other_id"])
                     wall_contact_groups[group] = wall_contact_groups.get(group, 0.0) + contact["contact_area"]
 
+        def contact_shape(contact):
+            """接触の範囲（面の平面の 2 次元座標）。多角形か矩形が無ければ None"""
+            polygon = contact.get("polygon")
+            if polygon is not None:
+                return shape(json.loads(polygon) if isinstance(polygon, str) else polygon)
+            if contact.get("rectangle") is not None:
+                x0, y0, x1, y1 = contact["rectangle"]
+                return box(x0, y0, x1, y1)
+            return None
+
+        def wall_slab_connections(face) -> dict:
+            """壁式構造の壁と床板の接続部（面積によらず引く）の、実際に接する範囲（2026-11-11）。
+
+            接触は相手の元の立体で測るので、相手を先に切った部材（小梁・壁・柱など。区分の順序と
+            案件の設定 member_cuts）が同じ面に接している所も含む。そこは相手の接続部ではない
+            （相手は切られて面に届いていない）ので、同じ面の接触の範囲から除く。
+            例: 壁の面に床板 6.0×0.15 と小梁の端 0.4×0.6 が接する → 床板の接続は 5.6×0.15。
+            返り値: {接触の位置: (範囲, 除いた相手の符号)}
+            """
+            found = {}
+            if not standard or face["is_edge_face"]:
+                return found
+            for index, contact in enumerate(face["contacts"]):
+                if (contact.get("deduction_rule") not in sq.WALL_SLAB_RULES
+                        or contact["contact_area"] <= 1e-9):
+                    continue
+                own = contact_shape(contact)
+                if own is None:
+                    continue
+                earlier = [(other, contact_shape(other)) for other in face["contacts"]
+                           if other is not contact and other["contact_area"] > 1e-9
+                           and other["other_type"] != contact["other_type"]
+                           and member_cuts(other["other_type"], contact["other_type"], project_settings)]
+                # 辺で触れるだけの相手は除かない（面積のある重なりだけ）
+                earlier = [(other, region) for other, region in earlier
+                           if region is not None and region.intersection(own).area > 1e-9]
+                if earlier:
+                    found[index] = (own.difference(unary_union([region for _, region in earlier])),
+                                    [other.get("other_name") for other, _ in earlier])
+            return found
+
         # 部材ごとに補正層を適用
         raw = {}
         bottom_raw = {}
@@ -841,7 +897,8 @@ class SpatialCalculationServiceV2:
             face_ded = 0.0
             deduction_rectangles = []
             deduction_polygons = []
-            for c in f["contacts"]:
+            effective_connections = wall_slab_connections(f)
+            for contact_index, c in enumerate(f["contacts"]):
                 ca = c["contact_area"]
                 if ca < 0:
                     # SFCGAL判定不能 → 控除しない（数量は多め＝施工者安全側）。
@@ -867,6 +924,12 @@ class SpatialCalculationServiceV2:
                     continue
                 rule = c.get("deduction_rule")
                 group_area = wall_contact_groups.get((mid, f["contact_plane"], c["other_id"]))
+                # 壁式構造の壁と床板の接続部は、相手を先に切った部材の接する所を除いた範囲（上の関数）
+                connection = effective_connections.get(contact_index)
+                measured_area = None
+                if connection is not None:
+                    measured_area = ca
+                    ca = connection[0].area
                 if rule == 'mlit_stair_wall':
                     # 基準 (5)2)「階段スラブによる壁の型枠の欠除はないものとする」
                     deducted = False
@@ -879,7 +942,9 @@ class SpatialCalculationServiceV2:
                     deducted = True
                 elif rule == 'mlit_later_part':
                     deducted = False
-                elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
+                elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first', *sq.WALL_SLAB_RULES):
+                    # 通則(2)2) の面積によらず「さきの部分」で引く接続部（梁と床板・同一幅の柱と梁等・
+                    # 壁式構造の壁と床板）
                     deducted = True
                 else:
                     # STANDARD は A 式と同じ部材表示精度で境界を判定する。
@@ -902,8 +967,14 @@ class SpatialCalculationServiceV2:
                     "contact_group_area": jis_round(group_area, 3) if group_area is not None else None,
                     "contact_threshold_unit": "wall_plane_same_member" if group_area is not None else "face",
                     "contact_plane": f["contact_plane"],
+                    **({"measured_contact_area": jis_round(measured_area, 3),
+                        "excluded_earlier_parts": connection[1]} if connection is not None else {}),
                 })
-                if deducted:
+                if deducted and connection is not None:
+                    # 範囲は面の平面の 2 次元座標。下の重なりの判定にもこの範囲を使う
+                    face_ded += ca
+                    deduction_polygons.append(connection[0])
+                elif deducted:
                     face_ded += ca
                     if (mode == CalculationMode.STANDARD or f["is_planar_wall_face"]) and c.get("polygon") is not None:
                         polygon = c["polygon"]
@@ -1052,6 +1123,9 @@ class SpatialCalculationServiceV2:
                     "overlap_removed_amount": jis_round(acc.get("overlap_removed_amount", 0.0), 3),
                     "mode": mode.value,
                     "contact_threshold": contact_threshold,
+                    # この計算で使った積算の設定（構造の種類・同じ種類の順序・基礎梁と柱・別の階）。
+                    # 根拠を読む人が、どの扱いで出た数量かを部材ごとに確かめられるようにする
+                    "calculation_options": dict(calculation_options),
                 }
                 bottom_acc = bottom_raw.get(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
                 bottom_issue = (
@@ -1112,6 +1186,10 @@ class SpatialCalculationServiceV2:
         )
 
         if mode == CalculationMode.STANDARD:
+            # この計算で使った積算の設定（根拠の文と、面の残らない部材の根拠に残す）
+            settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
+            wall_structure = geometry_option_params(settings)["wall_structure"]
+            calculation_options = resolve_calculation_options(settings)
             # 0. B系統(formwork_b)の既存根拠を冪等削除（A系統 'formwork' の根拠は消さない）
             volume_rows = (await db.execute(text("""
                 SELECT member_id,input_values FROM calculation_reasons
@@ -1153,6 +1231,10 @@ class SpatialCalculationServiceV2:
                         mark = "控除なし(先側で控除)"
                     elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
                         mark = "先側で控除(1㎡免除の対象外)"
+                    elif rule == 'mlit_wall_slab_first':
+                        mark = "壁式構造の壁と床板・先側で控除(1㎡免除の対象外)"
+                    elif rule == 'mlit_wall_slab_inner':
+                        mark = "壁式構造の床板は壁の内法・控除(1㎡免除の対象外)"
                     else:
                         mark = "控除" if c["deducted"] else "控除なし(≤1.0㎡)"
                     contact_notes.append(f"{c['other_type']}接触 {c['contact_area']}㎡→{mark}")
@@ -1185,7 +1267,8 @@ class SpatialCalculationServiceV2:
                     "project_id": str(project_id),
                     "member_id": str(mid),
                     "calculation_type": "formwork_b",
-                    "rule_applied": "3D幾何接触×積算基準補正層(梁床板・同幅柱梁は先側控除・その他接続1.0㎡以下控除なし・床板は底面のみ・端は接続部を除く・小開口補正)",
+                    "rule_applied": "3D幾何接触×積算基準補正層(梁床板・同幅柱梁は先側控除・その他接続1.0㎡以下控除なし・床板は底面のみ・端は接続部を除く・小開口補正"
+                                    + ("・壁式構造の壁と床板は先側控除" if wall_structure else "") + ")",
                     "input_values": json.dumps(bd, ensure_ascii=False),
                     "output_value": area,
                     "reasoning": reasoning[:500],
@@ -1219,7 +1302,8 @@ class SpatialCalculationServiceV2:
                        '減算による完全消滅',
                        jsonb_build_object('member_type', m.type, 'face_count', 0,
                            'gross_faces_area', 0, 'contact_deduction', 0,
-                           'bottom_formwork', CAST(:bottom AS jsonb))
+                           'bottom_formwork', CAST(:bottom AS jsonb),
+                           'calculation_options', CAST(:options AS jsonb))
                            || COALESCE((SELECT r.input_values FROM calculation_reasons r
                                WHERE r.project_id=f.project_id AND r.member_id=m.id
                                  AND r.calculation_type='geometry_volume_before_openings' LIMIT 1),'{{}}'::jsonb),
@@ -1230,7 +1314,9 @@ class SpatialCalculationServiceV2:
                   AND COALESCE(m.is_deleted, false) = false
                   AND m.net_geometry IS NOT NULL AND ST_IsEmpty(m.net_geometry)
             """), {"pid": str(project_id), "bottom": json.dumps(
-                bottom_formwork('geometry_b', reason='FULLY_CONSUMED'), ensure_ascii=False)})
+                bottom_formwork('geometry_b', reason='FULLY_CONSUMED'), ensure_ascii=False),
+                # この計算で使った積算の設定（面の残る部材の根拠と同じ値）
+                "options": json.dumps(calculation_options, ensure_ascii=False)})
             # Only this run's successful members (including genuine empty solids)
             # clear an old failure. Unquantifiable members retain their error.
             await db.execute(text("""
@@ -1333,8 +1419,9 @@ class SpatialCalculationServiceV2:
         if not rows:
             return {"status": "skipped", "affected_count": 0}
 
-        # 減算の相手の範囲（同じ種類の順序・別の階）は全件の計算と同じ案件の設定に従う
-        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
+        # 減算の相手の範囲（区分の順序・同じ種類の順序・別の階）は全件の計算と同じ案件の設定に従う
+        settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
+        options = geometry_option_params(settings)
         prior_victims: set[UUID] = set()
         for member_id, _floor_id in rows:
             prior_victims.update(r[0] for r in (await db.execute(
@@ -1364,7 +1451,7 @@ class SpatialCalculationServiceV2:
         })
         await db.commit()
 
-        masters_of = dict(sq.build_priority_chain())
+        masters_of = dict(sq.build_priority_chain(settings))
         targets = (await db.execute(text("""
             SELECT id, type FROM members
             WHERE id = ANY(:ids) AND COALESCE(is_deleted, false) = false
@@ -1706,10 +1793,11 @@ class SpatialCalculationServiceV2:
         await db.commit()
 
         # === Step 2: 優先順位チェーンに従ってバッチ差分計算 ===
-        # チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源・FND/FGB/PIT が最強）
-        priority_chain = sq.build_priority_chain()
-        # 同じ種類の順序と別の階の判定（案件の設定）。体積の根拠・面の接触と同じ値を使う
-        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
+        # チェーンは区分の順序（calculation_constants）と案件の設定（構造の種類・基礎梁と柱）から生成
+        settings = await SpatialCalculationServiceV2.project_settings(db, project_id)
+        priority_chain = sq.build_priority_chain(settings)
+        # 同じ種類の順序・別の階の判定・構造の種類・基礎梁と柱（案件の設定）。体積の根拠・面の接触と同じ値を使う
+        options = geometry_option_params(settings)
 
         total_types = len(priority_chain)
         processed_types = 0

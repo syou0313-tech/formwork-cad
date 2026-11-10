@@ -9,8 +9,11 @@ from decimal import ROUND_HALF_UP, Decimal
 
 # v13（2026-11-11）: 立体の座標を 0.5mm 格子の 10 進値へ揃える・壁と床板（手摺壁・土間）も
 # 同じ種類どうしの重なりを先の部材に寄せる・高さの違う階の部材とも重なり・接続を判定する。
+# v14（2026-11-11）: 区分の順序を案件の設定で決める。基礎梁と柱は既定で柱を通す（基礎梁は柱の面から
+# 面まで・同じ幅の基礎梁と柱の接続は柱で面積によらず引く）。壁式構造を選ぶと 基礎→壁→小梁→床板 の順で、
+# 壁と床板の接続部を面積によらず引く。既定が変わったので保存済みの hash をすべて外す。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v13-decimal-grid-same-type-walls-slabs-cross-floor"
+    "geometry-v14-member-order-options-column-through"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

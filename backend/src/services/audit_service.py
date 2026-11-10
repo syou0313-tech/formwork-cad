@@ -140,6 +140,9 @@ def _contact_rows(breakdown: Dict[str, Any], threshold: float) -> List[Dict[str,
             judgement = (
                 "先側で控除（梁床板・同幅柱梁は1㎡免除の対象外）"
                 if rule in ("mlit_beam_slab_first", "mlit_equal_width_column_beam_first")
+                # 壁式構造（案件の設定）の壁と床板の接続部（通則(2)2)・2026-11-11）
+                else "先側で控除（壁式構造の壁と床板は1㎡免除の対象外）" if rule == "mlit_wall_slab_first"
+                else "控除（壁式構造の床板は壁の内法・1㎡免除の対象外）" if rule == "mlit_wall_slab_inner"
                 else "端の接続部は拾わない" if rule == "mlit_edge_contact"
                 else "控除")
         elif c.get("deduction_rule") == "mlit_stair_wall":

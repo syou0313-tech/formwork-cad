@@ -57,7 +57,8 @@ def opening_deduction_area(width, height, area=None) -> float:
     return float(width or 0) * float(height or 0)
 CONNECTION_THRESHOLD = 1.0          # m² - 1.0m²以下の接続部は控除しない
 
-# 帳票に印字する小口の扱い。案件ごとの選択は廃止した（基準 第4編第2章第2節 (3)2)、(4)2)、(5)2)）
+# 帳票に印字する小口の扱い。案件ごとの選択は廃止した（基準 第4編第2章第2節 (3)2)、(4)2)、(5)2)）。
+# 帳票は calculation_rule_notes(settings) を通して、案件の積算の設定と一緒に印字する。
 EDGE_FACE_RULE_NOTE = "小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上"
 FINISH_TOLERANCE = 0.05             # m  - 0.05m以下の仕上げ凹凸は無視
 
@@ -149,16 +150,180 @@ def resolve_cross_floor(settings) -> bool:
     return raw if isinstance(raw, bool) else True
 
 
+# 構造の種類（案件設定 structure_type・2026-11-11）
+#   基準 第4編第1章第2節「躯体は、積算上一般に基礎、柱、梁、床板、壁、階段及びその他の各部分に区分する。
+#   ただし、壁式構造の場合は、基礎、壁（壁梁を含む）、小梁、床板、階段及びその他の各部分に区分」。
+#   壁式構造では区分の順序（＝さきの部分）が 基礎 → 壁 → 小梁 → 床板 → 階段 に変わり、
+#   通則(2)2)「壁式構造における壁と床板の接続部」は面積によらず「さきの部分」（壁）で引く。
+STRUCTURE_TYPE_RAHMEN = "rahmen"
+STRUCTURE_TYPE_WALL = "wall"
+STRUCTURE_TYPES = (STRUCTURE_TYPE_RAHMEN, STRUCTURE_TYPE_WALL)
+
+
+def resolve_structure_type(settings) -> str:
+    """構造の種類（2026-11-11）。'rahmen'（ラーメン構造・既定）か 'wall'（壁式構造）。
+
+    Project.settings.structure_type。未設定・不正値は既定。積算式 A・幾何 B・確定前の確認・
+    積算準備・帳票がこの 1 関数を通る。
+    """
+    raw = (settings or {}).get("structure_type")
+    return raw if isinstance(raw, str) and raw in STRUCTURE_TYPES else STRUCTURE_TYPE_RAHMEN
+
+
+# 基礎梁と柱の取り合い（案件設定 foundation_beam_column・2026-11-11）
+#   基準 第4編第1章第2節: 基礎梁＝「基礎間、基礎梁間又は柱間をつなぐ横架材の内法部分」、
+#   基礎柱＝「独立基礎上面から基礎梁上面まで」。柱が基礎梁の高さを通り、基礎梁は柱の面から面までの
+#   内法になる＝取り合いは柱に属する（既定 column_through）。
+#   beam_through は 2026-11-11 までの製品の扱い（基礎梁が先で、柱を基礎梁で切る）。
+FOUNDATION_BEAM_COLUMN_THROUGH = "column_through"
+FOUNDATION_BEAM_BEAM_THROUGH = "beam_through"
+FOUNDATION_BEAM_COLUMN_CHOICES = (FOUNDATION_BEAM_COLUMN_THROUGH, FOUNDATION_BEAM_BEAM_THROUGH)
+# column_through で順序が入れ替わる種類の組（さきの部分, あとの部分）。区分の順位（基礎梁 2・柱 3）に
+# かかわらず、柱が基礎梁の「さきの部分」になる。ほかの組（ピットと柱など）の順序は変えない。
+COLUMN_THROUGH_ORDER = ('COL', 'FGB')
+
+
+def resolve_foundation_beam_column(settings) -> str:
+    """基礎梁と柱の取り合い（2026-11-11）。'column_through'（柱を通す・既定）か 'beam_through'。
+
+    Project.settings.foundation_beam_column。未設定・不正値は既定。
+    """
+    raw = (settings or {}).get("foundation_beam_column")
+    return (raw if isinstance(raw, str) and raw in FOUNDATION_BEAM_COLUMN_CHOICES
+            else FOUNDATION_BEAM_COLUMN_THROUGH)
+
+
 def geometry_option_params(settings) -> dict:
-    """幾何計算の SQL に渡す案件設定（バインド変数 ns_first・cross_floor）"""
+    """幾何計算の SQL に渡す案件設定（バインド変数 ns_first・cross_floor・wall_structure・column_through）"""
     return {
         "ns_first": resolve_same_type_order(settings) == SAME_TYPE_ORDER_NORTH_SOUTH_FIRST,
         "cross_floor": resolve_cross_floor(settings),
+        "wall_structure": resolve_structure_type(settings) == STRUCTURE_TYPE_WALL,
+        "column_through": resolve_foundation_beam_column(settings) == FOUNDATION_BEAM_COLUMN_THROUGH,
     }
 
 # あとの部分でも引かない組（あとの部分, さきの部分）。
 # 基準 (4)1) と (1)4)①「柱との取り合い部分の床板（底盤）の欠除はないものとする」。
 NO_SUBTRACTION_PAIRS = frozenset({('SLA', 'COL'), ('SLB', 'COL'), ('DOM', 'COL')})
+
+# 壁式構造の区分の順序。ラーメン構造（PRIORITY_MAP）と違うのは壁・小梁・床板の並びだけ:
+# 基礎（独立基礎・基礎梁・ピット）→ 柱 → 壁（壁梁を含む: WAL・HRW）→ 小梁（GIR・BEM。
+# 壁の面から面まで）→ 床板（SLB・SLA・DOM。壁の内法）→ その他 → 階段。
+# 柱は壁式構造の区分に無いが、入力された時はラーメン構造と同じく基礎のあと・壁の前に置く（判断）。
+# 大梁（GIR）と小梁（BEM）の順は変えない（大梁を先にし、小梁が大梁に接する内法になる）。
+WALL_STRUCTURE_PRIORITY_MAP = {
+    **PRIORITY_MAP,
+    'WAL': 4, 'HRW': 4,
+    'GIR': 5,
+    'BEM': 6,
+    'SLA': 7, 'SLB': 7, 'DOM': 7,
+}
+# 壁式構造で「壁と床板の接続部」に当たる種類（通則(2)2)）
+WALL_STRUCTURE_WALL_TYPES = ('WAL', 'HRW')
+WALL_STRUCTURE_SLAB_TYPES = ('SLB', 'SLA', 'DOM')
+
+
+def member_priority_map(settings) -> dict:
+    """区分の順位（数の小さい方が「さきの部分」）。構造の種類で決まる。"""
+    if resolve_structure_type(settings) == STRUCTURE_TYPE_WALL:
+        return WALL_STRUCTURE_PRIORITY_MAP
+    return PRIORITY_MAP
+
+
+def member_precedes(early: str, late: str, settings) -> bool:
+    """種類 early が種類 late の「さきの部分」か（区分の順序と案件の設定）。
+
+    SQL 側は spatial_queries.type_precedes_sql が同じ規則を作る（試験で全組を照合）。
+    同じ種類どうしは False（順序は位置で決める: spatial_queries._same_type_order_key）。
+    """
+    if early == late:
+        return False
+    if resolve_foundation_beam_column(settings) == FOUNDATION_BEAM_COLUMN_THROUGH:
+        if (early, late) == COLUMN_THROUGH_ORDER:
+            return True
+        if (late, early) == COLUMN_THROUGH_ORDER:
+            return False
+    ranks = member_priority_map(settings)
+    return ranks.get(early, 99) < ranks.get(late, 99)
+
+
+def member_cuts(early: str, late: str, settings) -> bool:
+    """種類 early の部材が、重なる種類 late の部材から引かれるか（さきの部分で、引かない組でない）"""
+    return member_precedes(early, late, settings) and (late, early) not in NO_SUBTRACTION_PAIRS
+
+
+# 案件ごとの積算の設定（2026-11-11）。既定は基準どおり（基準に定めの無いものは判断した既定）。
+# 積算準備（readiness）・帳票（calculation_rule_notes）・根拠（formwork_b の input_values）が同じ表を使う。
+QUANTITY_OPTION_DEFAULTS = {
+    "structure_type": STRUCTURE_TYPE_RAHMEN,
+    "same_type_order": SAME_TYPE_ORDER_EAST_WEST_FIRST,
+    "foundation_beam_column": FOUNDATION_BEAM_COLUMN_THROUGH,
+    "cross_floor_contacts": True,
+}
+QUANTITY_OPTION_CHOICES = {
+    "structure_type": STRUCTURE_TYPES,
+    "same_type_order": SAME_TYPE_ORDERS,
+    "foundation_beam_column": FOUNDATION_BEAM_COLUMN_CHOICES,
+    "cross_floor_contacts": (True, False),
+}
+QUANTITY_OPTION_TITLES = {
+    "structure_type": "構造の種類",
+    "same_type_order": "同じ種類の部材が交わる所",
+    "foundation_beam_column": "基礎梁と柱の取り合い",
+    "cross_floor_contacts": "別の階に登録した部材との重なり・接続",
+}
+QUANTITY_OPTION_LABELS = {
+    "structure_type": {STRUCTURE_TYPE_RAHMEN: "ラーメン構造", STRUCTURE_TYPE_WALL: "壁式構造"},
+    "same_type_order": {SAME_TYPE_ORDER_EAST_WEST_FIRST: "東西方向の部材を先に計る",
+                        SAME_TYPE_ORDER_NORTH_SOUTH_FIRST: "南北方向の部材を先に計る"},
+    "foundation_beam_column": {FOUNDATION_BEAM_COLUMN_THROUGH: "柱を通す（基礎梁は柱の面から面まで）",
+                               FOUNDATION_BEAM_BEAM_THROUGH: "基礎梁を通す（柱を基礎梁で切る）"},
+    "cross_floor_contacts": {True: "判定する", False: "判定しない（階ごとに独立）"},
+}
+# 不正値の 422 の文言（PUT /api/projects/{id}）
+QUANTITY_OPTION_ERRORS = {
+    "structure_type": "構造の種類は rahmen（ラーメン構造）か wall（壁式構造）を指定してください",
+    "same_type_order": "同じ種類の部材が交わる所の順序は ew_first（東西方向が先）か ns_first（南北方向が先）を指定してください",
+    "foundation_beam_column": "基礎梁と柱の取り合いは column_through（柱を通す）か beam_through（基礎梁を通す）を指定してください",
+    "cross_floor_contacts": "別の階の部材との重なりの判定は true か false を指定してください",
+}
+
+
+def resolve_calculation_options(settings) -> dict:
+    """4 つの積算の設定の、計算に使う値（未設定・不正値は既定）"""
+    return {
+        "structure_type": resolve_structure_type(settings),
+        "same_type_order": resolve_same_type_order(settings),
+        "foundation_beam_column": resolve_foundation_beam_column(settings),
+        "cross_floor_contacts": resolve_cross_floor(settings),
+    }
+
+
+def calculation_rule_notes(settings) -> list[str]:
+    """帳票に印字する積算の扱い（案件の設定ごとに 1 行と、小口の扱い）。
+
+    既定値（基準どおり）か、案件で選んだ値かを必ず書く。値は計算と同じ resolve_* を通す。
+    """
+    notes = []
+    for key, value in resolve_calculation_options(settings).items():
+        default = QUANTITY_OPTION_DEFAULTS[key]
+        label = QUANTITY_OPTION_LABELS[key][value]
+        if value == default:
+            notes.append(f"{QUANTITY_OPTION_TITLES[key]}: {label}（既定・基準どおり）")
+        else:
+            notes.append(f"{QUANTITY_OPTION_TITLES[key]}: {label}（案件の設定。既定は"
+                         f"{QUANTITY_OPTION_LABELS[key][default]}）")
+    notes.append(EDGE_FACE_RULE_NOTE)
+    return notes
+
+
+def calculation_settings_summary(settings) -> str:
+    """積算の設定の 1 行の要約（積算準備の hint_ja）。既定と違う設定には「（変更）」を付ける"""
+    parts = []
+    for key, value in resolve_calculation_options(settings).items():
+        mark = "" if value == QUANTITY_OPTION_DEFAULTS[key] else "（変更）"
+        parts.append(f"{QUANTITY_OPTION_TITLES[key]}: {QUANTITY_OPTION_LABELS[key][value]}{mark}")
+    return "／".join(parts)
 
 
 # ハイブリッド読込（第1段・2026-06-11 改訂）で書込B(SFCGAL幾何)を採用する部材型ホワイトリスト。
