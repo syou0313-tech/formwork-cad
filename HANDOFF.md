@@ -1,3 +1,10 @@
+## 2026-11-11 【作業中】数量の過大分の修正と選択肢化（計画 docs/plans/2026-11-11-quantity-options-plan.md）
+
+- 翔さん「治し方が分かってるのであれば修正して下さい。イレギュラーが発生する場合は選択肢としてソフトが選択出来る様にすれば良い」→ 計画を承認済み。
+- 作業場所: worktree `~/worktrees/formwork-cad/quantity-options`（branch `feat/quantity-options`、起点 `6fa506a`）。本体の作業ツリーの `backend/` は公開中の API・処理担当が読むので触らない。
+- 退避済み: 手計算のプログラムと入力 → `/home/syou/backups/formwork-cad/trial-live-recovery-20261110/qty-handcalc-assets/`（権限 700、56 ファイル）。
+- 進み具合（段階ごとに更新）: 準備済み。次は独立期待値の作成と、端数・同じ種類・階をまたぐ判定の実装。
+
 ## 2026-11-11 01:00 JST: 「全部着手」の 4 件（commit/push・実 AI 試験・数量の照合・再発防止）
 
 - branch `codex/cad-preflight-bottom-audit`。翔さんの「全部着手してください」による。公開中のコードと同じ内容を `1150a0e`〜`6db38c6` で commit・push 済み（本項の変更は次の commit）。
@@ -525,6 +532,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
+- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-quantity-options-plan.md**（原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md。数量の過大分の修正〔端数・同じ種類の壁と床板・階をまたぐ判定〕と、判断が分かれる扱いの選択肢化〔構造の種類・交わる所の向き・基礎梁と柱・階をまたぐ判定・底盤〕。実装は worktree `~/worktrees/formwork-cad/quantity-options`〔branch feat/quantity-options〕で行う＝公開中の backend は本体の作業ツリーを読むため本体では編集しない）
 - completed_recovery_record: **docs/verification/2026-11-10-trial-live-recovery/README.md**（公開反映の復旧。2026-11-10 翔さん「前進して復旧」「推奨どおりで実行」で実施・完了。手順は適用前に書面化して反証レビューを通した。plan mode の画面承認は挟んでいない）
 - active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）
 - completed_implementation_plan: **docs/plans/2026-10-01-bottom-formwork-area-plan.md**（2026-10-01実装指示→2026-10-02下面内訳・API・画面・関連検証を完了）
