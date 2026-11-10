@@ -128,9 +128,24 @@ skip 3 件は隔離 DB に実案件の表が無い・Redis に届かない・取
 4. **同じ種類どうしの順序の既定は東西に長い部材が先**（基準に定めが無い。梁の既存の順序に合わせた）。南北が先は梁にも効く。
 5. **要再計算は計算が使う値で比べる**（既定と同じ値を書く・外すだけでは立てない）。監査と承認時の指紋は書いた値で作る。
 
-## 反映
+## 反映（2026-11-11 06:20〜06:22 JST・`deploy.py`・記録 `deploy-preflight.json`・`deploy-result.json`）
 
-【記入】
+公開中の API と処理担当は本体の作業ツリー `~/Projects/formwork-cad/backend` をそのまま読む（bind mount）。依存・DB の移行・compose の定義は変えていないので、API と処理担当のイメージは入れ替えていない（`e56384681c74` のまま）。
+
+| 段 | 結果 |
+|---|---|
+| 事前確認 | 問題 0（本体の作業ツリーは `ddf6a33`・未コミットは HANDOFF.md だけ・早送り可能・DB の移行と依存の変更なし・全体試験の後に backend の変更なし・画面のイメージを作った後に frontend の変更なし・処理担当の待ち 0・直近 10 分の API の利用 0・直前の DB の退避あり） |
+| 直前の退避 | 非公開 `/home/syou/backups/formwork-cad/quantity-options-20261111/pre-deploy-20261110T211852Z.sql.gz`（1.8MB・gzip の検査 OK・終端の印あり・案件 15 件が稼働中と一致） |
+| API・処理担当 | API → 処理担当の順に `stop` → 本体の作業ツリーを `feat/quantity-options`（`43e7a97`）へ早送り統合 → `start`。**API が止まっていた時間 46.7 秒** |
+| 画面 | 検証済みのイメージ `sha256:61652cab9108…` に `formwork-cad-frontend:latest` を付け、`up -d --no-deps --no-build frontend`（約 19 秒） |
+| 要再計算の印 | 未承認の 15 案件すべて（理由の文: 「数量の計算を直し、積算の設定を加えました（壁どうし・床板どうしの重なり、別の階の部材との重なり、梁と床板の高さのわずかなずれ。基礎梁と柱は柱を通すのが既定）。再計算してください」）。数量そのものは変えていない |
+| 事後確認 | **16 項目すべて真**: DB の移行の版の不変／DB・Redis・ngrok のコンテナの不変（11-04 から）／API・処理担当は同じコンテナ・同じイメージ／画面は検証済みのイメージ／再起動の繰り返しなし／公開の 6 つ以外にラベル付きのコンテナなし／資格情報と接続先の指紋の不変（値は書かない）／試験フラグなどの設定の不変／動いているソースが作業ブランチと一致／health 3 経路とも 200（API・画面の中継・公開 URL）／API から処理担当へ届く・空の依頼の往復 SUCCESS／待ち 0／起動後のログの例外 0／要再計算の印 15 件 |
+
+実際の起動の順: 手順は「処理担当 → API」で `start` したが、処理担当の定義に `depends_on: backend: service_healthy` があるため、`start celery-worker` が API を先に起こした（API 21:21:09 → 処理担当 21:21:25・21:21:32 に ready。続く `start backend` は何もしなかった）。どちらも早送り統合（21:21:08）の後の起動なので、古いコードと新しいコードが混ざる時間は無い。次からは「`start celery-worker` で API も起きる」前提で手順を書く（AGENTS.md の反映の注意に 1 行足した）。
+
+戻し方（必要になった時）: `git -C ~/Projects/formwork-cad reset --keep ddf6a33` → `docker compose -f docker-compose.dev.yml restart celery-worker backend`、画面は `docker tag formwork-cad-frontend:trial-live-20261110 formwork-cad-frontend:latest` → `up -d --no-deps --no-build frontend`。要再計算の印は戻さなくてよい（数量は変えていない）。DB は退避から戻せるが、反映の後に檀社長が積算・編集していれば、その分も失う。
+
+公開 URL のログイン後の画面は見ていない（同じイメージを隔離で確かめた）。
 
 ## 証跡・再現
 
