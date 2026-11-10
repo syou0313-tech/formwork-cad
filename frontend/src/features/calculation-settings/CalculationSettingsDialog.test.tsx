@@ -101,8 +101,8 @@ describe('積算の設定の画面', () => {
         expect(within(structure).getByRole('radio', { name: /壁式構造（壁で支える）/ })).toBeChecked();
         expect(within(structure).getByRole('radio', { name: /ラーメン構造（柱・梁で支える）既定（基準どおり）/ })).not.toBeChecked();
         expect(within(group('同じ種類の部材が交わる所')).getByRole('radio', { name: /東西方向の部材を先に計る既定（基準どおり）/ })).toBeChecked();
-        expect(within(group('基礎梁と柱の取り合い')).getByRole('radio', { name: /柱を通す（基礎梁は柱の面まで）既定（基準どおり）/ })).toBeChecked();
-        expect(within(group('別の階に登録した部材との重なり')).getByRole('radio', { name: /判定する既定（基準どおり）/ })).toBeChecked();
+        expect(within(group('基礎梁と柱の取り合い')).getByRole('radio', { name: /柱を通す（基礎梁は柱の面から面まで）既定（基準どおり）/ })).toBeChecked();
+        expect(within(group('別の階に登録した部材との重なり・接続')).getByRole('radio', { name: /判定する既定（基準どおり）/ })).toBeChecked();
         // 既定の印は既定の選択肢にだけ付く（4 つ）
         expect(screen.getAllByText('既定（基準どおり）')).toHaveLength(4);
 
@@ -126,7 +126,7 @@ describe('積算の設定の画面', () => {
         await screen.findByText('すべて既定（基準どおり）です');
 
         fireEvent.click(within(group('同じ種類の部材が交わる所')).getByRole('radio', { name: /南北方向の部材を先に計る/ }));
-        fireEvent.click(within(group('別の階に登録した部材との重なり')).getByRole('radio', { name: /判定しない（階ごとに独立）/ }));
+        fireEvent.click(within(group('別の階に登録した部材との重なり・接続')).getByRole('radio', { name: /判定しない（階ごとに独立）/ }));
         // 一度変えて戻したキーは送らない
         fireEvent.click(within(group('構造の種類')).getByRole('radio', { name: /壁式構造/ }));
         fireEvent.click(within(group('構造の種類')).getByRole('radio', { name: /ラーメン構造/ }));
@@ -239,7 +239,7 @@ describe('積算の設定の画面', () => {
         mocks.readiness.mockRejectedValue(new Error('offline'));
         openFor({ cross_floor_contacts: false });
         render(<CalculationSettingsDialog />);
-        const crossFloor = group('別の階に登録した部材との重なり');
+        const crossFloor = group('別の階に登録した部材との重なり・接続');
         await waitFor(() => expect(within(crossFloor).getByRole('radio', { name: /判定しない/ })).toBeEnabled());
         expect(within(crossFloor).getByRole('radio', { name: /判定しない（階ごとに独立）/ })).toBeChecked();
         expect(within(group('構造の種類')).getByRole('radio', { name: /ラーメン構造/ })).toBeChecked();

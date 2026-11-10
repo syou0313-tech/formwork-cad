@@ -64,14 +64,14 @@ export const CALCULATION_SETTINGS: CalculationSettingDefinition[] = [
         explanation: '基準は基礎梁を『柱間の内法』、基礎柱を『基礎梁上面まで』と定めています',
         reference: '第4編第1章第2節',
         choices: [
-            { value: 'column_through', label: '柱を通す（基礎梁は柱の面まで）', short: '柱を通す' },
-            { value: 'beam_through', label: '基礎梁を通す', short: '基礎梁を通す' },
+            { value: 'column_through', label: '柱を通す（基礎梁は柱の面から面まで）', short: '柱を通す' },
+            { value: 'beam_through', label: '基礎梁を通す（柱を基礎梁で切る）', short: '基礎梁を通す' },
         ],
         fallbackDefault: 'column_through',
     },
     {
         key: 'cross_floor_contacts',
-        title: '別の階に登録した部材との重なり',
+        title: '別の階に登録した部材との重なり・接続',
         explanation: '高さの違う階の部材どうしの重なりと接続を差し引きます。高さが同じ階どうしは判定しません',
         reference: '基準に階で区切る定めはありません',
         choices: [
