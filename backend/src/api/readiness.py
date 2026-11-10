@@ -6,6 +6,7 @@
 物理的に成立しない」場合のみ。それ以外は warning ＝確認の上で実行可。
 """
 import logging
+from decimal import Decimal
 import unicodedata
 from uuid import UUID
 
@@ -30,6 +31,8 @@ router = APIRouter()
 
 # 底盤（基礎スラブ・耐圧盤・土間など地面に打つ床板）とみられる名前（大文字・全角半角をそろえて含むか）
 BASE_SLAB_NAME_MARKERS = ("FS", "耐圧", "底盤", "基礎スラブ")
+# 「最も低い」床板を底盤の候補にするのは、下端が高さ 0m（階の高さの基準＝ふつう 1 階の床）以下の時だけ（1mm の余裕）
+GROUND_LEVEL_TOLERANCE = Decimal("0.001")
 
 # 床板（SLB・SLA）の絶対高さ（下端・上端）と、壁が立つかを読む。読むだけで部材は変えない。
 # 土間（DOM）は入れない: 幾何 B は底面を GIR・BEM・SLA・SLB・FGB にしか数えず（CALC の面の選び方）、
@@ -80,8 +83,10 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
     基準 第4編第2章第2節 (1)4)② 底盤の型枠は「傾斜部分の面積」で、平らな底面は型枠ではない。
     部材のデータだけでは底盤かどうか決まらないので、候補と理由を示して人に選んでもらう
     （部材のデータは変えない）。候補の条件（どれか 1 つ）:
-      案件の床板で最も低い位置（下端）／名前に FS・耐圧・底盤・基礎スラブを含む／
-      取込で地盤上と判定（properties.on_ground）
+      案件の床板で最も低い位置（下端）で、高さ 0m（1 階の床の高さ・階の高さの基準）以下にある／
+      名前に FS・耐圧・底盤・基礎スラブを含む／取込で地盤上と判定（properties.on_ground）
+    「最も低い」だけでは候補にしない: 2 階だけを入力した案件や、階を積み重ねた案件の 1 階の上の床板は
+    宙に浮いた床板なので（2026-11-11 実案件の複製の基準の案件・多階の検証用の案件で 27 件ずつ出たのを直した）。
     「上に壁が立つ」は、上の条件で候補になった床板の理由に添えるだけ（それだけでは候補にしない）。
     上の階の壁はふつう床板の上に立つので、それだけで候補にすると 2 階より上の床板がほぼ全部並び、
     「まとめて底盤として扱う」で宙に浮いた床板の底面型枠まで外れてしまう（2026-11-11 レビュー）。
@@ -93,8 +98,10 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
         if row["bottom_face_policy"] is not None:
             continue  # 人が「計上しない／計上する」を選んだ床板は問わない
         reasons = []
-        if row["lowest_bottom"] is not None and row["bottom"] == row["lowest_bottom"]:
-            reasons.append(f"案件の床板で最も低い位置にあります（下端 {float(row['bottom']):.3f}m）")
+        if (row["lowest_bottom"] is not None and row["bottom"] == row["lowest_bottom"]
+                and row["bottom"] <= GROUND_LEVEL_TOLERANCE):
+            reasons.append(f"案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります"
+                           f"（下端 {float(row['bottom']):.3f}m）")
         for marker in _name_markers(row["name"]):
             reasons.append(f"名前に「{marker}」を含みます")
         properties = row["properties"] if isinstance(row["properties"], dict) else {}

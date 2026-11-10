@@ -232,8 +232,8 @@ async def test_readiness_lists_base_slab_candidates_with_reasons(
     members = {m["name"]: m for m in item["members"]}
     assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3"}
     assert item["count"] == 4
-    assert members["S0"]["reasons"] == ["案件の床板で最も低い位置にあります（下端 -0.300m）",
-                                        "上に壁が立っています（W0）"]
+    assert members["S0"]["reasons"] == ["案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります"
+                                        "（下端 -0.300m）", "上に壁が立っています（W0）"]
     assert members["ｆｓ１"]["reasons"] == ["名前に「FS」を含みます"]
     assert members["耐圧盤A"]["reasons"] == ["名前に「耐圧」を含みます"]
     assert members["S3"]["reasons"] == ["取込で地盤上の床と判定されています"]
@@ -274,6 +274,39 @@ async def test_lowest_slab_reason_compares_all_slabs(
     db.add_all([_slab(floor, "B1", -0.15, height=.3, policy="exclude"), _slab(floor, "S1", 0.9, x=20)])
     await db.commit()
     assert "base_slab_candidates" not in await _readiness(client, auth_cookies, project.id)
+
+
+async def test_lowest_slab_above_the_ground_level_is_not_a_candidate(
+    client, async_db_session, test_organization, test_user, auth_cookies,
+):
+    """最も低い床板でも、下端が高さ 0m より上なら宙に浮いた床板なので候補にしない。
+
+    2 階だけを入力した案件（階の高さ 3.5・床板は階の高さの位置で下端 3.32）と、階を積み重ねた案件の
+    1 階の上の床板（下端 3.32）。地面の高さの床板（下端 -0.15）は候補に残る。
+    """
+    db = async_db_session
+    upper_only = await _project(db, test_organization, test_user, name="2 階だけ")
+    floor_2f = Floor(id=uuid4(), project_id=upper_only.id, name="2F", elevation=3.5)
+    db.add(floor_2f)
+    db.add(_slab(floor_2f, "S1", -0.09, height=.18))                   # 下端 3.32
+    await db.commit()
+    assert "base_slab_candidates" not in await _readiness(client, auth_cookies, upper_only.id)
+
+    stacked = await _project(db, test_organization, test_user, name="積み重ねた階")
+    f1 = Floor(id=uuid4(), project_id=stacked.id, name="1F", elevation=0.0)
+    f2 = Floor(id=uuid4(), project_id=stacked.id, name="2F", elevation=3.5)
+    db.add_all([f1, f2])
+    db.add_all([_slab(f1, "S1F上", 3.41, height=.18),                   # 1F の上の床板（下端 3.32）
+                _slab(f2, "S2F上", 3.41, height=.18, x=20)])            # 2F の上の床板（下端 6.82）
+    await db.commit()
+    assert "base_slab_candidates" not in await _readiness(client, auth_cookies, stacked.id)
+
+    db.add(_slab(f1, "1階の床", -0.075, height=.15, x=40))              # 地面の高さの床板（下端 -0.150）
+    await db.commit()
+    item = (await _readiness(client, auth_cookies, stacked.id))["base_slab_candidates"]
+    assert [m["name"] for m in item["members"]] == ["1階の床"]
+    assert item["members"][0]["reasons"] == [
+        "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.150m）"]
 
 
 async def test_readiness_names_floors_sharing_an_elevation(
