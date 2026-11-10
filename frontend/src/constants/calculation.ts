@@ -18,6 +18,13 @@ export const HYBRID_B_TYPES = new Set([
  */
 export const OPENING_AWARE_TYPES = new Set(['WAL', 'SLB']);
 
+/**
+ * 床板として底面型枠を数える部材型（スラブ・旧表記のスラブ・土間）。
+ * 地面に直接打つもの（底盤・土間）は、部材ごとに「底面型枠：計上しない」を選べる
+ * （bottom_face_policy='exclude'。基準 第4編第2章第2節 (1)4)② 底盤は傾斜部分だけ）。
+ */
+export const SLAB_BOTTOM_TYPES = new Set(['SLB', 'SLA', 'DOM']);
+
 /** 特殊型枠7種（檀社長社内フォーマットの特殊型枠セクション） */
 export const SPECIAL_FORMWORK_TYPES = new Set([
     'MIZ', 'KMB', 'JTK', 'YDS', 'LAS', 'UCH', 'SUC',

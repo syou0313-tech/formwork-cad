@@ -7,6 +7,7 @@ import {
     FormworkType,
     LocationType,
 } from '@/store/useProjectStore';
+import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
 
 interface ClassificationSectionProps {
     member: Member;
@@ -28,7 +29,7 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
     member,
     readOnly = false,
 }) => {
-    const { updateMember } = useProjectStore();
+    const { updateMember, bumpReadiness } = useProjectStore();
     const isDisabled = readOnly || member.is_locked || member.is_deleted;
 
     const currentFormworkType: FormworkType = member.formwork_type ?? 'NORMAL';
@@ -47,7 +48,17 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
         updateMember(member.id, { bottom_face_policy: e.target.value === 'include' ? 'include' : null });
     };
 
+    // 床板（スラブ・土間）の底面型枠（2026-11-11）。自動＝床板として計上。
+    // 底盤・土間など地面に直接打つものは「計上しない」を選ぶ（基準 第4編第2章第2節 (1)4)②）。
+    // 保存できたら積算準備の「底盤の可能性」を取り直す（選んだ部材を候補から外す）
+    const handleSlabBottomChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+        const value = e.target.value;
+        const policy = value === 'exclude' ? 'exclude' : value === 'include' ? 'include' : null;
+        if (await updateMember(member.id, { bottom_face_policy: policy })) bumpReadiness();
+    };
+
     const bottomPolicyInputId = `classification-bottom-${member.id}`;
+    const slabBottomInputId = `classification-slab-bottom-${member.id}`;
     const formworkInputId = `classification-formwork-${member.id}`;
     const locationInputId = `classification-location-${member.id}`;
 
@@ -129,6 +140,37 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
                             <option value="default">計上しない（既定）</option>
                             <option value="include">計上する</option>
                         </select>
+                    </div>
+                )}
+                {SLAB_BOTTOM_TYPES.has(member.type) && (
+                    <div>
+                        <label
+                            htmlFor={slabBottomInputId}
+                            className="text-[10px] text-gray-500 block mb-0.5"
+                        >
+                            底面型枠
+                        </label>
+                        <select
+                            id={slabBottomInputId}
+                            value={member.bottom_face_policy ?? 'auto'}
+                            disabled={isDisabled}
+                            onChange={handleSlabBottomChange}
+                            className={`w-full bg-secondary border rounded px-2 py-1 text-sm appearance-none transition-colors
+                                ${isDisabled
+                                    ? 'cursor-not-allowed opacity-50 border-border'
+                                    : 'cursor-pointer border-border hover:border-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+                                }`}
+                        >
+                            <option value="auto">自動（床板として計上）</option>
+                            <option value="exclude">計上しない（底盤・土間など地面に打つもの）</option>
+                            {/* 一括編集で「計上する」を付けた部材は、その値をそのまま見せる（自動と言い換えない） */}
+                            {member.bottom_face_policy === 'include' && (
+                                <option value="include">計上する（個別に指定済み）</option>
+                            )}
+                        </select>
+                        <p className="mt-0.5 text-[10px] text-gray-500 leading-snug">
+                            数量への反映は次の積算からです
+                        </p>
                     </div>
                 )}
             </div>

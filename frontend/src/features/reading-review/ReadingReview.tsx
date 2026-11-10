@@ -9,10 +9,13 @@ import { notifyApiError } from '@/constants/errorMessages';
 import { useCalculation } from '@/hooks/useCalculation';
 import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
-import { calculationApi, membersApi, readingReviewApi, type ReadingReviewData } from '@/services/api';
+import { calculationApi, membersApi, readingReviewApi, type BaseSlabCandidate, type ReadingReviewData } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { Member } from '@/store/useProjectStore';
+import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
+import { useReadiness } from '@/features/readiness/ReadinessChips';
+import { BASE_SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
@@ -107,6 +110,27 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     }, [floorId]);
 
     const flags = useMemo<Record<string, ReviewFlag[]>>(() => data?.flags ?? {}, [data]);
+
+    // 底盤の可能性（2026-11-11）。候補は積算準備が出し、人が図面で確かめて選ぶ（自動では変えない）。
+    // 積算準備を読むのは、案件が読み込めてから。指定の後はストアの合図で取り直す
+    const readinessProjectId = isProjectReady && project?.id === projectId ? projectId : null;
+    const { items: readinessItems } = useReadiness(readinessProjectId);
+    const baseSlabCandidates = useMemo<BaseSlabCandidate[]>(
+        () => readinessItems.find(item => item.key === 'base_slab_candidates')?.members ?? [], [readinessItems]);
+    const floorBaseSlabs = useMemo(
+        () => baseSlabCandidates.filter(candidate => candidate.floor_id === floorId), [baseSlabCandidates, floorId]);
+    const baseSlabById = useMemo(() => new Map(floorBaseSlabs.map(candidate => [candidate.id, candidate])), [floorBaseSlabs]);
+    const { markAsBaseSlab, busy: markingBaseSlab, approved } = useBaseSlabActions();
+    /** その行で「底面型枠：計上しない」を付けられる部材（候補か、土間の底面を数えている警告の部材） */
+    const baseSlabTargetsOf = useCallback((row: ReviewRow) => row.members.filter(member =>
+        SLAB_BOTTOM_TYPES.has(member.type) && member.bottom_face_policy !== 'exclude'
+        && !member.is_locked && !member.is_deleted
+        && (baseSlabById.has(member.id) || (flags[member.id] ?? []).some(flag => flag.code === 'ON_GROUND'))),
+    [baseSlabById, flags]);
+    const markMembersAsBaseSlab = useCallback((targets: Member[]) => {
+        if (!floorId || targets.length === 0) return;
+        void markAsBaseSlab(targets.map(member => ({ floorId, memberId: member.id })));
+    }, [floorId, markAsBaseSlab]);
     const [quantityResult, setQuantityResult] = useState<{ scope: string; values: ReviewQuantities } | null>(null);
     const quantities = useMemo(() => quantityResult?.scope === scope ? quantityResult.values : {}, [quantityResult, scope]);
     const rows = useMemo(() => buildRows(members, flags, quantities), [members, flags, quantities]);
@@ -323,6 +347,8 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         const reason = row.flags.filter(flag => flag.severity !== 'info');
         const notes = row.flags.filter(flag => flag.severity === 'info');
         const isSelected = selectedKey === row.id;
+        const baseSlabTargets = baseSlabTargetsOf(row);
+        const baseSlabReasons = Array.from(new Set(row.members.flatMap(member => baseSlabById.get(member.id)?.reasons ?? [])));
         return <React.Fragment key={row.id}>
             <tr data-review-row={row.id} aria-selected={isSelected}
                 className={`border-b border-zinc-800 align-top ${SEVERITY_STYLE[row.severity]} ${isSelected ? 'outline outline-1 outline-sky-500' : ''}`}
@@ -362,6 +388,16 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                         {reason.map((flag, index) => <span key={flag.code + flag.message}
                             className={flag.severity === 'error' ? 'text-red-300' : 'text-amber-200'}>{index > 0 ? '、' : ''}{flag.message}</span>)}
                     </p>}
+                    {baseSlabTargets.length > 0 && <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5" data-testid="base-slab-row-action">
+                        {baseSlabReasons.length > 0 && <span className="text-amber-200">底盤の可能性：{baseSlabReasons.join('。')}</span>}
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : '図面で地面に直接打つ床板か確かめてから選んでください'}
+                            aria-label={`${row.name} を${BASE_SLAB_ACTION_LABEL}`}
+                            className="rounded bg-amber-800 px-2 py-0.5 text-amber-50 hover:bg-amber-700 disabled:opacity-40"
+                            onClick={event => { event.stopPropagation(); markMembersAsBaseSlab(baseSlabTargets); }}>
+                            {BASE_SLAB_ACTION_LABEL}
+                        </button>
+                    </div>}
                     <p className={isSelected ? 'break-all text-zinc-300' : 'truncate text-zinc-400'} title={row.sourceText}>{row.sourceText}</p>
                     {isSelected && notes.map(flag => <p key={flag.message} className="text-zinc-400">{flag.message}</p>)}
                 </td>
@@ -427,6 +463,23 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                         key={`${symbol.symbol}-${symbol.x}-${symbol.y}`} className="rounded bg-red-900/70 px-2 py-0.5"
                         title={`東西 ${symbol.x}m、南北 ${symbol.y}m の辺り`} onClick={() => void addMissing(symbol)}>
                         ＋ {symbol.symbol}</button>)}</p>
+                </div>}
+                {floorBaseSlabs.length > 0 && <div className="max-h-28 shrink-0 overflow-auto border-b border-zinc-800 bg-amber-950/30 px-2 py-1 text-xs" role="region" aria-label="底盤の可能性がある床板">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-semibold text-amber-200">
+                            底盤（地面に直接打つ床板）の可能性があります：{Array.from(new Set(floorBaseSlabs.map(candidate => candidate.name))).join('・')}
+                        </span>
+                        <span className="text-zinc-300">今は底面の型枠を数えています。図面で確かめてから選んでください。</span>
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : undefined}
+                            className="rounded bg-amber-800 px-2 py-0.5 text-amber-50 hover:bg-amber-700 disabled:opacity-40"
+                            onClick={() => void markAsBaseSlab(floorBaseSlabs.map(candidate => ({ floorId: candidate.floor_id, memberId: candidate.id })))}>
+                            {floorBaseSlabs.length > 1 ? `${floorBaseSlabs.length} 件とも${BASE_SLAB_ACTION_LABEL}` : BASE_SLAB_ACTION_LABEL}
+                        </button>
+                    </p>
+                    {baseSlabCandidates.length > floorBaseSlabs.length && <p className="pt-0.5 text-zinc-400">
+                        ほかの階にも {baseSlabCandidates.length - floorBaseSlabs.length} 件あります（階を切り替えると出ます）
+                    </p>}
                 </div>}
                 <div className="min-h-0 flex-1 overflow-auto">
                     <table className="w-full border-collapse text-sm">

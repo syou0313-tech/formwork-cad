@@ -1,12 +1,13 @@
-/** 基準どおりの入力の入口（基礎梁の底面の指定、階段の入力不足の表示）。 */
-import { fireEvent, render, screen } from '@testing-library/react';
+/** 基準どおりの入力の入口（基礎梁・床板の底面の指定、階段の入力不足の表示）。 */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Member } from '@/store/useProjectStore';
 import { ClassificationSection } from './ClassificationSection';
 import { StairSection } from './StairSection';
 
 const updateMember = vi.fn();
-vi.mock('@/store/useProjectStore', () => ({ useProjectStore: () => ({ updateMember }) }));
+const bumpReadiness = vi.fn();
+vi.mock('@/store/useProjectStore', () => ({ useProjectStore: () => ({ updateMember, bumpReadiness }) }));
 
 const member = (overrides: Partial<Member>) => ({ id: 'm1', name: 'M', type: 'FGB', width: 4, depth: 0.4, height: 0.8, ...overrides }) as Member;
 
@@ -27,6 +28,71 @@ describe('基礎梁の底面型枠', () => {
         rerender(<ClassificationSection member={member({ bottom_face_policy: 'include' })} />);
         fireEvent.change(screen.getByLabelText('基礎梁の底面型枠'), { target: { value: 'default' } });
         expect(updateMember).toHaveBeenLastCalledWith('m1', { bottom_face_policy: null });
+    });
+
+    it('基礎梁には床板の選択肢を出さない', () => {
+        render(<ClassificationSection member={member({})} />);
+        expect(screen.queryByLabelText('底面型枠')).toBeNull();
+    });
+});
+
+describe('床板の底面型枠（底盤・土間）', () => {
+    beforeEach(() => {
+        updateMember.mockReset().mockResolvedValue(true);
+        bumpReadiness.mockReset();
+    });
+
+    it.each(['SLB', 'SLA', 'DOM'])('%s に出る。既定は自動（床板として計上）', type => {
+        render(<ClassificationSection member={member({ type })} />);
+        const select = screen.getByLabelText('底面型枠') as HTMLSelectElement;
+        expect(select.value).toBe('auto');
+        expect(select.selectedOptions[0].textContent).toBe('自動（床板として計上）');
+        expect(Array.from(select.options).map(option => option.textContent)).toEqual([
+            '自動（床板として計上）', '計上しない（底盤・土間など地面に打つもの）',
+        ]);
+        expect(screen.queryByLabelText('基礎梁の底面型枠')).toBeNull();
+    });
+
+    it('柱・梁・壁には出さない', () => {
+        for (const type of ['COL', 'GIR', 'WAL']) {
+            const { unmount } = render(<ClassificationSection member={member({ type })} />);
+            expect(screen.queryByLabelText('底面型枠')).toBeNull();
+            unmount();
+        }
+    });
+
+    it('計上しないを選ぶと exclude、自動に戻すと null を保存し、保存できたら積算準備を取り直す', async () => {
+        const { rerender } = render(<ClassificationSection member={member({ type: 'SLB' })} />);
+        fireEvent.change(screen.getByLabelText('底面型枠'), { target: { value: 'exclude' } });
+        expect(updateMember).toHaveBeenLastCalledWith('m1', { bottom_face_policy: 'exclude' });
+        await waitFor(() => expect(bumpReadiness).toHaveBeenCalledTimes(1));
+
+        rerender(<ClassificationSection member={member({ type: 'SLB', bottom_face_policy: 'exclude' })} />);
+        expect((screen.getByLabelText('底面型枠') as HTMLSelectElement).value).toBe('exclude');
+        fireEvent.change(screen.getByLabelText('底面型枠'), { target: { value: 'auto' } });
+        expect(updateMember).toHaveBeenLastCalledWith('m1', { bottom_face_policy: null });
+        await waitFor(() => expect(bumpReadiness).toHaveBeenCalledTimes(2));
+    });
+
+    it('保存できなかった時は積算準備を取り直さない', async () => {
+        updateMember.mockResolvedValue(false);
+        render(<ClassificationSection member={member({ type: 'DOM' })} />);
+        fireEvent.change(screen.getByLabelText('底面型枠'), { target: { value: 'exclude' } });
+        await waitFor(() => expect(updateMember).toHaveBeenCalledTimes(1));
+        await Promise.resolve();
+        expect(bumpReadiness).not.toHaveBeenCalled();
+    });
+
+    it('一括編集で「計上する」を付けた床板は、その値のまま見せる（自動と言い換えない）', () => {
+        render(<ClassificationSection member={member({ type: 'SLB', bottom_face_policy: 'include' })} />);
+        const select = screen.getByLabelText('底面型枠') as HTMLSelectElement;
+        expect(select.value).toBe('include');
+        expect(select.selectedOptions[0].textContent).toBe('計上する（個別に指定済み）');
+    });
+
+    it('ロック中の部材は変えられない', () => {
+        render(<ClassificationSection member={member({ type: 'SLB', is_locked: true })} />);
+        expect(screen.getByLabelText('底面型枠')).toBeDisabled();
     });
 });
 

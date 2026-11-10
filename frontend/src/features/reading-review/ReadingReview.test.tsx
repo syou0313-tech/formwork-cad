@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn(), user: { id: 'u1', organization_id: 'o1' }, ready: true }));
+const mocks = vi.hoisted(() => ({ state: {} as Record<string, unknown>, review: vi.fn(), quantity: vi.fn(), notify: vi.fn(), calculating: false, list: vi.fn(), tasks: vi.fn(), readiness: vi.fn(), user: { id: 'u1', organization_id: 'o1' }, ready: true }));
 vi.mock('@/store/useProjectStore', () => ({ useProjectStore: (selector: (state: Record<string, unknown>) => unknown) => selector(mocks.state) }));
 vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: { user: typeof mocks.user }) => unknown) => selector({ user: mocks.user }) }));
 vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: () => ({ isProjectReady: mocks.ready }) }));
 vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
 vi.mock('@/hooks/useCalculation', () => ({ useCalculation: () => ({ isCalculating: mocks.calculating, handleCalculate: vi.fn() }) }));
 vi.mock('@/constants/errorMessages', () => ({ notifyApiError: mocks.notify }));
-vi.mock('@/services/api', () => ({ readingReviewApi: { get: mocks.review }, calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks }, membersApi: { list: mocks.list } }));
+vi.mock('@/services/api', () => ({ readingReviewApi: { get: mocks.review }, calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks }, membersApi: { list: mocks.list }, readinessApi: { get: mocks.readiness } }));
 vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
 vi.mock('@/components/EditableCell', () => ({ EditableCell: () => null }));
 vi.mock('./ReadingDrawing', () => ({ ReadingDrawing: ({ imageUrl }: { imageUrl: string | null }) => <div data-testid="image">{imageUrl}</div> }));
@@ -18,7 +18,7 @@ const quantity = (area: number) => ({ data: { details: [{ id: 'm1', calculation_
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 function state(projectId = 'p1', floorId = 'f1', members: object[] = [member]) { mocks.state = { currentProject: { id: projectId, name: projectId, floors: [{ id: floorId, name: floorId, members }] }, currentFloorId: floorId, setFloorMembers: vi.fn() }; }
 async function tick(ms = 400) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
-beforeEach(() => { vi.resetAllMocks(); mocks.ready = true; mocks.user = { id: 'u1', organization_id: 'o1' }; vi.useFakeTimers(); mocks.calculating = false; state(); mocks.review.mockResolvedValue(review('current')); mocks.quantity.mockResolvedValue(quantity(12)); mocks.list.mockResolvedValue({ data: { members: [member] } }); mocks.tasks.mockResolvedValue({ total: 0 }); });
+beforeEach(() => { vi.resetAllMocks(); mocks.ready = true; mocks.user = { id: 'u1', organization_id: 'o1' }; vi.useFakeTimers(); mocks.calculating = false; state(); mocks.review.mockResolvedValue(review('current')); mocks.quantity.mockResolvedValue(quantity(12)); mocks.list.mockResolvedValue({ data: { members: [member] } }); mocks.tasks.mockResolvedValue({ total: 0 }); mocks.readiness.mockResolvedValue({ items: [], summary: { errors: 0, warnings: 0, ok: 0, can_calculate: true } }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('ReadingReview response scope', () => {
     it('rejects late old-floor responses after a newer success', async () => {
@@ -120,6 +120,73 @@ it('does not show old shared store data or request review/quantities before the 
     expect(screen.getByTestId('image')).toHaveTextContent('current');
 });
 
+
+describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
+    const slab = (id: string, name: string, extra: object = {}) => ({ id, name, type: 'SLB', width: 5, depth: 5, height: 0.2, pos_x: 2.5, pos_y: 2.5, pos_z: -0.1, properties: {}, bottom_face_policy: null, ...extra });
+    const candidates = [
+        { id: 'fs1', floor_id: 'f1', floor_name: 'f1', name: 'FS1', reasons: ['名前に「FS」を含みます'] },
+        { id: 'fs2', floor_id: 'f1', floor_name: 'f1', name: 'FS2', reasons: ['上に壁が立っています（W1）', '案件の床板で最も低い位置にあります（下端 -0.200m）'] },
+        { id: 'fs9', floor_id: 'f0', floor_name: '基礎', name: 'FS9', reasons: ['名前に「FS」を含みます'] },
+    ];
+    const readinessWith = (members: typeof candidates) => ({ items: [{ key: 'base_slab_candidates', level: 'warning', label_ja: '底盤の可能性', count: members.length, hint_ja: null, members }], summary: { errors: 0, warnings: 1, ok: 0, can_calculate: true } });
+    function withApply() {
+        const apply = vi.fn().mockResolvedValue({ updated: 2, skipped: 0, failed: 0 });
+        mocks.state = { ...mocks.state, applyBottomFacePolicy: apply };
+        return apply;
+    }
+
+    it('この階の候補を名指しし、まとめて底盤として扱える（ほかの階の件数も知らせる）', async () => {
+        state('p1', 'f1', [member, slab('fs1', 'FS1'), slab('fs2', 'FS2')]);
+        const apply = withApply();
+        mocks.readiness.mockResolvedValue(readinessWith(candidates));
+        render(<ReadingReview projectId="p1" />); await tick();
+
+        expect(mocks.readiness).toHaveBeenCalledWith('p1');
+        const region = screen.getByRole('region', { name: '底盤の可能性がある床板' });
+        expect(region).toHaveTextContent('底盤（地面に直接打つ床板）の可能性があります：FS1・FS2');
+        expect(region).toHaveTextContent('ほかの階にも 1 件あります');
+        // 行にも理由と同じ操作を出す
+        expect(screen.getAllByTestId('base-slab-row-action')).toHaveLength(2);
+        expect(screen.getAllByTestId('base-slab-row-action')[1]).toHaveTextContent('底盤の可能性：上に壁が立っています（W1）。案件の床板で最も低い位置にあります（下端 -0.200m）');
+
+        fireEvent.click(screen.getByRole('button', { name: '2 件とも底盤として扱う（底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'exclude');
+    });
+
+    it('「土間の底面を型枠に数える設定です」の行にも同じ操作を出す（候補に無くても）', async () => {
+        const doma = slab('dm1', '土間1');
+        const done = slab('dm2', '土間2', { bottom_face_policy: 'exclude' });
+        state('p1', 'f1', [doma, done]);
+        const apply = withApply();
+        mocks.review.mockResolvedValue({ ...review('current'), flags: {
+            dm1: [{ code: 'ON_GROUND', severity: 'warn', message: '土間の底面を型枠に数える設定です', field: null }],
+            dm2: [{ code: 'ON_GROUND', severity: 'warn', message: '土間の底面を型枠に数える設定です', field: null }],
+        } });
+        render(<ReadingReview projectId="p1" />); await tick();
+
+        expect(screen.queryByRole('region', { name: '底盤の可能性がある床板' })).toBeNull();
+        expect(screen.getAllByText('土間の底面を型枠に数える設定です').length).toBeGreaterThan(0);
+        // すでに「計上しない」の部材には出さない
+        expect(screen.queryByRole('button', { name: '土間2 を底盤として扱う（底面型枠を計上しない）' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '土間1 を底盤として扱う（底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'exclude');
+    });
+
+    it('ロック中・柱には出さない', async () => {
+        state('p1', 'f1', [member, slab('fs1', 'FS1', { is_locked: true })]);
+        mocks.readiness.mockResolvedValue(readinessWith([candidates[0]]));
+        render(<ReadingReview projectId="p1" />); await tick();
+        expect(screen.queryByTestId('base-slab-row-action')).toBeNull();
+    });
+
+    it('案件を読み込むまで積算準備を読まない', async () => {
+        mocks.ready = false;
+        const ui = render(<ReadingReview projectId="p1" />); await tick();
+        expect(mocks.readiness).not.toHaveBeenCalled();
+        mocks.ready = true; ui.rerender(<ReadingReview projectId="p1" />); await tick();
+        expect(mocks.readiness).toHaveBeenCalledTimes(1);
+    });
+});
 
 describe('ReadingReview local trial size boundary', () => {
     function chooseLarge() {
