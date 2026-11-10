@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 from src.db.models import Floor, Member, Project
 from src.services.audit_report_service import AuditReportService
 from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, calculation_rule_notes
+from src.services.calculation_staleness import STALE_RULE_NOTE
 from src.services.estimation_service import EstimationService
 from src.services.export_service import ExportService
 from src.services.internal_breakdown_export_service import SUMMARY_ROW
@@ -119,3 +120,25 @@ async def test_every_report_prints_the_project_treatment(client, async_db_sessio
     # 根拠書 PDF
     response = await client.get(f"/api/projects/{project_id}/export/audit-report", cookies=auth_cookies)
     assert response.status_code == 200 and response.content.startswith(b"%PDF")
+
+
+async def test_reports_say_when_the_treatment_is_newer_than_the_quantities(
+    client, async_db_session, auth_cookies, wall_project,
+):
+    """設定を変えて再計算していない帳票は、扱いの行（今の設定）と数量（前回の積算）が食い違い得ることを 1 行で示す"""
+    db = async_db_session
+    project_id = wall_project.id
+    assert STALE_RULE_NOTE not in (await QuantityReadService.read_project_quantities(db, project_id))[
+        "calculation_rule_notes"]
+    response = await client.put(f"/api/projects/{project_id}", cookies=auth_cookies,
+                                json={"settings": {"structure_type": None}})  # 壁式構造 → 既定（ラーメン構造）
+    assert response.status_code == 200, response.text
+    await db.refresh(wall_project)
+    assert wall_project.calculation_stale_at is not None
+    expected = [*calculation_rule_notes(wall_project.settings), STALE_RULE_NOTE]
+    assert expected[0] == "構造の種類: ラーメン構造（既定・基準どおり）"
+    assert (await QuantityReadService.read_project_quantities(db, project_id))["calculation_rule_notes"] == expected
+    response = await client.get(f"/api/projects/{project_id}/export/csv", cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    assert rows and all(STALE_RULE_NOTE in row["積算の扱い"] for row in rows)

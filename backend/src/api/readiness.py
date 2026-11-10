@@ -20,7 +20,6 @@ from src.services.calculation_constants import (
     QUANTITY_OPTION_DEFAULTS,
     calculation_settings_summary,
     resolve_calculation_options,
-    resolve_cross_floor,
 )
 from src.services.calculation_staleness import staleness_of
 from src.services.opening_input_review import project_opening_placement_issues
@@ -32,7 +31,9 @@ router = APIRouter()
 # 底盤（基礎スラブ・耐圧盤・土間など地面に打つ床板）とみられる名前（大文字・全角半角をそろえて含むか）
 BASE_SLAB_NAME_MARKERS = ("FS", "耐圧", "底盤", "基礎スラブ")
 
-# 床板の絶対高さ（下端・上端）と、壁が立つかを読む。読むだけで部材は変えない。
+# 床板（SLB・SLA）の絶対高さ（下端・上端）と、壁が立つかを読む。読むだけで部材は変えない。
+# 土間（DOM）は入れない: 幾何 B は底面を GIR・BEM・SLA・SLB・FGB にしか数えず（CALC の面の選び方）、
+# 積算式 A も土間の底面を数えないので、底盤として扱っても数量は変わらない。
 # 高さは立体を作る時と同じ 1mm に丸める（spatial_queries.floor_elevation_sql と同じ）。
 # 壁が立つ: 壁（WAL）の下端が床板の上端と 1mm 以内で、平面（中心と幅・奥行の矩形）が面積で重なる。
 # 形の計算（PostGIS）は使わない（壊れた輪郭で積算準備ごと失敗させない）。
@@ -46,7 +47,7 @@ _SLAB_CANDIDATE_ROWS = text("""
                COALESCE(f.elevation, 0) AS floor_elevation
         FROM members m JOIN floors f ON f.id = m.floor_id
         WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
-          AND m.type IN ('SLB', 'SLA', 'DOM')
+          AND m.type IN ('SLB', 'SLA')
           AND m.pos_x IS NOT NULL AND m.pos_y IS NOT NULL AND m.pos_z IS NOT NULL
           AND m.width > 0 AND m.depth > 0 AND m.height > 0
     )
@@ -80,7 +81,11 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
     部材のデータだけでは底盤かどうか決まらないので、候補と理由を示して人に選んでもらう
     （部材のデータは変えない）。候補の条件（どれか 1 つ）:
       案件の床板で最も低い位置（下端）／名前に FS・耐圧・底盤・基礎スラブを含む／
-      取込で地盤上と判定（properties.on_ground）／上に壁が立つ
+      取込で地盤上と判定（properties.on_ground）
+    「上に壁が立つ」は、上の条件で候補になった床板の理由に添えるだけ（それだけでは候補にしない）。
+    上の階の壁はふつう床板の上に立つので、それだけで候補にすると 2 階より上の床板がほぼ全部並び、
+    「まとめて底盤として扱う」で宙に浮いた床板の底面型枠まで外れてしまう（2026-11-11 レビュー）。
+    人が「計上する（床板として）」か「計上しない（底盤）」を選んだ床板は候補から外れる。
     """
     rows = (await db.execute(_SLAB_CANDIDATE_ROWS, {"pid": str(project_id)})).mappings().all()
     candidates = []
@@ -95,8 +100,10 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
         properties = row["properties"] if isinstance(row["properties"], dict) else {}
         if properties.get("on_ground") is True:
             reasons.append("取込で地盤上の床と判定されています")
+        if not reasons:
+            continue
         walls = row["walls_on_top"] or []
-        if walls:
+        if walls:  # 槽の底などの見分けの手掛かり（これだけでは候補にしない）
             shown = "・".join(str(name) for name in walls[:3] if name) or "壁"
             more = f" ほか {len(walls) - 3} 枚" if len(walls) > 3 else ""
             reasons.append(f"上に壁が立っています（{shown}{more}）")
@@ -105,22 +112,6 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
                                "floor_name": row["floor_name"], "name": row["name"],
                                "reasons": reasons})
     return candidates
-
-
-async def floors_sharing_elevation(db: AsyncSession, project_id: UUID) -> list[dict]:
-    """高さ（elevation・1mm に丸める）が同じ階。どの階も、同じ高さの別の階があるものだけ"""
-    rows = (await db.execute(text("""
-        SELECT id, name, elevation, ROUND(COALESCE(elevation, 0)::numeric, 3) AS level
-        FROM floors WHERE project_id = :pid
-    """), {"pid": str(project_id)})).mappings().all()
-    groups: dict = {}
-    for row in rows:
-        groups.setdefault(row["level"], []).append(row)
-    shared = [row for level, members in sorted(groups.items()) if len(members) > 1
-              for row in sorted(members, key=lambda r: (str(r["name"]), str(r["id"])))]
-    return [{"id": str(row["id"]), "name": row["name"],
-             "elevation": float(row["elevation"]) if row["elevation"] is not None else 0.0}
-            for row in shared]
 
 
 def derive_next_action(items: list[dict]) -> dict:
@@ -226,9 +217,11 @@ async def get_readiness(
             0, "図面の取り込みか手動追加を行ってください（このままでは積算できません）")
     else:
         add("members", "ok", f"部材 {total} 件", total)
-        if columns == 0:
+        # 壁式構造（積算の設定・2026-11-11）を選んだ案件は柱が無いのが普通なので出さない
+        if columns == 0 and resolve_calculation_options(project.settings)["structure_type"] != "wall":
             add("columns", "warning", "柱が0本です",
-                0, "壁式構造でなければ拾い漏れの可能性があります。図面と見比べてください")
+                0, "壁式構造なら「積算の設定」で壁式構造を選んでください。"
+                   "そうでなければ拾い漏れの可能性があります。図面と見比べてください")
         if needs_review > 0:
             add("needs_review", "warning", f"要確認部材 {needs_review} 件",
                 needs_review, "AI検査官モードで確信度の低い部材を確認してください")
@@ -253,22 +246,10 @@ async def get_readiness(
         items.append({
             "key": "base_slab_candidates", "level": "warning", "label_ja": "底盤の可能性がある床板",
             "count": len(candidates),
-            "hint_ja": "地面に打つ底盤・土間は、底面型枠を「計上しない」にしてください（基準 第4編第2章第2節 (1)4)②）",
+            "hint_ja": ("地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、"
+                        "この一覧から外れます（基準 第4編第2章第2節 (1)4)②）"),
             "members": candidates,
         })
-
-    # --- 高さが同じ階（2026-11-11） ---
-    # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。
-    # 判定しない設定（cross_floor_contacts=false）では、どの階どうしも判定しないので出さない
-    if resolve_cross_floor(settings_now):
-        shared_floors = await floors_sharing_elevation(db, project_id)
-        if shared_floors:
-            items.append({
-                "key": "floors_share_elevation", "level": "warning", "label_ja": "高さが同じ階があります",
-                "count": len(shared_floors),
-                "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
-                "floors": shared_floors,
-            })
 
     # --- 通り芯ラベルの重複 ---
     # 通り芯は梁・壁の長さを決める正典。同じラベルが2本あるとラベル→座標の解決が
@@ -450,6 +431,21 @@ async def get_readiness(
                 None, r.get("message"))
 
     scope = await project_calculation_scope(db, project)
+
+    # --- 高さが同じ階（2026-11-11） ---
+    # 高さが同じ階どうしは、別の階の部材との重なり・接続の判定の相手にしない（spatial_queries.floor_pair_sql）。
+    # 確定前の確認（FLOORS_SHARE_ELEVATION）と同じ判定: 高さが同じで、部材（立体の外接箱）が実際に
+    # 交わる階だけを出す。重ならない別棟を同じ高さの別の階にしただけの案件には出さない（レビューの指摘）。
+    # 判定しない設定（cross_floor_contacts=false）では、確定前の確認と同じく出さない
+    shared_floors = scope.get("floors_share_elevation") or []
+    if shared_floors:
+        items.append({
+            "key": "floors_share_elevation", "level": "warning", "label_ja": "高さが同じ階があります",
+            "count": len(shared_floors),
+            "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+            "floors": shared_floors,
+        })
+
     if scope["issues"]:
         first = scope["issues"][0]
         add("calculation_scope", "warning",

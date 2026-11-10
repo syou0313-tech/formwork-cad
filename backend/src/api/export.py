@@ -32,8 +32,7 @@ from src.core.exceptions import (
 from src.core.permissions import Permission, has_permission
 from src.db.models import Project, User
 from src.services.calculation_report_service import CalculationReportService
-from src.services.calculation_constants import calculation_rule_notes
-from src.services.calculation_staleness import stale_export_warning
+from src.services.calculation_staleness import report_rule_notes, stale_export_warning
 from src.services.calculation_service import CalculationService
 from src.services.export_service import ExportService
 from src.services.internal_breakdown_export_service import InternalBreakdownExportService
@@ -342,7 +341,7 @@ async def export_calculation(
         result["stale_warning"] = stale_export_warning(project)
         result["report_status"] = "approved" if (project.settings or {}).get("status") == "approved" else "draft"
         # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）
-        result["calculation_rule_notes"] = calculation_rule_notes(project.settings)
+        result["calculation_rule_notes"] = report_rule_notes(project)
     except AppError:
         raise
     except Exception:

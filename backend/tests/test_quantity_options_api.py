@@ -197,44 +197,53 @@ def _slab(floor, name, z, *, policy=None, properties=None, height=.2, x=0.0, wid
 async def test_readiness_lists_base_slab_candidates_with_reasons(
     client, async_db_session, test_organization, test_user, auth_cookies,
 ):
-    """底盤の可能性: 最も低い・名前（FS・耐圧・底盤・基礎スラブ）・地盤上・上に壁が立つ。データは変えない"""
+    """底盤の可能性: 最も低い・名前（FS・耐圧・底盤・基礎スラブ）・地盤上のどれか。データは変えない。
+
+    「上に壁が立つ」は候補になった床板の理由に添えるだけ（上の階の床板がほぼ全部並ぶのを防ぐ）。
+    土間（DOM）は計算が底面を数えないので候補にしない。人が選んだ床板（計上する／しない）は出さない。
+    """
     db = async_db_session
     project = await _project(db, test_organization, test_user)
     floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
     upper = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.0)
     db.add_all([floor, upper])
     lowest = _slab(floor, "S0", -0.15, height=.3)                    # 下端 -0.300（最も低い）
+    pit_wall = Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W0", width=4.0, depth=0.2,
+                      height=1.0, pos_x=0, pos_y=0, pos_z=0.5)     # 下端 0.0＝S0 の上端に立つ
     named = _slab(floor, "ｆｓ１", 0.9, x=20)                          # 全角小文字も FS とみなす
     pressure = _slab(floor, "耐圧盤A", 0.9, x=40)
     on_ground = _slab(floor, "S3", 0.9, x=60, properties={"on_ground": True})
     walled = _slab(upper, "S4", -0.1, x=80)                          # 上端 3.0（2F の床）
     wall = Member(id=uuid4(), floor_id=upper.id, type="WAL", name="W1", width=4.0, depth=0.2, height=2.8,
-                  pos_x=80, pos_y=0, pos_z=1.4)                     # 下端 3.0 に立つ
+                  pos_x=80, pos_y=0, pos_z=1.4)                     # 下端 3.0 に立つ（S4 は候補にしない）
     plain = _slab(floor, "S5", 0.9, x=100)                           # どの条件にも当たらない
     decided = _slab(floor, "FS9", 0.9, x=120, policy="include")     # 人が「計上する」を選んだ
-    db.add_all([lowest, named, pressure, on_ground, walled, wall, plain, decided])
+    doma = Member(id=uuid4(), floor_id=floor.id, type="DOM", name="FS土間", width=6.0, depth=5.0,
+                  height=0.15, pos_x=140, pos_y=0.0, pos_z=-0.5)    # 土間は名前が FS でも最も低くても出さない
+    db.add_all([lowest, pit_wall, named, pressure, on_ground, walled, wall, plain, decided, doma])
     await db.commit()
-    before = {m.id: m.bottom_face_policy for m in (lowest, named, pressure, on_ground, walled, plain, decided)}
+    slabs = (lowest, named, pressure, on_ground, walled, plain, decided, doma)
+    before = {m.id: m.bottom_face_policy for m in slabs}
 
     item = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
     assert item["level"] == "warning" and item["label_ja"] == "底盤の可能性がある床板"
-    assert item["hint_ja"] == ("地面に打つ底盤・土間は、底面型枠を「計上しない」にしてください"
-                               "（基準 第4編第2章第2節 (1)4)②）")
+    assert item["hint_ja"] == ("地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」に"
+                               "すると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）")
     members = {m["name"]: m for m in item["members"]}
-    assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3", "S4"}
-    assert item["count"] == 5
-    assert members["S0"]["reasons"] == ["案件の床板で最も低い位置にあります（下端 -0.300m）"]
+    assert set(members) == {"S0", "ｆｓ１", "耐圧盤A", "S3"}
+    assert item["count"] == 4
+    assert members["S0"]["reasons"] == ["案件の床板で最も低い位置にあります（下端 -0.300m）",
+                                        "上に壁が立っています（W0）"]
     assert members["ｆｓ１"]["reasons"] == ["名前に「FS」を含みます"]
     assert members["耐圧盤A"]["reasons"] == ["名前に「耐圧」を含みます"]
     assert members["S3"]["reasons"] == ["取込で地盤上の床と判定されています"]
-    assert members["S4"]["reasons"] == ["上に壁が立っています（W1）"]
-    assert members["S4"]["floor_id"] == str(upper.id) and members["S4"]["floor_name"] == "2F"
     assert members["S0"]["id"] == str(lowest.id)
-    for member in (lowest, named, pressure, on_ground, walled, plain, decided):
+    assert members["S0"]["floor_id"] == str(floor.id) and members["S0"]["floor_name"] == "1F"
+    for member in slabs:
         await db.refresh(member)
         assert member.bottom_face_policy == before[member.id]  # 積算準備は部材を変えない
 
-    # 1 クリックの操作（既存の一括変更）で「計上しない」を付けると、候補から外れる
+    # 1 クリックの操作（既存の一括変更）で「計上しない」「計上する」を付けると、候補から外れる
     response = await client.patch(f"/api/floors/{floor.id}/members/bulk-update", cookies=auth_cookies,
                                   json={"member_ids": [str(lowest.id), str(named.id)],
                                         "updates": {"bottom_face_policy": "exclude"}})
@@ -242,12 +251,16 @@ async def test_readiness_lists_base_slab_candidates_with_reasons(
     body = response.json()
     assert body["updated_count"] == 2 and body["skipped_count"] == 0
     assert sorted(body["updated_ids"]) == sorted([str(lowest.id), str(named.id)])
-    for member in (lowest, named):
+    response = await client.patch(f"/api/floors/{floor.id}/members/bulk-update", cookies=auth_cookies,
+                                  json={"member_ids": [str(pressure.id)],
+                                        "updates": {"bottom_face_policy": "include"}})
+    assert response.status_code == 200, response.text
+    for member, policy in ((lowest, "exclude"), (named, "exclude"), (pressure, "include")):
         await db.refresh(member)
-        assert member.bottom_face_policy == "exclude"
+        assert member.bottom_face_policy == policy
     remaining = (await _readiness(client, auth_cookies, project.id))["base_slab_candidates"]
     # S0 を外しても「最も低い」は人が決めた床板を含めて比べる（S0 が最も低いまま）
-    assert {m["name"] for m in remaining["members"]} == {"耐圧盤A", "S3", "S4"}
+    assert {m["name"] for m in remaining["members"]} == {"S3"}
 
 
 async def test_lowest_slab_reason_compares_all_slabs(
@@ -266,18 +279,60 @@ async def test_lowest_slab_reason_compares_all_slabs(
 async def test_readiness_names_floors_sharing_an_elevation(
     client, async_db_session, test_organization, test_user, auth_cookies,
 ):
+    """高さが同じで、部材（立体の外接箱）が実際に交わる階だけを出す（確定前の確認と同じ判定）。
+
+    1F と 1F-B（高さ 0.0004＝1mm に丸めて同じ）は壁と梁が重なる。2F と別棟（高さ 3.0）は
+    高さが同じでも部材が離れているので出さない（重ならない別棟を同じ高さの階にした案件）。
+    """
+    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
     db = async_db_session
     project = await _project(db, test_organization, test_user)
-    db.add_all([Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0),
-                Floor(id=uuid4(), project_id=project.id, name="1F-B", elevation=0.0004),
-                Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.0)])
+    f1 = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    f1b = Floor(id=uuid4(), project_id=project.id, name="1F-B", elevation=0.0004)
+    f2 = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.0)
+    annex = Floor(id=uuid4(), project_id=project.id, name="別棟", elevation=3.0)
+    db.add_all([f1, f1b, f2, annex])
+    db.add_all([
+        Member(id=uuid4(), floor_id=f1.id, type="WAL", name="W1", width=6, depth=.2, height=3,
+               pos_x=3, pos_y=0, pos_z=1.5),
+        Member(id=uuid4(), floor_id=f1b.id, type="GIR", name="G1", width=6, depth=.4, height=.7,
+               pos_x=3, pos_y=0, pos_z=2.65),                       # W1 と重なる
+        Member(id=uuid4(), floor_id=f2.id, type="WAL", name="W2", width=6, depth=.2, height=3,
+               pos_x=3, pos_y=0, pos_z=1.5),
+        Member(id=uuid4(), floor_id=annex.id, type="WAL", name="W9", width=6, depth=.2, height=3,
+               pos_x=100, pos_y=0, pos_z=1.5),                      # 離れている
+    ])
     await db.commit()
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.generate_solids(db, project.id)
+
     item = (await _readiness(client, auth_cookies, project.id))["floors_share_elevation"]
     assert item["level"] == "warning" and item["label_ja"] == "高さが同じ階があります"
     assert item["hint_ja"] == "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください"
     assert [(f["name"], f["elevation"]) for f in item["floors"]] == [("1F", 0.0), ("1F-B", 0.0004)]
+    assert item["count"] == 2
     assert all(set(f) == {"id", "name", "elevation"} for f in item["floors"])
+    assert {f["id"] for f in item["floors"]} == {str(f1.id), str(f1b.id)}
     # 別の階との判定をしない設定では、どの階どうしも判定しないので出さない
     project.settings = {"cross_floor_contacts": False}
     await db.commit()
     assert "floors_share_elevation" not in await _readiness(client, auth_cookies, project.id)
+
+
+async def test_readiness_no_columns_warning_follows_the_structure_type(
+    client, async_db_session, test_organization, test_user, auth_cookies,
+):
+    """柱が 0 本の警告は、壁式構造を選んだ案件には出さない（壁式構造は柱が無いのが普通）"""
+    db = async_db_session
+    project = await _project(db, test_organization, test_user)
+    floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    db.add(floor)
+    db.add(Member(id=uuid4(), floor_id=floor.id, type="WAL", name="W1", width=6, depth=.2, height=3,
+                  pos_x=3, pos_y=0, pos_z=1.5))
+    await db.commit()
+    item = (await _readiness(client, auth_cookies, project.id))["columns"]
+    assert item["level"] == "warning" and item["label_ja"] == "柱が0本です"
+    assert item["hint_ja"].startswith("壁式構造なら「積算の設定」で壁式構造を選んでください")
+    project.settings = {"structure_type": "wall"}
+    await db.commit()
+    assert "columns" not in await _readiness(client, auth_cookies, project.id)

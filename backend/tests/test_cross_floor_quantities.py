@@ -131,6 +131,7 @@ async def test_cross_floor_contacts_false_restores_the_floor_scoped_result(
     await Spatial.calculate_formwork_areas(db, project.id)
     scope = await project_calculation_scope(db, project)
     assert not any(i["code"] == "FLOORS_SHARE_ELEVATION" for i in scope["issues"])
+    assert scope["floors_share_elevation"] == []
 
 
 async def test_floors_with_the_same_elevation_never_interact_and_are_reported(
@@ -155,6 +156,10 @@ async def test_floors_with_the_same_elevation_never_interact_and_are_reported(
     assert issues[0]["message_ja"] == "階の高さが同じ階があります。これらの階どうしは重なりの判定から外しました"
     assert "1F・2F（高さ 0.000m）" in issues[0]["hint_ja"]
     assert scope["summary"]["requires_scope_review"] is True
+    # 積算準備の「高さが同じ階があります」と同じ判定の一覧（指紋の外）
+    assert scope["floors_share_elevation"] == [
+        {"id": str(lower.id), "name": "1F", "elevation": 0.0},
+        {"id": str(upper.id), "name": "2F", "elevation": 0.0}]
 
 
 async def test_one_floor_queries_join_to_the_whole_project_query(

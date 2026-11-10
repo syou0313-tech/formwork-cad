@@ -151,6 +151,22 @@ def _floors_sharing_elevation(rows: list[dict]) -> list[str]:
             f"（高さ {elevation:.3f}m）" for elevation, names in sorted(groups.items())]
 
 
+def _floors_sharing_elevation_list(rows: list[dict]) -> list[dict]:
+    """高さが同じで、部材の外接箱が交わる別の階がある階（積算準備の一覧用）。
+
+    交わりは相互なので、関わる階にはどちらにも same_elevation_floors を持つ部材がある。
+    積算準備（readiness の floors_share_elevation）がこの一覧を使い、判定を 1 か所にそろえる。
+    """
+    floors: dict[str, dict] = {}
+    for row in rows:
+        if not row.get("same_elevation_floors") or row.get("floor_id") is None:
+            continue
+        floors.setdefault(str(row["floor_id"]), {
+            "id": str(row["floor_id"]), "name": row.get("floor_name"),
+            "elevation": float(row["elevation"]) if row.get("elevation") is not None else 0.0})
+    return sorted(floors.values(), key=lambda f: (round(f["elevation"], 3), str(f["name"]), f["id"]))
+
+
 def build_scope_review(project, rows: list[dict], coverage: dict | None = None) -> dict:
     """判定と確認指紋。指紋は問題一覧だけでなく入力・数量・計算根拠にも結び付ける。"""
     issues = []
@@ -299,7 +315,10 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
     return {"version": SCOPE_VERSION, "fingerprint": fingerprint,
             "adopted_basis": "saved_standard", "issues": issues,
             "summary": {"blockers": blockers, "reviews": reviews,
-                        "can_approve": blockers == 0, "requires_scope_review": reviews > 0}}
+                        "can_approve": blockers == 0, "requires_scope_review": reviews > 0},
+            # 指紋の外（表示用）。FLOORS_SHARE_ELEVATION と同じ判定の階の一覧（積算準備が使う）
+            "floors_share_elevation": (_floors_sharing_elevation_list(rows)
+                                       if resolve_cross_floor(project.settings) else [])}
 
 
 async def project_calculation_scope(db, project) -> dict:

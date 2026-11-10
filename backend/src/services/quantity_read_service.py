@@ -58,9 +58,9 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.exceptions import ConflictError
-from src.services.calculation_constants import HYBRID_B_TYPES, calculation_rule_notes
+from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.calculation_service import CalculationService
-from src.services.calculation_staleness import stale_export_warning
+from src.services.calculation_staleness import report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
 from src.services.formwork_result import FormworkResult
 from src.services.bottom_formwork import BottomFormwork, bottom_formwork
@@ -388,7 +388,7 @@ class QuantityReadService:
             "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
             # 国交省様式・根拠書・内訳書がこの 1 か所から読む
-            "calculation_rule_notes": calculation_rule_notes(project.settings),
+            "calculation_rule_notes": report_rule_notes(project),
             # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
             # 「保存値」であることを示す。確定可否は completion/report_status/stale_warning に従う。
             "mode": "stored_values",

@@ -337,6 +337,25 @@ def staleness_of(project) -> dict | None:
     }
 
 
+# 帳票の「積算の扱い」に足す 1 行（2026-11-11）。扱いの行は今の案件の設定から作るので、
+# 設定を変えた後に再計算していない帳票では、印字した扱いと数量（前回の積算の値）が食い違い得る。
+STALE_RULE_NOTE = ("※ 前回の積算の後に入力や積算の設定が変わっています。上の扱いは今の設定で、"
+                   "数量は前回の積算の値です（再計算すると変わります）")
+
+
+def report_rule_notes(project) -> list[str]:
+    """帳票に印字する積算の扱い（calculation_constants.calculation_rule_notes）。
+
+    要再計算の案件には STALE_RULE_NOTE を足す。project は ORM の Project でも、
+    settings・calculation_stale_at を持つ Row でもよい（DB は読まない）。
+    """
+    from src.services.calculation_constants import calculation_rule_notes
+    notes = calculation_rule_notes(getattr(project, "settings", None))
+    if staleness_of(project):
+        notes.append(STALE_RULE_NOTE)
+    return notes
+
+
 def stale_export_warning(project) -> dict | None:
     """帳票出力の前に付ける警告。古くなければ None
 
