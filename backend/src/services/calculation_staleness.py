@@ -94,6 +94,10 @@ QUANTITY_SETTING_KEYS: dict[str, str] = {
     # 監査ログにも残らない＝段階4-6 が塞いだ「古い数量が計算済みの顔で残る」穴の再発
     "small_opening_threshold_m2": "小開口控除の下限",
     "slope_top_n": "傾斜上面の勾配閾値",
+    # 2026-11-11: 幾何計算（減算・接触・体積の根拠・確定前の確認）が読む 2 つの選択肢。
+    # calculation_constants.resolve_same_type_order / resolve_cross_floor
+    "same_type_order": "同じ種類の部材が交わる所の順序",
+    "cross_floor_contacts": "別の階の部材との重なりの判定",
 }
 
 # 記録に残る action_type のうち、**データを書き換えない**もの。これだけを除外し、

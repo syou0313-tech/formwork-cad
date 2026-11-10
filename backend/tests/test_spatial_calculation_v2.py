@@ -333,7 +333,12 @@ class TestFloorRelativeZConvention:
 
 
 class TestContactSearchIsFloorScoped:
-    """接触相手の探索は同一階に限る（階をまたぐ控除を作らない）"""
+    """高さ（elevation）が同じ階どうしは接触を判定しない（2026-11-11 に意味を改めた）
+
+    2026-08-02〜11-11 は接触相手を同じ階に限っていた。2026-11-11 からは高さの違う階の部材とも
+    実際の形で判定する（tests/test_cross_floor_quantities.py）。ここに残す試験は、どちらの階も
+    高さ 0 のまま（未設定）で全部の階が同じ高さの帯に重なる案件の守り（floor_pair_sql）を固定する。
+    """
 
     @staticmethod
     def _scene(floor_id_col, floor_id_wall):
@@ -374,11 +379,12 @@ class TestContactSearchIsFloorScoped:
     async def test_other_floor_is_not_a_contact_even_if_z_overlaps(
         self, async_db_session: AsyncSession, test_organization, test_user,
     ):
-        """Zを意図的に重ねた2階でも、別の階の部材とは接触判定しない
+        """高さが同じ（どちらも 0.0）別の階の部材とは、Zが重なっていても接触判定しない
 
         2つの階の elevation をどちらも 0.0 にして、Z基準を直す前の
-        「全階が同じZ帯に重なる」状態を人工的に作る。階の一致条件が無かった旧実装は
+        「全階が同じZ帯に重なる」状態を人工的に作る。階の条件が無かった旧実装は
         ここで控除が起き、壁の型枠面積が 8.8 → 4.8 に下振れしていた。
+        高さの違う階との判定（2026-11-11）を入れても、高さが同じ階どうしは外す。
         """
         project = await _make_project(async_db_session, test_organization, test_user,
                                       "階スコープ_Z重なり")
@@ -525,7 +531,11 @@ class TestOpeningFollowsAbsoluteZ:
 
 
 class TestBooleanSubtractionIsFloorScoped:
-    """ブーリアン減算（net_geometry）の相手も同一階に限る
+    """ブーリアン減算（net_geometry）も、高さが同じ別の階の部材とは行わない
+
+    2026-11-11 から減算の相手は「同じ階か、高さの違う階」（floor_pair_sql）。高さの違う階の
+    減算は tests/test_cross_floor_quantities.py。ここは高さ 0 のままの 2 階の守りを、
+    全件・バッチ・個別の再試行の各経路で固定する（以下は 2026-08-02 当時の経緯）。
 
     段階2は「接触控除の階スコープ」と「ブーリアン減算の階スコープ」の2系統を直したが、
     テストが押さえていたのは前者だけだった。減算側（calculate_net_geometries_batch の
@@ -591,7 +601,7 @@ class TestBooleanSubtractionIsFloorScoped:
     async def test_other_floor_is_never_subtracted_even_if_z_overlaps(
         self, async_db_session: AsyncSession, test_organization, test_user,
     ):
-        """別の階の部材は、Zが完全に重なっていても減算相手にならない
+        """高さが同じ別の階の部材は、Zが完全に重なっていても減算相手にならない
 
         2つの階の elevation をどちらも 0.0 にして、Z基準を直す前の
         「全階が同じZ帯に重なる」状態を人工的に作る。案件スコープのままだと
@@ -625,7 +635,7 @@ class TestBooleanSubtractionIsFloorScoped:
     async def test_fallback_path_is_also_floor_scoped(
         self, async_db_session: AsyncSession, test_organization, test_user,
     ):
-        """バッチSQLが落ちた時のフォールバック経路も階スコープであること
+        """バッチSQLが落ちた時のフォールバック経路も、高さが同じ階の守りを持つこと
 
         _fallback_diff_by_type は「遅いが確実」な退避路で、バッチが
         失敗した案件だけが通る。ここだけ案件スコープだと、失敗した案件でのみ

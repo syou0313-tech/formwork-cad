@@ -56,6 +56,7 @@ from src.services.calculation_constants import (
     ASPECT_RATIO_COLUMN_MAX,
     ASPECT_RATIO_WALL_MIN,
     PRIORITY_MAP,
+    geometry_option_params,
 )
 from src.services.calculation_staleness import (
     clear_stale,
@@ -101,6 +102,18 @@ class SpatialCalculationServiceV2:
             floor_elevation=floor_elevation,
             member_type=member_type,
         )
+
+    @staticmethod
+    async def geometry_options(db: AsyncSession, project_id: UUID) -> dict:
+        """幾何計算の SQL に渡す案件設定（:ns_first・:cross_floor）。
+
+        同じ種類の部材が交わる所の順序と、別の階の部材との重なりの判定（2026-11-11）。
+        減算（全件・バッチ・個別の再試行・編集直後）、体積の根拠、面の接触が同じ値を使う。
+        """
+        row = (await db.execute(text(
+            "SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": str(project_id)})).fetchone()
+        return geometry_option_params(row.settings if row else None)
 
     @staticmethod
     async def ensure_indexes(db: AsyncSession) -> None:
@@ -379,6 +392,7 @@ class SpatialCalculationServiceV2:
 
         # 優先順位チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源）
         priority_chain = sq.build_priority_chain()
+        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
 
         total_updated = 0
         for target_type, subtrahend_types in priority_chain:
@@ -386,18 +400,16 @@ class SpatialCalculationServiceV2:
             # WS-G 安全サブセット（2026-07-31）: EXISTS を同一プロジェクト・生存部材に限定。
             # 旧版は floors JOIN が無く、座標が重なる他案件・他テナントの部材や
             # ソフト削除済み部材まで減算候補に評価していた（テナント境界 兼 正確性）
-            # 2026-08-02 段階2: 減算相手を **同一階** に限定（s.floor_id = m.floor_id）。
-            # 階の一致条件が無いと、階をまたいだ部材が減算に効いて数量が下振れする
-            # （バッチ版 BATCH_DIFF_BY_TYPE_SAFE は元から階一致・こちらだけ抜けていた）。
-            # floor_id 一致はプロジェクト一致より強いので、テナント境界も同時に満たす。
+            # 減算相手の階の条件は sq.partner_floor_sql（同じ案件で、同じ階か、別の階との判定が
+            # 有効で高さの違う階）。2026-08-02〜11-11 は同じ階だけだった（バッチ版と同じ規約）。
             find_sql = text(f"""
                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
                 WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
                   AND COALESCE(m.is_deleted, false) = false
                   AND {sq.solid_dimensions_valid_sql("m")}
                   AND EXISTS (
-                      SELECT 1 FROM members s
-                      WHERE s.floor_id = m.floor_id
+                      SELECT 1 FROM members s JOIN floors fs ON fs.id = s.floor_id
+                      WHERE {sq.partner_floor_sql("fs", "f")}
                       AND s.type IN ('{subtrahend_list}')
                       AND s.id != m.id
                       AND {sq.same_type_filter_sql("s", "m")}
@@ -409,7 +421,8 @@ class SpatialCalculationServiceV2:
                       AND s.solid_geometry &&& m.net_geometry
                   )
             """)
-            ids = [row[0] for row in (await db.execute(find_sql, {"project_id": str(project_id), "target_type": target_type})).all()]
+            ids = [row[0] for row in (await db.execute(find_sql, {
+                "project_id": str(project_id), "target_type": target_type, **options})).all()]
 
             for t_id in ids:
                 try:
@@ -418,11 +431,13 @@ class SpatialCalculationServiceV2:
                         # SFCGAL は減算失敗のたび全ジオメトリを有理数表記で NOTICE ダンプする
                         # （数KB×数百回＝2026-07-30 実測の DB CPU 97% の一因）。数値に影響しない
                         await db.execute(text("SET LOCAL client_min_messages = WARNING"))
-                        # 減算相手は同一階のみ（上の find_sql と同じ規約）
+                        # 減算相手の階の条件は上の find_sql と同じ規約
                         calc_sql = text(f"""
                             UPDATE members SET net_geometry = pg_temp.iterative_3d_diff(net_geometry, (
                                 SELECT array_agg(s.solid_geometry ORDER BY s.id) FROM members s
-                                WHERE s.floor_id = members.floor_id
+                                JOIN floors fs ON fs.id = s.floor_id
+                                JOIN floors ft ON ft.id = members.floor_id
+                                WHERE {sq.partner_floor_sql("fs", "ft")}
                                 AND s.type IN ('{subtrahend_list}')
                                 AND s.id != members.id
                                 AND {sq.same_type_filter_sql("s", "members")}
@@ -434,7 +449,7 @@ class SpatialCalculationServiceV2:
                                 AND s.solid_geometry &&& members.net_geometry
                             )) WHERE id = :t_id;
                         """)
-                        await db.execute(calc_sql, {"t_id": str(t_id)})
+                        await db.execute(calc_sql, {"t_id": str(t_id), **options})
                     total_updated += 1
                 except Exception as e:
                     logger.error(f"Error calc net for {t_id}: {e}")
@@ -495,6 +510,10 @@ class SpatialCalculationServiceV2:
                   AND r.member_id IN (SELECT m.id FROM members m WHERE
                     COALESCE(m.is_locked,false)=false AND COALESCE(m.is_locked_by_approval,false)=false)
             """),{"pid":project_id})
+            options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
+            # 引いた相手の集合は減算（BATCH_DIFF_BY_TYPE_SAFE）と同じ条件で作る。違うと立体の照合が
+            # 外れて 10 進の体積が使われない。別の階の相手は、その相手の階の高さで立体を作り直して
+            # 照合する（2026-11-11 まで同じ階だけで、測る部材の階 f を流用していた）。
             await db.execute(text(f"""
                 WITH proof AS MATERIALIZED (
                 SELECT m.id,f.project_id,m.solid_geometry,m.net_geometry,
@@ -503,9 +522,10 @@ class SpatialCalculationServiceV2:
                 FROM members m JOIN floors f ON f.id=m.floor_id
                 LEFT JOIN LATERAL (
                     SELECT array_agg(s.solid_geometry ORDER BY s.id) cuts,
-                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','f')}),false)
+                        COALESCE(bool_and(COALESCE(ST_AsEWKB(s.solid_geometry)=ST_AsEWKB({sq.generated_solid_sql('s','fs')}),false)
                             AND NOT EXISTS(SELECT 1 FROM ST_DumpPoints(s.geometry) p WHERE COALESCE(ST_Z(p.geom),0)<>0)),true) generated
-                    FROM members s WHERE s.floor_id=m.floor_id
+                    FROM members s JOIN floors fs ON fs.id=s.floor_id
+                    WHERE {sq.partner_floor_sql('fs','f')}
                         AND COALESCE(s.is_deleted,false)=false AND s.solid_geometry IS NOT NULL
                         AND {sq.solid_dimensions_valid_sql('s')}
                         AND s.id<>m.id AND {sq.precedes_sql('s','m')}
@@ -542,7 +562,7 @@ class SpatialCalculationServiceV2:
                         'exact_coordinate_grid_m',CASE WHEN matches THEN grid::text END)),
                     remaining,'開口の大小・箇所数の標準控除は別途適用'
                 FROM volumes
-            """),{"pid":project_id})
+            """),{"pid":project_id, **options})
             await db.commit()
         except Exception as error:
             await SpatialCalculationServiceV2._record_geometry_failure(db, project_id, None, error)
@@ -646,15 +666,18 @@ class SpatialCalculationServiceV2:
         logger.info(f"Computing Formwork Areas [v5.0 - 面単位接触×積算基準補正層] for {project_id}")
         # 小開口の控除下限（S9: 案件設定で上書き可・未設定=既定0.5m²）。
         # A式（estimation_service）と同じ resolve を通す＝A/B対称。
-        # NET モードは従来どおり 0（全控除）
+        # NET モードは従来どおり 0（全控除）。
+        # 別の階の部材との接触の判定（cross_floor_contacts）はどのモードでも案件の設定に従う
+        # （減算と同じ相手の範囲で面を測る）。
+        settings_row = (await db.execute(text(
+            "SELECT settings FROM projects WHERE id = :pid"),
+            {"pid": str(project_id)})).fetchone()
+        project_settings = settings_row.settings if settings_row else None
         if mode == CalculationMode.STANDARD:
-            settings_row = (await db.execute(text(
-                "SELECT settings FROM projects WHERE id = :pid"),
-                {"pid": str(project_id)})).fetchone()
-            opening_threshold = resolve_small_opening_threshold(
-                settings_row.settings if settings_row else None)
+            opening_threshold = resolve_small_opening_threshold(project_settings)
         else:
             opening_threshold = 0.0
+        cross_floor = geometry_option_params(project_settings)["cross_floor"]
         contact_threshold = CONNECTION_THRESHOLD if mode == CalculationMode.STANDARD else 0.0
 
         # pg_temp ヘルパー関数群（セッションローカル）
@@ -675,8 +698,8 @@ class SpatialCalculationServiceV2:
         # Keep this connection until the read completes. Committing here can
         # return it to the pool and lose the pg_temp functions on the next query.
 
-        # 面接触は **階ごとに** 引く。接触相手の探索が同一階に閉じている
-        # （CALC_FACE_CONTACTS の LATERAL が m2.floor_id = sf.floor_id）ため、
+        # 面接触は **階ごとに** 引く。面を測るのはその階の部材で、相手は別の階の部材も含む
+        # （CALC_FACE_CONTACTS_ONE_FLOOR の scope_members と、LATERAL の階の条件 floor_pair_sql）。
         # 階ごとの結果を連結したものは案件まるごと1回で引いた結果と行集合として等しい。
         # 分ける目的は数量ではなく、長時間かかるこの段階の進捗を人へ出すこと。
         floor_rows = (await db.execute(
@@ -688,6 +711,7 @@ class SpatialCalculationServiceV2:
                 "project_id": str(project_id),
                 "floor_id": str(fr[0]),
                 "include_mlit_contacts": mode == CalculationMode.STANDARD,
+                "cross_floor": cross_floor,
             })).all())
             if on_floor_progress is not None:
                 try:
@@ -1309,10 +1333,13 @@ class SpatialCalculationServiceV2:
         if not rows:
             return {"status": "skipped", "affected_count": 0}
 
+        # 減算の相手の範囲（同じ種類の順序・別の階）は全件の計算と同じ案件の設定に従う
+        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
         prior_victims: set[UUID] = set()
-        for member_id, floor_id in rows:
+        for member_id, _floor_id in rows:
             prior_victims.update(r[0] for r in (await db.execute(
-                sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(floor_id)}
+                sq.IDENTIFY_VICTIM_MEMBERS,
+                {"mid": str(member_id), "cross_floor": options["cross_floor"]}
             )).all())
 
         if await SpatialCalculationServiceV2._refresh_is_superseded(db, project_id, calc_task_name):
@@ -1324,9 +1351,10 @@ class SpatialCalculationServiceV2:
         await db.commit()
 
         affected = {member_id for member_id, _ in rows} | prior_victims
-        for member_id, floor_id in rows:
+        for member_id, _floor_id in rows:
             affected.update(r[0] for r in (await db.execute(
-                sq.IDENTIFY_VICTIM_MEMBERS, {"mid": str(member_id), "fid": str(floor_id)}
+                sq.IDENTIFY_VICTIM_MEMBERS,
+                {"mid": str(member_id), "cross_floor": options["cross_floor"]}
             )).all())
 
         # 確認と書き込みの間に再計算が始まっても、文の中の条件で書かれない
@@ -1350,7 +1378,8 @@ class SpatialCalculationServiceV2:
             if await SpatialCalculationServiceV2._refresh_is_superseded(db, project_id, calc_task_name):
                 return stopped("diff")
             sub_ids = [r[0] for r in (await db.execute(
-                sq.FIND_CLUSTER_SUBTRAHEND_IDS, {"tid": str(target_id), "types": masters}
+                sq.FIND_CLUSTER_SUBTRAHEND_IDS,
+                {"tid": str(target_id), "types": masters, **options}
             )).all()]
             if sub_ids:
                 await SpatialCalculationServiceV2._ensure_diff_functions(db)
@@ -1679,6 +1708,8 @@ class SpatialCalculationServiceV2:
         # === Step 2: 優先順位チェーンに従ってバッチ差分計算 ===
         # チェーンは calculation_constants.PRIORITY_MAP から生成（単一情報源・FND/FGB/PIT が最強）
         priority_chain = sq.build_priority_chain()
+        # 同じ種類の順序と別の階の判定（案件の設定）。体積の根拠・面の接触と同じ値を使う
+        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
 
         total_types = len(priority_chain)
         processed_types = 0
@@ -1699,7 +1730,8 @@ class SpatialCalculationServiceV2:
                 result = await db.execute(sq.BATCH_DIFF_BY_TYPE_SAFE, {
                     "project_id": str(project_id),
                     "target_type": target_type,
-                    "subtrahend_types": subtrahend_types
+                    "subtrahend_types": subtrahend_types,
+                    **options,
                 })
 
                 affected = result.rowcount
@@ -1794,10 +1826,11 @@ class SpatialCalculationServiceV2:
 
         バッチSQLが失敗した場合に対象を特定して再試行し、失敗は記録して停止する。
         """
-        # 減算者(subtrahend)は同一階に限定する（2026-08-02 段階2）。
-        # 旧版はプロジェクト内なら階をまたいでも減算対象にしており、
-        # 全階が同じZ帯に重なっていた状態と相まって他階の部材で削られていた。
-        # floor_id 一致はプロジェクト一致より強い条件なのでテナント境界も満たす。
+        # 減算者(subtrahend)の階の条件はバッチ版（BATCH_DIFF_BY_TYPE_SAFE）と同じ sq.partner_floor_sql。
+        # 2026-08-02〜11-11 は同じ階だけ（全階が同じZ帯に重なっていた頃の対策）。立体を絶対座標で
+        # 作るようになったので、高さの違う階の部材とも実際の形で減算する。高さが同じ階どうしは外す。
+        # 案件の一致も条件に入れる（テナント境界）。
+        options = await SpatialCalculationServiceV2.geometry_options(db, project_id)
         subtrahend_list = "', '".join(subtrahend_types)
         find_sql = text(f"""
             SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
@@ -1806,8 +1839,8 @@ class SpatialCalculationServiceV2:
               AND {sq.solid_dimensions_valid_sql("m")}
               AND COALESCE(m.is_deleted, false) = false
               AND EXISTS (
-                  SELECT 1 FROM members s
-                  WHERE s.floor_id = m.floor_id
+                  SELECT 1 FROM members s JOIN floors fs ON fs.id = s.floor_id
+                  WHERE {sq.partner_floor_sql("fs", "f")}
                     AND s.type IN ('{subtrahend_list}')
                     AND s.id != m.id
                     AND {sq.same_type_filter_sql("s", "m")}
@@ -1818,15 +1851,17 @@ class SpatialCalculationServiceV2:
         """)
 
         ids = [row[0] for row in (await db.execute(
-            find_sql, {"project_id": str(project_id), "target_type": target_type}
+            find_sql, {"project_id": str(project_id), "target_type": target_type, **options}
         )).all()]
 
-        # 同一階の全相手を配列で渡す。PolyhedralSurfaceを2D ST_Unionへ渡さず、
+        # 相手（上と同じ階の条件）を配列で渡す。PolyhedralSurfaceを2D ST_Unionへ渡さず、
         # 正規箱は全切断平面から一度で差分を作る。任意形状はhelper内で逐次処理する。
         pick_subs = text(f"""
             SELECT s.id FROM members s
+            JOIN floors fs ON fs.id = s.floor_id
             JOIN members t ON t.id = :t_id
-            WHERE s.floor_id = t.floor_id
+            JOIN floors ft ON ft.id = t.floor_id
+            WHERE {sq.partner_floor_sql("fs", "ft")}
               AND s.type IN ('{subtrahend_list}')
               AND s.id != :t_id
               AND {sq.same_type_filter_sql("s", "t")}
@@ -1851,7 +1886,8 @@ class SpatialCalculationServiceV2:
 
         count = 0
         for t_id in ids:
-            sub_ids = [r[0] for r in (await db.execute(pick_subs, {"t_id": str(t_id)})).all()]
+            sub_ids = [r[0] for r in (await db.execute(
+                pick_subs, {"t_id": str(t_id), **options})).all()]
             if not sub_ids:
                 continue
             try:

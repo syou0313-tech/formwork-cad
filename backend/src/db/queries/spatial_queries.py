@@ -602,16 +602,57 @@ def build_priority_chain() -> list:
     return chain
 
 
+# 案件の設定（calculation_constants.geometry_option_params）をバインド変数で受ける。
+#   :ns_first     … 同じ種類の部材が交わる所で南北方向に長い部材を先にする（既定 false）
+#   :cross_floor  … 別の階の部材とも重なり・接続を判定する（既定 true）
+# 文字列に値を埋め込まず、どの経路も同じ SQL で同じ値を受ける。渡し忘れはエラーになる
+# （既定値を持たせるのは試験が直接実行する面の接触の SQL だけ）。
+SAME_TYPE_NS_FIRST_SQL = "CAST(:ns_first AS boolean)"
+CROSS_FLOOR_SQL = "CAST(:cross_floor AS boolean)"
+
+
 def _same_type_order_key(alias: str) -> str:
+    """同じ種類どうしの順序。小さい方が先の部分（重なりはこちらに属する）。
+
+    1 番目: 既定は東西方向に長い（X の幅 >= Y の幅）部材が 0、南北方向が 1。ns_first なら逆。
+    2〜4 番目: 南の位置（YMin）、西の位置（XMin）、部材の ID。
+    """
     solid = f"{alias}.solid_geometry"
-    return (f"ROW(CASE WHEN ST_XMax({solid})-ST_XMin({solid}) >= ST_YMax({solid})-ST_YMin({solid}) "
-            f"THEN 0 ELSE 1 END, ST_YMin({solid}), ST_XMin({solid}), {alias}.id)")
+    east_west = f"ST_XMax({solid})-ST_XMin({solid}) >= ST_YMax({solid})-ST_YMin({solid})"
+    return (f"ROW(CASE WHEN ({east_west}) <> {SAME_TYPE_NS_FIRST_SQL} THEN 0 ELSE 1 END, "
+            f"ST_YMin({solid}), ST_XMin({solid}), {alias}.id)")
 
 
 def same_type_filter_sql(subtrahend: str, target: str) -> str:
     """引く相手 subtrahend が、同じ種類の時は target より先の部分である条件。"""
     return (f"({subtrahend}.type <> {target}.type "
             f"OR {_same_type_order_key(subtrahend)} < {_same_type_order_key(target)})")
+
+
+def floor_elevation_sql(floor_alias: str) -> str:
+    """階の高さ。立体を作る時と同じ 1mm に丸め、未設定は 0（generated_solid_sql と同じ）。"""
+    return f"ROUND(COALESCE({floor_alias}.elevation, 0)::numeric, 3)"
+
+
+def floor_pair_sql(partner_floor_id: str, partner_elevation: str,
+                   target_floor_id: str, target_elevation: str) -> str:
+    """相手の部材と測る部材の階が関わり合う条件（どちらも同じ案件の部材である前提）。
+
+    同じ階なら常に関わる。別の階は :cross_floor の時だけで、高さ（elevation）が同じ階どうしは
+    関わらない。立体は絶対座標なので、高さが違えば階をまたいでも重なり・接続は実際の形で決まる。
+    高さが未設定（0）のまま複数の階に部材を登録した案件では、全部の階が同じ高さの帯に積み重なり、
+    階をまたぐ判定が誤った控除を生む（2026-08-02 の監査）。その組み合わせだけを外し、
+    確定前の確認（FLOORS_SHARE_ELEVATION）に出す。
+    """
+    return (f"({partner_floor_id} = {target_floor_id} OR ({CROSS_FLOOR_SQL} "
+            f"AND {partner_elevation} <> {target_elevation}))")
+
+
+def partner_floor_sql(partner_floor: str, target_floor: str) -> str:
+    """floors の別名どうしで書く floor_pair_sql。案件の一致も条件に入れる。"""
+    return (f"({partner_floor}.project_id = {target_floor}.project_id AND "
+            + floor_pair_sql(f"{partner_floor}.id", floor_elevation_sql(partner_floor),
+                             f"{target_floor}.id", floor_elevation_sql(target_floor)) + ")")
 
 
 def precedes_sql(first: str, second: str) -> str:
@@ -835,7 +876,8 @@ FROM floors f WHERE m.floor_id = f.id AND f.project_id = :project_id AND m.geome
 # ⚠ 現在この定数はどこからも呼ばれていない（採用値Bを作るのは下の CALC_FACE_CONTACTS）。
 #   加えて face_props が fd.width / fd.depth を参照しているが face_dump がその2列を
 #   選んでいないため、そのまま実行すると SQL エラーになる（2026-08-02 に確認）。
-#   復活させるなら列の欠落を直すこと。階の一致条件だけは下の v5.0 と同じ規約に揃えてある。
+#   復活させるなら列の欠落を直すこと。階の条件は 2026-08-02 の「同じ階だけ」のままで、
+#   2026-11-11 に v5.0 側を floor_pair_sql（高さの違う階とも判定）へ変えた時に揃えていない。
 CALC_FORMWORK_AREAS_MAIN = text("""
 WITH RECURSIVE 
 face_dump AS (
@@ -1106,10 +1148,16 @@ SELECT_SLAB_OPENINGS = text("""
 # 床の底面の高さを相手が実際に横切っている時だけが対象（上に載るだけの相手は底面を切らない）。
 
 # === Cluster Recalculation ===
-IDENTIFY_VICTIM_MEMBERS = text("""
-    SELECT id FROM members 
-    WHERE id != :mid AND floor_id = :fid 
-      AND solid_geometry &&& (SELECT solid_geometry FROM members WHERE id = :mid)
+# 編集した部材と立体の外接箱が交わる部材。減算・接触の相手と同じ階の条件（floor_pair_sql）。
+# 階をまたぐ判定が有効なら、別の階の部材も作り直す（下の階の柱を動かすと上の階の梁が変わる）。
+IDENTIFY_VICTIM_MEMBERS = text(f"""
+    SELECT v.id FROM members v
+    JOIN floors fv ON fv.id = v.floor_id
+    JOIN members e ON e.id = :mid
+    JOIN floors fe ON fe.id = e.floor_id
+    WHERE v.id != e.id
+      AND {partner_floor_sql("fv", "fe")}
+      AND v.solid_geometry &&& e.solid_geometry
 """)
 
 # 裏の形状更新をやめる条件。net_geometry は面積の材料で、3D 表示の元でもある。
@@ -1143,8 +1191,10 @@ INIT_NET_GEOMETRY_FOR_CLUSTER = text(f"""
 # 減算相手の条件は本計算の差分（spatial_calculation_service_v2 の pick_subs）と揃える。
 FIND_CLUSTER_SUBTRAHEND_IDS = text(f"""
     SELECT s.id FROM members s
+    JOIN floors fs ON fs.id = s.floor_id
     JOIN members t ON t.id = :tid
-    WHERE s.floor_id = t.floor_id
+    JOIN floors ft ON ft.id = t.floor_id
+    WHERE {partner_floor_sql("fs", "ft")}
       AND s.type = ANY(CAST(:types AS varchar[]))
       AND s.id != :tid
       AND {same_type_filter_sql("s", "t")}
@@ -1319,9 +1369,12 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
 """)
 
 # バッチ差分計算（安全版 - SFCGAL例外をキャッチ）
+# 相手は同じ案件の部材で、立体の外接箱が交わり（&&&・GiST nd 索引）、階の条件（floor_pair_sql）を
+# 満たすもの。2026-11-11 まで同じ階に限っていた（別の階に登録した梁と壁の重なりを両方で数えた）。
 BATCH_DIFF_BY_TYPE_SAFE = text(f"""
     WITH targets AS (
-        SELECT m.id, m.type, m.solid_geometry, m.net_geometry, m.floor_id
+        SELECT m.id, m.type, m.solid_geometry, m.net_geometry, m.floor_id,
+               {floor_elevation_sql("f")} AS floor_elevation
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
@@ -1331,7 +1384,8 @@ BATCH_DIFF_BY_TYPE_SAFE = text(f"""
           AND COALESCE(m.is_deleted, false) = false
     ),
     subtrahends AS (
-        SELECT m.id, m.type, m.solid_geometry, m.floor_id
+        SELECT m.id, m.type, m.solid_geometry, m.floor_id,
+               {floor_elevation_sql("f")} AS floor_elevation
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
@@ -1352,7 +1406,8 @@ BATCH_DIFF_BY_TYPE_SAFE = text(f"""
                     )
                 END as raw_net
         FROM targets t
-        LEFT JOIN subtrahends s ON s.floor_id = t.floor_id
+        LEFT JOIN subtrahends s
+            ON {floor_pair_sql("s.floor_id", "s.floor_elevation", "t.floor_id", "t.floor_elevation")}
             AND s.id <> t.id
             AND {same_type_filter_sql("s", "t")}
             AND s.solid_geometry &&& t.net_geometry
@@ -1917,9 +1972,28 @@ WITH opening_faces AS MATERIALIZED (
     CROSS JOIN LATERAL ST_Dump(o.geometry) d
     WHERE :include_mlit_contacts AND m.type = 'WAL'
       AND f.project_id = :project_id
-      {floor_filter}
+      AND ({own_filter})
       AND COALESCE(m.is_deleted, false) = false
       AND o.geometry IS NOT NULL
+),
+scope_members AS MATERIALIZED (
+    -- 面を測る部材（own）と、その相手になり得る別の階の部材（2026-11-11）。
+    -- 案件まるごとの版は全部が own。階ごとの版は、その階の部材と立体の外接箱が交わり（&&&・
+    -- GiST nd 索引）、階の条件（floor_pair_sql: 判定が有効で高さが違う階）を満たす別の階の部材を足す。
+    -- 相手の判定は下で面ごとに floor_pair_sql で行う。ここは候補の絞り込み（必要な相手を落とさない上位集合）。
+    SELECT m.id, m.floor_id, {floor_elevation_f} AS floor_elevation, ({own_filter}) AS is_own
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :project_id
+      AND COALESCE(m.is_deleted, false) = false
+      AND m.solid_geometry IS NOT NULL
+      AND {solid_dimensions_valid}
+      AND (({own_filter}) OR ({cross_floor} AND EXISTS (
+          SELECT 1 FROM members o JOIN floors fo ON fo.id = o.floor_id
+          WHERE ({own_filter_o}) AND fo.project_id = :project_id
+            AND COALESCE(o.is_deleted, false) = false
+            AND o.solid_geometry &&& m.solid_geometry
+            AND {floor_elevation_fo} <> {floor_elevation_f})))
 ),
 box_flags AS MATERIALIZED (
     -- 接触相手が軸平行の直方体かを **部材ごとに1回だけ** 判定する。
@@ -1927,7 +2001,8 @@ box_flags AS MATERIALIZED (
     -- 判定コスト自体が高速化の効果を食い潰す。
     -- MATERIALIZED を外すと PostgreSQL が下の LATERAL へインライン展開でき、
     -- ペアごとの評価に戻り得るため明示している
-    SELECT m.id, pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box,
+    SELECT m.id, sm.floor_id, sm.floor_elevation, sm.is_own,
+        pg_temp.is_axis_aligned_box(m.solid_geometry) AS is_box,
         -- 先側追加と後側抑止は同じ資格を共有する。切除後/三角形分割の片側だけで
         -- 規則が効くと、どちらの側からも接続面が引かれなくなる。
         (pg_temp.is_axis_aligned_box(COALESCE(m.net_geometry, m.solid_geometry))
@@ -1938,16 +2013,14 @@ box_flags AS MATERIALIZED (
          AND ABS(ST_ZMin(COALESCE(m.net_geometry, m.solid_geometry)) - ST_ZMin(m.solid_geometry)) <= 1e-6
          AND ABS(ST_ZMax(COALESCE(m.net_geometry, m.solid_geometry)) - ST_ZMax(m.solid_geometry)) <= 1e-6
         ) AS is_uncut_box
-    FROM members m
-    JOIN floors f ON m.floor_id = f.id
-    WHERE f.project_id = :project_id
-      {floor_filter}
-      AND COALESCE(m.is_deleted, false) = false
-      AND m.solid_geometry IS NOT NULL
-      AND {solid_dimensions_valid}
+    FROM scope_members sm
+    JOIN members m ON m.id = sm.id
 ),
 member_face_sources AS MATERIALIZED (
-    SELECT m.*, ((m.type='WAL' AND bf.is_box AND EXISTS (
+    -- 面を集計するのは own の部材だけ（最後の WHERE sf.is_own）。別の階の梁・床板の面は、
+    -- 梁と床板の先側の規則（mlit_side_regions〜mlit_shared_contacts）で相手の側の面を見るために作る。
+    -- これで階ごとの版を全部の階について連結した結果が、案件まるごとの版と行として一致する。
+    SELECT m.*, bf.is_own, bf.floor_elevation, ((m.type='WAL' AND bf.is_box AND EXISTS (
         SELECT 1 FROM openings o WHERE o.member_id=m.id AND o.geometry IS NOT NULL
     )) OR (bf.is_box AND m.net_geometry IS NOT NULL
         AND ST_AsEWKB(m.net_geometry)<>ST_AsEWKB(m.solid_geometry)
@@ -1959,14 +2032,16 @@ member_face_sources AS MATERIALIZED (
             GeometryType(d.geom) NOT IN ('POLYGON','TRIANGLE') OR NOT (
                 ST_XMin(d.geom)=ST_XMax(d.geom) OR ST_YMin(d.geom)=ST_YMax(d.geom)
                 OR ST_ZMin(d.geom)=ST_ZMax(d.geom))))) AS normalize_wall_faces
-    FROM members m JOIN floors f ON f.id=m.floor_id JOIN box_flags bf ON bf.id=m.id
-    WHERE f.project_id=:project_id {floor_filter}
-      AND COALESCE(m.is_deleted,false)=false
+    FROM members m JOIN box_flags bf ON bf.id=m.id
+    WHERE bf.is_own
+       OR (:include_mlit_contacts AND m.type IN ('GIR','BEM','FGB','SLB','SLA'))
 ),
 face_dump AS (
     SELECT
         m.id,
         m.floor_id,
+        m.is_own,
+        m.floor_elevation,
         m.type,
         -- face_idx は元の面片または結合面の連番（部材内で常に一意）。
         -- 旧 d.path[1] は入れ子ジオメトリでピース番号に潰れ、複数の面が同一キーに
@@ -2000,8 +2075,10 @@ valid_faces AS (
 face_props AS (
     SELECT
         fd.id,
-        -- 接触相手を同一階に限定するため階IDを最後まで持ち回る（下の LATERAL で使う）
+        -- 接触相手の階の条件（floor_pair_sql）に階IDと高さを最後まで持ち回る（下の LATERAL で使う）
         fd.floor_id,
+        fd.floor_elevation,
+        fd.is_own,
         fd.type,
         fd.face_idx,
         fd.face_geom,
@@ -2025,6 +2102,8 @@ side_faces AS (
     SELECT
         fp.id,
         fp.floor_id,
+        fp.floor_elevation,
+        fp.is_own,
         fp.type,
         fp.face_idx,
         fp.face_geom,
@@ -2127,9 +2206,13 @@ mlit_beam_contacts AS MATERIALIZED (
     SELECT b.id AS beam_id, b.face_idx, b.solid AS beam_solid, s.id AS slab_id,
            b.axis, b.plane, b.direction, b.supported, clipped.geom
     FROM mlit_side_regions b
-    JOIN members s ON s.floor_id=b.floor_id AND s.type IN ('SLB','SLA')
+    JOIN members s ON s.type IN ('SLB','SLA')
                   AND COALESCE(s.is_deleted,false)=false
+    -- 床板は梁と同じ階か、別の階との判定が有効で高さが違う階（2026-11-11 まで同じ階だけ）。
+    -- どちらかが own の組だけを作る（両方とも別の階の組は、その階の版で作る）。
     JOIN box_flags sb ON sb.id=s.id AND sb.is_box
+                     AND (b.is_own OR sb.is_own)
+                     AND {floor_pair_sb_b}
     CROSS JOIN LATERAL (
         SELECT ST_CollectionExtract(ST_Intersection(b.region,
             CASE WHEN b.axis='x' THEN ST_MakeEnvelope(ST_YMin(s.solid_geometry),ST_ZMin(s.solid_geometry),
@@ -2374,14 +2457,13 @@ LEFT JOIN LATERAL (
         END AS deduction_rule
     ) rules
     WHERE
-      -- 接触相手は**同一階**に限る（2026-08-02 段階2）。
-      -- 旧実装は「案件が同じ」だけを条件にしていて階の一致条件が無く、
-      -- 全階が同じZ帯に重なっていた状態と相まって「3階の柱が2階の壁と接触」と
-      -- 判定され、控除に効いて多階案件の数量が下振れしていた（監査 critical #2）。
-      -- 階をまたぐ接触を扱う例外は入れない（必要という根拠が現時点で無い）。
-      -- floor_id 一致はプロジェクト一致より強い条件なので、テナント境界も同時に満たす
-      -- （floors.project_id 経由で必ず同一案件の階になる）。
-          m2.floor_id = sf.floor_id
+      -- 接触相手は同じ案件の部材（box_flags が案件の部材だけを持つ＝テナント境界）で、
+      -- 階の条件（floor_pair_sql）を満たすもの（2026-11-11）。
+      -- 2026-08-02 に同じ階だけへ限ったのは、全部の階が同じ高さの帯に重なっていた（Z の規約が
+      -- 無かった）ため。立体を絶対座標で作るようになったので、高さの違う階どうしは実際の形で
+      -- 接触を判定する（上の階に登録した梁の底と下の階の壁、下の階の壁に載る床板など）。
+      -- 高さが同じ階どうしは当時と同じ重なりになるので相手にしない（確定前の確認に出す）。
+          {floor_pair_bf_sf}
       AND m2.id != sf.id
       AND COALESCE(m2.is_deleted, false) = false
       AND m2.solid_geometry IS NOT NULL
@@ -2424,26 +2506,41 @@ LEFT JOIN LATERAL (
         END
     END AS geom
 ) wall_contact ON true
+-- 集計に出すのは own の部材の面だけ（別の階の梁・床板の面は上の規則の材料）
+WHERE sf.is_own
 """
 
-# 案件まるごと1回で引く版（従来どおり。単発の検証・ベンチで使う）
-CALC_FACE_CONTACTS = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
-    floor_filter="", solid_dimensions_valid=solid_dimensions_valid_sql(),
-    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
-    special_types_sql=_SPECIAL_TYPES_SQL)).bindparams(
-    include_mlit_contacts=True)
+
+def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
+    return _CALC_FACE_CONTACTS_TEMPLATE.format(
+        own_filter=own_filter, own_filter_o=own_filter_o,
+        cross_floor=CROSS_FLOOR_SQL,
+        floor_elevation_f=floor_elevation_sql("f"),
+        floor_elevation_fo=floor_elevation_sql("fo"),
+        floor_pair_sb_b=floor_pair_sql("sb.floor_id", "sb.floor_elevation",
+                                       "b.floor_id", "b.floor_elevation"),
+        floor_pair_bf_sf=floor_pair_sql("bf.floor_id", "bf.floor_elevation",
+                                        "sf.floor_id", "sf.floor_elevation"),
+        solid_dimensions_valid=solid_dimensions_valid_sql(),
+        other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
+        special_types_sql=_SPECIAL_TYPES_SQL)
+
+
+# 案件まるごと1回で引く版（単発の検証・ベンチで使う）。既定値は案件設定の既定と同じ
+# （cross_floor=true）。積算は下の階ごとの版に案件の値を必ず渡す。
+CALC_FACE_CONTACTS = text(_calc_face_contacts_sql("TRUE", "TRUE")).bindparams(
+    include_mlit_contacts=True, cross_floor=True)
 
 # 階を1つだけ引く版（2026-08-02 段階2-4）。
-# 接触相手は上の LATERAL が `m2.floor_id = sf.floor_id` で同一階に閉じているため、
-# 全階ぶんを順に引いて連結した結果は CALC_FACE_CONTACTS の結果と行集合として等しい。
+# 面を測るのはその階の部材だけで、相手は scope_members が別の階の候補も含めて持つ
+# （2026-11-11 に階をまたぐ判定を入れた）。全階ぶんを順に引いて連結した結果は
+# CALC_FACE_CONTACTS の結果と行集合として等しい（tests/test_cross_floor_quantities.py で照合）。
 # 分ける目的は数量ではなく **進捗を階単位で出せるようにすること**（5階の実測で
 # この段階だけ286〜344秒かかり、その間ずっと無更新だった）。
-CALC_FACE_CONTACTS_ONE_FLOOR = text(_CALC_FACE_CONTACTS_TEMPLATE.format(
-    floor_filter="AND m.floor_id = CAST(:floor_id AS uuid)",
-    solid_dimensions_valid=solid_dimensions_valid_sql(),
-    other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
-    special_types_sql=_SPECIAL_TYPES_SQL)).bindparams(
-        include_mlit_contacts=True)
+CALC_FACE_CONTACTS_ONE_FLOOR = text(_calc_face_contacts_sql(
+    "m.floor_id = CAST(:floor_id AS uuid)",
+    "o.floor_id = CAST(:floor_id AS uuid)")).bindparams(
+        include_mlit_contacts=True, cross_floor=True)
 
 # 階の一覧（下から順・名前つき）。階単位に分けて回す側が使う
 LIST_FLOORS_ORDERED = text("""

@@ -84,20 +84,23 @@ async def test_column_cut_beam_deducts_only_its_surviving_slab_contact(
                for c in bd["contacts"])
 
 
+# 2026-11-11: 同じ種類の床板どうしは重なりを先の床板（西の x 0..2）に寄せる（基準 第2章第2節 4)）。
+# 東の床板は x 2..3 に切られ、梁の面（柱に切られて x .5..2.5）の帯は西 1.5×.2 と東 .5×.2 で重ならない。
+# 種類が違う床板（SLB×SLA）は順序を付けないので両方が残り、帯の共通部分 1×.2 を和集合で一度だけ引く。
+@pytest.mark.parametrize("second_type,overlap", [("SLB", 0.0), ("SLA", .2)])
 async def test_column_cut_beam_unions_overlapping_slab_contacts(
-    async_db_session, contact_project,
+    async_db_session, contact_project, second_type, overlap,
 ):
     project, floor = contact_project
     beam = _member(floor, "GIR", 3, .3, .6, 1.5, 0, .3)
-    slabs = [_member(floor, "SLB", 2, 1, .2, x, .65, .5) for x in (1, 2)]
+    slabs = [_member(floor, kind, 2, 1, .2, x, .65, .5) for kind, x in (("SLB", 1), (second_type, 2))]
     columns = [_member(floor, "COL", 1, 1, 3, x, 0, 1.5) for x in (0, 3)]
     areas, breakdown = await _calculate(async_db_session, project, [beam, *slabs, *columns])
-    # Each surviving contact is 1.5*.2; their common 1*.2 is counted once.
     bd = breakdown[str(beam.id)]
     assert areas[beam.id] == 2.6
     # 床の接続 .4 に、柱に接する両端 .36（面合計にも入り、接している分を引く）
     assert bd["contact_deduction"] == .76
-    assert bd["overlap_removed_amount"] == .2
+    assert bd["overlap_removed_amount"] == overlap
     assert bd["undetermined_contacts"] == 0
 
 
@@ -129,6 +132,7 @@ async def test_cut_beam_noncontacts_do_not_create_undetermined_warnings(
             "other_floor": (3, 1, .2, 1.5, .65, .5)}[case]
     slab = _member(floor, "SLB", *dims)
     if case == "other_floor":
+        # 高さが同じ（どちらも 0）階どうしは重なり・接続を判定しない（2026-11-11 の守り）
         other_floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=0)
         async_db_session.add(other_floor)
         await async_db_session.flush()
@@ -291,6 +295,7 @@ async def test_column_rule_is_limited_to_aligned_equal_width_contact(
     elif case == "offset_equal_width":
         beam.pos_y = .05
     elif case == "crossing_other_floor":
+        # 高さが同じ（どちらも 0）階どうしは判定しない（2026-11-11 の守り）
         other = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=0)
         async_db_session.add(other)
         await async_db_session.flush()
@@ -302,10 +307,11 @@ async def test_column_rule_is_limited_to_aligned_equal_width_contact(
 async def test_overlapping_slabs_deduct_the_union_not_the_sum(
     async_db_session, contact_project,
 ):
+    """種類が違う床板（SLB×SLA）は重なったまま残る。梁の面の帯の共通部分は一度だけ引く。"""
     project, floor = contact_project
     beam = _member(floor, "GIR", 2, .3, .6, 1, 0, .3)
     first = _member(floor, "SLB", 1.5, 1, .2, .75, .65, .5)
-    second = _member(floor, "SLB", 1.5, 1, .2, 1.25, .65, .5)
+    second = _member(floor, "SLA", 1.5, 1, .2, 1.25, .65, .5)
     areas, breakdown = await _calculate(async_db_session, project, [beam, first, second])
     assert areas[beam.id] == 2.96  # 接続 .3+.3-.2=.4㎡。空いた両端 .36 を足す
     bd = breakdown[str(beam.id)]
@@ -316,6 +322,32 @@ async def test_overlapping_slabs_deduct_the_union_not_the_sum(
     assert matches is False  # 元の各接触面積を隠さず重複分の説明を返す。
     assert "和集合" in note
     assert all("1㎡免除の対象外" in r["judgement"] for r in rows if r["deducted"])
+
+
+async def test_overlapping_slabs_of_one_type_keep_the_overlap_in_the_first_slab(
+    async_db_session, contact_project,
+):
+    """同じ種類の床板の重なり x .5..1.5 は先（西）の床板に属する（基準 第2章第2節 4)・2026-11-11）。
+
+    東の床板は x 1.5..2 に切られ、底面は .5×1=.5（西は 1.5×1=1.5。修正前は両方 1.5）。
+    梁の帯は西 1.5×.2=.3 と東 .5×.2=.1 で重ならないので、控除行の合計 .4 が接続部控除と一致する。
+    """
+    project, floor = contact_project
+    beam = _member(floor, "GIR", 2, .3, .6, 1, 0, .3)
+    first = _member(floor, "SLB", 1.5, 1, .2, .75, .65, .5)
+    second = _member(floor, "SLB", 1.5, 1, .2, 1.25, .65, .5)
+    areas, breakdown = await _calculate(async_db_session, project, [beam, first, second])
+    assert areas[beam.id] == 2.96
+    assert areas[first.id] == 1.5
+    assert areas[second.id] == .5
+    bd = breakdown[str(beam.id)]
+    assert bd["contact_deduction"] == .4
+    assert bd["overlap_removed_amount"] == 0
+    rows = _contact_rows(bd, 1.0)
+    total, matches, _ = _contact_consistency(rows, bd["contact_deduction"], bd)
+    assert matches is True and total == .4
+    assert sorted(c["contact_area"] for c in bd["contacts"]
+                  if c["deduction_rule"] == "mlit_beam_slab_first") == [.1, .3]
 
 
 @pytest.mark.parametrize("mode,expected_beam,expected_slab", [

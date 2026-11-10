@@ -109,9 +109,52 @@ PRIORITY_MAP = {
     'OTH': 12,  # その他・ゴミデータ候補
 }
 
-# 同じ種類どうしにも順序を付ける梁。基準に順序の定めが無いので判断（2026-11-07）。
-# 東西方向が先、次に南の位置、西の位置の順。入力の順で数量が変わらないようにする。
-SAME_TYPE_ORDERED_TYPES = ('FGB', 'GIR', 'BEM')
+# 同じ種類どうしにも順序を付ける部材。重なった所は先の部材に属し、あとの部材から引く。
+# 梁（2026-11-07）に加え、壁・手摺壁・床板・土間も同じ扱いにした（2026-11-11）。
+#   基準 第4編第2章第2節 4)「互いに接続する壁の部分は、原則としてさきに計測・計算した部分に属する」
+#   （布基礎・基礎梁等もこれに準ずる）。重なりを両方の部材で数えない。
+# どちらが先かの定めは基準に無いので判断: 既定は東西方向に長い部材が先、次に南の位置、西の位置、
+# 最後に部材の ID の順（入力の順で数量が変わらないようにする）。案件の設定 same_type_order で
+# 南北方向に長い部材を先にできる（resolve_same_type_order）。
+# 種類が違う同じ順位の組（壁×手摺壁、床板×土間など）は順序を付けず、確定前の確認に出す。
+SAME_TYPE_ORDERED_TYPES = ('FGB', 'GIR', 'BEM', 'SLA', 'SLB', 'DOM', 'WAL', 'HRW')
+
+# 同じ種類の部材が交わる所の順序（案件設定 same_type_order）
+SAME_TYPE_ORDER_EAST_WEST_FIRST = "ew_first"
+SAME_TYPE_ORDER_NORTH_SOUTH_FIRST = "ns_first"
+SAME_TYPE_ORDERS = (SAME_TYPE_ORDER_EAST_WEST_FIRST, SAME_TYPE_ORDER_NORTH_SOUTH_FIRST)
+
+
+def resolve_same_type_order(settings) -> str:
+    """同じ種類の部材が交わる所で、どちらの向きの部材を先に計るか（2026-11-11）
+
+    Project.settings.same_type_order。'ew_first'（東西方向に長い部材が先・既定）か
+    'ns_first'（南北方向に長い部材が先）。未設定・不正値は既定。
+    全件計算・バッチ・個別の再試行・編集直後の形状・体積の根拠・確定前の確認が
+    この 1 関数を通る（順序の二重定義を作らない）。
+    """
+    raw = (settings or {}).get("same_type_order")
+    return raw if raw in SAME_TYPE_ORDERS else SAME_TYPE_ORDER_EAST_WEST_FIRST
+
+
+def resolve_cross_floor(settings) -> bool:
+    """別の階に登録した部材との重なり・接続を判定するか（2026-11-11）
+
+    Project.settings.cross_floor_contacts。既定は判定する（True）。基準に階で区切る定めは無く、
+    立体は絶対座標なので、高さの違う階の部材とも重なり・接続を見る。
+    False（真偽値の偽）だけが従来の「同じ階の部材だけ」に戻す。それ以外の値は既定。
+    高さ（elevation）が同じ階どうしは、この設定によらず互いに相手にしない（spatial_queries）。
+    """
+    raw = (settings or {}).get("cross_floor_contacts")
+    return raw if isinstance(raw, bool) else True
+
+
+def geometry_option_params(settings) -> dict:
+    """幾何計算の SQL に渡す案件設定（バインド変数 ns_first・cross_floor）"""
+    return {
+        "ns_first": resolve_same_type_order(settings) == SAME_TYPE_ORDER_NORTH_SOUTH_FIRST,
+        "cross_floor": resolve_cross_floor(settings),
+    }
 
 # あとの部分でも引かない組（あとの部分, さきの部分）。
 # 基準 (4)1) と (1)4)①「柱との取り合い部分の床板（底盤）の欠除はないものとする」。

@@ -12,6 +12,9 @@ from src.db.queries.spatial_queries import (
     _AXIS_ALIGNED_RECTANGLE_SQL,
     _GEOMETRY_CACHE_MEMBER_SCOPE_SQL,
     _GEOMETRY_CACHE_VALID_SQL,
+    _same_type_order_key,
+    floor_elevation_sql,
+    partner_floor_sql,
     solid_dimensions_valid_sql,
 )
 from src.services.calculation_constants import (
@@ -20,6 +23,8 @@ from src.services.calculation_constants import (
     OPENING_AWARE_TYPES,
     PRIORITY_MAP,
     SAME_TYPE_ORDERED_TYPES,
+    geometry_option_params,
+    resolve_cross_floor,
 )
 from src.services.calculation_staleness import QUANTITY_SETTING_KEYS, staleness_of
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
@@ -40,8 +45,11 @@ _ORDERED_SQL = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
 
 # Composite text keeps every field (including exact EWKB). to_jsonb(member) would
 # implicitly request GeoJSON, which PostGIS cannot produce for PolyhedralSurface.
+# 重なりの候補の相手は、減算と同じ階の条件（partner_floor_sql・案件の設定 :cross_floor）と、
+# 同じ種類どうしの順序（:ns_first）で選ぶ（2026-11-11）。同じ種類の組は、実際に引いた向き
+# （相手が先の部分）だけを載せる。
 _MEMBERS = text(f"""
-    SELECT m.id::text AS id, m.floor_id, m.name, m.type, m.width, m.height, m.depth,
+    SELECT m.id::text AS id, m.floor_id, f.name AS floor_name, m.name, m.type, m.width, m.height, m.depth,
            m.pos_x, m.pos_y, m.pos_z, f.elevation,
            m.is_locked, m.is_confirmed, m.needs_review, m.review_reason, m.review_source,
            m.confidence_score, m.ai_extracted, m.properties,
@@ -58,11 +66,13 @@ _MEMBERS = text(f"""
            a.calculation_type AS a_reason_type, a.reasoning AS a_reason,
            b.input_values AS b_breakdown, b_error.reasoning AS b_error_reason,
            (SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) ORDER BY s.id)
-              FROM members s WHERE s.floor_id=m.floor_id AND s.id<>m.id
+              FROM members s JOIN floors fs ON fs.id=s.floor_id
+              WHERE {partner_floor_sql('fs', 'f')} AND s.id<>m.id
                 AND COALESCE(s.is_deleted,false)=false
                 AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
                 AND (({_priority_sql('s')}) < ({_priority_sql('m')}) AND NOT ({_NO_SUBTRACTION_SQL})
-                     OR (s.type = m.type AND m.type IN ({_ORDERED_SQL})))
+                     OR (s.type = m.type AND m.type IN ({_ORDERED_SQL})
+                         AND {_same_type_order_key('s')} < {_same_type_order_key('m')}))
                 AND s.solid_geometry &&& m.solid_geometry
                 AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
                     < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))
@@ -72,7 +82,8 @@ _MEMBERS = text(f"""
                     < LEAST(ST_ZMax(s.solid_geometry),ST_ZMax(m.solid_geometry))
            ) AS boolean_overlap_members,
            (SELECT jsonb_agg(jsonb_build_object('id',s.id,'name',s.name) ORDER BY s.id)
-              FROM members s WHERE s.floor_id=m.floor_id AND s.id<>m.id
+              FROM members s JOIN floors fs ON fs.id=s.floor_id
+              WHERE {partner_floor_sql('fs', 'f')} AND s.id<>m.id
                 AND COALESCE(s.is_deleted,false)=false
                 AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
                 AND ({_priority_sql('s')}) = ({_priority_sql('m')})
@@ -85,6 +96,17 @@ _MEMBERS = text(f"""
                 AND GREATEST(ST_ZMin(s.solid_geometry),ST_ZMin(m.solid_geometry))
                     < LEAST(ST_ZMax(s.solid_geometry),ST_ZMax(m.solid_geometry))
            ) AS same_priority_overlap_members,
+           -- 高さ（elevation）が同じ別の階で、この部材と立体の外接箱が交わる部材がある階。
+           -- 高さが同じ階どうしは重なり・接続を判定しない（spatial_queries.floor_pair_sql）ので、
+           -- 外した組があることを確定前の確認に出す（FLOORS_SHARE_ELEVATION）。
+           (SELECT jsonb_agg(DISTINCT fs.name)
+              FROM members s JOIN floors fs ON fs.id=s.floor_id
+              WHERE fs.project_id=f.project_id AND fs.id<>f.id
+                AND {floor_elevation_sql('fs')} = {floor_elevation_sql('f')}
+                AND COALESCE(s.is_deleted,false)=false
+                AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
+                AND s.solid_geometry &&& m.solid_geometry
+           ) AS same_elevation_floors,
            (SELECT count(*) FROM openings o WHERE o.member_id=m.id) AS opening_count,
            (SELECT count(*) FROM openings o WHERE o.member_id=m.id AND o.shape='circle') AS circle_count,
            encode(sha256(convert_to(m::text || f::text, 'UTF8')), 'hex') AS input_digest,
@@ -125,6 +147,19 @@ def _off_grid(value, step: float) -> bool:
     return _finite(value) and abs(float(value) - round(float(value) / step) * step) > 1e-9
 
 
+def _floors_sharing_elevation(rows: list[dict]) -> list[str]:
+    """高さが同じで、部材の外接箱が交わる別の階の組（表示用・高さごと）。"""
+    groups: dict[float, set] = {}
+    for row in rows:
+        others = row.get("same_elevation_floors") or []
+        if not others:
+            continue
+        elevation = round(float(row["elevation"] or 0), 3)
+        groups.setdefault(elevation, set()).update([row.get("floor_name"), *others])
+    return [f"{'・'.join(sorted(str(name) for name in names if name is not None))}"
+            f"（高さ {elevation:.3f}m）" for elevation, names in sorted(groups.items())]
+
+
 def build_scope_review(project, rows: list[dict], coverage: dict | None = None) -> dict:
     """判定と確認指紋。指紋は問題一覧だけでなく入力・数量・計算根拠にも結び付ける。"""
     issues = []
@@ -144,6 +179,13 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
     if coverage and coverage["required"] and not coverage["is_confirmed"]:
         add("DRAWING_COVERAGE_REVIEW_REQUIRED", "blocker", "図面全体の拾い範囲の確認が未完了です",
             "拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください")
+    shared = _floors_sharing_elevation(rows) if resolve_cross_floor(project.settings) else []
+    if shared:
+        add("FLOORS_SHARE_ELEVATION", "review",
+            "階の高さが同じ階があります。これらの階どうしは重なりの判定から外しました",
+            "対象: " + "、".join(shared) + "。階の高さが未設定（同じ値）のままだと、別の階に登録した"
+            "部材どうしの重なり・接続を判定できません。各階の高さを入力して再計算するか、"
+            "外した重なりを別途検算して根拠を記録してください")
 
     for row in rows:
         locked = bool(row["is_locked"])
@@ -272,7 +314,8 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
 async def project_calculation_scope(db, project) -> dict:
     """呼出元で組織のアクセスを確認済みの案件だけを読む。保存値は更新しない。"""
     rows = [dict(row) for row in
-            (await db.execute(_MEMBERS, {"pid": str(project.id)})).mappings().all()]
+            (await db.execute(_MEMBERS, {"pid": str(project.id),
+                                         **geometry_option_params(project.settings)})).mappings().all()]
     from src.services.member_evidence_review import attach_evidence_source_contexts
     await attach_evidence_source_contexts(db, rows, project.id)
     from src.services.drawing_coverage_review import project_drawing_coverage

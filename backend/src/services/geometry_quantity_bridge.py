@@ -38,9 +38,15 @@ CONTEXT_FIELDS = ("connections", "openings", "construction", "bottom_policy",
 SECTION_FIELDS = ("width_mm", "depth_mm", "thickness_mm", "diameter_mm")
 _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
          "SLB": "slab", "FND": "foundation", "FGB": "beam"}
+# 見直した計算のソースの指紋。変わると数量を出さずに保留する（意図した守り）。
+# 2026-11-11 calculation_constants.py を見直して更新: 変わったのは SAME_TYPE_ORDERED_TYPES と
+# 案件設定の関数（resolve_same_type_order・resolve_cross_floor・geometry_option_params）だけで、
+# 積算式 A（estimation_service・bottom_formwork・formwork_result）はどれも使わない（import と grep で確認）。
+# 孤立した直方体だけを扱うこの照合の結果は変わらない。
+# 記録: docs/verification/2026-11-11-quantity-options/engine-fixes-report.md
 _CODE = {
     "services/estimation_service.py": "518c59f36768beff31c25daa5a7248c021f3c5a194b9b7ed871593f11565aa48",
-    "services/calculation_constants.py": "1ce30c1647ad460d10710f859a525c9021c13d19724c3cde91dcf771be977e2f",
+    "services/calculation_constants.py": "5a6f68e2f4aa5df3c29f5f3b1f6e4ad5da2a972ae5028f5dc85eea20e5a62268",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
