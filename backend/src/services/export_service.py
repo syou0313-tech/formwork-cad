@@ -8,24 +8,35 @@ import ezdxf
 from shapely import wkt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
-from src.services.calculation_constants import EDGE_FACE_RULE_NOTE
+from src.services.calculation_constants import calculation_rule_notes
 from src.services.export_notice import report_notice, row_is_excluded, row_review_note
+
+def rule_notes(result_data: dict) -> list[str]:
+    """帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
+
+    出力の API が案件の設定から作って result_data に入れる（calculation_constants.calculation_rule_notes）。
+    入っていない呼び出し（直接の試験など）は既定の扱いを印字する（設定の無い案件と同じ）。
+    """
+    notes = result_data.get("calculation_rule_notes")
+    return list(notes) if notes else calculation_rule_notes(None)
+
 
 class ExportService:
     @staticmethod
     def _prepare_dataframe(details: list[dict], result_data: dict) -> pd.DataFrame:
         state = report_notice(result_data)
+        treatment = " ／ ".join(rule_notes(result_data))
         rows = []
         for item in details:
             row = dict(item)
             if row_is_excluded(item):
                 row["formwork_area"] = None
                 row["concrete_volume"] = None
-            row.update({"帳票状態": state["label"], "注意": state["notice"], "小口の扱い": EDGE_FACE_RULE_NOTE,
+            row.update({"帳票状態": state["label"], "注意": state["notice"], "積算の扱い": treatment,
                         "計算状態・理由": row_review_note(item) or "計算済み"})
             rows.append(row)
         if not rows:
-            rows.append({"帳票状態": state["label"], "注意": state["notice"], "小口の扱い": EDGE_FACE_RULE_NOTE,
+            rows.append({"帳票状態": state["label"], "注意": state["notice"], "積算の扱い": treatment,
                          "計算状態・理由": "部材なし"})
         df = pd.DataFrame(rows)
         return df
@@ -44,11 +55,14 @@ class ExportService:
         state = report_notice(result_data)
         output = BytesIO()
         with pd.ExcelWriter(output, engine='openpyxl') as writer:
+            notes = rule_notes(result_data)
             summary_data = {
                 "Item": ["Total Formwork Area" + ("（計算済み小計）" if state["is_partial"] else ""),
-                         "Total Concrete Volume" + ("（計算済み小計）" if state["is_partial"] else ""), "帳票状態", "注意", "小口の扱い"],
-                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"], state["label"], state["notice"], EDGE_FACE_RULE_NOTE],
-                "Unit": ["m2", "m3", "", "", ""]
+                         "Total Concrete Volume" + ("（計算済み小計）" if state["is_partial"] else ""), "帳票状態", "注意",
+                         *["積算の扱い"] * len(notes)],
+                "Value": [result_data["total_formwork_area"], result_data["total_concrete_volume"], state["label"], state["notice"],
+                          *notes],
+                "Unit": ["m2", "m3", "", "", *[""] * len(notes)]
             }
             pd.DataFrame(summary_data).to_excel(writer, sheet_name="Summary", index=False)
             df.to_excel(writer, sheet_name="Details", index=False)
@@ -91,7 +105,7 @@ class ExportService:
             c.drawString(50, height - 65, state["label"])
             c.setFont(FONT, 9)
             y = height - 82
-            for message in (state["notice"], EDGE_FACE_RULE_NOTE):
+            for message in (state["notice"], *rule_notes(result_data)):
                 for line in wrapped(message, width - 100):
                     c.drawString(50, y, line)
                     y -= 12
@@ -158,7 +172,7 @@ class ExportService:
         state = report_notice(data)
         text = msp.add_text(f"型枠面積{state['quantity_label']}: {total_area:.2f} m2", dxfattribs={'height': 500, 'layer': 'TEXT'})
         text.dxf.insert = (0, -2000)
-        notices = [state["label"], state["notice"], EDGE_FACE_RULE_NOTE]
+        notices = [state["label"], state["notice"], *rule_notes(data)]
         notices += [f"{item.get('name', '')}: {row_review_note(item)}" for item in data.get('details', []) if row_review_note(item)]
         notice_y = -2700
         for notice in notices:

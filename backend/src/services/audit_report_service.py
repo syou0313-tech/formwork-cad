@@ -25,7 +25,7 @@ from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label
+from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
 from src.services.export_notice import report_notice, row_is_excluded, row_review_note
 from src.services.quantity_read_service import QuantityReadService
@@ -339,6 +339,9 @@ class AuditReportService:
             "quantity_basis_label": quantity_basis_label(_basis),
             "generated_at": datetime.now(),
             "standard": calc_result.get("standard", "公共建築数量積算基準"),
+            # 表紙に刷る積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）
+            "calculation_rule_notes": list(calc_result.get("calculation_rule_notes")
+                                           or calculation_rule_notes(None)),
             "summary": summary,
             "completion": completion,
             "report_notice": notice,
@@ -483,8 +486,15 @@ class AuditReportService:
         # どちらの図面から拾った数字か（組へ出すのは設計図ベース＝出し先の取り違え防止）
         c.drawString(margin_left, y, f"数量の基準: {data['quantity_basis_label']}")
         y -= 8 * mm
-        c.drawString(margin_left, y, EDGE_FACE_RULE_NOTE)
-        y -= 12 * mm
+        # 積算の扱い（案件で選んだ設定か既定か・小口の扱い）。どの扱いで出した数量かを提出物に残す
+        c.drawString(margin_left, y, "積算の扱い:")
+        y -= 6 * mm
+        c.setFont(FONT_GOTHIC, 9)
+        for note in data["calculation_rule_notes"]:
+            for line in _wrap(note, 52):
+                c.drawString(margin_left + 5 * mm, y, line)
+                y -= line_height
+        y -= 7 * mm
 
         # === 承認情報 ===
         approval = data["approval"]

@@ -25,7 +25,7 @@ from openpyxl.utils import get_column_letter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.services.calculation_constants import EDGE_FACE_RULE_NOTE, quantity_basis_label
+from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.quantity_read_service import QuantityReadService
 from src.services.export_notice import append_quantity_review_sheet, report_notice, row_is_excluded, row_review_note
 from src.services.spatial_calculation_service_v2 import jis_round
@@ -51,7 +51,9 @@ def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> N
     ws["A1"] = f"{ws['A1'].value} — {notice['label']}"
     row = ws[basis_cell].row
     ws.merge_cells(f"{basis_cell}:{last_column}{row}")
-    ws[basis_cell] = f"{ws[basis_cell].value}\n{notice['label']}：{notice['notice']}\n{EDGE_FACE_RULE_NOTE}"
+    # 積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。保存数量の読み出しが案件の設定から作る
+    notes = report.get("calculation_rule_notes") or calculation_rule_notes(None)
+    ws[basis_cell] = f"{ws[basis_cell].value}\n{notice['label']}：{notice['notice']}\n" + "\n".join(notes)
     ws[basis_cell].alignment = Alignment(wrap_text=True, vertical="center")
     # Long page-review warnings must remain visible in merged cells when printed.
     notice_lines = sum(max(1, (len(line) + 49) // 50) for line in str(ws[basis_cell].value).split("\n"))
