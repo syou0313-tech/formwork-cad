@@ -1,0 +1,635 @@
+{
+  "width": 1366,
+  "started_at": "2026-11-10T20:40:29.603Z",
+  "url_kind": "container-ip",
+  "image_source": {
+    "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+    "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+    "dir": "clean-export",
+    "matches_commit": true
+  },
+  "worktree": {
+    "head": "20211d8ab5266f87bae29410962860cfc9e8002a",
+    "uncommitted_frontend": []
+  },
+  "source_hashes": {
+    "app/projects/[id]/page.tsx": "5d68073ae410659f51c7a04b9d54241c6b4e933cf40defc968b941f3b64bd089",
+    "app/projects/[id]/review/page.tsx": "48d57043b85d0d9a96c0c9427f13d9a4811fa2b85b5f8f8d84da46827158204a",
+    "features/calculation-settings/calculationSettings.ts": "b6ced74d53f76beb794baa0f28ab072269dffc23ba8238bb313eb61caae801f6",
+    "features/calculation-settings/CalculationSettingsDialog.tsx": "5ffcecc74a466dcc134c1af1bf96cbd5837518b8b1185d285c6b4e9710fde456",
+    "features/readiness/ReadinessChips.tsx": "2658abf99d545a765b11626aae7f840290e38ed045fa2d23028f598565f11879",
+    "features/readiness/ReadinessItemDetails.tsx": "2336fac99812c83168a7e4fb282b0179023c9c0f280ec8611fd6d6a615f86c3a",
+    "features/readiness/NextActionGuide.tsx": "67f32675a41a66398fe406001589f1c979fc06812c4acf2d235e2643c5984c2b",
+    "features/readiness/useBaseSlabActions.ts": "c72e173bee54dc81c878fc7a832dc75b3f768aa91b09e32b47883487a9d3381d",
+    "components/properties/ClassificationSection.tsx": "0966849131263f0ce27180b5f411a8e502b2a44af36fd8fe9f37e41cae28b277",
+    "features/reading-review/ReadingReview.tsx": "3bc9eb809bbecae2b37b672b26f0107bdbcf1d8095a39a62e7c19083dd24bfd6",
+    "store/useProjectStore.ts": "2bcdbca807328254e5b2c3a6f8fe0fcbb3875748fb9eaa404ae4bbfe0f2e9f2f",
+    "services/api.ts": "dc7f4c73505caf5a279702f4a7637ae9d8008b2bc23d3cff077b51eaded0d0c5",
+    "constants/calculation.ts": "c92c25baa832d4ef043371ddcc7f7c3fc4957af8fcbf041ac8c273a418dd6570"
+  },
+  "project_ids": {
+    "main": "{P}",
+    "approved": "{Q}",
+    "no_column": "{R}"
+  },
+  "checks": [
+    {
+      "width": 1366,
+      "name": "合成の所有者でログインして CAD 画面を開く",
+      "passed": true,
+      "ms": 19470,
+      "detail": {
+        "url": "/projects/{P}"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "積算準備のチップに 積算の設定・底盤の可能性（床板 2 件・土間と壁だけの床板は出ない）・高さが同じ階 が出る",
+      "passed": true,
+      "ms": 6245,
+      "detail": {
+        "chip_text": "⚠ 6 積算準備",
+        "items": [
+          {
+            "key": "members",
+            "text": "✓ 部材 10 件"
+          },
+          {
+            "key": "calculation_settings",
+            "text": "✓ 積算の設定 構造の種類：ラーメン構造 同じ種類の部材が交わる所：東西方向が先 基礎梁と柱の取り合い：柱を通す 別の階に登録した部材との重なり・接続：判定する 積算の設定を開く"
+          },
+          {
+            "key": "base_slab_candidates",
+            "text": "⚠ 底盤の可能性がある床板 地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②） 1F FS1 案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m） 名前に「FS」を含みます 上に壁が立っています（W1） 底盤として扱う（底面型枠を計上しない） 床板として扱う（底面型枠を計上する） 1F-B S1B 取込で地盤上の床と判定されています 底盤として扱う（底面型枠を計上しない） 床板として扱う（底面型枠を計上する） 2 件とも底盤として扱う（底面型枠を計上しない） 2 件とも床板として扱う（底面型枠を計上する） 図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。床板として数えるものは「床板として扱う」を選ぶと一覧から外れます。"
+          },
+          {
+            "key": "openings_missing",
+            "text": "⚠ 開口が1件も登録されていません 壁・スラブがあるのに開口（窓・扉・階段穴・マンホール等）が未登録です。図面に開口があるなら控除漏れ＝数量が多いままです。無い建物ならこの警告は無視してください"
+          },
+          {
+            "key": "schedule",
+            "text": "⚠ 符号表（断面リスト）が未読込です 寸法は伏図のAI読取値だけで決まります。先に「寸法表の読み取り」を推奨します"
+          },
+          {
+            "key": "drawing_stored",
+            "text": "⚠ 図面が保管されていません 「図面を保管」を使うと再取込・読み取り結果の検算・失敗時の調査ができます"
+          },
+          {
+            "key": "floors_share_elevation",
+            "text": "⚠ 高さが同じ階があります これらの階どうしは重なりの判定から外しています。階の高さを確かめてください 高さ 0 m：1F・1F-B"
+          },
+          {
+            "key": "calculation_scope",
+            "text": "⚠ 確定前の確認 2 件（未解決 0 件） 階の高さが同じ階があります。これらの階どうしは重なりの判定から外しました。対象: 1F・1F-B（高さ 0.000m）。階の高さが未設定（同じ値）のままだと、別の階に登録した部材どうしの重なり・接続を判定できません。各階の高さを入力して再計算するか、外した重なりを別途検算して根拠を記録してください。承認画面で対象を確認してください"
+          }
+        ],
+        "candidates": [
+          "1F FS1 案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m） 名前に「FS」を含みます 上に壁が立っています（W1） 底盤として扱う（底面型枠を計上しない） 床板として扱う（底面型枠を計上する）",
+          "1F-B S1B 取込で地盤上の床と判定されています 底盤として扱う（底面型枠を計上しない） 床板として扱う（底面型枠を計上する）"
+        ],
+        "popover_box": {
+          "x": 464.875,
+          "y": 40.5,
+          "width": 384,
+          "height": 675
+        },
+        "clipped_texts": [],
+        "cad_overflow": {
+          "scrollWidth": 1366,
+          "innerWidth": 1366,
+          "ok": true
+        }
+      }
+    },
+    {
+      "width": 1366,
+      "name": "ヘッダーの「その他」から積算の設定を開く",
+      "passed": true,
+      "ms": 687,
+      "detail": null
+    },
+    {
+      "width": 1366,
+      "name": "4 つの設定・既定（基準どおり）の印・基準の箇所・帳票と同じ文言",
+      "passed": true,
+      "ms": 601,
+      "detail": {
+        "sections": [
+          {
+            "title": "構造の種類",
+            "explanation": "壁式構造では、壁を先に計り、梁と床板は壁の面までを計ります。壁と床板の接続部は面積によらず差し引きます（基準 第4編第1章第2節・通則(2)2)）",
+            "tags": [],
+            "choices": [
+              {
+                "label": "ラーメン構造（柱・梁で支える）",
+                "default_mark": true,
+                "checked": true,
+                "disabled": false
+              },
+              {
+                "label": "壁式構造（壁で支える）",
+                "default_mark": false,
+                "checked": false,
+                "disabled": false
+              }
+            ]
+          },
+          {
+            "title": "同じ種類の部材が交わる所",
+            "explanation": "壁・床板・梁が交わる部分は、先に計る部材に含めます（基準 第4編第2章第2節 4)）",
+            "tags": [],
+            "choices": [
+              {
+                "label": "東西方向の部材を先に計る",
+                "default_mark": true,
+                "checked": true,
+                "disabled": false
+              },
+              {
+                "label": "南北方向の部材を先に計る",
+                "default_mark": false,
+                "checked": false,
+                "disabled": false
+              }
+            ]
+          },
+          {
+            "title": "基礎梁と柱の取り合い",
+            "explanation": "基準は基礎梁を『柱間の内法』、基礎柱を『基礎梁上面まで』と定めています（第4編第1章第2節）",
+            "tags": [],
+            "choices": [
+              {
+                "label": "柱を通す（基礎梁は柱の面から面まで）",
+                "default_mark": true,
+                "checked": true,
+                "disabled": false
+              },
+              {
+                "label": "基礎梁を通す（柱を基礎梁で切る）",
+                "default_mark": false,
+                "checked": false,
+                "disabled": false
+              }
+            ]
+          },
+          {
+            "title": "別の階に登録した部材との重なり・接続",
+            "explanation": "高さの違う階の部材どうしの重なりと接続を差し引きます。高さが同じ階どうしは判定しません（基準に階で区切る定めはありません）",
+            "tags": [],
+            "choices": [
+              {
+                "label": "判定する",
+                "default_mark": true,
+                "checked": true,
+                "disabled": false
+              },
+              {
+                "label": "判定しない（階ごとに独立）",
+                "default_mark": false,
+                "checked": false,
+                "disabled": false
+              }
+            ]
+          }
+        ],
+        "report_phrases": [
+          {
+            "phrase": "柱を通す（基礎梁は柱の面から面まで）",
+            "in_dialog": true,
+            "in_report_constants": true
+          },
+          {
+            "phrase": "基礎梁を通す（柱を基礎梁で切る）",
+            "in_dialog": true,
+            "in_report_constants": true
+          },
+          {
+            "phrase": "別の階に登録した部材との重なり・接続",
+            "in_dialog": true,
+            "in_report_constants": true
+          }
+        ],
+        "readiness_hint": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+        "geometry": {
+          "top": 149,
+          "bottom": 751,
+          "height": 603,
+          "width": 1024,
+          "list_scroll_height": 473,
+          "list_client_height": 473,
+          "viewport_height": 900,
+          "fits_without_scroll": true
+        },
+        "clipped_texts": []
+      }
+    },
+    {
+      "width": 1366,
+      "name": "1 つ変えて保存（PUT）→ 要再計算の印がすぐ出る",
+      "passed": true,
+      "ms": 5470,
+      "detail": {
+        "badge_visible_after_ms": 742,
+        "badge_text": "⚠ 数字が古くなっています 同じ種類の部材が交わる所の順序の変更",
+        "badge_title": "同じ種類の部材が交わる所の順序の変更（2026/11/10 20:40:57）の後、まだ再計算していません。このまま出力すると変更前の数量が出ます",
+        "time_check": {
+          "badge_time_shown": "2026/11/10 20:40:57",
+          "browser_now_local": "2026/11/11 5:40:59",
+          "browser_timezone": "Asia/Tokyo",
+          "api_calculation_stale_at": "2026-11-10T20:40:57.753417"
+        }
+      }
+    },
+    {
+      "width": 1366,
+      "name": "閉じると CAD 画面に要再計算の印と「既定と違う積算の設定」が見える",
+      "passed": true,
+      "ms": 926,
+      "detail": {
+        "badge_box": {
+          "x": 629,
+          "y": 684.8125,
+          "width": 385,
+          "height": 26
+        },
+        "differ_box": {
+          "x": 12,
+          "y": 132,
+          "width": 231,
+          "height": 30.25
+        }
+      }
+    },
+    {
+      "width": 1366,
+      "name": "積算準備のチップの「積算の設定を開く」から開く（既定と違う印）",
+      "passed": true,
+      "ms": 1571,
+      "detail": null
+    },
+    {
+      "width": 1366,
+      "name": "「既定に戻す」（PUT で null）→ 既定に戻り、API でも既定",
+      "passed": true,
+      "ms": 2566,
+      "detail": {
+        "settings_stored": {},
+        "readiness_values": {
+          "structure_type": {
+            "value": "rahmen",
+            "default": "rahmen"
+          },
+          "same_type_order": {
+            "value": "ew_first",
+            "default": "ew_first"
+          },
+          "foundation_beam_column": {
+            "value": "column_through",
+            "default": "column_through"
+          },
+          "cross_floor_contacts": {
+            "value": true,
+            "default": true
+          }
+        },
+        "stale_after_reset": true,
+        "stale_reason_after_reset": "同じ種類の部材が交わる所の順序の変更"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "次の一手の「積算の設定」から開く",
+      "passed": true,
+      "ms": 432,
+      "detail": {
+        "guide_text": "🧭 次にすること 積算の設定 ▾ 図面を保管する ▶ 元図面（JWW・PDF・画像・DXF）を選ぶと、読み取り・部材取込・検算を始められます"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "チップで FS1 を「底盤として扱う」（bulk-update・exclude）→ 候補から外れる",
+      "passed": true,
+      "ms": 2135,
+      "detail": {
+        "updated_count": 1,
+        "skipped_count": 0
+      }
+    },
+    {
+      "width": 1366,
+      "name": "チップで S1B を「床板として扱う」（bulk-update・include）→ 候補から外れる",
+      "passed": true,
+      "ms": 2531,
+      "detail": {
+        "updated_count": 1,
+        "skipped_count": 0
+      }
+    },
+    {
+      "width": 1366,
+      "name": "FS1 のプロパティ欄の底面型枠が「計上しない」（3 択）",
+      "passed": true,
+      "ms": 3069,
+      "detail": {
+        "value": "exclude",
+        "text": "計上しない（底盤など地面に打つもの）",
+        "options": [
+          "自動（床板として計上）",
+          "計上する（床板として確認済み）",
+          "計上しない（底盤など地面に打つもの）"
+        ]
+      }
+    },
+    {
+      "width": 1366,
+      "name": "FS1 をプロパティ欄から「自動」へ戻す（PATCH /api/members/{id}）→ 候補に戻る",
+      "passed": true,
+      "ms": 1487,
+      "detail": {
+        "request_body": "{\"changes\":{\"bottom_face_policy\":null},\"expected\":{\"bottom_face_policy\":\"exclude\"}}"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "1F-B: S1B は「計上する（床板として確認済み）」→「自動」へ戻すと候補に戻る。土間 DS1 には底面型枠の欄が無い",
+      "passed": true,
+      "ms": 5198,
+      "detail": {
+        "s1b_before": {
+          "value": "include",
+          "text": "計上する（床板として確認済み）",
+          "options": [
+            "自動（床板として計上）",
+            "計上する（床板として確認済み）",
+            "計上しない（底盤など地面に打つもの）"
+          ]
+        }
+      }
+    },
+    {
+      "width": 1366,
+      "name": "読取確認に底盤の欄と、行に 2 つの操作が出る",
+      "passed": true,
+      "ms": 4401,
+      "detail": {
+        "row_action_text": "底盤の可能性：案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）。名前に「FS」を含みます。上に壁が立っています（W1） 底盤として扱う（底面型枠を計上しない） 床板として扱う（底面型枠を計上する）"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "読取確認の欄から FS1 を 1 クリック（exclude）→ 欄が消える",
+      "passed": true,
+      "ms": 2296,
+      "detail": null
+    },
+    {
+      "width": 1366,
+      "name": "読取確認で 1F-B に切り替え、S1B の行の「床板として扱う」（include）→ 欄が消える。土間 DS1 の行に操作は出ない",
+      "passed": true,
+      "ms": 6772,
+      "detail": {
+        "dom_row": "確認待ち DS1DOM 3 3 0.15 0 11.5 9.5 1.80 1.350 確認"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "承認済みの案件では積算の設定を変えられず、底盤の 2 つの操作も押せない（書込なし）",
+      "passed": true,
+      "ms": 25126,
+      "detail": {
+        "radios_disabled": 8
+      }
+    },
+    {
+      "width": 1366,
+      "name": "柱の無い案件: ラーメン構造では「柱が0本です」が積算の設定を案内し、壁式構造を保存すると消え、既定に戻すと出る",
+      "passed": true,
+      "ms": 8261,
+      "detail": {
+        "columns_text": "⚠ 柱が0本です 壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+      }
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "non_get_requests": [
+    {
+      "step": "合成の所有者でログインして CAD 画面を開く",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "allowed": "ログイン",
+      "body": "(ログインの本文は記録しない)"
+    },
+    {
+      "step": "1 つ変えて保存（PUT）→ 要再計算の印がすぐ出る",
+      "method": "PUT",
+      "path": "/api/projects/{P}",
+      "allowed": "積算の設定の保存",
+      "body": "{\"settings\":{\"same_type_order\":\"ns_first\"}}"
+    },
+    {
+      "step": "「既定に戻す」（PUT で null）→ 既定に戻り、API でも既定",
+      "method": "PUT",
+      "path": "/api/projects/{P}",
+      "allowed": "既定に戻す",
+      "body": "{\"settings\":{\"same_type_order\":null}}"
+    },
+    {
+      "step": "チップで FS1 を「底盤として扱う」（bulk-update・exclude）→ 候補から外れる",
+      "method": "PATCH",
+      "path": "/api/floors/{1F}/members/bulk-update",
+      "allowed": "底盤の 1 クリック（チップ・exclude）",
+      "body": "{\"member_ids\":[\"{FS1}\"],\"updates\":{\"bottom_face_policy\":\"exclude\"}}"
+    },
+    {
+      "step": "チップで S1B を「床板として扱う」（bulk-update・include）→ 候補から外れる",
+      "method": "PATCH",
+      "path": "/api/floors/{1F-B}/members/bulk-update",
+      "allowed": "床板の 1 クリック（チップ・include）",
+      "body": "{\"member_ids\":[\"{S1B}\"],\"updates\":{\"bottom_face_policy\":\"include\"}}"
+    },
+    {
+      "step": "FS1 をプロパティ欄から「自動」へ戻す（PATCH /api/members/{id}）→ 候補に戻る",
+      "method": "PATCH",
+      "path": "/api/members/{FS1}",
+      "allowed": "プロパティ欄の底面型枠（FS1）",
+      "body": "{\"changes\":{\"bottom_face_policy\":null},\"expected\":{\"bottom_face_policy\":\"exclude\"}}"
+    },
+    {
+      "step": "1F-B: S1B は「計上する（床板として確認済み）」→「自動」へ戻すと候補に戻る。土間 DS1 には底面型枠の欄が無い",
+      "method": "PATCH",
+      "path": "/api/members/{S1B}",
+      "allowed": "プロパティ欄の底面型枠（S1B）",
+      "body": "{\"changes\":{\"bottom_face_policy\":null},\"expected\":{\"bottom_face_policy\":\"include\"}}"
+    },
+    {
+      "step": "読取確認の欄から FS1 を 1 クリック（exclude）→ 欄が消える",
+      "method": "PATCH",
+      "path": "/api/floors/{1F}/members/bulk-update",
+      "allowed": "底盤の 1 クリック（読取確認・exclude）",
+      "body": "{\"member_ids\":[\"{FS1}\"],\"updates\":{\"bottom_face_policy\":\"exclude\"}}"
+    },
+    {
+      "step": "読取確認で 1F-B に切り替え、S1B の行の「床板として扱う」（include）→ 欄が消える。土間 DS1 の行に操作は出ない",
+      "method": "PATCH",
+      "path": "/api/floors/{1F-B}/members/bulk-update",
+      "allowed": "床板の 1 クリック（読取確認・include）",
+      "body": "{\"member_ids\":[\"{S1B}\"],\"updates\":{\"bottom_face_policy\":\"include\"}}"
+    },
+    {
+      "step": "柱の無い案件: ラーメン構造では「柱が0本です」が積算の設定を案内し、壁式構造を保存すると消え、既定に戻すと出る",
+      "method": "PUT",
+      "path": "/api/projects/{R}",
+      "allowed": "積算の設定の保存（壁式構造）",
+      "body": "{\"settings\":{\"structure_type\":\"wall\"}}"
+    },
+    {
+      "step": "柱の無い案件: ラーメン構造では「柱が0本です」が積算の設定を案内し、壁式構造を保存すると消え、既定に戻すと出る",
+      "method": "PUT",
+      "path": "/api/projects/{R}",
+      "allowed": "既定に戻す（構造の種類）",
+      "body": "{\"settings\":{\"structure_type\":null}}"
+    }
+  ],
+  "unexpected_writes": [],
+  "unused_allowed_writes": [],
+  "external_blocked": [],
+  "intercepted_font_styles": 4,
+  "api_failures": [],
+  "api_response_count": 100,
+  "verification_reads": [
+    {
+      "step": "4 つの設定・既定（基準どおり）の印・基準の箇所・帳票と同じ文言",
+      "path": "/api/projects/{P}/readiness",
+      "status": 200
+    },
+    {
+      "step": "1 つ変えて保存（PUT）→ 要再計算の印がすぐ出る",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "「既定に戻す」（PUT で null）→ 既定に戻り、API でも既定",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "「既定に戻す」（PUT で null）→ 既定に戻り、API でも既定",
+      "path": "/api/projects/{P}/readiness",
+      "status": 200
+    },
+    {
+      "step": "チップで FS1 を「底盤として扱う」（bulk-update・exclude）→ 候補から外れる",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "チップで S1B を「床板として扱う」（bulk-update・include）→ 候補から外れる",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "FS1 をプロパティ欄から「自動」へ戻す（PATCH /api/members/{id}）→ 候補に戻る",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "1F-B: S1B は「計上する（床板として確認済み）」→「自動」へ戻すと候補に戻る。土間 DS1 には底面型枠の欄が無い",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "読取確認の欄から FS1 を 1 クリック（exclude）→ 欄が消える",
+      "path": "/api/projects/{P}",
+      "status": 200
+    },
+    {
+      "step": "読取確認で 1F-B に切り替え、S1B の行の「床板として扱う」（include）→ 欄が消える。土間 DS1 の行に操作は出ない",
+      "path": "/api/projects/{P}",
+      "status": 200
+    }
+  ],
+  "measurements": {
+    "overflow": [
+      {
+        "scene": "CAD 画面（初め）",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      },
+      {
+        "scene": "積算準備の詳細",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      },
+      {
+        "scene": "積算の設定（既定）",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      },
+      {
+        "scene": "CAD 画面（要再計算）",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      },
+      {
+        "scene": "プロパティ欄（計上しない）",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      },
+      {
+        "scene": "読取確認（候補）",
+        "scrollWidth": 1366,
+        "innerWidth": 1366,
+        "ok": true
+      }
+    ],
+    "settings_dialog": {
+      "top": 149,
+      "bottom": 751,
+      "height": 603,
+      "width": 1024,
+      "list_scroll_height": 473,
+      "list_client_height": 473,
+      "viewport_height": 900,
+      "fits_without_scroll": true
+    },
+    "stale_badge_time": {
+      "badge_time_shown": "2026/11/10 20:40:57",
+      "browser_now_local": "2026/11/11 5:40:59",
+      "browser_timezone": "Asia/Tokyo",
+      "api_calculation_stale_at": "2026-11-10T20:40:57.753417"
+    }
+  },
+  "screenshots": [
+    "cad-initial-1366.png",
+    "chips-1366.png",
+    "settings-default-1366.png",
+    "settings-saved-1366.png",
+    "cad-stale-1366.png",
+    "chips-stale-1366.png",
+    "settings-reset-1366.png",
+    "chips-after-exclude-1366.png",
+    "chips-after-include-1366.png",
+    "property-exclude-1366.png",
+    "property-auto-1366.png",
+    "property-include-1366.png",
+    "property-dom-1366.png",
+    "review-candidates-1366.png",
+    "review-after-exclude-1366.png",
+    "review-floor-1fb-1366.png",
+    "review-after-include-1366.png",
+    "approved-settings-1366.png",
+    "approved-chips-1366.png",
+    "no-column-rahmen-1366.png",
+    "no-column-wall-1366.png"
+  ],
+  "customer_data_used": false,
+  "source_unchanged": true,
+  "exit_code": 0,
+  "finished_at": "2026-11-10T20:42:10.406Z"
+}

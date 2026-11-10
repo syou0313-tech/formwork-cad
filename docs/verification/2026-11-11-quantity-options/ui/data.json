@@ -1,0 +1,2376 @@
+{
+ "seed": {
+  "started_at_utc": "2026-11-10T20:35:56.438782+00:00",
+  "stack": {
+   "stack_id": "7010f5e8",
+   "commit": "20211d8ab5266f87bae29410962860cfc9e8002a"
+  },
+  "checks": [
+   {
+    "check": "案件を作ると付く階は 1F・0.0m",
+    "passed": true,
+    "detail": {
+     "name": "1F",
+     "elevation": 0.0
+    }
+   },
+   {
+    "check": "積算の後は要再計算でない",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "check": "積算準備に calculation_settings（4 つとも既定）",
+    "passed": true,
+    "detail": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    }
+   },
+   {
+    "check": "積算準備に base_slab_candidates（床板の FS1・S1B の 2 件。土間 DS1 と壁が立つだけの S2 は出ない）",
+    "passed": true,
+    "detail": {
+     "count": 2,
+     "names": [
+      "FS1",
+      "S1B"
+     ]
+    }
+   },
+   {
+    "check": "FS1 の理由（最も低い・名前に FS・上に壁 W1 を添える）",
+    "passed": true,
+    "detail": [
+     "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+     "名前に「FS」を含みます",
+     "上に壁が立っています（W1）"
+    ]
+   },
+   {
+    "check": "S1B の理由（地盤上）",
+    "passed": true,
+    "detail": [
+     "取込で地盤上の床と判定されています"
+    ]
+   },
+   {
+    "check": "積算準備に floors_share_elevation（立体が重なる 1F・1F-B）",
+    "passed": true,
+    "detail": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   },
+   {
+    "check": "柱がある案件に「柱が0本です」は出ない",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "check": "既定と同じ値を明示しても要再計算にならない（5.1）",
+    "passed": true,
+    "detail": {
+     "settings_keys_stored": {
+      "structure_type": "rahmen"
+     },
+     "status": null,
+     "calculation_stale": false,
+     "calculation_stale_reason": null,
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0,
+       "members": 4
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0,
+       "members": 3
+      },
+      {
+       "name": "2F",
+       "elevation": 3.0,
+       "members": 3
+      }
+     ],
+     "bottom_face_policy": {
+      "FS1": null,
+      "DS1": null,
+      "S1B": null,
+      "S2": null
+     }
+    }
+   },
+   {
+    "check": "既定と同じ値のキーを外しても要再計算にならない（5.1）",
+    "passed": true,
+    "detail": {
+     "settings_keys_stored": {},
+     "status": null,
+     "calculation_stale": false,
+     "calculation_stale_reason": null,
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0,
+       "members": 4
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0,
+       "members": 3
+      },
+      {
+       "name": "2F",
+       "elevation": 3.0,
+       "members": 3
+      }
+     ],
+     "bottom_face_policy": {
+      "FS1": null,
+      "DS1": null,
+      "S1B": null,
+      "S2": null
+     }
+    }
+   },
+   {
+    "check": "柱の無い案件（ラーメン構造）に「柱が0本です」が積算の設定を案内する文で出る",
+    "passed": true,
+    "detail": {
+     "level": "warning",
+     "label_ja": "柱が0本です",
+     "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+    }
+   },
+   {
+    "check": "案件 Q を承認（確定）できた",
+    "passed": true,
+    "detail": {
+     "attempted": true,
+     "status": 200,
+     "body": null,
+     "with_scope_review": false
+    }
+   },
+   {
+    "check": "承認済みの案件の積算の設定は API が 409 で断り、値は変わらない",
+    "passed": true,
+    "detail": {
+     "status": 409,
+     "detail": "{'error': {'code': 'CONFLICT', 'message': 'このプロジェクトは承認（確定）済みのため変更できません。変更するには先に承認を取り消してください（提出済みの数量が黙って動くことを防ぐための制限です）', 'details': {}}}",
+     "settings_after": {}
+    }
+   }
+  ],
+  "main_before_recalc": {
+   "readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "base_slab_candidates",
+      "level": "warning",
+      "label_ja": "底盤の可能性がある床板"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 21 件（未解決 11 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "base_slab_candidates": {
+     "level": "warning",
+     "label_ja": "底盤の可能性がある床板",
+     "count": 2,
+     "hint_ja": "地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）",
+     "members": [
+      {
+       "floor_name": "1F",
+       "name": "FS1",
+       "reasons": [
+        "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+        "名前に「FS」を含みます",
+        "上に壁が立っています（W1）"
+       ]
+      },
+      {
+       "floor_name": "1F-B",
+       "name": "S1B",
+       "reasons": [
+        "取込で地盤上の床と判定されています"
+       ]
+      }
+     ]
+    }
+   }
+  },
+  "main_recalc_seconds": 6.9,
+  "main_after_recalc": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": null,
+     "DS1": null,
+     "S1B": null,
+     "S2": null
+    }
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "base_slab_candidates",
+      "level": "warning",
+      "label_ja": "底盤の可能性がある床板"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "floors_share_elevation",
+      "level": "warning",
+      "label_ja": "高さが同じ階があります"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 2 件（未解決 0 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": true,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "base_slab_candidates": {
+     "level": "warning",
+     "label_ja": "底盤の可能性がある床板",
+     "count": 2,
+     "hint_ja": "地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）",
+     "members": [
+      {
+       "floor_name": "1F",
+       "name": "FS1",
+       "reasons": [
+        "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+        "名前に「FS」を含みます",
+        "上に壁が立っています（W1）"
+       ]
+      },
+      {
+       "floor_name": "1F-B",
+       "name": "S1B",
+       "reasons": [
+        "取込で地盤上の床と判定されています"
+       ]
+      }
+     ]
+    },
+    "floors_share_elevation": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   }
+  },
+  "contract_explicit_default": {
+   "put_explicit_default_status": 200,
+   "after_explicit_default": {
+    "settings_keys_stored": {
+     "structure_type": "rahmen"
+    },
+    "status": null,
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": null,
+     "DS1": null,
+     "S1B": null,
+     "S2": null
+    }
+   },
+   "put_null_status": 200,
+   "after_null": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": null,
+     "DS1": null,
+     "S1B": null,
+     "S2": null
+    }
+   }
+  },
+  "no_column_readiness": {
+   "items": [
+    {
+     "key": "calculation_stale",
+     "level": "warning",
+     "label_ja": "数字が古くなっています（要再計算）"
+    },
+    {
+     "key": "members",
+     "level": "ok",
+     "label_ja": "部材 2 件"
+    },
+    {
+     "key": "columns",
+     "level": "warning",
+     "label_ja": "柱が0本です"
+    },
+    {
+     "key": "calculation_settings",
+     "level": "ok",
+     "label_ja": "積算の設定"
+    },
+    {
+     "key": "openings_missing",
+     "level": "warning",
+     "label_ja": "開口が1件も登録されていません"
+    },
+    {
+     "key": "schedule",
+     "level": "warning",
+     "label_ja": "符号表（断面リスト）が未読込です"
+    },
+    {
+     "key": "drawing_stored",
+     "level": "warning",
+     "label_ja": "図面が保管されていません"
+    },
+    {
+     "key": "calculation_scope",
+     "level": "warning",
+     "label_ja": "確定前の確認 5 件（未解決 3 件）"
+    }
+   ],
+   "summary": {
+    "errors": 0,
+    "warnings": 6,
+    "ok": 2,
+    "can_calculate": true,
+    "can_approve": false,
+    "requires_scope_review": true
+   },
+   "next_action": "store_drawing",
+   "calculation_settings": {
+    "level": "ok",
+    "label_ja": "積算の設定",
+    "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+    "settings": {
+     "structure_type": {
+      "value": "rahmen",
+      "default": "rahmen"
+     },
+     "same_type_order": {
+      "value": "ew_first",
+      "default": "ew_first"
+     },
+     "foundation_beam_column": {
+      "value": "column_through",
+      "default": "column_through"
+     },
+     "cross_floor_contacts": {
+      "value": true,
+      "default": true
+     }
+    }
+   },
+   "columns": {
+    "level": "warning",
+    "label_ja": "柱が0本です",
+    "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+   }
+  },
+  "approved_recalc_seconds": 2.1,
+  "approved_scope": {
+   "summary": {
+    "blockers": 0,
+    "reviews": 0,
+    "can_approve": true,
+    "requires_scope_review": false
+   },
+   "blockers": [],
+   "issues": []
+  },
+  "approval": {
+   "attempted": true,
+   "status": 200,
+   "body": null,
+   "with_scope_review": false
+  },
+  "approved_state": {
+   "settings_keys_stored": {},
+   "status": "approved",
+   "calculation_stale": false,
+   "calculation_stale_reason": null,
+   "floors": [
+    {
+     "name": "1F",
+     "elevation": 0.0,
+     "members": 2
+    }
+   ],
+   "bottom_face_policy": {
+    "FS9": null
+   }
+  },
+  "approved_put_settings": {
+   "status": 409,
+   "detail": "{'error': {'code': 'CONFLICT', 'message': 'このプロジェクトは承認（確定）済みのため変更できません。変更するには先に承認を取り消してください（提出済みの数量が黙って動くことを防ぐための制限です）', 'details': {}}}",
+   "settings_after": {}
+  },
+  "approved_readiness": {
+   "items": [
+    {
+     "key": "members",
+     "level": "ok",
+     "label_ja": "部材 2 件"
+    },
+    {
+     "key": "calculation_settings",
+     "level": "ok",
+     "label_ja": "積算の設定"
+    },
+    {
+     "key": "base_slab_candidates",
+     "level": "warning",
+     "label_ja": "底盤の可能性がある床板"
+    },
+    {
+     "key": "openings_missing",
+     "level": "warning",
+     "label_ja": "開口が1件も登録されていません"
+    },
+    {
+     "key": "schedule",
+     "level": "warning",
+     "label_ja": "符号表（断面リスト）が未読込です"
+    },
+    {
+     "key": "drawing_stored",
+     "level": "warning",
+     "label_ja": "図面が保管されていません"
+    }
+   ],
+   "summary": {
+    "errors": 0,
+    "warnings": 4,
+    "ok": 2,
+    "can_calculate": true,
+    "can_approve": true,
+    "requires_scope_review": false
+   },
+   "next_action": "store_drawing",
+   "calculation_settings": {
+    "level": "ok",
+    "label_ja": "積算の設定",
+    "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+    "settings": {
+     "structure_type": {
+      "value": "rahmen",
+      "default": "rahmen"
+     },
+     "same_type_order": {
+      "value": "ew_first",
+      "default": "ew_first"
+     },
+     "foundation_beam_column": {
+      "value": "column_through",
+      "default": "column_through"
+     },
+     "cross_floor_contacts": {
+      "value": true,
+      "default": true
+     }
+    }
+   },
+   "base_slab_candidates": {
+    "level": "warning",
+    "label_ja": "底盤の可能性がある床板",
+    "count": 1,
+    "hint_ja": "地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）",
+    "members": [
+     {
+      "floor_name": "1F",
+      "name": "FS9",
+      "reasons": [
+       "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+       "名前に「FS」を含みます"
+      ]
+     }
+    ]
+   }
+  },
+  "fixture": "fixture.json",
+  "requests": [
+   {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/floors",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/floors",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/calculation/recalc",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "PUT",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "PUT",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/floors/{id}/members",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/calculation/recalc",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/calculation-scope",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/approve",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "PUT",
+    "path": "/api/projects/{id}",
+    "status": 409
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   }
+  ],
+  "finished_at_utc": "2026-11-10T20:36:06.629748+00:00",
+  "passed": true
+ },
+ "reset:before-1366": {
+  "started_at_utc": "2026-11-10T20:40:19.386768+00:00",
+  "label": "before-1366",
+  "actions": [
+   {
+    "bulk_update_null": 1,
+    "updated_count": 1
+   },
+   {
+    "bulk_update_null": 1,
+    "updated_count": 1
+   }
+  ],
+  "checks": [
+   {
+    "check": "P の設定は既定（4 つとも書かれていない）",
+    "passed": true,
+    "detail": {}
+   },
+   {
+    "check": "P は要再計算でない",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "check": "FS1・S1B の底面型枠は自動（NULL）",
+    "passed": true,
+    "detail": {
+     "FS1": null,
+     "S1B": null,
+     "DS1": null,
+     "S2": null
+    }
+   },
+   {
+    "check": "底盤の候補は FS1・S1B",
+    "passed": true,
+    "detail": [
+     "FS1",
+     "S1B"
+    ]
+   },
+   {
+    "check": "高さが同じ階は 1F・1F-B",
+    "passed": true,
+    "detail": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   },
+   {
+    "check": "R の設定は既定で「柱が0本です」が出る",
+    "passed": true,
+    "detail": {
+     "settings": {},
+     "columns": {
+      "level": "warning",
+      "label_ja": "柱が0本です",
+      "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+     }
+    }
+   }
+  ],
+  "before": {
+   "settings_keys_stored": {},
+   "status": null,
+   "calculation_stale": true,
+   "calculation_stale_reason": "部材の更新",
+   "floors": [
+    {
+     "name": "1F",
+     "elevation": 0.0,
+     "members": 4
+    },
+    {
+     "name": "1F-B",
+     "elevation": 0.0,
+     "members": 3
+    },
+    {
+     "name": "2F",
+     "elevation": 3.0,
+     "members": 3
+    }
+   ],
+   "bottom_face_policy": {
+    "FS1": "exclude",
+    "S1B": "include",
+    "DS1": null,
+    "S2": null
+   }
+  },
+  "recalc_seconds": 8.5,
+  "after": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": null,
+     "S1B": null,
+     "DS1": null,
+     "S2": null
+    }
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "base_slab_candidates",
+      "level": "warning",
+      "label_ja": "底盤の可能性がある床板"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "floors_share_elevation",
+      "level": "warning",
+      "label_ja": "高さが同じ階があります"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 2 件（未解決 0 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": true,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "base_slab_candidates": {
+     "level": "warning",
+     "label_ja": "底盤の可能性がある床板",
+     "count": 2,
+     "hint_ja": "地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）",
+     "members": [
+      {
+       "floor_name": "1F",
+       "name": "FS1",
+       "reasons": [
+        "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+        "名前に「FS」を含みます",
+        "上に壁が立っています（W1）"
+       ]
+      },
+      {
+       "floor_name": "1F-B",
+       "name": "S1B",
+       "reasons": [
+        "取込で地盤上の床と判定されています"
+       ]
+      }
+     ]
+    },
+    "floors_share_elevation": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   },
+   "no_column": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "構造の種類の変更",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {}
+   },
+   "no_column_readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 2 件"
+     },
+     {
+      "key": "columns",
+      "level": "warning",
+      "label_ja": "柱が0本です"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 5 件（未解決 3 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "columns": {
+     "level": "warning",
+     "label_ja": "柱が0本です",
+     "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+    }
+   }
+  },
+  "requests": [
+   {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/floors/{id}/members/bulk-update",
+    "status": 200
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/floors/{id}/members/bulk-update",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/calculation/recalc",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   }
+  ],
+  "finished_at_utc": "2026-11-10T20:40:28.754918+00:00",
+  "passed": true
+ },
+ "verify:after-1366": {
+  "at_utc": "2026-11-10T20:42:10.846312+00:00",
+  "label": "after-1366",
+  "main": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "部材の更新",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": "exclude",
+     "S1B": "include",
+     "DS1": null,
+     "S2": null
+    }
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "floors_share_elevation",
+      "level": "warning",
+      "label_ja": "高さが同じ階があります"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 3 件（未解決 1 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "floors_share_elevation": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   }
+  },
+  "approved": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": "approved",
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {
+     "FS9": null
+    }
+   }
+  },
+  "no_column": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "構造の種類の変更",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {}
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 2 件"
+     },
+     {
+      "key": "columns",
+      "level": "warning",
+      "label_ja": "柱が0本です"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 5 件（未解決 3 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "columns": {
+     "level": "warning",
+     "label_ja": "柱が0本です",
+     "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+    }
+   }
+  },
+  "requests": [
+   {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   }
+  ]
+ },
+ "reset:before-1920": {
+  "started_at_utc": "2026-11-10T20:42:11.426934+00:00",
+  "label": "before-1920",
+  "actions": [
+   {
+    "bulk_update_null": 1,
+    "updated_count": 1
+   },
+   {
+    "bulk_update_null": 1,
+    "updated_count": 1
+   }
+  ],
+  "checks": [
+   {
+    "check": "P の設定は既定（4 つとも書かれていない）",
+    "passed": true,
+    "detail": {}
+   },
+   {
+    "check": "P は要再計算でない",
+    "passed": true,
+    "detail": null
+   },
+   {
+    "check": "FS1・S1B の底面型枠は自動（NULL）",
+    "passed": true,
+    "detail": {
+     "FS1": null,
+     "S1B": null,
+     "DS1": null,
+     "S2": null
+    }
+   },
+   {
+    "check": "底盤の候補は FS1・S1B",
+    "passed": true,
+    "detail": [
+     "FS1",
+     "S1B"
+    ]
+   },
+   {
+    "check": "高さが同じ階は 1F・1F-B",
+    "passed": true,
+    "detail": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   },
+   {
+    "check": "R の設定は既定で「柱が0本です」が出る",
+    "passed": true,
+    "detail": {
+     "settings": {},
+     "columns": {
+      "level": "warning",
+      "label_ja": "柱が0本です",
+      "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+     }
+    }
+   }
+  ],
+  "before": {
+   "settings_keys_stored": {},
+   "status": null,
+   "calculation_stale": true,
+   "calculation_stale_reason": "部材の更新",
+   "floors": [
+    {
+     "name": "1F",
+     "elevation": 0.0,
+     "members": 4
+    },
+    {
+     "name": "1F-B",
+     "elevation": 0.0,
+     "members": 3
+    },
+    {
+     "name": "2F",
+     "elevation": 3.0,
+     "members": 3
+    }
+   ],
+   "bottom_face_policy": {
+    "FS1": "exclude",
+    "S1B": "include",
+    "DS1": null,
+    "S2": null
+   }
+  },
+  "recalc_seconds": 6.1,
+  "after": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": null,
+     "S1B": null,
+     "DS1": null,
+     "S2": null
+    }
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "base_slab_candidates",
+      "level": "warning",
+      "label_ja": "底盤の可能性がある床板"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "floors_share_elevation",
+      "level": "warning",
+      "label_ja": "高さが同じ階があります"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 2 件（未解決 0 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": true,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "base_slab_candidates": {
+     "level": "warning",
+     "label_ja": "底盤の可能性がある床板",
+     "count": 2,
+     "hint_ja": "地面に打つ底盤は底面型枠を「計上しない」に、床板として数えるものは「計上する」にすると、この一覧から外れます（基準 第4編第2章第2節 (1)4)②）",
+     "members": [
+      {
+       "floor_name": "1F",
+       "name": "FS1",
+       "reasons": [
+        "案件の床板で最も低く、高さ 0m（1 階の床の高さ）以下にあります（下端 -0.300m）",
+        "名前に「FS」を含みます",
+        "上に壁が立っています（W1）"
+       ]
+      },
+      {
+       "floor_name": "1F-B",
+       "name": "S1B",
+       "reasons": [
+        "取込で地盤上の床と判定されています"
+       ]
+      }
+     ]
+    },
+    "floors_share_elevation": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   },
+   "no_column": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "構造の種類の変更",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {}
+   },
+   "no_column_readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 2 件"
+     },
+     {
+      "key": "columns",
+      "level": "warning",
+      "label_ja": "柱が0本です"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 5 件（未解決 3 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "columns": {
+     "level": "warning",
+     "label_ja": "柱が0本です",
+     "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+    }
+   }
+  },
+  "requests": [
+   {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/floors/{id}/members/bulk-update",
+    "status": 200
+   },
+   {
+    "method": "PATCH",
+    "path": "/api/floors/{id}/members/bulk-update",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "POST",
+    "path": "/api/projects/{id}/calculation/recalc",
+    "status": 202
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/spatial-calc/tasks/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   }
+  ],
+  "finished_at_utc": "2026-11-10T20:42:17.960207+00:00",
+  "passed": true
+ },
+ "verify:after-1920": {
+  "at_utc": "2026-11-10T20:43:27.581103+00:00",
+  "label": "after-1920",
+  "main": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "部材の更新",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 4
+     },
+     {
+      "name": "1F-B",
+      "elevation": 0.0,
+      "members": 3
+     },
+     {
+      "name": "2F",
+      "elevation": 3.0,
+      "members": 3
+     }
+    ],
+    "bottom_face_policy": {
+     "FS1": "exclude",
+     "S1B": "include",
+     "DS1": null,
+     "S2": null
+    }
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 10 件"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "floors_share_elevation",
+      "level": "warning",
+      "label_ja": "高さが同じ階があります"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 3 件（未解決 1 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "floors_share_elevation": {
+     "level": "warning",
+     "label_ja": "高さが同じ階があります",
+     "count": 2,
+     "hint_ja": "これらの階どうしは重なりの判定から外しています。階の高さを確かめてください",
+     "floors": [
+      {
+       "name": "1F",
+       "elevation": 0.0
+      },
+      {
+       "name": "1F-B",
+       "elevation": 0.0
+      }
+     ]
+    }
+   }
+  },
+  "approved": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": "approved",
+    "calculation_stale": false,
+    "calculation_stale_reason": null,
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {
+     "FS9": null
+    }
+   }
+  },
+  "no_column": {
+   "project": {
+    "settings_keys_stored": {},
+    "status": null,
+    "calculation_stale": true,
+    "calculation_stale_reason": "構造の種類の変更",
+    "floors": [
+     {
+      "name": "1F",
+      "elevation": 0.0,
+      "members": 2
+     }
+    ],
+    "bottom_face_policy": {}
+   },
+   "readiness": {
+    "items": [
+     {
+      "key": "calculation_stale",
+      "level": "warning",
+      "label_ja": "数字が古くなっています（要再計算）"
+     },
+     {
+      "key": "members",
+      "level": "ok",
+      "label_ja": "部材 2 件"
+     },
+     {
+      "key": "columns",
+      "level": "warning",
+      "label_ja": "柱が0本です"
+     },
+     {
+      "key": "calculation_settings",
+      "level": "ok",
+      "label_ja": "積算の設定"
+     },
+     {
+      "key": "openings_missing",
+      "level": "warning",
+      "label_ja": "開口が1件も登録されていません"
+     },
+     {
+      "key": "schedule",
+      "level": "warning",
+      "label_ja": "符号表（断面リスト）が未読込です"
+     },
+     {
+      "key": "drawing_stored",
+      "level": "warning",
+      "label_ja": "図面が保管されていません"
+     },
+     {
+      "key": "calculation_scope",
+      "level": "warning",
+      "label_ja": "確定前の確認 5 件（未解決 3 件）"
+     }
+    ],
+    "summary": {
+     "errors": 0,
+     "warnings": 6,
+     "ok": 2,
+     "can_calculate": true,
+     "can_approve": false,
+     "requires_scope_review": true
+    },
+    "next_action": "store_drawing",
+    "calculation_settings": {
+     "level": "ok",
+     "label_ja": "積算の設定",
+     "hint_ja": "構造の種類: ラーメン構造／同じ種類の部材が交わる所: 東西方向の部材を先に計る／基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）／別の階に登録した部材との重なり・接続: 判定する",
+     "settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     }
+    },
+    "columns": {
+     "level": "warning",
+     "label_ja": "柱が0本です",
+     "hint_ja": "壁式構造なら「積算の設定」で壁式構造を選んでください。そうでなければ拾い漏れの可能性があります。図面と見比べてください"
+    }
+   }
+  },
+  "requests": [
+   {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}",
+    "status": 200
+   },
+   {
+    "method": "GET",
+    "path": "/api/projects/{id}/readiness",
+    "status": 200
+   }
+  ]
+ }
+}

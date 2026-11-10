@@ -1,0 +1,109 @@
+{
+ "reconstructed": "1 回目の gates.json は、やり直しの前の照合の失敗時に run_gates.py が上書きして消えた（スクリプトの不具合・直した）。各段の要約は残っていたログ gate-1〜4.log から同じ summarize() で作り直し、終了値と秒数はその実行の背景の出力（{\"step\": …, \"exit_code\": …, \"seconds\": …} の 4 行）から写した",
+ "started_at_utc": "2026-11-10T20:46:31+00:00",
+ "finished_at_utc": "2026-11-10T20:56:05.826682+00:00",
+ "node": "v22.23.4",
+ "worktree_head": "20211d8ab5266f87bae29410962860cfc9e8002a",
+ "worktree_frontend_uncommitted": [],
+ "frontend_dir": "clean-export",
+ "export_check": {
+  "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+  "files": 273,
+  "mismatches": [],
+  "generated_changed_by_earlier_steps": []
+ },
+ "steps": [
+  {
+   "name": "型検査",
+   "attempt": 1,
+   "command": "npx next typegen && npx tsc --noEmit",
+   "exit_code": 0,
+   "seconds": 26.1,
+   "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-1.log",
+   "type_errors": 0,
+   "tail": [
+    "Generating route types...",
+    "✓ Route types generated successfully"
+   ]
+  },
+  {
+   "name": "静的検査",
+   "attempt": 1,
+   "command": "npm run lint",
+   "exit_code": 0,
+   "seconds": 14.4,
+   "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-2.log",
+   "errors": 0,
+   "warnings": 59,
+   "tail": [
+    "For existing projects, migrate to the ESLint CLI:",
+    "npx @next/codemod@canary next-lint-to-eslint-cli ."
+   ]
+  },
+  {
+   "name": "試験（全件）",
+   "attempt": 1,
+   "command": "npm test -- --run",
+   "exit_code": 1,
+   "seconds": 164.4,
+   "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-3.log",
+   "summary": [
+    "Test Files  1 failed | 70 passed | 1 skipped (72)",
+    "Tests  2 failed | 1013 passed | 5 skipped (1020)",
+    "Start at  05:47:13",
+    "Duration  163.53s (transform 12.18s, setup 20.83s, import 55.87s, tests 159.05s, environment 200.07s)"
+   ],
+   "unhandled_mentions": []
+  },
+  {
+   "name": "ビルド",
+   "attempt": 1,
+   "command": "npm run build",
+   "exit_code": 0,
+   "seconds": 120.2,
+   "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-4.log",
+   "summary": [
+    "Generating static pages (0/11) ...",
+    "Generating static pages (2/11)",
+    "Generating static pages (5/11)",
+    "Generating static pages (8/11)",
+    "✓ Generating static pages (11/11)",
+    "├ ƒ /projects/[id]                        118 kB         279 kB",
+    "├ ƒ /projects/[id]/review                17.6 kB         178 kB",
+    "+ First Load JS shared by all             103 kB"
+   ]
+  },
+  {
+   "name": "試験（全件）",
+   "attempt": 2,
+   "command": "npm test -- --run",
+   "exit_code": 0,
+   "seconds": 104.8,
+   "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-5.log",
+   "summary": [
+    "Test Files  71 passed | 1 skipped (72)",
+    "Tests  1015 passed | 5 skipped (1020)",
+    "Start at  05:54:21",
+    "Duration  104.01s (transform 9.00s, setup 12.08s, import 33.02s, tests 124.40s, environment 110.96s)"
+   ],
+   "unhandled_mentions": []
+  }
+ ],
+ "all_zero": true,
+ "retries": [
+  {
+   "started_at_utc": "2026-11-10T20:54:20.281709+00:00",
+   "note": "1 回目は IndependentReviewPreview.adversarial.test.tsx が frontend の外の docs/verification/2026-11-09-independent-review-ui/synthetic-backend-envelopes.json を読むのに、取り出し先に docs が無く ENOENT で 2 件失敗。同じ commit からその docs を足し（72 ファイル・commit との差 0）、試験の段だけやり直し",
+   "export_check": {
+    "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+    "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+    "files": 273,
+    "mismatches": [],
+    "generated_changed_by_earlier_steps": [
+     "frontend/tsconfig.tsbuildinfo"
+    ]
+   }
+  }
+ ]
+}

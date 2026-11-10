@@ -1,0 +1,74 @@
+{
+ "created_at_utc": "2026-11-10T20:57:44.632129+00:00",
+ "base": "http://127.0.0.1:8831",
+ "stack": {
+  "stack_id": "c78115d5",
+  "commit": "20211d8ab5266f87bae29410962860cfc9e8002a"
+ },
+ "main": {
+  "id": "76cce9b0-5970-435b-9118-d36ef47a18e8",
+  "name": "画面確認 積算の設定と底盤（合成）",
+  "default_floor": {
+   "name": "1F",
+   "elevation": 0.0
+  },
+  "floors": {
+   "1F": "41985299-3ef1-44b9-bcb8-c2cbb562fd6e",
+   "1F-B": "24410064-6509-459d-972f-2606525e69e3",
+   "2F": "8b02a42f-5033-48f2-a738-ade49f9ba323"
+  },
+  "members": {
+   "FS1": "37512c2c-e7c7-4b92-99a9-a3355ccb45b6",
+   "W1": "78d9f663-2d50-4f6e-a1b7-1d7e3086260f",
+   "C1": "3287ae41-bc18-4f67-913a-8d473caa0394",
+   "C2": "639d9c09-639e-4284-a0f1-16da6bed5c5a",
+   "GB1": "415e974d-d281-47a6-9633-7de72427dff3",
+   "S1B": "5d64915e-8349-4c03-83c0-e2e18036bc9e",
+   "DS1": "0165a1ba-c6f7-4c2d-84d1-b0c066f4936d",
+   "S2": "d0936bb1-fb02-49a6-9a8f-6d62d0948ecc",
+   "G1": "04c6db97-b676-4288-b5a0-b371760e6dab",
+   "W2": "9d386e55-b515-428f-a631-573ca2799620"
+  }
+ },
+ "approved": {
+  "id": "1e132af3-0713-4dcf-b394-312030bbbb71",
+  "name": "画面確認 承認済み（合成）",
+  "default_floor": {
+   "name": "1F",
+   "elevation": 0.0
+  },
+  "floors": {
+   "1F": "81c8d237-6105-466c-b3b7-8afd77875473"
+  },
+  "members": {
+   "FS9": "4595f366-9a04-4946-9315-e4f884061fcb",
+   "C9": "c038b9ce-a265-4a6a-84e9-f38fd3602300"
+  }
+ },
+ "approved_ok": true,
+ "no_column": {
+  "id": "02404128-5d3d-47a6-bc1c-a6740898428b",
+  "name": "画面確認 柱の無い案件（合成）",
+  "default_floor": {
+   "name": "1F",
+   "elevation": 0.0
+  },
+  "floors": {
+   "1F": "6ce9b4aa-b6fe-4c3b-a685-af8e878d9992"
+  },
+  "members": {
+   "WR1": "69c48686-adbe-4fa1-85ff-cce27ef637e7",
+   "WR2": "896f6922-7562-479f-92f5-254291882abd"
+  }
+ },
+ "candidates": [
+  "FS1",
+  "S1B"
+ ],
+ "defaults": {
+  "structure_type": "rahmen",
+  "same_type_order": "ew_first",
+  "foundation_beam_column": "column_through",
+  "cross_floor_contacts": true
+ }
+}

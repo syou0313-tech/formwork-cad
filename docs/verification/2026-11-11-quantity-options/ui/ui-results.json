@@ -1,0 +1,361 @@
+{
+ "made_at_utc": "2026-11-10T20:59:01.165179+00:00",
+ "image": {
+  "tag": "formwork-cad-frontend:quantity-options-20211d8",
+  "image_id": "sha256:61652cab9108238cee0e5aeebd22914d9710878649f8779228a0d83e2b0dd124",
+  "created": "2026-11-11T05:33:38.011802103+09:00",
+  "size_bytes": 328593972,
+  "compose_labels": "null",
+  "build": {
+   "command": "docker build --progress=plain -t formwork-cad-frontend:quantity-options-20211d8 <作業用の場所>/fwqo-ui-src-20211d8/frontend",
+   "build_args": null,
+   "dockerfile": "frontend/Dockerfile（compose の frontend と同じ文脈・Dockerfile）",
+   "started": "2026-11-11T05:30:02+09:00",
+   "finished": "2026-11-11T05:33:43+09:00",
+   "steps": [
+    "#10 [builder 6/7] COPY . .",
+    "#11 [builder 7/7] RUN npm run build",
+    "#12 [runner 3/5] COPY --from=builder /app/public ./public",
+    "#13 [runner 4/5] COPY --from=builder /app/.next/standalone ./",
+    "#14 [runner 5/5] COPY --from=builder /app/.next/static ./.next/static",
+    "#5 [builder 1/7] FROM docker.io/library/node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202",
+    "#6 [builder 2/7] WORKDIR /app",
+    "#7 [builder 3/7] RUN apk add --no-cache python3 make g++ cairo-dev pango-dev jpeg-dev giflib-dev pixman-dev",
+    "#8 [builder 4/7] COPY package*.json ./",
+    "#9 [builder 5/7] RUN npm ci"
+   ],
+   "cached_step_ids": [
+    "#12",
+    "#6",
+    "#7",
+    "#8",
+    "#9"
+   ],
+   "next_build_summary": [
+    "✓ Compiled successfully in 51s",
+    "✓ Generating static pages (11/11)",
+    "├ ƒ /projects/[id]                        118 kB         279 kB",
+    "├ ƒ /projects/[id]/review                17.6 kB         178 kB"
+   ],
+   "exit_code": 0
+  },
+  "source": {
+   "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+   "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+   "export": "git archive 20211d8 frontend を作業用の場所へ展開（worktree は他の担当が並行で編集することがあるため）",
+   "exported_files": 273,
+   "blob_mismatches_vs_commit": 0,
+   "worktree_head_at_build": "20211d8ab5266f87bae29410962860cfc9e8002a",
+   "worktree_frontend_tree_at_build": "57e2837e73297bbe217908549c53a174c461c861",
+   "worktree_frontend_uncommitted_at_build": 0
+  },
+  "container": {
+   "name": "fwqo-ui-frontend",
+   "image_id": "sha256:61652cab9108238cee0e5aeebd22914d9710878649f8779228a0d83e2b0dd124",
+   "build_id": "Ty5WNjo932P7Sab3KYU0E",
+   "next_version": "15.5.29",
+   "next_version_in_lock": "15.5.29",
+   "network": "fwqo-stack-7010f5e8-int（isolated_stack の内部ネットワーク・外へ出られない）",
+   "add_host": "backend → API コンテナの内部ネットワークの IP（Next の rewrites が /api/* を http://backend:8000 へ中継）",
+   "published_ports": "{\"3000/tcp\":null}",
+   "env": [
+    "NEXT_PUBLIC_API_URL=http://localhost:8800",
+    "BACKEND_URL=http://backend:8000",
+    "BACKEND_INTERNAL_URL=http://backend:8000"
+   ],
+   "limits": {
+    "memory": "1536m（compose の mem_limit と同じ）",
+    "cpus": 1
+   },
+   "outbound_check": "wget: can't connect to remote host (1.1.1.1): Network unreachable\nrc=1",
+   "host_to_login_status": 200,
+   "host_to_api_health_via_rewrite": "healthy"
+  }
+ },
+ "stack": {
+  "up_commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "up_image_ids": {
+   "backend": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+   "db": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+   "redis": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+  },
+  "alembic_at_head": true,
+  "worker_ping": {
+   "celery@b78e181c6758": {
+    "ok": "pong"
+   }
+  },
+  "down_clean": true
+ },
+ "data": {
+  "seed": {
+   "passed": true,
+   "checks": 13,
+   "failed": []
+  },
+  "reset:before-1366": {
+   "passed": true,
+   "checks": 6,
+   "failed": []
+  },
+  "reset:before-1920": {
+   "passed": true,
+   "checks": 6,
+   "failed": []
+  }
+ },
+ "browser": {
+  "1366": {
+   "exit_code": 0,
+   "checks": 19,
+   "failed": [],
+   "page_errors": 0,
+   "unexpected_writes": 0,
+   "allowed_writes": [
+    "POST /api/auth/login（ログイン）",
+    "PUT /api/projects/{P}（積算の設定の保存）",
+    "PUT /api/projects/{P}（既定に戻す）",
+    "PATCH /api/floors/{1F}/members/bulk-update（底盤の 1 クリック（チップ・exclude））",
+    "PATCH /api/floors/{1F-B}/members/bulk-update（床板の 1 クリック（チップ・include））",
+    "PATCH /api/members/{FS1}（プロパティ欄の底面型枠（FS1））",
+    "PATCH /api/members/{S1B}（プロパティ欄の底面型枠（S1B））",
+    "PATCH /api/floors/{1F}/members/bulk-update（底盤の 1 クリック（読取確認・exclude））",
+    "PATCH /api/floors/{1F-B}/members/bulk-update（床板の 1 クリック（読取確認・include））",
+    "PUT /api/projects/{R}（積算の設定の保存（壁式構造））",
+    "PUT /api/projects/{R}（既定に戻す（構造の種類））"
+   ],
+   "api_4xx_5xx": [],
+   "external_blocked": 0,
+   "source_unchanged": true,
+   "image_source": {
+    "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+    "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+    "dir": "clean-export",
+    "matches_commit": true
+   },
+   "screenshots": [
+    "cad-initial-1366.png",
+    "chips-1366.png",
+    "settings-default-1366.png",
+    "settings-saved-1366.png",
+    "cad-stale-1366.png",
+    "chips-stale-1366.png",
+    "settings-reset-1366.png",
+    "chips-after-exclude-1366.png",
+    "chips-after-include-1366.png",
+    "property-exclude-1366.png",
+    "property-auto-1366.png",
+    "property-include-1366.png",
+    "property-dom-1366.png",
+    "review-candidates-1366.png",
+    "review-after-exclude-1366.png",
+    "review-floor-1fb-1366.png",
+    "review-after-include-1366.png",
+    "approved-settings-1366.png",
+    "approved-chips-1366.png",
+    "no-column-rahmen-1366.png",
+    "no-column-wall-1366.png"
+   ]
+  },
+  "1920": {
+   "exit_code": 0,
+   "checks": 19,
+   "failed": [],
+   "page_errors": 0,
+   "unexpected_writes": 0,
+   "allowed_writes": [
+    "POST /api/auth/login（ログイン）",
+    "PUT /api/projects/{P}（積算の設定の保存）",
+    "PUT /api/projects/{P}（既定に戻す）",
+    "PATCH /api/floors/{1F}/members/bulk-update（底盤の 1 クリック（チップ・exclude））",
+    "PATCH /api/floors/{1F-B}/members/bulk-update（床板の 1 クリック（チップ・include））",
+    "PATCH /api/members/{FS1}（プロパティ欄の底面型枠（FS1））",
+    "PATCH /api/members/{S1B}（プロパティ欄の底面型枠（S1B））",
+    "PATCH /api/floors/{1F}/members/bulk-update（底盤の 1 クリック（読取確認・exclude））",
+    "PATCH /api/floors/{1F-B}/members/bulk-update（床板の 1 クリック（読取確認・include））",
+    "PUT /api/projects/{R}（積算の設定の保存（壁式構造））",
+    "PUT /api/projects/{R}（既定に戻す（構造の種類））"
+   ],
+   "api_4xx_5xx": [],
+   "external_blocked": 0,
+   "source_unchanged": true,
+   "image_source": {
+    "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+    "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+    "dir": "clean-export",
+    "matches_commit": true
+   },
+   "screenshots": [
+    "cad-initial-1920.png",
+    "chips-1920.png",
+    "settings-default-1920.png",
+    "settings-saved-1920.png",
+    "cad-stale-1920.png",
+    "chips-stale-1920.png",
+    "settings-reset-1920.png",
+    "chips-after-exclude-1920.png",
+    "chips-after-include-1920.png",
+    "property-exclude-1920.png",
+    "property-auto-1920.png",
+    "property-include-1920.png",
+    "property-dom-1920.png",
+    "review-candidates-1920.png",
+    "review-after-exclude-1920.png",
+    "review-floor-1fb-1920.png",
+    "review-after-include-1920.png",
+    "approved-settings-1920.png",
+    "approved-chips-1920.png",
+    "no-column-rahmen-1920.png",
+    "no-column-wall-1920.png"
+   ]
+  }
+ },
+ "gates": {
+  "reconstructed": "1 回目の gates.json は、やり直しの前の照合の失敗時に run_gates.py が上書きして消えた（スクリプトの不具合・直した）。各段の要約は残っていたログ gate-1〜4.log から同じ summarize() で作り直し、終了値と秒数はその実行の背景の出力（{\"step\": …, \"exit_code\": …, \"seconds\": …} の 4 行）から写した",
+  "started_at_utc": "2026-11-10T20:46:31+00:00",
+  "finished_at_utc": "2026-11-10T20:56:05.826682+00:00",
+  "node": "v22.23.4",
+  "worktree_head": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "worktree_frontend_uncommitted": [],
+  "frontend_dir": "clean-export",
+  "export_check": {
+   "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+   "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+   "files": 273,
+   "mismatches": [],
+   "generated_changed_by_earlier_steps": []
+  },
+  "steps": [
+   {
+    "name": "型検査",
+    "attempt": 1,
+    "command": "npx next typegen && npx tsc --noEmit",
+    "exit_code": 0,
+    "seconds": 26.1,
+    "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-1.log",
+    "type_errors": 0,
+    "tail": [
+     "Generating route types...",
+     "✓ Route types generated successfully"
+    ]
+   },
+   {
+    "name": "静的検査",
+    "attempt": 1,
+    "command": "npm run lint",
+    "exit_code": 0,
+    "seconds": 14.4,
+    "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-2.log",
+    "errors": 0,
+    "warnings": 59,
+    "tail": [
+     "For existing projects, migrate to the ESLint CLI:",
+     "npx @next/codemod@canary next-lint-to-eslint-cli ."
+    ]
+   },
+   {
+    "name": "試験（全件）",
+    "attempt": 1,
+    "command": "npm test -- --run",
+    "exit_code": 1,
+    "seconds": 164.4,
+    "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-3.log",
+    "summary": [
+     "Test Files  1 failed | 70 passed | 1 skipped (72)",
+     "Tests  2 failed | 1013 passed | 5 skipped (1020)",
+     "Start at  05:47:13",
+     "Duration  163.53s (transform 12.18s, setup 20.83s, import 55.87s, tests 159.05s, environment 200.07s)"
+    ],
+    "unhandled_mentions": []
+   },
+   {
+    "name": "ビルド",
+    "attempt": 1,
+    "command": "npm run build",
+    "exit_code": 0,
+    "seconds": 120.2,
+    "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-4.log",
+    "summary": [
+     "Generating static pages (0/11) ...",
+     "Generating static pages (2/11)",
+     "Generating static pages (5/11)",
+     "Generating static pages (8/11)",
+     "✓ Generating static pages (11/11)",
+     "├ ƒ /projects/[id]                        118 kB         279 kB",
+     "├ ƒ /projects/[id]/review                17.6 kB         178 kB",
+     "+ First Load JS shared by all             103 kB"
+    ]
+   },
+   {
+    "name": "試験（全件）",
+    "attempt": 2,
+    "command": "npm test -- --run",
+    "exit_code": 0,
+    "seconds": 104.8,
+    "log": "/tmp/claude-1000/-home-syou/1c1a541b-6762-413b-b035-2c822ee7e6a4/scratchpad/fwqo-ui-gate-logs/gate-5.log",
+    "summary": [
+     "Test Files  71 passed | 1 skipped (72)",
+     "Tests  1015 passed | 5 skipped (1020)",
+     "Start at  05:54:21",
+     "Duration  104.01s (transform 9.00s, setup 12.08s, import 33.02s, tests 124.40s, environment 110.96s)"
+    ],
+    "unhandled_mentions": []
+   }
+  ],
+  "all_zero": true,
+  "retries": [
+   {
+    "started_at_utc": "2026-11-10T20:54:20.281709+00:00",
+    "note": "1 回目は IndependentReviewPreview.adversarial.test.tsx が frontend の外の docs/verification/2026-11-09-independent-review-ui/synthetic-backend-envelopes.json を読むのに、取り出し先に docs が無く ENOENT で 2 件失敗。同じ commit からその docs を足し（72 ファイル・commit との差 0）、試験の段だけやり直し",
+    "export_check": {
+     "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+     "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+     "files": 273,
+     "mismatches": [],
+     "generated_changed_by_earlier_steps": [
+      "frontend/tsconfig.tsbuildinfo"
+     ]
+    }
+   }
+  ]
+ },
+ "totals": {
+  "checks": 38,
+  "failed": 0,
+  "page_errors": 0,
+  "unexpected_writes": 0,
+  "allowed_writes": 22,
+  "api_4xx_5xx": 0,
+  "external_blocked": 0
+ },
+ "regression": {
+  "exit_code": 0,
+  "checks": 8,
+  "failed": [],
+  "page_errors": 0,
+  "unexpected_writes": 0,
+  "api_4xx_5xx": [],
+  "non_get_requests": [
+   {
+    "width": 1366,
+    "step": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+    "method": "POST",
+    "path": "/api/auth/login",
+    "allowed": "ログイン"
+   },
+   {
+    "width": 1920,
+    "step": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+    "method": "POST",
+    "path": "/api/auth/login",
+    "allowed": "ログイン"
+   }
+  ],
+  "source_unchanged": true,
+  "matches_commit": true,
+  "stack": {
+   "up_commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+   "down_clean": true
+  }
+ }
+}

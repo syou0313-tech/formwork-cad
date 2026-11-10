@@ -184,6 +184,10 @@ registered = inspect.registered() or {}
 result = {"nodes": len(pong), "pong": bool(pong) and all(v.get("ok") == "pong" for item in pong for v in item.values()),
           "queues": sorted({q["name"] for qs in queues.values() for q in qs}),
           "registered": sorted({t.split(" ")[0] for ts in registered.values() for t in ts})}
+# 仕事の数は、確認の空の依頼を送る前に数える（送った後だと、その依頼が終わりの反映前に「実行中」と数えられる）
+for method in ("active", "reserved", "scheduled"):
+    rows = getattr(inspect, method)() or {}
+    result[method] = sum(len(v) for v in rows.values())
 started = time.monotonic()
 task = celery_app.send_task("celery.backend_cleanup")
 task.get(timeout=30)
@@ -192,9 +196,6 @@ result["roundtrip_seconds"] = round(time.monotonic() - started, 2)
 task.forget()
 client = Redis.from_url(celery_app.conf.broker_url)
 result["result_keys_left"] = int(client.exists("celery-task-meta-" + task.id))
-for method in ("active", "reserved", "scheduled"):
-    rows = getattr(inspect, method)() or {}
-    result[method] = sum(len(v) for v in rows.values())
 print(json.dumps(result))
 '''
     return json.loads(command(["docker", "exec", "-i", "formwork-backend-dev", "python", "-"], input=code).splitlines()[-1])

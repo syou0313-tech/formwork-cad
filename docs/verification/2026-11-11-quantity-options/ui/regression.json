@@ -1,0 +1,159 @@
+{
+  "started_at": "2026-11-10T20:57:45.272Z",
+  "source_commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "source_hashes": {
+    "app/projects/[id]/page.tsx": "5d68073ae410659f51c7a04b9d54241c6b4e933cf40defc968b941f3b64bd089",
+    "app/admin/page.tsx": "0813a386721123ace20892c9139c2e5655f0589abd561c9a7469e3a09ca6b5b1",
+    "components/spreadsheet/BottomFormworkPanel.tsx": "1bce85cc827045b2a104e9c9c1ae7a09def4dd7d9edf5556949a5eed0be50ba9",
+    "components/SpreadsheetPanel.tsx": "2d9fc474617fdc31acbb3c19aaebdfde4f221fea1c739d424b81916585c196cd",
+    "components/Sidebar.tsx": "e93fe0d2474c03eaebc2aaec9e4e9b5c301fc956039cef7a2ff6d526392184dc",
+    "services/api.ts": "dc7f4c73505caf5a279702f4a7637ae9d8008b2bc23d3cff077b51eaded0d0c5",
+    "middleware.ts": "96955794273a5a91cbdb44d5508027e982730a699ea3c96c1a7051a5f45dd629"
+  },
+  "checks": [
+    {
+      "width": 1366,
+      "name": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+      "passed": true,
+      "ms": 11285,
+      "detail": null
+    },
+    {
+      "width": 1366,
+      "name": "底受けタブ（数量を作らず、保存された計算の内訳を読む）",
+      "passed": true,
+      "ms": 661,
+      "detail": {
+        "text": "底受け面積（㎡） 採用計算の下面内訳（安全係数適用前）。側面・上面を除きます。 再読み込み 案件全体合計：108.00 ㎡ 絞込合計：108.00 ㎡ 全ての階 1F 1F-B 2F 全ての部材種別 柱 土間 大梁 スラブ 壁 階別（種別絞込前）： 1F 合計：36.00 ㎡ 1F-B 合計：37.44 ㎡ 2F 合計：34.56 ㎡ 階 種別 符号・図面で確認 底受け面積（㎡） 状態・内訳 1F 柱 C1 0.00 計算済み・対象外 この部材は下面を計上しません 面積の内訳 1F 柱 C2 0.00 計算済み・対象外 この部材は下面を計上しません 面積の内訳 1F-B 土間 DS1 0.00"
+      }
+    },
+    {
+      "width": 1366,
+      "name": "取込の画面を開いて閉じる（送らない）",
+      "passed": true,
+      "ms": 716,
+      "detail": null
+    },
+    {
+      "width": 1366,
+      "name": "/admin の統計と AI の設定（読むだけ）",
+      "passed": true,
+      "ms": 2833,
+      "detail": null
+    },
+    {
+      "width": 1920,
+      "name": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+      "passed": true,
+      "ms": 8377,
+      "detail": null
+    },
+    {
+      "width": 1920,
+      "name": "底受けタブ（数量を作らず、保存された計算の内訳を読む）",
+      "passed": true,
+      "ms": 775,
+      "detail": {
+        "text": "底受け面積（㎡） 採用計算の下面内訳（安全係数適用前）。側面・上面を除きます。 再読み込み 案件全体合計：108.00 ㎡ 絞込合計：108.00 ㎡ 全ての階 1F 1F-B 2F 全ての部材種別 柱 土間 大梁 スラブ 壁 階別（種別絞込前）： 1F 合計：36.00 ㎡ 1F-B 合計：37.44 ㎡ 2F 合計：34.56 ㎡ 階 種別 符号・図面で確認 底受け面積（㎡） 状態・内訳 1F 柱 C1 0.00 計算済み・対象外 この部材は下面を計上しません 面積の内訳 1F 柱 C2 0.00 計算済み・対象外 この部材は下面を計上しません 面積の内訳 1F-B 土間 DS1 0.00"
+      }
+    },
+    {
+      "width": 1920,
+      "name": "取込の画面を開いて閉じる（送らない）",
+      "passed": true,
+      "ms": 651,
+      "detail": null
+    },
+    {
+      "width": 1920,
+      "name": "/admin の統計と AI の設定（読むだけ）",
+      "passed": true,
+      "ms": 1080,
+      "detail": null
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "non_get_requests": [
+    {
+      "width": 1366,
+      "step": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "allowed": "ログイン"
+    },
+    {
+      "width": 1920,
+      "step": "ログインして CAD 画面（部材一覧・入力確認のボタン）",
+      "method": "POST",
+      "path": "/api/auth/login",
+      "allowed": "ログイン"
+    }
+  ],
+  "unexpected_writes": [],
+  "external_blocked": [],
+  "intercepted_font_styles": 6,
+  "api_failures": [],
+  "api_response_count": 32,
+  "overflow": [
+    {
+      "width": 1366,
+      "scene": "CAD 画面",
+      "scrollWidth": 1366,
+      "innerWidth": 1366,
+      "ok": true
+    },
+    {
+      "width": 1366,
+      "scene": "底受けタブ",
+      "scrollWidth": 1366,
+      "innerWidth": 1366,
+      "ok": true
+    },
+    {
+      "width": 1366,
+      "scene": "/admin",
+      "scrollWidth": 1366,
+      "innerWidth": 1366,
+      "ok": true
+    },
+    {
+      "width": 1920,
+      "scene": "CAD 画面",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "ok": true
+    },
+    {
+      "width": 1920,
+      "scene": "底受けタブ",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "ok": true
+    },
+    {
+      "width": 1920,
+      "scene": "/admin",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "ok": true
+    }
+  ],
+  "screenshots": [
+    "regress-cad-1366.png",
+    "regress-bottom-1366.png",
+    "regress-import-1366.png",
+    "regress-admin-1366.png",
+    "regress-admin-ai-1366.png",
+    "regress-cad-1920.png",
+    "regress-bottom-1920.png",
+    "regress-import-1920.png",
+    "regress-admin-1920.png",
+    "regress-admin-ai-1920.png"
+  ],
+  "customer_data_used": false,
+  "source_unchanged": true,
+  "matches_commit": true,
+  "exit_code": 0,
+  "finished_at": "2026-11-10T20:58:12.257Z"
+}

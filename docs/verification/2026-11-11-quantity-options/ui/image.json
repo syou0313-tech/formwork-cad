@@ -1,0 +1,72 @@
+{
+ "tag": "formwork-cad-frontend:quantity-options-20211d8",
+ "image_id": "sha256:61652cab9108238cee0e5aeebd22914d9710878649f8779228a0d83e2b0dd124",
+ "created": "2026-11-11T05:33:38.011802103+09:00",
+ "size_bytes": 328593972,
+ "compose_labels": "null",
+ "build": {
+  "command": "docker build --progress=plain -t formwork-cad-frontend:quantity-options-20211d8 <作業用の場所>/fwqo-ui-src-20211d8/frontend",
+  "build_args": null,
+  "dockerfile": "frontend/Dockerfile（compose の frontend と同じ文脈・Dockerfile）",
+  "started": "2026-11-11T05:30:02+09:00",
+  "finished": "2026-11-11T05:33:43+09:00",
+  "steps": [
+   "#10 [builder 6/7] COPY . .",
+   "#11 [builder 7/7] RUN npm run build",
+   "#12 [runner 3/5] COPY --from=builder /app/public ./public",
+   "#13 [runner 4/5] COPY --from=builder /app/.next/standalone ./",
+   "#14 [runner 5/5] COPY --from=builder /app/.next/static ./.next/static",
+   "#5 [builder 1/7] FROM docker.io/library/node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202",
+   "#6 [builder 2/7] WORKDIR /app",
+   "#7 [builder 3/7] RUN apk add --no-cache python3 make g++ cairo-dev pango-dev jpeg-dev giflib-dev pixman-dev",
+   "#8 [builder 4/7] COPY package*.json ./",
+   "#9 [builder 5/7] RUN npm ci"
+  ],
+  "cached_step_ids": [
+   "#12",
+   "#6",
+   "#7",
+   "#8",
+   "#9"
+  ],
+  "next_build_summary": [
+   "✓ Compiled successfully in 51s",
+   "✓ Generating static pages (11/11)",
+   "├ ƒ /projects/[id]                        118 kB         279 kB",
+   "├ ƒ /projects/[id]/review                17.6 kB         178 kB"
+  ],
+  "exit_code": 0
+ },
+ "source": {
+  "commit": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "frontend_tree": "57e2837e73297bbe217908549c53a174c461c861",
+  "export": "git archive 20211d8 frontend を作業用の場所へ展開（worktree は他の担当が並行で編集することがあるため）",
+  "exported_files": 273,
+  "blob_mismatches_vs_commit": 0,
+  "worktree_head_at_build": "20211d8ab5266f87bae29410962860cfc9e8002a",
+  "worktree_frontend_tree_at_build": "57e2837e73297bbe217908549c53a174c461c861",
+  "worktree_frontend_uncommitted_at_build": 0
+ },
+ "container": {
+  "name": "fwqo-ui-frontend",
+  "image_id": "sha256:61652cab9108238cee0e5aeebd22914d9710878649f8779228a0d83e2b0dd124",
+  "build_id": "Ty5WNjo932P7Sab3KYU0E",
+  "next_version": "15.5.29",
+  "next_version_in_lock": "15.5.29",
+  "network": "fwqo-stack-7010f5e8-int（isolated_stack の内部ネットワーク・外へ出られない）",
+  "add_host": "backend → API コンテナの内部ネットワークの IP（Next の rewrites が /api/* を http://backend:8000 へ中継）",
+  "published_ports": "{\"3000/tcp\":null}",
+  "env": [
+   "NEXT_PUBLIC_API_URL=http://localhost:8800",
+   "BACKEND_URL=http://backend:8000",
+   "BACKEND_INTERNAL_URL=http://backend:8000"
+  ],
+  "limits": {
+   "memory": "1536m（compose の mem_limit と同じ）",
+   "cpus": 1
+  },
+  "outbound_check": "wget: can't connect to remote host (1.1.1.1): Network unreachable\nrc=1",
+  "host_to_login_status": 200,
+  "host_to_api_health_via_rewrite": "healthy"
+ }
+}
