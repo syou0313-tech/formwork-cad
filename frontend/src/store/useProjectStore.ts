@@ -8,7 +8,7 @@ import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { memberFieldLabel } from '@/constants/memberFieldLabels';
-import type { MemberInputStatus, CalculationCompletion } from '@/types/inputReview';
+import type { MemberInputStatus, CalculationCompletion, MemberEvidenceResolution } from '@/types/inputReview';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
 import {
     applyChanges, expectedFor, GEOMETRY_FIELDS, historyValues, memberDiff, sendableChanges,
@@ -188,6 +188,8 @@ interface ProjectState {
     calculationResult: CalculationResult | null;
     setCalculationMode: (mode: 'standard' | 'net' | 'diff') => void;
     fetchCalculation: (projectId?: string) => Promise<void>;
+    /** 図面照合保存後の数量表示と進行中の古い読取だけを失効する。永続値は変えない。 */
+    invalidateCalculation: (projectId: string) => boolean;
     /** 再取得できたかを返す。更新API成功後の表示同期失敗を成功扱いしないために使う。 */
     fetchProject: (
         projectId: string,
@@ -214,6 +216,7 @@ interface ProjectState {
      * 保存できた時だけサーバーの部材を返す。
      */
     submitMemberReview: (memberId: string, updates: Partial<Member>, options: { confirm: boolean; seen?: MemberReviewSeen }) => Promise<Member | null>;
+    resolveMemberEvidence: (memberId: string, resolutions: MemberEvidenceResolution[], expectedFingerprint: string) => Promise<Member | null>;
     /** 案件の「要再計算」状態だけを取り直す（部材は差し替えない） */
     refreshProjectStatus: () => Promise<void>;
     /** 全件保存できれば true（対象なし・ロックの除外は失敗に数えない）。理由はストアが通知する */
@@ -425,11 +428,13 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
     // 取得の応答が、取得を始めた後に確定した保存を古い値で戻さないように、確定の順番を控える
     const savedEpochs = new Map<string, number>();
     let saveEpoch = 0;
+    let calculationReadGeneration = 0;
     let historySeq = 0;
     let conflictSeq = 0;
     let statusInFlight = false;
     let statusAgain = false;
     const geometryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    const evidenceInFlight = new Set<string>();
 
     const locate = (memberId: string): { member: Member; floorId: string } | null => {
         for (const floor of get().currentProject?.floors ?? []) {
@@ -555,7 +560,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         revertToBaseline(ids);
         const projectId = get().currentProject?.id;
         // 拒否の理由（承認済み・ロック）が部材以外にも及ぶので案件ごと取り直す
-        if (projectId && options.refetch !== false) await get().fetchProject(projectId);
+        if (projectId && options.refetch !== false) await get().fetchProject(projectId, { onlyIfCurrent: true });
         return { conflict: false };
     };
 
@@ -605,6 +610,10 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         if (!confirm && Object.keys(changes).length === 0) return member;
         historySeq += 1;
         const seq = historySeq;
+        let inScope = true;
+        const unsubscribe = useProjectStore.subscribe(state => {
+            if (state.currentProject?.id !== project.id) inScope = false;
+        });
 
         interface ReviewOutcome { saved?: Member; error?: unknown; sent: SentPayload }
         let result: Member | null = null;
@@ -631,6 +640,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 }
             },
             async outcome => {
+                if (!inScope) return;
                 if (outcome.saved?.id) {
                     applyServerMembers([outcome.saved]);
                     afterSaved([changes]);
@@ -659,8 +669,75 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             },
         );
         showOptimistic([{ memberId, changes }]);
-        await promise;
-        return result;
+        try {
+            await promise;
+            return inScope ? result : null;
+        } finally { unsubscribe(); }
+    };
+
+    /** 根拠は保存済み入力に対して別要求で登録する。寸法変更や一般チェックとの同送はしない。 */
+    const resolveMemberEvidence = async (
+        memberId: string, resolutions: MemberEvidenceResolution[], expectedFingerprint: string,
+    ): Promise<Member | null> => {
+        const project = get().currentProject;
+        const found = locate(memberId);
+        if (!project || !found || !expectedFingerprint || !resolutions.length
+            || found.member.is_deleted || found.member.is_locked || project.settings?.status === 'approved'
+            || evidenceInFlight.has(memberId)) return null;
+        evidenceInFlight.add(memberId);
+        let inScope = true;
+        const unsubscribe = useProjectStore.subscribe(state => {
+            if (state.currentProject?.id !== project.id) inScope = false;
+        });
+        let result: Member | null = null;
+        try {
+            await queue.runExclusive<{ saved?: Member; error?: unknown }>(
+                [{ id: memberId, changes: {}, baseline: found.member }],
+                async () => {
+                    if (!inScope) return { value: {} };
+                    try {
+                        const response = await membersApi.patch(memberId, {
+                            changes: {}, expected: {}, expected_input_fingerprint: expectedFingerprint,
+                            evidence_resolutions: resolutions,
+                        });
+                        const saved = response.data as Member;
+                        return { value: { saved }, members: saved?.id === memberId ? [saved] : [] };
+                    } catch (error) { return { value: { error } }; }
+                },
+                async outcome => {
+                    if (!inScope) return;
+                    const saved = outcome.saved;
+                    if (saved?.id === memberId) {
+                        applyServerMembers([saved]);
+                        const review = saved.input_status?.evidence_review;
+                        const accepted = review?.context_fingerprint === expectedFingerprint
+                            && resolutions.every(item => review.issues.some(issue =>
+                                issue.id === item.issue_id && issue.resolved && issue.state === 'resolved'
+                                && issue.resolution?.note === item.note
+                                && issue.resolution?.source_drawing_id === item.source_drawing_id
+                                && issue.resolution?.source_page === item.source_page));
+                        if (!accepted) {
+                            notifyApiError(new Error('項目別根拠の登録を確認できませんでした。保存状態を再確認してください。'));
+                            return;
+                        }
+                        afterSaved([{ properties: {} }]);
+                        get().invalidateCalculation(project.id);
+                        void get().fetchCalculation(project.id);
+                        result = saved;
+                        return;
+                    }
+                    await handleSaveFailure(
+                        [{ memberId, memberName: found.member.name, changes: {} }],
+                        outcome.error ?? new Error('項目別根拠を登録できませんでした。'),
+                        { label: '項目別根拠の登録', allowOverwrite: false, refetch: false },
+                    );
+                },
+            );
+            return inScope ? result : null;
+        } finally {
+            unsubscribe();
+            evidenceInFlight.delete(memberId);
+        }
     };
 
     const pushHistory = (entry: MemberHistoryEntry) => {
@@ -981,21 +1058,32 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             void get().fetchCalculation();
         },
 
+        invalidateCalculation: (projectId) => {
+            const project = get().currentProject;
+            if (!project || project.id !== projectId) return false;
+            ++calculationReadGeneration;
+            // 既存入力や数量を変えず、独立読取の底受けパネルにも再取得を知らせる。
+            set({ currentProject: { ...project }, calculationResult: null, isLoading: false });
+            return true;
+        },
+
         fetchCalculation: async (projectId) => {
             const state = get();
             const requestedProjectId = projectId ?? state.currentProject?.id;
             if (!requestedProjectId) return;
             const requestedMode = state.calculationMode;
+            const requestedGeneration = calculationReadGeneration;
             const isCurrentRequestScope = () => {
                 const current = get();
                 return current.currentProject?.id === requestedProjectId
-                    && current.calculationMode === requestedMode;
+                    && current.calculationMode === requestedMode
+                    && calculationReadGeneration === requestedGeneration;
             };
 
             try {
                 set({ isLoading: true });
                 const res = await calculationApi.get(requestedProjectId, requestedMode);
-                // 案件移動または積算モード変更後に戻った古い応答で、現在の表示を上書きしない。
+                // 案件移動・積算モード変更・図面照合保存後は古い応答を採用しない。
                 if (!isCurrentRequestScope()) return;
                 set({ calculationResult: res.data });
             } catch (e) {
@@ -1158,6 +1246,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             (await saveReviewedInput(memberId, updates, { confirm: true })) !== null,
 
         submitMemberReview: saveReviewedInput,
+        resolveMemberEvidence,
 
         /** 案件の「要再計算」状態だけを取り直す（部材は触らない）
          *

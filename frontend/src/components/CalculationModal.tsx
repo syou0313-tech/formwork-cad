@@ -4,7 +4,6 @@ import React, { useState } from 'react';
 import { CalculationResult } from '../types';
 import { calculationApi, auditApi } from '../services/api';
 import { reportQuantityLabel } from '@/features/calculation/reportQuantity';
-import { toast } from 'sonner';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 // 積算モード定義
@@ -395,6 +394,10 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
         }
     };
 
+    const drawingCoverage = result?.completion?.drawing_coverage;
+    const memberReviewIncomplete = (result?.completion?.excluded_count ?? 0) > 0
+        || (result?.completion?.unconfirmed_count ?? 0) > 0;
+
     if (!isOpen) return null;
 
     const handleExport = (format: 'csv' | 'excel' | 'pdf') => {
@@ -586,7 +589,17 @@ export const CalculationModal: React.FC<CalculationModalProps> = ({
                                                         <span className="text-4xl font-bold text-white tracking-tight">{result.total_formwork_area.toFixed(2)}</span>
                                                         <span className="text-gray-500 font-medium">m²</span>
                                                     </div>
-                                                    {result.completion?.status === 'partial' && <p role="status" className="mt-2 text-xs text-amber-300">計算済み {result.completion.calculated_count}件 / 計算対象外 {result.completion.excluded_count}件 / 入力未確認 {result.completion.unconfirmed_count}件。原図照合と再計算が必要です。</p>}
+                                                    {result.completion?.status === 'partial' && <div role="status" aria-label="積算の未完了理由" className="mt-2 space-y-2 text-xs text-amber-300">
+                                                        <p>計算済み {result.completion.calculated_count}件 / 未計算 {result.completion.excluded_count}件 / 入力未確認 {result.completion.unconfirmed_count}件</p>
+                                                        {memberReviewIncomplete && <p>未計算や入力未確認の部材があります。部材の原図照合と必要な入力修正・再計算を行ってください。</p>}
+                                                        {drawingCoverage?.status === 'partial' && <>
+                                                            <p>図面未確認 {drawingCoverage.pending_page_count}頁 / 確認不能 {drawingCoverage.failed_page_count}頁（全{drawingCoverage.total_page_count}頁）</p>
+                                                            {drawingCoverage.issues.length > 0 && <ul className="list-disc pl-4">
+                                                                {drawingCoverage.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+                                                            </ul>}
+                                                            <p>「図面全体の照合」で各頁の状態と根拠を記録し、全体確認を完了してください。</p>
+                                                        </>}
+                                                    </div>}
                                                     {result.diff && (
                                                         <div className={`mt-3 text-sm font-medium flex items-center gap-1 ${result.diff.formwork_area > 0 ? "text-red-400" : result.diff.formwork_area < 0 ? "text-emerald-400" : "text-gray-500"}`}>
                                                             {result.diff.formwork_area !== 0 && (

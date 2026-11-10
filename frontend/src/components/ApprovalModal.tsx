@@ -34,7 +34,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
 
-    const { currentProject, fetchProject } = useProjectStore();
+    const { currentProject, fetchProject, invalidateCalculation } = useProjectStore();
     const settings = (currentProject?.settings ?? {}) as Record<string, unknown>;
     const isApproved = settings.status === 'approved';
 
@@ -63,6 +63,14 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         && (!requiresReview || (scopeAccepted && scopeReason.trim().length > 0));
 
     if (!currentProject) return null;
+
+    const handleCoverageSaved = () => {
+        const savedProjectId = currentProject.id;
+        // 先に旧completeを消す。取得に失敗しても旧合計へ戻さない。
+        if (!invalidateCalculation(savedProjectId)) return;
+        void loadScope();
+        void fetchProject(savedProjectId, { onlyIfCurrent: true });
+    };
 
     const finish = async (message: string) => {
         toast.success(message);
@@ -170,7 +178,7 @@ export const ApprovalModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                                 比較表示のNET・差分分析の値は確定対象になりません。
                             </p>
                             {!scope && !scopeError && <p role="status">計算条件を確認しています...</p>}
-                            <DrawingCoverageReview projectId={currentProject.id} onSaved={() => void loadScope()} />
+                            <DrawingCoverageReview projectId={currentProject.id} onSaved={handleCoverageSaved} />
                             {scopeError && <div role="alert" className="text-amber-300">
                                 計算条件を取得できませんでした。
                                 <button className="ml-2 underline" onClick={() => void loadScope()}>再読み込み</button>

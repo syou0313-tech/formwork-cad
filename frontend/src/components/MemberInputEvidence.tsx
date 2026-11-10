@@ -12,7 +12,11 @@ const unresolvedLabels: Record<string, string> = { width: '幅', depth: '奥行�
 
 function Evidence({ evidence, label }: { evidence: RecordValue; label: string }) {
     const level = object(evidence.level), placement = object(evidence.placement), variable = object(evidence.variable_height);
-    const unresolved = Array.isArray(evidence.unresolved_fields) ? evidence.unresolved_fields.filter((value): value is string => typeof value === 'string') : [];
+    const rawUnresolved = evidence.unresolved_fields;
+    const unresolved = rawUnresolved == null ? [] : Array.isArray(rawUnresolved) ? rawUnresolved : [rawUnresolved];
+    const unresolvedText = (value: unknown) => typeof value === 'string'
+        ? unresolvedLabels[value] ?? value
+        : '形式不明（要確認）: ' + JSON.stringify(value);
     return <div className="space-y-2 rounded border border-zinc-700 p-2" aria-label={label}>
         <h4 className="font-semibold">{label}</h4>
         <p className="whitespace-pre-wrap break-words">原文: {text(evidence.source_text)}</p>
@@ -32,7 +36,7 @@ function Evidence({ evidence, label }: { evidence: RecordValue; label: string })
             <p>高さ範囲: {number(variable.min_m)} ～ {number(variable.max_m)} m</p>
             {rows(variable.segments).map((segment, index) => <p key={index}>区間 {index + 1}: 位置 {number(segment.start_m)} ～ {number(segment.end_m)} m / 始点高さ {number(segment.start_height_m)} m → 終点高さ {number(segment.end_height_m)} m</p>)}
         </div>}
-        {unresolved.length > 0 && <p className="text-amber-300">未解決: {unresolved.map(field => unresolvedLabels[field] ?? field).join('、')}</p>}
+        {unresolved.length > 0 && <p className="text-amber-300">未解決: {unresolved.map(unresolvedText).join('、')}</p>}
     </div>;
 }
 
@@ -41,7 +45,7 @@ export function MemberInputEvidence({ member }: { member: Member }) {
     const ai = member.ai_extracted;
     if (!ai) return null;
     const evidence = object(ai.input_evidence), alternatives = rows(ai.input_evidence_alternatives), pdfWords = rows(ai.pdf_text_candidates);
-    if (!Object.keys(evidence).length && !alternatives.length && !pdfWords.length) return null;
+    if (Object.keys(ai).length === 0) return null;
     return <section className="space-y-2 border-t border-zinc-700 p-3 text-xs" aria-label="AIとPDFの読取根拠">
         <h3 className="text-sm font-semibold">AIとPDFの読取根拠（未確定の候補）</h3>
         <p className="text-zinc-400">以下は原文と読取候補です。括弧内外の意味は凡例と照合し、別候補を混ぜずに採用入力へ記入してください。候補は自動適用しません。</p>
@@ -50,5 +54,8 @@ export function MemberInputEvidence({ member }: { member: Member }) {
         {Object.keys(evidence).length > 0 && <Evidence evidence={evidence} label="主な読取候補" />}
         {alternatives.length > 0 && <details><summary className="cursor-pointer text-sky-300">分割画像ごとの別候補（{alternatives.length}件）</summary><div className="mt-2 space-y-2">{alternatives.map((item, index) => <Evidence key={index} evidence={item} label={`別候補 ${index + 1}`} />)}</div></details>}
         {pdfWords.length > 0 && <details><summary className="cursor-pointer text-sky-300">PDFの文字候補（{pdfWords.length}件）</summary><p className="my-1 text-zinc-400">枠付近から取得した文字です。この部材の寸法かどうかは原図で照合してください。</p><ul className="space-y-1">{pdfWords.map((word, index) => <li key={index} className="break-words">{text(word.text)}<span className="text-zinc-500"> — 頁内位置 [{Array.isArray(word.bbox_2d) ? word.bbox_2d.map(number).join(', ') : '未記録'}]</span></li>)}</ul></details>}
+        <details><summary className="cursor-pointer text-sky-300">原読取記録（断面表・伏図・不明形式を含む全項目）</summary>
+            <pre className="mt-2 whitespace-pre-wrap break-words">{JSON.stringify(ai, null, 2)}</pre>
+        </details>
     </section>;
 }

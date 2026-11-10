@@ -1,5 +1,6 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CalculationResult } from '@/types';
 
 const mocks = vi.hoisted(() => ({
     calculate: vi.fn(),
@@ -243,5 +244,48 @@ describe('useCalculation の警告付き完了', () => {
         expect(mocks.getCalculation).toHaveBeenCalledWith('project-1', 'standard');
         expect(screen.getByText('12.50')).toBeInTheDocument();
         expect(screen.getByText('5.25')).toBeInTheDocument();
+    });
+});
+
+
+describe('通常積算ダイアログの頁照合不足', () => {
+    const coverage = {
+        status: 'partial' as const, review_state: 'stale' as const, total_page_count: 3,
+        reviewed_page_count: 0, excluded_page_count: 0, pending_page_count: 2, failed_page_count: 1,
+        unresolved_page_count: 3, issues: ['図面が変更されたため再照合してください'],
+    };
+    const partialResult = (excluded_count = 0, unconfirmed_count = 0): CalculationResult => ({
+        ...calculationReport,
+        completion: { status: 'partial', calculated_count: 1, excluded_count, unconfirmed_count, drawing_coverage: coverage },
+    });
+
+    it('頁照合のみ未完了なら頁数・理由と全体確認を案内し、再計算が必要と断定しない', () => {
+        render(<CalculationModal isOpen onClose={() => undefined} result={partialResult()} isLoading={false} />);
+        const warning = screen.getByLabelText('積算の未完了理由');
+        expect(warning).toHaveTextContent('図面未確認 2頁 / 確認不能 1頁（全3頁）');
+        expect(warning).toHaveTextContent('図面が変更されたため再照合してください');
+        expect(warning).toHaveTextContent('全体確認を完了してください');
+        expect(warning).not.toHaveTextContent('再計算');
+        expect(screen.getByText('計算済み型枠面積 小計（未完了）')).toBeInTheDocument();
+        expect(screen.getByText('12.50')).toBeInTheDocument();
+    });
+
+    it('部材不足もあれば部材の入力確認・再計算と頁照合を別に案内する', () => {
+        render(<CalculationModal isOpen onClose={() => undefined} result={partialResult(1, 2)} isLoading={false} />);
+        const warning = screen.getByLabelText('積算の未完了理由');
+        expect(warning).toHaveTextContent('未計算 1件 / 入力未確認 2件');
+        expect(warning).toHaveTextContent('必要な入力修正・再計算');
+        expect(warning).toHaveTextContent('図面未確認 2頁 / 確認不能 1頁');
+        expect(warning).toHaveTextContent('全体確認を完了してください');
+    });
+
+    it('図面なしの従来の部材不足は頁警告を作らず、入力確認・再計算を案内する', () => {
+        const result = partialResult(1, 0);
+        delete result.completion!.drawing_coverage;
+        render(<CalculationModal isOpen onClose={() => undefined} result={result} isLoading={false} />);
+        const warning = screen.getByLabelText('積算の未完了理由');
+        expect(warning).toHaveTextContent('必要な入力修正・再計算');
+        expect(warning).not.toHaveTextContent('図面未確認');
+        expect(warning).not.toHaveTextContent('全体確認を完了してください');
     });
 });

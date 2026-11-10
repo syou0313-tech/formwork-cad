@@ -1,17 +1,18 @@
 /**
  * useProjectLoading
  * プロジェクト・部材データの非同期読み込みを担うカスタムフック
- * useFabricCanvas と同じ設計パターン（引数オブジェクト）
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { projectsApi, membersApi } from '@/services/api';
 import { useProjectStore, Project } from '@/store/useProjectStore';
 
 interface UseProjectLoadingOptions {
     projectId: string;
+    /** An auth/view boundary; old requests must not populate the new view. */
+    scopeKey?: string;
 }
 
-export function useProjectLoading({ projectId }: UseProjectLoadingOptions) {
+export function useProjectLoading({ projectId, scopeKey = '' }: UseProjectLoadingOptions) {
     const {
         setProject,
         setCurrentFloor,
@@ -20,41 +21,48 @@ export function useProjectLoading({ projectId }: UseProjectLoadingOptions) {
         setFloorMembers,
         setError,
     } = useProjectStore();
+    const scope = JSON.stringify([projectId, scopeKey]);
+    const [readyScope, setReadyScope] = useState<string | null>(null);
+    const isProjectReady = readyScope === scope && currentProject?.id === projectId;
 
-    // プロジェクト基本データをロード
     useEffect(() => {
+        let cancelled = false;
+        setReadyScope(null);
         if (!projectId) return;
-
         const loadProject = async () => {
             try {
                 const detailRes = await projectsApi.get(projectId);
+                if (cancelled) return;
                 const projectData = detailRes.data;
+                if (projectData.id !== projectId) throw new Error('Project response does not match request');
                 setProject(projectData as unknown as Project);
-
                 if (projectData.floors.length > 0) {
                     setCurrentFloor(projectData.floors[0].id);
                 }
+                setReadyScope(scope);
             } catch {
-                setError('プロジェクトの読み込みに失敗しました。ページを再読み込みしてください。');
+                if (!cancelled) setError('プロジェクトの読み込みに失敗しました。ページを再読み込みしてください。');
             }
         };
+        void loadProject();
+        return () => { cancelled = true; };
+    }, [projectId, scope, setProject, setCurrentFloor, setError]);
 
-        loadProject();
-    }, [projectId, setProject, setCurrentFloor, setError]);
-
-    // 階層が変更されたら、その階の部材をロード
     useEffect(() => {
-        if (!currentFloorId || !currentProject) return;
-
+        let cancelled = false;
+        if (!isProjectReady || !currentFloorId
+            || !currentProject?.floors.some(floor => floor.id === currentFloorId)) return;
         const loadMembers = async () => {
             try {
                 const res = await membersApi.list(currentFloorId);
-                setFloorMembers(currentFloorId, res.data.members);
+                if (!cancelled) setFloorMembers(currentFloorId, res.data.members);
             } catch {
-                setError('部材データの読み込みに失敗しました。');
+                if (!cancelled) setError('部材データの読み込みに失敗しました。');
             }
         };
+        void loadMembers();
+        return () => { cancelled = true; };
+    }, [currentFloorId, currentProject?.id, scope, isProjectReady, setFloorMembers, setError]); // eslint-disable-line react-hooks/exhaustive-deps
 
-        loadMembers();
-    }, [currentFloorId, currentProject?.id, setFloorMembers, setError]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { isProjectReady };
 }

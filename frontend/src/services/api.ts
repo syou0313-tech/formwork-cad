@@ -1,3 +1,4 @@
+import type { MemberEvidenceResolution } from '@/types/inputReview';
 /**
  * API クライアント
  * バックエンドとの通信を一元管理
@@ -140,7 +141,7 @@ export const projectsApi = {
         const res = await api.get(`/api/projects/${projectId}/drawing-coverage`);
         return res.data;
     },
-    confirmDrawingCoverage: async (projectId: string, data: { fingerprint: string; checked: true; note: string }): Promise<DrawingCoverage> => {
+    confirmDrawingCoverage: async (projectId: string, data: DrawingCoverageReviewRequest): Promise<DrawingCoverage> => {
         const res = await api.post(`/api/projects/${projectId}/drawing-coverage`, data);
         return res.data;
     },
@@ -398,6 +399,7 @@ export interface BottomFormworkResponse {
     summary: BottomFormworkSummary;
     by_floor: (BottomFormworkSummary & { floor_id: string; floor_name: string })[];
     stale_warning: { message_ja?: string; reason_ja?: string } | null;
+    drawing_coverage?: DrawingCoverageCompletion;
 }
 
 export const bottomFormworkApi = {
@@ -562,11 +564,53 @@ export const floorsApi = {
 };
 
 // Members API
+export type DrawingCoveragePageStatus = 'pending' | 'reviewed' | 'excluded' | 'failed';
+export type DrawingCoverageReviewState = 'none' | 'legacy' | 'stale' | 'current';
+
+export interface DrawingCoverageSummary {
+    total_page_count: number;
+    reviewed_page_count: number;
+    excluded_page_count: number;
+    pending_page_count: number;
+    failed_page_count: number;
+    unresolved_page_count: number;
+}
+
+export interface DrawingCoverageCompletion extends DrawingCoverageSummary {
+    status: 'complete' | 'partial';
+    review_state: DrawingCoverageReviewState;
+    issues: string[];
+}
+
+export interface DrawingCoveragePageReview {
+    drawing_id: string;
+    page: number;
+    status: DrawingCoveragePageStatus;
+    note: string;
+}
+
+export interface DrawingCoverageReviewRequest {
+    fingerprint: string;
+    checked: boolean;
+    note: string;
+    pages: DrawingCoveragePageReview[];
+}
+
 export interface DrawingCoverage {
+    version: 2;
     fingerprint: string;
     required: boolean;
     is_confirmed: boolean;
-    pages: { drawing_id: string; filename: string; page: number; member_count: number }[];
+    review_state: DrawingCoverageReviewState;
+    summary: DrawingCoverageSummary;
+    issues: string[];
+    pages: (DrawingCoveragePageReview & {
+        filename: string;
+        member_count: number;
+        content_sha256: string | null;
+        classification_role: string | null;
+        classification_failed: boolean;
+    })[];
     possible_duplicates: string[][];
     unassigned_count: number;
     review: { note: string } | null;
@@ -577,6 +621,8 @@ export interface MemberPatchBody {
     expected: Record<string, unknown>;
     confirm_input?: boolean;
     expected_input_fingerprint?: string | null;
+    /** 保存済み入力に対する項目別根拠。入力変更と同じ要求には含めない。 */
+    evidence_resolutions?: MemberEvidenceResolution[];
 }
 
 export interface MemberBatchItem extends MemberPatchBody {
@@ -619,8 +665,62 @@ export interface ReadingReviewData {
     page_member_ids: string[];
 }
 
+export type TrialRegion = [number, number, number, number];
+export interface LocalTrialPreviewRequest {
+    mode: 'small' | 'medium' | 'large';
+    drawing_id: string;
+    page: number;
+    source_sha256: string;
+    regions: TrialRegion[];
+    selection_id: string;
+}
+export interface LocalTrialPreview extends LocalTrialPreviewRequest {
+    profile: 'local_trial_preview_only';
+    project_id: string;
+    floor_id: string;
+    planned_call_count: number;
+    preview_digest: string;
+    cost_status: 'unconfirmed';
+    live_attempts_authorized: 0;
+    approval_status: 'missing';
+    snapshot_retained: false;
+    render_geometry_verified: false;
+}
+
+export type LocalTrialPreparationStatus = 'prepared' | 'approved' | 'running' | 'review_ready' | 'revoked' | 'invalidated' | 'unknown' | 'failed';
+export interface LocalTrialPreparationData extends LocalTrialPreviewRequest {
+    id: string;
+    project_id: string;
+    floor_id: string;
+    preview_digest: string;
+    status: LocalTrialPreparationStatus;
+    generation: number;
+    contract_digest: string;
+    expires_at: string;
+    images: { index: number; width: number; height: number; sha256: string; image_url: string }[];
+    planned_call_count: number;
+    api_subtotal_upper_bound_usd: string;
+    destination: string;
+    models: string[];
+    live_enabled: boolean;
+    approval_status: 'missing' | 'approved' | 'revoked';
+    result: Record<string, unknown> | null;
+}
+
 export const readingReviewApi = {
     get: async (floorId: string) => (await api.get<ReadingReviewData>(`/api/floors/${floorId}/reading-review`)).data,
+    previewTrial: async (floorId: string, request: LocalTrialPreviewRequest) =>
+        (await api.post<LocalTrialPreview>(`/api/floors/${floorId}/local-trial-preview`, request)).data,
+    prepareTrial: async (floorId: string, request: LocalTrialPreviewRequest & { preview_digest: string }) =>
+        (await api.post<LocalTrialPreparationData>(`/api/floors/${floorId}/local-trial-preparations`, request)).data,
+    getTrialPreparation: async (floorId: string, id: string) =>
+        (await api.get<LocalTrialPreparationData>(`/api/floors/${floorId}/local-trial-preparations/${id}`)).data,
+    approveTrial: async (floorId: string, id: string, request: { contract_digest: string; generation: number; api_subtotal_limit_usd: string; consent: true }) =>
+        (await api.post<LocalTrialPreparationData>(`/api/floors/${floorId}/local-trial-preparations/${id}/approval`, request)).data,
+    revokeTrial: async (floorId: string, id: string, request: { generation: number }) =>
+        (await api.post<LocalTrialPreparationData>(`/api/floors/${floorId}/local-trial-preparations/${id}/revoke`, request)).data,
+    executeTrial: async (floorId: string, id: string, request: { generation: number; contract_digest: string }) =>
+        (await api.post<LocalTrialPreparationData>(`/api/floors/${floorId}/local-trial-preparations/${id}/execute`, request)).data,
 };
 
 export const membersApi = {

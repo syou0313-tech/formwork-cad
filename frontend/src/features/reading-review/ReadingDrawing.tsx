@@ -12,12 +12,15 @@ export interface DrawingMark {
     selected: boolean;
 }
 
+export type ReadingImageState = 'loading' | 'loaded' | 'failed' | 'unavailable';
+
 interface Props {
     imageUrl: string | null;
     overlay: ReadingOverlay | null;
     marks: DrawingMark[];
     missing: ReadingReviewData['missing_symbols'];
     onSelectMember: (id: string) => void;
+    onImageStateChange?: (state: ReadingImageState) => void;
 }
 
 const STROKE = ['#f87171', '#fbbf24', '#38bdf8', '#34d399'];
@@ -33,12 +36,21 @@ function rectOf(member: Member, overlay: ReadingOverlay) {
 }
 
 /** 原図の上に、登録された部材を枠で重ねる。枠が図面の部材とずれていれば、読取か入力が違う */
-export function ReadingDrawing({ imageUrl, overlay, marks, missing, onSelectMember }: Props) {
+export function ReadingDrawing(props: Props) {
+    return <ReadingDrawingSource key={props.imageUrl} {...props} />;
+}
+
+function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMember, onImageStateChange }: Props) {
     const frame = useRef<HTMLDivElement | null>(null);
     const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+    const [failed, setFailed] = useState(false);
     const [showMarks, setShowMarks] = useState(true);
     const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+
+    useEffect(() => {
+        onImageStateChange?.(!imageUrl ? 'unavailable' : failed ? 'failed' : natural ? 'loaded' : 'loading');
+    }, [imageUrl, failed, natural, onImageStateChange]);
 
     // 表で選んだ部材へ寄せる
     const selected = marks.filter(mark => mark.selected);
@@ -68,6 +80,7 @@ export function ReadingDrawing({ imageUrl, overlay, marks, missing, onSelectMemb
     if (!imageUrl) {
         return <div className="flex h-full items-center justify-center p-4 text-sm text-zinc-400">この階の部材に原図の記録がありません</div>;
     }
+    if (failed) return <p role="alert" className="p-4 text-sm text-red-300">原図を読み込めませんでした</p>;
     const box = frame.current;
     const fit = natural && box ? Math.min(box.clientWidth / natural.w, box.clientHeight / natural.h) : 1;
     const scale = fit * view.zoom;
@@ -96,8 +109,9 @@ export function ReadingDrawing({ imageUrl, overlay, marks, missing, onSelectMemb
         <div className="absolute left-0 top-0" style={{ transform: `translate(${view.x}px, ${view.y}px)`, width, height }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={imageUrl} alt="原図" draggable={false} className="block h-full w-full"
+                onError={() => { setNatural(null); setFailed(true); }}
                 onLoad={event => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />
-            {overlay && showMarks && <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="部材の枠">
+            {natural && overlay && showMarks && <svg className="absolute inset-0 h-full w-full" viewBox="0 0 1 1" preserveAspectRatio="none" aria-label="部材の枠">
                 {marks.filter(mark => (mark.member.width ?? 0) > 0 && (mark.member.depth ?? 0) > 0).map(mark => {
                     const rect = rectOf(mark.member, overlay);
                     return <rect key={mark.id} x={rect.x} y={rect.y} width={rect.w} height={rect.h}

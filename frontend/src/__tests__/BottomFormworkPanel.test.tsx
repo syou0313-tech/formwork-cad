@@ -44,6 +44,18 @@ describe('底受けの保存値表示', () => {
         expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent('未確定 1件');
     });
 
+    it('対応根拠が未解決の下面は0にせず、同じ階の控除への影響も説明する', async () => {
+        const data = response();
+        data.rows[2].bottom_formwork.reason_codes = ['INPUT_EVIDENCE_UNRESOLVED'];
+        mocks.get.mockResolvedValue(data);
+        render(<BottomFormworkPanel />);
+        const beam = await screen.findByRole('button', { name: 'B3' });
+        const cells = within(beam.closest('tr')!);
+        expect(cells.getByText('—')).toBeVisible();
+        expect(cells.getByText('原図との対応根拠が未解決（同じ階の控除影響を含む）')).toBeVisible();
+        expect(cells.queryByRole('cell', { name: '0.00' })).toBeNull();
+    });
+
     it('階の絞込だけで対象合計が変わり、案件小計は変わらない', async () => {
         render(<BottomFormworkPanel />);
         await screen.findByRole('button', { name: 'B1' });
@@ -112,4 +124,45 @@ describe('底受けの保存値表示', () => {
         render(<BottomFormworkPanel />);
         expect(await screen.findByText(/部材がありません/)).toBeInTheDocument();
     });
+    it('図面未照合では部材が全件計算済みでも案件・階別・絞込を既知分小計とする', async () => {
+        const data: BottomFormworkResponse = {
+            ...response(), rows: [row('B1', '1F', 1.2), row('B2', '2F', 0)],
+            summary: { known_area_m2: 1.2, total_area_m2: null, unavailable_count: 0, member_count: 2 },
+            by_floor: [
+                { floor_id: '1F', floor_name: '1F', known_area_m2: 1.2, total_area_m2: null, unavailable_count: 0, member_count: 1 },
+                { floor_id: '2F', floor_name: '2F', known_area_m2: 0, total_area_m2: null, unavailable_count: 0, member_count: 1 },
+            ],
+            drawing_coverage: { status: 'partial', review_state: 'stale', total_page_count: 3,
+                reviewed_page_count: 0, excluded_page_count: 0, pending_page_count: 2, failed_page_count: 1,
+                unresolved_page_count: 3, issues: ['図面が変更されたため再照合してください'] },
+        };
+        mocks.get.mockResolvedValue(data);
+        render(<BottomFormworkPanel />);
+        expect(await screen.findByLabelText('底受けの図面照合未完了')).toHaveTextContent('図面未確認 2頁・確認不能 1頁');
+        expect(screen.getByText('図面が変更されたため再照合してください')).toBeInTheDocument();
+        expect(screen.getByText(/案件全体の既知分小計/)).toHaveTextContent('1.20 ㎡');
+        expect(screen.getByText(/絞込の既知分小計/)).toHaveTextContent('1.20 ㎡');
+        expect(screen.getByText(/1F 既知分小計/)).toHaveTextContent('1.20 ㎡');
+        fireEvent.change(screen.getByLabelText('底受けの階で絞込'), { target: { value: '2F' } });
+        expect(screen.getByText(/絞込の既知分小計/)).toHaveTextContent('0.00 ㎡');
+        expect(screen.queryByText(/絞込合計/)).toBeNull();
+        expect(screen.getByLabelText('底受けの図面照合未完了')).toBeInTheDocument();
+    });
+
+    it('図面照合完了時は真のゼロと既存の合計表示を維持する', async () => {
+        mocks.get.mockResolvedValue({ ...response(), rows: [row('B0', '1F', 0)],
+            summary: { known_area_m2: 0, total_area_m2: 0, unavailable_count: 0, member_count: 1 },
+            by_floor: [{ floor_id: '1F', floor_name: '1F', known_area_m2: 0, total_area_m2: 0, unavailable_count: 0, member_count: 1 }],
+            drawing_coverage: { status: 'complete', review_state: 'current', total_page_count: 1,
+                reviewed_page_count: 1, excluded_page_count: 0, pending_page_count: 0, failed_page_count: 0,
+                unresolved_page_count: 0, issues: [] },
+        });
+        render(<BottomFormworkPanel />);
+        await screen.findByRole('button', { name: 'B0' });
+        expect(screen.queryByLabelText('底受けの図面照合未完了')).toBeNull();
+        expect(screen.getByText(/案件全体合計/)).toHaveTextContent('0.00 ㎡');
+        expect(screen.getByText(/絞込合計/)).toHaveTextContent('0.00 ㎡');
+        expect(screen.getByText(/1F 合計/)).toHaveTextContent('0.00 ㎡');
+    });
+
 });

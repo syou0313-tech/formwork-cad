@@ -26,6 +26,7 @@ const REASONS: Record<string, string> = {
     UNSUPPORTED_MEMBER_TYPE: 'この特殊部材の下面は分離できていません',
     LANDING_DIMENSIONS_MISSING: '踊り場の幅・奥行を確認してください',
     DIMENSIONS_MISSING: '幅・高さ・奥行を確認してください',
+    INPUT_EVIDENCE_UNRESOLVED: '原図との対応根拠が未解決（同じ階の控除影響を含む）',
     UNDETERMINED_CONTACT: '下面の接触面積を確定できませんでした',
     OPENING_CALCULATION_FAILED: '下面の開口控除を確定できませんでした',
     FULLY_CONSUMED: '上位部材に完全に含まれるため、下面は0㎡です',
@@ -72,6 +73,7 @@ export const BottomFormworkPanel: React.FC = () => {
     const known = visible.reduce((sum, row) => sum + (row.bottom_formwork.net_area_m2 ?? 0), 0);
     const missing = visible.filter(row => row.bottom_formwork.net_area_m2 === null).length;
     const stale = Boolean(data?.stale_warning || currentProject?.calculation_stale_at);
+    const coverageIncomplete = data?.drawing_coverage?.status === 'partial';
 
     return <div className="flex-1 overflow-auto p-3 text-xs text-zinc-200" aria-label="底受け面積">
         <div className="flex flex-wrap items-center gap-3 mb-2">
@@ -87,13 +89,20 @@ export const BottomFormworkPanel: React.FC = () => {
                 入力変更後の再計算が必要です。表示値は旧計算の参考値です。
                 {data.stale_warning?.reason_ja}
             </p>}
+            {coverageIncomplete && data.drawing_coverage && <div role="alert" className="mb-2 space-y-1 text-amber-300" aria-label="底受けの図面照合未完了">
+                <p>図面照合が未完了です。案件全体・階別・絞込の数量は既知分小計で、拾い漏れを含む総量は未確定です。</p>
+                <p>図面未確認 {data.drawing_coverage.pending_page_count}頁・確認不能 {data.drawing_coverage.failed_page_count}頁（全{data.drawing_coverage.total_page_count}頁）</p>
+                {data.drawing_coverage.issues.length > 0 && <ul className="list-disc pl-4">
+                    {data.drawing_coverage.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+                </ul>}
+            </div>}
             {data.summary.member_count === 0 ? <p>部材がありません。図面を取り込むか部材を登録してください。</p> : <>
                 <div className="flex flex-wrap gap-4 mb-2" aria-live="polite">
-                    <span>案件全体{data.summary.total_area_m2 === null || stale ? 'の既知分小計' : '合計'}：
+                    <span>案件全体{data.summary.total_area_m2 === null || stale || coverageIncomplete ? 'の既知分小計' : '合計'}：
                         <strong>{area(data.summary.known_area_m2)} ㎡</strong>
                         {data.summary.unavailable_count > 0 && `（未確定 ${data.summary.unavailable_count}件）`}
                     </span>
-                    <span>絞込{missing || stale ? 'の既知分小計' : '合計'}：<strong>{area(known)} ㎡</strong>
+                    <span>絞込{missing || stale || coverageIncomplete ? 'の既知分小計' : '合計'}：<strong>{area(known)} ㎡</strong>
                         {missing > 0 && `（未確定 ${missing}件）`}</span>
                 </div>
                 <div className="flex gap-2 mb-2">
@@ -111,7 +120,7 @@ export const BottomFormworkPanel: React.FC = () => {
                 <div className="flex flex-wrap gap-3 mb-2 text-zinc-400">
                     <span>階別（種別絞込前）：</span>
                     {data.by_floor.filter(floor => !floorId || floor.floor_id === floorId).map(floor => <span key={floor.floor_id}>
-                        {floor.floor_name}{floor.total_area_m2 === null || stale ? ' 既知分小計' : ' 合計'}：{area(floor.known_area_m2)} ㎡
+                        {floor.floor_name}{floor.total_area_m2 === null || stale || coverageIncomplete ? ' 既知分小計' : ' 合計'}：{area(floor.known_area_m2)} ㎡
                         {floor.unavailable_count > 0 && `（未確定 ${floor.unavailable_count}件）`}
                     </span>)}
                 </div>

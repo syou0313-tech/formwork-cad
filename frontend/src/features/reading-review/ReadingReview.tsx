@@ -11,8 +11,10 @@ import { useProjectLoading } from '@/hooks/useProjectLoading';
 import { useUndoRedo } from '@/hooks/useUndoRedo';
 import { calculationApi, membersApi, readingReviewApi, type ReadingReviewData } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
+import { useAuthStore } from '@/store/useAuthStore';
 import type { Member } from '@/store/useProjectStore';
-import { ReadingDrawing, type DrawingMark } from './ReadingDrawing';
+import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
+import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
     buildRows, changesFor, changesForAll, displayNumber, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
 } from './readingReviewModel';
@@ -46,7 +48,14 @@ function membersOfRowId(rowId: string, rows: ReviewRow[]): Member[] {
 }
 
 export function ReadingReview({ projectId }: { projectId: string }) {
-    useProjectLoading({ projectId });
+    const user = useAuthStore(s => s.user);
+    // Auth changes invalidate outstanding requests even when project/floor IDs are reused.
+    const identity = JSON.stringify([projectId, user?.organization_id ?? null, user?.id ?? null]);
+    return <ReadingReviewScope key={identity} projectId={projectId} identityKey={identity} />;
+}
+
+function ReadingReviewScope({ projectId, identityKey }: { projectId: string; identityKey: string }) {
+    const { isProjectReady } = useProjectLoading({ projectId, scopeKey: identityKey });
     useUndoRedo();
     const project = useProjectStore(s => s.currentProject);
     const floorId = useProjectStore(s => s.currentFloorId);
@@ -57,9 +66,9 @@ export function ReadingReview({ projectId }: { projectId: string }) {
     const softDeleteMember = useProjectStore(s => s.softDeleteMember);
     const { isCalculating, calculationProgress, handleCalculate } = useCalculation({ projectId });
 
-    const floor = project?.floors.find(candidate => candidate.id === floorId);
+    const floor = isProjectReady && project?.id === projectId ? project.floors.find(candidate => candidate.id === floorId) : undefined;
     const members = useMemo(() => (floor?.members ?? []) as Member[], [floor?.members]);
-    const [data, setData] = useState<ReadingReviewData | null>(null);
+    const [reviewResult, setReviewResult] = useState<{ scope: string; data: ReadingReviewData } | null>(null);
     const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [wideDrawing, setWideDrawing] = useState(false);
@@ -67,38 +76,57 @@ export function ReadingReview({ projectId }: { projectId: string }) {
     const latestRequest = useRef(0);
 
     // 値を変えるたびに検査をやり直す。打鍵の連続で何度も走らせない
-    const signature = useMemo(() => members.map(member => [member.id, member.width, member.depth, member.height,
-        member.pos_x, member.pos_y, member.pos_z, member.is_deleted].join(':')).join('|'), [members]);
+    // Source, review and placement changes also invalidate checks, not only dimensions.
+    const signature = useMemo(() => JSON.stringify(members), [members]);
+    const scope = JSON.stringify([projectId, floorId, signature]);
+    const data = reviewResult?.scope === scope ? reviewResult.data : null;
+    const [drawingDisplay, setDrawingDisplay] = useState<{ source: ReadingReviewData | null; state: ReadingImageState } | null>(null);
+    // Bind image events to the exact response object, not only a reusable URL.
+    const imageState = drawingDisplay?.source === data ? drawingDisplay.state : data?.drawing ? 'loading' : 'unavailable';
+    const onImageStateChange = useCallback((state: ReadingImageState) => setDrawingDisplay({ source: data, state }), [data]);
     useEffect(() => {
+        const request = ++latestRequest.current;
+        setReviewResult(null);
         if (!floorId || members.length === 0) return;
-        const request = latestRequest.current + 1;
-        latestRequest.current = request;
         const timer = setTimeout(() => {
             readingReviewApi.get(floorId).then(result => {
-                if (latestRequest.current === request) setData(result);
-            }).catch(error => notifyApiError(error, { fallback: '検査の結果を読めませんでした' }));
+                if (latestRequest.current === request) setReviewResult({ scope, data: result });
+            }).catch(error => {
+                if (latestRequest.current === request) {
+                    setReviewResult(null);
+                    notifyApiError(error, { fallback: '検査の結果を読めませんでした' });
+                }
+            });
         }, 400);
-        return () => clearTimeout(timer);
-    }, [floorId, signature, members.length]);
+        return () => { clearTimeout(timer); latestRequest.current += 1; };
+    }, [floorId, scope, members.length]);
 
-    // 階を変えたら前の階の結果を残さない（前の階の符号を新しい階へ追加してしまう）
     useEffect(() => {
-        setData(null);
         setSelectedKey(null);
         setExpanded(new Set());
     }, [floorId]);
 
     const flags = useMemo<Record<string, ReviewFlag[]>>(() => data?.flags ?? {}, [data]);
-    const [quantities, setQuantities] = useState<ReviewQuantities>({});
+    const [quantityResult, setQuantityResult] = useState<{ scope: string; values: ReviewQuantities } | null>(null);
+    const quantities = useMemo(() => quantityResult?.scope === scope ? quantityResult.values : {}, [quantityResult, scope]);
     const rows = useMemo(() => buildRows(members, flags, quantities), [members, flags, quantities]);
     const [refreshing, setRefreshing] = useState(false);
     const mounted = useRef(true);
+    const quantityRequest = useRef(0);
+    const activeScope = useRef(scope);
+    const scopeGeneration = useRef(0);
     useEffect(() => {
         mounted.current = true;
-        return () => { mounted.current = false; };
-    }, []);
+        activeScope.current = scope;
+        setRefreshing(false);
+        return () => { mounted.current = false; quantityRequest.current += 1; scopeGeneration.current += 1; };
+    }, [scope]);
     const loadQuantities = useCallback(() => {
+        const request = ++quantityRequest.current;
+        setQuantityResult(null);
+        if (!isProjectReady) return Promise.resolve();
         return calculationApi.get(projectId).then(result => {
+            if (!mounted.current || quantityRequest.current !== request || activeScope.current !== scope) return;
             const next: ReviewQuantities = {};
             const details = (result.data?.details ?? []) as CalculationDetail[];
             for (const detail of details) {
@@ -106,9 +134,14 @@ export function ReadingReview({ projectId }: { projectId: string }) {
                     next[detail.id] = { area: detail.formwork_area, volume: detail.concrete_volume };
                 }
             }
-            setQuantities(next);
-        }).catch(error => notifyApiError(error, { fallback: '数量を読めませんでした' }));
-    }, [projectId]);
+            setQuantityResult({ scope, values: next });
+        }).catch(error => {
+            if (mounted.current && quantityRequest.current === request && activeScope.current === scope) {
+                setQuantityResult(null);
+                notifyApiError(error, { fallback: '数量を読めませんでした' });
+            }
+        });
+    }, [projectId, scope, isProjectReady]);
     useEffect(() => { void loadQuantities(); }, [loadQuantities]);
     const counts = useMemo(() => {
         const result = [0, 0, 0, 0];
@@ -234,29 +267,42 @@ export function ReadingReview({ projectId }: { projectId: string }) {
 
     // 進捗の完了の知らせは、体積の書き込みより先に届くことがある。走行中の処理が無くなるまで待って読み直す
     const reloadAfterTasks = useCallback(async () => {
+        const generation = scopeGeneration.current;
+        quantityRequest.current += 1;
+        setQuantityResult(null);
         setRefreshing(true);
         try {
-            for (let attempt = 0; attempt < 300 && mounted.current; attempt += 1) {
+            for (let attempt = 0; attempt < 300 && mounted.current && activeScope.current === scope && scopeGeneration.current === generation; attempt += 1) {
                 await new Promise(resolve => setTimeout(resolve, 1000));
-                const active = await calculationApi.listActiveTasks(projectId).catch(() => null);
-                if (!active || active.total === 0) break;
+                if (!mounted.current || (activeScope.current !== scope || scopeGeneration.current !== generation)) return;
+                const active = await calculationApi.listActiveTasks(projectId);
+                if (!mounted.current || (activeScope.current !== scope || scopeGeneration.current !== generation)) return;
+                if (active.total === 0) { await loadQuantities(); return; }
             }
-            if (mounted.current) await loadQuantities();
+            throw new Error('数量更新の待機が終了しませんでした');
+        } catch (error) {
+            if (mounted.current && activeScope.current === scope && scopeGeneration.current === generation) {
+                setQuantityResult(null);
+                notifyApiError(error, { fallback: '数量を読み直せませんでした' });
+            }
         } finally {
-            if (mounted.current) setRefreshing(false);
+            if (mounted.current && activeScope.current === scope && scopeGeneration.current === generation) setRefreshing(false);
         }
-    }, [projectId, loadQuantities]);
+    }, [projectId, scope, loadQuantities]);
 
     // 積算が終わったら部材ごとの数量を読み直す
     const wasCalculating = useRef(false);
     useEffect(() => {
+        const generation = scopeGeneration.current;
         if (wasCalculating.current && !isCalculating && floorId) {
-            membersApi.list(floorId).then(res => setFloorMembers(floorId, res.data.members))
-                .catch(error => notifyApiError(error, { fallback: '部材を読み直せませんでした' }));
+            membersApi.list(floorId).then(res => {
+                if (mounted.current && activeScope.current === scope && scopeGeneration.current === generation) setFloorMembers(floorId, res.data.members);
+            })
+                .catch(error => { if (mounted.current && activeScope.current === scope && scopeGeneration.current === generation) notifyApiError(error, { fallback: '部材を読み直せませんでした' }); });
             void reloadAfterTasks();
         }
         wasCalculating.current = isCalculating;
-    }, [isCalculating, floorId, setFloorMembers, loadQuantities, reloadAfterTasks]);
+    }, [isCalculating, floorId, scope, setFloorMembers, loadQuantities, reloadAfterTasks]);
 
     const cleanRows = rows.filter(row => row.severity === 2);
     const warnRows = rows.filter(row => row.severity === 1);
@@ -332,7 +378,7 @@ export function ReadingReview({ projectId }: { projectId: string }) {
         </React.Fragment>;
     };
 
-    if (!project) return <main className="flex h-screen items-center justify-center text-zinc-400">読み込んでいます…</main>;
+    if (!isProjectReady || !project || project.id !== projectId) return <main className="flex h-screen items-center justify-center text-zinc-400">読み込んでいます…</main>;
 
     return <main className="flex h-screen flex-col bg-zinc-950 text-zinc-100" aria-label="読取確認画面">
         <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-zinc-800 px-3 py-1.5">
@@ -349,7 +395,7 @@ export function ReadingReview({ projectId }: { projectId: string }) {
                 {' ／ '}<span className="text-sky-300">確認待ち {counts[2]}</span> ／ <span className="text-emerald-300">確認済み {counts[3]}</span>
             </span>
             <span className="text-xs text-zinc-400 tabular-nums">
-                {isCalculating || refreshing ? '数量を更新しています…' : `型枠 ${totalArea.toFixed(2)}㎡ ／ コンクリート ${totalVolume.toFixed(3)}m³`}
+                {isCalculating || refreshing ? '数量を更新しています…' : rows.length === 0 || rows.some(row => row.area === null || row.volume === null) ? '数量は未取得・未確定です' : `型枠 ${totalArea.toFixed(2)}㎡ ／ コンクリート ${totalVolume.toFixed(3)}m³`}
             </span>
             <span className="ml-auto flex items-center gap-2">
                 <button type="button" disabled={busy || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
@@ -364,9 +410,10 @@ export function ReadingReview({ projectId }: { projectId: string }) {
                     className="rounded bg-zinc-800 px-2 py-1 text-xs whitespace-nowrap">{wideDrawing ? '表を広く' : '図面を広く'}</button>
             </span>
         </header>
+        <LocalTrialPreparation projectId={projectId} floorId={floorId ?? undefined} scopeKey={JSON.stringify([identityKey, scope])} data={data} imageState={imageState} />
         <div className="flex min-h-0 flex-1">
             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>
-                <ReadingDrawing imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
+                <ReadingDrawing onImageStateChange={onImageStateChange} imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
                     missing={data?.missing_symbols ?? []}
                     onSelectMember={id => {
                         const owner = rows.find(row => row.members.some(member => member.id === id));

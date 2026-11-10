@@ -47,3 +47,23 @@ describe('原読取の候補を採用入力と分けて表示する', () => {
         expect(screen.getByText('未解決: 天端／下端／中心')).toBeVisible();
     });
 });
+
+describe('原読取記録を欠落させない', () => {
+    it('33件目以降と不正形式の未解決情報を表示し、断面表や伏図の生記録も残す', () => {
+        const original = { input_evidence: { unresolved_fields: [...Array.from({ length: 40 }, (_, index) => '未解決' + index), { raw: '部材が不明' }] },
+            schedule_evidence: { source_text: '断面表の別候補' }, plan_read: { source_text: '伏図の別候補' } };
+        const { container } = render(<MemberInputEvidence member={{ ...baseMember, ai_extracted: original }} />);
+        expect(screen.getByText(/未解決39.*形式不明/)).toBeVisible();
+        expect(container.querySelector('pre')?.textContent).toContain('断面表の別候補');
+        expect(container.querySelector('pre')?.textContent).toContain('伏図の別候補');
+        expect(container.querySelector('pre')?.textContent).toContain('部材が不明');
+    });
+    it('文字列形式の未解決情報と主証拠なしの断面表を捨てない', () => {
+        const { rerender, container } = render(<MemberInputEvidence member={{ ...baseMember, ai_extracted: {
+            input_evidence: { unresolved_fields: '対象の寸法線が不明' },
+        } }} />);
+        expect(screen.getByText('未解決: 対象の寸法線が不明')).toBeVisible();
+        rerender(<MemberInputEvidence member={{ ...baseMember, ai_extracted: { schedule_evidence: { raw: '断面表だけ' } } }} />);
+        expect(container.querySelector('pre')?.textContent).toContain('断面表だけ');
+    });
+});

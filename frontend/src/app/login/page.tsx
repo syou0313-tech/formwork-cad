@@ -4,12 +4,11 @@
  * ログインページ
  */
 import { useState, useEffect, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { safeRedirectPath } from '@/lib/safeRedirect';
 import { useAuthStore } from '@/store/useAuthStore';
 
 function LoginForm() {
-    const router = useRouter();
     const searchParams = useSearchParams();
     const redirect = safeRedirectPath(searchParams.get('redirect'));
 
@@ -19,12 +18,13 @@ function LoginForm() {
     const [password, setPassword] = useState('');
     const [submitting, setSubmitting] = useState(false);
 
-    // 既に認証済みならリダイレクト
+    // 未認証時の /projects → /login が Next.js の画面キャッシュに残ることがある。
+    // Cookie が付いた新しい要求で読み直し、認証前の転送先を再利用しない。
     useEffect(() => {
         if (isAuthenticated && !isLoading) {
-            router.replace(redirect);
+            window.location.replace(redirect);
         }
-    }, [isAuthenticated, isLoading, redirect, router]);
+    }, [isAuthenticated, isLoading, redirect]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();

@@ -14,7 +14,7 @@ import { TERMS } from '@/constants/terms';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { projectsApi } from '@/services/api';
+import { projectsApi, type DrawingCoverageCompletion } from '@/services/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { toast } from 'sonner';
 
@@ -26,9 +26,10 @@ interface Project {
     updated_at?: string;
     floor_count?: number;
     member_count?: number;
-    total_formwork_area?: number;
-    total_concrete_volume?: number;
-    calculation_status?: 'not_calculated' | 'calculated' | 'outdated';
+    total_formwork_area?: number | null;
+    total_concrete_volume?: number | null;
+    calculation_status?: 'not_calculated' | 'calculated' | 'outdated' | 'partial';
+    completion?: { status: 'complete' | 'partial'; calculated_count: number; excluded_count: number; unconfirmed_count: number; drawing_coverage?: DrawingCoverageCompletion };
     // 要再計算の根拠（2026-08-03 段階4-6）。
     // 'outdated' は projects.calculation_stale_at が入っていることと同義。
     // 旧実装は存在しない列（members.is_dirty）を見ていたため**常に「計算済み」**だった
@@ -129,6 +130,8 @@ export default function ProjectsPage() {
         switch (status) {
             case 'calculated':
                 return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-emerald-600/30 text-emerald-400 border border-emerald-500/50">✓ 計算済み</span>;
+            case 'partial':
+                return <span className="px-2 py-0.5 text-xs rounded whitespace-nowrap bg-amber-600/30 text-amber-400 border border-amber-500/50">未確定・一部計算</span>;
             case 'outdated':
                 return <span
                     title={`${reason ?? '入力の変更'}${since ? `（${new Date(since).toLocaleString('ja-JP')}）` : ''}の後、まだ再計算していません`}
@@ -139,15 +142,15 @@ export default function ProjectsPage() {
     };
 
     // 面積のフォーマット
-    const formatArea = (area?: number) => {
-        if (!area) return '—';
+    const formatArea = (area?: number | null) => {
+        if (area == null || !Number.isFinite(area)) return '—';
         return area.toFixed(2) + ' m²';
     };
 
     // 体積のフォーマット
-    const formatVolume = (vol?: number) => {
-        if (!vol) return '—';
-        return vol.toFixed(2) + ' m³';
+    const formatVolume = (vol?: number | null) => {
+        if (vol == null || !Number.isFinite(vol)) return '—';
+        return vol.toFixed(3) + ' m³';
     };
 
     return (
@@ -287,18 +290,34 @@ export default function ProjectsPage() {
                                             </div>
                                         </div>
                                         <div className="bg-gray-800/50 rounded-lg p-3">
-                                            <div className="text-xs text-gray-500 mb-1">型枠面積</div>
+                                            <div className="text-xs text-gray-500 mb-1">型枠面積{project.completion?.status === 'partial' ? '（小計）' : ''}</div>
                                             <div className="text-sm font-bold text-amber-400">
                                                 {formatArea(project.total_formwork_area)}
                                             </div>
                                         </div>
                                         <div className="bg-gray-800/50 rounded-lg p-3">
-                                            <div className="text-xs text-gray-500 mb-1">コンクリート</div>
+                                            <div className="text-xs text-gray-500 mb-1">コンクリート{project.completion?.status === 'partial' ? '（小計）' : ''}</div>
                                             <div className="text-sm font-bold text-blue-400">
                                                 {formatVolume(project.total_concrete_volume)}
                                             </div>
                                         </div>
                                     </div>
+
+                                    {project.completion?.status === 'partial' && (
+                                        <p className="text-xs text-amber-400 mb-3">
+                                            未計算 {project.completion.excluded_count}件・未確認 {project.completion.unconfirmed_count}件
+                                        </p>
+                                    )}
+
+                                    {project.completion?.drawing_coverage?.status === 'partial' && (
+                                        <div className="mb-3 space-y-1 text-xs text-amber-400" aria-label="図面照合の未完了">
+                                            <p>図面未確認 {project.completion.drawing_coverage.pending_page_count}頁・確認不能 {project.completion.drawing_coverage.failed_page_count}頁</p>
+                                            <p>図面照合が未完了のため、表示数量は確認済み部材の小計です。</p>
+                                            {project.completion.drawing_coverage.issues.length > 0 && <ul className="list-disc pl-4">
+                                                {project.completion.drawing_coverage.issues.map((issue, index) => <li key={index}>{issue}</li>)}
+                                            </ul>}
+                                        </div>
+                                    )}
 
                                     {/* フッター */}
                                     <div className="flex justify-between items-center text-xs text-gray-500 pt-3 border-t border-gray-700/50">

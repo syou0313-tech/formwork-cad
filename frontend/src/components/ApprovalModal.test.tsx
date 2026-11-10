@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CalculationScope } from '@/services/api';
 
 const mocks = vi.hoisted(() => ({ calculationScope: vi.fn(), approve: vi.fn(),
-    drawingCoverage: vi.fn(),
+    drawingCoverage: vi.fn(), confirmDrawingCoverage: vi.fn(), invalidateCalculation: vi.fn(),
     fetchProject: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock('@/store/useProjectStore', () => ({ useProjectStore: () => ({
-    currentProject: { id: 'p1', settings: {} }, fetchProject: mocks.fetchProject,
+    currentProject: { id: 'p1', settings: {}, floors: [] }, fetchProject: mocks.fetchProject, invalidateCalculation: mocks.invalidateCalculation,
 }) }));
 vi.mock('@/services/api', () => ({ projectsApi: mocks }));
 vi.mock('sonner', () => ({ toast: { success: mocks.success, error: mocks.error } }));
@@ -27,6 +27,8 @@ describe('Approval calculation scope', () => {
         mocks.calculationScope.mockResolvedValue(scope());
         mocks.drawingCoverage.mockResolvedValue({ required: false, pages: [], possible_duplicates: [], unassigned_count: 0 });
         mocks.approve.mockResolvedValue({ locked_member_count: 1 });
+        mocks.invalidateCalculation.mockReturnValue(true);
+        mocks.fetchProject.mockResolvedValue(true);
     });
     afterEach(cleanup);
 
@@ -86,4 +88,21 @@ describe('Approval calculation scope', () => {
             safety_factor: 1, comment: '', scope_fingerprint: 'current-input',
         }));
     });
+    it('図面途中保存後は旧数量を先に失効し、同一案件だけを安全に再取得する', async () => {
+        const coverage = { version: 2, fingerprint: 'f1', required: true, is_confirmed: false, review_state: 'none',
+            summary: { total_page_count: 1, reviewed_page_count: 0, excluded_page_count: 0, pending_page_count: 1, failed_page_count: 0, unresolved_page_count: 1 },
+            issues: ['未確認の頁があります'], pages: [{ drawing_id: 'd1', page: 1, filename: '合成.pdf', member_count: 0,
+                status: 'pending', note: '', content_sha256: null, classification_role: null, classification_failed: false }],
+            possible_duplicates: [], unassigned_count: 0, review: null,
+        };
+        mocks.drawingCoverage.mockResolvedValue(coverage);
+        mocks.confirmDrawingCoverage.mockResolvedValue({ ...coverage, fingerprint: 'f2' });
+        render(<ApprovalModal onClose={vi.fn()} />);
+        fireEvent.click(await screen.findByRole('button', { name: '途中保存（未完了）' }));
+        await waitFor(() => expect(mocks.fetchProject).toHaveBeenCalledWith('p1', { onlyIfCurrent: true }));
+        expect(mocks.invalidateCalculation).toHaveBeenCalledWith('p1');
+        expect(mocks.invalidateCalculation.mock.invocationCallOrder[0]).toBeLessThan(mocks.fetchProject.mock.invocationCallOrder[0]);
+        expect(mocks.calculationScope).toHaveBeenCalledTimes(2);
+    });
+
 });
