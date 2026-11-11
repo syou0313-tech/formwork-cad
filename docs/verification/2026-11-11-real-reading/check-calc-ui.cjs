@@ -6,6 +6,9 @@
  * 実際の積算（実 HTTP → Redis → 処理担当）を画面から起動するので、部材の多い案件では数十分かかる。
  * 確かめること:
  *   1. 進捗の欄に、今の段（処理担当が書く文）と経過が出る（「積算を実行中...」だけで止まらない）。
+ *      それが画面の見える所に出ていること（進捗の欄はサイドバーの下にあり、階や要確認の多い案件では
+ *      画面の外へ押し出される。1 回目の実行では文の中身だけを見ていて、見えていないことに気づけなかった。
+ *      いつも見える通知に同じ文が出ることを、表示の位置で確かめる）。
  *   2. 35 分を超えても画面が打ち切らない（中止の要求を送らない・「タイムアウト」を出さない）。
  *      35 分に届かずに終わった時は、この項目は「該当なし」と記録する。
  *   3. 進んでいる間は「止まっている可能性」を出さない。
@@ -49,9 +52,28 @@ function psql(sql) {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 const report = { started_at: new Date().toISOString(), checks: [], page_errors: [], console_errors: [],
-    non_get_requests: [], unexpected_writes: [], dialogs: [], messages: [], toasts: [], overflow: [], screenshots: [] };
+    non_get_requests: [], unexpected_writes: [], dialogs: [], messages: [], toasts: [], overflow: [], screenshots: [],
+    visible_progress: [], sidebar_progress_samples: { in_viewport: 0, outside: 0 } };
+const STAGE_TEXT = /差分計算中|型枠面積を計算中|積算式の数量を計算中|計算結果を検証中|立体を生成中|体積/;
+// 「厳密積算を実行」。入力の変更の後は「厳密積算を再実行」に変わる（どちらも同じボタン）
+const START_BUTTON = /^厳密積算を(再)?実行$/;
+let calcStartedAt = null;
 
 function record(name, passed, detail) { report.checks.push({ name, passed, detail: detail ?? null }); }
+
+/** その要素が、今の画面（スクロールなし）の中に全部入っているか */
+async function inViewport(page, locator) {
+    if (!(await locator.count()) || !(await locator.first().isVisible())) return false;
+    const box = await locator.first().boundingBox();
+    const view = page.viewportSize();
+    return !!box && box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height;
+}
+
+function noteToast(text) {
+    const value = String(text ?? '').trim().slice(0, 400);
+    if (!value || report.toasts.some(item => item.text === value)) return;
+    report.toasts.push({ at_seconds: calcStartedAt ? Math.round((Date.now() - calcStartedAt) / 1000) : null, text: value });
+}
 
 async function open(browser, width) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block', locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
@@ -67,6 +89,18 @@ async function open(browser, width) {
         if (method === 'POST' && ALLOWED_WRITES.some(pattern => pattern.test(url.pathname))) return route.continue();
         report.unexpected_writes.push({ width, method, path: shown });
         return route.abort();
+    });
+    // 通知は数秒で消えるので、出た時に画面の中で拾う（一定の間隔で見に行くだけでは取りこぼす）
+    await context.exposeFunction('__fwrrToast', noteToast);
+    await context.addInitScript(() => {
+        const seen = new Set();
+        const scan = () => {
+            for (const node of document.querySelectorAll('[data-sonner-toast]')) {
+                const text = (node.textContent || '').trim();
+                if (text && !seen.has(text)) { seen.add(text); window.__fwrrToast(text); }
+            }
+        };
+        new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
     });
     const page = await context.newPage();
     page.on('pageerror', error => report.page_errors.push({ width, message: String(error.message).slice(0, 400) }));
@@ -89,10 +123,12 @@ async function open(browser, width) {
     });
     try {
         const { context, page } = await open(browser, 1366);
-        const button = page.getByRole('button', { name: '厳密積算を実行' });
+        const button = page.getByRole('button', { name: START_BUTTON });
         await button.waitFor({ state: 'visible', timeout: 120000 });
-        const startedAt = Date.now();
+        report.start_button = await button.getAttribute('aria-label');
+        const startedAt = calcStartedAt = Date.now();
         await button.click();
+        const recalcSent = () => report.non_get_requests.some(r => /\/calculation\/recalc$/.test(r.path));
         const progress = page.locator('span.font-medium.animate-pulse').first();   // 進捗の欄の文（Sidebar）
         let last = '', finished = false, lastShot = 0;
         while (Date.now() - startedAt < MAX_MS) {
@@ -103,13 +139,20 @@ async function open(browser, width) {
                 last = text;
                 report.messages.push({ at_seconds: Math.round(elapsed / 1000), text: text.slice(0, 200) });
             }
-            // 通知（成功・警告・失敗）を拾う
-            const toasts = await page.locator('[data-sonner-toast]').allTextContents();
-            for (const toast of toasts) {
-                const value = toast.trim().slice(0, 400);
-                if (value && !report.toasts.some(item => item.text === value)) {
-                    report.toasts.push({ at_seconds: Math.round(elapsed / 1000), text: value });
+            // 通知（成功・警告・失敗）。画面の中でも拾っているが、ここでも見る
+            for (const toast of await page.locator('[data-sonner-toast]').allTextContents()) noteToast(toast);
+            // 見える所に出ている文（通知）と、進捗の欄が画面の中にあるか
+            const toastNode = page.locator('[data-sonner-toast]');
+            if (await toastNode.count()) {
+                const shown = ((await toastNode.first().textContent()) ?? '').trim().slice(0, 200);
+                const visible = await inViewport(page, toastNode);
+                const previous = report.visible_progress[report.visible_progress.length - 1];
+                if (shown && (!previous || previous.text !== shown || previous.in_viewport !== visible)) {
+                    report.visible_progress.push({ at_seconds: Math.round(elapsed / 1000), text: shown, in_viewport: visible });
                 }
+            }
+            if (await progress.count()) {
+                report.sidebar_progress_samples[(await inViewport(page, progress)) ? 'in_viewport' : 'outside'] += 1;
             }
             if (elapsed - lastShot > 10 * 60 * 1000) {
                 lastShot = elapsed;
@@ -118,24 +161,31 @@ async function open(browser, width) {
                 report.screenshots.push(file);
             }
             const running = await page.getByRole('button', { name: '実行中の積算を中止' }).count();
-            if (!running && elapsed > 20000 && !(await progress.count())) { finished = true; break; }
+            // 積算の前の点検で止められた時（開始の要求が出ない）は、待たずに終える
+            if (!recalcSent() && elapsed > 60000) break;
+            if (recalcSent() && !running && elapsed > 20000 && !(await progress.count())) { finished = true; break; }
         }
         const durationMs = Date.now() - startedAt;
         report.duration_seconds = Math.round(durationMs / 1000);
         await sleep(3000);
-        for (const toast of await page.locator('[data-sonner-toast]').allTextContents()) {
-            const value = toast.trim().slice(0, 400);
-            if (value && !report.toasts.some(item => item.text === value)) report.toasts.push({ at_seconds: report.duration_seconds, text: value });
-        }
+        for (const toast of await page.locator('[data-sonner-toast]').allTextContents()) noteToast(toast);
         await page.screenshot({ path: path.join(outDir, 'calc-finished-1366.png') });
         report.screenshots.push('calc-finished-1366.png');
         report.task = psql(`select status || '|' || coalesce(result->>'status','') || '|' || coalesce(result->>'message','') from background_tasks order by created_at desc limit 1;`);
 
+        record('積算が画面から始まった', recalcSent(), { start_button: report.start_button, dialogs: report.dialogs.length });
         record('終わるまで待てた', finished, { duration_seconds: report.duration_seconds });
         const staged = report.messages.filter(m => !/^積算を実行中\.\.\.(（経過 \d+ 分）)?$/.test(m.text) && !/^計算ジョブを初期化中/.test(m.text));
         record('進捗の欄に、今の段が出る', staged.length > 0, staged.slice(0, 8));
         const withElapsed = report.messages.filter(m => /（経過 \d+ 分）/.test(m.text));
         record('1 分を超えたら経過が出る', durationMs < 70000 || withElapsed.length > 0, withElapsed.slice(0, 3));
+        const seen = report.visible_progress.filter(m => m.in_viewport);
+        const seenStage = seen.filter(m => STAGE_TEXT.test(m.text));
+        const seenElapsed = seen.filter(m => /（経過 \d+ 分）/.test(m.text));
+        record('今の段と経過が、画面の見える所（通知）に出る',
+            seenStage.length > 0 && (durationMs < 70000 || seenElapsed.length > 0),
+            { visible_stage_texts: seenStage.length, visible_elapsed_texts: seenElapsed.length,
+              first: seenStage.slice(0, 3), last: seen.slice(-2), sidebar_progress_samples: report.sidebar_progress_samples });
         const cancels = report.non_get_requests.filter(r => /\/cancel$/.test(r.path));
         const timeoutSeen = report.toasts.some(t => /タイムアウト/.test(t.text));
         record('35 分を超えても打ち切らない', durationMs > CUTOFF_MS ? cancels.length === 0 && !timeoutSeen : null,
@@ -153,7 +203,7 @@ async function open(browser, width) {
         await context.close();
 
         const wide = await open(browser, 1920);
-        await wide.page.getByRole('button', { name: '厳密積算を実行' }).waitFor({ state: 'visible', timeout: 120000 });
+        await wide.page.getByRole('button', { name: START_BUTTON }).waitFor({ state: 'visible', timeout: 120000 });
         const m1920 = await wide.page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));
         report.overflow.push({ width: 1920, ...m1920 });
         await wide.page.screenshot({ path: path.join(outDir, 'calc-finished-1920.png') });
