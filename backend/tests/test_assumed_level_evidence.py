@@ -87,21 +87,89 @@ def test_missing_name_is_resolved_when_a_real_symbol_is_entered():
     assert not build_input_status(named, "design")["quantity_blocking"]
 
 
-def test_legacy_read_name_still_needs_registered_evidence():
-    # 従来の読み方で AI が「符号を読めなかった」と書いた部材は、名前が入っていても自動では解決にしない
-    # （AI が仮に入れた名前のまま、人の確認なしで通らないように。今までどおり根拠の登録が要る）
-    member = _column(["name"], name="C3", properties={"input_review": dict(REVIEW)})
-    issue = _issue(member, "name")
-    assert (issue["resolution_kind"], issue["resolved"]) == ("drawing_evidence", False)
-    assert build_input_status(member, "design")["quantity_blocking"]
+def test_legacy_read_name_needs_the_reviewers_check_not_just_a_filled_name():
+    # 従来の読み方で AI が「符号を読めなかった」と書いた部材は、名前が入っているだけでは解決にしない
+    # （AI が仮に入れた名前のまま、人の確認なしで通らないように）。2026-11-12（確認 C）から、1 件ずつの根拠の登録ではなく、
+    # 人が原図と照合した印（寸法と配置の両方）で解決する
+    unchecked = _column(["name"], name="C3", properties={"input_review": {**REVIEW, "position_checked": False}})
+    issue = _issue(unchecked, "name")
+    assert (issue["resolution_kind"], issue["resolved"]) == ("typed_input", False)
+    assert build_input_status(unchecked, "design")["quantity_blocking"]
+
+    checked = _column(["name"], name="C3", properties={"input_review": dict(REVIEW)})
+    issue = _issue(checked, "name")
+    assert (issue["resolution_kind"], issue["resolved"]) == ("typed_input", True)
+    assert not build_input_status(checked, "design")["quantity_blocking"]
+
+    # 符号が入っていなければ、印があっても解決にしない
+    unnamed = _column(["name"], name=" ", properties={"input_review": dict(REVIEW)})
+    assert _issue(unnamed, "name")["resolved"] is False
 
 
-def test_other_unresolved_readings_still_need_registered_drawing_evidence():
-    # 変えたのは既定値の印と符号だけ。AI が読めなかった寸法などは、今までどおり根拠の登録が要る
+def test_legacy_unresolved_dimension_is_resolved_by_the_reviewers_dimension_check():
+    # 2026-11-12（確認 C）: 従来の読み方で AI が読めなかった寸法は、人が寸法を原図と照合した印があり、
+    # その寸法が入っている時に解決する（それまでは 1 件ずつ根拠の登録が要った）
     member = _column(["depth"], properties={"input_review": dict(REVIEW)})
     issue = _issue(member, "depth")
+    assert (issue["resolution_kind"], issue["resolved"]) == ("typed_input", True)
+    assert "原図と照合して確認すると解決します" in issue["message"]
+    assert not build_input_status(member, "design")["quantity_blocking"]
+
+    # 照合の印が無ければ、値が入っていても解決にしない
+    unchecked = _column(["depth"], properties={"input_review": {**REVIEW, "dimensions_checked": False}})
+    assert (_issue(unchecked, "depth")["resolution_kind"], _issue(unchecked, "depth")["resolved"]) == ("typed_input", False)
+    assert build_input_status(unchecked, "design")["quantity_blocking"]
+
+    # 値が入っていなければ、印があっても解決にしない（入力の不足も別に止める）
+    empty = _column(["depth"], depth=None, properties={"input_review": dict(REVIEW)})
+    assert _issue(empty, "depth")["resolved"] is False
+    status = build_input_status(empty, "design")
+    assert status["quantity_blocking"] and not status["can_confirm"] and status["missing_fields"] == ["depth"]
+
+
+@pytest.mark.parametrize("note", ["150+600の意味", "-900の基準", "offset", "field_readings.width.axis",
+                                  "存在の確認（X5通りY2-Y3間の梁線のみ）"])
+def test_legacy_ai_note_is_resolved_only_by_both_checks_of_the_reviewer(note):
+    # AI の申し送り（寸法の読み方・基準・位置・軸の向き・存在の確認など）は、寸法の照合と配置の照合の両方の印で解決する
+    for review, resolved in ((dict(REVIEW), True),
+                             ({**REVIEW, "dimensions_checked": False}, False),
+                             ({**REVIEW, "position_checked": False}, False),
+                             ({key: value for key, value in REVIEW.items() if not key.endswith("_checked")}, False)):
+        member = _column([note], properties={"input_review": review})
+        issue = _issue(member, note)
+        assert (issue["resolution_kind"], issue["resolved"]) == ("typed_input", resolved)
+        assert issue["message"] == f"AI の申し送り: {note}（原図と照合して確認すると解決します）"
+        assert build_input_status(member, "design")["quantity_blocking"] is (not resolved)
+
+
+@pytest.mark.parametrize("code", ["tile.input_evidence", "dimension_candidates.truncated", "unresolved_fields.truncated",
+                                  "dimensions.same_basis_conflict"])
+def test_record_problems_still_need_registered_drawing_evidence(code):
+    # 読めなかった項目ではなく、記録が食い違っている・入りきっていないことを言う項目は、照合の印では片付けない
+    member = _column([code], properties={"input_review": dict(REVIEW)})
+    issue = _issue(member, code)
     assert (issue["resolution_kind"], issue["resolved"]) == ("drawing_evidence", False)
     assert build_input_status(member, "design")["quantity_blocking"]
+
+
+def test_indirect_change_clears_the_reviewers_checks_so_the_items_block_again():
+    # 取り消し・復元・階の複製・通り芯の移動などの、人の手を経ない変更の後は、照合の印を外す
+    # （人がもう一度照合して確認するまで、数量を止める）。従来の読み方の部材も、符号の一覧を使う読取の部材も同じ
+    from src.services.member_evidence_review import invalidate_source_input
+
+    for member in (_column(["depth", "150+600の意味"], properties={"input_review": dict(REVIEW)}),
+                   _label_read(_column(["width", "depth", "height"], properties={"input_review": dict(REVIEW)}))):
+        assert not build_input_status(member, "design")["quantity_blocking"]
+        assert invalidate_source_input(member) is True
+        review = member["properties"]["input_review"]
+        assert (review["dimensions_checked"], review["position_checked"]) == (False, False)
+        # 採用の区分・根拠の文・高さの記録は残す（照合の印だけを外す）
+        assert (review["basis"], review["note"], review["level_value_m"]) == ("design", REVIEW["note"], 5.0)
+        status = build_input_status(member, "design")
+        assert status["quantity_blocking"] and not status["is_confirmed"]
+        # 人がもう一度照合の印を付ければ、解決に戻る
+        member["properties"]["input_review"].update(dimensions_checked=True, position_checked=True)
+        assert not build_input_status(member, "design")["quantity_blocking"]
 
 
 LABEL_READ = ["level.assumed", "dimensions.basis", "width", "depth", "height"]
@@ -144,12 +212,22 @@ def test_label_read_member_without_a_section_stays_unresolved_even_after_review(
     assert build_input_status(member, "design")["quantity_blocking"]
 
 
-def test_legacy_read_dimensions_still_need_registered_evidence():
-    # 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法は、今までどおり根拠の登録が要る
+def test_legacy_read_dimensions_are_resolved_by_the_reviewers_dimension_check():
+    # 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法と採用区分は、2026-11-12（確認 C）から、
+    # 人が寸法を原図と照合した印で解決する。採用区分は、区分（構造寸法・施工寸法・個別条件）を選んでいることも要る
     member = _column(["width", "dimensions.basis"], properties={"input_review": dict(REVIEW)})
     member["ai_extracted"]["reading_observation"] = {"origin": "ai", "source": {"mode": "single", "page": 1}}
     kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(member)}
-    assert kinds == {"width": ("drawing_evidence", False), "dimensions.basis": ("drawing_evidence", False)}
+    assert kinds == {"width": ("typed_input", True), "dimensions.basis": ("typed_input", True)}
+
+    no_basis = _column(["width", "dimensions.basis"],
+                       properties={"input_review": {key: value for key, value in REVIEW.items() if key != "basis"}})
+    kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(no_basis)}
+    assert kinds == {"width": ("typed_input", True), "dimensions.basis": ("typed_input", False)}
+
+    unchecked = _column(["width", "dimensions.basis"], properties={"input_review": {**REVIEW, "dimensions_checked": False}})
+    kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(unchecked)}
+    assert kinds == {"width": ("typed_input", False), "dimensions.basis": ("typed_input", False)}
 
 
 UNDECIDED_LEVEL = ["level.special", "level.reference", "level.datum", "level.value_m", "level.center"]
@@ -195,10 +273,17 @@ def test_undecided_level_stays_pending_until_the_saved_center_matches():
     assert build_input_status(member, "design")["quantity_blocking"]
 
 
-def test_legacy_read_center_level_still_needs_registered_evidence():
-    # 従来の読み方の部材の「中心の高さ」は、今までどおり根拠の登録が要る（高さを入れても自動では解決にしない）
+def test_legacy_read_center_level_is_resolved_by_entering_the_level():
+    # 従来の読み方の部材の「中心の高さ」も、2026-11-12（確認 C）から、人が採用の高さを記録して
+    # 保存済みの中心と一致した時に解決する（高さの基準の項目と同じ）
     member = _column(["level.reference", "level.center"], pos_z=-0.275, offset_z=-0.275, height=0.55,
                      properties={"input_review": {**REVIEW, "level_value_m": 0.0}})
     kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(member)}
-    assert kinds == {"level.reference": ("typed_input", True), "level.center": ("drawing_evidence", False)}
-    assert build_input_status(member, "design")["quantity_blocking"]
+    assert kinds == {"level.reference": ("typed_input", True), "level.center": ("typed_input", True)}
+    assert not build_input_status(member, "design")["quantity_blocking"]
+
+    # 記録した高さと保存済みの中心が合わなければ、解決にしない
+    off = _column(["level.reference", "level.center"], pos_z=1.0, offset_z=1.0, height=0.55,
+                  properties={"input_review": {**REVIEW, "level_value_m": 0.0}})
+    kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(off)}
+    assert kinds == {"level.reference": ("typed_input", False), "level.center": ("typed_input", False)}

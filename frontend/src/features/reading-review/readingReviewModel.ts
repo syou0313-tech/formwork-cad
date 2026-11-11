@@ -210,6 +210,16 @@ export function memberRows(row: ReviewRow, flags: Record<string, ReviewFlag[]>,
     return row.members.map(member => rowOf(`m:${member.id}`, [member], false, flags, quantities));
 }
 
+/**
+ * 1 件ずつ原図の根拠の登録が要る項目（記録の食い違い・入りきらなかった記録など）が残っている部材。
+ * 読取確認の「確認」では通らない（サーバーが断る）。まとめての確認は全部か無かなので、先に外す。
+ * AI が読めなかった項目（寸法・高さ・符号・AI の申し送り）は、ここには入らない（確認で解決する＝typed_input）
+ */
+export function needsEvidenceRegistration(member: Member): boolean {
+    return (member.input_status?.evidence_review?.issues ?? [])
+        .some(issue => issue.resolution_kind !== 'typed_input' && !issue.resolved);
+}
+
 /** 人の確認の記録。AI の原文を根拠にする。値を変えていれば保存の履歴に別に残る */
 export function confirmationReview(member: Member, basis: string): Dict | null {
     const top = topOf(member);

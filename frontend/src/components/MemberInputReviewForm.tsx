@@ -344,7 +344,7 @@ function ReviewForm({ member, drawings = [] }: Props) {
             {savedMember.input_status.is_confirmed ? '入力確認済み' : '入力確認が必要です。確信度の高さは確認の代わりになりません。'}
             {savedMember.input_status.missing_fields.length > 0 && <p>不足: {savedMember.input_status.missing_fields.map(field => labels[field] ?? field).join('、')}</p>}
             {savedMember.input_status.issues.map((issue, index) => <p key={index}>{issue}</p>)}
-            {pendingTypedIssues.length > 0 && <p>標高・採用基準・形状の専用欄で確認する項目があります。該当欄を補い、入力を保存または確認してください。これらに項目別根拠の登録は不要です。</p>}
+            {pendingTypedIssues.length > 0 && <p>標高・採用基準・形状の専用欄と、寸法・配置の照合のチェックで確認する項目があります。該当欄を補い、照合のチェックを付けて、入力を保存または確認してください。これらに項目別根拠の登録は不要です。</p>}
         </div>}
         {hasEvidenceIssues && <div className="rounded border border-sky-900 p-2 space-y-1" role="status">
             <p>1. 寸法・位置・採用根拠を保存 → 2. 原図を確認し、項目別根拠を登録 → 照合して確認済みにする</p>

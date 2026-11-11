@@ -118,7 +118,7 @@ async def evidence_project(async_db_session, test_organization, test_user):
                 "plan_read": {"name": "SYNTHETIC-F2", "width": 1.6, "depth": 1.6},
                 "input_evidence": {
                     "version": 1,
-                    "unresolved_fields": ["dimensions.axis_assignment", "member_association"],
+                    "unresolved_fields": ["tile.input_evidence", "dimension_candidates.truncated"],
                 },
             },
         )

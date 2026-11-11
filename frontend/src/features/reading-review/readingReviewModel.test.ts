@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Member } from '@/store/useProjectStore';
-import { buildRows, changesFor, changesForAll, confirmationReview, topOf, valuesOf } from './readingReviewModel';
+import {
+    buildRows, changesFor, changesForAll, confirmationReview, needsEvidenceRegistration, topOf, valuesOf,
+} from './readingReviewModel';
 
 function member(partial: Record<string, unknown>): Member {
     return { id: 'm1', type: 'FGB', name: 'FG1', floor_id: 'f', pos_x: 0, pos_y: 0, pos_z: 0, ...partial } as unknown as Member;
@@ -81,5 +83,31 @@ describe('同じ符号をまとめる', () => {
         expect(row.mixed.a).toBe(true);
         expect(row.values.a).toBeNull();
         expect(row.mixed.h).toBe(false);
+    });
+});
+
+describe('1 件ずつ根拠の登録が要る部材（まとめての確認から外す）', () => {
+    const withIssues = (issues: Array<Record<string, unknown>>) =>
+        member({ input_status: { evidence_review: { issues } } });
+
+    it('確認で解決する項目（AI が読めなかった寸法・高さ・AI の申し送り）だけなら、外さない', () => {
+        expect(needsEvidenceRegistration(withIssues([
+            { id: 'a', code: 'depth', resolved: false, state: 'pending', resolution_kind: 'typed_input' },
+            { id: 'b', code: '150+600の意味', resolved: false, state: 'pending', resolution_kind: 'typed_input' },
+        ]))).toBe(false);
+    });
+    it('根拠の登録が要る項目が未解決で残っていれば、外す', () => {
+        expect(needsEvidenceRegistration(withIssues([
+            { id: 'a', code: 'depth', resolved: false, state: 'pending', resolution_kind: 'typed_input' },
+            { id: 'c', code: 'tile.input_evidence', resolved: false, state: 'pending', resolution_kind: 'drawing_evidence' },
+        ]))).toBe(true);
+        // 種類の書かれていない古い応答の項目も、登録が要る方に数える（確認で通ると決めつけない）
+        expect(needsEvidenceRegistration(withIssues([{ id: 'd', code: 'x', resolved: false, state: 'stale' }]))).toBe(true);
+    });
+    it('登録が済んでいる項目・項目の無い部材は、外さない', () => {
+        expect(needsEvidenceRegistration(withIssues([
+            { id: 'c', code: 'tile.input_evidence', resolved: true, state: 'resolved', resolution_kind: 'drawing_evidence' },
+        ]))).toBe(false);
+        expect(needsEvidenceRegistration(member({}))).toBe(false);
     });
 });

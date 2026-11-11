@@ -65,7 +65,8 @@ def fixture(unresolved=None):
         source_bbox=[0.1, 0.1, 0.2, 0.2],
         ai_extracted={
             "input_evidence": {
-                "unresolved_fields": ["depth", "axis", "member_association"]
+                # 根拠の登録が要る項目（記録の問題。照合の印では片付けない＝2026-11-12 の確認 C の後も同じ）
+                "unresolved_fields": ["tile.input_evidence", "dimension_candidates.truncated", "unresolved_fields.truncated"]
                 if unresolved is None
                 else unresolved
             }
@@ -112,7 +113,9 @@ def submit(member, issue_ids=None):
 
 
 class EvidenceReviewCoreTests(unittest.TestCase):
-    def test_positive_dimensions_and_generic_checks_do_not_resolve(self):
+    def test_positive_dimensions_and_generic_checks_do_not_resolve_record_problems(self):
+        # 記録の問題（候補の食い違い・入りきらなかった記録）は、照合の印では解決しない。1 件ずつ根拠の登録が要る。
+        # AI が読めなかった項目は、2026-11-12（確認 C）から照合の印で解決する（test_assumed_level_evidence.py）
         m = fixture()
         state = build_input_status(m, "design")
         self.assertTrue(state["quantity_blocking"])
@@ -291,8 +294,15 @@ class EvidenceReviewCoreTests(unittest.TestCase):
             {"basis": "shop", "width": 0.82, "depth": 1.62, "height": 0.45},
         ]
         self.assertFalse(build_input_status(m)["quantity_blocking"])
+        # 選んだ区分の候補と採用の寸法が一致している間は、照合の印が無くても解決（選んだことが根拠）
+        m.properties["input_review"]["dimensions_checked"] = False
+        self.assertFalse(build_input_status(m)["quantity_blocking"])
+        # 採用の寸法が候補と違う時は、人が寸法を原図と照合した印が要る（2026-11-12 の確認 C。
+        # それまでは、1 件ずつ根拠の登録が要った）
         m.width = 1.6
         self.assertTrue(build_input_status(m)["quantity_blocking"])
+        m.properties["input_review"]["dimensions_checked"] = True
+        self.assertFalse(build_input_status(m)["quantity_blocking"])
 
     def test_cross_reference_same_basis_conflict_is_visible(self):
         m = fixture([])
@@ -329,8 +339,21 @@ class EvidenceReviewCoreTests(unittest.TestCase):
             m.ai_extracted["input_evidence"]["dimension_candidates"] = [
                 {"basis": basis, "width": 0.8, "depth": 1.6, "height": 0.45}
             ]
+            # 採用区分の分からない候補は、AI が未解決に挙げていなくても項目になる
+            codes = [issue["code"] for issue in evidence_issues(m)]
+            self.assertIn("dimensions.basis", codes)
+            if basis is None:
+                # 区分の欄が壊れている候補は、記録の問題。照合の印では解決しない（1 件ずつ根拠の登録が要る）
+                self.assertIn("dimension_candidates.malformed", codes)
+                self.assertTrue(build_input_status(m)["quantity_blocking"])
+                continue
+            # 2026-11-12（確認 C）: 人が寸法を原図と照合した印と採用区分の選択で解決する。印が無ければ止める
+            self.assertFalse(build_input_status(m)["quantity_blocking"])
+            m.properties["input_review"]["dimensions_checked"] = False
             self.assertTrue(build_input_status(m)["quantity_blocking"])
-            self.assertIn("dimensions.basis", [issue["code"] for issue in evidence_issues(m)])
+            m.properties["input_review"]["dimensions_checked"] = True
+            del m.properties["input_review"]["basis"]
+            self.assertTrue(build_input_status(m)["quantity_blocking"])
 
     def test_nonpositive_candidate_dimension_is_not_validated_by_saved_positive(self):
         for dimension in ("width", "depth", "height"):

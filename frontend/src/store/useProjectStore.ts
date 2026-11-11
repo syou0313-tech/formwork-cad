@@ -2,7 +2,7 @@
  * プロジェクト状態管理ストア
  * Zustandを使用
  */
-import { confirmationReview } from '@/features/reading-review/readingReviewModel';
+import { confirmationReview, needsEvidenceRegistration } from '@/features/reading-review/readingReviewModel';
 import { create } from 'zustand';
 import { membersApi, calculationApi, projectsApi } from '@/services/api';
 import { toast } from 'sonner';
@@ -245,7 +245,7 @@ interface ProjectState {
     setConfidenceThreshold: (threshold: number) => void;
     bulkConfirmMembers: (memberIds: string[]) => Promise<{ confirmed: number; failed: number; skipped: number }>;
     /** 読取確認の画面から、AI の原文を根拠にまとめて確認する。全部か無か */
-    confirmReadings: (memberIds: string[]) => Promise<{ confirmed: number; skipped: number }>;
+    confirmReadings: (memberIds: string[]) => Promise<{ confirmed: number; skipped: number; needsEvidence: number }>;
 
     // 保存の状態
     /** 未送信または応答待ちの部材の保存がある */
@@ -1454,11 +1454,17 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             const state = get();
             const floor = state.currentProject?.floors.find(f => f.id === state.currentFloorId);
             const basis = state.currentProject?.quantity_basis ?? 'design';
-            if (!floor) return { confirmed: 0, skipped: memberIds.length };
+            if (!floor) return { confirmed: 0, skipped: memberIds.length, needsEvidence: 0 };
             const requested = new Set(memberIds);
+            // 1 件ずつ根拠の登録が要る項目が残っている部材（確認では通らない）。まとめての確認から外して、数を返す
+            let needsEvidence = 0;
             const items: Array<{ memberId: string; member: Member; changes: MemberChanges; expected: MemberChanges; confirmFingerprint: string }> = [];
             for (const member of floor.members as Member[]) {
                 if (!requested.has(member.id) || member.is_locked || member.is_deleted) continue;
+                if (needsEvidenceRegistration(member)) {
+                    needsEvidence += 1;
+                    continue;
+                }
                 const review = confirmationReview(member, basis);
                 const fingerprint = member.input_status?.input_fingerprint;
                 const missing = (member.input_status?.missing_fields ?? []).length > 0;
@@ -1471,7 +1477,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                     confirmFingerprint: fingerprint,
                 });
             }
-            if (items.length === 0) return { confirmed: 0, skipped: memberIds.length };
+            if (items.length === 0) return { confirmed: 0, skipped: memberIds.length - needsEvidence, needsEvidence };
             let confirmed = 0;
             const outcome = await runBatch(floor.id, items, async result => {
                 if (result.ok) {
@@ -1483,7 +1489,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                     result.error, { label: '読取の確認' },
                 );
             });
-            return { confirmed: outcome.ok ? confirmed : 0, skipped: memberIds.length - items.length };
+            return { confirmed: outcome.ok ? confirmed : 0, skipped: memberIds.length - items.length - needsEvidence, needsEvidence };
         },
 
     };

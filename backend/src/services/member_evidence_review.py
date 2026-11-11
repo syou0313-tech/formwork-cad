@@ -25,22 +25,40 @@ _TYPED_LEVEL = {"level.reference", "level.datum", "level.value_m", "level.floor_
 # その階の数量が 1 つも出なかった（実測）。
 _ASSUMED_LEVEL = {"level.assumed", "level.special"}
 # 符号が読めなかった部材に入れる仮の名前（label_anchored_extraction_service の UNNAMED_*）。
-# 人が符号を入れれば解決する。符号の一覧を使う伏図の読取で読んだ部材だけの扱い
-# （従来の読み方で AI が「符号を読めなかった」と書いた部材は、今までどおり根拠の登録が要る）
+# 人が符号を入れれば解決する（従来の読み方の部材は、2026-11-12 から下の「確認 C」の扱い: 人が原図と照合した印も要る）
 _PLACEHOLDER_NAMES = {"", "符号未入力"}
 # 高さが決まらなかった部材に取込が付ける「中心の高さ」の項目（import_pipeline_service）。
 # 符号の一覧を使う伏図の読取で読んだ部材では、上の高さの項目と同じく、人が読取確認で高さを入れて
 # 保存済みの中心と一致した時に解決する。2026-11-11: 高さの決まりが読めなかった梁（level.special）に
 # 高さを入れても、この項目だけが「1 件ずつ根拠の登録が要る項目」に残り、まとめての確認が通らなかった（実測 12 本）。
-# 従来の読み方の部材では、今までどおり根拠の登録が要る
+# 2026-11-12 から、従来の読み方の部材も同じ扱い（下の「確認 C」。伏図 1 枚の 69 部材すべてに付いていた）
 _CENTER_LEVEL = "level.center"
 # 符号の一覧を使う伏図の読取（reading_observation.source.mode == "label"）で読んだ部材の寸法の項目。
 # この読み方では、寸法は伏図に書かれていない（読み落としではない）。断面は符号表、長さは通り芯と梁の区画、
 # 柱・壁の高さは階の高さから入る。値が入っていて、人が読取確認で寸法を確かめた時（dimensions_checked）に解決する。
 # 2026-11-11: それまでは全部材の幅・奥行・高さが「1 件ずつ根拠の登録が要る項目」になり、読取確認の
 # 「まとめて確認」が通らず、数量が 1 つも出なかった（実務の構造図 2,275 部材で実測）。
-# 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法は、今までどおり根拠の登録が要る。
+# 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法は、2026-11-12 から下の「確認 C」の扱い。
 _DERIVED_DIMENSIONS = {"width", "depth", "height", "dimensions.basis"}
+# 2026-11-12（計画の追記 3 の確認 C・選択肢 1。翔さん承認）: 従来の読み方（伏図 1 枚・符号表なし）で読んだ部材の扱い。
+# AI が「読めなかった・決まらない」と書いた項目（寸法・中心の高さ・符号と、「150+600の意味」「-900の基準」のような
+# AI の申し送り）は、人が原図と見比べて確認した時に解決する:
+#   寸法の項目          … 寸法と部材種別を原図と照合した印（dimensions_checked）があり、その寸法が入っている
+#   中心の高さ          … 採用の高さを記録し、保存済みの中心と一致する（上の高さの項目と同じ）
+#   符号                … 符号が入っていて、下の 2 つの印がある（AI が仮に入れた符号のまま通さない）
+#   AI の申し送り        … 寸法の照合の印と、配置・偏心・高さ基準の照合の印（position_checked）の両方がある
+# 印は、読取確認の「確認」（AI の原文を根拠に、誰がいつ確認したかを残す）か、プロパティ欄の照合のチェックで付く。
+# それまでは 1 件ずつ根拠の登録が要り、伏図 1 枚（69 部材）で 469 件の登録が済むまで、その階の数量が 1 つも出なかった（実測）。
+# 値が入っていない・高さが決まっていない部材は、今までどおり確認できない（入力の不足・高さの基準の確認が別に止める）。
+# 次の項目は、今までどおり 1 件ずつ根拠の登録が要る（読めなかった項目ではなく、記録が食い違っている・壊れている・
+# 入りきっていないことを言う項目。照合の印 1 つで片付けない）
+# 専用の入力欄（高さの基準と標高・形状の補足）で解決する項目。照合の印では解決しない
+_OWN_INPUT_CODES = _TYPED_LEVEL | _ASSUMED_LEVEL | {_CENTER_LEVEL, "variable_height"}
+_RECORD_PROBLEMS = {
+    "dimensions.same_basis_conflict", "tile.input_evidence", "dimension_candidates.truncated",
+    "dimension_candidates.malformed", "unresolved_fields.malformed", "unresolved_fields.truncated",
+    "input_evidence.malformed",
+}
 
 
 def _value(member, key, default=None):
@@ -94,7 +112,13 @@ def evidence_issues(member) -> list[dict]:
             "input_evidence.malformed": "原読取根拠の記録形式が不正です",
             "dimension_candidates.malformed": "寸法候補の記録形式が不正です",
         }
-        text = labels.get(code, str(code))[:500]
+        text = labels.get(code, str(code))
+        if typed and not label_reading and code not in _OWN_INPUT_CODES:
+            # 従来の読み方の部材で、人が原図と照合した印で解決する項目（確認 C）。何をすれば解決するかを添える
+            if code not in labels:
+                text = f"AI の申し送り: {code}"
+            text += "（原図と照合して確認すると解決します）"
+        text = text[:500]
         issues[issue_id] = {
             "id": issue_id,
             "code": code,
@@ -106,6 +130,29 @@ def evidence_issues(member) -> list[dict]:
 
     label_reading = _dict(_dict(ai.get("reading_observation")).get("source")).get("mode") == "label"
 
+    def checked_by_person(code):
+        """従来の読み方の部材: 人が原図と照合した印で解決する項目か・解決したか（確認 C）"""
+        if code in _RECORD_PROBLEMS:
+            return False, False
+        if code in _DERIVED_DIMENSIONS:
+            from src.services.member_input_requirements import required_dimension_fields
+
+            kind = str(getattr(_value(member, "type"), "value", _value(member, "type")))
+            required = set(required_dimension_fields(kind, _dict(_value(member, "properties"))))
+            keys = ("width", "depth", "height") if code == "dimensions.basis" else (code,)
+            checked = review.get("dimensions_checked") is True and (
+                code != "dimensions.basis" or review.get("basis") in ("design", "shop", "custom"))
+            # その種類の部材に要らない寸法は、入っていなくてよい（要る寸法の不足は、入力の不足が別に止める）
+            return True, checked and all(_positive(_value(member, key)) for key in keys if key in required)
+        both_checked = review.get("dimensions_checked") is True and review.get("position_checked") is True
+        if code == "name":
+            # 従来の読み方では、AI が読めなかった符号に仮の符号を入れていることがある。符号が入っているだけでは通さず、
+            # 人が原図と照合した印を求める（符号の一覧を使う読取は、読めなかった時に決まった仮の名前を入れるので別）
+            name = _value(member, "name")
+            return True, both_checked and isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
+        # AI の申し送り（寸法の読み方・基準・位置・軸の向き・存在の確認など）
+        return True, both_checked
+
     def typed_resolution(code, candidates):
         if label_reading and code in _DERIVED_DIMENSIONS:
             keys = ("width", "depth", "height") if code == "dimensions.basis" else (code,)
@@ -115,7 +162,7 @@ def evidence_issues(member) -> list[dict]:
         if label_reading and code == "name":
             name = _value(member, "name")
             return True, isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
-        if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL or (label_reading and code == _CENTER_LEVEL):
+        if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL or code == _CENTER_LEVEL:
             from src.services.member_input_review import review_center_z
 
             center = review_center_z(review, _value(member, "height"))
@@ -128,20 +175,25 @@ def evidence_issues(member) -> list[dict]:
                 review["shape_note"].strip()
             )
         if code == "dimensions.basis":
-            # Only an unambiguous, known design/shop distinction is a typed choice.
+            # 符号の一覧を使う読取の部材は、上で返している。ここへ来るのは従来の読み方の部材。
+            # 候補が設計寸法と施工寸法に 1 つずつ分かれていて、選んだ区分の候補と採用の寸法が一致する時は、
+            # 照合の印が無くても解決（選んだことが根拠）。それ以外は、下の「人が原図と照合した印」で決める
             grouped = {}
+            known = True
             for candidate in candidates:
                 if not isinstance(candidate, dict) or candidate.get("basis") not in (
                     "design",
                     "shop",
                 ):
-                    return False, False
+                    known = False
+                    break
                 grouped.setdefault(candidate["basis"], set()).add(
                     _json([candidate.get(k) for k in ("width", "depth", "height", "top_m")])
                 )
             basis = review.get("basis")
             if (
-                grouped
+                known
+                and grouped
                 and all(len(values) == 1 for values in grouped.values())
                 and isinstance(basis, str)
                 and basis in grouped
@@ -156,7 +208,10 @@ def evidence_issues(member) -> list[dict]:
                     )
                     for k in ("width", "depth", "height")
                 )
-                return True, matches
+                if matches:
+                    return True, True
+        if not label_reading:
+            return checked_by_person(code)
         return False, False
 
     def inspect(raw, path):
@@ -194,7 +249,10 @@ def evidence_issues(member) -> list[dict]:
             all_candidates.setdefault(basis, set()).add(signature)
             candidate_paths.setdefault(basis, set()).add(path)
         if "unknown" in groups:
-            add(path, "dimensions.basis", "dimensions.basis")
+            # 採用区分の分からない寸法候補は、AI が未解決に挙げていなくても項目にする。
+            # 従来の読み方の部材では、人が原図と照合した印と採用区分の選択で解決する（確認 C）
+            typed, resolved = (False, False) if label_reading else typed_resolution("dimensions.basis", candidates)
+            add(path, "dimensions.basis", "dimensions.basis", resolved=resolved, typed=typed)
         for basis, variants in groups.items():
             if len(variants) > 1:
                 add(path, "dimensions.same_basis_conflict", [basis, sorted(variants)])
@@ -386,6 +444,18 @@ def invalidate_source_input(member) -> bool:
     ):
         return False
     invalidate_evidence_resolutions(member, bump_revision=True)
+    # 人が原図と照合した印（寸法・配置）も外す。照合の印で解決する項目（符号の一覧を使う読取の寸法と、
+    # 2026-11-12 からは従来の読み方で AI が読めなかった項目）が、人の手を経ない変更の後も解決済みのまま残らないようにする
+    # （取り消し・復元・階の複製・通り芯の移動・AI の補助機能による変更。人がもう一度照合して確認するまで数量を止める）。
+    # 人が自分で値を直した時（部材の保存）は、この関数を通らない＝印は残る（直した人が照合している）
+    properties = _dict(_value(member, "properties"))
+    review = properties.get("input_review")
+    if isinstance(review, dict) and (review.get("dimensions_checked") or review.get("position_checked")):
+        cleared = {**properties, "input_review": {**review, "dimensions_checked": False, "position_checked": False}}
+        if isinstance(member, dict):
+            member["properties"] = cleared
+        else:
+            member.properties = cleared
     if isinstance(member, dict):
         member["is_confirmed"] = False
     else:

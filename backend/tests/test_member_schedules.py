@@ -608,9 +608,7 @@ class TestScheduleGapSurvivesCalculation:
         from src.services.ai_vision_service import AIVisionService
         from src.services.estimation_service import EstimationService
         from src.services.import_pipeline_service import ImportPipelineService
-        from src.services.member_evidence_review import (
-            attach_evidence_source_contexts, register_evidence_resolutions,
-        )
+        from src.services.member_evidence_review import attach_evidence_source_contexts
         from src.services.member_input_review import build_input_status, confirm_input
 
         # この試験はC1の断面不足警告の出口を扱う。同階の別部材の未解決根拠で
@@ -692,23 +690,21 @@ class TestScheduleGapSurvivesCalculation:
         await async_db_session.flush()
         await attach_evidence_source_contexts(async_db_session, [c1], pid, include_unresolved=True)
         state = build_input_status(c1, basis)
-        # 基準位置の専用入力項目はinput_reviewで扱い、原図根拠の登録と分ける。
-        issues = [issue for issue in state["evidence_review"]["issues"]
-                  if issue["resolution_kind"] == "drawing_evidence"]
-        notes = {
-            "dimensions.basis": "合成原図1頁C1の構造寸法はX幅600mm・Y奥行600mm。9Fの900mm断面を流用しない",
-            "height": "合成原図1頁C1断面の高さ3000mm、天端FL+1500mm・下端FL-1500mmを照合",
-            "level.center": "合成原図1頁C1の中心X=0m・Y=0m、高さ基準は2F階基準の中心FL±0m",
-        }
-        assert {issue["code"] for issue in issues} == set(notes)
-        assert all(issue["resolution_kind"] == "drawing_evidence" and not issue["resolved"]
-                   for issue in issues)
-        assert not state["can_confirm"], "一般確認だけでは原図の未解決根拠を消さない"
-        register_evidence_resolutions(c1, [
-            {"issue_id": issue["id"], "note": notes[issue["code"]],
-             "source_drawing_id": did, "source_page": 1}
-            for issue in issues
-        ], state["input_fingerprint"], confirmer_id)
+        # 2026-11-12（計画の追記 3 の確認 C）: 従来の読み方で AI が読めなかった寸法・採用区分・中心の高さは、
+        # 人が原図と照合した印（input_review）と高さの記録で解決する。1 件ずつの根拠の登録は要らない
+        kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"])
+                 for issue in state["evidence_review"]["issues"]}
+        for code in ("dimensions.basis", "height", "level.center"):
+            assert kinds[code] == ("typed_input", True), (code, kinds)
+        assert all(kind == "typed_input" for kind, _ in kinds.values()), kinds
+        assert state["can_confirm"] and not state["quantity_blocking"]
+        # 照合の印が無ければ、同じ値でも解決にしない（印が、人が原図を見たことの記録）
+        checked_properties = c1.properties
+        c1.properties = {**checked_properties,
+                         "input_review": {**checked_properties["input_review"], "dimensions_checked": False}}
+        unchecked = build_input_status(c1, basis)
+        assert not unchecked["can_confirm"] and unchecked["quantity_blocking"], "照合の印なしで通っている"
+        c1.properties = checked_properties
         confirm_input(c1, confirmer_id, basis)
         await async_db_session.commit()
         await EstimationService.calculate_project(async_db_session, pid)
