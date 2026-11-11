@@ -51,9 +51,15 @@ async def checked_members(async_db_session, test_organization, test_user):
                    source_drawing_id=drawing.id, source_page=1, source_bbox=[0.5, 0.1, 0.6, 0.2],
                    ai_extracted=_ai("label", ["width", "depth", "height"]),
                    properties={"input_review": {**REVIEW, "level_value_m": 3.0}}, is_confirmed=False)
-    db.add_all([single, label])
+    # 従来の読み方の部材でも、1 件ずつ登録する項目（記録の問題）だけの部材は、印が項目を解決しない
+    registration_only = Member(id=uuid4(), floor_id=floor.id, type="FND", name="F2", width=0.8, depth=1.6, height=0.45,
+                               pos_x=20.0, pos_y=0.0, pos_z=-0.225, offset_x=20.0, offset_y=0.0, offset_z=-0.225,
+                               source_drawing_id=drawing.id, source_page=1, source_bbox=[0.7, 0.1, 0.8, 0.2],
+                               ai_extracted=_ai("single", ["tile.width"]),
+                               properties={"input_review": dict(REVIEW)}, is_confirmed=False)
+    db.add_all([single, label, registration_only])
     await db.commit()
-    return {"floor": floor.id, "single": single.id, "label": label.id}
+    return {"floor": floor.id, "single": single.id, "label": label.id, "registration_only": registration_only.id}
 
 
 async def _get(client, cookies, member_id):
@@ -126,3 +132,14 @@ async def test_label_read_members_keep_their_checks_as_before(client, auth_cooki
     after = await _get(client, auth_cookies, checked_members[member_key])
     assert after["width"] == 1.0 and _checks(after) == (True, True)
     assert after["input_status"]["quantity_blocking"] is False
+
+
+async def test_members_whose_items_the_checks_do_not_resolve_keep_them(client, auth_cookies, checked_members):
+    # 1 件ずつ登録する項目だけの部材は、値を直しても印を外さない（値を直した後の確認の手順を今までどおりにする）
+    response = await client.patch(f"/api/members/{checked_members['registration_only']}", cookies=auth_cookies,
+                                  json={"changes": {"depth": 1.5}, "expected": {"depth": 1.6}})
+    assert response.status_code == 200, response.text
+    after = await _get(client, auth_cookies, checked_members["registration_only"])
+    assert _checks(after) == (True, True)
+    assert _pending(after) == ["tile.width"]
+

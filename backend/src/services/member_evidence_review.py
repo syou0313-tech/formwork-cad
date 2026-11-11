@@ -469,6 +469,11 @@ def clear_reviewer_checks(member) -> bool:
     review = properties.get("input_review")
     if not (isinstance(review, dict) and (review.get("dimensions_checked") or review.get("position_checked"))):
         return False
+    # 照合の印で解決する項目（寸法・符号・AI の申し送り）がある部材だけ。項目が無い・1 件ずつ登録する項目だけの部材は、
+    # 印が項目を解決しないので、今までどおり外さない（値を直した後の確認の手順を変えない）
+    if not any(issue["resolution_kind"] == "typed_input" and issue["code"] not in _OWN_INPUT_CODES
+               for issue in evidence_issues(member)):
+        return False
     cleared = {**properties, "input_review": {**review, "dimensions_checked": False, "position_checked": False}}
     if isinstance(member, dict):
         member["properties"] = cleared
