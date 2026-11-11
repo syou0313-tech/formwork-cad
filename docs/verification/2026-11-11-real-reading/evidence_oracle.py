@@ -4,6 +4,10 @@
   python3 evidence_oracle.py expect <読取の結果 JSON>                       # 期待だけを出す
   python3 evidence_oracle.py compare <読取の結果 JSON> <確認の後の JSON>     # 製品の結果と部材ごとに突き合わせる
 
+確認の手順は、人が読取確認で「天端が決まっていない部材に天端を入れてから、まとめて確認する」もの
+（confirm_trial.py --default-level が、画面と同じ要求を送る。入れる天端は製品の既定と同じ値）。
+寸法が足りない部材は、画面と同じく確認へ送らない。
+
 読取の結果 JSON は read_trial.py の出力（members が「階の名前 → 部材の並び」）。確認の後の JSON も同じ形。
 製品のコード（member_evidence_review.py・member_input_review.py）は読み込まない。製品が返した判定
 （input_status）も、期待を作る時には使わない。期待は、AI の読取の記録（ai_extracted）と部材の値から、
@@ -30,8 +34,11 @@ RECORD_PROBLEMS = {
     "dimension_candidates.malformed", "unresolved_fields.malformed", "unresolved_fields.truncated",
     "input_evidence.malformed",
 }
-# 幅・奥行・高さの 3 つが要る種類（この道具が扱う範囲。ほかの種類が出たら、期待を作らずに数える）
+# 幅・奥行・高さの 3 つが要る種類（member_input_requirements.py の表の、この図面に出る種類。仕様の写し）
 SOLID_TYPES = {"COL", "GIR", "BEM", "FGB", "FND", "SLB", "WAL", "PIT"}
+# 天端が決まっていない時に、人（confirm_trial.py --default-level）が既定の天端を入れられる種類
+# （柱・壁は高さが要る。梁・床板・基礎は階の床の高さ）
+DEFAULT_TOP_TYPES = {"COL", "WAL", "GIR", "BEM", "FGB", "SLB", "SLA", "FND"}
 
 
 def positive(value):
@@ -125,17 +132,32 @@ def kind_of(code):
     return "ai_note"
 
 
+def top_decided(member):
+    """天端（採用の高さ）が決まっているか。人が記録した高さがあればそれ。無ければ、AI が高さの基準を
+    読めている（未解決と書いていない）ことと、高さが入っていること。読取確認の画面は、決まっていない部材を確認へ送らない"""
+    review = ((member.get("properties") or {}).get("input_review") or {})
+    if number(review.get("level_value_m")):
+        return True
+    source = (member.get("ai_extracted") or {}).get("level_source") if isinstance(member.get("ai_extracted"), dict) else None
+    if source == "unresolved" or (source is None and not member.get("pos_z")):
+        return False
+    return positive(member.get("height"))
+
+
 def expectation(member):
     kind = str(member.get("type") or "").upper()
     items = raw_items(member)
     kinds = collections.Counter(kind_of(code) for _, code in items)
     covered = kind in SOLID_TYPES
     has_dimensions = all(positive(member.get(key)) for key in ("width", "depth", "height"))
-    has_top = positive(member.get("height")) and number(member.get("pos_z"))
+    has_top = top_decided(member)
+    top_after = has_top or (kind in DEFAULT_TOP_TYPES and (kind not in ("COL", "WAL") or positive(member.get("height"))))
     named = isinstance(member.get("name"), str) and bool(member["name"].strip())
-    confirmable = covered and has_dimensions and has_top and named and kinds["record_problem"] == 0
+    confirmable = covered and has_dimensions and top_after and named and kinds["record_problem"] == 0
     return {"covered": covered, "items": len(items), "kinds": dict(kinds), "has_dimensions": has_dimensions,
-            "has_top": has_top, "confirmable": confirmable,
+            "has_top": has_top, "top_entered_by_person": top_after and not has_top, "confirmable": confirmable,
+            # 確認の前（照合の印も高さの記録も無い）は、項目が 1 つでもあれば数量を止める
+            "blocking_before": len(items) > 0,
             # 確認の後に残る「1 件ずつ根拠の登録が要る項目」の数
             "registration_items_after": kinds["record_problem"],
             # 今までの扱いで登録が要った項目の数（高さの基準と形の項目は、専用の入力欄で解決していた。
@@ -153,6 +175,8 @@ def summarize(expected):
         out["confirmable_by_reading_review"] += item["confirmable"]
         out["missing_dimensions"] += not item["has_dimensions"]
         out["no_top_level"] += not item["has_top"]
+        out["top_entered_by_person"] += item["top_entered_by_person"]
+        out["blocking_before"] += item["blocking_before"]
         out["with_record_problems"] += item["registration_items_after"] > 0
         out["registration_items_before"] += item["registration_items_before"]
         out["registration_items_after"] += item["registration_items_after"]
