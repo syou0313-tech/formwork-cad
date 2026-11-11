@@ -1,0 +1,370 @@
+{
+ "started_at": "2026-11-11T08:07:25.323Z",
+ "checks": [
+  {
+   "name": "積算が画面から始まった",
+   "passed": true,
+   "detail": {
+    "start_button": "厳密積算を実行",
+    "dialogs": 1
+   }
+  },
+  {
+   "name": "終わるまで待てた",
+   "passed": true,
+   "detail": {
+    "duration_seconds": 2075
+   }
+  },
+  {
+   "name": "進捗の欄に、今の段が出る",
+   "passed": true,
+   "detail": [
+    {
+     "at_seconds": 30,
+     "text": "FGB型部材の差分計算中..."
+    },
+    {
+     "at_seconds": 50,
+     "text": "GIR型部材の差分計算中..."
+    },
+    {
+     "at_seconds": 80,
+     "text": "GIR型部材の差分計算中...（経過 1 分）"
+    },
+    {
+     "at_seconds": 131,
+     "text": "BEM型部材の差分計算中...（経過 1 分）"
+    },
+    {
+     "at_seconds": 141,
+     "text": "BEM型部材の差分計算中...（経過 2 分）"
+    },
+    {
+     "at_seconds": 201,
+     "text": "BEM型部材の差分計算中...（経過 3 分）"
+    },
+    {
+     "at_seconds": 221,
+     "text": "SLB型部材の差分計算中...（経過 3 分）"
+    },
+    {
+     "at_seconds": 261,
+     "text": "SLB型部材の差分計算中...（経過 4 分）"
+    }
+   ]
+  },
+  {
+   "name": "1 分を超えたら経過が出る",
+   "passed": true,
+   "detail": [
+    {
+     "at_seconds": 80,
+     "text": "GIR型部材の差分計算中...（経過 1 分）"
+    },
+    {
+     "at_seconds": 131,
+     "text": "BEM型部材の差分計算中...（経過 1 分）"
+    },
+    {
+     "at_seconds": 141,
+     "text": "BEM型部材の差分計算中...（経過 2 分）"
+    }
+   ]
+  },
+  {
+   "name": "35 分を超えても打ち切らない",
+   "passed": null,
+   "detail": "35 分に届かずに終わった（該当なし）"
+  },
+  {
+   "name": "進んでいる間は「止まっている可能性」を出さない",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "終わった時、成功か警告の文が出る（失敗の文ではない）",
+   "passed": true,
+   "detail": {
+    "done": [
+     "積算が完了しました"
+    ],
+    "failed": []
+   }
+  },
+  {
+   "name": "横のはみ出しが無い（1366・1920）",
+   "passed": true,
+   "detail": [
+    {
+     "width": 1366,
+     "scrollWidth": 1366,
+     "innerWidth": 1366
+    },
+    {
+     "width": 1920,
+     "scrollWidth": 1920,
+     "innerWidth": 1920
+    }
+   ]
+  }
+ ],
+ "page_errors": [],
+ "console_errors": [],
+ "non_get_requests": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "at": "2026-11-11T08:07:28.155Z"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/calculation/recalc",
+   "at": "2026-11-11T08:07:49.975Z"
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "at": "2026-11-11T08:42:14.784Z"
+  }
+ ],
+ "unexpected_writes": [],
+ "dialogs": [
+  {
+   "width": 1366,
+   "message": "確認が必要な項目があります:\n\n・数字が古くなっています（要再計算）\n・底盤の可能性がある床板\n・開口が1件も登録されていません\n・直近の取込に警告 47 件\n・確定前の確認 5242 件（未解決 2107 件）\n\nこのまま積算を実行しますか？"
+  }
+ ],
+ "messages": [
+  {
+   "at_seconds": 20,
+   "text": "積算を実行中..."
+  },
+  {
+   "at_seconds": 30,
+   "text": "FGB型部材の差分計算中..."
+  },
+  {
+   "at_seconds": 50,
+   "text": "GIR型部材の差分計算中..."
+  },
+  {
+   "at_seconds": 80,
+   "text": "GIR型部材の差分計算中...（経過 1 分）"
+  },
+  {
+   "at_seconds": 131,
+   "text": "BEM型部材の差分計算中...（経過 1 分）"
+  },
+  {
+   "at_seconds": 141,
+   "text": "BEM型部材の差分計算中...（経過 2 分）"
+  },
+  {
+   "at_seconds": 201,
+   "text": "BEM型部材の差分計算中...（経過 3 分）"
+  },
+  {
+   "at_seconds": 221,
+   "text": "SLB型部材の差分計算中...（経過 3 分）"
+  },
+  {
+   "at_seconds": 261,
+   "text": "SLB型部材の差分計算中...（経過 4 分）"
+  },
+  {
+   "at_seconds": 321,
+   "text": "SLB型部材の差分計算中...（経過 5 分）"
+  },
+  {
+   "at_seconds": 381,
+   "text": "SLB型部材の差分計算中...（経過 6 分）"
+  },
+  {
+   "at_seconds": 442,
+   "text": "SLB型部材の差分計算中...（経過 7 分）"
+  },
+  {
+   "at_seconds": 502,
+   "text": "SLB型部材の差分計算中...（経過 8 分）"
+  },
+  {
+   "at_seconds": 562,
+   "text": "SLB型部材の差分計算中...（経過 9 分）"
+  },
+  {
+   "at_seconds": 622,
+   "text": "SLB型部材の差分計算中...（経過 10 分）"
+  },
+  {
+   "at_seconds": 682,
+   "text": "SLB型部材の差分計算中...（経過 11 分）"
+  },
+  {
+   "at_seconds": 743,
+   "text": "SLB型部材の差分計算中...（経過 12 分）"
+  },
+  {
+   "at_seconds": 803,
+   "text": "SLB型部材の差分計算中...（経過 13 分）"
+  },
+  {
+   "at_seconds": 863,
+   "text": "SLB型部材の差分計算中...（経過 14 分）"
+  },
+  {
+   "at_seconds": 923,
+   "text": "SLB型部材の差分計算中...（経過 15 分）"
+  },
+  {
+   "at_seconds": 963,
+   "text": "OTH型部材の差分計算中...（経過 15 分）"
+  },
+  {
+   "at_seconds": 973,
+   "text": "計算結果を検証中...（経過 15 分）"
+  },
+  {
+   "at_seconds": 983,
+   "text": "計算結果を検証中...（経過 16 分）"
+  },
+  {
+   "at_seconds": 1043,
+   "text": "計算結果を検証中...（経過 17 分）"
+  },
+  {
+   "at_seconds": 1103,
+   "text": "計算結果を検証中...（経過 18 分）"
+  },
+  {
+   "at_seconds": 1163,
+   "text": "計算結果を検証中...（経過 19 分）"
+  },
+  {
+   "at_seconds": 1224,
+   "text": "計算結果を検証中...（経過 20 分）"
+  },
+  {
+   "at_seconds": 1284,
+   "text": "計算結果を検証中...（経過 21 分）"
+  },
+  {
+   "at_seconds": 1344,
+   "text": "計算結果を検証中...（経過 22 分）"
+  },
+  {
+   "at_seconds": 1404,
+   "text": "計算結果を検証中...（経過 23 分）"
+  },
+  {
+   "at_seconds": 1464,
+   "text": "計算結果を検証中...（経過 24 分）"
+  },
+  {
+   "at_seconds": 1524,
+   "text": "計算結果を検証中...（経過 25 分）"
+  },
+  {
+   "at_seconds": 1584,
+   "text": "計算結果を検証中...（経過 26 分）"
+  },
+  {
+   "at_seconds": 1644,
+   "text": "計算結果を検証中...（経過 27 分）"
+  },
+  {
+   "at_seconds": 1705,
+   "text": "計算結果を検証中...（経過 28 分）"
+  },
+  {
+   "at_seconds": 1725,
+   "text": "型枠面積を計算中...（経過 28 分）"
+  },
+  {
+   "at_seconds": 1735,
+   "text": "型枠面積を計算中... 基礎（1/6階）（経過 28 分）"
+  },
+  {
+   "at_seconds": 1755,
+   "text": "型枠面積を計算中... 1F（2/6階）（経過 28 分）"
+  },
+  {
+   "at_seconds": 1765,
+   "text": "型枠面積を計算中... 1F（2/6階）（経過 29 分）"
+  },
+  {
+   "at_seconds": 1825,
+   "text": "型枠面積を計算中... 1F（2/6階）（経過 30 分）"
+  },
+  {
+   "at_seconds": 1855,
+   "text": "型枠面積を計算中... 2F（3/6階）（経過 30 分）"
+  },
+  {
+   "at_seconds": 1885,
+   "text": "型枠面積を計算中... 2F（3/6階）（経過 31 分）"
+  },
+  {
+   "at_seconds": 1925,
+   "text": "型枠面積を計算中... 3F（4/6階）（経過 31 分）"
+  },
+  {
+   "at_seconds": 1945,
+   "text": "型枠面積を計算中... 3F（4/6階）（経過 32 分）"
+  },
+  {
+   "at_seconds": 1995,
+   "text": "型枠面積を計算中... 4F（5/6階）（経過 32 分）"
+  },
+  {
+   "at_seconds": 2005,
+   "text": "型枠面積を計算中... RF（6/6階）（経過 33 分）"
+  },
+  {
+   "at_seconds": 2015,
+   "text": "積算式の数量を計算中...（経過 33 分）"
+  },
+  {
+   "at_seconds": 2045,
+   "text": "完了"
+  }
+ ],
+ "toasts": [
+  {
+   "at_seconds": 16,
+   "text": "厳密積算を開始しました..."
+  },
+  {
+   "at_seconds": 2072,
+   "text": "積算が完了しました"
+  }
+ ],
+ "overflow": [
+  {
+   "width": 1366,
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1920,
+   "scrollWidth": 1920,
+   "innerWidth": 1920
+  }
+ ],
+ "screenshots": [
+  "calc-running-10min-1366.png",
+  "calc-running-20min-1366.png",
+  "calc-running-30min-1366.png",
+  "calc-finished-1366.png",
+  "calc-finished-1920.png"
+ ],
+ "members": 2093,
+ "start_button": "厳密積算を実行",
+ "duration_seconds": 2075,
+ "task": "COMPLETED|success|計算完了",
+ "finished_at": "2026-11-11T08:42:20.181Z",
+ "passed": true
+}

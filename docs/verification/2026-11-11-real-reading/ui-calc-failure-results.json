@@ -1,0 +1,142 @@
+{
+ "started_at": "2026-11-11T08:55:01.033Z",
+ "checks": [
+  {
+   "name": "積算が画面から始まった",
+   "passed": true,
+   "detail": {
+    "start_button": "厳密積算を実行",
+    "dialogs": 1
+   }
+  },
+  {
+   "name": "終わるまで待てた",
+   "passed": true,
+   "detail": {
+    "duration_seconds": 20
+   }
+  },
+  {
+   "name": "進捗の欄に、今の段が出る",
+   "passed": null,
+   "detail": "30 秒未満で終わった（該当なし）"
+  },
+  {
+   "name": "1 分を超えたら経過が出る",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "今の段と経過が、画面の見える所（通知）に出る",
+   "passed": null,
+   "detail": "30 秒未満で終わった（該当なし）"
+  },
+  {
+   "name": "35 分を超えても打ち切らない",
+   "passed": null,
+   "detail": "35 分に届かずに終わった（該当なし）"
+  },
+  {
+   "name": "進んでいる間は「止まっている可能性」を出さない",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "終わった時、成功か警告の文が出る（失敗の文ではない）",
+   "passed": true,
+   "detail": {
+    "done": [
+     "立体計算できなかった部材が 1 件あります（1F W1）。ほかの部材の数量は計算しました。その部材の形（重なり・高さ・寸法）を直して、再計算してください。"
+    ],
+    "failed": []
+   }
+  },
+  {
+   "name": "横のはみ出しが無い（1366・1920）",
+   "passed": true,
+   "detail": [
+    {
+     "width": 1366,
+     "scrollWidth": 1366,
+     "innerWidth": 1366
+    },
+    {
+     "width": 1920,
+     "scrollWidth": 1920,
+     "innerWidth": 1920
+    }
+   ]
+  }
+ ],
+ "page_errors": [],
+ "console_errors": [],
+ "non_get_requests": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "at": "2026-11-11T08:55:03.567Z"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/calculation/recalc",
+   "at": "2026-11-11T08:55:05.103Z"
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "at": "2026-11-11T08:55:29.886Z"
+  }
+ ],
+ "unexpected_writes": [],
+ "dialogs": [
+  {
+   "width": 1366,
+   "message": "確認が必要な項目があります:\n\n・数字が古くなっています（要再計算）\n・開口が1件も登録されていません\n・符号表（断面リスト）が未読込です\n・図面が保管されていません\n・確定前の確認 4 件（未解決 2 件）\n\nこのまま積算を実行しますか？"
+  }
+ ],
+ "messages": [],
+ "toasts": [
+  {
+   "at_seconds": 1,
+   "text": "厳密積算を開始しました..."
+  },
+  {
+   "at_seconds": 1,
+   "text": "積算を実行中..."
+  },
+  {
+   "at_seconds": 3,
+   "text": "立体計算できなかった部材が 1 件あります（1F W1）。ほかの部材の数量は計算しました。その部材の形（重なり・高さ・寸法）を直して、再計算してください。"
+  }
+ ],
+ "overflow": [
+  {
+   "width": 1366,
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1920,
+   "scrollWidth": 1920,
+   "innerWidth": 1920
+  }
+ ],
+ "screenshots": [
+  "calc-finished-1366.png",
+  "calc-finished-1920.png"
+ ],
+ "visible_progress": [],
+ "sidebar_progress_samples": {
+  "in_viewport": 0,
+  "outside": 0
+ },
+ "members": 5,
+ "start_button": "厳密積算を実行",
+ "duration_seconds": 20,
+ "task": "COMPLETED|warning|立体計算できなかった部材が 1 件あります（1F W1）。ほかの部材の数量は計算しました。その部材の形（重なり・高さ・寸法）を直して、再計算してください。",
+ "finished_at": "2026-11-11T08:55:31.103Z",
+ "passed": true
+}

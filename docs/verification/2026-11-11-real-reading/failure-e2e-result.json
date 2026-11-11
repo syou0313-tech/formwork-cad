@@ -1,0 +1,105 @@
+{
+ "at_utc": "2026-11-11T08:56:50+00:00",
+ "project_id": "8095dc12-dd3b-4877-a7dc-8c0c36c79c4a",
+ "checks": {
+  "failed_wall_is_not_calculated": true,
+  "failed_wall_has_no_adopted_quantity": true,
+  "others_calculated": true,
+  "total_is_sum_of_calculated_members": true,
+  "completion_is_partial": true
+ },
+ "details": {
+  "C1": {
+   "type": "COL",
+   "calculation_status": "calculated",
+   "formwork_area": 1.0,
+   "concrete_volume": 0.04,
+   "area_source": "geometry_b",
+   "calculation_errors": [],
+   "has_error": null
+  },
+  "C2": {
+   "type": "COL",
+   "calculation_status": "calculated",
+   "formwork_area": 7.2,
+   "concrete_volume": 1.08,
+   "area_source": "geometry_b",
+   "calculation_errors": [],
+   "has_error": null
+  },
+  "W1": {
+   "type": "WAL",
+   "calculation_status": "excluded",
+   "formwork_area": 0.0,
+   "concrete_volume": 0.0,
+   "area_source": "excluded",
+   "calculation_errors": [
+    "壁型枠 = 長さ5.000 × 高さ3.000 × 2面 = 30.0 m²",
+    "立体差分を計算できません。形状・重複・空洞を確認し、対応する部材へ分割して再計算してください。"
+   ],
+   "has_error": null
+  },
+  "W2": {
+   "type": "WAL",
+   "calculation_status": "calculated",
+   "formwork_area": 21.6,
+   "concrete_volume": 2.04,
+   "area_source": "geometry_b",
+   "calculation_errors": [],
+   "has_error": null
+  },
+  "W3": {
+   "type": "WAL",
+   "calculation_status": "calculated",
+   "formwork_area": 19.2,
+   "concrete_volume": 1.8,
+   "area_source": "geometry_b",
+   "calculation_errors": [],
+   "has_error": null
+  }
+ },
+ "sum_of_others": 49.0,
+ "total_formwork_area": 49.0,
+ "completion_status": "partial",
+ "files": {
+  "excel.xlsx": 8684,
+  "report.pdf": 3747,
+  "breakdown.xlsx": 9400,
+  "audit.pdf": 8462
+ },
+ "exports": {
+  "excel.xlsx": {
+   "lines": 17,
+   "mentions_of_failed_wall": [
+    "Details | 7b15f417-27a0-4bc7-bfae-d1daa851057d | W1 | WAL | 1F |  |  | 0 | 5 | 0.2 | 0 | 0 | POLYGON((-2.5 -0.1,-2.5 0.1,2.5 0.1,2.5 -0.1,-2.5 -0.1)) | excluded | excluded | [] | ['壁型枠 = 長さ5.000 × 高さ3.000 × 2面 = 30.0 m²', '立体差分を計算できません。形状・重複・空洞を確認し、対応する部材へ分割して再計算してください。'] | {'required_fields': ['width', 'depth', 'height'], 'missing_fields': [], 'issues': [], 'confirmation_required': False, 'can_confirm': True, 'is_confirmed': False, 'input_fingerprint': 'e405ebb5c41b4c5e13bfe6596e0fdf8dc2529dfbb7fc2e0f7e1f1a58eaa3b9ba', 'evidence_review': {'context_fingerprint': 'e405ebb5c41b4c5e13bfe6596e0fdf8dc2529dfbb7fc2e0f7e1f1a58eaa3b9ba', 'issues': [], 'pending_count': 0, 'quantity_blocking': False}, 'quantity_blocking': False} | [] | 未確定／計算済み小計 | 未計算 1件／未確認 0件／再計算待ち（表示数量は変更前の保存値です） | 構造の種類: ラーメン構造（既定・基準どおり） ／ 同じ種類の部材が交わる所: 東西方向の部材を先に計る（既定・基準どおり） ／ 基礎梁と柱の取り合い: 柱を通す（基礎梁は柱の面から面まで）（既定・基準どおり） ／ 別の階に登録した部材との重なり・接続: 判定する（既定・基準どおり） ／ 小口: 公共建築数量積算基準による。床板は底面のみ、梁・壁は接続していない端のみ計上 ／ ※ 前回の積算の後に入力や積算の設定が変わっています。上の扱いは今の設定で、数量は前回の積算の値です（再計算すると変わります） | 未計算（小計対象外）／壁型枠 = 長さ5.000 × 高さ3.000 × 2面 = 30.0 m²／立体差分を計算できません。形状・重複・空洞を確認し、対応する部材へ分割して再計算してください。"
+   ],
+   "says_not_calculated": true
+  },
+  "report.pdf": {
+   "lines": 46,
+   "mentions_of_failed_wall": [
+    "W1"
+   ],
+   "says_not_calculated": false
+  },
+  "breakdown.xlsx": {
+   "lines": 24,
+   "mentions_of_failed_wall": [
+    "計算対象外 | W1 | WAL | 1F | 未計算（小計対象外）／壁型枠 = 長さ5.000 × 高さ3.000 × 2面 = 30.0 m²／立体差分を計算できません。形状・重複・空洞を確認し、対応する部材へ分割して再計算してください。 | 7b15f417-27a0-4bc7-bfae-d1daa851057d"
+   ],
+   "says_not_calculated": true
+  },
+  "audit.pdf": {
+   "lines": 89,
+   "mentions_of_failed_wall": [
+    "  WAL(W1)接続(Y-面) 0.4 m² ≤ 1.0m² → 控除なし",
+    "  WAL(W1)接続(Y+面) 0.4 m² ≤ 1.0m² → 控除なし",
+    "  WAL(W1)接続(X-面) 0.1 m² ≤ 1.0m² → 控除なし",
+    "  WAL(W1)接続(X+面) 0.1 m² ≤ 1.0m² → 控除なし",
+    "[エラー] W1 (WAL) — 未計算（小計対象外）"
+   ],
+   "says_not_calculated": true
+  }
+ },
+ "passed": true
+}

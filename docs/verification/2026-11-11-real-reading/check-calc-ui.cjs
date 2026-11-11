@@ -176,16 +176,20 @@ async function open(browser, width) {
         record('積算が画面から始まった', recalcSent(), { start_button: report.start_button, dialogs: report.dialogs.length });
         record('終わるまで待てた', finished, { duration_seconds: report.duration_seconds });
         const staged = report.messages.filter(m => !/^積算を実行中\.\.\.(（経過 \d+ 分）)?$/.test(m.text) && !/^計算ジョブを初期化中/.test(m.text));
-        record('進捗の欄に、今の段が出る', staged.length > 0, staged.slice(0, 8));
+        // 数秒で終わる小さい案件では、段の文を見に行く前に終わる（10 秒ごとに見ている）。その時は該当なし
+        const tooShort = durationMs < 30000;
+        record('進捗の欄に、今の段が出る', tooShort && !staged.length ? null : staged.length > 0,
+            tooShort && !staged.length ? '30 秒未満で終わった（該当なし）' : staged.slice(0, 8));
         const withElapsed = report.messages.filter(m => /（経過 \d+ 分）/.test(m.text));
         record('1 分を超えたら経過が出る', durationMs < 70000 || withElapsed.length > 0, withElapsed.slice(0, 3));
         const seen = report.visible_progress.filter(m => m.in_viewport);
         const seenStage = seen.filter(m => STAGE_TEXT.test(m.text));
         const seenElapsed = seen.filter(m => /（経過 \d+ 分）/.test(m.text));
         record('今の段と経過が、画面の見える所（通知）に出る',
-            seenStage.length > 0 && (durationMs < 70000 || seenElapsed.length > 0),
-            { visible_stage_texts: seenStage.length, visible_elapsed_texts: seenElapsed.length,
-              first: seenStage.slice(0, 3), last: seen.slice(-2), sidebar_progress_samples: report.sidebar_progress_samples });
+            tooShort && !seenStage.length ? null : seenStage.length > 0 && (durationMs < 70000 || seenElapsed.length > 0),
+            tooShort && !seenStage.length ? '30 秒未満で終わった（該当なし）'
+                : { visible_stage_texts: seenStage.length, visible_elapsed_texts: seenElapsed.length,
+                    first: seenStage.slice(0, 3), last: seen.slice(-2), sidebar_progress_samples: report.sidebar_progress_samples });
         const cancels = report.non_get_requests.filter(r => /\/cancel$/.test(r.path));
         const timeoutSeen = report.toasts.some(t => /タイムアウト/.test(t.text));
         record('35 分を超えても打ち切らない', durationMs > CUTOFF_MS ? cancels.length === 0 && !timeoutSeen : null,
