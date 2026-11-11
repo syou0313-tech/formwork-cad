@@ -1,0 +1,87 @@
+{
+ "note": "取込の案内画面の実画面確認（check-wizard-ui.cjs）。画面写真には図面の名前と縮小画像が写るので repo に置かない（非公開の場所に保存）",
+ "frontend_image": "formwork-cad-frontend:real-reading-2-d53ef53 (sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d)",
+ "backend_commit_of_isolated_stack": "31db547",
+ "started_at": "2026-11-11T03:59:22.432Z",
+ "finished_at": "2026-11-11T04:01:12.000Z",
+ "widths": [
+  1366,
+  1920
+ ],
+ "passed": true,
+ "checks": [
+  {
+   "name": "[1366] ログインして案件を開く",
+   "passed": true,
+   "ms": 2763
+  },
+  {
+   "name": "[1920] ログインして案件を開く",
+   "passed": true,
+   "ms": 2506
+  },
+  {
+   "name": "[1366] 頁の判定の後、役割と階が最初から入っている",
+   "passed": true,
+   "ms": 50396
+  },
+  {
+   "name": "[1366] 案件に無い階の一覧に、注記から読めた高さが入っている。決まるまで次へ進めない",
+   "passed": true,
+   "ms": 321
+  },
+  {
+   "name": "[1366] 高さを入れて階を作ると、伏図に割り当たり、次へ進める",
+   "passed": true,
+   "ms": 4830
+  },
+  {
+   "name": "[1366] 実行内容の確認に、柱の符号の図と伏図の階が出る（実行はしない）",
+   "passed": true,
+   "ms": 264
+  },
+  {
+   "name": "[1920] 開き直して判定し直すと、作った階へ自動で割り当たり、一覧は出ない",
+   "passed": true,
+   "ms": 46740
+  }
+ ],
+ "page_errors": 0,
+ "console_errors": 0,
+ "unexpected_writes": [],
+ "write_requests": [
+  "POST /api/auth/login",
+  "POST /api/projects/{id}/drawings/{id}/classify-pages",
+  "POST /api/projects/{id}/floors"
+ ],
+ "overflow": [
+  {
+   "width": 1366,
+   "scene": "missing-floors",
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1366,
+   "scene": "confirm",
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1920,
+   "scene": "reopened",
+   "scrollWidth": 1920,
+   "innerWidth": 1920
+  }
+ ],
+ "floors_after": [
+  "基礎|-1.5",
+  "1F|0",
+  "2F|5",
+  "3F|9.5",
+  "4F|14",
+  "RF|18.5"
+ ],
+ "members_after": 0,
+ "screenshots": 5
+}

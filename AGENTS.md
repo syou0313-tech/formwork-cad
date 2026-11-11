@@ -9,6 +9,7 @@
 | 継続・現在の状態 | `HANDOFF.md` 先頭の最新項目 → `CURRENT_PLAN` ブロック → 対応する `docs/verification/<日付>-*/README.md` |
 | 数量計算・丸め・控除（仕様正典） | `docs/formwork_calculation_explanation.md`、`docs/bottom-formwork-area.md`、対象 service（`backend/src/services/estimation_service.py` 等）と test |
 | 2D/3D の位置・選択・通り芯 | `docs/anchor-system-design.md`、`frontend/src/store/useProjectStore.ts`、FabricCanvas / ThreeCanvas |
+| 図面の読取（頁の仕分け・符号の一覧を使う伏図の読取・梁の区画からの床板） | `docs/verification/2026-11-11-real-reading/README.md`、`backend/src/services/label_anchored_extraction_service.py`・`drawing_text_reading.py`・`slab_bays.py` |
 | AI 提供元・キー解決 | `docs/anthropic-ai-configuration.md`、`backend/src/config.py` |
 | 本番構成・公開（ngrok）・バックアップ復旧 | `docs/production-deploy.md`、`docs/backup-restore.md`、`scripts/db_backup.sh` |
 | 受領資料・顧客向け成果物 | 配布物は `docs/customer-materials/`。則武2図面等の原本・監査データは repo 外の Windows `output/` 配下（HANDOFF 該当項目に経路） |
@@ -41,6 +42,7 @@
 - Frontend（`frontend/` で・Node 22）: `npm test -- --run <対象>`、型検査 `npx next typegen && npx tsc --noEmit`、`npm run lint`、`npm run build`。CI と同順。
 - 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
 - UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
+- 図面の読取を変えた時は、実際の AI で読ませて正解の一覧と突き合わせる（`docs/verification/2026-11-11-real-reading/` の `live_stack.py`・`read_trial.py`・`reading_key.py`・`schedule_key.py`。正解は PDF の文字から作り、製品のコードを使わない）。図面のページ画像が外部の AI へ送られ、費用が発生する（伏図 1 枚 約 3 米ドル）。送ってよいと判断された図面だけを使い、隔離環境で行う。
 - Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
 - 稼働反映は worker の active/reserved/scheduled 0 を確認してから。反映後 `curl http://localhost:8800/api/health`、alembic head が前後で不変。`/api/health` は DB しか見ないので、処理担当は API のコンテナから `celery -A src.celery_app:celery_app inspect ping` で別に確かめる。
 - 依存・イメージを変えた時は、反映するイメージそのもので処理担当を起動し、実 HTTP → Redis → 処理担当の通し確認を隔離環境で行う（実例 `docs/verification/2026-11-10-trial-live-recovery/run_e2e_fixed.py`）。全体試験が見るのは依存の版の不整合まで（`tests/test_dependency_pins.py`）。処理担当の起動と依頼の往復は通し確認でしか分からない。
