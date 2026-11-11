@@ -11,11 +11,13 @@
  *   5. 「対象外にしたもの」から戻す → 元の数に戻り、案件の設定から印が消える
  *   6. 「鉄骨」の表示: 説明の 1 行があり、対象外にする操作は無い
  *   7. 「足す」: 種類に候補が入っていて、足すと部材ができ、決めるものが 1 減る
+ *      複数ある符号を足すと、その符号の位置すべてを 1 回の通信（まとめて作る入口）で送り、その数だけ部材ができる
  *   8. 対象外にする・戻すでは、要再計算の印も確認済みの数も変わらない（足すと要再計算になるのは、今までどおり）
  *   9. page error 0・意図しない書込 0
  *
  * 画面は確かめる版のイメージのコンテナ、API・DB は live_stack.py の隔離環境。AI は使わない。
- * 許可する書込: ログイン・更新、対象外にする（POST）・戻す（DELETE）、部材の作成（POST）。ほかの非 GET は止めて失敗に数える。
+ * 許可する書込: ログイン・更新、対象外にする（POST）・戻す（DELETE）、部材をまとめて作る入口（POST …/members/bulk）。
+ * ほかの非 GET は止めて失敗に数える（部材を 1 件ずつ作る入口 POST …/members も、画面が使わなくなったので止める）。
  * 足した部材は残る（試用データは、この確認の前に控えを取ってある）。
  * 図面と符号が画面写真に写るので、画面写真は repo に置かず、結果 JSON と同じ非公開の場所へ出す。
  */
@@ -41,7 +43,7 @@ const ALLOWED_WRITES = [
     [/^\/api\/auth\/(login|refresh)$/, 'POST'],
     [/^\/api\/floors\/[0-9a-f-]{36}\/reading-review\/dismissed$/, 'POST'],
     [/^\/api\/floors\/[0-9a-f-]{36}\/reading-review\/dismissed\/[0-9a-f]{32}$/, 'DELETE'],
-    [/^\/api\/floors\/[0-9a-f-]{36}\/members$/, 'POST'],
+    [/^\/api\/floors\/[0-9a-f-]{36}\/members\/bulk$/, 'POST'],
 ];
 
 function psql(sql) {
@@ -256,20 +258,52 @@ const waitWrite = (page, method, pattern) => page.waitForResponse(r => r.request
         await shot(page, 'unplaced-add-form-1366.png');
         const countSql = `select count(*) from members where floor_id = '${floorId}' and name = '${toAdd}' and not coalesce(is_deleted, false);`;
         const membersBefore = Number(psql(countSql));
-        const created = waitWrite(page, 'POST', /\/api\/floors\/[0-9a-f-]{36}\/members$/);
+        const BULK = /\/api\/floors\/[0-9a-f-]{36}\/members\/bulk$/;
+        const created = waitWrite(page, 'POST', BULK);
         await addGroup.getByRole('button', { name: '1 か所を足す', exact: true }).click();
         const createdResponse = await created;
-        const createdBody = createdResponse.request().postDataJSON();
+        // 送る本文は並び（位置ごとに 1 件）。1 か所だけの符号なら長さ 1
+        const createdBodies = createdResponse.request().postDataJSON();
+        const createdBody = Array.isArray(createdBodies) && createdBodies.length === 1 ? createdBodies[0] : {};
         await band.getByRole('tab', { name: new RegExp(`^決めるもの ${decide.length - 1} か所`) }).waitFor({ state: 'visible', timeout: 120000 });
         const membersAfter = Number(psql(countSql));
         const newest = psql(`select type, coalesce(is_confirmed, false), side_class is null, bottom_class is null from members where floor_id = '${floorId}' and name = '${toAdd}' and not coalesce(is_deleted, false) and source_drawing_id is null;`);
         const staleAfterAdd = psql(`select calculation_stale_at is not null from projects where id = '${projectId}';`);
         record('「足す」は種類に候補が入っていて、足すと部材ができ、決めるものが 1 減る（数量の入力が増えるので要再計算の印が付く）',
-            [200, 201].includes(createdResponse.status()) && typeValue === wantType && createdBody.type === wantType
+            [200, 201].includes(createdResponse.status()) && typeValue === wantType && Array.isArray(createdBodies) && createdBodies.length === 1
+            && createdBody.type === wantType
             && createdBody.name === toAdd && !('side_class' in createdBody) && membersAfter === membersBefore + 1
             && newest.split('\n').some(line => line === `${wantType}|f|t|t`) && staleAfterAdd === 't'
             && sideOptions.some(option => option.includes('指定なし')) && sideOptions.some(option => option.includes('フェローデッキ')),
-            { status: createdResponse.status(), type_shown: typeValue, type_wanted: wantType, sent: { type: createdBody.type, name: createdBody.name, keys: Object.keys(createdBody).sort() }, members_before: membersBefore, members_after: membersAfter, added_rows: newest, stale_after_add: staleAfterAdd, side_options: sideOptions });
+            { status: createdResponse.status(), type_shown: typeValue, type_wanted: wantType, sent_count: Array.isArray(createdBodies) ? createdBodies.length : null, sent: { type: createdBody.type, name: createdBody.name, keys: Object.keys(createdBody).sort() }, members_before: membersBefore, members_after: membersAfter, added_rows: newest, stale_after_add: staleAfterAdd, side_options: sideOptions });
+
+        // 7b. 複数ある符号を足す: その符号の位置すべてを、1 回の通信で送る（位置ごとに分けて送らない）
+        const multiCount = decideBySymbol[multi];
+        const multiSql = `select count(*) from members where floor_id = '${floorId}' and name = '${multi}' and not coalesce(is_deleted, false);`;
+        const multiBefore = Number(psql(multiSql));
+        const bulkBefore = report.responses.filter(r => r.method === 'POST' && /\/members\/bulk$/.test(r.path)).length;
+        await band.getByRole('button', { name: `${multi} を足す`, exact: true }).click();
+        const multiGroup = band.getByRole('group', { name: `${multi} を部材として足す` });
+        await multiGroup.waitFor({ state: 'visible', timeout: 30000 });
+        const multiType = await multiGroup.getByRole('combobox', { name: `${multi} の種類` }).inputValue();
+        const multiCreated = waitWrite(page, 'POST', BULK);
+        await multiGroup.getByRole('button', { name: `${multiCount} か所とも足す`, exact: true }).click();
+        const multiResponse = await multiCreated;
+        const multiBodies = multiResponse.request().postDataJSON();
+        const multiReturned = await multiResponse.json().catch(() => null);
+        await band.getByRole('tab', { name: new RegExp(`^決めるもの ${decide.length - 1 - multiCount} か所`) }).waitFor({ state: 'visible', timeout: 120000 });
+        const multiAfter = Number(psql(multiSql));
+        const bulkAfter = report.responses.filter(r => r.method === 'POST' && /\/members\/bulk$/.test(r.path)).length;
+        const places = Array.isArray(multiBodies) ? new Set(multiBodies.map(body => `${body.pos_x}|${body.pos_y}`)).size : 0;
+        const multiGone = await band.getByRole('button', { name: `${multi} を足す`, exact: true }).count();
+        record('複数ある符号を足すと、位置すべてを 1 回の通信で送り、その数だけ部材ができて、行が一覧から無くなる',
+            [200, 201].includes(multiResponse.status()) && Array.isArray(multiBodies) && multiBodies.length === multiCount
+            && multiBodies.every(body => body.name === multi && body.type === multiType) && places === multiCount
+            && Array.isArray(multiReturned) && multiReturned.length === multiCount
+            && multiAfter === multiBefore + multiCount && bulkAfter === bulkBefore + 1 && multiGone === 0,
+            { status: multiResponse.status(), symbol: multi, positions: multiCount, sent_count: Array.isArray(multiBodies) ? multiBodies.length : null,
+                distinct_places: places, returned: Array.isArray(multiReturned) ? multiReturned.length : null, type: multiType,
+                members_before: multiBefore, members_after: multiAfter, bulk_requests: bulkAfter - bulkBefore, row_left: multiGone });
         await shot(page, 'unplaced-after-add-1366.png');
         await context.close();
 
