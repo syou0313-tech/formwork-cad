@@ -1,0 +1,352 @@
+{
+  "started_at_utc": "2026-11-11T05:35:54.459980+00:00",
+  "mode": "apply",
+  "steps": [
+    {
+      "step": "stop-backend",
+      "command": "docker compose stop backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-11T05:36:39.620529+00:00",
+      "output_tail": "time=\"2026-11-11T14:36:37+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-backend-dev Stopping \n Container formwork-backend-dev Stopped \n"
+    },
+    {
+      "step": "stop-worker",
+      "command": "docker compose stop celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-11T05:36:44.606915+00:00",
+      "output_tail": "time=\"2026-11-11T14:36:41+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-celery-dev Stopping \n Container formwork-celery-dev Stopped \n"
+    },
+    {
+      "step": "start-worker",
+      "command": "docker compose start celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-11T05:36:56.279877+00:00",
+      "output_tail": "on\"\n Container formwork-db-dev Waiting \n Container formwork-redis-dev Waiting \n Container formwork-db-dev Healthy \n Container formwork-redis-dev Healthy \n Container formwork-backend-dev Starting \n Container formwork-backend-dev Started \n Container formwork-backend-dev Waiting \n Container formwork-backend-dev Healthy \n Container formwork-celery-dev Starting \n Container formwork-celery-dev Started \n"
+    },
+    {
+      "step": "start-backend",
+      "command": "docker compose start backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-11T05:37:06.493623+00:00",
+      "output_tail": "time=\"2026-11-11T14:37:06+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-redis-dev Waiting \n Container formwork-db-dev Waiting \n Container formwork-db-dev Healthy \n Container formwork-redis-dev Healthy \n"
+    },
+    {
+      "step": "replace-frontend",
+      "command": "docker compose up -d --no-deps --no-build frontend",
+      "exit_code": 0,
+      "at_utc": "2026-11-11T05:37:14.230938+00:00",
+      "output_tail": "time=\"2026-11-11T14:37:13+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-frontend-dev Recreate \n Container formwork-frontend-dev Recreated \n Container formwork-frontend-dev Starting \n Container formwork-frontend-dev Started \n"
+    }
+  ],
+  "order": [
+    "stop backend",
+    "stop celery-worker",
+    "merge --ff-only",
+    "start celery-worker",
+    "start backend",
+    "frontend image"
+  ],
+  "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記「確認 1」（段階 2 の公開環境への反映）",
+  "preflight": {
+    "live_branch": "codex/cad-preflight-bottom-audit",
+    "live_head": "a45e556fed729f88fd9e1fcb71f832853374223e",
+    "feature_head": "267298adb8f891fd86c8ffd8ec871a96ba1b8068",
+    "live_dirty": [],
+    "changed_files": 49,
+    "schema_files_changed": [],
+    "dependency_files_changed": [],
+    "full_tests": {
+      "exit_code": 0,
+      "git_head": "d53ef53548f8253bd8a82df199f15889396e45d3",
+      "test_suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "3",
+          "tests": "5093",
+          "time": "1615.461",
+          "timestamp": "2026-11-11T03:23:05.426568+00:00",
+          "hostname": "58b1bb9c54c0"
+        }
+      ]
+    },
+    "backend_changed_since_full_tests": [],
+    "frontend_image": "sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d",
+    "frontend_changed_since_image_build": [],
+    "project_containers": {
+      "3dd52b3305ab0dc540633775fe0e7897acbf82848a213a859faf6640cd7147d4": "formwork-frontend-dev",
+      "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5": "formwork-backend-dev",
+      "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452": "formwork-celery-dev",
+      "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7": "formwork-db-dev",
+      "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c": "formwork-redis-dev",
+      "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a": "formwork-ngrok-dev"
+    },
+    "schema": "20261110_local_trial_workflow",
+    "queue": {
+      "list_keys": {},
+      "queued": 0,
+      "unacked": 0,
+      "db_tasks": 0
+    },
+    "before": {
+      "backend": {
+        "id": "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-11T01:16:34.119189918Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "celery": {
+        "id": "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-11T01:16:44.841761517Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "frontend": {
+        "id": "3dd52b3305ab0dc540633775fe0e7897acbf82848a213a859faf6640cd7147d4",
+        "image": "sha256:b97acfb72e95799ff9d13cf08d1600d32ffd5da5cfe7c425ba14af2a60f232d7",
+        "started_at": "2026-11-11T01:17:05.125267273Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "db": {
+        "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+        "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+        "started_at": "2026-11-04T15:34:43.204241397Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "redis": {
+        "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+        "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+        "started_at": "2026-11-04T15:34:42.784743459Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "ngrok": {
+        "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+        "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+        "started_at": "2026-11-04T15:34:43.175125409Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      }
+    },
+    "credential_hashes": {
+      "compared_settings": [
+        "AI_PROVIDER",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_API_KEY_EXPIRES_AT",
+        "DATABASE_URL",
+        "GEMINI_API_KEY",
+        "JWT_SECRET_KEY",
+        "REDIS_URL"
+      ],
+      "values": "メモリの中で比べた（値は書かない）"
+    },
+    "runtime_settings_before": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    },
+    "celery_before": {
+      "nodes": 1,
+      "pong": true,
+      "queues": [
+        "celery"
+      ],
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute"
+      ],
+      "active": 0,
+      "reserved": 0,
+      "scheduled": 0,
+      "roundtrip_state": "SUCCESS",
+      "roundtrip_seconds": 0.02,
+      "result_keys_left": 0
+    },
+    "fresh_backup": "pre-deploy-20261111T053449Z.sql.gz",
+    "stale_projects_before": 14,
+    "api_requests_last_10_minutes": 0,
+    "problems": []
+  },
+  "saved_logs": [
+    "/home/syou/backups/formwork-cad/real-reading-2-20261111/backend-before-deploy.log",
+    "/home/syou/backups/formwork-cad/real-reading-2-20261111/worker-before-deploy.log"
+  ],
+  "queue_after_api_stop": {
+    "list_keys": {},
+    "queued": 0,
+    "unacked": 0,
+    "db_tasks": 0
+  },
+  "live_head_after": "267298adb8f891fd86c8ffd8ec871a96ba1b8068",
+  "api_down_seconds": 29.7,
+  "after": {
+    "backend": {
+      "id": "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "started_at": "2026-11-11T05:36:45.38299089Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "celery": {
+      "id": "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "started_at": "2026-11-11T05:36:56.095706829Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "frontend": {
+      "id": "df9287656bf2e03dcf58e5423dabd504a3fd88b34d7ae49e01b3491871223ae1",
+      "image": "sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d",
+      "started_at": "2026-11-11T05:37:14.024725009Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "db": {
+      "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+      "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+      "started_at": "2026-11-04T15:34:43.204241397Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "redis": {
+      "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+      "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+      "started_at": "2026-11-04T15:34:42.784743459Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "ngrok": {
+      "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+      "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+      "started_at": "2026-11-04T15:34:43.175125409Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    }
+  },
+  "runtime_settings": {
+    "backend": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    },
+    "celery": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    }
+  },
+  "health": {
+    "backend": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "frontend_proxy": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "public": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    }
+  },
+  "celery": {
+    "nodes": 1,
+    "pong": true,
+    "queues": [
+      "celery"
+    ],
+    "registered": [
+      "calculate_project_geometries",
+      "classify_drawing_pages",
+      "export_project_excel",
+      "import_ai_batch",
+      "import_ai_layout",
+      "local_trial.execute"
+    ],
+    "active": 0,
+    "reserved": 0,
+    "scheduled": 0,
+    "roundtrip_state": "SUCCESS",
+    "roundtrip_seconds": 0.03,
+    "result_keys_left": 0
+  },
+  "queue_after": {
+    "list_keys": {},
+    "queued": 0,
+    "unacked": 0,
+    "db_tasks": 0
+  },
+  "log_scan_since_start": {
+    "backend": {
+      "tracebacks": 0,
+      "errors": 0
+    },
+    "celery": {
+      "tracebacks": 0,
+      "errors": 0,
+      "ready": true
+    }
+  },
+  "checks": {
+    "schema_unchanged": true,
+    "db_redis_ngrok_unchanged": true,
+    "api_and_worker_same_container_and_image": true,
+    "frontend_on_verified_image": true,
+    "no_restart_loops": true,
+    "only_live_containers": true,
+    "credentials_and_endpoints_unchanged": true,
+    "runtime_settings_unchanged": true,
+    "running_source_is_feature_branch": true,
+    "health_all_200": true,
+    "api_reaches_worker": true,
+    "worker_queue_and_tasks": true,
+    "task_roundtrip": true,
+    "idle_after": true,
+    "logs_clean_since_start": true,
+    "stale_marks_unchanged": true
+  },
+  "exit_code": 0,
+  "finished_at_utc": "2026-11-11T05:37:58.553392+00:00"
+}
