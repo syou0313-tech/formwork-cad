@@ -420,6 +420,131 @@ class TestAnswersAreCheckedAgainstTheLabelPosition:
         assert check({"t": "CAN", "a": [0.3, 0.66], "b": [0.5, 0.66]}) == "member"
 
 
+Y1F, Y2F = Y1_PX / HEIGHT, Y2_PX / HEIGHT      # 通り芯 Y1・Y2 の画像上の位置（割合）
+
+
+def frame_words(extra=()):
+    """X1〜X3・Y1〜Y2 の 2 スパンを、四方の梁（G11〜G17）で閉じた伏図。左の区画にだけ床板の符号【S1】"""
+    keep = [w for w in plan_words() if w["text"] not in ("G1", "b1", "sb1", "Z9")]
+    return keep + [
+        word("G11", 200, Y1_PX - 8), word("G12", 400, Y1_PX - 8),       # Y1 通りの大梁
+        word("G13", 200, Y2_PX - 8), word("G14", 400, Y2_PX - 8),       # Y2 通りの大梁
+        word("G15", 92, 528), word("G16", 292, 528), word("G17", 492, 528),   # X1・X2・X3 通りの大梁
+        *extra,
+    ]
+
+
+FRAME_ANSWERS = {
+    "G11": {"t": "GIR", "d": "X", "a": [0.1, Y1F], "b": [0.3, Y1F]},
+    "G12": {"t": "GIR", "d": "X", "a": [0.3, Y1F], "b": [0.5, Y1F]},
+    "G13": {"t": "GIR", "d": "X", "a": [0.1, Y2F], "b": [0.3, Y2F]},
+    "G14": {"t": "GIR", "d": "X", "a": [0.3, Y2F], "b": [0.5, Y2F]},
+    "G15": {"t": "GIR", "d": "Y", "a": [0.1, Y1F], "b": [0.1, Y2F]},
+    "G16": {"t": "GIR", "d": "Y", "a": [0.3, Y1F], "b": [0.3, Y2F]},
+    "G17": {"t": "GIR", "d": "Y", "a": [0.5, Y1F], "b": [0.5, Y2F]},
+}
+
+
+def slabs_of(result):
+    return sorted(((m["name"], m["width"], m["depth"], m["relative_x"], m["relative_y"], m["confidence"])
+                   for m in result["members"] if m["type"] == "SLB"), key=lambda item: item[3])
+
+
+class TestSlabsFromBays:
+    """床板は、梁で四方を閉じられた区画から作る。符号の無い区画は注記の既定の符号（「スラブはS1とする」）。
+
+    伏図では床板の符号は一部の区画にしか書かれていない。区画の形は梁の位置から決まるので、AI に範囲を
+    答えさせない（符号の文字がどの区画の中にあるかだけを使う）。アンカーは X3-Y1（南側の一番右の柱）。
+    """
+
+    async def test_labelled_bay_and_unlabelled_bay_both_become_slabs(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words()
+        result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words, plan_notes=plan_notes(words))
+        # 左の区画: 符号【S1】。右の区画: 符号なし → 注記の既定の S1。どちらも 8.4m × 6.0m（梁の芯から芯）
+        assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6), ("S1", 8.4, 6.0, -4.2, 3.0, 0.5)]
+        left, right = sorted((m for m in result["members"] if m["type"] == "SLB"), key=lambda m: m["relative_x"])
+        assert left["input_evidence"]["source_text"] == "【S1】" and left["input_evidence"]["bay"]["source"] == "beams"
+        assert right["input_evidence"]["source_text"] == "スラブはS1とする", "既定の符号の根拠（注記）を残す"
+        assert right["input_evidence"]["unresolved_fields"] == []
+        # 図面の上の枠は区画の形（通り芯 X2〜X3・Y2〜Y1）
+        assert right["bbox_2d"] == pytest.approx([0.3, Y2F, 0.5, Y1F], abs=1e-6)
+        reading = result["label_reading"]
+        assert (reading["bays"], reading["slabs_from_bays"], reading["slabs_default_symbol"]) == (2, 2, 1)
+        assert reading["slab_area_from_bays"] == pytest.approx(100.8) and reading["default_slab_symbol"] == "S1"
+
+    async def test_bay_shape_does_not_depend_on_the_answer_for_the_slab_label(self):
+        """AI が床板の範囲を間違えても（別の場所を答えても）、符号の文字がある区画の床板になる"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words()
+        ai = FakeAI(answers={**FRAME_ANSWERS, "【S1】": SLAB_ELSEWHERE})
+        result = await _extract(ai, words=words, plan_notes=plan_notes(words))
+        assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6), ("S1", 8.4, 6.0, -4.2, 3.0, 0.5)]
+        reading = result["label_reading"]
+        assert (reading["unplaced"], reading["position_mismatch"]) == (0, 0), "置けなかった符号から外す"
+
+    async def test_bay_without_a_note_gets_no_symbol(self):
+        words = [w for w in frame_words() if "スラブは" not in w["text"]]
+        result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words)
+        unnamed = [m for m in result["members"] if m["type"] == "SLB" and m["name"] == "符号未入力"]
+        assert len(unnamed) == 1 and unnamed[0]["input_evidence"]["unresolved_fields"] == ["name"]
+        assert unnamed[0]["confidence"] == 0.4
+        assert result["label_reading"]["slabs_without_symbol"] == 1
+
+    async def test_bay_with_stair_or_void_text_is_not_a_slab(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words([word("階段A", 400, 540), word("床開口", 220, 500)])
+        result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words, plan_notes=plan_notes(words))
+        assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6)], "床開口の文字は小さな開口（床板はある）"
+        reading = result["label_reading"]
+        assert (reading["bay_voids"], reading["bay_void_texts"], reading["slabs_default_symbol"]) == (1, ["階段A"], 0)
+
+    async def test_two_different_symbols_in_one_bay_keep_the_answered_ranges(self):
+        """間の梁（G16）が読めていないと 2 つの区画が 1 つになる。符号が 2 種類ある区画は、区画から作らない"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in frame_words([word("S2", 400, 540)]) if w["text"] != "G16"]
+        answers = {**FRAME_ANSWERS, "S2": {"t": "SLB", "a": [0.3, Y2F], "b": [0.5, Y1F]}}
+        result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words))
+        assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6), ("S2", 8.4, 6.0, -4.2, 3.0, 0.6)]
+        assert all("bay" not in m["input_evidence"] for m in result["members"] if m["type"] == "SLB")
+        reading = result["label_reading"]
+        assert (reading["bay_symbol_conflicts"], reading["slabs_from_bays"]) == (1, 0)
+
+    async def test_slab_label_outside_the_bays_keeps_the_answered_range(self):
+        """片持ちの床板（外周の梁の外）は区画にならない。AI が答えた範囲のまま入れる"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words([word("CS1", 560, 540)])
+        answers = {**FRAME_ANSWERS, "CS1": {"t": "SLB", "a": [0.5, Y2F], "b": [0.6, Y1F]}}
+        result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words))
+        cantilever = next(m for m in result["members"] if m["name"] == "CS1")
+        assert (cantilever["width"], cantilever["depth"]) == (pytest.approx(4.2), 6.0)
+        assert "bay" not in cantilever["input_evidence"]
+        assert result["label_reading"]["slabs_from_bays"] == 2
+
+    def test_warnings_name_what_was_inferred(self):
+        found = ImportPipelineService._label_reading_warnings({
+            "slabs_default_symbol": 12, "default_slab_symbol": "S15", "slab_area_from_bays": 846.72,
+            "slabs_without_symbol": 2, "bay_voids": 3, "bay_void_texts": ["階段A", "階段B"], "bay_symbol_conflicts": 1})
+        by_code = {w["code"]: w for w in found}
+        assert sorted(by_code) == ["W_LABEL_READING_BAY_CONFLICT", "W_LABEL_READING_BAY_SLABS",
+                                   "W_LABEL_READING_BAY_SLABS_UNNAMED", "W_LABEL_READING_BAY_VOIDS"]
+        slabs = by_code["W_LABEL_READING_BAY_SLABS"]
+        assert "12 枚" in slabs["message"] and "S15" in slabs["message"]
+        assert slabs["detail"] == {"count": 12, "symbol": "S15", "area_m2": 846.72}
+        assert "階段A・階段B" in by_code["W_LABEL_READING_BAY_VOIDS"]["message"]
+        assert all(w["severity"] == "review" and "{" not in w["message"] for w in found)
+
+    async def test_open_frame_keeps_the_previous_behaviour(self):
+        """梁が区画を閉じていない頁（従来の試験の伏図）では、床板は AI が答えた範囲のまま"""
+        reading = (await _extract(FakeAI()))["label_reading"]
+        assert (reading["bays"], reading["slabs_from_bays"]) == (0, 0)
+
+
 class TestBeamTopFromNotes:
     """梁の天端の高さは、伏図の注記に数値で書かれていれば初期値として入れる（人が直せる。根拠の注記を残す）"""
 

@@ -650,6 +650,21 @@ class ImportPipelineService:
             else:
                 add("W_LABEL_READING_COLUMN_NAMES", "review", {"count": reading["columns_without_symbol"]},
                     count=reading["columns_without_symbol"])
+        if reading.get("slabs_default_symbol"):
+            add("W_LABEL_READING_BAY_SLABS", "review",
+                {"count": reading["slabs_default_symbol"], "symbol": reading.get("default_slab_symbol"),
+                 "area_m2": reading.get("slab_area_from_bays")},
+                count=reading["slabs_default_symbol"], symbol=reading.get("default_slab_symbol") or "?")
+        if reading.get("slabs_without_symbol"):
+            add("W_LABEL_READING_BAY_SLABS_UNNAMED", "review", {"count": reading["slabs_without_symbol"]},
+                count=reading["slabs_without_symbol"])
+        if reading.get("bay_voids"):
+            texts = reading.get("bay_void_texts") or []
+            add("W_LABEL_READING_BAY_VOIDS", "review", {"count": reading["bay_voids"], "texts": texts},
+                count=reading["bay_voids"], names="・".join(texts[:10]))
+        if reading.get("bay_symbol_conflicts"):
+            add("W_LABEL_READING_BAY_CONFLICT", "review", {"count": reading["bay_symbol_conflicts"]},
+                count=reading["bay_symbol_conflicts"])
         if reading.get("columns_only_in_key"):
             places = reading.get("columns_only_in_key_at") or []
             add("W_LABEL_READING_COLUMNS_NOT_READ", "review",
