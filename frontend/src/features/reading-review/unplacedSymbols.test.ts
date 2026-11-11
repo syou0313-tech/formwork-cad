@@ -6,16 +6,19 @@
  *   - 行は符号ごとにまとめる（同じ符号・同じ理由を 1 行）。「同じ符号」はサーバーと同じ形で比べる
  *     （全角と半角・空白・ハイフンの違いは同じ符号、大文字と小文字は別の符号）
  *   - 調べられなかった時（missing_summary.checked が false）の 0 件を「無い」と見せない
- *   - 足す時に送る内容は、名前＝符号・位置＝符号のある所・寸法＝同じ符号の部材から。区分の「指定なし」は送らない
- *   - 対象外にする時に送る内容は、まとめて（all_same_symbol）か、1 か所（その項目の page_x・page_y）
+ *   - 足す時に送る内容は、名前＝符号・位置＝符号のある所・寸法＝同じ符号の部材から。区分の「指定なし」は送らない。
+ *     その行の位置すべてを、位置の順に 1 つの並びで送る（まとめて作る入口へ 1 回）
+ *   - 対象外にする時に送る内容は、まとめて（all_same_symbol）か、1 か所（その項目の page_x・page_y）。
+ *     選んでいた位置がその行に無い時は、1 か所だけの行でも送らない（残っている別の位置を対象外にしない）
  * 期待値はすべて手書き（サーバーの契約 backend/src/services/unplaced_labels.py・api/reading_review.py と同じ形）。
  */
 import { describe, expect, it } from 'vitest';
 import type { DismissedSymbol, MissingSymbol } from '@/services/api';
 import type { Member } from '@/store/useProjectStore';
 import {
-    ALL_SAME_SYMBOL, CLOSED_UNPLACED_UI, dismissBody, groupDismissed, groupSymbols, newMemberBody, placeText,
-    positionKey, positionText, shownView, symbolKey, typeSourceNote, uncheckedNote, unplacedCounts, unplacedLists,
+    ALL_SAME_SYMBOL, CLOSED_UNPLACED_UI, dismissBody, groupDismissed, groupSymbols, newMemberBodies, newMemberBody,
+    placeText, positionKey, positionText, scopeListed, shownView, symbolKey, typeSourceNote, uncheckedNote,
+    unplacedCounts, unplacedLists,
 } from './unplacedSymbols';
 
 const NOT_READ_TEXT = '近くに同じ符号の部材がありません';
@@ -202,6 +205,21 @@ describe('部材として足す時に送る内容', () => {
         expect(newMemberBody(label('b1'), undefined, { type: 'BEM', sideClass: '', bottomClass: '' }).name).toBe('b1');
     });
 
+    it('その行の位置すべての内容を、位置の順に並べて作る（1 回の通信でまとめて送る分）', () => {
+        const group = groupSymbols([
+            label('G1A', { x: 1, y: 2, page_x: 0.11, sample_member_id: 'm2' }),
+            label('G-1A', { x: 7, y: 2, page_x: 0.31, sample_member_id: 'm2' }),
+            label('G1A', { x: 13, y: 2, page_x: 0.51, sample_member_id: 'gone' }),
+        ])[0];
+        const choice = { type: 'BEM', sideClass: '', bottomClass: 'FERRO_DECK' };
+        expect(newMemberBodies(group, [sample], choice)).toStrictEqual([
+            { type: 'BEM', name: 'G1A', width: 6, depth: 0.4, height: 0.7, pos_x: 1, pos_y: 2, pos_z: 2.65, bottom_class: 'FERRO_DECK' },
+            { type: 'BEM', name: 'G-1A', width: 6, depth: 0.4, height: 0.7, pos_x: 7, pos_y: 2, pos_z: 2.65, bottom_class: 'FERRO_DECK' },
+            // 見本の部材が見つからない位置は、寸法を空のままにする
+            { type: 'BEM', name: 'G1A', width: null, depth: null, height: null, pos_x: 13, pos_y: 2, pos_z: 0, bottom_class: 'FERRO_DECK' },
+        ]);
+    });
+
     it('種類の候補の出どころを言う。決められなかった時は、選び直しを求める', () => {
         expect(typeSourceNote(label('G1A', { type_source: 'schedule' }))).toEqual({ text: '種類は符号表から入れています', caution: false });
         expect(typeSourceNote(label('G1A', { type_source: 'sample' }))).toEqual({ text: '種類は同じ符号の部材に合わせています', caution: false });
@@ -226,10 +244,34 @@ describe('対象外にする時に送る内容', () => {
         });
     });
 
-    it('1 か所だけの行は、範囲に何が入っていても、その 1 か所の位置を送る', () => {
+    it('1 か所だけの行は、範囲が「すべて」か、その 1 か所の時に、その 1 か所の位置を送る', () => {
         const expected = { symbol: 'CS20', reason: '注記', all_same_symbol: false, page_x: 0.33333, page_y: 0.44444 };
         expect(dismissBody(single, ALL_SAME_SYMBOL, '注記')).toStrictEqual(expected);
         expect(dismissBody(single, positionKey(single.items[0]), '注記')).toStrictEqual(expected);
+    });
+
+    it('一覧が変わって 1 か所だけになった行で、選んでいた位置が残った 1 か所と違う時は、送らない（位置の取り違え）', () => {
+        // 「2 か所目だけ」を選んだ後に、その 2 か所目が一覧から無くなり、行が 1 か所目だけになった
+        const [first, second] = three.items;
+        const afterReload = groupSymbols([first])[0];
+        expect(afterReload.key).toBe(three.key);
+        expect(dismissBody(afterReload, positionKey(second), '凡例の符号')).toBeNull();
+        expect(scopeListed(afterReload, positionKey(second))).toBe(false);
+        // 残った 1 か所を選んでいた時・「すべて」を選んでいた時は、その 1 か所を送る
+        const expected = { symbol: 'G1A', reason: '凡例の符号', all_same_symbol: false, page_x: 0.11, page_y: 0.205 };
+        expect(dismissBody(afterReload, positionKey(first), '凡例の符号')).toStrictEqual(expected);
+        expect(dismissBody(afterReload, ALL_SAME_SYMBOL, '凡例の符号')).toStrictEqual(expected);
+    });
+
+    it('選んでいる範囲が今の一覧にあるかを見分ける（「すべて」は行がある限りある。位置は、行に残っている時だけ）', () => {
+        expect(scopeListed(three, ALL_SAME_SYMBOL)).toBe(true);
+        expect(scopeListed(three, positionKey(three.items[2]))).toBe(true);
+        expect(scopeListed(three, 'G1A@9,9')).toBe(false);
+        expect(scopeListed(single, ALL_SAME_SYMBOL)).toBe(true);
+        expect(scopeListed(single, positionKey(three.items[0]))).toBe(false);
+        // 行そのものが一覧から無くなった時は、どの範囲も無い
+        expect(scopeListed(undefined, ALL_SAME_SYMBOL)).toBe(false);
+        expect(scopeListed(null, positionKey(three.items[0]))).toBe(false);
     });
 
     it('理由が空（空白だけ）の時・選んだ位置が一覧に無い時は、送らない', () => {
@@ -237,5 +279,6 @@ describe('対象外にする時に送る内容', () => {
         expect(dismissBody(three, ALL_SAME_SYMBOL, ' 　 ')).toBeNull();
         expect(dismissBody(single, ALL_SAME_SYMBOL, '')).toBeNull();
         expect(dismissBody(three, 'G1A@9,9', '理由')).toBeNull();
+        expect(dismissBody(single, 'G1A@9,9', '理由')).toBeNull();
     });
 });

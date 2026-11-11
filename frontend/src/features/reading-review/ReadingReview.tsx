@@ -14,6 +14,8 @@ import { useProjectStore } from '@/store/useProjectStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { Member } from '@/store/useProjectStore';
 import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
+import { FaceClassesDialog } from '@/features/face-classes/FaceClassesDialog';
+import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useReadiness } from '@/features/readiness/ReadinessChips';
 import { BASE_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
@@ -23,6 +25,7 @@ import {
 } from './readingReviewModel';
 import { UnplacedSymbolsBand } from './UnplacedSymbolsBand';
 import { CLOSED_UNPLACED_UI, shownView, unplacedLists, type UnplacedUi, type UnplacedView } from './unplacedSymbols';
+import { useFloorTasks } from './useFloorTasks';
 
 const TYPE_LABELS: Record<string, string> = {
     FND: '基礎', FGB: '基礎梁', COL: '柱', GIR: '大梁', BEM: '小梁', SLB: '床', WAL: '壁', PIT: 'ピット', STR: '階段',
@@ -95,6 +98,8 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     const reviewKey = JSON.stringify([scope, reviewReload]);
     // 読み込みが終わった（成功でも失敗でも）合図。これが今の合図と違う間は、読み直しの途中
     const [settledReview, setSettledReview] = useState<string | null>(null);
+    // 読取確認の要求が走っている間（待ち時間を含む）。最後に始めた要求が終わるまで真
+    const [reviewPending, setReviewPending] = useState(false);
     // 最後に読めた結果（階ごと）。部材になっていない符号の帯は、読み直しの間もこれを出したままにする
     const [lastReview, setLastReview] = useState<{ floorId: string; data: ReadingReviewData } | null>(null);
     const reviewedScope = useRef<string | null>(null);
@@ -104,24 +109,34 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         const sameInputs = reviewedScope.current === scope;
         reviewedScope.current = scope;
         if (!sameInputs) setReviewResult(null);
-        if (!floorId || members.length === 0) return;
+        if (!floorId || members.length === 0) {
+            setReviewPending(false);
+            return;
+        }
+        setReviewPending(true);
         const timer = setTimeout(() => {
             readingReviewApi.get(floorId).then(result => {
                 if (latestRequest.current !== request) return;
                 setReviewResult({ scope, data: result });
                 setLastReview({ floorId, data: result });
                 setSettledReview(reviewKey);
+                setReviewPending(false);
             }).catch(error => {
                 if (latestRequest.current !== request) return;
                 setReviewResult(null);
                 setLastReview(null);
                 setSettledReview(reviewKey);
+                setReviewPending(false);
                 notifyApiError(error, { fallback: '検査の結果を読めませんでした' });
             });
         }, sameInputs ? 0 : 400);
         return () => { clearTimeout(timer); latestRequest.current += 1; };
     }, [floorId, scope, members.length, reviewReload, reviewKey]);
-    const reviewLoading = !!floorId && members.length > 0 && settledReview !== reviewKey;
+    // 読み直しの途中か。2 つの見方を合わせる:
+    //   - 合図の比較: 部材の内容が変わった直後の最初の描画（まだ要求を始めていない）でも、読み直し中と分かる
+    //   - 要求が走っているか: 部材の内容が、前に読み終えた時と同じ内容へ戻った時（保存を断られて表示を元へ戻した時など）は
+    //     合図が一致するが、結果は消してあって読み直しの最中。合図だけで決めると、その間だけ帯が外れて、中の入力が消える
+    const reviewLoading = !!floorId && members.length > 0 && (settledReview !== reviewKey || reviewPending);
 
     // 部材になっていない符号の帯（2026-11-11）。開閉・選んでいる表示・原図で目立たせる位置は、原図の印を決めるのでここで持つ
     const [unplacedUi, setUnplacedUi] = useState<UnplacedUi>(CLOSED_UNPLACED_UI);
@@ -131,6 +146,16 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     // 原図の上の印は、今選んでいる表示の項目だけ（閉じている間は「決めるもの」）
     const drawingLabelKind = shownView(unplacedUi);
     const drawingLabels = useMemo(() => unplacedLists(data)[drawingLabelKind], [data, drawingLabelKind]);
+    // 帯の処理（足す・対象外にする・戻す）が走っている階。帯は、階を変えて戻る・読取確認を読めなかった・
+    // 3 つとも 0 になった、で作り直されるので、処理中の印を帯の中に持つと、前の処理が終わる前に外れて、
+    // 作り直された帯から同じ符号をもう一度足せてしまう（同じ位置に部材が二重）。階ごとにここで持つ
+    const unplacedTasks = useFloorTasks();
+    // 帯の「区分を足す…」で開く、型枠の区分と範囲の画面。帯の中で出すと、帯が外れた時（読取確認を読めなかった・
+    // 3 つとも 0 になった）に、開いている画面と保存していない編集が一緒に消える。ここで出す
+    const [classesDialogOpen, setClassesDialogOpen] = useState(false);
+    const openClassesDialog = useCallback(() => setClassesDialogOpen(true), []);
+    // 画面を開いている間だけ、区分の一覧の共有に加わる（閉じた時に、帯の選択肢を読み直すため）
+    const sharedFaceClasses = useFaceClasses(classesDialogOpen ? projectId : null);
 
     useEffect(() => {
         setSelectedKey(null);
@@ -498,7 +523,9 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                 {/* 図面に符号があるのに部材になっていない符号。既定は閉じた 1 行で、開いても右の欄の 4 割まで（下の表を隠さない） */}
                 {floorId && unplacedData && <UnplacedSymbolsBand key={floorId} projectId={projectId} floorId={floorId}
                     data={unplacedData} reloading={reviewLoading} approved={approved} members={members}
-                    ui={unplacedUi} onOpen={openUnplaced} onView={viewUnplaced} onFocus={focusUnplaced} onReload={reloadReview} />}
+                    busy={unplacedTasks.busyFloors.has(floorId)} run={work => void unplacedTasks.run(floorId, work)}
+                    ui={unplacedUi} onOpen={openUnplaced} onView={viewUnplaced} onFocus={focusUnplaced} onReload={reloadReview}
+                    onOpenClasses={openClassesDialog} />}
                 {floorBaseSlabs.length > 0 && <div className="max-h-28 shrink-0 overflow-auto border-b border-zinc-800 bg-amber-950/30 px-2 py-1 text-xs" role="region" aria-label="底盤の可能性がある床板">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-semibold text-amber-200">
@@ -547,5 +574,17 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
             </section>
         </div>
         <MemberConflictDialog />
+        {/* 帯の「区分を足す…」で開く画面。帯が外れても、開いている画面と保存していない編集を残す */}
+        {classesDialogOpen && <FaceClassesDialog
+            // 案件が変わったら作り直す（前の案件の編集を持ち越さない）
+            key={projectId}
+            projectId={projectId}
+            approved={approved}
+            onClose={() => {
+                setClassesDialogOpen(false);
+                // 画面で足した・消した区分を、帯の「足す」の選択肢に出す
+                sharedFaceClasses.reload();
+            }}
+        />}
     </main>;
 }

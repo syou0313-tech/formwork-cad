@@ -7,21 +7,24 @@
  *   - 何を変えても「保存」まで何も送らない。保存は、足した区分だけ（最初からある 2 つは送らない）と決まりの全部と、
  *     読んだ時点の版（expected_revision）
  *   - サーバーが断った理由（422 の日本語の文）をそのまま見せ、編集の内容は残す
- *   - 承認済み（409・CONFLICT）は編集を止める。ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、
- *     編集の内容を残したまま知らせ、「読み直す」で読み直す
+ *   - ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、編集の内容を残したまま知らせ、「読み直す」で読み直す
+ *   - それ以外の 409（承認済み・別の操作と重なった。どちらも CONFLICT）は、一律には編集を止めない。理由を見せて
+ *     案件の状態を読み直し（ストアの refreshProjectStatus）、承認済みと分かった時だけ編集を止める
  *   - 外した（復元できる）部材が使っている区分は消せない
  *   - 足した区分のコードは CUSTOM_ ＋ 数字と英大文字 8 文字
  *   - 階がすべて削除された決まりは「すべての階」に広げず、選び直すまで保存させない
  *   - 決まりの行に、保存してある決まりで区分が決まる部材の数を出す
  * API だけをモックする（保存した一覧を部材の編集の画面へ渡すところまでを通しで確かめる）。
+ * ストアは実物を使う（409 の後に案件の状態を読み直して、承認済みかどうかが画面へ届くところまでを通す）。
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FaceClassDefinition, FaceClassRule, FaceClassesResponse } from '@/services/api';
 
 const mocks = vi.hoisted(() => ({
     get: vi.fn(),
     put: vi.fn(),
+    projectGet: vi.fn(),
     toastSuccess: vi.fn(),
 }));
 
@@ -30,9 +33,16 @@ vi.mock('sonner', () => ({
 }));
 vi.mock('@/services/api', () => ({
     faceClassesApi: { get: mocks.get, put: mocks.put },
+    // ストア（実物）が案件の状態を読み直す時に使う
+    projectsApi: { get: mocks.projectGet },
+    membersApi: {},
+    calculationApi: {},
 }));
 
-import { CHANGED_ELSEWHERE_MESSAGE, FLOORS_LOST_MESSAGE, FaceClassesDialog, SAVED_MESSAGE } from './FaceClassesDialog';
+import { useProjectStore } from '@/store/useProjectStore';
+import {
+    CHANGED_ELSEWHERE_MESSAGE, FLOORS_LOST_MESSAGE, FaceClassesDialog, NO_EFFECT_MESSAGE, SAVED_MESSAGE,
+} from './FaceClassesDialog';
 import { useFaceClassesStore } from './useFaceClasses';
 
 const builtin = (code: string, name: string) => ({
@@ -110,6 +120,23 @@ async function open(props: { approved?: boolean } = {}) {
     await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('読み込んでいます'));
 }
 
+/** 呼び出し側（内訳のタブ・読取確認の画面）と同じ作り: 承認済みかどうかを、ストアの案件の状態から作って渡す */
+function InProject() {
+    const approved = useProjectStore(s => s.currentProject?.settings?.status === 'approved');
+    return <FaceClassesDialog projectId="p1" approved={approved} onClose={onClose} onSaved={onSaved} />;
+}
+/** 案件を開いている状態で画面を出す。projectStatus は、案件の状態を読み直した時にサーバーが返す状態 */
+async function openInProject(projectStatus: Record<string, unknown> = {}) {
+    useProjectStore.setState({
+        currentProject: { id: 'p1', name: '案件1', floors: [], settings: {}, calculation_stale_at: null, calculation_stale_reason: null },
+    });
+    mocks.projectGet.mockResolvedValue({
+        data: { settings: projectStatus, calculation_stale_at: null, calculation_stale_reason: null },
+    });
+    render(<InProject />);
+    await waitFor(() => expect(screen.getByRole('status')).not.toHaveTextContent('読み込んでいます'));
+}
+
 const classList = () => screen.getByRole('region', { name: '区分の一覧' });
 const ruleList = () => screen.getByRole('region', { name: 'まとめて指定する決まり' });
 const saveButton = () => screen.getByRole('button', { name: '保存' });
@@ -125,6 +152,9 @@ beforeEach(() => {
     useFaceClassesStore.setState({ projectId: null, status: 'idle', classes: [] });
     mocks.get.mockResolvedValue(response());
     mocks.put.mockImplementation(async () => response());
+});
+afterEach(() => {
+    useProjectStore.setState({ currentProject: null });
 });
 
 describe('型枠の区分と範囲の画面', () => {
@@ -481,7 +511,7 @@ describe('型枠の区分と範囲の画面', () => {
         }
         expect(lostRule.getByText('（削除された階）・通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ')).toBeInTheDocument();
         // 選び直すまでは、効き方の数ではなく、この知らせだけを出す
-        expect(rules.getByRole('listitem', { name: '決まり 2' })).not.toHaveTextContent('当てはまる部材がありません');
+        expect(rules.getByRole('listitem', { name: '決まり 2' })).not.toHaveTextContent('この決まりで区分が決まる部材');
         // ほかの決まりには出さない
         const firstRule = within(rules.getByRole('listitem', { name: '決まり 1' }));
         expect(firstRule.queryByRole('alert')).toBeNull();
@@ -553,7 +583,12 @@ describe('型枠の区分と範囲の画面', () => {
         expect(within(ruleItem(2)).getByText('この決まりで区分が決まる部材 12 件')).toBeInTheDocument();
         // 判定できない部材と、1 件も当てはまらない決まりは、注意の色
         expect(within(ruleItem(2)).getByText('・通り芯の範囲を判定できない部材 3 件')).toHaveClass('text-amber-300');
-        expect(within(ruleItem(3)).getByText('当てはまる部材がありません（符号・階・種類を確かめてください）')).toHaveClass('text-amber-300');
+        // 0 件は、条件に合う部材が無い時のほか、上の決まり・部材ごとの指定が先に当たっている時にもなる（条件の誤りと言い切らない）
+        expect(within(ruleItem(3)).getByText(
+            'この決まりで区分が決まる部材は 0 件です（当てはまる部材が無いか、上の決まり・部材ごとの指定が先に当たっています）',
+        )).toHaveClass('text-amber-300');
+        expect(within(ruleItem(3)).getByText(NO_EFFECT_MESSAGE)).toBeInTheDocument();
+        expect(rules.queryByText(/確かめてください/)).toBeNull();
         expect(rules.queryByText(UNSAVED)).toBeNull();
 
         // 側面の決まり（決まり 2）を変える → その決まりは、保存すると出る（灰色）。面の違う決まりの数はそのまま
@@ -561,7 +596,7 @@ describe('型枠の区分と範囲の画面', () => {
         expect(within(ruleItem(2)).getByText(UNSAVED)).toHaveClass('text-gray-400');
         expect(ruleItem(2)).not.toHaveTextContent('この決まりで区分が決まる部材');
         expect(within(ruleItem(1)).getByText('この決まりで区分が決まる部材 405 件')).toBeInTheDocument();
-        expect(within(ruleItem(3)).getByText(/当てはまる部材がありません/)).toBeInTheDocument();
+        expect(within(ruleItem(3)).getByText(NO_EFFECT_MESSAGE)).toBeInTheDocument();
 
         // 足した決まりも、保存すると出る
         fireEvent.click(screen.getByRole('button', { name: '決まりを足す' }));
@@ -627,21 +662,69 @@ describe('型枠の区分と範囲の画面', () => {
     it.each([
         ['サーバーの誤りの形（code が CONFLICT）', (message: string) => ({ error: { code: 'CONFLICT', message, details: {} } })],
         ['理由の文だけの形', (message: string) => ({ detail: message })],
-    ])('保存が 409（承認済みなど）で断られたら、理由を見せて編集を止める: %s', async (_label, body) => {
-        await open();
+    ])('保存が 409 で断られても、承認済みでなければ編集を止めない（別の操作と重なっただけなら、もう一度保存できる）: %s', async (_label, body) => {
+        await openInProject({});
         fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
-        const reason = 'このプロジェクトは承認（確定）済みのため変更できません。変更するには先に承認を取り消してください';
+        const reason = '別の操作と重なったため、この操作は完了しませんでした。画面を読み直してから再度お試しください';
         mocks.put.mockRejectedValueOnce({ response: { status: 409, data: body(reason) } });
         fireEvent.click(saveButton());
 
+        // サーバーの理由を見せ、案件の状態を読み直す（承認済みかどうかを確かめる）
         expect(await screen.findByRole('alert')).toHaveTextContent(reason);
-        expect(screen.getByRole('note')).toHaveTextContent('今は変えられません');
-        expect(screen.getByRole('button', { name: '区分を足す' })).toBeDisabled();
-        expect(saveButton()).toBeDisabled();
+        await waitFor(() => expect(mocks.projectGet).toHaveBeenCalledTimes(1));
+        expect(mocks.projectGet).toHaveBeenCalledWith('p1');
+        // 承認済みではなかった。「変えられない案件」の扱いにしない: 編集の内容は残り、続けて直せる
+        expect(screen.queryByRole('note')).toBeNull();
+        expect(screen.getByRole('button', { name: '区分を足す' })).toBeEnabled();
+        expect(within(classList()).getByRole('textbox', { name: '新しい区分 1 の名前' })).toBeEnabled();
+        expect(screen.getByRole('status')).toHaveTextContent('まだ保存していない変更があります');
+        expect(saveButton()).toBeEnabled();
         expect(onSaved).not.toHaveBeenCalled();
         // ほかの画面の変更の知らせ（読み直す）は出さない
         expect(screen.queryByRole('button', { name: '読み直す' })).toBeNull();
         expect(screen.queryByText(CHANGED_ELSEWHERE_MESSAGE)).toBeNull();
+
+        // もう一度保存すると通る（同じ内容・同じ版で送り直す）
+        await saveAndWait();
+        expect(mocks.put).toHaveBeenCalledTimes(2);
+        expect(sentBody(1)).toStrictEqual(sentBody(0));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(onSaved).toHaveBeenCalledTimes(1);
+    });
+
+    it('保存が 409 で断られ、案件の状態を読み直して承認済みと分かった時は、今までどおり編集を止める', async () => {
+        // 画面を開いた時は承認済みでなかった（別の画面で承認された）
+        await openInProject({ status: 'approved' });
+        expect(screen.queryByRole('note')).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
+        const reason = 'このプロジェクトは承認（確定）済みのため変更できません。変更するには先に承認を取り消してください';
+        mocks.put.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'CONFLICT', message: reason, details: {} } } } });
+        fireEvent.click(saveButton());
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(reason);
+        // 読み直した状態が承認済み → 承認済みの案件の表示になり、編集を止める
+        expect(await screen.findByRole('note')).toHaveTextContent('承認（確定）済みのため、型枠の区分と決まりは変えられません');
+        expect(mocks.projectGet).toHaveBeenCalledWith('p1');
+        expect(useProjectStore.getState().currentProject?.settings?.status).toBe('approved');
+        const dialog = within(screen.getByRole('dialog'));
+        for (const control of [...dialog.getAllByRole('combobox'), ...dialog.getAllByRole('textbox')]) {
+            expect(control).toBeDisabled();
+        }
+        expect(screen.getByRole('button', { name: '区分を足す' })).toBeDisabled();
+        expect(saveButton()).toBeDisabled();
+        expect(dialog.getByRole('button', { name: '閉じる' })).toBeEnabled();
+        expect(mocks.put).toHaveBeenCalledTimes(1);
+        expect(onSaved).not.toHaveBeenCalled();
+    });
+
+    it('409 のほかの断り方（422 など）では、案件の状態を読み直さない', async () => {
+        await openInProject({});
+        fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
+        mocks.put.mockRejectedValueOnce({ response: { status: 422, data: { detail: '型枠の区分は 30 件までにしてください' } } });
+        fireEvent.click(saveButton());
+        expect(await screen.findByRole('alert')).toHaveTextContent('型枠の区分は 30 件までにしてください');
+        expect(mocks.projectGet).not.toHaveBeenCalled();
+        expect(saveButton()).toBeEnabled();
     });
 
     it('ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、編集の内容を残して知らせ、「読み直す」で読み直す', async () => {

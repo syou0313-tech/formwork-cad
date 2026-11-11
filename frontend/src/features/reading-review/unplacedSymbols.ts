@@ -204,6 +204,16 @@ export function newMemberBody(item: MissingSymbol, sample: Member | undefined, c
     };
 }
 
+/**
+ * その行の位置すべてを部材として足す時に送る内容（位置の順）。
+ * 1 回の通信（まとめて作る入口）で送る: 全部できるか、1 つもできないか。位置ごとに分けて送ると、
+ * 途中で止まった時に一部だけ足された状態が残り、もう一度押すと同じ位置に部材が二重にできる
+ */
+export function newMemberBodies(group: SymbolGroup, members: Member[], choice: AddChoice): Record<string, unknown>[] {
+    return group.items.map(item => newMemberBody(
+        item, members.find(member => member.id === item.sample_member_id), choice));
+}
+
 /** 種類の候補の出どころの文。決められなかった時（仮の種類が入っている時）は caution */
 export function typeSourceNote(item: Pick<MissingSymbol, 'type_source'>): { text: string; caution: boolean } {
     switch (item.type_source) {
@@ -222,17 +232,29 @@ export function typeSourceNote(item: Pick<MissingSymbol, 'type_source'>): { text
 export const ALL_SAME_SYMBOL = 'all';
 
 /**
- * 「対象外にする」で送る内容。送れない時（理由が空・位置が見つからない）は null。
- * 複数ある符号で scope が ALL_SAME_SYMBOL なら、この階の同じ符号をまとめて対象外にする（位置は送らない）。
- * それ以外（1 か所だけの行・位置を選んだ時）は、その 1 か所の頁の上の位置を送る
+ * 対象外の欄で選んでいる範囲（scope）が、今の一覧のその行にまだあるか。
+ * 「この階の同じ符号すべて」は、行がある限りある。位置を選んでいる時は、その位置が行に残っている時だけ。
+ * 欄を開いている間に一覧が読み直されて、選んでいた位置が無くなることがある（別の画面で対象外にした・
+ * 近くに同じ符号の部材ができた）。その時に、残っている別の位置を対象外にしないために使う
+ */
+export function scopeListed(group: SymbolGroup | null | undefined, scope: string): boolean {
+    if (!group || group.items.length === 0) return false;
+    return scope === ALL_SAME_SYMBOL || group.items.some(item => positionKey(item) === scope);
+}
+
+/**
+ * 「対象外にする」で送る内容。送れない時（理由が空・選んでいた位置が行に無い）は null。
+ * scope が ALL_SAME_SYMBOL で複数ある符号なら、この階の同じ符号をまとめて対象外にする（位置は送らない）。
+ * それ以外は、選んでいた 1 か所（1 か所だけの行で「すべて」の時は、その 1 か所）の頁の上の位置を送る。
+ * 1 か所だけの行でも、選んでいた位置がその 1 か所と違えば送らない（一覧が変わった後に、別の位置を対象外にしない）
  */
 export function dismissBody(group: SymbolGroup, scope: string, reason: string): DismissSymbolBody | null {
     const text = reason.trim();
-    if (!text || group.items.length === 0) return null;
-    if (group.items.length > 1 && scope === ALL_SAME_SYMBOL) {
+    if (!text || !scopeListed(group, scope)) return null;
+    if (scope === ALL_SAME_SYMBOL && group.items.length > 1) {
         return { symbol: group.items[0].symbol, reason: text, all_same_symbol: true };
     }
-    const item = group.items.length === 1
+    const item = scope === ALL_SAME_SYMBOL
         ? group.items[0]
         : group.items.find(candidate => positionKey(candidate) === scope);
     if (!item) return null;

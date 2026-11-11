@@ -12,6 +12,10 @@
  * - 承認（確定）済みの案件はサーバーが 409 で断る。最初から編集できなくする
  * - 保存には、読んだ時点の版（revision）を添える。ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、
  *   編集の内容を残したまま知らせ、読み直すかどうかを人が決める（読み直すと、未保存の変更は消える）
+ * - それ以外の 409 は、承認済みのほかに「別の操作と重なった」（DB の同時更新）がある。どちらも符号は CONFLICT で
+ *   見分けられないので、一律には編集を止めない。サーバーの理由を見せて、案件の状態を読み直す
+ *   （ストアの refreshProjectStatus）。承認済みと分かれば approved が真になって編集が止まり、そうでなければ
+ *   もう一度保存できる
  * - 決まりの階から、案件にもう無い階は読み込みの時に外す。階が 1 つも残らない決まりは、黙って「すべての階」に
  *   広げず、階を選ぶか「すべて」を選ぶまで保存させない
  * - 決まりの行に、保存してある決まりで区分が決まる部材の数を出す（編集中の決まりは、保存すると出る）
@@ -30,6 +34,7 @@ import { formatApiError } from '@/constants/errorMessages';
 import { memberTypeLabel } from '@/constants/memberTypes';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 import { faceClassesApi, type FaceClassFace, type FaceClassesResponse, type TotalKind } from '@/services/api';
+import { useProjectStore } from '@/store/useProjectStore';
 import {
     EMPTY_DRAFT, FACES, FACE_LABELS, TOTAL_KINDS, TOTAL_KIND_LABELS,
     addCustomClass, addPreset, addRule, adoptSuggestion, availablePresets, buildPayload, classUsage,
@@ -46,6 +51,9 @@ export const CHANGED_ELSEWHERE_MESSAGE = 'ほかの画面で、この案件の�
     + '読み直すと、この画面の未保存の変更は消えます';
 /** 選んでいた階がすべて削除された決まりに出す知らせ */
 export const FLOORS_LOST_MESSAGE = 'この決まりの階は削除されています。階を選び直してください';
+/** 保存してある決まりで区分が決まる部材が 0 件の時の文（判定できない部材も 0 件の時） */
+export const NO_EFFECT_MESSAGE = 'この決まりで区分が決まる部材は 0 件です'
+    + '（当てはまる部材が無いか、上の決まり・部材ごとの指定が先に当たっています）';
 const LOAD_FAILED = '型枠の区分を読み込めませんでした';
 const SAVE_FAILED = '型枠の区分を保存できませんでした';
 // ほかの画面が先に保存していた時の 409 の符号（承認済みの案件の 409 は CONFLICT）
@@ -53,7 +61,11 @@ const CHANGED_ELSEWHERE_CODE = 'FACE_CLASSES_CHANGED';
 
 interface FaceClassesDialogProps {
     projectId: string;
-    /** 承認（確定）済みの案件。サーバーが変更を断るので、最初から編集できなくする */
+    /**
+     * 承認（確定）済みの案件。サーバーが変更を断るので、編集できなくする。
+     * 呼び出し側は、ストアの案件の状態（currentProject.settings.status）から作って渡すこと:
+     * 保存が 409 で断られた時、この画面はストアの案件の状態を読み直す。承認済みと分かれば、ここが真になって編集が止まる
+     */
     approved?: boolean;
     onClose: () => void;
     /** 保存できた後に呼ぶ（内訳の行を読み直す） */
@@ -101,8 +113,8 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
     const [loadAttempt, setLoadAttempt] = useState(0);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // サーバーに 409 で断られた（承認済みなど）。画面が知らなくても編集を止める
-    const [refused, setRefused] = useState(false);
+    // 保存が 409 で断られた時に、案件の状態（承認済みかどうか）を読み直す
+    const refreshProjectStatus = useProjectStore(s => s.refreshProjectStatus);
     // ほかの画面が先に保存していて、保存を断られた（409・FACE_CLASSES_CHANGED）。変えられない案件とは扱わず、
     // 編集の内容を残したまま、読み直すまで保存だけを止める（読んだ時点の版が古いので、何度送っても断られる）
     const [changedElsewhere, setChangedElsewhere] = useState(false);
@@ -148,7 +160,7 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
 
     const saved = useMemo(() => (server ? draftFromResponse(server) : EMPTY_DRAFT), [server]);
     const dirty = server !== null && hasUnsavedChanges(saved, draft);
-    const readOnly = approved || refused;
+    const readOnly = approved;
     const disabled = readOnly || busy || loading || server === null;
 
     const edit = (change: (current: FaceClassesDraft) => FaceClassesDraft) => {
@@ -188,7 +200,9 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
             } else {
                 // サーバーの理由をそのまま見せる。直して保存し直せるよう、編集の内容は残す
                 setError(formatApiError(e, SAVE_FAILED));
-                if (statusOf(e) === 409) setRefused(true);
+                // 409 は「承認済み」か「別の操作と重なった」（どちらも符号は CONFLICT）。一律には編集を止めない:
+                // 重なっただけなら、もう一度保存すれば通る。案件の状態を読み直し、承認済みなら approved が真になって止まる
+                if (statusOf(e) === 409) void refreshProjectStatus();
             }
             setBusy(false);
             return;
@@ -287,10 +301,10 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                                 {effect.kind === 'unsaved' && (
                                     <span className="text-gray-400">保存すると、当てはまる部材の数が出ます</span>
                                 )}
+                                {/* 0 件は、条件に合う部材が無い時だけではない。上の決まり・部材ごとの指定が先に
+                                    当たっている時も 0 件になる（サーバーの数は「この決まりで決まる部材」）。条件の誤りと言い切らない */}
                                 {effect.kind === 'none' && (
-                                    <span className="text-amber-300">
-                                        当てはまる部材がありません（符号・階・種類を確かめてください）
-                                    </span>
+                                    <span className="text-amber-300">{NO_EFFECT_MESSAGE}</span>
                                 )}
                                 {effect.kind === 'counts' && (
                                     <>
@@ -418,9 +432,7 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
 
                 {readOnly && (
                     <p role="note" className="border-b border-gray-700 bg-amber-950/40 px-5 py-2 text-xs text-amber-200">
-                        {approved
-                            ? 'この案件は承認（確定）済みのため、型枠の区分と決まりは変えられません。変えるには先に承認を取り消してください。'
-                            : 'この案件の型枠の区分と決まりは今は変えられません（理由は下に出ています）。'}
+                        この案件は承認（確定）済みのため、型枠の区分と決まりは変えられません。変えるには先に承認を取り消してください。
                     </p>
                 )}
 

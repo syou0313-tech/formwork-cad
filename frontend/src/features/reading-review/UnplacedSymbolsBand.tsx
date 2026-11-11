@@ -8,25 +8,29 @@
  *     （調べられなかった時の 0 件は別。帯を消さずに「調べられませんでした」と言う）
  *   - 開くと、3 つの表示（決めるもの・鉄骨・対象外にしたもの）を切り替えられる。行は符号ごとにまとめる
  *   - 「足す」は、その行の中で種類と面ごとの区分を選んでから、その符号の位置すべてに部材を足す
+ *     （1 回の通信でまとめて送る。全部できるか、1 つもできないか）
  *   - 「対象外にする」は、理由を付けて対象外にする（この階の同じ符号すべて、または 1 か所だけ）。戻せる
  *   - 行を押すと、その符号の位置が原図で目立つ（印と寄せ方は ReadingDrawing）
  * 帯の高さは右の欄の 4 割までで、中で送る（下の部材の表を隠さない）。
  *
- * 開閉・選んでいる表示・原図で目立たせる位置は、原図の印を決めるので画面（ReadingReview）が持つ。
- * この帯が持つのは、行の中の入力（足す・対象外にする）と、処理中かどうかだけ。
+ * 帯は、階を変える・読取確認を読めなかった・3 つとも 0 になった、で外れて作り直される。作り直されても
+ * 続いていないと困るものは、帯の外（画面＝ReadingReview）が持つ:
+ *   - 開閉・選んでいる表示・原図で目立たせる位置（原図の印を決める）
+ *   - 処理中かどうか（階ごと）。帯の中に持つと、前の処理が終わる前に、作り直された帯から同じ符号をもう一度足せる
+ *   - 「区分を足す…」で開く型枠の区分と範囲の画面（帯と一緒に外れると、保存していない編集が消える）
+ * この帯が持つのは、行の中の入力（足す・対象外にする）と、位置ごとの一覧の開閉だけ。
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { notifyApiError } from '@/constants/errorMessages';
 import { MEMBER_TYPE_LABELS, memberTypeLabel } from '@/constants/memberTypes';
-import { FaceClassesDialog } from '@/features/face-classes/FaceClassesDialog';
 import { NO_MEMBER_CLASS_LABEL } from '@/features/face-classes/faceClassesModel';
 import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { membersApi, readingReviewApi, type MissingSymbol, type ReadingReviewData } from '@/services/api';
 import { useProjectStore, type Member } from '@/store/useProjectStore';
 import {
-    ALL_SAME_SYMBOL, UNPLACED_VIEWS, UNPLACED_VIEW_LABELS, dismissBody, groupDismissed, groupSymbols, newMemberBody,
-    placeText, positionKey, positionText, typeSourceNote, uncheckedNote, unplacedCounts, unplacedLists,
+    ALL_SAME_SYMBOL, UNPLACED_VIEWS, UNPLACED_VIEW_LABELS, dismissBody, groupDismissed, groupSymbols, newMemberBodies,
+    placeText, positionKey, positionText, scopeListed, typeSourceNote, uncheckedNote, unplacedCounts, unplacedLists,
     type DismissedGroup, type SymbolGroup, type UnplacedUi, type UnplacedView,
 } from './unplacedSymbols';
 
@@ -37,6 +41,10 @@ interface UnplacedSymbolsBandProps {
     data: ReadingReviewData;
     /** 読取確認を読み直している間。出している一覧は直前のものなので、操作を止める */
     reloading: boolean;
+    /** この階で、足す・対象外にする・戻すの処理が走っている間（画面が階ごとに持つ）。操作を止める */
+    busy: boolean;
+    /** 処理を 1 つ走らせる。この階で前の処理が走っている間は始めない（画面が階ごとに止める） */
+    run: (work: () => Promise<void>) => void;
     /** 承認（確定）済みの案件。サーバーが変更を断るので、最初から操作できなくする */
     approved: boolean;
     /** この階の部材（足す時の寸法の見本を引く） */
@@ -48,6 +56,8 @@ interface UnplacedSymbolsBandProps {
     onFocus: (keys: string[]) => void;
     /** 足した・対象外にした・戻した後に、読取確認を読み直す */
     onReload: () => void;
+    /** 「区分を足す…」。型枠の区分と範囲の画面を開く（画面は帯の外で出す） */
+    onOpenClasses: () => void;
 }
 
 type AddForm = { kind: 'add'; groupKey: string; type: string; sideClass: string; bottomClass: string };
@@ -65,6 +75,8 @@ const EMPTY_TEXT: Record<UnplacedView, string> = {
 };
 // 理由の長さの上限（サーバーの検査と同じ）
 const REASON_MAX = 200;
+/** 対象外の欄を開いている間に一覧が変わって、選んでいた位置が無くなった時の知らせ */
+export const SELECTED_POSITION_GONE = '選んでいた位置は一覧から無くなりました。もう一度選んでください';
 
 const FIELD = 'rounded border border-zinc-600 bg-zinc-950 px-1.5 py-0.5 text-zinc-100 '
     + 'focus:border-sky-400 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
@@ -85,8 +97,17 @@ function listIsStale(error: unknown): boolean {
     return status === 404 || status === 422;
 }
 
+/**
+ * 結果が分からない失敗（応答が無い・サーバーの中の誤り）。サーバーでは済んでいるかもしれない。
+ * サーバーが 400 番台で断った時は、何も変わっていないと分かる
+ */
+function outcomeUnknown(error: unknown): boolean {
+    const status = statusOf(error);
+    return status === undefined || status >= 500;
+}
+
 export function UnplacedSymbolsBand({
-    projectId, floorId, data, reloading, approved, members, ui, onOpen, onView, onFocus, onReload,
+    projectId, floorId, data, reloading, busy, run, approved, members, ui, onOpen, onView, onFocus, onReload, onOpenClasses,
 }: UnplacedSymbolsBandProps) {
     const setFloorMembers = useProjectStore(s => s.setFloorMembers);
     const lists = useMemo(() => unplacedLists(data), [data]);
@@ -96,38 +117,37 @@ export function UnplacedSymbolsBand({
         [lists, ui.view]);
 
     // 行の中で開いている入力（足す・対象外にする）。1 度に 1 行だけ
-    const [form, setForm] = useState<AddForm | DismissForm | null>(null);
+    const [openForm, setForm] = useState<AddForm | DismissForm | null>(null);
     // 位置ごとの一覧を開いている行
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
-    const [busy, setBusy] = useState(false);
-    // 処理が走っている間は、次の処理を始めない（画面の描き直しを待たずに二度押されても、部材を二重に足さない）
-    const running = useRef(false);
     // 「足す」「対象外にする」の欄は行のすぐ下に開く。帯は高さに上限があって中で送るので、下の方の行で開くと
     // 欄が見えない所に出る（2026-11-11 実画面で確認）。開いた時に、帯の中で見える所まで送る
     const revealForm = useCallback((node: HTMLDivElement | null) => {
         node?.scrollIntoView?.({ block: 'nearest' });
     }, []);
-    const [classesOpen, setClassesOpen] = useState(false);
     const mounted = useRef(true);
     useEffect(() => {
         mounted.current = true;
         return () => { mounted.current = false; };
     }, []);
-    /** 処理を 1 つずつ走らせる。走っている間は、帯の操作を止める */
-    const run = async (work: () => Promise<void>) => {
-        if (running.current) return;
-        running.current = true;
-        setBusy(true);
-        try {
-            await work();
-        } finally {
-            running.current = false;
-            if (mounted.current) setBusy(false);
-        }
-    };
+
+    // 欄を開いている間に一覧が読み直されて、その行（または、対象外の欄で選んでいた位置）が無くなることがある
+    // （別の画面で対象外にした・近くに同じ符号の部材ができた）。その欄は閉じる。選んでいた位置が無くなった時は、
+    // そう知らせる。開いたままにすると、同じボタンが、残っている別の位置を対象外にしてしまう（位置の取り違え）
+    const openFormGroup = openForm ? groups.find(group => group.key === openForm.groupKey) : undefined;
+    const openFormGone = openForm !== null
+        && (!openFormGroup || (openForm.kind === 'dismiss' && !scopeListed(openFormGroup, openForm.scope)));
+    const selectedPositionGone = openFormGone && openForm?.kind === 'dismiss' && openForm.scope !== ALL_SAME_SYMBOL;
+    useEffect(() => {
+        if (!openFormGone) return;
+        setForm(null);
+        if (selectedPositionGone) toast.warning(SELECTED_POSITION_GONE, TOAST_AT);
+    }, [openFormGone, selectedPositionGone]);
+    // 無くなった行・位置の欄は、閉じる処理を待たずに、この描画から出さない
+    const form = openFormGone ? null : openForm;
 
     // 区分の一覧は、「足す」を開いた時に初めて読む（開かない間は読みに行かない）
-    const faceClasses = useFaceClasses(form?.kind === 'add' || classesOpen ? projectId : null);
+    const faceClasses = useFaceClasses(form?.kind === 'add' ? projectId : null);
 
     const tabsId = useId();
     const panelId = useId();
@@ -183,42 +203,50 @@ export function UnplacedSymbolsBand({
             }
     ));
 
+    /** 階の部材をサーバーから読み直して、表に出す。読めなかった時は、その誤りを返す */
+    const reloadMembers = async (): Promise<{ failed: false } | { failed: true; error: unknown }> => {
+        try {
+            const listed = await membersApi.list(floorId);
+            setFloorMembers(floorId, listed.data.members);
+            return { failed: false };
+        } catch (error) {
+            return { failed: true, error };
+        }
+    };
+
     const confirmAdd = (group: SymbolGroup, choice: AddForm) => {
         if (blocked) return;
-        void run(async () => {
-            let added = 0;
-            let failure: unknown = null;
-            // 1 か所ずつ足す。途中で断られたら、そこで止める（残りを黙って飛ばして進めない）
-            for (const item of group.items) {
-                try {
-                    const sample = members.find(member => member.id === item.sample_member_id);
-                    await membersApi.create(floorId, newMemberBody(item, sample, choice));
-                    added += 1;
-                } catch (error) {
-                    failure = error;
-                    break;
+        const count = group.items.length;
+        run(async () => {
+            try {
+                // その符号の位置すべてを、1 回の通信で足す（全部できるか、1 つもできないか）。
+                // 位置ごとに分けて送らない: 途中で止まると、一部だけ足された状態が残る
+                await membersApi.bulkCreateMembers(floorId, newMemberBodies(group, members, choice));
+            } catch (error) {
+                if (!outcomeUnknown(error)) {
+                    // サーバーが断った（400 番台）＝ 1 つも足されていない。知らせるだけ
+                    notifyApiError(error, { fallback: '部材を追加できませんでした' });
+                    return;
                 }
-            }
-            if (added > 0) {
-                // 足した部材を表に出す。サーバーの一覧を読み直す（足している間に直した別の部材を、古い値で戻さない）
-                try {
-                    const listed = await membersApi.list(floorId);
-                    setFloorMembers(floorId, listed.data.members);
-                } catch (error) {
-                    notifyApiError(error, { message: '部材は足しましたが、表を読み直せませんでした。画面を読み込み直してください' });
-                }
+                // 応答が無い・サーバーの中の誤り＝足せたかどうかが分からない。一覧をそのままにすると、足されているのに
+                // 残って見える符号をもう一度足せてしまう（同じ位置に部材が二重）。階の部材と読取確認を読み直してから知らせる
+                const reloaded = await reloadMembers();
                 onReload();
-            }
-            if (failure) {
-                notifyApiError(failure, {
+                notifyApiError(error, {
                     fallback: '部材を追加できませんでした',
-                    prefix: added > 0
-                        ? `${group.label} は ${added} か所を足しました。残りの ${group.items.length - added} か所は足せませんでした: `
-                        : '',
+                    prefix: reloaded.failed
+                        ? `${group.label} を足せたかどうかを確かめられませんでした。一覧も読み直せませんでした。画面を読み込み直して確かめてください: `
+                        : `${group.label} を足せたかどうかを確かめられませんでした。一覧を読み直しました: `,
                 });
                 return;
             }
-            toast.success(`${group.label} を ${added} か所足しました。位置と寸法を確かめてください`, TOAST_AT);
+            // 足した部材を表に出す。サーバーの一覧を読み直す（足している間に直した別の部材を、古い値で戻さない）
+            const reloaded = await reloadMembers();
+            if (reloaded.failed) {
+                notifyApiError(reloaded.error, { message: '部材は足しましたが、表を読み直せませんでした。画面を読み込み直してください' });
+            }
+            onReload();
+            toast.success(`${group.label} を ${count} か所足しました。位置と寸法を確かめてください`, TOAST_AT);
             if (mounted.current) {
                 setForm(null);
                 onFocus([]);
@@ -229,7 +257,7 @@ export function UnplacedSymbolsBand({
     const confirmDismiss = (group: SymbolGroup, input: DismissForm) => {
         const body = dismissBody(group, input.scope, input.reason);
         if (blocked || !body) return;
-        void run(async () => {
+        run(async () => {
             try {
                 await readingReviewApi.dismissSymbol(floorId, body);
             } catch (error) {
@@ -250,7 +278,7 @@ export function UnplacedSymbolsBand({
 
     const restore = (group: DismissedGroup) => {
         if (blocked) return;
-        void run(async () => {
+        run(async () => {
             try {
                 await readingReviewApi.restoreSymbol(floorId, group.dismissedId);
             } catch (error) {
@@ -297,7 +325,7 @@ export function UnplacedSymbolsBand({
                         </label>
                         {classSelect('sideClass', '側面の区分')}
                         {classSelect('bottomClass', '底面の区分')}
-                        <button type="button" onClick={() => setClassesOpen(true)} disabled={busy}
+                        <button type="button" onClick={onOpenClasses} disabled={busy}
                             title="この案件の型枠の区分（デッキなど）を足す画面を開きます" className={PLAIN_BUTTON}>
                             区分を足す…
                         </button>
@@ -544,19 +572,6 @@ export function UnplacedSymbolsBand({
                         </>
                     )}
                 </div>
-            )}
-            {classesOpen && (
-                <FaceClassesDialog
-                    // 案件が変わったら作り直す（前の案件の編集を持ち越さない）
-                    key={projectId}
-                    projectId={projectId}
-                    approved={approved}
-                    onClose={() => {
-                        setClassesOpen(false);
-                        // 画面で足した・消した区分を、選択肢に出す
-                        faceClasses.reload();
-                    }}
-                />
             )}
         </div>
     );

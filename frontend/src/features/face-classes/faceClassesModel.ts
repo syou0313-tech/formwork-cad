@@ -414,7 +414,8 @@ export function orderedMemberTypes(types: string[]): string[] {
 export type RuleEffectNote =
     /** 保存してある決まりの数。undecided は、通り芯の範囲を判定できなかった部材の数 */
     | { kind: 'counts'; decides: number; undecided: number }
-    /** 当てはまる部材が 1 つも無い */
+    /** この決まりで区分が決まる部材が 0 件（判定できなかった部材も 0 件）。条件に合う部材が無い時のほか、
+     *  上の決まり・部材ごとの指定が先に当たっている時もこうなる（サーバーの数は「この決まりで決まる部材」の数） */
     | { kind: 'none' }
     /** 読み込んでから変えた・足した決まり。保存すると数が出る */
     | { kind: 'unsaved' };

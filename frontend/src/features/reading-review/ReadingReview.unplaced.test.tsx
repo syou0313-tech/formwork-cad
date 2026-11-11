@@ -4,10 +4,15 @@
  * 固定する仕様:
  *   - 帯は閉じた 1 行が既定（決めるもの・鉄骨・対象外にしたものの数）。3 つとも 0 なら出さない
  *   - 開くと 3 つの表示を切り替えられ、行は符号ごとにまとめる（符号と数／理由／位置／操作）
- *   - 「足す」は、種類と面ごとの区分を選んでから、その符号の位置すべてに部材を足す（membersApi.create）
- *   - 「対象外にする」は、理由つきで POST する（まとめて／1 か所）。「戻す」は DELETE する。終わったら読み直す
+ *   - 「足す」は、種類と面ごとの区分を選んでから、その符号の位置すべてに部材を足す。1 回の通信でまとめて送る
+ *     （membersApi.bulkCreateMembers。全部できるか、1 つもできないか）。足せたかどうかが分からない失敗の時は、
+ *     階の部材と読取確認を読み直してから知らせる
+ *   - 「対象外にする」は、理由つきで POST する（まとめて／1 か所）。「戻す」は DELETE する。終わったら読み直す。
+ *     欄を開いている間に一覧が変わって、選んでいた位置が無くなった時は、欄を閉じて知らせる（別の位置を対象外にしない）
  *   - 原図の印は、今選んでいる表示の項目だけ（閉じている間は「決めるもの」）。行を押すと、その位置を原図へ渡す
- *   - 処理中・読み直しの間・承認済みの案件では、操作を止める
+ *   - 処理中・読み直しの間・承認済みの案件では、操作を止める。処理中の印は階ごとに画面が持つ（帯が作り直されても、
+ *     前の処理が終わるまで処理中のまま）
+ *   - 「区分を足す…」の画面は帯の外で出す（帯が外れても、開いている画面と保存していない編集を残す）
  * API とストアだけをモックする（原図は、渡された印を確かめるための代役）。
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -17,13 +22,13 @@ import type { DismissedSymbol, MissingSymbol, ReadingReviewData } from '@/servic
 const mocks = vi.hoisted(() => ({
     state: {} as Record<string, unknown>,
     review: vi.fn(), dismiss: vi.fn(), restore: vi.fn(),
-    quantity: vi.fn(), tasks: vi.fn(), list: vi.fn(), create: vi.fn(), readiness: vi.fn(),
+    quantity: vi.fn(), tasks: vi.fn(), list: vi.fn(), create: vi.fn(), bulk: vi.fn(), readiness: vi.fn(),
     classesGet: vi.fn(), classesPut: vi.fn(),
-    notify: vi.fn(), toastSuccess: vi.fn(),
+    notify: vi.fn(), toastSuccess: vi.fn(), toastWarning: vi.fn(),
     user: { id: 'u1', organization_id: 'o1' },
 }));
 vi.mock('sonner', () => ({
-    toast: Object.assign(vi.fn(), { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
+    toast: Object.assign(vi.fn(), { success: mocks.toastSuccess, error: vi.fn(), warning: mocks.toastWarning, info: vi.fn() }),
 }));
 vi.mock('@/store/useProjectStore', () => ({ useProjectStore: (selector: (state: Record<string, unknown>) => unknown) => selector(mocks.state) }));
 vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: { user: typeof mocks.user }) => unknown) => selector({ user: mocks.user }) }));
@@ -37,7 +42,8 @@ vi.mock('@/constants/errorMessages', () => ({
 vi.mock('@/services/api', () => ({
     readingReviewApi: { get: mocks.review, dismissSymbol: mocks.dismiss, restoreSymbol: mocks.restore },
     calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks },
-    membersApi: { list: mocks.list, create: mocks.create },
+    // 「足す」は bulkCreateMembers（まとめて 1 回）。create（1 件ずつ）は使わないことを確かめるために置く
+    membersApi: { list: mocks.list, create: mocks.create, bulkCreateMembers: mocks.bulk },
     readinessApi: { get: mocks.readiness },
     faceClassesApi: { get: mocks.classesGet, put: mocks.classesPut },
 }));
@@ -132,7 +138,18 @@ function deferred<T>() {
 function state(members: object[] = [column, girder], settings: object = {}) {
     mocks.state = {
         currentProject: { id: 'p1', name: 'p1', floors: [{ id: 'f1', name: '1F', members }], settings },
-        currentFloorId: 'f1', setFloorMembers: vi.fn(), setCurrentFloor: vi.fn(),
+        currentFloorId: 'f1', setFloorMembers: vi.fn(), setCurrentFloor: vi.fn(), refreshProjectStatus: vi.fn(),
+    };
+}
+/** 階が 2 つある案件。current は今見ている階（1F は柱と大梁、2F は柱だけ） */
+function twoFloors(current: 'f1' | 'f2') {
+    mocks.state = {
+        ...mocks.state,
+        currentProject: {
+            id: 'p1', name: 'p1', settings: {},
+            floors: [{ id: 'f1', name: '1F', members: [column, girder] }, { id: 'f2', name: '2F', members: [{ ...column, id: 'm9' }] }],
+        },
+        currentFloorId: current,
     };
 }
 /** 時間を進めて、待っている読み込みと応答を片付ける（読取確認は 400ms 待ってから読む） */
@@ -165,7 +182,8 @@ beforeEach(() => {
     mocks.tasks.mockResolvedValue({ total: 0 });
     mocks.readiness.mockResolvedValue({ items: [], summary: { errors: 0, warnings: 0, ok: 0, can_calculate: true } });
     mocks.list.mockResolvedValue({ data: { members: [column, girder] } });
-    mocks.create.mockImplementation(async (_floorId: string, body: Record<string, unknown>) => ({ data: { id: 'new', ...body } }));
+    mocks.bulk.mockImplementation(async (_floorId: string, bodies: Record<string, unknown>[]) =>
+        bodies.map((body, index) => ({ id: `new${index}`, ...body })));
     mocks.dismiss.mockResolvedValue({ dismissed: { id: 'd9' } });
     mocks.restore.mockResolvedValue({ restored: 'd1' });
     mocks.classesGet.mockResolvedValue(faceClasses());
@@ -289,11 +307,10 @@ describe('部材になっていない符号の帯', () => {
         expect(inBand().getByRole('combobox', { name: 'SG1 の種類' })).toHaveValue('GIR');
         fireEvent.click(button('2 か所とも足す'));
         await settle();
-        expect(mocks.create).toHaveBeenCalledTimes(2);
-        expect(mocks.create.mock.calls.map(call => call[1])).toEqual([
+        expect(mocks.bulk.mock.calls).toEqual([['f1', [
             { type: 'GIR', name: 'SG1', width: null, depth: null, height: null, pos_x: 14, pos_y: 9, pos_z: 0 },
             { type: 'GIR', name: 'SG1', width: null, depth: null, height: null, pos_x: 16, pos_y: 9, pos_z: 0 },
-        ]);
+        ]]]);
     });
 
     it('表示を切り替えると、原図の印はその表示の項目だけになる。閉じると「決めるもの」へ戻る', async () => {
@@ -426,13 +443,16 @@ describe('足す（部材にする）', () => {
         fireEvent.click(form.getByRole('button', { name: '3 か所とも足す' }));
         await settle();
 
+        // 1 回の通信で、3 か所分をまとめて送る（位置ごとに分けて送らない）。
         // 名前＝符号、寸法は同じ符号の部材から、位置は符号のある所。選んだ種類と区分を付ける
         const dimensions = { width: 6, depth: 0.4, height: 0.7, pos_z: 2.65 };
-        expect(mocks.create.mock.calls).toEqual([
-            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 1, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
-            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 7, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
-            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 13, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
-        ]);
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+        expect(mocks.bulk.mock.calls[0]).toEqual(['f1', [
+            { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 1, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' },
+            { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 7, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' },
+            { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 13, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' },
+        ]]);
+        expect(mocks.create).not.toHaveBeenCalled();
         // 足した部材を表に出す（サーバーの一覧を読み直して、ストアへ渡す）
         expect(mocks.list).toHaveBeenCalledWith('f1');
         const setFloorMembers = mocks.state.setFloorMembers as ReturnType<typeof vi.fn>;
@@ -457,9 +477,11 @@ describe('足す（部材にする）', () => {
         expect(form.getByText(/寸法は空のまま足します/)).toBeInTheDocument();
         fireEvent.click(form.getByRole('button', { name: '1 か所を足す' }));
         await settle();
-        expect(mocks.create.mock.calls).toEqual([
-            ['f1', { type: 'SLB', name: 'CS20', width: null, depth: null, height: null, pos_x: 4, pos_y: 5.5, pos_z: 0 }],
+        // 1 か所だけでも、同じ入口（まとめて作る）へ 1 件の一覧で送る
+        expect(mocks.bulk.mock.calls).toEqual([
+            ['f1', [{ type: 'SLB', name: 'CS20', width: null, depth: null, height: null, pos_x: 4, pos_y: 5.5, pos_z: 0 }]],
         ]);
+        expect(mocks.create).not.toHaveBeenCalled();
         expect(mocks.toastSuccess).toHaveBeenCalledWith('CS20 を 1 か所足しました。位置と寸法を確かめてください', { position: 'bottom-left' });
     });
 
@@ -482,15 +504,18 @@ describe('足す（部材にする）', () => {
         expect(inBand().getByRole('group', { name: 'CS20 を対象外にする理由と範囲' })).toBeInTheDocument();
         fireEvent.click(button('やめる'));
         expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.bulk).not.toHaveBeenCalled();
         expect(mocks.create).not.toHaveBeenCalled();
         expect(mocks.dismiss).not.toHaveBeenCalled();
     });
 
-    it('途中で断られたら、そこで止めて、足せた数と失敗を知らせる（足せた分は表に出す）', async () => {
-        const refused = { response: { status: 409, data: { error: { code: 'CONFLICT', message: '承認済みのため変更できません' } } } };
-        mocks.create
-            .mockResolvedValueOnce({ data: { ...girder, id: 'n0' } })
-            .mockRejectedValueOnce(refused);
+    it.each([
+        ['承認済みの案件（409）', { status: 409, data: { error: { code: 'CONFLICT', message: '承認済みのため変更できません' } } }],
+        ['内容の誤り（422）', { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: '型枠の区分は、この案件の区分の一覧から選んでください' } } }],
+        ['権限が無い（403）', { status: 403, data: { error: { code: 'FORBIDDEN', message: '部材を追加する権限がありません' } } }],
+    ])('サーバーが断った時（%s）は 1 つも足されていない。知らせるだけで、読み直さない', async (_label, response) => {
+        const refused = { response };
+        mocks.bulk.mockRejectedValueOnce(refused);
         await show();
         openBand();
         fireEvent.click(button('G1A を足す'));
@@ -498,36 +523,92 @@ describe('足す（部材にする）', () => {
         fireEvent.click(button('3 か所とも足す'));
         await settle();
 
-        // 2 か所目で止める（3 か所目は送らない）
-        expect(mocks.create).toHaveBeenCalledTimes(2);
+        // 送るのは 1 回だけ（途中まで足して止まる、という状態が無い）
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
         expect(mocks.notify).toHaveBeenCalledTimes(1);
-        expect(mocks.notify).toHaveBeenCalledWith(refused, {
-            fallback: '部材を追加できませんでした',
-            prefix: 'G1A は 1 か所を足しました。残りの 2 か所は足せませんでした: ',
-        });
+        expect(mocks.notify).toHaveBeenCalledWith(refused, { fallback: '部材を追加できませんでした' });
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
-        // 足せた 1 か所は表に出し、読取確認も読み直す
-        expect(mocks.list).toHaveBeenCalledTimes(1);
-        expect(mocks.state.setFloorMembers).toHaveBeenCalledTimes(1);
-        expect(mocks.review).toHaveBeenCalledTimes(2);
-        // 入力は開いたまま（残りをやり直せる）
-        expect(inBand().getByRole('group', { name: 'G1A を部材として足す' })).toBeInTheDocument();
-    });
-
-    it('1 か所も足せなかった時は、失敗だけを知らせる（表も読取確認も読み直さない）', async () => {
-        const refused = { response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: '型枠の区分は、この案件の区分の一覧から選んでください' } } } };
-        mocks.create.mockRejectedValue(refused);
-        await show();
-        openBand();
-        fireEvent.click(button('G1A を足す'));
-        await settle();
-        fireEvent.click(button('3 か所とも足す'));
-        await settle();
-        expect(mocks.create).toHaveBeenCalledTimes(1);
-        expect(mocks.notify).toHaveBeenCalledWith(refused, { fallback: '部材を追加できませんでした', prefix: '' });
         expect(mocks.list).not.toHaveBeenCalled();
         expect(mocks.state.setFloorMembers).not.toHaveBeenCalled();
         expect(mocks.review).toHaveBeenCalledTimes(1);
+        // 一覧も入力もそのまま（直してやり直せる）
+        expect(tableRows()[0]).toEqual(['▸G1A ×3', NOT_READ_TEXT, '3 か所', '足す対象外にする']);
+        expect(inBand().getByRole('group', { name: 'G1A を部材として足す' })).toBeInTheDocument();
+        expect(button('3 か所とも足す')).toBeEnabled();
+    });
+
+    it.each([
+        ['応答が無い', new Error('Network Error')],
+        ['サーバーの中の誤り（502）', { response: { status: 502, data: {} } }],
+        ['サーバーの中の誤り（500）', { response: { status: 500, data: { error: { code: 'INTERNAL_ERROR', message: '内部エラーが発生しました' } } } }],
+    ])('足せたかどうかが分からない失敗（%s）は、階の部材と読取確認を読み直してから知らせる（二重に足させない）', async (_label, failure) => {
+        mocks.bulk.mockRejectedValueOnce(failure);
+        // サーバーでは足せていた: 読み直すと部材が増えていて、CS20 は一覧から無くなる
+        const listed = [column, girder, { ...column, id: 'n0', name: 'CS20', type: 'SLB', pos_x: 4, pos_y: 5.5 }];
+        mocks.list.mockResolvedValue({ data: { members: listed } });
+        mocks.review.mockResolvedValueOnce(review()).mockResolvedValue(review({ missing_symbols: [...G1A, ...SG1] }));
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+        // 階の部材を読み直して表に出し、読取確認も読み直す
+        expect(mocks.list).toHaveBeenCalledTimes(1);
+        expect(mocks.list).toHaveBeenCalledWith('f1');
+        expect(mocks.state.setFloorMembers).toHaveBeenCalledWith('f1', listed);
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        // 足せたとは言わない。確かめられなかったことと、読み直したことを知らせる
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.notify).toHaveBeenCalledTimes(1);
+        expect(mocks.notify).toHaveBeenCalledWith(failure, {
+            fallback: '部材を追加できませんでした',
+            prefix: 'CS20 を足せたかどうかを確かめられませんでした。一覧を読み直しました: ',
+        });
+        // 足されていたので、一覧から無くなっている（もう一度足せない）。行が無くなった入力は閉じる
+        expect(inBand().queryByRole('button', { name: 'CS20 を足す' })).toBeNull();
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+    });
+
+    it('足せたかどうかが分からず、足されていなかった時は、読み直した一覧に残る（入力もそのまま。もう一度足せる）', async () => {
+        const offline = new Error('Network Error');
+        mocks.bulk.mockRejectedValueOnce(offline);
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+        expect(mocks.list).toHaveBeenCalledTimes(1);
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(inBand().getByRole('group', { name: 'CS20 を部材として足す' })).toBeInTheDocument();
+
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+        expect(mocks.bulk).toHaveBeenCalledTimes(2);
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('CS20 を 1 か所足しました。位置と寸法を確かめてください', { position: 'bottom-left' });
+    });
+
+    it('足せたかどうかが分からず、階の部材も読み直せなかった時は、読み直せなかったと知らせる', async () => {
+        const offline = new Error('Network Error');
+        mocks.bulk.mockRejectedValueOnce(offline);
+        mocks.list.mockRejectedValueOnce(new Error('Network Error'));
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+        expect(mocks.state.setFloorMembers).not.toHaveBeenCalled();
+        expect(mocks.notify).toHaveBeenCalledWith(offline, {
+            fallback: '部材を追加できませんでした',
+            prefix: 'CS20 を足せたかどうかを確かめられませんでした。一覧も読み直せませんでした。画面を読み込み直して確かめてください: ',
+        });
+        // 読取確認は読み直しに行く
+        expect(mocks.review).toHaveBeenCalledTimes(2);
     });
 
     it('足した部材の一覧を読み直せなかった時も、読取確認は読み直す（同じ符号を二度足させない）', async () => {
@@ -572,9 +653,58 @@ describe('足す（部材にする）', () => {
         fireEvent.change(bottom, { target: { value: 'FLAT_DECK' } });
         fireEvent.click(button('3 か所とも足す'));
         await settle();
-        expect(mocks.create).toHaveBeenCalledTimes(3);
-        expect(mocks.create.mock.calls[0][1]).toMatchObject({ bottom_class: 'FLAT_DECK' });
-        expect(mocks.create.mock.calls[0][1]).not.toHaveProperty('side_class');
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+        const sent = mocks.bulk.mock.calls[0][1] as Record<string, unknown>[];
+        expect(sent).toHaveLength(3);
+        for (const body of sent) {
+            expect(body).toMatchObject({ bottom_class: 'FLAT_DECK' });
+            expect(body).not.toHaveProperty('side_class');
+        }
+    });
+
+    it('「区分を足す…」の画面は、帯が外れても開いたまま（保存していない編集を消さない）', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        fireEvent.click(button('区分を足す…'));
+        const dialog = within(screen.getByRole('dialog', { name: '型枠の区分と範囲' }));
+        await settle();
+        // 画面の中で編集する（まだ保存していない）
+        fireEvent.change(dialog.getByRole('textbox', { name: 'フェローデッキ の名前' }), { target: { value: 'ニューデッキ' } });
+        expect(dialog.getByRole('status')).toHaveTextContent('まだ保存していない変更があります');
+
+        // 裏で部材が変わって読取確認を読み直し、読めなかった → 帯が外れる
+        mocks.review.mockRejectedValueOnce(new Error('offline'));
+        state([column, { ...girder, width: 7 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        // 画面も、打った内容も残っている
+        expect(screen.getByRole('dialog', { name: '型枠の区分と範囲' })).toBeInTheDocument();
+        expect(dialog.getByRole('textbox', { name: 'ニューデッキ の名前' })).toHaveValue('ニューデッキ');
+        expect(dialog.getByRole('status')).toHaveTextContent('まだ保存していない変更があります');
+
+        // 読み直した結果が 3 つとも 0 になって、帯が出ない時も同じ
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [] }));
+        state([column, { ...girder, width: 8 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        expect(dialog.getByRole('textbox', { name: 'ニューデッキ の名前' })).toHaveValue('ニューデッキ');
+
+        // 保存して閉じられる（閉じた時に、区分の選択肢を読み直す）
+        mocks.classesPut.mockResolvedValue(faceClasses());
+        fireEvent.click(dialog.getByRole('button', { name: '保存' }));
+        await settle();
+        expect(mocks.classesPut).toHaveBeenCalledWith('p1', {
+            classes: [{ code: 'FERRO_DECK', name: 'ニューデッキ', total: 'separate' }], rules: [], expected_revision: 'rev-1',
+        });
+        const before = mocks.classesGet.mock.calls.length;
+        fireEvent.click(dialog.getByRole('button', { name: '閉じる' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await settle();
+        expect(mocks.classesGet).toHaveBeenCalledTimes(before + 1);
     });
 
     it('区分の一覧を読めなかった時は知らせ、読み込み直せる（区分なしでは足せる）', async () => {
@@ -755,6 +885,127 @@ describe('対象外にする・戻す', () => {
     });
 });
 
+describe('対象外の欄を開いている間に、一覧が変わった時（位置の取り違えを起こさない）', () => {
+    const GONE = '選んでいた位置は一覧から無くなりました。もう一度選んでください';
+
+    it('「2 か所目だけ」が断られ、読み直すとその位置が無くなって行が 1 か所になった時は、欄を閉じて知らせる（残った 1 か所を対象外にしない）', async () => {
+        const stale = { response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'この位置の符号は、部材になっていない符号の一覧にありません（画面を読み直してください）' } } } };
+        mocks.dismiss.mockRejectedValueOnce(stale);
+        await show();
+        openBand();
+        fireEvent.click(button('G1A の位置ごとの一覧'));
+        fireEvent.click(button('G1A の 2 か所目（東西 7 m・南北 2 m）のこの 1 か所だけ対象外にする'));
+        // 2 か所目・3 か所目は、もう一覧に無い（別の画面で対象外にした・近くに同じ符号の部材ができた）。残るのは 1 か所目だけ
+        mocks.review.mockResolvedValue(review({ missing_symbols: [CS20, G1A[0], ...SG1] }));
+        fireEvent.click(button('この 1 か所を対象外にする'));
+        await settle();
+
+        expect(mocks.dismiss).toHaveBeenCalledTimes(1);
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
+            symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: false, page_x: 0.31, page_y: 0.21,
+        });
+        expect(mocks.notify).toHaveBeenCalledWith(stale, { fallback: '対象外にできませんでした' });
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        // 行は G1A の 1 か所（1 か所目）になった。欄は閉じて、選び直しを求める
+        expect(tableRows()[0]).toEqual(['G1A', NOT_READ_TEXT, '東西 1 m・南北 2 m', '足す対象外にする']);
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(inBand().queryByRole('button', { name: 'この 1 か所を対象外にする' })).toBeNull();
+        expect(mocks.toastWarning).toHaveBeenCalledTimes(1);
+        expect(mocks.toastWarning).toHaveBeenCalledWith(GONE, { position: 'bottom-left' });
+        // 残った 1 か所目は、対象外にしていない（もう一度選んで、初めて送る）
+        expect(mocks.dismiss).toHaveBeenCalledTimes(1);
+        fireEvent.click(button('G1A を対象外にする'));
+        fireEvent.click(button('この 1 か所を対象外にする'));
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledTimes(2);
+        expect(mocks.dismiss).toHaveBeenLastCalledWith('f1', {
+            symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: false, page_x: 0.11, page_y: 0.21,
+        });
+    });
+
+    it('下の表で部材が変わって一覧が読み直され、選んでいた位置が無くなった時も、欄を閉じて知らせる（行に位置が残っていても）', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('G1A の位置ごとの一覧'));
+        fireEvent.click(button('G1A の 3 か所目（東西 13 m・南北 2 m）のこの 1 か所だけ対象外にする'));
+        fireEvent.change(inBand().getByRole('textbox', { name: 'G1A を対象外にする理由' }), { target: { value: '断面図の符号' } });
+
+        // 3 か所目の近くに同じ符号の部材ができた → 読み直すと、G1A は 1・2 か所目だけになる
+        const next = deferred<ReadingReviewData>();
+        mocks.review.mockReturnValueOnce(next.promise);
+        state([column, girder, { ...girder, id: 'n0', pos_x: 13, pos_y: 2 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        // 読み直しの応答を待つ間は、直前の一覧のまま（欄も残る。操作は止まっている）
+        expect(inBand().getByRole('group', { name: 'G1A を対象外にする理由と範囲' })).toBeInTheDocument();
+        expect(button('この 1 か所を対象外にする')).toBeDisabled();
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+
+        await act(async () => { next.resolve(review({ missing_symbols: [CS20, G1A[0], G1A[1], ...SG1] })); });
+        expect(tableRows()[0]).toEqual(['▾G1A ×2', NOT_READ_TEXT, '2 か所', '足す対象外にする']);
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.toastWarning).toHaveBeenCalledTimes(1);
+        expect(mocks.toastWarning).toHaveBeenCalledWith(GONE, { position: 'bottom-left' });
+        expect(mocks.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('「すべて」を選んでいた欄は、位置が減っても閉じない（残っている同じ符号をまとめて対象外にする）', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('G1A を対象外にする'));
+        expect(button('3 か所とも対象外にする')).toBeEnabled();
+
+        mocks.review.mockResolvedValue(review({ missing_symbols: [CS20, G1A[0], G1A[1], ...SG1] }));
+        state([column, girder, { ...girder, id: 'n0', pos_x: 13, pos_y: 2 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(inBand().getByRole('group', { name: 'G1A を対象外にする理由と範囲' })).toBeInTheDocument();
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+        // 数は今の一覧の数に変わる
+        fireEvent.click(button('2 か所とも対象外にする'));
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', { symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: true });
+    });
+
+    it('行そのものが一覧から無くなった時は、開いていた欄を閉じる（同じ符号が後で出直しても、前の入力を持ち越さない）', async () => {
+        const ui = await show();
+        openBand();
+        // 「足す」の欄を開いている間に、CS20 が一覧から無くなる（知らせは出さない。行ごと消えるので分かる）
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.change(inBand().getByRole('combobox', { name: 'CS20 の種類' }), { target: { value: 'WAL' } });
+        mocks.review.mockResolvedValue(review({ missing_symbols: [...G1A, ...SG1] }));
+        state([column, girder, { ...column, id: 'n0', name: 'CS20', type: 'SLB', pos_x: 4, pos_y: 5.5 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.toastWarning).not.toHaveBeenCalled();
+
+        // CS20 が一覧に出直しても（足した部材を外した）、前の入力は開かない。開き直すと、種類は既定に戻っている
+        mocks.review.mockResolvedValue(review());
+        state([column, girder]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(inBand().queryByRole('group')).toBeNull();
+        fireEvent.click(button('CS20 を足す'));
+        expect(inBand().getByRole('combobox', { name: 'CS20 の種類' })).toHaveValue('SLB');
+        expect(mocks.bulk).not.toHaveBeenCalled();
+    });
+
+    it('1 か所だけの行で、その位置を選んでいた欄は、行が無くなった時に閉じて知らせる', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        mocks.review.mockResolvedValue(review({ missing_symbols: [...G1A, ...SG1] }));
+        state([column, girder, { ...column, id: 'n0', name: 'CS20', type: 'SLB', pos_x: 4, pos_y: 5.5 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.toastWarning).toHaveBeenCalledWith(GONE, { position: 'bottom-left' });
+        expect(mocks.dismiss).not.toHaveBeenCalled();
+    });
+});
+
 describe('処理中・読み直しの間・承認済みの案件', () => {
     it('処理中は操作を止める（同じ符号を二度送らない）', async () => {
         const pending = deferred<{ dismissed: object }>();
@@ -778,6 +1029,120 @@ describe('処理中・読み直しの間・承認済みの案件', () => {
         await settle();
         expect(mocks.dismiss).toHaveBeenCalledTimes(1);
         expect(band()).not.toHaveTextContent('処理しています…');
+        expect(button('G1A を足す')).toBeEnabled();
+    });
+
+    it('足している間に階を変えて戻っても、前の処理が終わるまで、その階の帯は処理中のまま（同じ符号を二重に送れない）', async () => {
+        const pending = deferred<object[]>();
+        mocks.bulk.mockReturnValueOnce(pending.promise);
+        mocks.review.mockImplementation(async (floorId: string) => (
+            floorId === 'f1' ? review() : review({ missing_symbols: [CS20], dismissed_symbols: [] })));
+        twoFloors('f1');
+        const ui = await show();
+        openBand();
+        fireEvent.click(tab(/^鉄骨/));
+        fireEvent.click(button('SG1 を足す'));
+        await settle();
+        fireEvent.click(button('2 か所とも足す'));
+        await settle();
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+        expect(band()).toHaveTextContent('処理しています…');
+
+        // 送っている間に、別の階へ変える。その階の帯は、処理中ではない
+        twoFloors('f2');
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(mocks.review).toHaveBeenLastCalledWith('f2');
+        expect(band()).not.toHaveTextContent('処理しています…');
+        openBand();
+        expect(button('CS20 を足す')).toBeEnabled();
+
+        // 元の階へ戻る。帯は作り直されるが、前の処理が終わっていないので、処理中のまま
+        twoFloors('f1');
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(mocks.review).toHaveBeenLastCalledWith('f1');
+        expect(band()).toHaveTextContent('処理しています…');
+        openBand();
+        fireEvent.click(tab(/^鉄骨/));
+        // 一覧には、まだ足し終わっていない符号が残って見える。押せない（もう一度は送れない）
+        expect(tableRows()).toEqual([['▸SG1 ×2', STEEL_TEXT, '2 か所', '足す']]);
+        expect(button('SG1 を足す')).toBeDisabled();
+        fireEvent.click(button('SG1 を足す'));
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+
+        // 前の処理が終わると、処理中が外れる
+        await act(async () => { pending.resolve([]); });
+        await settle();
+        expect(band()).not.toHaveTextContent('処理しています…');
+        expect(button('SG1 を足す')).toBeEnabled();
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+        expect(mocks.list).toHaveBeenCalledWith('f1');
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('SG1 を 2 か所足しました。位置と寸法を確かめてください', { position: 'bottom-left' });
+    });
+
+    it('処理中に読取確認を読めなくなって帯が外れても、出直した帯は、前の処理が終わるまで処理中のまま', async () => {
+        const pending = deferred<object[]>();
+        mocks.bulk.mockReturnValueOnce(pending.promise);
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+        expect(band()).toHaveTextContent('処理しています…');
+
+        // 裏で部材が変わって読取確認を読み直し、読めなかった → 帯が外れる
+        mocks.review.mockRejectedValueOnce(new Error('offline'));
+        state([column, { ...girder, width: 7 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+
+        // もう一度読み直して読めた → 帯が出直す（作り直し）。前の処理は終わっていないので、処理中のまま
+        state([column, { ...girder, width: 8 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(band()).toHaveTextContent('処理しています…');
+        expect(button('CS20 を足す')).toBeDisabled();
+        expect(button('G1A を対象外にする')).toBeDisabled();
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+
+        await act(async () => { pending.resolve([]); });
+        await settle();
+        expect(band()).not.toHaveTextContent('処理しています…');
+        expect(mocks.bulk).toHaveBeenCalledTimes(1);
+    });
+
+    it('部材の内容が変わってすぐ元へ戻っても（保存を断られて表示が戻った時など）、読み直しの間は帯を外さない', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        fireEvent.change(inBand().getByRole('textbox', { name: 'CS20 を対象外にする理由' }), { target: { value: 'あとで確かめる' } });
+        const next = deferred<ReadingReviewData>();
+        mocks.review.mockReturnValueOnce(next.promise);
+
+        // 表で入れた値が断られて、ストアが表示を元の値へ戻した（内容は、前に読み終えた時と 1 文字も違わない）
+        state([column, { ...girder, width: 7 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        state([column, girder]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+
+        // 結果は消してあって、読み直しの最中。帯は直前の一覧のまま（打った理由も残る）。操作は止める
+        expect(drawing()).toHaveAttribute('data-image', '');
+        expect(band()).toHaveTextContent('読み直しています…');
+        expect(inBand().getByRole('textbox', { name: 'CS20 を対象外にする理由' })).toHaveValue('あとで確かめる');
+        expect(button('G1A を足す')).toBeDisabled();
+
+        await tick();
+        // 読み直しの応答を待っている間も同じ
+        expect(band()).toHaveTextContent('読み直しています…');
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        await act(async () => { next.resolve(review()); });
+        expect(band()).not.toHaveTextContent('読み直しています…');
+        expect(drawing()).toHaveAttribute('data-image', 'drawing-1');
+        expect(inBand().getByRole('textbox', { name: 'CS20 を対象外にする理由' })).toHaveValue('あとで確かめる');
         expect(button('G1A を足す')).toBeEnabled();
     });
 
