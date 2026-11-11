@@ -1,3 +1,12 @@
+## 2026-11-12 05:05 JST: 確認 E（AI の答えの長さの上限を、モデルの最大 128,000 へ）を反映した。計画の追記 4 は完了
+
+- branch `feat/real-reading-5`（`codex/cad-preflight-bottom-audit` と同じ・push 済み）。公開中のコードは `a80ebcb` 以降の記録の commit（コードは `5926bf0`）。画面のイメージは `formwork-cad-frontend:real-reading-5-c373665` のまま。
+- **やったこと**: 提供元の Models API で `claude-fable-5-1` の出力の最大 128,000 を確かめた → `backend/src/config.py` の `ANTHROPIC_MAX_OUTPUT_TOKENS` を 65,536 → 128,000（試験 2 件）→ 全体試験（隔離）**5,378 件・失敗 0・スキップ 3** → 隔離環境で同じ図面（檀社長の小さい図面の基礎伏図）を実際の AI で読んで**最後まで読めた**（66 部材・461 秒・出力 46,485 トークン・約 2.95 米ドル）→ 反映（04:50 退避・複製で読み比べ変化 0・`--check` 問題 0・05:01 反映・**API の停止 39.2 秒・事後の確認 17 項目すべて合格**・画面は入れ替えず）。手元でも読むだけで、API と処理担当の上限 128,000・公開 URL 200・再起動 0・Traceback 0 を確かめた。
+- **未確認（正直に）**: この回の AI の答えは 46,485 トークンで、前の上限にも収まる長さだった。前なら切れた長さ（65,536 超）の答えが新しい上限で最後まで読めることは、この 1 回では確かめられていない（答えの長さは回ごとに変わり、狙って再現できない）。提供元が上限 128,000 の要求を受け付けて、最後まで返すことは確かめた。答えが長い時は、1 頁で最大 約 6.4 米ドル・20 分前後かかり得る。
+- **AI の費用の目安**: 11 日の朝からの合計 約 108 米ドル（承認の見込み 約 110 の内）。
+- **お知らせの下書き**（`docs/customer-materials/notice-update-2026-11-11.md`）: 11-11・11-12 の更新をまとめた。確認 C の段落と、読取に失敗した時はもう一度実行する旨を添える案のメモを足した。**送信は翔さん**。
+- **次の候補**（計画の外・未着手）: 1 階の床板（答え合わせの差 約 2,900㎡）／壁・階段・パラペット（意匠図の読取・約 5,500㎡）／符号の一覧を使う読取の部材で、画面の「元に戻す」の後も照合の印が残る点（確認 2 からの動き・変えるかは判断が要る）／読取確認の原図の欄の読み込み中の文（見た目）。
+
 ## 2026-11-12 04:10 JST: 確認 C を公開環境へ反映した（計画の追記 4 の確認 D）。確認 E（AI の答えの上限）に着手
 
 - **承認**: 計画の追記 4（plan mode・2026-11-12 04:0x JST 翔さん承認。文面の写しは `docs/plans/2026-11-11-real-reading-plan.md` の末尾）。確認 D＝確認 C の反映と push、確認 E＝伏図 1 枚の読取が AI の答えの長さの上限で切れる件（選択肢 1: 上限をモデルの最大へ上げる。確かめて、最後まで読めたら反映）。
@@ -740,7 +749,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-real-reading-plan.md**（実務の図面一式を読めるようにする。段階 1＝時間の上限と経過の表示の反映／段階 2＝構造図の読み方／段階 3＝選べる区分と自動の記入／段階 4＝元請の内訳との答え合わせ。branch は段階 1＝`feat/real-reading`（反映済み）・段階 2＝`feat/real-reading-2`・追記 2 の確認 2・3＝`feat/real-reading-3`。**追記 2（2026-11-11 昼に翔さん承認）: 段階 2 の公開環境への反映と push・計算を最後まで通す変更・区分を足せる仕組み（DB の変更 1 件）・答え合わせを 2 回に分ける。確認 2・3 の公開環境への反映は、検証の後に改めて確認を取る**。**追記 3（2026-11-12 00:42 翔さん承認）: 確認 2・3 と計算根拠の表の索引を反映（2026-11-12 01:33 反映・`feat/real-reading-3`・`feat/real-reading-4`・`codex/cad-preflight-bottom-audit` を push）／確認 C＝伏図 1 枚の読み方で AI が読めなかった項目を、人が原図と照合した印で解決する（枝 `feat/real-reading-5`・worktree `~/worktrees/formwork-cad/real-reading-5`。公開環境への反映は、検証の後に改めて確認を取る）**。記録 docs/verification/2026-11-11-real-reading/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md（追記 2）・vast-whistling-book.md（追記 3）は次の計画で上書きされ得る。文面の写しは計画の文書の末尾）
+- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-real-reading-plan.md**（実務の図面一式を読めるようにする。段階 1＝時間の上限と経過の表示の反映／段階 2＝構造図の読み方／段階 3＝選べる区分と自動の記入／段階 4＝元請の内訳との答え合わせ。branch は段階 1＝`feat/real-reading`（反映済み）・段階 2＝`feat/real-reading-2`・追記 2 の確認 2・3＝`feat/real-reading-3`。**追記 2（2026-11-11 昼に翔さん承認）: 段階 2 の公開環境への反映と push・計算を最後まで通す変更・区分を足せる仕組み（DB の変更 1 件）・答え合わせを 2 回に分ける。確認 2・3 の公開環境への反映は、検証の後に改めて確認を取る**。**追記 3（2026-11-12 00:42 翔さん承認）: 確認 2・3 と計算根拠の表の索引を反映（2026-11-12 01:33 反映・`feat/real-reading-3`・`feat/real-reading-4`・`codex/cad-preflight-bottom-audit` を push）／確認 C＝伏図 1 枚の読み方で AI が読めなかった項目を、人が原図と照合した印で解決する（枝 `feat/real-reading-5`。**追記 4〔2026-11-12 04:0x 翔さん承認〕で 04:06 に反映・push**）。追記 4 の確認 E＝AI の答えの長さの上限をモデルの最大 128,000 へ（05:01 に反映・push）。計画の追記 4 まで完了**。記録 docs/verification/2026-11-11-real-reading/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md（追記 2）・vast-whistling-book.md（追記 3）は次の計画で上書きされ得る。文面の写しは計画の文書の末尾）
 - **completed_implementation_plan（2026-11-11 翔さん承認・同日 06:22 JST に公開環境へ反映）: docs/plans/2026-11-11-quantity-options-plan.md**（記録 docs/verification/2026-11-11-quantity-options/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md。数量の過大分の修正〔端数・同じ種類の壁と床板・階をまたぐ判定〕と、判断が分かれる扱いの選択肢化〔構造の種類・交わる所の向き・基礎梁と柱・階をまたぐ判定・底盤〕。実装は worktree `~/worktrees/formwork-cad/quantity-options`〔branch feat/quantity-options〕で行う＝公開中の backend は本体の作業ツリーを読むため本体では編集しない）
 - completed_recovery_record: **docs/verification/2026-11-10-trial-live-recovery/README.md**（公開反映の復旧。2026-11-10 翔さん「前進して復旧」「推奨どおりで実行」で実施・完了。手順は適用前に書面化して反証レビューを通した。plan mode の画面承認は挟んでいない）
 - active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）
