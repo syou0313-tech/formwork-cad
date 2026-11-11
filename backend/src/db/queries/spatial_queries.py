@@ -1387,6 +1387,41 @@ UPDATE_GEOMETRY_HASHES = text(f"""
       AND f.project_id = :project_id
       AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
       AND ({solid_dimensions_valid_sql()})
+      -- 立体計算できなかった部材（立体はあるのに減算後の立体が無い。下の LIST_GEOMETRY_FAILED_MEMBERS）
+      -- には印を保存しない。保存すると次回は「計算済み」と判定され、失敗が隠れる
+      AND NOT (m.solid_geometry IS NOT NULL AND m.net_geometry IS NULL)
+""")
+
+# 立体計算できなかった部材（2026-11-11）。立体はあるのに、減算後の立体が無い部材。
+# 減算の初期化（BATCH_INIT_NET_GEOMETRY）は立体のある全部材へ net_geometry を入れるので、
+# これが空なのは「その部材の立体差分が失敗し、_mark_member_uncalculated が空にした」時だけ。
+# 人が数量を固定した部材（ロック・承認）は、幾何の数量を使わないので数えない。
+LIST_GEOMETRY_FAILED_MEMBERS = text(f"""
+    SELECT m.id, m.name, m.type, f.name AS floor_name
+    FROM members m
+    JOIN floors f ON m.floor_id = f.id
+    WHERE f.project_id = :project_id
+      AND ({_GEOMETRY_CACHE_MEMBER_SCOPE_SQL})
+      AND ({solid_dimensions_valid_sql()})
+      AND m.solid_geometry IS NOT NULL
+      AND m.net_geometry IS NULL
+      AND {MEMBER_WRITABLE_PREDICATE_M}
+    ORDER BY f.elevation, m.type, m.name, m.id
+""")
+
+GEOMETRY_FAILED_REVIEW_REASON = "立体計算できませんでした（形状・重複・空洞を確認して再計算してください）"
+
+# 立体計算できなかった部材を要レビューにする。人が書いた理由文は上書きしない
+FLAG_GEOMETRY_FAILED_MEMBERS = text(f"""
+    UPDATE members m
+    SET needs_review = TRUE,
+        review_reason = CASE WHEN {HUMAN_REVIEW_PREDICATE_M} THEN m.review_reason
+                             ELSE :reason END
+    FROM floors f
+    WHERE m.floor_id = f.id
+      AND f.project_id = :pid
+      AND m.id = ANY(:member_ids)
+      AND {MEMBER_WRITABLE_PREDICATE_M}
 """)
 
 COUNT_GEOMETRY_HASH_INELIGIBLE = text(f"""

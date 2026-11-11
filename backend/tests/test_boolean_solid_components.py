@@ -139,18 +139,26 @@ async def test_inner_shell_failure_cannot_publish_old_b_or_update_hash(async_db_
     pid,wid,cid=project.id,wall.id,col.id
     await Spatial.generate_polygons_from_params(db,pid)
     run=Spatial.run_optimized_pipeline if pipeline=='optimized' else Spatial.run_full_pipeline
-    with pytest.raises(Exception,match='inner shell'):
-        await run(db,pid)
-    saved=(await db.execute(text('SELECT formwork_area_sfcgal,geometry_hash FROM members WHERE id=:id'),{'id':wid})).one()
+    # 2026-11-11: 1 部材の失敗で計算を止めない。失敗した壁だけが「立体計算できなかった部材」になる
+    result=await run(db,pid)
+    assert [item['id'] for item in result['geometry_failed_members']]==[str(wid)]
+    saved=(await db.execute(text('SELECT formwork_area_sfcgal,geometry_hash,net_geometry IS NULL AS no_net,needs_review,review_reason FROM members WHERE id=:id'),{'id':wid})).one()
     assert saved.formwork_area_sfcgal==99
     assert saved.geometry_hash is None
+    assert saved.no_net and saved.needs_review and saved.review_reason==sq.GEOMETRY_FAILED_REVIEW_REASON
     reasons=(await db.execute(text('SELECT calculation_type FROM calculation_reasons WHERE member_id=:id'),{'id':wid})).scalars().all()
-    assert 'formwork_b_error' in reasons and 'formwork_b' not in reasons
+    assert reasons.count('formwork_b_error')==1 and 'formwork_b' not in reasons
     assert (await db.execute(text('SELECT calculation_stale_at IS NOT NULL FROM projects WHERE id=:id'),{'id':pid})).scalar_one()
+    # ほかの部材（壁の中の柱）は計算されている
+    other=(await db.execute(text('SELECT formwork_area_sfcgal,geometry_hash FROM members WHERE id=:id'),{'id':cid})).one()
+    assert other.formwork_area_sfcgal is not None and other.geometry_hash is not None
+    other_reasons=(await db.execute(text('SELECT calculation_type FROM calculation_reasons WHERE member_id=:id'),{'id':cid})).scalars().all()
+    assert 'formwork_b' in other_reasons and 'formwork_b_error' not in other_reasons
     # Correct input to a through cut; success clears only this target's previous B error.
     await db.execute(text('UPDATE members SET depth=1,height=3 WHERE id=:id'),{'id':cid})
     await Spatial.generate_polygons_from_params(db,pid)
-    await Spatial.run_optimized_pipeline(db,pid,force_recalc=True)
+    fixed=await Spatial.run_optimized_pipeline(db,pid,force_recalc=True)
+    assert fixed['geometry_failed_members']==[] and fixed['cache_ineligible_count']==0
     records=(await db.execute(text('SELECT calculation_type,input_values FROM calculation_reasons WHERE member_id=:id'),{'id':wid})).all()
     assert not any(r.calculation_type=='formwork_b_error' for r in records)
     proof=next(r.input_values for r in records if r.calculation_type=='formwork_b')

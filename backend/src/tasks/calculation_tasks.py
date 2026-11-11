@@ -200,6 +200,32 @@ def background_task_update_target(pid: str, rec_id: str | None):
     return None
 
 
+# 結果に載せる「立体計算できなかった部材」の上限（文には先頭 5 件の名前、一覧には 50 件まで）
+GEOMETRY_FAILED_NAMES_IN_MESSAGE = 5
+GEOMETRY_FAILED_LIST_LIMIT = 50
+
+
+def geometry_failure_message(failed_members: list[dict] | None) -> str | None:
+    """立体計算できなかった部材がある時の、結果の文（無ければ None）。
+
+    1 部材の立体差分の失敗では計算を止めない（2026-11-11）。その部材は数量が出ていないので、
+    件数と名前を必ず人に見せる（黙って小計から外れた状態にしない）。
+    """
+    if not failed_members:
+        return None
+    names = "・".join(
+        " ".join(part for part in (str(item.get("floor_name") or ""), str(item.get("name") or "")) if part)
+        for item in failed_members[:GEOMETRY_FAILED_NAMES_IN_MESSAGE]
+    )
+    more = len(failed_members) - GEOMETRY_FAILED_NAMES_IN_MESSAGE
+    if more > 0:
+        names += f" ほか {more} 件"
+    return (
+        f"立体計算できなかった部材が {len(failed_members)} 件あります（{names}）。"
+        "ほかの部材の数量は計算しました。その部材の形（重なり・高さ・寸法）を直して、再計算してください"
+    )
+
+
 async def run_legacy_geometry_fallback(
     db: "AsyncSession",
     project_id: UUID | str,
@@ -271,6 +297,10 @@ async def run_legacy_geometry_fallback(
             sq.COUNT_GEOMETRY_HASH_INELIGIBLE,
             {"project_id": str(normalized_project_id)},
         )).scalar_one())
+        # 立体計算できなかった部材（ほかの部材は計算済み）。印を保存しないので上の件数にも入る
+        failed_members = await SpatialCalculationServiceV2.geometry_failed_members(
+            db, normalized_project_id,
+        )
 
         stale_cleared = False
         if estimation_ok and cache_ineligible_count == 0:
@@ -291,6 +321,7 @@ async def run_legacy_geometry_fallback(
         "estimation_error": estimation_error,
         "cache_ineligible_count": cache_ineligible_count,
         "stale_cleared": stale_cleared,
+        "geometry_failed_members": failed_members,
     }
 
 
@@ -355,8 +386,18 @@ async def run_legacy_geometry_fallback(
 #      「停滞検知があるから安心」という前提で上限を上げないこと。
 #    進捗は階単位で更新する（型枠面積の段階を階ごとに分割・spatial_calculation_service_v2）。
 #    5階の実測ではこの段階だけで286〜344秒かかり、分割前は無更新のままだった。
+#
+# ── 2026-11-11: 上限を設定 CALCULATION_TASK_TIME_LIMIT_SECONDS（既定 24 時間＝実質なし）にした
+#    翔さん「今の所は時間の制限は設けません。実行出来る様にして下さい」。実務の構造図（伏図 6 枚・
+#    約 1,800 部材）は、2 階ぶん 904 部材で 18 分 47 秒かかり、30 分に収まらなかった（上の「1 階へ多くの
+#    部材が載る案件は解けない」に当たる規模）。Celery は処理ごとの「上限なし」を指定できない
+#    （None は全体の既定 5 分へ戻る）ので 24 時間を置く。取込（IMPORT_TASK_TIME_LIMIT_SECONDS）と同じ形。
+#    画面（Sidebar.tsx）は 35 分での打ち切りをやめ、進捗が変わらなくなった時だけ知らせる。
+#    人が止める手段は画面の「積算を中止」（cancelTask。2026-08 の S10 で追加済み）。
+#    計算の間は CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS ごとに経過を進捗へ書く（下の keep_noting）。
 @celery_app.task(bind=True, name="calculate_project_geometries",
-                 soft_time_limit=1800, time_limit=2100)
+                 soft_time_limit=settings.CALCULATION_TASK_TIME_LIMIT_SECONDS,
+                 time_limit=settings.CALCULATION_TASK_TIME_LIMIT_SECONDS + 60)
 def calculate_project_geometries(
     self,
     project_id: str,
@@ -485,12 +526,16 @@ def calculate_project_geometries(
             cache_ineligible_count = int(
                 fallback_result.get("cache_ineligible_count", 0),
             )
+            failed_members = list(fallback_result.get("geometry_failed_members") or [])
             if not estimation_ok:
                 result_status = "warning"
                 message = (
                     "B系統の幾何計算は完了しましたが、A式の積算に失敗しました。"
                     "要再計算です（フォールバック）"
                 )
+            elif failed_members:
+                result_status = "warning"
+                message = geometry_failure_message(failed_members)
             elif cache_ineligible_count > 0:
                 result_status = "warning"
                 message = (
@@ -512,6 +557,8 @@ def calculate_project_geometries(
                 ),
                 "stale_cleared": bool(fallback_result.get("stale_cleared")),
                 "cache_ineligible_count": cache_ineligible_count,
+                "geometry_failed_count": len(failed_members),
+                "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
             }
             if task_record_id is not None:
                 completed = await complete_running_background_task(
@@ -542,12 +589,16 @@ def calculate_project_geometries(
 
         estimation_error = (result.get("estimation_a") or {}).get("error")
         cache_ineligible_count = int(result.get("cache_ineligible_count", 0))
+        failed_members = list(result.get("geometry_failed_members") or [])
         if estimation_error:
             result_status = "warning"
             message = (
                 "B系統の幾何計算は完了しましたが、A式の積算に失敗しました。"
                 "要再計算です"
             )
+        elif failed_members:
+            result_status = "warning"
+            message = geometry_failure_message(failed_members)
         elif cache_ineligible_count > 0:
             result_status = "warning"
             message = (
@@ -566,6 +617,8 @@ def calculate_project_geometries(
             "estimation_a": result.get("estimation_a"),
             "stale_cleared": bool(result.get("stale_cleared")),
             "cache_ineligible_count": cache_ineligible_count,
+            "geometry_failed_count": len(failed_members),
+            "geometry_failed_members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT],
         }
         if task_record_id is not None:
             completed = await complete_running_background_task(
@@ -636,10 +689,31 @@ def calculate_project_geometries(
                     phase = "GEOMETRY_COMPLETE" if progress.phase == "COMPLETED" else progress.phase
                     await reporter.report(phase, min(95, progress.percent), progress.message)
 
+                async def keep_noting():
+                    # 1 つの段（種類ごとの差分・階ごとの面の計算・積算式）が何分も続く間も、経過を進捗へ書く。
+                    # 画面は実況（ai_note）の変化も進捗として数えるので、計算の途中で「止まった」と出ない。
+                    # 処理担当が止まれば、この書込も止まる（画面はその時だけ知らせる）
+                    loop = asyncio.get_running_loop()
+                    started = loop.time()
+                    interval = max(5, int(settings.CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS))
+                    while True:
+                        await asyncio.sleep(interval)
+                        elapsed = int(loop.time() - started)
+                        await reporter.note(
+                            f"計算を続けています（{elapsed // 60}分{elapsed % 60:02d}秒経過）")
+
                 calculation_started_at = datetime.utcnow()
                 await reporter.report("STARTED", 1, "計算を開始しています...")
-                with ProgressService.observe(task_id, report_geometry):
-                    return await run_optimized_calculation(db, calculation_started_at, reporter)
+                noting = asyncio.create_task(keep_noting())
+                try:
+                    with ProgressService.observe(task_id, report_geometry):
+                        return await run_optimized_calculation(db, calculation_started_at, reporter)
+                finally:
+                    noting.cancel()
+                    try:
+                        await noting
+                    except (asyncio.CancelledError, Exception):
+                        pass
         except Exception as task_error:
             logger.error(f"Background calculation failed: {task_error}")
             update_celery_state(

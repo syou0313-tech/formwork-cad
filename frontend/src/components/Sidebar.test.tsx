@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     calculationGet: vi.fn(),
     calculationModalProps: vi.fn(),
     calculationRecalc: vi.fn(),
+    cancelTask: vi.fn(),
     confirmReadinessGate: vi.fn(),
     fetchProject: vi.fn(),
     getTaskStatus: vi.fn(),
@@ -33,7 +34,7 @@ vi.mock('@/services/api', () => ({
         recalc: mocks.calculationRecalc,
     },
     spatialCalcApi: {
-        cancelTask: vi.fn(),
+        cancelTask: mocks.cancelTask,
         getTaskStatus: mocks.getTaskStatus,
     },
     apiErrorStatus: (e: { response?: { status?: number } }) => e?.response?.status,
@@ -259,6 +260,54 @@ describe('Sidebar の積算完了通知', () => {
         // 戻った後の 1 回の失敗では出さない（数え直している）
         await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
         expect(screen.queryByText(/サーバーに接続できません/)).toBeNull();
+    });
+
+    it('35 分を超えても打ち切らず、進んでいる間は今の段と経過を出して待ち続ける', async () => {
+        let tick = 0;
+        // 処理担当は 30 秒ごとに経過（ai_note）を書く。画面は 2 秒ごとに確かめる
+        mocks.getTaskStatus.mockImplementation(async () => {
+            tick += 1;
+            return { status: 'RUNNING', result: {
+                progress: 85, phase: 'FORMWORK', message: '型枠面積を計算中... 2F（3/6階）',
+                ai_note: `計算を続けています（${Math.floor(tick / 15)}回目）`,
+            } };
+        });
+        render(<Sidebar />);
+
+        fireEvent.click(screen.getByRole('button', { name: '厳密積算を実行' }));
+        await act(async () => {
+            await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(40 * 60 * 1000);
+        });
+
+        expect(mocks.cancelTask).not.toHaveBeenCalled();
+        expect(mocks.toastError).not.toHaveBeenCalled();
+        expect(screen.getByText('型枠面積を計算中... 2F（3/6階）（経過 40 分）')).toBeInTheDocument();
+        expect(screen.queryByText(/止まっている可能性/)).toBeNull();
+    });
+
+    it('進捗が 5 分変わらないと「止まっている可能性」を出し、中止はしない。変われば元の表示に戻る', async () => {
+        const stuck = { status: 'RUNNING', result: { progress: 40, phase: 'BATCH_DIFF', message: 'WAL型部材の差分計算中...' } };
+        mocks.getTaskStatus.mockResolvedValue(stuck);
+        render(<Sidebar />);
+
+        fireEvent.click(screen.getByRole('button', { name: '厳密積算を実行' }));
+        await act(async () => {
+            await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+        });
+        expect(screen.queryByText(/止まっている可能性/)).toBeNull();
+        expect(screen.getByText('WAL型部材の差分計算中...（経過 4 分）')).toBeInTheDocument();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60 * 1000); });
+        expect(screen.getByText(/進捗が \d+ 分間変わっていません。処理が止まっている可能性があります/)).toBeInTheDocument();
+        expect(mocks.cancelTask).not.toHaveBeenCalled();
+        expect(mocks.toastError).not.toHaveBeenCalled();
+
+        mocks.getTaskStatus.mockResolvedValue({ ...stuck, result: { ...stuck.result, ai_note: '計算を続けています（6分10秒経過）' } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+        expect(screen.queryByText(/止まっている可能性/)).toBeNull();
+        expect(screen.getByText('WAL型部材の差分計算中...（経過 6 分）')).toBeInTheDocument();
     });
 
     it('タスクが無くなった 404 は待ち続けず、結果の確認を案内する', async () => {

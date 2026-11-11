@@ -107,6 +107,22 @@ class TestAiImportTaskCompletion:
             # 強制終了は、穏やかな打ち切り（後始末ができる）より後に来ること
             assert task.time_limit == limit + 60
 
+    def test_calculation_task_uses_the_configured_time_limit(self):
+        """積算の上限も設定値（実質なし）を使う。30 分の固定値へ戻さない。
+
+        2026-11-11 まで 30 分（画面は 35 分で打ち切り）で、実務の構造図（2 階ぶん 904 部材で 18 分 47 秒）は
+        6 階ぶんが収まらなかった。
+        """
+        from src.config import settings
+        from src.tasks.calculation_tasks import calculate_project_geometries
+
+        limit = settings.CALCULATION_TASK_TIME_LIMIT_SECONDS
+        assert limit >= 6 * 3600
+        assert calculate_project_geometries.soft_time_limit == limit
+        assert calculate_project_geometries.time_limit == limit + 60
+        # 経過の実況は、画面の見張り（5 分）より十分短い間隔で書く
+        assert 5 <= settings.CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS <= 60
+
     async def test_cancelled_terminal_row_wins_over_import_completion(
         self, async_db_session,
     ):

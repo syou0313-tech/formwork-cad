@@ -30,6 +30,10 @@ import { GridEditor } from './GridEditor';
 
 // 確認が続けて失敗したら通信断を画面に出す（2 秒間隔なので 10 秒ほど）
 const CALCULATION_STATUS_FAILURES_TO_SHOW = 5;
+// 積算の進捗（状態・進み具合・文・実況）がこの時間変わらなければ「止まっている可能性」を出す。
+// 取込の見張り（importTaskWatcher の STALL_MS）と同じ 5 分。積算の途中は、処理担当が 30 秒ごとに
+// 経過（result.ai_note）を書くので、動いている間は変わり続ける。打ち切りはしない（止めるのは人）
+const CALCULATION_STALL_MS = 5 * 60 * 1000;
 
 function calculationWarningMessage(result: unknown): string | null {
     if (!result || typeof result !== 'object') return null;
@@ -243,23 +247,16 @@ export default function Sidebar() {
 
             setCalculationMessage('積算を実行中...');
             const startedAt = Date.now();
-            // 画面側の待ち時間は **サーバ側の上限より後ろ** に置く（2026-08-02 段階2-4 是正）。
-            // 旧値 10分は backend の calculate_project_geometries（soft 1800秒 / hard 2100秒）
-            // より手前で切れており、実測 0.55秒/部材 を当てると7階（約1,100部材）で
-            // 画面だけが先に「タイムアウト」を出す。サーバはその後も走り続けて
-            // 正しい結果を書くので、利用者には理由不明の失敗に見えていた。
-            // 35分＝サーバの hard time_limit(2100秒)。ここに到達したらタスク自体が
-            // 既に殺されているので、待ち続ける意味がない。
-            const TIMEOUT_MS = 35 * 60 * 1000;
+            // 画面側では打ち切らない（2026-11-11）。それまでは 35 分で中止していた（サーバの上限 30 分に
+            // 合わせた値）。実務の構造図は 2 階ぶん 904 部材で 18 分 47 秒かかり、6 階ぶんは収まらない。
+            // サーバの上限は実質なし（CALCULATION_TASK_TIME_LIMIT_SECONDS）にしたので、進んでいる限り待つ。
+            // 進捗が変わらなくなった時だけ知らせる（CALCULATION_STALL_MS）。止めるのは「積算を中止」。
+            let lastSignature = '';
+            let lastChangeAt = Date.now();
             let completedTaskResult: unknown;
             let statusFailures = 0;
             for (;;) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
-                if (Date.now() - startedAt > TIMEOUT_MS) {
-                    // 打ち切る側がワーカー枠も解放する（放置すると枠を占有し続ける）
-                    try { await spatialCalcApi.cancelTask(taskId); } catch { /* 中止失敗は握る */ }
-                    throw new Error('積算がタイムアウトしました。時間をおいて再実行してください');
-                }
                 let statusData;
                 try {
                     statusData = await spatialCalcApi.getTaskStatus(taskId);
@@ -285,11 +282,32 @@ export default function Sidebar() {
                     }
                     throw new Error(taskFailureMessage(statusData, '積算に失敗しました'));
                 }
-                // 多階案件は数分〜十数分かかる。経過を出さないと「固まった」と誤解される
+                // 多階案件は数分〜数十分かかる。今どの段かと経過を出さないと「固まった」と誤解される
+                const progress = (statusData.result ?? {}) as {
+                    progress?: unknown; phase?: unknown; message?: unknown; ai_note?: unknown;
+                };
+                const signature = JSON.stringify([
+                    statusData.status, progress.progress, progress.phase, progress.message, progress.ai_note]);
+                if (signature !== lastSignature) {
+                    lastSignature = signature;
+                    lastChangeAt = Date.now();
+                }
                 const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
-                setCalculationMessage(
-                    elapsedMin >= 1 ? `積算を実行中...（経過 ${elapsedMin} 分）` : '積算を実行中...');
-                setCalculationProgress(prev => Math.min(90, (prev || 0) + 5));
+                const unchangedMs = Date.now() - lastChangeAt;
+                if (unchangedMs > CALCULATION_STALL_MS) {
+                    setCalculationMessage(
+                        `進捗が ${Math.floor(unchangedMs / 60000)} 分間変わっていません。処理が止まっている可能性があります`
+                        + '（このまま待つか、「積算を中止」で止められます）');
+                } else {
+                    const stage = typeof progress.message === 'string' && progress.message.trim()
+                        ? progress.message : '積算を実行中...';
+                    setCalculationMessage(elapsedMin >= 1 ? `${stage}（経過 ${elapsedMin} 分）` : stage);
+                }
+                const reported = typeof progress.progress === 'number' && Number.isFinite(progress.progress)
+                    ? progress.progress : null;
+                setCalculationProgress(prev => reported === null
+                    ? Math.min(90, (prev || 0) + 5)
+                    : Math.max(prev || 0, Math.min(99, reported)));
             }
 
             const warning = calculationWarningMessage(completedTaskResult);
