@@ -1,0 +1,48 @@
+{
+ "compared_at_utc": "2026-11-11T19:04:09.948112+00:00",
+ "dump_sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
+ "a": {
+  "label": "old",
+  "commit": "61be960186b071e33f962722d3c6adada32c3be6",
+  "alembic": "20261112_reasons_member_index"
+ },
+ "b": {
+  "label": "new",
+  "commit": "e7b21f018e817f4c38464f08a15c15e8ea26dc4e",
+  "alembic": "20261112_reasons_member_index"
+ },
+ "data_unchanged_while_reading": true,
+ "same_data_for_both": true,
+ "projects": 14,
+ "projects_only_in_one": 0,
+ "members": 3332,
+ "members_by_reading_mode": {
+  "manual": 2875,
+  "None": 457
+ },
+ "member_gate_changed": 0,
+ "member_state_changed": 0,
+ "member_state_changed_fields": {},
+ "member_state_changed_by_reading_mode": {},
+ "member_state_transitions": {},
+ "member_issue_text_only_changed": 0,
+ "member_other_fields_changed": 0,
+ "members_with_face_classes_in_b": 0,
+ "calculation_details": 3332,
+ "calculation_details_changed": 0,
+ "calculation_totals_changed_projects": 0,
+ "calculation_other_fields_changed_projects": 0,
+ "readiness_changed_projects": 0,
+ "project_fields_changed_projects": 0,
+ "floor_fields_changed_projects": 0,
+ "http_status_changed_projects": 0,
+ "skipped_projects": 1,
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "sources_removed": true,
+  "finished_at_utc": "2026-11-11T19:04:13.414825+00:00"
+ }
+}

@@ -581,9 +581,11 @@ AI の使用量の記録（`read_trial.py usage`）: 35 要求・約 22.7 米ド
 - 数量の内訳は非公開の `intake-20261111/trial-j/answer-check-2.json`。
 
 
-### 計画の追記 3 の確認 C: 伏図 1 枚の読み方で AI が読めなかった項目を、人が原図と照合した印で解決する（2026-11-12・未反映）
+### 計画の追記 3 の確認 C: 伏図 1 枚の読み方で AI が読めなかった項目を、人が原図と照合した印で解決する（2026-11-12・04:06 に反映）
 
-枝 `feat/real-reading-5`（worktree `~/worktrees/formwork-cad/real-reading-5`・起点 `61be960`＝公開中の版）。翔さんの承認（00:42）は選択肢 1。**公開環境への反映は、検証の後に改めて確認を取る**。
+枝 `feat/real-reading-5`（worktree `~/worktrees/formwork-cad/real-reading-5`・起点 `61be960`）。翔さんの承認（00:42）は選択肢 1。反映は計画の追記 4 の確認 D（04:0x 承認）。
+
+**反映の結果（2026-11-12 04:01〜04:08 JST・`deploy_evidence.py`）**: 04:01 に直前の DB を退避 → その複製で今の版（`61be960`）と反映する版（`e7b21f0`）を比べて 14 案件・3,332 部材とも変化 0（`gate-diff-evidence-deploy-result.json`）→ 前提の確認 問題 0（`deploy-evidence-preflight.json`）→ 15 分ごとの見張りの時間帯を避けてから、API の停止 04:06:09 → 本体の作業ツリーを `e7b21f0` へ早送り統合 → 処理担当・API の起動 → 画面のイメージを `formwork-cad-frontend:real-reading-5-c373665` へ。**API の停止 45.3 秒・事後の確認 17 項目すべて合格**（`deploy-evidence-result.json`。DB の版は不変・部材 3,333・確認済み 361・型枠 77,459.69㎡・要再計算の印 14 のまま・確認 C の部品を API と処理担当が読み込んでいる・起動後の記録にエラーなし）。手元でも、読むだけで、公開 URL 200・3 つのコンテナの再起動 0・処理担当の応答・Traceback 0 を確かめた。
 
 何が変わるか（`backend/src/services/member_evidence_review.py`）。伏図 1 枚（符号表なし）の読み方で読んだ部材で、AI が「読めなかった・決まらない」と書いた項目は:
 
