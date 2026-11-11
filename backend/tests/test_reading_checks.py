@@ -176,6 +176,90 @@ def test_overlay_from_grid_labels_and_members():
     assert round(fitted["x_scale"], 6) == 0.03 and round(fitted["y_scale"], 6) == -0.02
 
 
+def test_overlay_from_grid_labels_ignores_the_long_direction_of_line_members():
+    """通り芯の位置は、通り芯で位置が決まる部材からだけ取る（2026-11-11 実務の構造図で約 2.5m ずれた）。
+
+    通り芯 X1=0・X2=8・X3=16（東西）、Y1=0・Y2=6（南北）。頁の位置 = 0.01 × 座標 ＋ 0.1（東西）／ −0.01 × 座標 ＋ 0.9（南北）。
+    東西に走る梁は、左端の通り芯の名前を持ち、中心は 2 本の通り芯の間（＋4m）にある。梁の中心まで使うと、
+    通り芯 X1・X2 の位置が梁の本数に引かれて 4m ずれる。
+    """
+    def placement(**kw):
+        return {"input_evidence": {"placement": kw}}
+
+    members = [
+        # 柱は X1・X2・X3 に 1 本ずつ（交点に立つ＝両方向を使う）
+        member("c1", "COL", "C1", 0.8, 0.8, 3, x=0.0, y=0.0, ai_extracted=placement(grid_x="X1", grid_y="Y1")),
+        member("c2", "COL", "C1", 0.8, 0.8, 3, x=8.0, y=0.0, ai_extracted=placement(grid_x="X2", grid_y="Y1")),
+        member("c3", "COL", "C1", 0.8, 0.8, 3, x=16.0, y=6.0, ai_extracted=placement(grid_x="X3", grid_y="Y2")),
+        # 南北に走る梁（X2 の上・偏心 0.1m）。東西の位置だけ通り芯で決まる
+        member("gy", "GIR", "G1", 0.5, 6.0, 0.8, x=8.1, y=3.0,
+               ai_extracted=placement(grid_x="X2", grid_y="Y1", direction="Y", offset_x_m=0.1)),
+    ]
+    # 東西に走る梁が各スパンに 3 本ずつ（柱より多い）。左端の通り芯の名前を持つが、中心は +4m
+    for i in range(3):
+        members.append(member(f"a{i}", "GIR", "G2", 8.0, 0.5, 0.8, x=4.0, y=6.0,
+                              ai_extracted=placement(grid_x="X1", grid_y="Y2", direction="X")))
+        members.append(member(f"b{i}", "GIR", "G2", 8.0, 0.5, 0.8, x=12.0, y=6.0,
+                              ai_extracted=placement(grid_x="X2", grid_y="Y2", direction="X")))
+    words = [word("X1", 0.10, 0.05), word("X2", 0.18, 0.05), word("X3", 0.26, 0.05),
+             word("Y1", 0.05, 0.90), word("Y2", 0.05, 0.84)]
+    overlay = overlay_from_grid_labels(words, members)
+    assert overlay["source"] == "grid_labels"
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.01, 0.1, -0.01, 0.9]
+    # 向きの分からない線の部材（古い読取）は、通り芯の位置に使わない。柱だけで決まる
+    for item in members:
+        (item["ai_extracted"]["input_evidence"]["placement"]).pop("direction", None)
+    overlay = overlay_from_grid_labels(words, members)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.01, 0.1, -0.01, 0.9]
+    # 通り芯で位置が決まる部材が 1 本の通り芯にしか無ければ、決められない（部材の読取範囲からの対応付けへ回る）。
+    # 南北に走る梁 1 本（X2 の上）だけ: 東西は X2 の 1 本、南北は 0 本
+    only = [item for item in members if item["id"] == "gy"]
+    only[0]["ai_extracted"]["input_evidence"]["placement"]["direction"] = "Y"
+    assert overlay_from_grid_labels(words, only) is None
+
+
+def test_overlay_from_grid_labels_is_not_pulled_by_a_grid_name_written_elsewhere():
+    """通り芯の記号と同じ文字が、図面の別の場所（凡例など）にもう 1 回書かれていても、対応付けがずれない。
+
+    2026-11-11 実務の構造図: 13 本の通り芯のうち XA7 だけ、7 本のうち YA4 だけが別の場所にも書かれていて、
+    2 か所の中央を使ったために全体が約 2.5m ずれた。頁の位置 = 0.005 × 座標 ＋ 0.2（東西）／ −0.008 × 座標 ＋ 0.7（南北）。
+    """
+    members, words = [], []
+    for i in range(13):       # XA1〜XA13（8.4m 間隔）。柱を各通り芯に 1 本
+        x = -8.4 * i
+        members.append(placed(f"x{i}", x, 0.0, f"XA{i + 1}", "YA1"))
+        words.append(word(f"XA{i + 1}", 0.005 * x + 0.2, 0.95))
+    for j in range(1, 7):     # YA2〜YA7
+        y = 7.0 * j
+        members.append(placed(f"y{j}", 0.0, y, "XA1", f"YA{j + 1}"))
+        words.append(word(f"YA{j + 1}", 0.05, -0.008 * y + 0.7))
+    words.append(word("YA1", 0.05, 0.7))
+    exact = overlay_from_grid_labels(words, members)
+    assert [round(exact[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.005, 0.2, -0.008, 0.7]
+    # 凡例に XA7 と YA4 がもう 1 回ずつ（離れた場所）
+    with_legend = words + [word("XA7", 0.9, 0.1), word("YA4", 0.9, 0.12)]
+    overlay = overlay_from_grid_labels(with_legend, members)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.005, 0.2, -0.008, 0.7]
+    # 線の両端に同じ記号がある（同じ位置に並ぶ）のは、今までどおり 1 か所として扱う
+    both_ends = with_legend + [word(f"XA{i + 1}", 0.005 * (-8.4 * i) + 0.2, 0.05) for i in range(13)]
+    overlay = overlay_from_grid_labels(both_ends, members)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.005, 0.2, -0.008, 0.7]
+    # 記号が 1 本だけ、位置の違う文字 1 つしか無い時（読み違い・別の文字）も、外れとして除く
+    stray = [w for w in words if w["text"] != "XA5"] + [word("XA5", 0.6, 0.95)]
+    overlay = overlay_from_grid_labels(stray, members)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.005, 0.2, -0.008, 0.7]
+
+
+def test_overlay_from_grid_labels_with_every_name_written_twice_still_fits():
+    """すべての記号が離れた 2 か所にある（1 か所に決まる記号が無い）時も、対応付けを返す（仮の対応付けから近い方を採る）"""
+    members = [placed("a", 0.0, 0.0, "X1", "Y1"), placed("b", 10.0, 0.0, "X2", "Y1"), placed("c", 20.0, 10.0, "X3", "Y2")]
+    words = [word("X1", 0.1, 0.9), word("X2", 0.2, 0.9), word("X3", 0.3, 0.9), word("Y1", 0.05, 0.8), word("Y2", 0.05, 0.7)]
+    assert overlay_from_grid_labels(words, members) is not None
+    doubled = words + [word("X1", 0.12, 0.2), word("X2", 0.22, 0.2), word("X3", 0.32, 0.2)]
+    overlay = overlay_from_grid_labels(doubled, members)
+    assert overlay is not None and round(overlay["x_scale"], 6) == 0.01
+
+
 # ---------------------------------------------------------------- 端部と中央で断面が違う梁（2026-11-11・確認 3-7）
 def test_section_variants_reads_distinct_sections_from_the_schedule_remark():
     from src.services.reading_checks import section_variants

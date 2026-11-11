@@ -19,6 +19,8 @@ _TYPE_BY_PREFIX = {"FCG": "FGB", "FCB": "FGB", "FG": "FGB", "FB": "FGB", "FS": "
                    "C": "COL", "G": "GIR", "B": "BEM", "S": "SLB", "W": "WAL", "EW": "WAL", "KW": "WAL"}
 _MIN_WORDS_FOR_TEXT_CHECK = 30
 _SYMBOL_NEAR_M = 2.5
+# 通り芯の記号の文字が「同じ場所」にあるとみなす幅（頁に対する割合。A1 の長辺で約 4mm。線の両端の記号は同じ位置に並ぶ）
+_GRID_LABEL_SAME_PLACE = 0.005
 _END_TOUCH_M = 0.02
 _NEAR_MARGIN = 0.04  # 読取範囲の周りで寸法の文字を探す幅（図面の幅と高さに対する比）
 # 検査の内部で使う項目。人へ申し送る必要が無い
@@ -83,25 +85,53 @@ def _normalize_text(value: Any) -> str:
 
 
 def overlay_from_grid_labels(words: list[dict], members: list[dict]) -> dict | None:
-    """図面の文字にある通り芯の記号の位置から、図面と部材の座標を対応付ける。"""
-    grid_x: dict[str, list[float]] = {}
-    grid_y: dict[str, list[float]] = {}
-    for member in members:
-        placement = _evidence(member).get("placement") or {}
-        if placement.get("grid_x") and member.get("relative_x") is not None:
-            grid_x.setdefault(_normalize_text(placement["grid_x"]), []).append(float(member["relative_x"]))
-        if placement.get("grid_y") and member.get("relative_y") is not None:
-            grid_y.setdefault(_normalize_text(placement["grid_y"]), []).append(float(member["relative_y"]))
+    """図面の文字にある通り芯の記号の位置から、図面と部材の座標を対応付ける。
 
-    def pairs(grid: dict[str, list[float]], index: int) -> list[tuple[float, float]]:
-        result = []
-        for label, coordinates in grid.items():
-            centers = [_word_center(w)[index] for w in words if _normalize_text(w.get("text")) == label]
-            if centers:
-                result.append((statistics.median(coordinates), statistics.median(centers)))
-        return result
+    通り芯の位置は、その通り芯で位置が決まる部材だけから取る（grid_positions.grids_from_placements と同じ決まり）:
+    交点に立つ柱・基礎は両方向、線の部材（梁・壁）は直交する方向だけ、読めた偏心は引く。
+    線の部材の中心は、長さの方向では通り芯の上に無い（東西に走る梁の中心は 2 本の通り芯の間にある）。
 
-    fit_x, fit_y = _fit_line(pairs(grid_x, 0)), _fit_line(pairs(grid_y, 1))
+    通り芯の記号と同じ文字は、図面の別の場所（凡例・注記・キープラン）にも書かれていることがある。
+    同じ記号が離れた 2 か所にある時にその中央を使っていたため、実務の構造図の 2 階で、13 本のうち 1 本
+    （XA7）と 7 本のうち 1 本（YA4）が引っ張り、重ね合わせが東西 約 2.5m・南北 約 2.3m ずれた。
+    図面の符号 24 か所が「部材が無い」と誤って出た（どれも近くに同じ符号の部材があった。2026-11-11 実測）。
+    1 か所に決まる記号で対応付けを作り、複数ある記号はそれに最も近い文字を採り、外れた記号を 1 回除く。
+    """
+    from src.services.grid_positions import grids_from_placements
+
+    lines = grids_from_placements(
+        {"floor_id": "page", "type": member.get("type"), "pos_x": member.get("relative_x"),
+         "pos_y": member.get("relative_y"), "placement": _evidence(member).get("placement")}
+        for member in members).get("page", {})
+
+    def fit(axis: str, index: int) -> tuple[float, float] | None:
+        settled: list[tuple[float, float]] = []          # 文字の位置が 1 か所に決まる記号
+        scattered: list[tuple[float, list[float]]] = []  # 離れた複数の場所に書かれている記号
+        for label, coordinate in (lines.get(axis) or {}).items():
+            name = _normalize_text(label)
+            centers = [_word_center(w)[index] for w in words if _normalize_text(w.get("text")) == name]
+            if not centers:
+                continue
+            if max(centers) - min(centers) <= _GRID_LABEL_SAME_PLACE:
+                settled.append((coordinate, statistics.median(centers)))
+            else:
+                scattered.append((coordinate, centers))
+        line = _fit_line(settled)
+        if line is None:
+            # 1 か所に決まる記号だけでは決められない時は、複数ある記号の中央も使って仮に決める
+            line = _fit_line(settled + [(coordinate, statistics.median(centers)) for coordinate, centers in scattered])
+            if line is None:
+                return None
+        chosen = settled + [
+            (coordinate, min(centers, key=lambda center: abs(line[0] * coordinate + line[1] - center)))
+            for coordinate, centers in scattered]
+        line = _fit_line(chosen) or line
+        residuals = [abs(line[0] * coordinate + line[1] - center) for coordinate, center in chosen]
+        limit = max(statistics.median(residuals) * 3, _GRID_LABEL_SAME_PLACE)
+        kept = [pair for pair, residual in zip(chosen, residuals) if residual <= limit]
+        return _fit_line(kept) or line
+
+    fit_x, fit_y = fit("X", 0), fit("Y", 1)
     if not fit_x or not fit_y:
         return None
     return {"x_scale": fit_x[0], "x_offset": fit_x[1], "y_scale": fit_y[0], "y_offset": fit_y[1], "source": "grid_labels"}
