@@ -4,9 +4,15 @@
  * 固定する仕様:
  *   - 区分の一覧（最初からある 2 つ＋足した区分）と、まとめて指定する決まりを並べて出す
  *   - 断面リストの備考からの候補は、理由（備考の文）つきで出し、「採用する」で一覧と決まりに入る
- *   - 何を変えても「保存」まで何も送らない。保存は、足した区分だけ（最初からある 2 つは送らない）と決まりの全部
+ *   - 何を変えても「保存」まで何も送らない。保存は、足した区分だけ（最初からある 2 つは送らない）と決まりの全部と、
+ *     読んだ時点の版（expected_revision）
  *   - サーバーが断った理由（422 の日本語の文）をそのまま見せ、編集の内容は残す
- *   - 承認済み（409）は編集を止める
+ *   - 承認済み（409・CONFLICT）は編集を止める。ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、
+ *     編集の内容を残したまま知らせ、「読み直す」で読み直す
+ *   - 外した（復元できる）部材が使っている区分は消せない
+ *   - 足した区分のコードは CUSTOM_ ＋ 数字と英大文字 8 文字
+ *   - 階がすべて削除された決まりは「すべての階」に広げず、選び直すまで保存させない
+ *   - 決まりの行に、保存してある決まりで区分が決まる部材の数を出す
  * API だけをモックする（保存した一覧を部材の編集の画面へ渡すところまでを通しで確かめる）。
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -26,12 +32,14 @@ vi.mock('@/services/api', () => ({
     faceClassesApi: { get: mocks.get, put: mocks.put },
 }));
 
-import { FaceClassesDialog, SAVED_MESSAGE } from './FaceClassesDialog';
+import { CHANGED_ELSEWHERE_MESSAGE, FLOORS_LOST_MESSAGE, FaceClassesDialog, SAVED_MESSAGE } from './FaceClassesDialog';
 import { useFaceClassesStore } from './useFaceClasses';
 
 const builtin = (code: string, name: string) => ({
-    code, name, total: 'conventional' as const, builtin: true, members: { side: 0, bottom: 0 }, rules: 0,
+    code, name, total: 'conventional' as const, builtin: true, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0,
 });
+/** 読んだ時点の版。保存の本文に expected_revision として入る */
+const REVISION = 'rev-1';
 const DECORATIVE: FaceClassDefinition = { code: 'DECORATIVE', name: '化粧打放型枠', total: 'conventional' };
 const FLAT_DECK: FaceClassDefinition = { code: 'FLAT_DECK', name: 'フラットデッキ', total: 'separate' };
 const FERRO_DECK: FaceClassDefinition = { code: 'FERRO_DECK', name: 'フェローデッキ', total: 'separate' };
@@ -52,9 +60,11 @@ const DECK_RULE: FaceClassRule = {
 
 function response(overrides: Partial<FaceClassesResponse> = {}): FaceClassesResponse {
     return {
+        revision: REVISION,
         classes: [builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠')],
         presets: PRESETS,
         rules: [],
+        rule_effects: {},
         floors: [{ id: 'f1', name: '1F', elevation: 0 }, { id: 'f2', name: '2F', elevation: 3.5 }],
         grid_labels: { X: ['X1', 'X2', 'X5'], Y: ['Y1', 'Y3'] },
         member_types: ['GIR', 'SLB'],
@@ -69,13 +79,28 @@ function deckProject(overrides: Partial<FaceClassesResponse> = {}): FaceClassesR
     return response({
         classes: [
             builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠'),
-            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 2 }, rules: 1 },
+            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 2, trashed: 0 }, rules: 1 },
         ],
         presets: [DECORATIVE, FLAT_DECK, INSULATION],
         rules: [DECK_RULE],
         ...overrides,
     });
 }
+/** 足した区分 1 つ（一覧の 1 行の形） */
+const added = (definition: FaceClassDefinition, members = { side: 0, bottom: 0, trashed: 0 }, rules = 0) => ({
+    ...definition, builtin: false, members, rules,
+});
+/** ほかの画面が先に保存していた時の断り方（承認済みの 409 とは code が違う） */
+const CHANGED_ELSEWHERE = {
+    response: {
+        status: 409,
+        data: { error: {
+            code: 'FACE_CLASSES_CHANGED',
+            message: 'ほかの画面で、この案件の型枠の区分・決まりが変更されています。読み直してから、もう一度変更してください',
+            details: { revision: 'rev-2' },
+        } },
+    },
+};
 
 const onClose = vi.fn();
 const onSaved = vi.fn();
@@ -127,6 +152,8 @@ describe('型枠の区分と範囲の画面', () => {
         expect(classes.getByText('3 件')).toBeInTheDocument();
         expect(classes.getByText(/使われている区分は、その指定（部材の指定・決まり）を外すまで消せません/)).toBeInTheDocument();
         expect(classes.getByText(/「別の行にする」区分（デッキなど）は、内訳で在来型枠の合計と分けて出ます/)).toBeInTheDocument();
+        // 外した部材が使っている区分が無ければ、その話は出さない
+        expect(classes.queryByText(/外した部材/)).toBeNull();
         // まだ足していない、よく使う区分
         const presets = within(screen.getByRole('group', { name: 'よく使う区分から足す' }));
         expect(presets.getAllByRole('button').map(button => button.textContent))
@@ -177,7 +204,7 @@ describe('型枠の区分と範囲の画面', () => {
         expect(mocks.put).not.toHaveBeenCalled();
 
         const saved = response({
-            classes: [...response().classes, { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0 }, rules: 1 }],
+            classes: [...response().classes, added(FERRO_DECK, undefined, 1)],
             presets: [DECORATIVE, FLAT_DECK, INSULATION],
             rules: [{ id: 'r1', face: 'bottom', class: 'FERRO_DECK', types: ['SLB'], names: ['S15'] }],
         });
@@ -186,10 +213,11 @@ describe('型枠の区分と範囲の画面', () => {
 
         expect(mocks.put).toHaveBeenCalledTimes(1);
         expect(mocks.put.mock.calls[0][0]).toBe('p1');
-        // 最初からある 2 つ（普通型枠・打放型枠）は送らない
+        // 最初からある 2 つ（普通型枠・打放型枠）は送らない。読んだ時点の版を添える
         expect(sentBody()).toStrictEqual({
             classes: [{ code: 'FERRO_DECK', name: 'フェローデッキ', total: 'separate' }],
             rules: [{ id: 'r1', face: 'bottom', class: 'FERRO_DECK', types: ['SLB'], names: ['S15'] }],
+            expected_revision: REVISION,
         });
         // 保存できたら、内訳の行を読み直させ、部材の編集の画面の一覧も新しくする
         expect(onSaved).toHaveBeenCalledTimes(1);
@@ -243,7 +271,7 @@ describe('型枠の区分と範囲の画面', () => {
 
         fireEvent.change(within(classList()).getByRole('textbox', { name: '打放型枠 の名前' }), { target: { value: 'デッキ' } });
         mocks.put.mockResolvedValue(deckProject({
-            classes: [...response().classes, { ...FERRO_DECK, name: 'デッキ', builtin: false, members: { side: 0, bottom: 2 }, rules: 1 }],
+            classes: [...response().classes, added({ ...FERRO_DECK, name: 'デッキ' }, { side: 0, bottom: 2, trashed: 0 }, 1)],
         }));
         await saveAndWait();
         expect(sentBody(1).classes).toEqual([{ code: 'FERRO_DECK', name: 'デッキ', total: 'separate' }]);
@@ -253,7 +281,7 @@ describe('型枠の区分と範囲の画面', () => {
 
     it('部材が使っている区分を消そうとして断られた時も、理由をそのまま見せる', async () => {
         mocks.get.mockResolvedValue(deckProject({
-            classes: [...response().classes, { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0 }, rules: 1 }],
+            classes: [...response().classes, added(FERRO_DECK, undefined, 1)],
         }));
         await open();
         fireEvent.click(within(ruleList()).getByRole('button', { name: '決まり 1 を削除' }));
@@ -262,7 +290,7 @@ describe('型枠の区分と範囲の画面', () => {
         mocks.put.mockRejectedValueOnce({ response: { status: 422, data: { detail: reason } } });
         fireEvent.click(saveButton());
         expect(await screen.findByRole('alert')).toHaveTextContent(reason);
-        expect(sentBody()).toStrictEqual({ classes: [], rules: [] });
+        expect(sentBody()).toStrictEqual({ classes: [], rules: [], expected_revision: REVISION });
     });
 
     it('よく使う区分・自由な名前の区分を足し、名前と合計の扱いを変えられる', async () => {
@@ -284,10 +312,34 @@ describe('型枠の区分と範囲の画面', () => {
         expect(sentBody()).toStrictEqual({
             classes: [
                 { code: 'INSULATION_FORM', name: '断熱兼用型枠', total: 'conventional' },
-                { code: 'CUSTOM_1', name: 'メッシュ型枠', total: 'separate' },
+                // 足した区分のコードは CUSTOM_ ＋ 数字と英大文字 8 文字（消した後に同じコードが使い回されない）
+                { code: expect.stringMatching(/^CUSTOM_[0-9A-Z]{8}$/), name: 'メッシュ型枠', total: 'separate' },
             ],
             rules: [],
+            expected_revision: REVISION,
         });
+        expect(sentBody().classes[1].code).toMatch(/^[A-Z][A-Z0-9_]{1,31}$/);
+    });
+
+    it('足した区分のコードは、編集中の一覧の中で重ならない（消して足し直しても、前のコードを使い回さない）', async () => {
+        await open();
+        for (let count = 0; count < 5; count += 1) fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
+        const classes = within(classList());
+        // 3 つ目を消して、もう 1 つ足す
+        fireEvent.click(classes.getByRole('button', { name: '新しい区分 3 を削除' }));
+        fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
+
+        await saveAndWait();
+        const codes: string[] = sentBody().classes.map((item: FaceClassDefinition) => item.code);
+        expect(codes).toHaveLength(5);
+        expect(new Set(codes).size).toBe(5);
+        for (const code of codes) {
+            expect(code).toMatch(/^CUSTOM_[0-9A-Z]{8}$/);
+            expect(code).toMatch(/^[A-Z][A-Z0-9_]{1,31}$/);
+        }
+        // 名前も重ならない
+        const names: string[] = sentBody().classes.map((item: FaceClassDefinition) => item.name);
+        expect(new Set(names).size).toBe(5);
     });
 
     it('使われている区分は消せない（決まりを外すと消せるようになる）。最初からある区分に削除は出さない', async () => {
@@ -381,21 +433,180 @@ describe('型枠の区分と範囲の画面', () => {
         expect(sentBody().rules).toStrictEqual([{ id: 'r2', face: 'side', class: 'EXPOSED' }, DECK_RULE]);
     });
 
-    it('なくなった階・通り芯・種類を指す決まりは、そのまま見せて外せる', async () => {
+    it('なくなった通り芯・種類を指す決まりは、そのまま見せる。案件にもう無い階は、読み込みの時に外す', async () => {
         mocks.get.mockResolvedValue(deckProject({
-            rules: [{ ...DECK_RULE, floors: ['gone'], types: ['PIT'], grid: { x: ['X0', 'X5'] } }],
+            rules: [{ ...DECK_RULE, floors: ['f2', 'gone'], types: ['PIT'], grid: { x: ['X0', 'X5'] } }],
         }));
         await open();
         const rules = within(ruleList());
-        expect(rules.getByText('（無い階）・通り芯 X0〜X5・ピット・S15, S15A の底面 → フェローデッキ')).toBeInTheDocument();
+        expect(rules.getByText('2F・通り芯 X0〜X5・ピット・S15, S15A の底面 → フェローデッキ')).toBeInTheDocument();
         expect(rules.getByRole('combobox', { name: '決まり 1 の通り芯 X（ここから）' })).toHaveValue('X0');
         expect(rules.getByRole('checkbox', { name: '決まり 1 の部材の種類 ピット' })).toBeChecked();
-        fireEvent.click(rules.getByRole('checkbox', { name: '決まり 1 の階 なくなった階' }));
+        // 無い階の札は出さない。残った階（2F）だけが選ばれている
+        expect(within(rules.getByRole('group', { name: '決まり 1 の階' })).getAllByRole('checkbox').map(chip => chip.textContent))
+            .toEqual(['すべて', '1F', '2F']);
+        expect(rules.getByRole('checkbox', { name: '決まり 1 の階 2F' })).toBeChecked();
+        expect(rules.getByRole('checkbox', { name: '決まり 1 の階 すべて' })).not.toBeChecked();
+        expect(screen.queryByRole('alert')).toBeNull();
+        // 読み込んだだけでは、変更にしない
+        expect(screen.getByRole('status')).toHaveTextContent('変更はありません');
+        expect(saveButton()).toBeDisabled();
+
+        fireEvent.change(rules.getByRole('textbox', { name: '決まり 1 の符号' }), { target: { value: 'S15' } });
         await saveAndWait();
-        // 外した階は送らない。触っていない条件（今は無い通り芯・種類）は、保存済みのまま送り返す
+        // 無い階の ID は送らない（送るとサーバーに断られる）。触っていない条件（今は無い通り芯・種類）は、保存済みのまま送り返す
         expect(sentBody().rules).toStrictEqual([{
-            id: 'r1', face: 'bottom', class: 'FERRO_DECK', types: ['PIT'], names: ['S15', 'S15A'], grid: { x: ['X0', 'X5'] },
+            id: 'r1', face: 'bottom', class: 'FERRO_DECK', floors: ['f2'], types: ['PIT'], names: ['S15'], grid: { x: ['X0', 'X5'] },
         }]);
+    });
+
+    it('階がすべて削除された決まりは「すべての階」に広げない。階を選ぶまで保存できず、どの決まりかを言う', async () => {
+        mocks.get.mockResolvedValue(deckProject({
+            rules: [
+                { id: 'r1', face: 'side', class: 'EXPOSED', types: ['GIR'] },
+                { ...DECK_RULE, id: 'r2', floors: ['gone'] },
+            ],
+            rule_effects: { r1: { decides: 5, undecided: 0 }, r2: { decides: 0, undecided: 0 } },
+        }));
+        await open();
+        const rules = within(ruleList());
+        const lostRule = within(rules.getByRole('listitem', { name: '決まり 2' }));
+        // その決まりに知らせを出し、どの階にも「すべて」にも印を付けない
+        expect(lostRule.getByRole('alert')).toHaveTextContent('この決まりの階は削除されています。階を選び直してください');
+        expect(lostRule.getByRole('alert')).toHaveTextContent(FLOORS_LOST_MESSAGE);
+        expect(within(lostRule.getByRole('group', { name: '決まり 2 の階' })).getAllByRole('checkbox').map(chip => chip.textContent))
+            .toEqual(['すべて', '1F', '2F']);
+        for (const chip of within(lostRule.getByRole('group', { name: '決まり 2 の階' })).getAllByRole('checkbox')) {
+            expect(chip).not.toBeChecked();
+        }
+        expect(lostRule.getByText('（削除された階）・通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ')).toBeInTheDocument();
+        // 選び直すまでは、効き方の数ではなく、この知らせだけを出す
+        expect(rules.getByRole('listitem', { name: '決まり 2' })).not.toHaveTextContent('当てはまる部材がありません');
+        // ほかの決まりには出さない
+        const firstRule = within(rules.getByRole('listitem', { name: '決まり 1' }));
+        expect(firstRule.queryByRole('alert')).toBeNull();
+        expect(firstRule.getByText('この決まりで区分が決まる部材 5 件')).toBeInTheDocument();
+        // 読み込んだだけでは変更にしない
+        expect(screen.getByRole('status')).toHaveTextContent('区分 3 件・決まり 2 件。変更はありません');
+        expect(saveButton()).toBeDisabled();
+
+        // ほかの所を変えて保存を押しても送らない。どの決まりかを「決まり n」で言う
+        fireEvent.click(screen.getByRole('button', { name: '化粧打放型枠 を足す' }));
+        expect(saveButton()).toBeEnabled();
+        fireEvent.click(saveButton());
+        expect(screen.getAllByRole('alert').map(item => item.textContent))
+            .toContain('決まり 2 の階は削除されています。階を選ぶか「すべて」を選んでから保存してください');
+        expect(mocks.put).not.toHaveBeenCalled();
+        expect(onSaved).not.toHaveBeenCalled();
+        // 階のほかの条件を変えても、止めたまま
+        fireEvent.change(lostRule.getByRole('textbox', { name: '決まり 2 の符号' }), { target: { value: 'S15' } });
+        fireEvent.click(saveButton());
+        expect(mocks.put).not.toHaveBeenCalled();
+        expect(screen.getAllByRole('alert')).toHaveLength(2);
+
+        // 階を選ぶと知らせが消え、その階の決まりとして保存できる
+        fireEvent.click(lostRule.getByRole('checkbox', { name: '決まり 2 の階 1F' }));
+        expect(screen.queryByRole('alert')).toBeNull();
+        await saveAndWait();
+        expect(mocks.put).toHaveBeenCalledTimes(1);
+        expect(sentBody().rules).toStrictEqual([
+            { id: 'r1', face: 'side', class: 'EXPOSED', types: ['GIR'] },
+            { id: 'r2', face: 'bottom', class: 'FERRO_DECK', floors: ['f1'], types: ['SLB'], names: ['S15'], grid: { x: ['X1', 'X5'] } },
+        ]);
+    });
+
+    it('階がすべて削除された決まりで「すべて」を選ぶと、すべての階の決まりとして保存できる（選んだことが変更になる）', async () => {
+        mocks.get.mockResolvedValue(deckProject({ rules: [{ ...DECK_RULE, floors: ['gone', 'gone2'] }] }));
+        await open();
+        const rules = within(ruleList());
+        expect(rules.getByRole('alert')).toHaveTextContent(FLOORS_LOST_MESSAGE);
+        expect(saveButton()).toBeDisabled();
+
+        fireEvent.click(rules.getByRole('checkbox', { name: '決まり 1 の階 すべて' }));
+        expect(rules.getByRole('checkbox', { name: '決まり 1 の階 すべて' })).toBeChecked();
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(rules.getByText('通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('まだ保存していない変更があります');
+        await saveAndWait();
+        expect(sentBody().rules).toStrictEqual([{
+            id: 'r1', face: 'bottom', class: 'FERRO_DECK', types: ['SLB'], names: ['S15', 'S15A'], grid: { x: ['X1', 'X5'] },
+        }]);
+    });
+
+    it('決まりの行に、保存してある決まりで区分が決まる部材の数を出す。変えた決まり・足した決まりは、保存すると出る', async () => {
+        const rulesOf = (first: FaceClassRule): FaceClassRule[] => [
+            first,
+            { id: 'r2', face: 'side', class: 'EXPOSED', types: ['WAL'], grid: { y: ['Y1', 'Y3'] } },
+            { id: 'r3', face: 'bottom', class: 'FERRO_DECK', names: ['S99'] },
+        ];
+        mocks.get.mockResolvedValue(deckProject({
+            rules: rulesOf(DECK_RULE),
+            rule_effects: { r1: { decides: 405, undecided: 0 }, r2: { decides: 12, undecided: 3 }, r3: { decides: 0, undecided: 0 } },
+        }));
+        await open();
+        const rules = within(ruleList());
+        const ruleItem = (number: number) => rules.getByRole('listitem', { name: `決まり ${number}` });
+        const UNSAVED = '保存すると、当てはまる部材の数が出ます';
+
+        expect(within(ruleItem(1)).getByText('この決まりで区分が決まる部材 405 件')).toBeInTheDocument();
+        expect(ruleItem(1)).not.toHaveTextContent('通り芯の範囲を判定できない部材');
+        expect(within(ruleItem(2)).getByText('この決まりで区分が決まる部材 12 件')).toBeInTheDocument();
+        // 判定できない部材と、1 件も当てはまらない決まりは、注意の色
+        expect(within(ruleItem(2)).getByText('・通り芯の範囲を判定できない部材 3 件')).toHaveClass('text-amber-300');
+        expect(within(ruleItem(3)).getByText('当てはまる部材がありません（符号・階・種類を確かめてください）')).toHaveClass('text-amber-300');
+        expect(rules.queryByText(UNSAVED)).toBeNull();
+
+        // 側面の決まり（決まり 2）を変える → その決まりは、保存すると出る（灰色）。面の違う決まりの数はそのまま
+        fireEvent.click(rules.getByRole('checkbox', { name: '決まり 2 の部材の種類 大梁' }));
+        expect(within(ruleItem(2)).getByText(UNSAVED)).toHaveClass('text-gray-400');
+        expect(ruleItem(2)).not.toHaveTextContent('この決まりで区分が決まる部材');
+        expect(within(ruleItem(1)).getByText('この決まりで区分が決まる部材 405 件')).toBeInTheDocument();
+        expect(within(ruleItem(3)).getByText(/当てはまる部材がありません/)).toBeInTheDocument();
+
+        // 足した決まりも、保存すると出る
+        fireEvent.click(screen.getByRole('button', { name: '決まりを足す' }));
+        expect(within(ruleItem(4)).getByText(UNSAVED)).toBeInTheDocument();
+        expect(within(ruleItem(1)).getByText('この決まりで区分が決まる部材 405 件')).toBeInTheDocument();
+
+        // 底面の上の決まり（決まり 1）を変えると、同じ面で下にある決まり 3 の数も変わり得るので、出さない
+        fireEvent.change(rules.getByRole('textbox', { name: '決まり 1 の符号' }), { target: { value: 'S15' } });
+        expect(within(ruleItem(1)).getByText(UNSAVED)).toBeInTheDocument();
+        expect(within(ruleItem(3)).getByText(UNSAVED)).toBeInTheDocument();
+        expect(rules.queryByText(/この決まりで区分が決まる部材/)).toBeNull();
+
+        // 保存すると、保存した決まりの数が出る
+        mocks.put.mockResolvedValue(deckProject({
+            revision: 'rev-2',
+            rules: rulesOf({ ...DECK_RULE, names: ['S15'] }),
+            rule_effects: { r1: { decides: 200, undecided: 0 }, r2: { decides: 20, undecided: 0 }, r3: { decides: 1, undecided: 0 } },
+        }));
+        await saveAndWait();
+        expect(within(ruleItem(1)).getByText('この決まりで区分が決まる部材 200 件')).toBeInTheDocument();
+        expect(within(ruleItem(2)).getByText('この決まりで区分が決まる部材 20 件')).toBeInTheDocument();
+        expect(within(ruleItem(3)).getByText('この決まりで区分が決まる部材 1 件')).toBeInTheDocument();
+        expect(rules.queryByText(UNSAVED)).toBeNull();
+    });
+
+    it('外した（復元できる）部材が使っている区分は消せない。使われ方に数を出し、理由を言う', async () => {
+        mocks.get.mockResolvedValue(response({
+            classes: [...response().classes, added(FLAT_DECK, { side: 0, bottom: 0, trashed: 2 }), added(INSULATION)],
+            presets: [DECORATIVE, FERRO_DECK],
+        }));
+        await open();
+        const classes = within(classList());
+        const remove = classes.getByRole('button', { name: 'フラットデッキ を削除' });
+        expect(remove).toBeDisabled();
+        expect(remove).toHaveAttribute('title', '外した部材（復元できる部材）2 件が使っています。部材を復元して区分の指定を外すと消せます');
+        expect(within(classes.getByRole('listitem', { name: 'フラットデッキ' }))
+            .getByText('部材の指定: 側面 0 件・底面 0 件／決まり: 0 件／外した部材 2 件')).toBeInTheDocument();
+        // 理由は、一覧を送らなくても見える所にも出す
+        expect(classes.getByText(/「外した部材」（復元できる部材）が使っている区分は、部材を復元して区分の指定を外すと消せます/)).toBeInTheDocument();
+        // 使われていない区分は、今までどおり消せる
+        expect(classes.getByRole('button', { name: '断熱兼用型枠 を削除' })).toBeEnabled();
+        expect(within(classes.getByRole('listitem', { name: '断熱兼用型枠' })).getByText('まだ使われていません')).toBeInTheDocument();
+        fireEvent.click(classes.getByRole('button', { name: '断熱兼用型枠 を削除' }));
+        await saveAndWait();
+        expect(sentBody().classes).toEqual([FLAT_DECK]);
     });
 
     it('承認済みの案件は最初から変えられない', async () => {
@@ -413,11 +624,14 @@ describe('型枠の区分と範囲の画面', () => {
         expect(dialog.getByRole('button', { name: '閉じる' })).toBeEnabled();
     });
 
-    it('保存が 409（承認済みなど）で断られたら、理由を見せて編集を止める', async () => {
+    it.each([
+        ['サーバーの誤りの形（code が CONFLICT）', (message: string) => ({ error: { code: 'CONFLICT', message, details: {} } })],
+        ['理由の文だけの形', (message: string) => ({ detail: message })],
+    ])('保存が 409（承認済みなど）で断られたら、理由を見せて編集を止める: %s', async (_label, body) => {
         await open();
         fireEvent.click(screen.getByRole('button', { name: '区分を足す' }));
         const reason = 'このプロジェクトは承認（確定）済みのため変更できません。変更するには先に承認を取り消してください';
-        mocks.put.mockRejectedValueOnce({ response: { status: 409, data: { detail: reason } } });
+        mocks.put.mockRejectedValueOnce({ response: { status: 409, data: body(reason) } });
         fireEvent.click(saveButton());
 
         expect(await screen.findByRole('alert')).toHaveTextContent(reason);
@@ -425,6 +639,88 @@ describe('型枠の区分と範囲の画面', () => {
         expect(screen.getByRole('button', { name: '区分を足す' })).toBeDisabled();
         expect(saveButton()).toBeDisabled();
         expect(onSaved).not.toHaveBeenCalled();
+        // ほかの画面の変更の知らせ（読み直す）は出さない
+        expect(screen.queryByRole('button', { name: '読み直す' })).toBeNull();
+        expect(screen.queryByText(CHANGED_ELSEWHERE_MESSAGE)).toBeNull();
+    });
+
+    it('ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、編集の内容を残して知らせ、「読み直す」で読み直す', async () => {
+        mocks.get.mockResolvedValue(deckProject());
+        await open();
+        mocks.get.mockClear();
+        fireEvent.change(within(classList()).getByRole('textbox', { name: 'フェローデッキ の名前' }), { target: { value: 'デッキ' } });
+        fireEvent.click(screen.getByRole('button', { name: '決まりを足す' }));
+        mocks.put.mockRejectedValueOnce(CHANGED_ELSEWHERE);
+        fireEvent.click(saveButton());
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(
+            'ほかの画面で、この案件の型枠の区分・決まりが変更されています。読み直すと、この画面の未保存の変更は消えます');
+        // 読んだ時点の版を添えて送っている
+        expect(sentBody().expected_revision).toBe(REVISION);
+        // 「変えられない案件」の扱いにしない: 編集の内容は残り、続けて見られる・直せる
+        expect(screen.queryByRole('note')).toBeNull();
+        expect(within(classList()).getByRole('textbox', { name: 'デッキ の名前' })).toHaveValue('デッキ');
+        expect(within(classList()).getByRole('textbox', { name: 'デッキ の名前' })).toBeEnabled();
+        expect(within(ruleList()).getAllByRole('listitem')).toHaveLength(2);
+        expect(screen.getByRole('button', { name: '区分を足す' })).toBeEnabled();
+        expect(screen.getByRole('status')).toHaveTextContent('まだ保存していない変更があります');
+        // 読んだ時点の版が古いので、読み直すまで保存はできない。人が押すまで、勝手には読み直さない
+        expect(saveButton()).toBeDisabled();
+        expect(mocks.get).not.toHaveBeenCalled();
+        expect(onSaved).not.toHaveBeenCalled();
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+
+        // 「読み直す」でサーバーから読み直す（ほかの画面の変更が入り、この画面の未保存の変更は消える）
+        mocks.get.mockResolvedValue(deckProject({
+            revision: 'rev-2',
+            classes: [...response().classes, added({ ...FERRO_DECK, name: 'ニューフェローデッキ' }, { side: 0, bottom: 2, trashed: 0 }, 1)],
+        }));
+        fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+        expect(await within(classList()).findByRole('textbox', { name: 'ニューフェローデッキ の名前' })).toBeInTheDocument();
+        expect(mocks.get).toHaveBeenCalledTimes(1);
+        expect(mocks.get).toHaveBeenCalledWith('p1');
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(screen.queryByRole('button', { name: '読み直す' })).toBeNull();
+        expect(within(ruleList()).getAllByRole('listitem')).toHaveLength(1);
+        expect(screen.getByRole('status')).toHaveTextContent('区分 3 件・決まり 1 件。変更はありません');
+        // 読み直した一覧は、部材の編集の画面とも共有する
+        expect(useFaceClassesStore.getState().classes.map(item => item.name)).toEqual(['普通型枠', '打放型枠', 'ニューフェローデッキ']);
+
+        // 読み直した後の保存は、読み直した時点の版を添える
+        fireEvent.click(screen.getByRole('button', { name: '決まりを足す' }));
+        mocks.put.mockResolvedValue(deckProject({ revision: 'rev-3' }));
+        await saveAndWait();
+        expect(mocks.put).toHaveBeenCalledTimes(2);
+        expect(sentBody(1).expected_revision).toBe('rev-2');
+    });
+
+    it('ほかの画面の変更を読み直せなかった時は、理由を見せる（編集の内容は残る）', async () => {
+        await open();
+        fireEvent.click(screen.getByRole('button', { name: 'フラットデッキ を足す' }));
+        mocks.put.mockRejectedValueOnce(CHANGED_ELSEWHERE);
+        fireEvent.click(saveButton());
+        await screen.findByRole('button', { name: '読み直す' });
+
+        mocks.get.mockRejectedValueOnce({ response: { status: 503, data: { error: { code: 'SERVICE_UNAVAILABLE', message: '混み合っています。少し待ってから再度お試しください', details: {} } } } });
+        fireEvent.click(screen.getByRole('button', { name: '読み直す' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent('混み合っています。少し待ってから再度お試しください');
+        expect(within(classList()).getByRole('textbox', { name: 'フラットデッキ の名前' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: '読み込み直す' })).toBeEnabled();
+    });
+
+    it('保存できたら、応答の版を次の保存に使う', async () => {
+        await open();
+        fireEvent.click(screen.getByRole('button', { name: 'フラットデッキ を足す' }));
+        mocks.put.mockResolvedValueOnce(response({
+            revision: 'rev-2', classes: [...response().classes, added(FLAT_DECK)], presets: [DECORATIVE, FERRO_DECK, INSULATION],
+        }));
+        await saveAndWait();
+        expect(sentBody(0).expected_revision).toBe(REVISION);
+
+        fireEvent.click(screen.getByRole('button', { name: 'フェローデッキ を足す' }));
+        await saveAndWait();
+        expect(mocks.put).toHaveBeenCalledTimes(2);
+        expect(sentBody(1).expected_revision).toBe('rev-2');
     });
 
     it('読み込めなかった時は理由を見せ、変更も保存もさせない。読み込み直せる', async () => {

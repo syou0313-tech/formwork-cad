@@ -1,0 +1,870 @@
+/**
+ * 読取確認の画面の「部材になっていない符号」（2026-11-11）
+ *
+ * 固定する仕様:
+ *   - 帯は閉じた 1 行が既定（決めるもの・鉄骨・対象外にしたものの数）。3 つとも 0 なら出さない
+ *   - 開くと 3 つの表示を切り替えられ、行は符号ごとにまとめる（符号と数／理由／位置／操作）
+ *   - 「足す」は、種類と面ごとの区分を選んでから、その符号の位置すべてに部材を足す（membersApi.create）
+ *   - 「対象外にする」は、理由つきで POST する（まとめて／1 か所）。「戻す」は DELETE する。終わったら読み直す
+ *   - 原図の印は、今選んでいる表示の項目だけ（閉じている間は「決めるもの」）。行を押すと、その位置を原図へ渡す
+ *   - 処理中・読み直しの間・承認済みの案件では、操作を止める
+ * API とストアだけをモックする（原図は、渡された印を確かめるための代役）。
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DismissedSymbol, MissingSymbol, ReadingReviewData } from '@/services/api';
+
+const mocks = vi.hoisted(() => ({
+    state: {} as Record<string, unknown>,
+    review: vi.fn(), dismiss: vi.fn(), restore: vi.fn(),
+    quantity: vi.fn(), tasks: vi.fn(), list: vi.fn(), create: vi.fn(), readiness: vi.fn(),
+    classesGet: vi.fn(), classesPut: vi.fn(),
+    notify: vi.fn(), toastSuccess: vi.fn(),
+    user: { id: 'u1', organization_id: 'o1' },
+}));
+vi.mock('sonner', () => ({
+    toast: Object.assign(vi.fn(), { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
+}));
+vi.mock('@/store/useProjectStore', () => ({ useProjectStore: (selector: (state: Record<string, unknown>) => unknown) => selector(mocks.state) }));
+vi.mock('@/store/useAuthStore', () => ({ useAuthStore: (selector: (state: { user: typeof mocks.user }) => unknown) => selector({ user: mocks.user }) }));
+vi.mock('@/hooks/useProjectLoading', () => ({ useProjectLoading: () => ({ isProjectReady: true }) }));
+vi.mock('@/hooks/useUndoRedo', () => ({ useUndoRedo: vi.fn() }));
+vi.mock('@/hooks/useCalculation', () => ({ useCalculation: () => ({ isCalculating: false, handleCalculate: vi.fn() }) }));
+vi.mock('@/constants/errorMessages', () => ({
+    notifyApiError: mocks.notify,
+    formatApiError: (_error: unknown, fallback?: string) => fallback ?? '失敗しました',
+}));
+vi.mock('@/services/api', () => ({
+    readingReviewApi: { get: mocks.review, dismissSymbol: mocks.dismiss, restoreSymbol: mocks.restore },
+    calculationApi: { get: mocks.quantity, listActiveTasks: mocks.tasks },
+    membersApi: { list: mocks.list, create: mocks.create },
+    readinessApi: { get: mocks.readiness },
+    faceClassesApi: { get: mocks.classesGet, put: mocks.classesPut },
+}));
+vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
+vi.mock('@/components/EditableCell', () => ({ EditableCell: () => null }));
+vi.mock('./LocalTrialPreparation', () => ({ LocalTrialPreparation: () => null }));
+// 原図の代役。渡された印（項目・種類・目立たせる位置）を属性に出す
+vi.mock('./ReadingDrawing', () => ({
+    ReadingDrawing: (props: { imageUrl: string | null; missing: MissingSymbol[]; missingKind?: string; focusedMissing?: string[] }) => (
+        <div data-testid="drawing" data-image={props.imageUrl ?? ''} data-kind={props.missingKind}
+            data-missing={props.missing.map(item => `${item.symbol}@${item.page_x}`).join(' ')}
+            data-focus={(props.focusedMissing ?? []).join(' ')} />
+    ),
+}));
+
+import { useFaceClassesStore } from '@/features/face-classes/useFaceClasses';
+import { ReadingReview } from './ReadingReview';
+
+const NOT_READ_TEXT = '近くに同じ符号の部材がありません';
+const NOT_IN_SCHEDULE_TEXT = '符号表（断面リスト）に無い符号です';
+const STEEL_TEXT = '符号表では鉄骨の部材です（型枠の対象外）';
+
+const column = { id: 'm1', name: 'C1', type: 'COL', width: 1, depth: 1, height: 3, pos_x: 1, pos_y: 1, pos_z: 2, properties: {} };
+// 同じ符号の部材（足す時の寸法の見本）
+const girder = { id: 'm2', name: 'G1A', type: 'GIR', width: 6, depth: 0.4, height: 0.7, pos_x: 30, pos_y: 9, pos_z: 2.65, properties: {} };
+
+function label(symbol: string, over: Partial<MissingSymbol> = {}): MissingSymbol {
+    return {
+        symbol, type: 'GIR', type_source: 'schedule', x: 1, y: 2, bbox_2d: [0.1, 0.2, 0.12, 0.22], page_x: 0.11, page_y: 0.21,
+        sample_member_id: null, reason: 'NOT_READ', reason_text: NOT_READ_TEXT, schedule_types: ['GIR'], ...over,
+    };
+}
+const G1A = [
+    label('G1A', { x: 1, y: 2, page_x: 0.11, page_y: 0.21, bbox_2d: [0.1, 0.2, 0.12, 0.22], sample_member_id: 'm2' }),
+    label('G1A', { x: 7, y: 2, page_x: 0.31, page_y: 0.21, bbox_2d: [0.3, 0.2, 0.32, 0.22], sample_member_id: 'm2' }),
+    label('G1A', { x: 13, y: 2, page_x: 0.51, page_y: 0.21, bbox_2d: [0.5, 0.2, 0.52, 0.22], sample_member_id: 'm2' }),
+];
+const CS20 = label('CS20', {
+    reason: 'NOT_IN_SCHEDULE', reason_text: NOT_IN_SCHEDULE_TEXT, type: 'SLB', type_source: 'prefix', schedule_types: [],
+    x: 4, y: 5.5, page_x: 0.4, page_y: 0.6, bbox_2d: [0.39, 0.59, 0.41, 0.61],
+});
+const SG1 = [0.7, 0.8].map(page_x => label('SG1', {
+    reason: 'STEEL', reason_text: STEEL_TEXT, type: 'GIR', type_source: 'prefix', schedule_types: ['STL'],
+    x: page_x * 20, y: 9, page_x, page_y: 0.9, bbox_2d: [page_x - 0.01, 0.89, page_x + 0.01, 0.91],
+}));
+function dismissed(symbol: string, over: Partial<DismissedSymbol>): DismissedSymbol {
+    return {
+        ...label(symbol), dismissed_id: 'd1', dismissed_scope: 'symbol', dismissed_reason: '部材の符号ではない（注記・凡例）',
+        dismissed_at: '2026-11-11T10:00:00+00:00', ...over,
+    };
+}
+const DISMISSED = [
+    dismissed('B5', { dismissed_id: 'd1', x: 2, y: 8, page_x: 0.21, page_y: 0.81 }),
+    dismissed('B5', { dismissed_id: 'd1', x: 3, y: 8, page_x: 0.22, page_y: 0.81 }),
+    dismissed('C9', { dismissed_id: 'd2', dismissed_scope: 'label', dismissed_reason: 'この位置には部材を作らない', x: 5, y: 7, page_x: 0.25, page_y: 0.71 }),
+];
+const DISMISS_REASONS = {
+    NOT_READ: 'この位置には部材を作らない', NOT_IN_SCHEDULE: '部材の符号ではない（注記・凡例）', STEEL: '鉄骨の部材（型枠の対象外）',
+};
+
+/** 読取確認の応答。部材になっていない符号は、サーバーの並び（理由 → 符号）のまま入れる */
+function review(over: Partial<ReadingReviewData> = {}): ReadingReviewData {
+    return {
+        drawing: { id: 'd', page: 1, image_url: 'drawing-1' }, overlay: null, quantity_basis: 'design', flags: {},
+        page_member_ids: [],
+        missing_symbols: [CS20, ...G1A, ...SG1],
+        dismissed_symbols: DISMISSED,
+        missing_summary: { by_reason: { NOT_READ: 3, NOT_IN_SCHEDULE: 1, STEEL: 2 }, needs_decision: 4, dismissed: 3, checked: true },
+        dismiss_reasons: DISMISS_REASONS,
+        ...over,
+    };
+}
+
+const builtin = (code: string, name: string) => ({
+    code, name, total: 'conventional', builtin: true, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0,
+});
+const FERRO_DECK = { code: 'FERRO_DECK', name: 'フェローデッキ', total: 'separate', builtin: false, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0 };
+function faceClasses(extra: object[] = []) {
+    return {
+        revision: 'rev-1', classes: [builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠'), FERRO_DECK, ...extra],
+        presets: [], rules: [], rule_effects: {}, floors: [{ id: 'f1', name: '1F', elevation: 0 }],
+        grid_labels: { X: [], Y: [] }, member_types: ['GIR'], suggestions: [], preset_by_code: {},
+    };
+}
+
+function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+}
+function state(members: object[] = [column, girder], settings: object = {}) {
+    mocks.state = {
+        currentProject: { id: 'p1', name: 'p1', floors: [{ id: 'f1', name: '1F', members }], settings },
+        currentFloorId: 'f1', setFloorMembers: vi.fn(), setCurrentFloor: vi.fn(),
+    };
+}
+/** 時間を進めて、待っている読み込みと応答を片付ける（読取確認は 400ms 待ってから読む） */
+async function tick(ms = 400) { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); }
+async function settle() { await tick(0); await tick(0); }
+async function show() {
+    const ui = render(<ReadingReview projectId="p1" />);
+    await tick();
+    return ui;
+}
+
+const band = () => screen.getByRole('region', { name: '部材になっていない符号' });
+const inBand = () => within(band());
+const drawing = () => screen.getByTestId('drawing');
+const openBand = () => fireEvent.click(inBand().getByRole('button', { name: '部材になっていない符号を開く' }));
+const tab = (name: RegExp) => inBand().getByRole('tab', { name });
+/** 表の行（見出しの行を除く）の、欄ごとの文字 */
+const tableRows = () => inBand().getAllByRole('row').slice(1)
+    .map(row => Array.from((row as HTMLTableRowElement).cells).map(cell => cell.textContent));
+const button = (name: string) => inBand().getByRole('button', { name });
+
+beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    useFaceClassesStore.setState({ projectId: null, status: 'idle', classes: [] });
+    mocks.user = { id: 'u1', organization_id: 'o1' };
+    state();
+    mocks.review.mockResolvedValue(review());
+    mocks.quantity.mockResolvedValue({ data: { details: [] } });
+    mocks.tasks.mockResolvedValue({ total: 0 });
+    mocks.readiness.mockResolvedValue({ items: [], summary: { errors: 0, warnings: 0, ok: 0, can_calculate: true } });
+    mocks.list.mockResolvedValue({ data: { members: [column, girder] } });
+    mocks.create.mockImplementation(async (_floorId: string, body: Record<string, unknown>) => ({ data: { id: 'new', ...body } }));
+    mocks.dismiss.mockResolvedValue({ dismissed: { id: 'd9' } });
+    mocks.restore.mockResolvedValue({ restored: 'd1' });
+    mocks.classesGet.mockResolvedValue(faceClasses());
+});
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe('部材になっていない符号の帯', () => {
+    it('既定は閉じた 1 行で、決めるもの・鉄骨・対象外にしたものの数を出す。原図には「決めるもの」の印を渡す', async () => {
+        await show();
+        // 帯の文字は、この 1 行と「開く」だけ
+        expect(band().textContent).toBe('部材になっていない符号: 決めるもの 4 か所・鉄骨 2 か所（型枠の対象外）・対象外にしたもの 3 か所開く');
+        const toggle = button('部材になっていない符号を開く');
+        expect(toggle).toHaveTextContent('開く');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        // 閉じている間は、表も表示の切り替えも出さない
+        expect(inBand().queryByRole('table')).toBeNull();
+        expect(inBand().queryByRole('tab')).toBeNull();
+        // 決めるものがあれば、目立つ色（赤系）
+        expect(band().className).toContain('bg-red-950/30');
+        expect(inBand().getByText('決めるもの 4 か所')).toHaveClass('text-red-300');
+        // 原図の印は「決めるもの」だけ（鉄骨・対象外にしたものは渡さない）
+        expect(drawing()).toHaveAttribute('data-kind', 'decide');
+        expect(drawing()).toHaveAttribute('data-missing', 'CS20@0.4 G1A@0.11 G1A@0.31 G1A@0.51');
+        expect(drawing()).toHaveAttribute('data-focus', '');
+        // 開くまで、区分の一覧は読みに行かない
+        expect(mocks.classesGet).not.toHaveBeenCalled();
+        // 今までの帯（読み落としの候補）は無い
+        expect(screen.queryByRole('region', { name: '読み落としの候補' })).toBeNull();
+    });
+
+    it('決めるものが 0 なら「決める必要がある符号はありません」と言い、目立つ色にしない', async () => {
+        mocks.review.mockResolvedValue(review({ missing_symbols: SG1 }));
+        await show();
+        expect(band()).toHaveTextContent('決める必要がある符号はありません・鉄骨 2 か所（型枠の対象外）・対象外にしたもの 3 か所');
+        expect(band().className).not.toContain('bg-red-950/30');
+        expect(drawing()).toHaveAttribute('data-missing', '');
+    });
+
+    it('3 つとも 0 なら、帯そのものを出さない（応答に新しい項目が無い時も）', async () => {
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [] }));
+        const ui = await show();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        ui.unmount();
+
+        mocks.review.mockResolvedValue({ drawing: { id: 'd', page: 1, image_url: 'drawing-1' }, overlay: null, flags: {}, page_member_ids: [], missing_symbols: [] });
+        await show();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+    });
+
+    it('調べられなかった時（図面の文字が無い・位置を対応付けられない）は、0 件と見せずに、調べられなかったと言う', async () => {
+        const unchecked = { by_reason: { NOT_READ: 0, NOT_IN_SCHEDULE: 0, STEEL: 0 }, needs_decision: 0, dismissed: 0, checked: false };
+        const overlay = { x_scale: 1, x_offset: 0, y_scale: 1, y_offset: 0, source: 'members' as const };
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [], missing_summary: unchecked, overlay }));
+        const ui = await show();
+        expect(band().textContent).toBe('部材になっていない符号: 図面から文字を取り出せないので、調べられませんでした（文字の情報が無い図面です）');
+        // 決めるものがある時の目立つ色にはしない。開く操作も出さない
+        expect(band().className).not.toContain('bg-red-950/30');
+        expect(inBand().queryByRole('button')).toBeNull();
+        ui.unmount();
+
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [], missing_summary: unchecked, overlay: null }));
+        const second = await show();
+        expect(inBand().getByRole('note')).toHaveTextContent('図面と部材の位置を対応付けられないので、調べられませんでした');
+        second.unmount();
+
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [], missing_summary: unchecked, overlay: null, drawing: null }));
+        const third = await show();
+        expect(inBand().getByRole('note')).toHaveTextContent('この階の部材に原図の記録が無いので、調べていません');
+        third.unmount();
+
+        // 調べて 0 件だった時は、帯を出さない
+        mocks.review.mockResolvedValue(review({ missing_symbols: [], dismissed_symbols: [], missing_summary: { ...unchecked, checked: true }, overlay }));
+        await show();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+    });
+
+    it('開くと、3 つの表示を切り替えられる。既定は「決めるもの」で、行は符号ごとにまとめる', async () => {
+        await show();
+        openBand();
+        const toggle = button('部材になっていない符号を閉じる');
+        expect(toggle).toHaveTextContent('閉じる');
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        const tabs = inBand().getAllByRole('tab');
+        expect(tabs.map(item => item.textContent)).toEqual(['決めるもの 4 か所', '鉄骨 2 か所', '対象外にしたもの 3 か所']);
+        expect(tabs.map(item => item.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+        // 高さは右の欄の 4 割までで、中で送る
+        expect(band().className).toContain('max-h-[40%]');
+        expect(inBand().getByRole('tabpanel').className).toContain('overflow-auto');
+
+        // 符号と数／理由／位置／操作。符号表にあるのに部材が無い符号（G1A）を先に出す
+        expect(inBand().getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['符号', '理由', '位置', '']);
+        expect(tableRows()).toEqual([
+            ['▸G1A ×3', NOT_READ_TEXT, '3 か所', '足す対象外にする'],
+            ['CS20', NOT_IN_SCHEDULE_TEXT, '東西 4 m・南北 5.5 m', '足す対象外にする'],
+        ]);
+
+        // 閉じると 1 行に戻る
+        fireEvent.click(toggle);
+        expect(inBand().queryByRole('table')).toBeNull();
+        expect(band()).toHaveTextContent('決めるもの 4 か所・鉄骨 2 か所（型枠の対象外）・対象外にしたもの 3 か所');
+    });
+
+    it('「鉄骨」の表示は、型枠の対象外であることを言い、行の操作は「足す」だけ', async () => {
+        await show();
+        openBand();
+        fireEvent.click(tab(/^鉄骨/));
+        expect(tab(/^鉄骨/)).toHaveAttribute('aria-selected', 'true');
+        expect(inBand().getByRole('tabpanel')).toHaveTextContent(
+            '符号表で鉄骨の部材になっている符号です。型枠の対象外として、部材にしていません。型枠が要る部材なら「足す」で部材にできます');
+        expect(tableRows()).toEqual([['▸SG1 ×2', STEEL_TEXT, '2 か所', '足す']]);
+        expect(inBand().queryByRole('button', { name: /対象外にする/ })).toBeNull();
+        // 位置ごとの一覧を開いても、1 か所だけ対象外にする操作は出さない
+        fireEvent.click(button('SG1 の位置ごとの一覧'));
+        expect(inBand().queryByRole('button', { name: /対象外にする/ })).toBeNull();
+        // 原図の印は、鉄骨の符号だけ
+        expect(drawing()).toHaveAttribute('data-kind', 'steel');
+        expect(drawing()).toHaveAttribute('data-missing', 'SG1@0.7 SG1@0.8');
+
+        // 鉄骨の符号も、種類を選んで部材として足せる
+        fireEvent.click(button('SG1 を足す'));
+        expect(inBand().getByRole('combobox', { name: 'SG1 の種類' })).toHaveValue('GIR');
+        fireEvent.click(button('2 か所とも足す'));
+        await settle();
+        expect(mocks.create).toHaveBeenCalledTimes(2);
+        expect(mocks.create.mock.calls.map(call => call[1])).toEqual([
+            { type: 'GIR', name: 'SG1', width: null, depth: null, height: null, pos_x: 14, pos_y: 9, pos_z: 0 },
+            { type: 'GIR', name: 'SG1', width: null, depth: null, height: null, pos_x: 16, pos_y: 9, pos_z: 0 },
+        ]);
+    });
+
+    it('表示を切り替えると、原図の印はその表示の項目だけになる。閉じると「決めるもの」へ戻る', async () => {
+        await show();
+        openBand();
+        fireEvent.click(tab(/^対象外にしたもの/));
+        expect(drawing()).toHaveAttribute('data-kind', 'dismissed');
+        expect(drawing()).toHaveAttribute('data-missing', 'B5@0.21 B5@0.22 C9@0.25');
+        fireEvent.click(tab(/^決めるもの/));
+        expect(drawing()).toHaveAttribute('data-kind', 'decide');
+        expect(drawing()).toHaveAttribute('data-missing', 'CS20@0.4 G1A@0.11 G1A@0.31 G1A@0.51');
+        fireEvent.click(tab(/^鉄骨/));
+        fireEvent.click(button('部材になっていない符号を閉じる'));
+        expect(drawing()).toHaveAttribute('data-kind', 'decide');
+        expect(drawing()).toHaveAttribute('data-missing', 'CS20@0.4 G1A@0.11 G1A@0.31 G1A@0.51');
+        // 開き直すと、選んでいた表示のまま
+        openBand();
+        expect(tab(/^鉄骨/)).toHaveAttribute('aria-selected', 'true');
+        expect(drawing()).toHaveAttribute('data-kind', 'steel');
+    });
+
+    it('矢印キーでも表示を切り替えられる', async () => {
+        await show();
+        openBand();
+        fireEvent.keyDown(tab(/^決めるもの/), { key: 'ArrowRight' });
+        expect(tab(/^鉄骨/)).toHaveAttribute('aria-selected', 'true');
+        fireEvent.keyDown(tab(/^鉄骨/), { key: 'ArrowLeft' });
+        fireEvent.keyDown(tab(/^決めるもの/), { key: 'ArrowLeft' });
+        expect(tab(/^対象外にしたもの/)).toHaveAttribute('aria-selected', 'true');
+    });
+});
+
+describe('行を押すと、その符号の位置が原図で分かる', () => {
+    it('行を押すと、その符号の位置すべてを原図へ渡す。位置ごとの一覧では 1 か所ずつ渡す', async () => {
+        await show();
+        openBand();
+        const select = button('G1A の位置を原図で示す');
+        expect(select).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(select);
+        expect(drawing()).toHaveAttribute('data-focus', 'G1A@0.11,0.21 G1A@0.31,0.21 G1A@0.51,0.21');
+        expect(select).toHaveAttribute('aria-pressed', 'true');
+        expect(select.closest('tr')).toHaveAttribute('aria-selected', 'true');
+        // 印は、選んでいる表示の項目のまま（絞り込まない）
+        expect(drawing()).toHaveAttribute('data-missing', 'CS20@0.4 G1A@0.11 G1A@0.31 G1A@0.51');
+
+        // 行を開くと、位置ごとの一覧が出る
+        const expand = button('G1A の位置ごとの一覧');
+        expect(expand).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(expand);
+        expect(expand).toHaveAttribute('aria-expanded', 'true');
+        expect(tableRows().slice(1, 4)).toEqual([
+            ['1 か所目', '', '東西 1 m・南北 2 m', 'この 1 か所だけ対象外にする'],
+            ['2 か所目', '', '東西 7 m・南北 2 m', 'この 1 か所だけ対象外にする'],
+            ['3 か所目', '', '東西 13 m・南北 2 m', 'この 1 か所だけ対象外にする'],
+        ]);
+        fireEvent.click(button('G1A の 2 か所目（東西 7 m・南北 2 m）を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', 'G1A@0.31,0.21');
+        expect(select).toHaveAttribute('aria-pressed', 'false');
+
+        // 別の行を押すと、そちらへ移る。同じ行をもう一度押すと外れる
+        fireEvent.click(button('CS20 の位置を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', 'CS20@0.4,0.6');
+        fireEvent.click(button('CS20 の位置を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', '');
+    });
+
+    it('符号を選ぶと部材の表の選択を外し、部材を選ぶと符号の選択を外す（原図が寄せる先は 1 つ）', async () => {
+        await show();
+        openBand();
+        const memberRow = document.querySelector('tr[data-review-row="g:COL|C1"]') as HTMLElement;
+        fireEvent.click(memberRow);
+        expect(memberRow).toHaveAttribute('aria-selected', 'true');
+
+        fireEvent.click(button('CS20 の位置を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', 'CS20@0.4,0.6');
+        expect(memberRow).toHaveAttribute('aria-selected', 'false');
+
+        fireEvent.click(memberRow);
+        expect(memberRow).toHaveAttribute('aria-selected', 'true');
+        expect(drawing()).toHaveAttribute('data-focus', '');
+    });
+
+    it('表示を切り替える・閉じると、選んだ位置は外れる', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A の位置を原図で示す'));
+        fireEvent.click(tab(/^鉄骨/));
+        expect(drawing()).toHaveAttribute('data-focus', '');
+        fireEvent.click(button('SG1 の位置を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', 'SG1@0.7,0.9 SG1@0.8,0.9');
+        fireEvent.click(button('部材になっていない符号を閉じる'));
+        expect(drawing()).toHaveAttribute('data-focus', '');
+    });
+});
+
+describe('足す（部材にする）', () => {
+    it('種類と面ごとの区分を選んで、その符号の位置すべてに部材を足す', async () => {
+        const created = [1, 7, 13].map((x, index) => ({ ...girder, id: `n${index}`, pos_x: x, pos_y: 2 }));
+        mocks.list.mockResolvedValue({ data: { members: [column, girder, ...created] } });
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+
+        // 区分の一覧は、ここで初めて読む（既存の読み出しを使う）
+        expect(mocks.classesGet).toHaveBeenCalledTimes(1);
+        expect(mocks.classesGet).toHaveBeenCalledWith('p1');
+        await settle();
+        const form = within(inBand().getByRole('group', { name: 'G1A を部材として足す' }));
+        // 種類の既定は項目の種類。選択肢は製品の部材の種類
+        const type = form.getByRole('combobox', { name: 'G1A の種類' }) as HTMLSelectElement;
+        expect(type).toHaveValue('GIR');
+        expect(Array.from(type.options).map(option => option.textContent)).toEqual([
+            '柱', '大梁', '小梁', '壁', 'スラブ', '階段', '基礎', '地中梁', '擁壁', 'パラペット', 'ピット', '土間', '庇', '手摺壁',
+            '溝型枠', '釜場型枠', '人通孔型枠', '床段差型枠', 'ラス型枠', '打継止め型枠', 'スラブ打継型枠', 'その他',
+        ]);
+        // 区分の既定は「指定なし」。選択肢は案件の区分
+        const side = form.getByRole('combobox', { name: 'G1A の側面の区分' }) as HTMLSelectElement;
+        const bottom = form.getByRole('combobox', { name: 'G1A の底面の区分' }) as HTMLSelectElement;
+        expect(side).toHaveValue('');
+        expect(bottom).toHaveValue('');
+        expect(Array.from(bottom.options).map(option => option.textContent))
+            .toEqual(['指定なし（決まり・既定に従う）', '普通型枠', '打放型枠', 'フェローデッキ']);
+        expect(form.getByText(/種類は符号表から入れています/)).toBeInTheDocument();
+        expect(form.getByText(/寸法は同じ符号の部材と同じにします/)).toBeInTheDocument();
+
+        fireEvent.change(type, { target: { value: 'BEM' } });
+        fireEvent.change(side, { target: { value: 'EXPOSED' } });
+        fireEvent.change(bottom, { target: { value: 'FERRO_DECK' } });
+        mocks.review.mockResolvedValue(review({ missing_symbols: [CS20, ...SG1] }));
+        fireEvent.click(form.getByRole('button', { name: '3 か所とも足す' }));
+        await settle();
+
+        // 名前＝符号、寸法は同じ符号の部材から、位置は符号のある所。選んだ種類と区分を付ける
+        const dimensions = { width: 6, depth: 0.4, height: 0.7, pos_z: 2.65 };
+        expect(mocks.create.mock.calls).toEqual([
+            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 1, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
+            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 7, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
+            ['f1', { type: 'BEM', name: 'G1A', ...dimensions, pos_x: 13, pos_y: 2, side_class: 'EXPOSED', bottom_class: 'FERRO_DECK' }],
+        ]);
+        // 足した部材を表に出す（サーバーの一覧を読み直して、ストアへ渡す）
+        expect(mocks.list).toHaveBeenCalledWith('f1');
+        const setFloorMembers = mocks.state.setFloorMembers as ReturnType<typeof vi.fn>;
+        expect(setFloorMembers).toHaveBeenCalledTimes(1);
+        expect(setFloorMembers).toHaveBeenCalledWith('f1', [column, girder, ...created]);
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('G1A を 3 か所足しました。位置と寸法を確かめてください', { position: 'bottom-left' });
+        expect(mocks.notify).not.toHaveBeenCalled();
+        // 終わったら読取確認を読み直す（足した符号は一覧から消える）。帯は開いたまま
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(tableRows()).toEqual([['CS20', NOT_IN_SCHEDULE_TEXT, '東西 4 m・南北 5.5 m', '足す対象外にする']]);
+        expect(inBand().queryByRole('group', { name: 'G1A を部材として足す' })).toBeNull();
+    });
+
+    it('区分が「指定なし」のままなら、区分は送らない。1 か所だけの符号は「1 か所を足す」', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        const form = within(inBand().getByRole('group', { name: 'CS20 を部材として足す' }));
+        expect(form.getByRole('combobox', { name: 'CS20 の種類' })).toHaveValue('SLB');
+        expect(form.getByText(/種類は符号の頭文字から入れています。確かめてください/)).toBeInTheDocument();
+        expect(form.getByText(/寸法は空のまま足します/)).toBeInTheDocument();
+        fireEvent.click(form.getByRole('button', { name: '1 か所を足す' }));
+        await settle();
+        expect(mocks.create.mock.calls).toEqual([
+            ['f1', { type: 'SLB', name: 'CS20', width: null, depth: null, height: null, pos_x: 4, pos_y: 5.5, pos_z: 0 }],
+        ]);
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('CS20 を 1 か所足しました。位置と寸法を確かめてください', { position: 'bottom-left' });
+    });
+
+    it('種類を決められなかった符号は、選び直しを求める（注意の色）', async () => {
+        mocks.review.mockResolvedValue(review({ missing_symbols: [label('TC', { type: 'BEM', type_source: null })] }));
+        await show();
+        openBand();
+        fireEvent.click(button('TC を足す'));
+        const note = inBand().getByText('種類を決められませんでした。選び直してください');
+        expect(note).toHaveClass('text-amber-300');
+    });
+
+    it('「やめる」で入力を閉じる（何も送らない）。入力は 1 度に 1 行だけ', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        expect(inBand().getByRole('group', { name: 'G1A を部材として足す' })).toBeInTheDocument();
+        fireEvent.click(button('CS20 を対象外にする'));
+        expect(inBand().queryByRole('group', { name: 'G1A を部材として足す' })).toBeNull();
+        expect(inBand().getByRole('group', { name: 'CS20 を対象外にする理由と範囲' })).toBeInTheDocument();
+        fireEvent.click(button('やめる'));
+        expect(inBand().queryByRole('group')).toBeNull();
+        expect(mocks.create).not.toHaveBeenCalled();
+        expect(mocks.dismiss).not.toHaveBeenCalled();
+    });
+
+    it('途中で断られたら、そこで止めて、足せた数と失敗を知らせる（足せた分は表に出す）', async () => {
+        const refused = { response: { status: 409, data: { error: { code: 'CONFLICT', message: '承認済みのため変更できません' } } } };
+        mocks.create
+            .mockResolvedValueOnce({ data: { ...girder, id: 'n0' } })
+            .mockRejectedValueOnce(refused);
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        fireEvent.click(button('3 か所とも足す'));
+        await settle();
+
+        // 2 か所目で止める（3 か所目は送らない）
+        expect(mocks.create).toHaveBeenCalledTimes(2);
+        expect(mocks.notify).toHaveBeenCalledTimes(1);
+        expect(mocks.notify).toHaveBeenCalledWith(refused, {
+            fallback: '部材を追加できませんでした',
+            prefix: 'G1A は 1 か所を足しました。残りの 2 か所は足せませんでした: ',
+        });
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        // 足せた 1 か所は表に出し、読取確認も読み直す
+        expect(mocks.list).toHaveBeenCalledTimes(1);
+        expect(mocks.state.setFloorMembers).toHaveBeenCalledTimes(1);
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        // 入力は開いたまま（残りをやり直せる）
+        expect(inBand().getByRole('group', { name: 'G1A を部材として足す' })).toBeInTheDocument();
+    });
+
+    it('1 か所も足せなかった時は、失敗だけを知らせる（表も読取確認も読み直さない）', async () => {
+        const refused = { response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: '型枠の区分は、この案件の区分の一覧から選んでください' } } } };
+        mocks.create.mockRejectedValue(refused);
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        fireEvent.click(button('3 か所とも足す'));
+        await settle();
+        expect(mocks.create).toHaveBeenCalledTimes(1);
+        expect(mocks.notify).toHaveBeenCalledWith(refused, { fallback: '部材を追加できませんでした', prefix: '' });
+        expect(mocks.list).not.toHaveBeenCalled();
+        expect(mocks.state.setFloorMembers).not.toHaveBeenCalled();
+        expect(mocks.review).toHaveBeenCalledTimes(1);
+    });
+
+    it('足した部材の一覧を読み直せなかった時も、読取確認は読み直す（同じ符号を二度足させない）', async () => {
+        mocks.list.mockRejectedValue(new Error('offline'));
+        mocks.review.mockResolvedValueOnce(review()).mockResolvedValue(review({ missing_symbols: [...G1A, ...SG1] }));
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を足す'));
+        await settle();
+        fireEvent.click(button('1 か所を足す'));
+        await settle();
+        expect(mocks.notify).toHaveBeenCalledWith(expect.any(Error), {
+            message: '部材は足しましたが、表を読み直せませんでした。画面を読み込み直してください',
+        });
+        expect(mocks.state.setFloorMembers).not.toHaveBeenCalled();
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(inBand().queryByRole('button', { name: 'CS20 を足す' })).toBeNull();
+    });
+
+    it('「区分を足す…」で型枠の区分と範囲の画面を開き、閉じたら区分の選択肢を読み直す', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        expect(mocks.classesGet).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(button('区分を足す…'));
+        const dialog = within(screen.getByRole('dialog', { name: '型枠の区分と範囲' }));
+        await settle();
+        expect(mocks.classesGet).toHaveBeenCalledTimes(2);
+
+        // 画面で区分を足した後（保存済み）に閉じる → 選択肢に出る
+        mocks.classesGet.mockResolvedValue(faceClasses([{ ...FERRO_DECK, code: 'FLAT_DECK', name: 'フラットデッキ' }]));
+        fireEvent.click(dialog.getByRole('button', { name: '閉じる' }));
+        expect(screen.queryByRole('dialog')).toBeNull();
+        await settle();
+        expect(mocks.classesGet).toHaveBeenCalledTimes(3);
+        const bottom = inBand().getByRole('combobox', { name: 'G1A の底面の区分' }) as HTMLSelectElement;
+        expect(Array.from(bottom.options).map(option => option.textContent))
+            .toEqual(['指定なし（決まり・既定に従う）', '普通型枠', '打放型枠', 'フェローデッキ', 'フラットデッキ']);
+        // 入力は開いたまま、続けて足せる
+        fireEvent.change(bottom, { target: { value: 'FLAT_DECK' } });
+        fireEvent.click(button('3 か所とも足す'));
+        await settle();
+        expect(mocks.create).toHaveBeenCalledTimes(3);
+        expect(mocks.create.mock.calls[0][1]).toMatchObject({ bottom_class: 'FLAT_DECK' });
+        expect(mocks.create.mock.calls[0][1]).not.toHaveProperty('side_class');
+    });
+
+    it('区分の一覧を読めなかった時は知らせ、読み込み直せる（区分なしでは足せる）', async () => {
+        mocks.classesGet.mockRejectedValueOnce(new Error('offline'));
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を足す'));
+        await settle();
+        const form = within(inBand().getByRole('group', { name: 'G1A を部材として足す' }));
+        expect(form.getByRole('alert')).toHaveTextContent('型枠の区分の一覧を読み込めませんでした');
+        expect(form.getByRole('button', { name: '3 か所とも足す' })).toBeEnabled();
+        fireEvent.click(form.getByRole('button', { name: '読み込み直す' }));
+        await settle();
+        expect(form.queryByRole('alert')).toBeNull();
+        expect(Array.from((form.getByRole('combobox', { name: 'G1A の側面の区分' }) as HTMLSelectElement).options)).toHaveLength(4);
+    });
+});
+
+describe('対象外にする・戻す', () => {
+    it('複数ある符号は、理由を付けて、この階の同じ符号をまとめて対象外にする（既定）', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を対象外にする'));
+        const form = within(inBand().getByRole('group', { name: 'G1A を対象外にする理由と範囲' }));
+        // 理由の既定は、理由の種類ごとの文
+        const reason = form.getByRole('textbox', { name: 'G1A を対象外にする理由' });
+        expect(reason).toHaveValue('この位置には部材を作らない');
+        const scope = form.getByRole('combobox', { name: 'G1A を対象外にする範囲' }) as HTMLSelectElement;
+        expect(scope).toHaveValue('all');
+        expect(Array.from(scope.options).map(option => option.textContent)).toEqual([
+            'この階の同じ符号すべて（3 か所）',
+            '1 か所目だけ（東西 1 m・南北 2 m）', '2 か所目だけ（東西 7 m・南北 2 m）', '3 か所目だけ（東西 13 m・南北 2 m）',
+        ]);
+        const confirm = form.getByRole('button', { name: '3 か所とも対象外にする' });
+        expect(confirm).toBeEnabled();
+        // 理由が空では確定できない
+        fireEvent.change(reason, { target: { value: '  ' } });
+        expect(confirm).toBeDisabled();
+        expect(confirm).toHaveAttribute('title', '理由を入れると対象外にできます');
+        fireEvent.click(confirm);
+        expect(mocks.dismiss).not.toHaveBeenCalled();
+
+        fireEvent.change(reason, { target: { value: ' 断面図の符号 ' } });
+        mocks.review.mockResolvedValue(review({
+            missing_symbols: [CS20, ...SG1],
+            dismissed_symbols: [...DISMISSED, ...G1A.map(item => dismissed('G1A', { ...item, dismissed_id: 'd9', dismissed_reason: '断面図の符号' }))],
+        }));
+        fireEvent.click(confirm);
+        await settle();
+
+        expect(mocks.dismiss).toHaveBeenCalledTimes(1);
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', { symbol: 'G1A', reason: '断面図の符号', all_same_symbol: true });
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('G1A を 3 か所とも対象外にしました', { position: 'bottom-left' });
+        // 待たずに読み直す。部材は変えていないので、原図は出したまま
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(drawing()).toHaveAttribute('data-image', 'drawing-1');
+        expect(tableRows()).toEqual([['CS20', NOT_IN_SCHEDULE_TEXT, '東西 4 m・南北 5.5 m', '足す対象外にする']]);
+        expect(inBand().getAllByRole('tab').map(item => item.textContent)).toEqual(['決めるもの 1 か所', '鉄骨 2 か所', '対象外にしたもの 6 か所']);
+        expect(inBand().queryByRole('group')).toBeNull();
+    });
+
+    it('複数ある符号のうち 1 か所だけを対象外にできる（位置ごとの一覧から）', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A の位置ごとの一覧'));
+        fireEvent.click(button('G1A の 2 か所目（東西 7 m・南北 2 m）のこの 1 か所だけ対象外にする'));
+        const form = within(inBand().getByRole('group', { name: 'G1A を対象外にする理由と範囲' }));
+        expect(form.getByRole('combobox', { name: 'G1A を対象外にする範囲' })).toHaveValue('G1A@0.31,0.21');
+        expect(form.getByRole('textbox', { name: 'G1A を対象外にする理由' })).toHaveValue('この位置には部材を作らない');
+        fireEvent.click(form.getByRole('button', { name: 'この 1 か所を対象外にする' }));
+        await settle();
+        // 1 か所だけの時は、その項目の page_x・page_y を送る
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
+            symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: false, page_x: 0.31, page_y: 0.21,
+        });
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('G1A の 1 か所を対象外にしました', { position: 'bottom-left' });
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+    });
+
+    it('打った理由を残したまま、範囲だけを選び直せる', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('G1A を対象外にする'));
+        fireEvent.change(inBand().getByRole('textbox', { name: 'G1A を対象外にする理由' }), { target: { value: '凡例の符号' } });
+        fireEvent.click(button('G1A の位置ごとの一覧'));
+        fireEvent.click(button('G1A の 3 か所目（東西 13 m・南北 2 m）のこの 1 か所だけ対象外にする'));
+        expect(inBand().getByRole('textbox', { name: 'G1A を対象外にする理由' })).toHaveValue('凡例の符号');
+        fireEvent.click(button('この 1 か所を対象外にする'));
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
+            symbol: 'G1A', reason: '凡例の符号', all_same_symbol: false, page_x: 0.51, page_y: 0.21,
+        });
+        // 範囲の選択で「すべて」に戻すこともできる
+        fireEvent.click(button('G1A を対象外にする'));
+        fireEvent.change(inBand().getByRole('combobox', { name: 'G1A を対象外にする範囲' }), { target: { value: 'G1A@0.11,0.21' } });
+        expect(button('この 1 か所を対象外にする')).toBeEnabled();
+        fireEvent.change(inBand().getByRole('combobox', { name: 'G1A を対象外にする範囲' }), { target: { value: 'all' } });
+        expect(button('3 か所とも対象外にする')).toBeEnabled();
+    });
+
+    it('1 か所だけの行は、範囲の選択を出さず、その 1 か所を対象外にする', async () => {
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        const form = within(inBand().getByRole('group', { name: 'CS20 を対象外にする理由と範囲' }));
+        expect(form.queryByRole('combobox')).toBeNull();
+        expect(form.getByRole('textbox', { name: 'CS20 を対象外にする理由' })).toHaveValue('部材の符号ではない（注記・凡例）');
+        fireEvent.click(form.getByRole('button', { name: 'この 1 か所を対象外にする' }));
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledWith('f1', {
+            symbol: 'CS20', reason: '部材の符号ではない（注記・凡例）', all_same_symbol: false, page_x: 0.4, page_y: 0.6,
+        });
+    });
+
+    it('「対象外にしたもの」の表示は、符号・数・理由を出し、「戻す」で戻せる', async () => {
+        await show();
+        openBand();
+        fireEvent.click(tab(/^対象外にしたもの/));
+        expect(inBand().getAllByRole('columnheader').map(cell => cell.textContent)).toEqual(['符号', '対象外にした理由', '位置', '']);
+        expect(tableRows()).toEqual([
+            ['▸B5 ×2', '部材の符号ではない（注記・凡例）', '2 か所（まとめて対象外）', '戻す'],
+            ['C9', 'この位置には部材を作らない', '東西 5 m・南北 7 m', '戻す'],
+        ]);
+        expect(inBand().queryByRole('button', { name: /を足す$/ })).toBeNull();
+
+        mocks.review.mockResolvedValue(review({
+            missing_symbols: [CS20, ...G1A, ...SG1, label('B5', { x: 2, y: 8, page_x: 0.21, page_y: 0.81 }), label('B5', { x: 3, y: 8, page_x: 0.22, page_y: 0.81 })],
+            dismissed_symbols: [DISMISSED[2]],
+        }));
+        fireEvent.click(button('B5 を戻す'));
+        await settle();
+        expect(mocks.restore).toHaveBeenCalledTimes(1);
+        expect(mocks.restore).toHaveBeenCalledWith('f1', 'd1');
+        expect(mocks.toastSuccess).toHaveBeenCalledWith('B5 を戻しました', { position: 'bottom-left' });
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+        expect(tableRows()).toEqual([['C9', 'この位置には部材を作らない', '東西 5 m・南北 7 m', '戻す']]);
+        expect(inBand().getAllByRole('tab').map(item => item.textContent)).toEqual(['決めるもの 6 か所', '鉄骨 2 か所', '対象外にしたもの 1 か所']);
+
+        // 1 か所だけ対象外にした行は、位置つきの名前で戻せる
+        fireEvent.click(button('C9（東西 5 m・南北 7 m）を戻す'));
+        await settle();
+        expect(mocks.restore).toHaveBeenLastCalledWith('f1', 'd2');
+    });
+
+    it('一覧が古くて断られた時（その符号・その印がもう無い）は、知らせて読み直す', async () => {
+        const stale = { response: { status: 422, data: { error: { code: 'VALIDATION_ERROR', message: 'この符号は、部材になっていない符号の一覧にありません（画面を読み直してください）' } } } };
+        mocks.dismiss.mockRejectedValueOnce(stale);
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        fireEvent.click(button('この 1 か所を対象外にする'));
+        await settle();
+        expect(mocks.notify).toHaveBeenCalledWith(stale, { fallback: '対象外にできませんでした' });
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.review).toHaveBeenCalledTimes(2);
+
+        const gone = { response: { status: 404, data: { error: { code: 'NOT_FOUND', message: '対象外の印が見つかりません（画面を読み直してください）' } } } };
+        mocks.restore.mockRejectedValueOnce(gone);
+        fireEvent.click(tab(/^対象外にしたもの/));
+        fireEvent.click(button('B5 を戻す'));
+        await settle();
+        expect(mocks.notify).toHaveBeenLastCalledWith(gone, { fallback: '対象外を戻せませんでした' });
+        expect(mocks.review).toHaveBeenCalledTimes(3);
+    });
+
+    it('通信の失敗は知らせるだけ（一覧も入力も残す）', async () => {
+        const offline = new Error('Network Error');
+        mocks.dismiss.mockRejectedValueOnce(offline);
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        fireEvent.click(button('この 1 か所を対象外にする'));
+        await settle();
+        expect(mocks.notify).toHaveBeenCalledWith(offline, { fallback: '対象外にできませんでした' });
+        expect(mocks.review).toHaveBeenCalledTimes(1);
+        expect(inBand().getByRole('group', { name: 'CS20 を対象外にする理由と範囲' })).toBeInTheDocument();
+        expect(button('この 1 か所を対象外にする')).toBeEnabled();
+    });
+});
+
+describe('処理中・読み直しの間・承認済みの案件', () => {
+    it('処理中は操作を止める（同じ符号を二度送らない）', async () => {
+        const pending = deferred<{ dismissed: object }>();
+        mocks.dismiss.mockReturnValueOnce(pending.promise);
+        await show();
+        openBand();
+        fireEvent.click(button('CS20 を対象外にする'));
+        const confirm = button('この 1 か所を対象外にする');
+        fireEvent.click(confirm);
+        await settle();
+
+        expect(band()).toHaveTextContent('処理しています…');
+        expect(confirm).toBeDisabled();
+        fireEvent.click(confirm);
+        for (const name of ['G1A を足す', 'G1A を対象外にする', 'CS20 を足す', 'CS20 を対象外にする', 'やめる']) {
+            expect(button(name)).toBeDisabled();
+        }
+        expect(inBand().getByRole('textbox', { name: 'CS20 を対象外にする理由' })).toBeDisabled();
+
+        await act(async () => { pending.resolve({ dismissed: { id: 'd9' } }); });
+        await settle();
+        expect(mocks.dismiss).toHaveBeenCalledTimes(1);
+        expect(band()).not.toHaveTextContent('処理しています…');
+        expect(button('G1A を足す')).toBeEnabled();
+    });
+
+    it('読み直しの間は、直前の一覧を出したまま操作を止める（帯を畳まない・消さない）', async () => {
+        const reloading = deferred<ReadingReviewData>();
+        await show();
+        openBand();
+        fireEvent.click(tab(/^対象外にしたもの/));
+        mocks.review.mockReturnValueOnce(reloading.promise);
+        fireEvent.click(button('B5 を戻す'));
+        await settle();
+
+        // 読み直しの応答を待っている間
+        expect(band()).toHaveTextContent('読み直しています…');
+        expect(tableRows()).toHaveLength(2);
+        expect(button('B5 を戻す')).toBeDisabled();
+        expect(button('C9（東西 5 m・南北 7 m）を戻す')).toBeDisabled();
+
+        await act(async () => { reloading.resolve(review({ dismissed_symbols: [DISMISSED[2]] })); });
+        expect(band()).not.toHaveTextContent('読み直しています…');
+        expect(tableRows()).toHaveLength(1);
+        expect(button('C9（東西 5 m・南北 7 m）を戻す')).toBeEnabled();
+        expect(tab(/^対象外にしたもの/)).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('部材が変わって検査を読み直している間も、帯は直前の一覧のまま開いている', async () => {
+        const ui = await show();
+        openBand();
+        const next = deferred<ReadingReviewData>();
+        mocks.review.mockReturnValueOnce(next.promise);
+        // 部材が変わる（足した・直した）→ 検査の結果はいったん消える
+        state([column, girder, { ...girder, id: 'n0', pos_x: 1, pos_y: 2 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        expect(drawing()).toHaveAttribute('data-image', '');
+        expect(band()).toHaveTextContent('読み直しています…');
+        expect(tableRows()).toHaveLength(2);
+        expect(button('G1A を足す')).toBeDisabled();
+
+        await tick();
+        await act(async () => { next.resolve(review({ missing_symbols: [CS20, G1A[1], G1A[2], ...SG1] })); });
+        expect(band()).not.toHaveTextContent('読み直しています…');
+        expect(tableRows()[0]).toEqual(['▸G1A ×2', NOT_READ_TEXT, '2 か所', '足す対象外にする']);
+        expect(button('G1A を足す')).toBeEnabled();
+    });
+
+    it('検査の結果を読めなかった時は、帯を出さない（古い一覧を出し続けない）', async () => {
+        const ui = await show();
+        openBand();
+        mocks.review.mockRejectedValueOnce(new Error('offline'));
+        state([column, { ...girder, width: 7 }]);
+        ui.rerender(<ReadingReview projectId="p1" />);
+        await tick();
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        expect(mocks.notify).toHaveBeenCalledWith(expect.any(Error), { fallback: '検査の結果を読めませんでした' });
+    });
+
+    it('階を変えると、帯は閉じた状態に戻る（前の階の一覧は出さない）', async () => {
+        const ui = await show();
+        openBand();
+        fireEvent.click(tab(/^鉄骨/));
+        mocks.state = {
+            ...mocks.state,
+            currentProject: { id: 'p1', name: 'p1', floors: [{ id: 'f1', name: '1F', members: [column, girder] }, { id: 'f2', name: '2F', members: [column] }] },
+            currentFloorId: 'f2',
+        };
+        mocks.review.mockResolvedValue(review({ missing_symbols: [CS20], dismissed_symbols: [] }));
+        ui.rerender(<ReadingReview projectId="p1" />);
+        expect(screen.queryByRole('region', { name: '部材になっていない符号' })).toBeNull();
+        await tick();
+        expect(mocks.review).toHaveBeenLastCalledWith('f2');
+        expect(band()).toHaveTextContent('決めるもの 1 か所・鉄骨 0 か所（型枠の対象外）・対象外にしたもの 0 か所');
+        expect(button('部材になっていない符号を開く')).toHaveAttribute('aria-expanded', 'false');
+        expect(drawing()).toHaveAttribute('data-kind', 'decide');
+    });
+
+    it('承認（確定）済みの案件では、一覧は見られるが操作できない', async () => {
+        state([column, girder], { status: 'approved' });
+        await show();
+        openBand();
+        for (const name of ['G1A を足す', 'G1A を対象外にする', 'CS20 を足す', 'CS20 を対象外にする']) {
+            expect(button(name)).toBeDisabled();
+            expect(button(name)).toHaveAttribute('title', '承認（確定）済みの案件は変更できません');
+        }
+        fireEvent.click(tab(/^対象外にしたもの/));
+        expect(button('B5 を戻す')).toBeDisabled();
+        // 位置は見られる
+        fireEvent.click(button('B5 の位置を原図で示す'));
+        expect(drawing()).toHaveAttribute('data-focus', 'B5@0.21,0.81 B5@0.22,0.81');
+    });
+});

@@ -10,6 +10,11 @@
  * - 断面リストの備考から出た候補は「採用する」で一覧と決まりに入る（これも保存するまで効かない）
  * - 検査はサーバーが行う。断られた理由（422 の日本語の文）をそのまま見せ、編集の内容は残す
  * - 承認（確定）済みの案件はサーバーが 409 で断る。最初から編集できなくする
+ * - 保存には、読んだ時点の版（revision）を添える。ほかの画面が先に保存していた時（409・FACE_CLASSES_CHANGED）は、
+ *   編集の内容を残したまま知らせ、読み直すかどうかを人が決める（読み直すと、未保存の変更は消える）
+ * - 決まりの階から、案件にもう無い階は読み込みの時に外す。階が 1 つも残らない決まりは、黙って「すべての階」に
+ *   広げず、階を選ぶか「すべて」を選ぶまで保存させない
+ * - 決まりの行に、保存してある決まりで区分が決まる部材の数を出す（編集中の決まりは、保存すると出る）
  * - 1 画面に収め、スクロールは左右のパネルの中だけ（1366×900・1920×900）
  * - 決まりの札は「面・区分・通り芯の範囲・符号」の段と「階・部材の種類」の段。階と種類は、選んでも幅の
  *   変わらない札（先頭の「すべて」＝何も選んでいない状態）にして、押すたびに欄の位置が動かないようにしている
@@ -28,16 +33,23 @@ import { faceClassesApi, type FaceClassFace, type FaceClassesResponse, type Tota
 import {
     EMPTY_DRAFT, FACES, FACE_LABELS, TOTAL_KINDS, TOTAL_KIND_LABELS,
     addCustomClass, addPreset, addRule, adoptSuggestion, availablePresets, buildPayload, classUsage,
-    draftFromResponse, hasUnsavedChanges, moveRule, orderedMemberTypes, removalBlockedReason, removeClass,
-    removeRule, ruleSummary, suggestionSummary, toggleListValue, updateClass, updateRule, usageText,
-    visibleSuggestions, withGridEnd,
-    type FaceClassesDraft, type RuleDraft,
+    draftFromResponse, floorsLost, hasUnsavedChanges, moveRule, orderedMemberTypes, removalBlockedReason, removeClass,
+    removeRule, ruleEffectNote, ruleSummary, rulesWithSavedEffect, saveBlockedReason, suggestionSummary,
+    toggleListValue, updateClass, updateRule, usageText, visibleSuggestions, withGridEnd,
+    type FaceClassesDraft, type RuleDraft, type RulePatch,
 } from './faceClassesModel';
 import { shareFaceClasses } from './useFaceClasses';
 
 export const SAVED_MESSAGE = '型枠の区分と決まりを保存しました。内訳の行に反映されます';
+/** ほかの画面が先に保存していた時の知らせ（読み直すかどうかは人が決める） */
+export const CHANGED_ELSEWHERE_MESSAGE = 'ほかの画面で、この案件の型枠の区分・決まりが変更されています。'
+    + '読み直すと、この画面の未保存の変更は消えます';
+/** 選んでいた階がすべて削除された決まりに出す知らせ */
+export const FLOORS_LOST_MESSAGE = 'この決まりの階は削除されています。階を選び直してください';
 const LOAD_FAILED = '型枠の区分を読み込めませんでした';
 const SAVE_FAILED = '型枠の区分を保存できませんでした';
+// ほかの画面が先に保存していた時の 409 の符号（承認済みの案件の 409 は CONFLICT）
+const CHANGED_ELSEWHERE_CODE = 'FACE_CLASSES_CHANGED';
 
 interface FaceClassesDialogProps {
     projectId: string;
@@ -69,6 +81,13 @@ function statusOf(error: unknown): number | undefined {
     return (error as { response?: { status?: number } } | null | undefined)?.response?.status;
 }
 
+/** 誤りの応答 {"error": {"code", "message", "details"}} の code */
+function codeOf(error: unknown): string | undefined {
+    const data = (error as { response?: { data?: unknown } } | null | undefined)?.response?.data;
+    const code = (data as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+    return typeof code === 'string' ? code : undefined;
+}
+
 /** 選択肢に、今の値が無ければ足す（消えた通り芯・階・種類を指す決まりを、黙って別の値に見せない） */
 function withCurrent(options: string[], current: string[]): string[] {
     return [...options, ...current.filter(value => value && !options.includes(value))];
@@ -84,6 +103,11 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
     const [error, setError] = useState<string | null>(null);
     // サーバーに 409 で断られた（承認済みなど）。画面が知らなくても編集を止める
     const [refused, setRefused] = useState(false);
+    // ほかの画面が先に保存していて、保存を断られた（409・FACE_CLASSES_CHANGED）。変えられない案件とは扱わず、
+    // 編集の内容を残したまま、読み直すまで保存だけを止める（読んだ時点の版が古いので、何度送っても断られる）
+    const [changedElsewhere, setChangedElsewhere] = useState(false);
+    // 階を選び直していない決まりがあって、保存を止めた。理由の文は今の編集の内容から作るので、選び直すと消える
+    const [saveStopped, setSaveStopped] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
     // 候補が多い時に、全部を出しているか（はじめは先頭の数件だけ）
     const [allSuggestions, setAllSuggestions] = useState(false);
@@ -109,6 +133,9 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                 if (!active) return;
                 setServer(data);
                 setDraft(draftFromResponse(data));
+                // 読み直した内容は最新の版。前の内容について出していた「保存を止めた」「ほかの画面で変更された」は消す
+                setSaveStopped(false);
+                setChangedElsewhere(false);
                 shareFaceClasses(projectId, data);
             } catch (e) {
                 if (active) setLoadError(formatApiError(e, LOAD_FAILED));
@@ -129,19 +156,40 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
         setDraft(change);
     };
 
-    const save = async () => {
-        if (disabled || !dirty) return;
-        setBusy(true);
+    /** サーバーから読み直す（ほかの画面が先に保存していた時）。この画面の未保存の変更は消える */
+    const reload = () => {
+        setChangedElsewhere(false);
+        setSaveStopped(false);
         setError(null);
         setNotice(null);
+        setLoadAttempt(count => count + 1);
+    };
+
+    const save = async () => {
+        if (disabled || !dirty || changedElsewhere || server === null) return;
+        setError(null);
+        setNotice(null);
+        // 選んでいた階がすべて削除された決まりは、階を選び直すまで送らない（「すべての階」に広げない）
+        if (saveBlockedReason(draft) !== null) {
+            setSaveStopped(true);
+            return;
+        }
+        setSaveStopped(false);
+        setBusy(true);
         let data: FaceClassesResponse;
         try {
-            data = await faceClassesApi.put(projectId, buildPayload(draft));
+            // 読んだ時点の版を添える。ほかの画面が先に保存していれば、サーバーが 409 で断る
+            data = await faceClassesApi.put(projectId, { ...buildPayload(draft), expected_revision: server.revision });
         } catch (e) {
             if (!mounted.current) return;
-            // サーバーの理由をそのまま見せる。直して保存し直せるよう、編集の内容は残す
-            setError(formatApiError(e, SAVE_FAILED));
-            if (statusOf(e) === 409) setRefused(true);
+            if (statusOf(e) === 409 && codeOf(e) === CHANGED_ELSEWHERE_CODE) {
+                // 変えられない案件（承認済み）とは別。編集の内容を残し、読み直すかどうかは人が決める
+                setChangedElsewhere(true);
+            } else {
+                // サーバーの理由をそのまま見せる。直して保存し直せるよう、編集の内容は残す
+                setError(formatApiError(e, SAVE_FAILED));
+                if (statusOf(e) === 409) setRefused(true);
+            }
             setBusy(false);
             return;
         }
@@ -169,6 +217,11 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
     const floors = server?.floors ?? [];
     const summaryContext = { classes: draft.classes, floors };
     const savedCodes = saved.classes.map(item => item.code);
+    // 保存してある数（rule_effects）を今もそのまま出せる決まり（読み込んでから変えていないもの）
+    const withSavedEffect = useMemo(() => rulesWithSavedEffect(saved, draft), [saved, draft]);
+    // 保存を止めた理由（「決まり n」つき）。階を選び直すと消える
+    const stoppedReason = saveStopped ? saveBlockedReason(draft) : null;
+    const trashedInUse = draft.classes.some(item => item.members.trashed > 0);
 
     let statusText: string;
     if (loading) statusText = '区分と決まりを読み込んでいます…';
@@ -180,7 +233,11 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
     const ruleEditor = (rule: RuleDraft, index: number) => {
         const number = index + 1;
         const label = `決まり ${number}`;
-        const change = (patch: Partial<Omit<RuleDraft, 'id'>>) => edit(current => updateRule(current, rule.id, patch));
+        const change = (patch: RulePatch) => edit(current => updateRule(current, rule.id, patch));
+        // 選んでいた階がすべて削除された決まり。階を選ぶか「すべて」を選ぶまで、「すべて」を選んだ状態に見せない
+        const lost = floorsLost(rule);
+        // 保存してある決まりで区分が決まる部材の数（階を選び直すまでは、上の知らせだけを出す）
+        const effect = lost ? null : ruleEffectNote(rule.id, withSavedEffect, server?.rule_effects);
         const floorIds = withCurrent(floors.map(floor => floor.id), rule.floors);
         const types = orderedMemberTypes(withCurrent(server?.member_types ?? [], rule.types));
         const gridSelect = (axis: 'X' | 'Y', end: 0 | 1) => {
@@ -221,9 +278,33 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                     <span className="mt-0.5 shrink-0 rounded bg-gray-800 px-1.5 py-0.5 text-[11px] font-bold text-amber-200">
                         {label}
                     </span>
-                    <p className={`min-w-0 flex-1 text-sm leading-snug text-gray-100 ${KEEP_WORDS}`}>
-                        {ruleSummary(rule, summaryContext)}
-                    </p>
+                    <div className="min-w-0 flex-1">
+                        <p className={`text-sm leading-snug text-gray-100 ${KEEP_WORDS}`}>
+                            {ruleSummary(rule, summaryContext)}
+                        </p>
+                        {effect && (
+                            <p className={`mt-0.5 text-[11px] leading-snug ${KEEP_WORDS}`}>
+                                {effect.kind === 'unsaved' && (
+                                    <span className="text-gray-400">保存すると、当てはまる部材の数が出ます</span>
+                                )}
+                                {effect.kind === 'none' && (
+                                    <span className="text-amber-300">
+                                        当てはまる部材がありません（符号・階・種類を確かめてください）
+                                    </span>
+                                )}
+                                {effect.kind === 'counts' && (
+                                    <>
+                                        <span className="text-gray-300">この決まりで区分が決まる部材 {effect.decides} 件</span>
+                                        {effect.undecided > 0 && (
+                                            <span className="text-amber-300">
+                                                ・通り芯の範囲を判定できない部材 {effect.undecided} 件
+                                            </span>
+                                        )}
+                                    </>
+                                )}
+                            </p>
+                        )}
+                    </div>
                     <button type="button" aria-label={`${label} を上へ`} title="先に見る決まりにする（上のものほど強い）"
                         disabled={disabled || index === 0}
                         onClick={() => edit(current => moveRule(current, rule.id, -1))} className={SMALL_BUTTON}>
@@ -287,12 +368,14 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs text-gray-300">
                     <div role="group" aria-label={`${label} の階`} className="flex flex-wrap items-center gap-1.5">
                         <span>階</span>
-                        {chip('all', rule.floors.length === 0, 'すべて', `${label} の階 すべて`, () => change({ floors: [] }))}
+                        {chip('all', rule.floors.length === 0 && !lost, 'すべて', `${label} の階 すべて`, () => change({ floors: [] }))}
                         {floorIds.map(id => {
                             const name = floors.find(floor => floor.id === id)?.name ?? 'なくなった階';
                             return chip(id, rule.floors.includes(id), name, `${label} の階 ${name}`,
                                 () => change({ floors: toggleListValue(rule.floors, id) }));
                         })}
+                        {/* 階を消した後に残った決まり。どの階にも「すべて」にも印を付けずに、選び直しを求める */}
+                        {lost && <span role="alert" className="font-medium text-red-300">{FLOORS_LOST_MESSAGE}</span>}
                     </div>
                     <div role="group" aria-label={`${label} の部材の種類`} className="flex flex-wrap items-center gap-1.5">
                         <span>部材の種類</span>
@@ -478,6 +561,7 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                             「別の行にする」区分（デッキなど）は、内訳で在来型枠の合計と分けて出ます。
                             使われている区分は、その指定（部材の指定・決まり）を外すまで消せません。
                             「部材の指定」は、部材ごとの「側面の区分・底面の区分」でその区分を選んでいる数です。
+                            {trashedInUse && '「外した部材」（復元できる部材）が使っている区分は、部材を復元して区分の指定を外すと消せます。'}
                         </p>
                     </section>
 
@@ -520,13 +604,25 @@ export function FaceClassesDialog({ projectId, approved = false, onClose, onSave
                         <p role="status" className={dirty ? 'text-sky-200' : notice ? 'text-emerald-300' : 'text-gray-300'}>
                             {statusText}
                         </p>
-                        {error && <p role="alert" className="mt-1 whitespace-pre-wrap text-red-300">{error}</p>}
+                        {(error ?? stoppedReason) && (
+                            <p role="alert" className="mt-1 whitespace-pre-wrap text-red-300">{error ?? stoppedReason}</p>
+                        )}
+                        {/* ほかの画面が先に保存していた。編集の内容は残っているので、読み直す前に見比べられる */}
+                        {changedElsewhere && (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <p role="alert" className="text-amber-200">{CHANGED_ELSEWHERE_MESSAGE}</p>
+                                <button type="button" onClick={reload} disabled={busy || loading} className={SMALL_BUTTON}>
+                                    読み直す
+                                </button>
+                            </div>
+                        )}
                     </div>
                     <button type="button" onClick={onClose} disabled={busy}
                         className="rounded bg-gray-800 px-3 py-1.5 text-xs text-gray-200 hover:bg-gray-700 disabled:opacity-40">
                         閉じる
                     </button>
-                    <button type="button" onClick={() => void save()} disabled={disabled || !dirty}
+                    <button type="button" onClick={() => void save()} disabled={disabled || !dirty || changedElsewhere}
+                        title={changedElsewhere ? 'ほかの画面の変更を読み直してから、もう一度変更して保存してください' : undefined}
                         className="rounded bg-emerald-700 px-4 py-1.5 text-sm font-bold text-white hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-40">
                         {busy ? '保存しています…' : '保存'}
                     </button>

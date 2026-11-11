@@ -3,25 +3,29 @@
  *
  * 固定する仕様:
  *   - 保存する内容は、足した区分だけ（最初からある 2 つは送らない）と、決まりの全部。空の条件はキーごと落とす
- *   - 区分を足す（よく使う区分・自由な名前。コードは CUSTOM_1・CUSTOM_2…で重ならない）
- *   - 使われている区分（部材の指定・決まり）と、最初からある区分は消せない
+ *   - 区分を足す（よく使う区分・自由な名前。コードは CUSTOM_ ＋ 乱数の 8 文字で、消した後も使い回されない）
+ *   - 使われている区分（部材の指定・決まり・外した部材）と、最初からある区分は消せない
  *   - 決まりは足す・消す・並べ替える（上から順に、最初に当てはまったものが効く）
+ *   - 案件にもう無い階は決まりから外す。階が 1 つも残らない決まりは「すべての階」に広げず、保存を止める
+ *   - 保存してある決まりの効き方（部材の数）は、変えていない決まりにだけ出す
  *   - 候補の採用は、区分（無ければ）と決まりを足す
  *   - 決まりの 1 行の説明
  * 期待値はすべて手書き（サーバーの契約 backend/tests/test_face_classes_api.py と同じ形）。
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FaceClassDefinition, FaceClassRule, FaceClassSuggestion, FaceClassesResponse } from '@/services/api';
 import {
+    CLASS_CODE_PATTERN,
     addCustomClass, addPreset, addRule, adoptSuggestion, availablePresets, buildPayload, classUsage,
-    draftFromResponse, hasUnsavedChanges, memberClassChoices, moveRule, orderedMemberTypes, parseNames,
-    removalBlockedReason, removeClass, removeRule, ruleSummary, suggestionSummary, toggleListValue,
+    draftFromResponse, floorsLost, hasUnsavedChanges, memberClassChoices, moveRule, orderedMemberTypes, parseNames,
+    removalBlockedReason, removeClass, removeRule, ruleEffectNote, ruleSummary, rulesWithSavedEffect,
+    saveBlockedReason, suggestionSummary, toggleListValue,
     updateClass, updateRule, usageText, visibleSuggestions, withGridEnd,
     type FaceClassesDraft, type RuleDraft,
 } from './faceClassesModel';
 
 const builtin = (code: string, name: string) => ({
-    code, name, total: 'conventional' as const, builtin: true, members: { side: 0, bottom: 0 }, rules: 0,
+    code, name, total: 'conventional' as const, builtin: true, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0,
 });
 const DECORATIVE: FaceClassDefinition = { code: 'DECORATIVE', name: '化粧打放型枠', total: 'conventional' };
 const FLAT_DECK: FaceClassDefinition = { code: 'FLAT_DECK', name: 'フラットデッキ', total: 'separate' };
@@ -54,11 +58,28 @@ function savedDraft(): FaceClassesDraft {
     return draftFromResponse(response({
         classes: [
             builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠'),
-            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 2 }, rules: 1 },
+            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 2, trashed: 0 }, rules: 1 },
         ],
         rules: [SAVED_RULE],
     }));
 }
+
+/** 足した区分のコードの形（CUSTOM_ ＋ 数字と英大文字 8 文字） */
+const CUSTOM_CODE = /^CUSTOM_[0-9A-Z]{8}$/;
+const customCodes = (draft: FaceClassesDraft) => draft.classes.filter(item => !item.builtin).map(item => item.code);
+/** 乱数が返すバイト列を順に決める（同じ値が出た時の引き直しを確かめるため） */
+function randomBytes(...fills: number[]) {
+    const spy = vi.spyOn(globalThis.crypto, 'getRandomValues');
+    for (const fill of fills) {
+        spy.mockImplementationOnce(<T extends ArrayBufferView | null>(array: T): T => {
+            if (array instanceof Uint8Array) array.fill(fill);
+            return array;
+        });
+    }
+    return spy;
+}
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 const rule = (overrides: Partial<RuleDraft> = {}): RuleDraft => ({
     id: 'r1', face: 'bottom', classCode: 'FERRO_DECK', floors: [], types: [], namesText: '',
@@ -123,37 +144,85 @@ describe('区分の一覧', () => {
         const start = draftFromResponse(response());
         const draft = addPreset(start, FERRO_DECK);
         expect(draft.classes.map(item => item.code)).toEqual(['NORMAL', 'EXPOSED', 'FERRO_DECK']);
-        expect(draft.classes[2]).toEqual({ ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0 } });
+        expect(draft.classes[2]).toEqual({ ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0, trashed: 0 } });
         expect(availablePresets(PRESETS, draft).map(item => item.code)).toEqual(['DECORATIVE', 'FLAT_DECK', 'INSULATION_FORM']);
         expect(addPreset(draft, FERRO_DECK)).toBe(draft);
         expect(buildPayload(draft).classes).toEqual([FERRO_DECK]);
     });
 
-    it('自由な名前の区分は CUSTOM_1・CUSTOM_2…と重ならないコードと名前で足す（合計の扱いは在来型枠の合計に入れる）', () => {
+    it('自由な名前の区分は、CUSTOM_ ＋ 数字と英大文字 8 文字のコードと、重ならない名前で足す（合計の扱いは在来型枠の合計に入れる）', () => {
         const one = addCustomClass(draftFromResponse(response()));
         const two = addCustomClass(one);
         expect(buildPayload(two).classes).toEqual([
-            { code: 'CUSTOM_1', name: '新しい区分 1', total: 'conventional' },
-            { code: 'CUSTOM_2', name: '新しい区分 2', total: 'conventional' },
+            { code: expect.stringMatching(CUSTOM_CODE), name: '新しい区分 1', total: 'conventional' },
+            { code: expect.stringMatching(CUSTOM_CODE), name: '新しい区分 2', total: 'conventional' },
         ]);
-        // サーバーが受けるコードの形
-        for (const item of buildPayload(two).classes) expect(item.code).toMatch(/^[A-Z][A-Z0-9_]{1,31}$/);
+        // サーバーが受けるコードの形（英大文字で始まる英大文字・数字・下線の 2〜32 文字）
+        expect(CLASS_CODE_PATTERN.source).toBe('^[A-Z][A-Z0-9_]{1,31}$');
+        for (const code of customCodes(two)) expect(code).toMatch(CLASS_CODE_PATTERN);
+        expect(new Set(customCodes(two)).size).toBe(2);
     });
 
-    it('消した番号を詰めて使わない（前の区分の単価が、新しい区分へ当たらないように）', () => {
-        const two = addCustomClass(addCustomClass(draftFromResponse(response())));
-        const removed = removeClass(two, 'CUSTOM_1');
-        expect(addCustomClass(removed).classes.map(item => item.code)).toEqual(['NORMAL', 'EXPOSED', 'CUSTOM_2', 'CUSTOM_3']);
-        // 保存済みで、この編集の中で消した区分のコードも使い回さない
-        const empty = removeClass(removed, 'CUSTOM_2');
-        expect(addCustomClass(empty, ['CUSTOM_1', 'CUSTOM_2']).classes[2].code).toBe('CUSTOM_3');
+    it('コードは乱数（crypto.getRandomValues）から作り、たくさん足しても編集中の一覧の中で重ならない', () => {
+        const random = vi.spyOn(globalThis.crypto, 'getRandomValues');
+        let draft = draftFromResponse(response());
+        for (let count = 0; count < 30; count += 1) draft = addCustomClass(draft);
+        expect(random).toHaveBeenCalledTimes(30);
+        const codes = customCodes(draft);
+        expect(codes).toHaveLength(30);
+        expect(new Set(codes).size).toBe(30);
+        for (const code of codes) {
+            expect(code).toMatch(CUSTOM_CODE);
+            expect(code).toMatch(CLASS_CODE_PATTERN);
+        }
+        // 連番ではない（消して保存した後に、同じコードがまた出ない）
+        expect(codes).not.toContain('CUSTOM_1');
+        expect(new Set(draft.classes.map(item => item.name)).size).toBe(draft.classes.length);
+    });
+
+    it('乱数が今ある区分と同じコードを返した時は、重ならないコードが出るまで引き直す', () => {
+        // 1 回目: 全部 0 → CUSTOM_00000000。2 回目も同じ値が出た後、3 回目に違う値（全部 1 → CUSTOM_11111111）が出る
+        const random = randomBytes(0, 0, 1);
+        const one = addCustomClass(draftFromResponse(response()));
+        expect(customCodes(one)).toEqual(['CUSTOM_00000000']);
+        const two = addCustomClass(one);
+        expect(customCodes(two)).toEqual(['CUSTOM_00000000', 'CUSTOM_11111111']);
+        expect(random).toHaveBeenCalledTimes(3);
+    });
+
+    it('消した区分のコードを使い回さない（前の区分の単価が、新しい区分へ当たらないように）', () => {
+        // 保存済みで、この編集の中で消した区分のコード（CUSTOM_00000000）と同じ値が出たら、引き直す
+        randomBytes(0, 2);
+        const empty = draftFromResponse(response());
+        expect(customCodes(addCustomClass(empty, ['CUSTOM_00000000']))).toEqual(['CUSTOM_22222222']);
+        // 昔の連番のコード（CUSTOM_1 など）が残っている案件でも、足す区分は乱数のコードになる
+        vi.restoreAllMocks();
+        const legacy = draftFromResponse(response({
+            classes: [...response().classes, { code: 'CUSTOM_1', name: 'メッシュ型枠', total: 'separate', builtin: false, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0 }],
+        }));
+        const next = addCustomClass(removeClass(legacy, 'CUSTOM_1'), ['CUSTOM_1']);
+        expect(customCodes(next)).toHaveLength(1);
+        expect(customCodes(next)[0]).toMatch(CUSTOM_CODE);
+    });
+
+    it('乱数が同じ値を返し続ける時は、重なるコードの区分を作らない', () => {
+        vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(<T extends ArrayBufferView | null>(array: T): T => {
+            if (array instanceof Uint8Array) array.fill(0);
+            return array;
+        });
+        const one = addCustomClass(draftFromResponse(response()));
+        expect(customCodes(one)).toEqual(['CUSTOM_00000000']);
+        expect(addCustomClass(one)).toBe(one);
     });
 
     it('自動で付ける名前は、今ある名前と重ならない', () => {
-        const start = updateClass(addCustomClass(draftFromResponse(response())), 'CUSTOM_1', { name: '新しい区分 2' });
+        const first = addCustomClass(draftFromResponse(response()));
+        const start = updateClass(first, customCodes(first)[0], { name: '新しい区分 2' });
         const next = addCustomClass(start);
         expect(next.classes.map(item => item.name)).toEqual(['普通型枠', '打放型枠', '新しい区分 2', '新しい区分 3']);
-        expect(next.classes[3].code).toBe('CUSTOM_3');
+        // よく使う区分を足していても、名前の番号は自由な名前の区分だけで数える
+        const withPreset = addCustomClass(addPreset(draftFromResponse(response()), FERRO_DECK));
+        expect(withPreset.classes.map(item => item.name)).toEqual(['普通型枠', '打放型枠', 'フェローデッキ', '新しい区分 1']);
     });
 
     it('足した区分の名前と合計の扱いは変えられる。最初からある区分は変えない', () => {
@@ -171,24 +240,50 @@ describe('区分の一覧', () => {
 
     it('部材の指定か決まりが使っている区分は消せない。使われなくなれば消せる', () => {
         const draft = savedDraft();
-        expect(classUsage(draft, 'FERRO_DECK')).toEqual({ side: 0, bottom: 2, rules: 1 });
+        expect(classUsage(draft, 'FERRO_DECK')).toEqual({ side: 0, bottom: 2, trashed: 0, rules: 1 });
         expect(usageText(classUsage(draft, 'FERRO_DECK'))).toBe('部材の指定: 側面 0 件・底面 2 件／決まり: 1 件');
         expect(removalBlockedReason(draft, 'FERRO_DECK')).toContain('使われている間は消せません');
         expect(removeClass(draft, 'FERRO_DECK')).toBe(draft);
 
         // 決まりを外しても、部材の指定が残っていれば消せない
         const noRule = removeRule(draft, 'r1');
-        expect(classUsage(noRule, 'FERRO_DECK')).toEqual({ side: 0, bottom: 2, rules: 0 });
+        expect(classUsage(noRule, 'FERRO_DECK')).toEqual({ side: 0, bottom: 2, trashed: 0, rules: 0 });
         expect(removeClass(noRule, 'FERRO_DECK')).toBe(noRule);
 
         // 足したばかりの区分は、編集中の決まりが指している間だけ消せない
         const fresh = addRule(addPreset(draftFromResponse(response()), FLAT_DECK));
-        expect(classUsage(fresh, 'FLAT_DECK')).toEqual({ side: 0, bottom: 0, rules: 1 });
+        expect(classUsage(fresh, 'FLAT_DECK')).toEqual({ side: 0, bottom: 0, trashed: 0, rules: 1 });
         expect(removeClass(fresh, 'FLAT_DECK')).toBe(fresh);
         const freed = removeRule(fresh, 'r1');
         expect(removalBlockedReason(freed, 'FLAT_DECK')).toBeNull();
         expect(usageText(classUsage(freed, 'FLAT_DECK'))).toBe('まだ使われていません');
         expect(removeClass(freed, 'FLAT_DECK').classes.map(item => item.code)).toEqual(['NORMAL', 'EXPOSED']);
+    });
+
+    it('外した（復元できる）部材が使っている区分も消せない。使われ方に数を出す', () => {
+        const trashedOnly = draftFromResponse(response({
+            classes: [...response().classes, { ...FLAT_DECK, builtin: false, members: { side: 0, bottom: 0, trashed: 3 }, rules: 0 }],
+        }));
+        expect(classUsage(trashedOnly, 'FLAT_DECK')).toEqual({ side: 0, bottom: 0, trashed: 3, rules: 0 });
+        expect(usageText(classUsage(trashedOnly, 'FLAT_DECK'))).toBe('部材の指定: 側面 0 件・底面 0 件／決まり: 0 件／外した部材 3 件');
+        expect(removalBlockedReason(trashedOnly, 'FLAT_DECK'))
+            .toBe('外した部材（復元できる部材）3 件が使っています。部材を復元して区分の指定を外すと消せます');
+        expect(removeClass(trashedOnly, 'FLAT_DECK')).toBe(trashedOnly);
+
+        // 部材の指定・決まりも使っている時は、両方の理由を出す
+        const both = draftFromResponse(response({
+            classes: [...response().classes, { ...FERRO_DECK, builtin: false, members: { side: 1, bottom: 2, trashed: 4 }, rules: 1 }],
+            rules: [SAVED_RULE],
+        }));
+        expect(usageText(classUsage(both, 'FERRO_DECK'))).toBe('部材の指定: 側面 1 件・底面 2 件／決まり: 1 件／外した部材 4 件');
+        expect(removalBlockedReason(both, 'FERRO_DECK')).toBe(
+            '使われている間は消せません。先に、この区分を指す部材の指定と決まりを外してください。'
+            + '外した部材（復元できる部材）4 件が使っています。部材を復元して区分の指定を外すと消せます');
+        // 外した部材の数が応答に無い時（古い応答）は 0 として扱う
+        const old = draftFromResponse({
+            classes: [{ ...FLAT_DECK, builtin: false, members: { side: 0, bottom: 0 }, rules: 0 }], rules: [],
+        } as unknown as Pick<FaceClassesResponse, 'classes' | 'rules'>);
+        expect(removalBlockedReason(old, 'FLAT_DECK')).toBeNull();
     });
 });
 
@@ -255,6 +350,162 @@ describe('まとめて指定する決まり', () => {
     it('部材の種類は、プロパティ欄の選択肢と同じ順に並べる（知らない種類は後ろ）', () => {
         expect(orderedMemberTypes(['BEM', 'COL', 'XYZ', 'SLB', 'WAL', 'GIR', 'SLB']))
             .toEqual(['COL', 'GIR', 'BEM', 'WAL', 'SLB', 'XYZ']);
+    });
+});
+
+describe('案件にもう無い階を指す決まり（階を消した後）', () => {
+    const FLOOR_LIST = [{ id: 'f1', name: '1F', elevation: 0 }, { id: 'f2', name: '2F', elevation: 3.5 }];
+    const context = { classes: savedDraft().classes, floors: FLOORS };
+    /** 階の一覧つきの応答から、編集を始める内容を作る（画面の読み込みと同じ） */
+    const loaded = (rules: FaceClassRule[]) => draftFromResponse({
+        classes: [
+            builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠'),
+            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0, trashed: 0 }, rules: rules.length },
+        ],
+        rules,
+        floors: FLOOR_LIST,
+    });
+
+    it('読み込みの時に、無い階の ID を外す。残った階があれば、その階だけの決まりのまま', () => {
+        const draft = loaded([{ ...SAVED_RULE, floors: ['f2', 'gone'] }]);
+        expect(draft.rules[0].floors).toEqual(['f2']);
+        expect(floorsLost(draft.rules[0])).toBe(false);
+        expect(draft.rules[0]).not.toHaveProperty('lostFloors');
+        // 送る時も、無い階の ID は入らない（残したまま送るとサーバーに断られる）
+        expect(buildPayload(draft).rules[0].floors).toEqual(['f2']);
+        expect(saveBlockedReason(draft)).toBeNull();
+        expect(ruleSummary(draft.rules[0], context)).toBe('2F・通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ');
+    });
+
+    it('階を指定していない決まり・階がすべて残っている決まりは、そのまま', () => {
+        const draft = loaded([{ id: 'r1', face: 'side', class: 'EXPOSED' }, { ...SAVED_RULE, id: 'r2', floors: ['f1', 'f2'] }]);
+        expect(draft.rules.map(item => item.floors)).toEqual([[], ['f1', 'f2']]);
+        expect(draft.rules.some(floorsLost)).toBe(false);
+        expect(saveBlockedReason(draft)).toBeNull();
+    });
+
+    it('階の一覧を渡さない時は、階の ID を外さない', () => {
+        const draft = draftFromResponse(response({ rules: [{ ...SAVED_RULE, floors: ['gone'] }] }));
+        expect(draft.rules[0].floors).toEqual(['gone']);
+        expect(floorsLost(draft.rules[0])).toBe(false);
+    });
+
+    it('階が 1 つも残らない決まりは「すべての階」に広げない。階を選ぶか「すべて」を選ぶまで保存を止める', () => {
+        const draft = loaded([
+            { id: 'r1', face: 'side', class: 'EXPOSED' },
+            { ...SAVED_RULE, id: 'r2', floors: ['gone', 'gone2'] },
+        ]);
+        const lost = draft.rules[1];
+        expect(lost.floors).toEqual([]);
+        expect(floorsLost(lost)).toBe(true);
+        expect(floorsLost(draft.rules[0])).toBe(false);
+        // 説明でも「すべての階」の決まりに見せない
+        expect(ruleSummary(lost, context)).toBe('（削除された階）・通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ');
+        expect(saveBlockedReason(draft)).toBe('決まり 2 の階は削除されています。階を選ぶか「すべて」を選んでから保存してください');
+        // 送る形でも階の条件を落とさない（元の ID のまま＝すべての階の決まりとしては届かない）
+        expect(buildPayload(draft).rules[1].floors).toEqual(['gone', 'gone2']);
+        // 読み込んだままなら、変更は無い
+        expect(hasUnsavedChanges(draft, draft)).toBe(false);
+
+        // 「すべて」を選ぶと、すべての階の決まりになる（変更として数える）
+        const all = updateRule(draft, 'r2', { floors: [] });
+        expect(floorsLost(all.rules[1])).toBe(false);
+        expect(saveBlockedReason(all)).toBeNull();
+        expect(buildPayload(all).rules[1]).not.toHaveProperty('floors');
+        expect(hasUnsavedChanges(draft, all)).toBe(true);
+        expect(ruleSummary(all.rules[1], context)).toBe('通り芯 X1〜X5・スラブ・S15, S15A の底面 → フェローデッキ');
+
+        // 階を選ぶと、その階の決まりになる
+        const chosen = updateRule(draft, 'r2', { floors: ['f1'] });
+        expect(saveBlockedReason(chosen)).toBeNull();
+        expect(buildPayload(chosen).rules[1].floors).toEqual(['f1']);
+        expect(hasUnsavedChanges(draft, chosen)).toBe(true);
+
+        // 階のほかの条件を変えただけでは、止めたまま
+        const other = updateRule(draft, 'r2', { namesText: 'S16', face: 'side' });
+        expect(floorsLost(other.rules[1])).toBe(true);
+        expect(saveBlockedReason(other)).toContain('決まり 2');
+        // 消せば止まらない
+        expect(saveBlockedReason(removeRule(draft, 'r2'))).toBeNull();
+    });
+
+    it('止める決まりが複数ある時は番号を並べる。番号は今の並び（画面の「決まり n」）で言う', () => {
+        const draft = loaded([
+            { ...SAVED_RULE, id: 'r1', floors: ['gone'] },
+            { id: 'r2', face: 'side', class: 'EXPOSED' },
+            { ...SAVED_RULE, id: 'r3', floors: ['gone'] },
+        ]);
+        expect(saveBlockedReason(draft)).toBe('決まり 1・決まり 3 の階は削除されています。階を選ぶか「すべて」を選んでから保存してください');
+        const moved = moveRule(updateRule(draft, 'r1', { floors: ['f1'] }), 'r3', -1);
+        expect(saveBlockedReason(moved)).toBe('決まり 2 の階は削除されています。階を選ぶか「すべて」を選んでから保存してください');
+    });
+});
+
+describe('決まりの効き方（保存してある決まりで区分が決まる部材の数）', () => {
+    const rules: FaceClassRule[] = [
+        { id: 'r1', face: 'bottom', class: 'FERRO_DECK', names: ['S15'] },
+        { id: 'r2', face: 'side', class: 'EXPOSED', types: ['WAL'] },
+        { id: 'r3', face: 'bottom', class: 'FERRO_DECK', floors: ['f2'] },
+    ];
+    const saved = () => draftFromResponse(response({
+        classes: [
+            builtin('NORMAL', '普通型枠'), builtin('EXPOSED', '打放型枠'),
+            { ...FERRO_DECK, builtin: false, members: { side: 0, bottom: 0, trashed: 0 }, rules: 2 },
+        ],
+        rules,
+    }));
+    const effects = {
+        r1: { decides: 405, undecided: 0 }, r2: { decides: 12, undecided: 3 }, r3: { decides: 0, undecided: 0 },
+    };
+    const shownIds = (draft: FaceClassesDraft) => Array.from(rulesWithSavedEffect(saved(), draft)).sort();
+
+    it('変えていない決まりには、保存してある数を出す。1 件も当てはまらない決まりは別の知らせにする', () => {
+        const shown = rulesWithSavedEffect(saved(), saved());
+        expect(Array.from(shown).sort()).toEqual(['r1', 'r2', 'r3']);
+        expect(ruleEffectNote('r1', shown, effects)).toEqual({ kind: 'counts', decides: 405, undecided: 0 });
+        expect(ruleEffectNote('r2', shown, effects)).toEqual({ kind: 'counts', decides: 12, undecided: 3 });
+        expect(ruleEffectNote('r3', shown, effects)).toEqual({ kind: 'none' });
+        // 通り芯の範囲を判定できない部材だけがある決まりは、数を出す（当てはまる部材が無いとは言わない）
+        expect(ruleEffectNote('r3', shown, { ...effects, r3: { decides: 0, undecided: 7 } }))
+            .toEqual({ kind: 'counts', decides: 0, undecided: 7 });
+    });
+
+    it('読み込んでから変えた決まり・足した決まりは、保存すると数が出る', () => {
+        const draft = addRule(updateRule(saved(), 'r2', { types: ['WAL', 'COL'] }));
+        const shown = rulesWithSavedEffect(saved(), draft);
+        expect(ruleEffectNote('r2', shown, effects)).toEqual({ kind: 'unsaved' });
+        expect(ruleEffectNote('r4', shown, effects)).toEqual({ kind: 'unsaved' });
+        // 面が違う決まり（底面の r1・r3）の数は、そのまま出せる
+        expect(ruleEffectNote('r1', shown, effects)).toEqual({ kind: 'counts', decides: 405, undecided: 0 });
+        expect(ruleEffectNote('r3', shown, effects)).toEqual({ kind: 'none' });
+        // 元に戻せば、また出せる
+        expect(shownIds(updateRule(draft, 'r2', { types: ['WAL'] }))).toEqual(['r1', 'r2', 'r3']);
+    });
+
+    it('上にある同じ面の決まりを変える・消す・並べ替えると、下の決まりの数も出さない（最初に当てはまった決まりを使うため）', () => {
+        // 底面の r1 の符号を変える → 同じ面で下にある r3 も変わり得る。側面の r2 はそのまま
+        expect(shownIds(updateRule(saved(), 'r1', { namesText: 'S15, S16' }))).toEqual(['r2']);
+        expect(shownIds(removeRule(saved(), 'r1'))).toEqual(['r2']);
+        // 底面の 2 つを入れ替える（r3 を r1 の上へ）
+        const swapped = moveRule(moveRule(saved(), 'r3', -1), 'r3', -1);
+        expect(buildPayload(swapped).rules.map(item => item.id)).toEqual(['r3', 'r1', 'r2']);
+        expect(shownIds(swapped)).toEqual(['r2']);
+        // 面の違う決まりをまたいで動かしただけなら、どの数も変わらない
+        const crossed = moveRule(saved(), 'r2', -1);
+        expect(buildPayload(crossed).rules.map(item => item.id)).toEqual(['r2', 'r1', 'r3']);
+        expect(shownIds(crossed)).toEqual(['r1', 'r2', 'r3']);
+        // 下の決まりを変えても、上の決まりの数は変わらない
+        expect(shownIds(updateRule(saved(), 'r3', { floors: ['f1'] }))).toEqual(['r1', 'r2']);
+    });
+
+    it('区分だけを変えた決まりは、その決まりの数だけを出さない（当てはまる部材は変わらないので、下の決まりの数は出す）', () => {
+        expect(shownIds(updateRule(saved(), 'r1', { classCode: 'EXPOSED' }))).toEqual(['r2', 'r3']);
+    });
+
+    it('数が届いていない決まり（古い応答）には、何も出さない', () => {
+        const shown = rulesWithSavedEffect(saved(), saved());
+        expect(ruleEffectNote('r1', shown, undefined)).toBeNull();
+        expect(ruleEffectNote('r1', shown, {})).toBeNull();
     });
 });
 

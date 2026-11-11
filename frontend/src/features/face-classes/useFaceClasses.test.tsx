@@ -16,7 +16,7 @@ vi.mock('@/services/api', () => ({ faceClassesApi: { get: mocks.get } }));
 import { shareFaceClasses, useFaceClasses, useFaceClassesStore } from './useFaceClasses';
 
 const entry = (code: string, name: string, builtin = false) => ({
-    code, name, total: 'conventional' as const, builtin, members: { side: 0, bottom: 0 }, rules: 0,
+    code, name, total: 'conventional' as const, builtin, members: { side: 0, bottom: 0, trashed: 0 }, rules: 0,
 });
 const BUILTIN = [entry('NORMAL', '普通型枠', true), entry('EXPOSED', '打放型枠', true)];
 const WITH_DECK = [...BUILTIN, entry('FERRO_DECK', 'フェローデッキ')];

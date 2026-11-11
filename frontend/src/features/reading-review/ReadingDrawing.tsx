@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import type { ReadingOverlay, ReadingReviewData } from '@/services/api';
+import type { MissingSymbol, ReadingOverlay } from '@/services/api';
 import type { Member } from '@/store/useProjectStore';
+import { positionKey, type UnplacedView } from './unplacedSymbols';
 
 export interface DrawingMark {
     id: string;
@@ -18,7 +19,12 @@ interface Props {
     imageUrl: string | null;
     overlay: ReadingOverlay | null;
     marks: DrawingMark[];
-    missing: ReadingReviewData['missing_symbols'];
+    /** 部材になっていない符号の印。表で今選んでいる表示（決めるもの・鉄骨・対象外にしたもの）の項目だけを渡す */
+    missing: MissingSymbol[];
+    /** 印の種類（色と、印に出す説明）。省くと「決めるもの」 */
+    missingKind?: UnplacedView;
+    /** 表で選んだ符号の位置（positionKey）。その印を目立たせて、そこへ寄せる */
+    focusedMissing?: string[];
     onSelectMember: (id: string) => void;
     onImageStateChange?: (state: ReadingImageState) => void;
 }
@@ -26,8 +32,18 @@ interface Props {
 const STROKE = ['#f87171', '#fbbf24', '#38bdf8', '#34d399'];
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 12;
+// 部材になっていない符号の印。決めるものは赤、鉄骨と対象外にしたものは目立たない色（対象外にしたものは破線）
+const LABEL_MARK: Record<UnplacedView, { fill: string; stroke: string; dash?: string; title: string }> = {
+    decide: { fill: 'rgba(239,68,68,0.35)', stroke: '#dc2626', title: '部材になっていない符号' },
+    steel: { fill: 'rgba(100,116,139,0.3)', stroke: '#475569', title: '鉄骨の符号（型枠の対象外）' },
+    dismissed: { fill: 'rgba(148,163,184,0.2)', stroke: '#64748b', dash: '4 3', title: '対象外にした符号' },
+};
+// 表で選んだ符号の印（白い図面の上で、赤・灰色のどの印とも見分けがつく色）
+const FOCUSED_LABEL_MARK = { fill: 'rgba(250,204,21,0.5)', stroke: '#b45309' };
 
-function rectOf(member: Member, overlay: ReadingOverlay) {
+interface PageRect { x: number; y: number; w: number; h: number }
+
+function rectOf(member: Member, overlay: ReadingOverlay): PageRect {
     const width = member.width ?? 0;
     const depth = member.depth ?? 0;
     const xs = [member.pos_x - width / 2, member.pos_x + width / 2].map(x => overlay.x_scale * x + overlay.x_offset);
@@ -35,12 +51,32 @@ function rectOf(member: Member, overlay: ReadingOverlay) {
     return { x: Math.min(...xs), y: Math.min(...ys), w: Math.abs(xs[1] - xs[0]), h: Math.abs(ys[1] - ys[0]) };
 }
 
+/** 頁の上の範囲（頁に対する割合）が、まわりに余裕をもって枠に収まる表示（拡大と位置） */
+function viewToShow(box: HTMLElement, natural: { w: number; h: number }, rects: PageRect[]) {
+    const x0 = Math.min(...rects.map(r => r.x));
+    const y0 = Math.min(...rects.map(r => r.y));
+    const x1 = Math.max(...rects.map(r => r.x + r.w));
+    const y1 = Math.max(...rects.map(r => r.y + r.h));
+    const fit = Math.min(box.clientWidth / natural.w, box.clientHeight / natural.h);
+    const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(
+        box.clientWidth / (Math.max(x1 - x0, 0.02) * natural.w * fit * 1.6),
+        box.clientHeight / (Math.max(y1 - y0, 0.02) * natural.h * fit * 1.6))));
+    const scale = fit * zoom;
+    return {
+        zoom,
+        x: box.clientWidth / 2 - ((x0 + x1) / 2) * natural.w * scale,
+        y: box.clientHeight / 2 - ((y0 + y1) / 2) * natural.h * scale,
+    };
+}
+
 /** 原図の上に、登録された部材を枠で重ねる。枠が図面の部材とずれていれば、読取か入力が違う */
 export function ReadingDrawing(props: Props) {
     return <ReadingDrawingSource key={props.imageUrl} {...props} />;
 }
 
-function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMember, onImageStateChange }: Props) {
+function ReadingDrawingSource({
+    imageUrl, overlay, marks, missing, missingKind = 'decide', focusedMissing, onSelectMember, onImageStateChange,
+}: Props) {
     const frame = useRef<HTMLDivElement | null>(null);
     const [view, setView] = useState({ zoom: 1, x: 0, y: 0 });
     const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -58,24 +94,26 @@ function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMembe
     useEffect(() => {
         const box = frame.current;
         if (!box || !overlay || !natural || selected.length === 0) return;
-        const rects = selected.map(mark => rectOf(mark.member, overlay));
-        const x0 = Math.min(...rects.map(r => r.x));
-        const y0 = Math.min(...rects.map(r => r.y));
-        const x1 = Math.max(...rects.map(r => r.x + r.w));
-        const y1 = Math.max(...rects.map(r => r.y + r.h));
-        const fit = Math.min(box.clientWidth / natural.w, box.clientHeight / natural.h);
-        const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(
-            box.clientWidth / (Math.max(x1 - x0, 0.02) * natural.w * fit * 1.6),
-            box.clientHeight / (Math.max(y1 - y0, 0.02) * natural.h * fit * 1.6))));
-        const scale = fit * zoom;
-        setView({
-            zoom,
-            x: box.clientWidth / 2 - ((x0 + x1) / 2) * natural.w * scale,
-            y: box.clientHeight / 2 - ((y0 + y1) / 2) * natural.h * scale,
-        });
+        setView(viewToShow(box, natural, selected.map(mark => rectOf(mark.member, overlay))));
         // 選択が変わった時だけ動かす（寸法の保存で画面が動かないように）
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectionKey, natural, overlay === null]);
+
+    // 表で選んだ「部材になっていない符号」へ寄せる（符号の印は、頁の上の範囲をそのまま持っている）
+    const focusedKeys = new Set(focusedMissing ?? []);
+    const isFocused = (symbol: MissingSymbol) => focusedKeys.has(positionKey(symbol));
+    const focusKey = missing.filter(isFocused).map(positionKey).join('|');
+    useEffect(() => {
+        const box = frame.current;
+        const rects = missing.filter(isFocused).filter(symbol => symbol.bbox_2d?.length === 4).map(symbol => ({
+            x: symbol.bbox_2d[0], y: symbol.bbox_2d[1],
+            w: symbol.bbox_2d[2] - symbol.bbox_2d[0], h: symbol.bbox_2d[3] - symbol.bbox_2d[1],
+        }));
+        if (!box || !overlay || !natural || rects.length === 0) return;
+        setView(viewToShow(box, natural, rects));
+        // 選んだ符号が変わった時だけ動かす
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [focusKey, natural, overlay === null]);
 
     if (!imageUrl) {
         return <div className="flex h-full items-center justify-center p-4 text-sm text-zinc-400">この階の部材に原図の記録がありません</div>;
@@ -121,11 +159,18 @@ function ReadingDrawingSource({ imageUrl, overlay, marks, missing, onSelectMembe
                         <title>{mark.name}</title>
                     </rect>;
                 })}
-                {missing.map(symbol => <rect key={`${symbol.symbol}-${symbol.x}-${symbol.y}`} x={symbol.bbox_2d[0] - 0.004} y={symbol.bbox_2d[1] - 0.003}
-                    width={symbol.bbox_2d[2] - symbol.bbox_2d[0] + 0.008} height={symbol.bbox_2d[3] - symbol.bbox_2d[1] + 0.006}
-                    fill="rgba(239,68,68,0.35)" stroke="#dc2626" strokeWidth={2} vectorEffect="non-scaling-stroke">
-                    <title>読み落としの候補: {symbol.symbol}</title>
-                </rect>)}
+                {/* 選んだ符号の印は後に描く（重なった時に上に出る） */}
+                {[...missing.filter(symbol => !isFocused(symbol)), ...missing.filter(isFocused)].map((symbol, index) => {
+                    const focused = isFocused(symbol);
+                    const style = LABEL_MARK[missingKind];
+                    return <rect key={`${positionKey(symbol)}:${index}`} data-label-mark={focused ? 'focused' : missingKind}
+                        x={symbol.bbox_2d[0] - 0.004} y={symbol.bbox_2d[1] - 0.003}
+                        width={symbol.bbox_2d[2] - symbol.bbox_2d[0] + 0.008} height={symbol.bbox_2d[3] - symbol.bbox_2d[1] + 0.006}
+                        fill={focused ? FOCUSED_LABEL_MARK.fill : style.fill} stroke={focused ? FOCUSED_LABEL_MARK.stroke : style.stroke}
+                        strokeWidth={focused ? 3.5 : 2} strokeDasharray={focused ? undefined : style.dash} vectorEffect="non-scaling-stroke">
+                        <title>{style.title}: {symbol.symbol}</title>
+                    </rect>;
+                })}
             </svg>}
         </div>
         <div className="absolute right-2 top-2 flex gap-1 text-xs">

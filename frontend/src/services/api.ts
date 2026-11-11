@@ -485,8 +485,11 @@ export const breakdownApi = {
             by_class?: BreakdownClassTotal[];
             /** 「別の行にする」区分だけ。使っていない案件では空＝画面は今までと同じ */
             separate_classes?: BreakdownClassTotal[];
-            /** 在来型枠の合計（＝全体 − 別の行にする区分）。使っていない案件では total_formwork と同じ */
+            /** 在来型枠の合計（＝全体 − 別の行にする区分 − 特殊型枠）。どちらも無い案件では total_formwork と同じ */
             conventional_total?: number;
+            /** 特殊型枠（溝・釜場など。内訳書では別の節）の合計。
+             *  在来型枠の合計 ＋ 別の行にする区分 ＋ これ ＝ total_formwork */
+            special_total?: number;
             face_classes?: BreakdownFaceClasses | null;
             unit_price_missing_count: number;
             /** 階高未設定の行数（単価未設定とは別勘定＝直し方が違う） */
@@ -553,8 +556,18 @@ export interface FaceClassDefinition {
 export interface FaceClassEntry extends FaceClassDefinition {
     /** 最初からある区分（普通型枠・打放型枠）。消せない・変えられない */
     builtin: boolean;
-    members: { side: number; bottom: number };
+    /** 部材の指定でこの区分を使っている数。trashed は、外した（復元できる）部材が使っている数
+     *  （side・bottom には数えない）。3 つのどれかが 1 以上なら、一覧から消せない */
+    members: { side: number; bottom: number; trashed: number };
     rules: number;
+}
+
+/** 保存してある決まり 1 つの効き方（部材の数） */
+export interface FaceClassRuleEffect {
+    /** この決まりで区分が決まる部材の数（部材ごとの指定がある面・上の決まりが当たった部材は数えない） */
+    decides: number;
+    /** 通り芯の範囲を判定できず、この決まりを当てていない部材の数 */
+    undecided: number;
 }
 
 /** まとめて指定する決まり。指定しなかった条件は「どれでも」 */
@@ -585,11 +598,16 @@ export interface FaceClassSuggestion {
 }
 
 export interface FaceClassesResponse {
+    /** 保存されている一覧と決まりの版（中身が変われば必ず変わる）。保存の時に expected_revision として送り返す */
+    revision: string;
     /** 最初からある 2 つが先頭 */
     classes: FaceClassEntry[];
     /** よく使う区分のうち、まだ足していないもの */
     presets: FaceClassDefinition[];
+    /** 決まりの floors には、案件にもう無い階の ID が残っていることがある（階を消した時）。そのまま保存すると 422 */
     rules: FaceClassRule[];
+    /** 保存してある決まりごとの効き方（決まりの id → 部材の数）。編集中の決まりの数ではない */
+    rule_effects: Record<string, FaceClassRuleEffect>;
     floors: { id: string; name: string; elevation: number | null }[];
     grid_labels: { X: string[]; Y: string[] };
     member_types: string[];
@@ -601,12 +619,18 @@ export interface FaceClassesResponse {
 export interface FaceClassesBody {
     classes: FaceClassDefinition[];
     rules: FaceClassRule[];
+    /** 読んだ時点の版（GET・PUT の応答の revision）。ほかの画面が先に保存していると 409 で断られる */
+    expected_revision: string;
 }
 
 export const faceClassesApi = {
     get: async (projectId: string): Promise<FaceClassesResponse> =>
         (await api.get<FaceClassesResponse>(`/api/projects/${projectId}/face-classes`)).data,
-    /** 検査で断られた時は 422 と日本語の理由が返る（使われている区分は消せない、など） */
+    /**
+     * 検査で断られた時は 422 と日本語の理由が返る（使われている区分は消せない、など）。
+     * ほかの画面が先に保存していた時は 409 と {"error": {"code": "FACE_CLASSES_CHANGED", …}} が返る
+     * （承認済みの案件の 409 は code が CONFLICT）
+     */
     put: async (projectId: string, body: FaceClassesBody): Promise<FaceClassesResponse> =>
         (await api.put<FaceClassesResponse>(`/api/projects/${projectId}/face-classes`, body)).data,
 };
@@ -814,13 +838,83 @@ export interface ReadingOverlay {
     source: 'grid_labels' | 'members';
 }
 
+/**
+ * 部材になっていない理由。
+ * NOT_READ＝符号表にある符号なのに近くに同じ符号の部材が無い／NOT_IN_SCHEDULE＝符号表に無い符号／
+ * STEEL＝符号表で鉄骨の部材（型枠の対象外。既定で分けて出す）
+ */
+export type MissingSymbolReason = 'NOT_READ' | 'NOT_IN_SCHEDULE' | 'STEEL';
+
+/** 図面に符号があるのに部材になっていない符号（1 か所） */
+export interface MissingSymbol {
+    /** 図面どおりの書き方（大文字・小文字もそのまま） */
+    symbol: string;
+    /** 部材として足す時の、種類の候補 */
+    type: string;
+    /** 種類の候補の出どころ（schedule＝符号表／prefix＝符号の頭文字／sample＝同じ符号の部材）。決められなかった時は null */
+    type_source: 'schedule' | 'prefix' | 'sample' | null;
+    /** 部材の座標での位置（m） */
+    x: number;
+    y: number;
+    /** 図面の頁の上の範囲 [左, 上, 右, 下]（頁に対する割合） */
+    bbox_2d: number[];
+    /** 図面の頁の上の位置（頁に対する割合）。1 か所だけ対象外にする時は、この値を送る */
+    page_x: number;
+    page_y: number;
+    /** 同じ符号の部材（寸法の見本）。無ければ null */
+    sample_member_id: string | null;
+    reason: MissingSymbolReason;
+    /** 理由の文（日本語。サーバーが持つ） */
+    reason_text: string;
+    /** 符号表でのこの符号の種類（無ければ空） */
+    schedule_types: string[];
+}
+
+/** 人が「対象外にする」と決めた符号（1 か所）。同じ印（dismissed_id）が複数の位置に当たることがある */
+export interface DismissedSymbol extends MissingSymbol {
+    dismissed_id: string;
+    /** label＝その 1 か所だけ／symbol＝この階の同じ符号をまとめて（対象外にした時に一覧にあった位置） */
+    dismissed_scope: 'label' | 'symbol';
+    dismissed_reason: string;
+    dismissed_at: string | null;
+}
+
+export interface MissingSymbolSummary {
+    by_reason: Record<MissingSymbolReason, number>;
+    /** 人が決める必要がある数（鉄骨を除く） */
+    needs_decision: number;
+    dismissed: number;
+    /**
+     * 調べられたか（図面の頁の文字があり、図面と部材の位置を対応付けられて、部材がある時だけ true）。
+     * false の時の 0 件は「部材になっていない符号が無い」ではなく「調べられなかった」（0 件と見せない）
+     */
+    checked?: boolean;
+}
+
 export interface ReadingReviewData {
     drawing: { id: string; page: number; image_url: string } | null;
     overlay: ReadingOverlay | null;
     quantity_basis: string;
     flags: Record<string, { code: string; severity: 'error' | 'warn' | 'info'; message: string; field: string | null }[]>;
-    missing_symbols: { symbol: string; type: string; x: number; y: number; bbox_2d: number[]; sample_member_id: string | null }[];
+    /** 部材になっていない符号のうち、まだ決めていないもの（鉄骨を含む） */
+    missing_symbols: MissingSymbol[];
+    /** 人が対象外にした符号（理由つき。戻せる） */
+    dismissed_symbols?: DismissedSymbol[];
+    missing_summary?: MissingSymbolSummary;
+    /** 理由の種類 →「対象外にする」の理由の既定の文 */
+    dismiss_reasons?: Partial<Record<MissingSymbolReason, string>>;
     page_member_ids: string[];
+}
+
+/** 部材になっていない符号を「対象外にする」本文。理由は必須（空は 422） */
+export interface DismissSymbolBody {
+    symbol: string;
+    reason: string;
+    /** true＝この階の同じ符号をまとめて対象外にする（page_x・page_y は要らない） */
+    all_same_symbol?: boolean;
+    /** 1 か所だけの時は、その項目の page_x・page_y */
+    page_x?: number;
+    page_y?: number;
 }
 
 export type TrialRegion = [number, number, number, number];
@@ -867,6 +961,13 @@ export interface LocalTrialPreparationData extends LocalTrialPreviewRequest {
 
 export const readingReviewApi = {
     get: async (floorId: string) => (await api.get<ReadingReviewData>(`/api/floors/${floorId}/reading-review`)).data,
+    /** 部材になっていない符号を、理由を付けて対象外にする（面積は変わらない）。今の一覧に無い符号・位置は 422 */
+    dismissSymbol: async (floorId: string, body: DismissSymbolBody) =>
+        (await api.post<{ dismissed: Record<string, unknown> }>(`/api/floors/${floorId}/reading-review/dismissed`, body)).data,
+    /** 対象外の印を外して、一覧へ戻す。印が無ければ 404 */
+    restoreSymbol: async (floorId: string, dismissedId: string) =>
+        (await api.delete<{ restored: string }>(
+            `/api/floors/${floorId}/reading-review/dismissed/${encodeURIComponent(dismissedId)}`)).data,
     previewTrial: async (floorId: string, request: LocalTrialPreviewRequest) =>
         (await api.post<LocalTrialPreview>(`/api/floors/${floorId}/local-trial-preview`, request)).data,
     prepareTrial: async (floorId: string, request: LocalTrialPreviewRequest & { preview_digest: string }) =>

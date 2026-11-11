@@ -1,6 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, drawingsApi, faceClassesApi, projectsApi, spatialCalcApi } from './api';
+import { api, drawingsApi, faceClassesApi, projectsApi, readingReviewApi, spatialCalcApi } from './api';
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -105,21 +105,46 @@ describe('型枠の区分（面ごと）の読み書き', () => {
 
     it('一覧と決まりは /face-classes から読み、同じ場所へまとめて書く（応答の本体を返す）', async () => {
         const requests: Array<{ method?: string; url?: string; data?: unknown }> = [];
-        const payload = { classes: [], presets: [], rules: [], floors: [], grid_labels: { X: [], Y: [] },
-            member_types: [], suggestions: [], preset_by_code: {} };
+        const payload = { revision: 'rev-1', classes: [], presets: [], rules: [], rule_effects: {}, floors: [],
+            grid_labels: { X: [], Y: [] }, member_types: [], suggestions: [], preset_by_code: {} };
         api.defaults.adapter = async config => {
             requests.push({ method: config.method, url: config.url, data: config.data && JSON.parse(config.data) });
             return { status: 200, statusText: 'OK', headers: {}, config, data: payload };
         };
+        // 保存の本文には、読んだ時点の版（expected_revision）を入れる
         const body = {
             classes: [{ code: 'FERRO_DECK', name: 'フェローデッキ', total: 'separate' as const }],
             rules: [{ id: 'r1', face: 'bottom' as const, class: 'FERRO_DECK', names: ['S15'] }],
+            expected_revision: 'rev-1',
         };
         await expect(faceClassesApi.get('project-1')).resolves.toEqual(payload);
         await expect(faceClassesApi.put('project-1', body)).resolves.toEqual(payload);
         expect(requests).toEqual([
             { method: 'get', url: '/api/projects/project-1/face-classes', data: undefined },
             { method: 'put', url: '/api/projects/project-1/face-classes', data: body },
+        ]);
+    });
+});
+
+describe('読取確認の「部材になっていない符号」の読み書き', () => {
+    afterEach(() => { api.defaults.adapter = originalAdapter; });
+
+    it('対象外にする時は理由つきで POST し、戻す時は印の ID で DELETE する（応答の本体を返す）', async () => {
+        const requests: Array<{ method?: string; url?: string; data?: unknown }> = [];
+        api.defaults.adapter = async config => {
+            requests.push({ method: config.method, url: config.url, data: config.data && JSON.parse(config.data) });
+            const data = config.method === 'delete' ? { restored: 'd1' } : { dismissed: { id: 'd1' } };
+            return { status: 200, statusText: 'OK', headers: {}, config, data };
+        };
+        const all = { symbol: 'G1A', reason: '鉄骨の部材（型枠の対象外）', all_same_symbol: true };
+        const one = { symbol: 'G1A', reason: 'この位置には部材を作らない', all_same_symbol: false, page_x: 0.41234, page_y: 0.5 };
+        await expect(readingReviewApi.dismissSymbol('floor-1', all)).resolves.toEqual({ dismissed: { id: 'd1' } });
+        await expect(readingReviewApi.dismissSymbol('floor-1', one)).resolves.toEqual({ dismissed: { id: 'd1' } });
+        await expect(readingReviewApi.restoreSymbol('floor-1', 'd1')).resolves.toEqual({ restored: 'd1' });
+        expect(requests).toEqual([
+            { method: 'post', url: '/api/floors/floor-1/reading-review/dismissed', data: all },
+            { method: 'post', url: '/api/floors/floor-1/reading-review/dismissed', data: one },
+            { method: 'delete', url: '/api/floors/floor-1/reading-review/dismissed/d1', data: undefined },
         ]);
     });
 });

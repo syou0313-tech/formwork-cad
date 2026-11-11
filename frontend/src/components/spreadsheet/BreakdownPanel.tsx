@@ -30,7 +30,10 @@
  * 区分は面積を変えず、どの行へ入れるかだけを決めるので、保存できたら行を読み直す。
  * 「別の行にする」区分（デッキ・断熱兼用型枠など）を使っている案件だけ、型枠合計のすぐ下の帯に
  * 「在来型枠の合計」と区分ごとの合計を出す（型枠合計の内数。使っていない案件では出さない）。
+ * 特殊型枠（溝・釜場など）がある案件では、その内訳の最後に特殊型枠の合計も出す
+ * （在来型枠の合計 ＋ 別の行にする区分 ＋ 特殊型枠 ＝ 型枠合計）。
  * 底面の面積が分からず底面の区分へ分けられなかった部材は、件数を出す（推測で分けない）。
+ * 通り芯の範囲を判定できず決まりを当てられなかった部材も、件数を出す（既定の区分に入れたままにする）。
  * 見出しの帯（説明・件数の知らせ・型枠合計）は変えていない。
  */
 import { TERMS } from '@/constants/terms';
@@ -116,8 +119,12 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     // 型枠の区分（面ごと・2026-11-11）。「別の行にする」区分を使っている案件だけ中身が入る
     const [separateClasses, setSeparateClasses] = useState<BreakdownClassTotal[]>([]);
     const [conventionalTotal, setConventionalTotal] = useState<number | null>(null);
+    // 特殊型枠（溝・釜場など。内訳書では別の節）の合計。在来型枠の合計にも、別の行にする区分にも入っていない
+    const [specialTotal, setSpecialTotal] = useState(0);
     // 底面の面積が分からず、底面の区分へ分けられなかった部材の数（側面の区分の行に入っている）
     const [unsplitMembers, setUnsplitMembers] = useState(0);
+    // 通り芯の範囲を判定できず、決まりを当てられなかった部材の数（既定の区分の行に入っている）
+    const [undecidedRuleMembers, setUndecidedRuleMembers] = useState(0);
     const [faceClassesOpen, setFaceClassesOpen] = useState(false);
     // 金額が出ない行の数（Excel 冒頭サマリと同じ数＝単価未登録＋単価0円）。
     // 0 円で合計に入る取りこぼしを画面でも見せる
@@ -170,7 +177,9 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             setTotal(data.total_formwork);
             setSeparateClasses(data.separate_classes ?? []);
             setConventionalTotal(data.conventional_total ?? null);
+            setSpecialTotal(data.special_total ?? 0);
             setUnsplitMembers(data.face_classes?.unsplit_members ?? 0);
+            setUndecidedRuleMembers(data.face_classes?.undecided_rule_members ?? 0);
             setMissingPriceCount(data.unit_price_missing_count ?? 0);
             setHeightMissingCount(data.support_height_missing_count ?? 0);
             setBandsNote(data.support_height_bands_note ?? '');
@@ -730,10 +739,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     <div
                         role="group"
                         aria-label="型枠合計の内訳"
-                        className="ml-auto flex flex-wrap items-center justify-end gap-x-3 text-zinc-300"
-                        title="型枠合計の内数です。「別の行にする」区分は、在来型枠の合計に入れていません"
+                        className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 text-zinc-300"
+                        title={'型枠合計の内数です。「別の行にする」区分は、在来型枠の合計に入れていません'
+                            + (specialTotal > 0 ? '。特殊型枠（溝・釜場など）も、在来型枠の合計に入れていません' : '')}
                     >
-                        <span className="text-zinc-500">型枠合計のうち</span>
+                        {/* 帳票の「うち 在来型枠の合計」と同じ言い方。1366 幅の既定の配置（帯の中 約 766px）で
+                            入口のボタンと同じ行に収める（「型枠合計のうち」では 1px 足りず、内訳が次の行へ落ちて
+                            画面の下端で切れた。2026-11-11 実画面で確認） */}
+                        <span className="text-zinc-500">うち</span>
                         {conventionalTotal != null && (
                             <span className="whitespace-nowrap">
                                 在来型枠の合計 <span className="font-bold text-zinc-100">{conventionalTotal.toFixed(2)}</span> m²
@@ -744,6 +757,13 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                                 {item.name} <span className="font-bold text-zinc-100">{item.formwork_area.toFixed(2)}</span> m²
                             </span>
                         ))}
+                        {/* 特殊型枠は内訳書では別の節で、在来型枠の合計にも区分ごとの合計にも入っていない。
+                            出さないと、内訳を足しても型枠合計にならない（在来 ＋ 別の行 ＋ 特殊 ＝ 型枠合計） */}
+                        {specialTotal > 0 && (
+                            <span className="whitespace-nowrap">
+                                特殊型枠 <span className="font-bold text-zinc-100">{specialTotal.toFixed(2)}</span> m²
+                            </span>
+                        )}
                     </div>
                 ) : (
                     <span className="text-zinc-500">
@@ -773,6 +793,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                 <div role="note" className="mx-4 mt-3 rounded border border-amber-500/50 bg-amber-500/10
                     px-3 py-2 text-xs text-amber-200">
                     底面の面積が分からず、底面の区分へ分けていない部材 {unsplitMembers} 件（側面の区分に入れています）
+                </div>
+            )}
+            {/* 通り芯の範囲を指定した決まりで、その階に指定の通り芯が無い・部材の位置が無い部材。
+                当てはまるとも当てはまらないとも決めず、既定の区分の行に入れたまま件数を出す */}
+            {!error && undecidedRuleMembers > 0 && (
+                <div role="note" className="mx-4 mt-3 rounded border border-amber-500/50 bg-amber-500/10
+                    px-3 py-2 text-xs text-amber-200">
+                    通り芯の範囲を判定できず、決まりを当てていない部材 {undecidedRuleMembers} 件（既定の区分に入れています）
                 </div>
             )}
             {!error && isLoading && sections.length === 0 && (

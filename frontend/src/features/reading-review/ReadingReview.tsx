@@ -21,6 +21,8 @@ import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
     buildRows, changesFor, changesForAll, displayNumber, memberRows, type ReviewField, type ReviewFlag, type ReviewQuantities, type ReviewRow,
 } from './readingReviewModel';
+import { UnplacedSymbolsBand } from './UnplacedSymbolsBand';
+import { CLOSED_UNPLACED_UI, shownView, unplacedLists, type UnplacedUi, type UnplacedView } from './unplacedSymbols';
 
 const TYPE_LABELS: Record<string, string> = {
     FND: '基礎', FGB: '基礎梁', COL: '柱', GIR: '大梁', BEM: '小梁', SLB: '床', WAL: '壁', PIT: 'ピット', STR: '階段',
@@ -87,26 +89,53 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     // Bind image events to the exact response object, not only a reusable URL.
     const imageState = drawingDisplay?.source === data ? drawingDisplay.state : data?.drawing ? 'loading' : 'unavailable';
     const onImageStateChange = useCallback((state: ReadingImageState) => setDrawingDisplay({ source: data, state }), [data]);
+    // 部材は変えずに検査だけを読み直す合図（部材になっていない符号を対象外にした・戻した後）
+    const [reviewReload, setReviewReload] = useState(0);
+    const reloadReview = useCallback(() => setReviewReload(count => count + 1), []);
+    const reviewKey = JSON.stringify([scope, reviewReload]);
+    // 読み込みが終わった（成功でも失敗でも）合図。これが今の合図と違う間は、読み直しの途中
+    const [settledReview, setSettledReview] = useState<string | null>(null);
+    // 最後に読めた結果（階ごと）。部材になっていない符号の帯は、読み直しの間もこれを出したままにする
+    const [lastReview, setLastReview] = useState<{ floorId: string; data: ReadingReviewData } | null>(null);
+    const reviewedScope = useRef<string | null>(null);
     useEffect(() => {
         const request = ++latestRequest.current;
-        setReviewResult(null);
+        // 部材が変わっていない読み直しは、前の結果を出したまま、待たずに読む（原図の拡大と位置を保つ）
+        const sameInputs = reviewedScope.current === scope;
+        reviewedScope.current = scope;
+        if (!sameInputs) setReviewResult(null);
         if (!floorId || members.length === 0) return;
         const timer = setTimeout(() => {
             readingReviewApi.get(floorId).then(result => {
-                if (latestRequest.current === request) setReviewResult({ scope, data: result });
+                if (latestRequest.current !== request) return;
+                setReviewResult({ scope, data: result });
+                setLastReview({ floorId, data: result });
+                setSettledReview(reviewKey);
             }).catch(error => {
-                if (latestRequest.current === request) {
-                    setReviewResult(null);
-                    notifyApiError(error, { fallback: '検査の結果を読めませんでした' });
-                }
+                if (latestRequest.current !== request) return;
+                setReviewResult(null);
+                setLastReview(null);
+                setSettledReview(reviewKey);
+                notifyApiError(error, { fallback: '検査の結果を読めませんでした' });
             });
-        }, 400);
+        }, sameInputs ? 0 : 400);
         return () => { clearTimeout(timer); latestRequest.current += 1; };
-    }, [floorId, scope, members.length]);
+    }, [floorId, scope, members.length, reviewReload, reviewKey]);
+    const reviewLoading = !!floorId && members.length > 0 && settledReview !== reviewKey;
+
+    // 部材になっていない符号の帯（2026-11-11）。開閉・選んでいる表示・原図で目立たせる位置は、原図の印を決めるのでここで持つ
+    const [unplacedUi, setUnplacedUi] = useState<UnplacedUi>(CLOSED_UNPLACED_UI);
+    // 読み直しの間（部材を足した直後など）も、直前の一覧を出したままにする（帯が消えて下の表が上下に動かないように）。
+    // その間の操作は帯が止める。読めなかった時・階を変えた時は出さない
+    const unplacedData = data ?? (reviewLoading && lastReview?.floorId === floorId ? lastReview.data : null);
+    // 原図の上の印は、今選んでいる表示の項目だけ（閉じている間は「決めるもの」）
+    const drawingLabelKind = shownView(unplacedUi);
+    const drawingLabels = useMemo(() => unplacedLists(data)[drawingLabelKind], [data, drawingLabelKind]);
 
     useEffect(() => {
         setSelectedKey(null);
         setExpanded(new Set());
+        setUnplacedUi(CLOSED_UNPLACED_UI);
     }, [floorId]);
 
     const flags = useMemo<Record<string, ReviewFlag[]>>(() => data?.flags ?? {}, [data]);
@@ -279,21 +308,17 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         }
     }, [confirmReadings]);
 
-    const addMissing = useCallback(async (symbol: ReadingReviewData['missing_symbols'][number]) => {
-        if (!floorId) return;
-        const sample = members.find(member => member.id === symbol.sample_member_id);
-        try {
-            const created = await membersApi.create(floorId, {
-                type: symbol.type, name: symbol.symbol,
-                width: sample?.width ?? null, depth: sample?.depth ?? null, height: sample?.height ?? null,
-                pos_x: symbol.x, pos_y: symbol.y, pos_z: sample?.pos_z ?? 0,
-            });
-            setFloorMembers(floorId, [...members, created.data as Member]);
-            toast.success(`${symbol.symbol} を追加しました。位置と寸法を確かめてください`, TOAST_AT);
-        } catch (error) {
-            notifyApiError(error, { fallback: '部材を追加できませんでした' });
-        }
-    }, [floorId, members, setFloorMembers]);
+    // 表の部材を選ぶ・部材になっていない符号を選ぶ。原図が寄せる先は 1 つなので、片方を選んだらもう片方の選択を外す
+    const selectMemberRow = useCallback((rowId: string) => {
+        setSelectedKey(rowId);
+        setUnplacedUi(current => (current.focus.length === 0 ? current : { ...current, focus: [] }));
+    }, []);
+    const focusUnplaced = useCallback((keys: string[]) => {
+        setUnplacedUi(current => ({ ...current, focus: keys }));
+        if (keys.length > 0) setSelectedKey(null);
+    }, []);
+    const openUnplaced = useCallback((open: boolean) => setUnplacedUi(current => ({ ...current, open, focus: [] })), []);
+    const viewUnplaced = useCallback((view: UnplacedView) => setUnplacedUi(current => ({ ...current, view, focus: [] })), []);
 
     // 進捗の完了の知らせは、体積の書き込みより先に届くことがある。走行中の処理が無くなるまで待って読み直す
     const reloadAfterTasks = useCallback(async () => {
@@ -358,7 +383,7 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         return <React.Fragment key={row.id}>
             <tr data-review-row={row.id} aria-selected={isSelected}
                 className={`border-b border-zinc-800 align-top ${SEVERITY_STYLE[row.severity]} ${isSelected ? 'outline outline-1 outline-sky-500' : ''}`}
-                onClick={() => setSelectedKey(row.id)}>
+                onClick={() => selectMemberRow(row.id)}>
                 <td className={`px-1 py-0.5 text-xs whitespace-nowrap ${STATUS_STYLE[row.severity]}`}>{STATUS_LABEL[row.severity]}</td>
                 <td className="px-1 py-0.5 whitespace-nowrap text-sm">
                     {row.isGroup && <button type="button" aria-expanded={open} aria-label={`${row.name} を部材ごとに分ける`}
@@ -463,20 +488,17 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         <div className="flex min-h-0 flex-1">
             <section aria-label="原図" className={`${wideDrawing ? 'w-[64%]' : 'w-[40%]'} shrink-0 border-r border-zinc-800`}>
                 <ReadingDrawing onImageStateChange={onImageStateChange} imageUrl={data?.drawing?.image_url ?? null} overlay={data?.overlay ?? null} marks={marks}
-                    missing={data?.missing_symbols ?? []}
+                    missing={drawingLabels} missingKind={drawingLabelKind} focusedMissing={unplacedUi.focus}
                     onSelectMember={id => {
                         const owner = rows.find(row => row.members.some(member => member.id === id));
-                        if (owner) setSelectedKey(owner.id);
+                        if (owner) selectMemberRow(owner.id);
                     }} />
             </section>
             <section aria-label="部材の表" className="flex min-w-0 flex-1 flex-col">
-                {data && data.missing_symbols.length > 0 && <div className="max-h-28 shrink-0 overflow-auto border-b border-zinc-800 bg-red-950/30 px-2 py-1 text-xs" role="region" aria-label="読み落としの候補">
-                    <p className="font-semibold text-red-300">図面に符号があるのに部材がありません（{data.missing_symbols.length} か所）</p>
-                    <p className="flex flex-wrap gap-1 pt-1">{data.missing_symbols.map(symbol => <button type="button"
-                        key={`${symbol.symbol}-${symbol.x}-${symbol.y}`} className="rounded bg-red-900/70 px-2 py-0.5"
-                        title={`東西 ${symbol.x}m、南北 ${symbol.y}m の辺り`} onClick={() => void addMissing(symbol)}>
-                        ＋ {symbol.symbol}</button>)}</p>
-                </div>}
+                {/* 図面に符号があるのに部材になっていない符号。既定は閉じた 1 行で、開いても右の欄の 4 割まで（下の表を隠さない） */}
+                {floorId && unplacedData && <UnplacedSymbolsBand key={floorId} projectId={projectId} floorId={floorId}
+                    data={unplacedData} reloading={reviewLoading} approved={approved} members={members}
+                    ui={unplacedUi} onOpen={openUnplaced} onView={viewUnplaced} onFocus={focusUnplaced} onReload={reloadReview} />}
                 {floorBaseSlabs.length > 0 && <div className="max-h-28 shrink-0 overflow-auto border-b border-zinc-800 bg-amber-950/30 px-2 py-1 text-xs" role="region" aria-label="底盤の可能性がある床板">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-semibold text-amber-200">
