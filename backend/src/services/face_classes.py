@@ -28,9 +28,9 @@ from __future__ import annotations
 
 import math
 import re
-import statistics
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
+from src.services.grid_positions import grids_from_placements, load_grids  # noqa: F401  試験と API が使う
 from src.utils.jis_round import jis_round
 
 SETTING_CLASSES = "formwork_classes"
@@ -438,67 +438,6 @@ class FaceContext:
             lines.append(f"通り芯の範囲を判定できず、決まりを当てていない部材: {len(self.resolver.undecided_members)} 件"
                          "（その階に指定の通り芯が無い・位置が無い）")
         return lines
-
-
-# 通り芯の交点に立つ部材（両方向が通り芯で決まる）と、線の部材（直交方向だけ通り芯で決まる）。
-# import_reading_adoption の POINT_TYPES・LINE_TYPES と同じ分け方
-_GRID_POINT_TYPES = ("COL", "FND")
-_GRID_LINE_TYPES = ("GIR", "BEM", "FGB", "WAL")
-
-
-def grids_from_placements(rows: Iterable[Any]) -> dict[str, dict[str, dict[str, float]]]:
-    """取込が部材に残した「どの通り芯の上か」から、階ごとの通り芯の位置を出す。{階: {X|Y: {名前: 座標}}}
-
-    図面の取込（AI の読取）は通り芯そのものを表（grids）に保存しない。部材には、読んだ通り芯の名前
-    （ai_extracted.input_evidence.placement の grid_x・grid_y）と、その通り芯から決めた位置が残っている。
-    通り芯の交点に立つ柱・基礎は両方向、線の部材（梁・壁）は直交方向だけを使う。読めた偏心は引く。
-    同じ通り芯を指す部材が複数ある時は中央値（1 本の読み違いで動かない）。外した部材も使う
-    （図面のその位置に描かれていた事実は変わらない）。
-    """
-    values: dict[tuple[str, str, str], list[float]] = {}
-    for row in rows:
-        placement = _get(row, "placement")
-        if not isinstance(placement, Mapping):
-            continue
-        kind, direction = _get(row, "type"), placement.get("direction")
-        point = kind in _GRID_POINT_TYPES
-        line = kind in _GRID_LINE_TYPES
-        for axis, key, label_key, offset_key, along in (("X", "pos_x", "grid_x", "offset_x_m", "Y"),
-                                                         ("Y", "pos_y", "grid_y", "offset_y_m", "X")):
-            label = placement.get(label_key)
-            position = _finite(_get(row, key))
-            if not (point or (line and direction == along)) or position is None:
-                continue
-            if not isinstance(label, str) or not label.strip():
-                continue
-            offset = _finite(placement.get(offset_key)) or 0.0
-            values.setdefault((str(_get(row, "floor_id")), axis, label.strip()), []).append(position - offset)
-    grids: dict[str, dict[str, dict[str, float]]] = {}
-    for (floor_id, axis, label), items in values.items():
-        grids.setdefault(floor_id, {}).setdefault(axis, {})[label] = round(statistics.median(items), 6)
-    return grids
-
-
-async def load_grids(db, project_id) -> dict[str, dict[str, dict[str, float]]]:
-    """階ごとの通り芯の位置。通り芯の表（人が登録したもの）を優先し、無い名前は部材の読取から補う（読むだけ）"""
-    from sqlalchemy import text
-
-    grids_by_floor = grids_from_placements((await db.execute(text("""
-        SELECT m.floor_id::text AS floor_id, m.type, m.pos_x, m.pos_y,
-               m.ai_extracted -> 'input_evidence' -> 'placement' AS placement
-        FROM members m JOIN floors f ON f.id = m.floor_id
-        WHERE f.project_id = :pid
-          AND jsonb_typeof(m.ai_extracted -> 'input_evidence' -> 'placement') = 'object'
-    """), {"pid": project_id})).fetchall())
-    for grid in (await db.execute(text("""
-        SELECT g.floor_id::text AS floor_id, upper(g.axis_type) AS axis, g.label, g.coordinate
-        FROM grids g JOIN floors f ON f.id = g.floor_id
-        WHERE f.project_id = :pid
-    """), {"pid": project_id})).fetchall():
-        coordinate = _finite(grid.coordinate)
-        if coordinate is not None and grid.axis in ("X", "Y") and isinstance(grid.label, str):
-            grids_by_floor.setdefault(grid.floor_id, {}).setdefault(grid.axis, {})[grid.label.strip()] = coordinate
-    return grids_by_floor
 
 
 async def load_context(db, project_id) -> FaceContext:

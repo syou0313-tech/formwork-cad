@@ -1392,7 +1392,7 @@ class ImportPipelineService:
             #   この階の伏図から読んで下の階へ移した柱・壁は、下の階にあっても消す（この階の伏図の持ち物）
             # 扱いを「その階の床から上」へ戻した後の取り込み直しでも、移した部材が案件に残っている間は同じ決め方を使う
             # （使わないと、移ってきた上の階の柱を消し、下の階へ移した自分の柱を残して二重になる）
-            from src.services import plan_vertical_members
+            from src.services import floor_origin_alignment, plan_vertical_members
             _vertical_settings = await plan_vertical_members.project_settings(db, project_id)
             _vertical_below = plan_vertical_members.effective(_vertical_settings) == plan_vertical_members.BELOW
             _owned_replace = _vertical_below or await plan_vertical_members.has_moved_members(db, project_id)
@@ -1763,6 +1763,28 @@ class ImportPipelineService:
                         names="・".join(f"{name} {count} 本" for name, count in
                                         list(ended_columns["symbols"].items())[:10])),
                     "detail": ended_columns,
+                })
+
+            # 5a'. 階の位置をそろえる（2026-11-11）。頁ごとに位置の基準の柱が違うと、階ごとに原点がずれる
+            #      （実務の構造図で、上の階が 1 スパンずれていた）。同じ名前の通り芯がほかの階と同じ位置に
+            #      なるように、この取込で作った部材をまとめて平行移動する。下の階へ移す前に行う
+            #      （移す時の「同じ位置の柱」の判定が、そろった位置で働くように）
+            origin = await floor_origin_alignment.align_new_members(
+                db, project_id, floor_id, [member.id for member in new_members])
+            if origin["moved"]:
+                await db.commit()
+                warnings.append({
+                    "code": "W_FLOOR_ORIGIN_ALIGNED", "severity": "info",
+                    "message": user_message("W_FLOOR_ORIGIN_ALIGNED", count=origin["moved"],
+                                            dx=f"{origin['dx']:+.3f}", dy=f"{origin['dy']:+.3f}"),
+                    "detail": origin,
+                })
+            unaligned = [axis for axis, item in (origin.get("axes") or {}).items() if item["status"] == "inconsistent"]
+            if unaligned:
+                warnings.append({
+                    "code": "W_FLOOR_ORIGIN_UNALIGNED", "severity": "review",
+                    "message": user_message("W_FLOOR_ORIGIN_UNALIGNED", axes="・".join(unaligned)),
+                    "detail": origin,
                 })
 
             # 5b. 伏図の柱・壁の階（2026-11-11）。人が案件の設定で「下の階」を選んでいる時だけ、この階の伏図から読んだ
