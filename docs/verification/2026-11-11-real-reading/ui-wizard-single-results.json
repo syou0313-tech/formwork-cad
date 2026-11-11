@@ -1,0 +1,80 @@
+{
+ "note": "取込の案内画面の実画面確認・小さい図面 1 枚の流れ（check-wizard-ui-single.cjs）。試用中の利用者が今使っている流れ（伏図 1 頁・符号表なし）。画面写真は repo に置かない",
+ "frontend_image": "formwork-cad-frontend:real-reading-2-d53ef53 (sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d)",
+ "backend_commit_of_isolated_stack": "cfe946c（製品のコードは d53ef53 と同じ）",
+ "started_at": "2026-11-11T05:31:11.430Z",
+ "finished_at": "2026-11-11T05:31:29.190Z",
+ "widths": [
+  1366,
+  1920
+ ],
+ "passed": true,
+ "checks": [
+  {
+   "name": "[1366] ログインして案件を開く",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1366] 頁の判定の後、1 頁が伏図になり、階は今見ている階（1F）が入っている",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1366] 「案件に無い階」の一覧は出ず、そのまま次へ進める",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1366] 実行内容の確認に「p1 → 1F」が出て、実行のボタンが押せる（実行はしない）",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1920] ログインして案件を開く",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1920] 頁の判定の後、1 頁が伏図になり、階は今見ている階（1F）が入っている",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1920] 「案件に無い階」の一覧は出ず、そのまま次へ進める",
+   "passed": true,
+   "ms": 0
+  },
+  {
+   "name": "[1920] 実行内容の確認に「p1 → 1F」が出て、実行のボタンが押せる（実行はしない）",
+   "passed": true,
+   "ms": 0
+  }
+ ],
+ "page_errors": 0,
+ "console_errors": 0,
+ "unexpected_writes": [],
+ "write_requests": [
+  "POST /api/auth/login",
+  "POST /api/projects/{id}/drawings/{id}/classify-pages"
+ ],
+ "overflow": [
+  {
+   "width": 1366,
+   "scene": "confirm",
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1920,
+   "scene": "confirm",
+   "scrollWidth": 1920,
+   "innerWidth": 1920
+  }
+ ],
+ "floors_after": [
+  "1F|0"
+ ],
+ "members_after": 0,
+ "screenshots": 4
+}

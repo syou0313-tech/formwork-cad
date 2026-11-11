@@ -1,9 +1,9 @@
 {
- "note": "取込の案内画面の実画面確認（check-wizard-ui.cjs）。画面写真には図面の名前と縮小画像が写るので repo に置かない（非公開の場所に保存）",
+ "note": "取込の案内画面の実画面確認（check-wizard-ui.cjs）。反映の前の取り直し: 画面も裏側も反映するコードそのもの。画面写真には図面の名前と縮小画像が写るので repo に置かない（非公開の場所に保存）",
  "frontend_image": "formwork-cad-frontend:real-reading-2-d53ef53 (sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d)",
- "backend_commit_of_isolated_stack": "31db547",
- "started_at": "2026-11-11T03:59:22.432Z",
- "finished_at": "2026-11-11T04:01:12.000Z",
+ "backend_commit_of_isolated_stack": "cfe946c（製品のコードは d53ef53 と同じ）",
+ "started_at": "2026-11-11T05:31:35.408Z",
+ "finished_at": "2026-11-11T05:33:16.242Z",
  "widths": [
   1366,
   1920
@@ -13,37 +13,37 @@
   {
    "name": "[1366] ログインして案件を開く",
    "passed": true,
-   "ms": 2763
+   "ms": 2464
   },
   {
    "name": "[1920] ログインして案件を開く",
    "passed": true,
-   "ms": 2506
+   "ms": 2459
   },
   {
    "name": "[1366] 頁の判定の後、役割と階が最初から入っている",
    "passed": true,
-   "ms": 50396
+   "ms": 41467
   },
   {
    "name": "[1366] 案件に無い階の一覧に、注記から読めた高さが入っている。決まるまで次へ進めない",
    "passed": true,
-   "ms": 321
+   "ms": 227
   },
   {
    "name": "[1366] 高さを入れて階を作ると、伏図に割り当たり、次へ進める",
    "passed": true,
-   "ms": 4830
+   "ms": 6464
   },
   {
    "name": "[1366] 実行内容の確認に、柱の符号の図と伏図の階が出る（実行はしない）",
    "passed": true,
-   "ms": 264
+   "ms": 169
   },
   {
    "name": "[1920] 開き直して判定し直すと、作った階へ自動で割り当たり、一覧は出ない",
    "passed": true,
-   "ms": 46740
+   "ms": 45894
   }
  ],
  "page_errors": 0,
