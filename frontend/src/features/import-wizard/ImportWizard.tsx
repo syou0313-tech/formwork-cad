@@ -43,6 +43,8 @@ const CLASSIFY_MAX_STATUS_FAILURES = 10;
 // 頁の判定は 1 頁ずつ進む（100 頁を超える図面では 10 分を超える）。待ち時間そのものに上限は置かず、
 // 進み具合が変わらなくなった時だけ手動の選択へ切り替える（取込の進捗カードと同じ「5 分間更新なし」）。
 const CLASSIFY_STALL_MS = 5 * 60 * 1000;
+// この頁数を超える図面では、対象外の頁のカードを最初は畳む
+const COLLAPSE_SKIPPED_OVER = 20;
 
 interface PageRow {
     page: number;
@@ -347,6 +349,16 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     // 作る階の高さの入力（階の名前 → 文字）。候補がある階は最初から入れておき、人が直した値を優先する
     const [elevationInputs, setElevationInputs] = useState<Record<string, string>>({});
     const [creatingFloors, setCreatingFloors] = useState(false);
+    // 頁の多い図面（構造図一式で 70 頁など）は、対象外の頁のカードを畳んで、取り込む頁を先に見せる。
+    // 判定できなかった頁と、人が役割を変えた頁は畳まない（見落とすと階まるごと数量から消える）
+    const [showSkipped, setShowSkipped] = useState(false);
+    const collapsible = state.pages.length > COLLAPSE_SKIPPED_OVER;
+    const visiblePages = useMemo(
+        () => state.pages.filter(p => !collapsible || showSkipped || p.role !== 'SKIP' || !p.aiOk || p.touched),
+        [state.pages, collapsible, showSkipped]);
+    const planFloorNames = useMemo(() => plan.plans.map(p =>
+        projectFloors.find(f => f.id === p.floorId)?.name ?? (p.floorLabel ? `${p.floorLabel}（未選択）` : '未選択')),
+        [plan.plans, projectFloors]);
     const elevationText = (name: string, candidate: number | null) =>
         elevationInputs[name] ?? (candidate != null ? String(candidate) : '');
 
@@ -600,8 +612,26 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         </div>
                                     </div>
                                 )}
+                                {state.pages.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-300" aria-label="頁の内訳">
+                                        <span>
+                                            伏図 <b className="text-indigo-300">{plan.plans.length}</b> 頁
+                                            {planFloorNames.length > 0 && `（${planFloorNames.join('・')}）`}
+                                        </span>
+                                        <span>断面リスト <b className="text-amber-300">{plan.schedules.length}</b> 頁</span>
+                                        <span>柱の符号の図 <b className="text-amber-300">{plan.columnKeys.length}</b> 頁</span>
+                                        <span>対象外 <b>{plan.skips.length}</b> 頁</span>
+                                        {collapsible && plan.skips.length > 0 && (
+                                            <button
+                                                onClick={() => setShowSkipped(value => !value)}
+                                                className="px-2 py-0.5 rounded border border-gray-600 text-gray-300 hover:bg-gray-800">
+                                                {showSkipped ? '対象外の頁を畳む' : '対象外の頁も表示する'}
+                                            </button>
+                                        )}
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-4 xl:grid-cols-5 gap-3">
-                                    {state.pages.map(p => (
+                                    {visiblePages.map(p => (
                                         <div key={p.page}
                                             className={`rounded border p-2 space-y-1.5
                                                 ${!p.aiOk ? 'border-red-500' : p.role === 'SKIP' ? 'border-gray-700 opacity-60' : 'border-gray-600'}`}>

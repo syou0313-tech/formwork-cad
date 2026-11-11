@@ -368,6 +368,41 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
     });
 
+    it('頁の多い図面では、対象外の頁を畳んで内訳を 1 行で示す（人が役割を変えた頁は畳まない）', async () => {
+        const many = [
+            ...PAGES,
+            ...Array.from({ length: 20 }, (_, i) => ({ page: 7 + i, role: 'COVER_OR_NOTES', title: `仕様書(${i + 1})`, floor_label: null, ...byTitle })),
+            { page: 27, role: 'OTHER', title: null, floor_label: null, confidence: 0, ok: false, error: '混雑しています' },
+        ];
+        mocks.drawingsList.mockResolvedValue({
+            drawings: [{ id: 'drawing-1', filename: 'structure.pdf', page_count: 27, size_bytes: 1024 }],
+        });
+        mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: many } });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/structure\.pdf/));
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+        await screen.findByLabelText('p5 の役割');
+
+        const summary = screen.getByLabelText('頁の内訳').textContent ?? '';
+        expect(summary).toContain('伏図 3 頁（1F・2F（未選択）・基礎（未選択））');
+        expect(summary).toContain('断面リスト 1 頁');
+        expect(summary).toContain('柱の符号の図 1 頁');
+        expect(summary).toContain('対象外 22 頁');
+        // 対象外の頁は畳む。判定できなかった頁（p27）は畳まない
+        expect(screen.queryByLabelText('p6 の役割')).toBeNull();
+        expect(screen.queryByLabelText('p10 の役割')).toBeNull();
+        expect(screen.getByLabelText('p27 の役割')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByText('対象外の頁も表示する'));
+        expect(screen.getByLabelText('p10 の役割')).toBeInTheDocument();
+        // 人が対象外へ変えた頁は、畳んでも見えたままにする（戻せるように）
+        fireEvent.change(screen.getByLabelText('p4 の役割'), { target: { value: 'SKIP' } });
+        fireEvent.click(screen.getByText('対象外の頁を畳む'));
+        expect(screen.queryByLabelText('p10 の役割')).toBeNull();
+        expect(screen.getByLabelText('p4 の役割')).toBeInTheDocument();
+    });
+
     it('判定を待っている間に人が直した頁は、後から届いた判定で上書きしない', async () => {
         // 前回の判定の控えがすぐ出て、新しい判定は後から届く
         mocks.classifyPages.mockResolvedValue({
