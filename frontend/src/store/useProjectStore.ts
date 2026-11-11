@@ -64,6 +64,11 @@ export interface Member {
     // 底面型枠の指定。'exclude'=底面を計上しない（耐圧盤・土間）／'include'=計上する（基礎梁）／
     // null・未設定=自動（基礎梁は計上しない、それ以外は計上する）
     bottom_face_policy?: 'exclude' | 'include' | null;
+    // 面ごとの型枠の区分（2026-11-11）。案件の区分の一覧のコード。null・未設定＝指定なし
+    // （側面は仕上げ・決まり・既定の順、底面は決まり・側面と同じの順で決まる）。
+    // 面積は変えない。内訳のどの行へ入れるかだけを決めるので、要再計算にも入力確認の取り消しにもならない
+    side_class?: string | null;
+    bottom_class?: string | null;
     // 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
     // 手入力・DXF取込の部材は未設定＝図面まで辿れない
     source_drawing_id?: string | null;

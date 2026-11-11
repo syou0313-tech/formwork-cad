@@ -21,6 +21,15 @@ describe('変更の差分', () => {
         expect(memberDiff({ is_confirmed: false }, { is_confirmed: true })).toEqual({});
         expect(memberDiff({ is_confirmed: true }, { is_confirmed: false })).toEqual({ is_confirmed: false });
     });
+    it('面ごとの型枠の区分は送る。指定なしへ戻す null も変更として送り、同じ値は送らない', () => {
+        expect(memberDiff({ side_class: null, bottom_class: 'FERRO_DECK' }, { side_class: 'EXPOSED', bottom_class: null }))
+            .toEqual({ side_class: 'EXPOSED', bottom_class: null });
+        // 読み込んだ部材に項目が無い（未設定）時と null は同じ「指定なし」
+        expect(memberDiff({}, { side_class: null, bottom_class: null })).toEqual({});
+        expect(memberDiff({ bottom_class: 'FERRO_DECK' }, { bottom_class: 'FERRO_DECK' })).toEqual({});
+        expect(expectedFor({ bottom_class: 'FERRO_DECK' }, { side_class: 'EXPOSED', bottom_class: null }))
+            .toEqual({ side_class: null, bottom_class: 'FERRO_DECK' });
+    });
     it('partial は渡したキーだけ見る', () => {
         expect(memberDiff(member, { properties: { tread: 280 } }, { partialProperties: true })).toEqual({ properties: { tread: 280 } });
     });

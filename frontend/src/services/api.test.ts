@@ -1,6 +1,6 @@
 import axios, { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, drawingsApi, projectsApi, spatialCalcApi } from './api';
+import { api, drawingsApi, faceClassesApi, projectsApi, spatialCalcApi } from './api';
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -97,5 +97,29 @@ describe('background task polling error notification', () => {
         await expect(spatialCalcApi.getTaskStatus('task-1'))
             .rejects.toThrow('Network Error');
         expect(refresh).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('型枠の区分（面ごと）の読み書き', () => {
+    afterEach(() => { api.defaults.adapter = originalAdapter; });
+
+    it('一覧と決まりは /face-classes から読み、同じ場所へまとめて書く（応答の本体を返す）', async () => {
+        const requests: Array<{ method?: string; url?: string; data?: unknown }> = [];
+        const payload = { classes: [], presets: [], rules: [], floors: [], grid_labels: { X: [], Y: [] },
+            member_types: [], suggestions: [], preset_by_code: {} };
+        api.defaults.adapter = async config => {
+            requests.push({ method: config.method, url: config.url, data: config.data && JSON.parse(config.data) });
+            return { status: 200, statusText: 'OK', headers: {}, config, data: payload };
+        };
+        const body = {
+            classes: [{ code: 'FERRO_DECK', name: 'フェローデッキ', total: 'separate' as const }],
+            rules: [{ id: 'r1', face: 'bottom' as const, class: 'FERRO_DECK', names: ['S15'] }],
+        };
+        await expect(faceClassesApi.get('project-1')).resolves.toEqual(payload);
+        await expect(faceClassesApi.put('project-1', body)).resolves.toEqual(payload);
+        expect(requests).toEqual([
+            { method: 'get', url: '/api/projects/project-1/face-classes', data: undefined },
+            { method: 'put', url: '/api/projects/project-1/face-classes', data: body },
+        ]);
     });
 });

@@ -9,6 +9,7 @@ const FIELD_LABELS: Record<string, string> = {
     grid_id_x: '通り芯 X', grid_id_y: '通り芯 Y',
     geometry: '輪郭', is_locked: 'ロック', is_deleted: '削除', is_confirmed: '入力確認',
     formwork_type: '仕上げ', location_type: '部位', bottom_face_policy: '底面型枠',
+    side_class: '側面の区分', bottom_class: '底面の区分',
     needs_review: '要確認の印', review_reason: '要確認の理由',
     source_drawing_id: '図面', source_page: '図面の頁', source_bbox: '図面上の枠',
     input_fingerprint: '入力の内容',
@@ -29,6 +30,14 @@ const ENUM_LABELS: Record<string, Record<string, string>> = {
     formwork_type: { NORMAL: '普通', EXPOSED: '打放' },
     location_type: { FOUNDATION: '基礎', ABOVE_GROUND: '地上', EQUIPMENT_FOUNDATION: '設備' },
     bottom_face_policy: { exclude: '計上しない', include: '計上する' },
+    // 面ごとの区分のうち、最初からある 2 つ。案件で足した区分の名前は案件の一覧にしか無いので、ここでは引けない
+    side_class: { NORMAL: '普通型枠', EXPOSED: '打放型枠' },
+    bottom_class: { NORMAL: '普通型枠', EXPOSED: '打放型枠' },
+};
+
+/** 値が空の時の見せ方。空が「未入力」でなく、意味のある選択の項目 */
+const EMPTY_VALUE_TEXT: Record<string, string> = {
+    bottom_face_policy: '自動', side_class: '指定なし', bottom_class: '指定なし',
 };
 
 export function memberFieldLabel(field: string, propertyKey?: string | null): string {
@@ -40,7 +49,7 @@ export function memberFieldLabel(field: string, propertyKey?: string | null): st
 
 export function memberFieldValueText(field: string, propertyKey: string | null | undefined, value: unknown): string {
     if (value === null || value === undefined || value === '') {
-        return field === 'bottom_face_policy' ? '自動' : '未入力';
+        return EMPTY_VALUE_TEXT[field] ?? '未入力';
     }
     if (typeof value === 'boolean') return value ? 'はい' : 'いいえ';
     if (field === 'geometry') return '輪郭の座標（値は省略）';

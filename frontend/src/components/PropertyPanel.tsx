@@ -20,34 +20,8 @@ import { CoordinateDebugSection } from './properties/CoordinateDebugSection';
 import { DrawingTraceSection } from './properties/DrawingTraceSection';
 import { CommitField } from './properties/CommitField';
 import { isInputConfirmed } from '@/utils/memberInputStatus';
-
-// 正典: backend calculation_constants.py / special_formwork_service.py と一致させる
-// （DOM=土間 / EVE=庇。旧表記の逆転は 2026-06-11 監査で是正済み）
-const MEMBER_TYPE_LABELS: Record<string, string> = {
-    COL: '柱',
-    GIR: '大梁',
-    BEM: '小梁',
-    WAL: '壁',
-    SLB: 'スラブ',
-    STR: '階段',
-    FND: '基礎',
-    FGB: '地中梁',
-    RWL: '擁壁',
-    PAR: 'パラペット',
-    PIT: 'ピット',
-    DOM: '土間',
-    EVE: '庇',
-    HRW: '手摺壁',
-    // 特殊型枠7種（檀社長社内フォーマット・ここから入力できる）
-    MIZ: '溝型枠',
-    KMB: '釜場型枠',
-    JTK: '人通孔型枠',
-    YDS: '床段差型枠',
-    LAS: 'ラス型枠',
-    UCH: '打継止め型枠',
-    SUC: 'スラブ打継型枠',
-    OTH: 'その他',
-};
+// 部材の種類の名前は、型枠の区分の決まりの画面と同じ一覧を使う（2026-11-11 に constants へ移した）
+import { MEMBER_TYPE_LABELS } from '@/constants/memberTypes';
 
 export function PropertyPanel() {
     // UX最適化: useShallowで必要な値のみ購読

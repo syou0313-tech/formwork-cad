@@ -302,6 +302,13 @@ export interface BreakdownRow {
     /** 部位グループ（COLUMN / BEAM / WALL …）。コア型枠以外の行は null */
     part_group: string | null;
     part_group_label: string | null;
+    // --- 型枠の区分（面ごとの区分・2026-11-11）。コア型枠の行だけが持つ ---
+    /** この行の区分のコード（NORMAL / EXPOSED / 案件で足した区分） */
+    class_code?: string | null;
+    /** 区分の名前（案件の区分の一覧から） */
+    class_name?: string | null;
+    /** 合計の扱い。separate の行は「在来型枠の合計」に入らない */
+    class_total?: TotalKind | null;
     /** 単価が実際に当たった item_key。部位別が未登録なら旧キーになる */
     unit_price_key: string | null;
     /** 本来引きたかった item_key（部位別のキー） */
@@ -444,12 +451,43 @@ export const bottomFormworkApi = {
     },
 };
 
+/** 型枠の区分ごとの合計（内訳の行から畳んだもの・2026-11-11） */
+export interface BreakdownClassTotal {
+    code: string;
+    name: string;
+    total: TotalKind;
+    formwork_area: number;
+    /** その区分に面積が入っている部材の数 */
+    count: number;
+}
+
+/** 面ごとの区分で行を分けた時の、分けられなかった部材の数など */
+export interface BreakdownFaceClasses {
+    /** 底面の分を底面の区分の行へ分けた部材の数 */
+    split_members: number;
+    /** 底面の面積が分からず、分けずに側面の区分へ入れた部材の数 */
+    unsplit_members: number;
+    unsplit_member_ids: string[];
+    /** 通り芯の範囲を判定できず、決まりを当てていない部材の数 */
+    undecided_rule_members: number;
+    /** 帳票の前書きに印字する文（区分の一覧と決まり） */
+    notes: string[];
+}
+
 export const breakdownApi = {
     rows: async (projectId: string) => {
         const res = await api.get(`/api/projects/${projectId}/export/internal-breakdown/rows`);
         return res.data as {
             sections: BreakdownSection[];
             total_formwork: number;
+            // --- 型枠の区分ごとの合計（面ごとの区分・2026-11-11）---
+            /** 区分ごとの合計。「別の行にする」区分を使っていない案件でも入る */
+            by_class?: BreakdownClassTotal[];
+            /** 「別の行にする」区分だけ。使っていない案件では空＝画面は今までと同じ */
+            separate_classes?: BreakdownClassTotal[];
+            /** 在来型枠の合計（＝全体 − 別の行にする区分）。使っていない案件では total_formwork と同じ */
+            conventional_total?: number;
+            face_classes?: BreakdownFaceClasses | null;
             unit_price_missing_count: number;
             /** 階高未設定の行数（単価未設定とは別勘定＝直し方が違う） */
             support_height_missing_count: number;
@@ -493,6 +531,84 @@ export const breakdownApi = {
             } | null;
         };
     },
+};
+
+// 型枠の区分（面ごと）の一覧と決まり（2026-11-11）
+// 区分は面積を変えない。採用済みの面積を、内訳のどの行へ入れるかだけを決める。
+// 効く順: 部材ごとの指定（members.side_class / bottom_class）＞ 決まり（上から順に、最初に当てはまったもの）＞ 既定。
+// 一覧と決まりを書く入口はここだけ（PUT /api/projects/{id} の settings からは書けない）
+/** 合計の扱い。conventional＝在来型枠の合計に入れる／separate＝別の行にする */
+export type TotalKind = 'conventional' | 'separate';
+export type FaceClassFace = 'side' | 'bottom';
+
+/** 区分 1 つ（コード・名前・合計の扱い）。PUT で送るのはこの形 */
+export interface FaceClassDefinition {
+    /** 足した区分は /^[A-Z][A-Z0-9_]{1,31}$/。最初からある 2 つは NORMAL / EXPOSED */
+    code: string;
+    name: string;
+    total: TotalKind;
+}
+
+/** 一覧の 1 行。使われ方（部材の指定・決まり）の数つき */
+export interface FaceClassEntry extends FaceClassDefinition {
+    /** 最初からある区分（普通型枠・打放型枠）。消せない・変えられない */
+    builtin: boolean;
+    members: { side: number; bottom: number };
+    rules: number;
+}
+
+/** まとめて指定する決まり。指定しなかった条件は「どれでも」 */
+export interface FaceClassRule {
+    /** /^[A-Za-z0-9_-]{1,40}$/・重ならない */
+    id: string;
+    face: FaceClassFace;
+    /** 区分のコード */
+    class: string;
+    /** 階の ID（省くとすべての階） */
+    floors?: string[];
+    /** 部材の種類のコード（'SLB'・'GIR' など。省くとすべて） */
+    types?: string[];
+    /** 符号（省くとすべて） */
+    names?: string[];
+    /** 通り芯の名前 2 つ（ここから・ここまで）。部材の中心がその間（両端を含む）にあること */
+    grid?: { x?: [string, string]; y?: [string, string] };
+    note?: string;
+}
+
+/** 断面リストの備考から出した候補。採用して保存するまで何も変わらない */
+export interface FaceClassSuggestion {
+    class: string;
+    face: FaceClassFace;
+    member_type: string;
+    names: string[];
+    remarks: string[];
+}
+
+export interface FaceClassesResponse {
+    /** 最初からある 2 つが先頭 */
+    classes: FaceClassEntry[];
+    /** よく使う区分のうち、まだ足していないもの */
+    presets: FaceClassDefinition[];
+    rules: FaceClassRule[];
+    floors: { id: string; name: string; elevation: number | null }[];
+    grid_labels: { X: string[]; Y: string[] };
+    member_types: string[];
+    suggestions: FaceClassSuggestion[];
+    preset_by_code: Record<string, FaceClassDefinition>;
+}
+
+/** 足した区分の一覧と決まり（まとめて置き換える）。最初からある 2 つは送らない */
+export interface FaceClassesBody {
+    classes: FaceClassDefinition[];
+    rules: FaceClassRule[];
+}
+
+export const faceClassesApi = {
+    get: async (projectId: string): Promise<FaceClassesResponse> =>
+        (await api.get<FaceClassesResponse>(`/api/projects/${projectId}/face-classes`)).data,
+    /** 検査で断られた時は 422 と日本語の理由が返る（使われている区分は消せない、など） */
+    put: async (projectId: string, body: FaceClassesBody): Promise<FaceClassesResponse> =>
+        (await api.put<FaceClassesResponse>(`/api/projects/${projectId}/face-classes`, body)).data,
 };
 
 // 補助項目の上書き API（2026-08-03 段階3-3）

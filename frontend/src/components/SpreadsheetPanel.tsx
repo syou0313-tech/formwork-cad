@@ -1094,6 +1094,7 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                 <BulkEditModal
                     selectedCount={selectedMemberIds.length}
                     hint={bulkEditHint}
+                    projectId={currentProject?.id}
                     onApply={async (updates) => {
                         const ids = [...selectedMemberIds];
                         setShowBulkEdit(false);
@@ -1103,6 +1104,8 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                         // bottom_face_policy は null（指定解除）が有効値なのでキーの有無で判定する
                         const hasBottomPolicy = 'bottom_face_policy' in updates;
                         const hasClassification = 'formwork_type' in updates || 'location_type' in updates;
+                        // 面ごとの区分も null（指定なしへ戻す）が有効値なので、キーの有無で判定する
+                        const hasFaceClass = 'side_class' in updates || 'bottom_class' in updates;
                         const hasDimensions = ['width', 'depth', 'height'].some(key => key in updates);
                         const result = await updateMembersBatch(
                             ids.map(memberId => ({ memberId, updates })),
@@ -1117,8 +1120,10 @@ export const SpreadsheetPanel = ({ sidePanel }: SpreadsheetPanelProps) => {
                             return;
                         }
                         if (result.updated > 0) {
-                            const what = [hasDimensions && '寸法', hasClassification && '型枠区分', hasBottomPolicy && '底面型枠の扱い']
-                                .filter(Boolean).join('・');
+                            const what = [
+                                hasDimensions && '寸法', hasClassification && '型枠区分',
+                                hasFaceClass && '側面・底面の区分', hasBottomPolicy && '底面型枠の扱い',
+                            ].filter(Boolean).join('・');
                             toast.success(`${result.updated}件の${what}を更新しました`
                                 + (hasBottomPolicy ? ' / 数量への反映は次回の積算実行から' : ''));
                         } else if (result.skipped === 0) {

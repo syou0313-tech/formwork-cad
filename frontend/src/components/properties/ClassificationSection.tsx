@@ -8,6 +8,8 @@ import {
     LocationType,
 } from '@/store/useProjectStore';
 import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
+import { NO_MEMBER_CLASS_LABEL, memberClassChoices } from '@/features/face-classes/faceClassesModel';
+import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 
 interface ClassificationSectionProps {
     member: Member;
@@ -29,7 +31,9 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
     member,
     readOnly = false,
 }) => {
-    const { updateMember, bumpReadiness } = useProjectStore();
+    const { updateMember, bumpReadiness, currentProject } = useProjectStore();
+    // 案件の区分の一覧（最初からある 2 つ＋足した区分）。案件ごとに 1 回だけ読んで共有する
+    const faceClasses = useFaceClasses(currentProject?.id);
     const isDisabled = readOnly || member.is_locked || member.is_deleted;
 
     const currentFormworkType: FormworkType = member.formwork_type ?? 'NORMAL';
@@ -56,6 +60,19 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
         const policy = value === 'exclude' ? 'exclude' : value === 'include' ? 'include' : null;
         if (await updateMember(member.id, { bottom_face_policy: policy })) bumpReadiness();
     };
+
+    // 面ごとの型枠の区分（2026-11-11）。面積は変えず、内訳のどの行へ入れるかだけを決める。
+    // 空（指定なし）は null を保存する＝決まり・既定に従う。要再計算にも入力確認の取り消しにもならない
+    const handleFaceClassChange = (field: 'side_class' | 'bottom_class') =>
+        (e: React.ChangeEvent<HTMLSelectElement>) => {
+            const value = e.target.value || null;
+            updateMember(member.id, field === 'side_class' ? { side_class: value } : { bottom_class: value });
+        };
+
+    const faceClassFields = [
+        { field: 'side_class', label: '側面の区分', value: member.side_class ?? '' },
+        { field: 'bottom_class', label: '底面の区分', value: member.bottom_class ?? '' },
+    ] as const;
 
     const bottomPolicyInputId = `classification-bottom-${member.id}`;
     const slabBottomInputId = `classification-slab-bottom-${member.id}`;
@@ -93,6 +110,47 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
                         ))}
                     </select>
                 </div>
+                {faceClassFields.map(({ field, label, value }) => {
+                    const inputId = `classification-${field}-${member.id}`;
+                    return (
+                        <div key={field}>
+                            <label htmlFor={inputId} className="text-[10px] text-gray-500 block mb-0.5">
+                                {label}
+                            </label>
+                            <select
+                                id={inputId}
+                                value={value}
+                                disabled={isDisabled}
+                                onChange={handleFaceClassChange(field)}
+                                className={`w-full bg-secondary border rounded px-2 py-1 text-sm appearance-none transition-colors
+                                    ${isDisabled
+                                        ? 'cursor-not-allowed opacity-50 border-border'
+                                        : 'cursor-pointer border-border hover:border-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary'
+                                    }`}
+                            >
+                                <option value="">{NO_MEMBER_CLASS_LABEL}</option>
+                                {/* 今の値が一覧に無い時（読み込みの途中・消された区分）も「指定なし」に見せない */}
+                                {memberClassChoices(faceClasses.classes, value, faceClasses.status).map((choice) => (
+                                    <option key={choice.code} value={choice.code}>
+                                        {choice.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    );
+                })}
+                <p className="text-xs text-gray-400 leading-snug">
+                    区分は面積を変えず、内訳のどの行へ入れるかを決めます。
+                    側面が指定なしの時は、仕上げ区分の打放が先に効きます。
+                </p>
+                {faceClasses.status === 'failed' && (
+                    <p role="alert" className="text-xs text-amber-300 leading-snug">
+                        型枠の区分の一覧を読み込めませんでした。
+                        <button type="button" onClick={faceClasses.reload} className="ml-1 underline hover:text-amber-200">
+                            読み込み直す
+                        </button>
+                    </p>
+                )}
                 <div>
                     <label
                         htmlFor={locationInputId}

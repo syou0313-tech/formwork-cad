@@ -25,14 +25,24 @@
  *   - 自動算出のままの行には「仮」の印を出す
  *   - 人が理由付きで直せるようにする（理由なしでは保存できない）
  * の2つで対応する。上書きした行は自動算出値を併記して、元の値を消さない。
+ *
+ * 2026-11-11 型枠の区分（面ごと）: 「型枠の区分と範囲」の画面をここから開く。
+ * 区分は面積を変えず、どの行へ入れるかだけを決めるので、保存できたら行を読み直す。
+ * 「別の行にする」区分（デッキ・断熱兼用型枠など）を使っている案件だけ、型枠合計のすぐ下の帯に
+ * 「在来型枠の合計」と区分ごとの合計を出す（型枠合計の内数。使っていない案件では出さない）。
+ * 底面の面積が分からず底面の区分へ分けられなかった部材は、件数を出す（推測で分けない）。
+ * 見出しの帯（説明・件数の知らせ・型枠合計）は変えていない。
  */
 import { TERMS } from '@/constants/terms';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { auxiliaryItemsApi, breakdownApi, BreakdownRow, BreakdownSection } from '@/services/api';
+import {
+    auxiliaryItemsApi, breakdownApi, BreakdownClassTotal, BreakdownRow, BreakdownSection,
+} from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
 import { AdditionalItemsSection } from '@/components/properties/AdditionalItemsSection';
+import { FaceClassesDialog } from '@/features/face-classes/FaceClassesDialog';
 
 interface Props {
     /** 行の部材を部材一覧タブで絞り込んで見せる（呼び出し側でタブを切り替える） */
@@ -103,6 +113,12 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
     const { currentProject, currentFloorId, selectedMemberIds, setSelection } = useProjectStore();
     const [sections, setSections] = useState<BreakdownSection[]>([]);
     const [total, setTotal] = useState<number | null>(null);
+    // 型枠の区分（面ごと・2026-11-11）。「別の行にする」区分を使っている案件だけ中身が入る
+    const [separateClasses, setSeparateClasses] = useState<BreakdownClassTotal[]>([]);
+    const [conventionalTotal, setConventionalTotal] = useState<number | null>(null);
+    // 底面の面積が分からず、底面の区分へ分けられなかった部材の数（側面の区分の行に入っている）
+    const [unsplitMembers, setUnsplitMembers] = useState(0);
+    const [faceClassesOpen, setFaceClassesOpen] = useState(false);
     // 金額が出ない行の数（Excel 冒頭サマリと同じ数＝単価未登録＋単価0円）。
     // 0 円で合計に入る取りこぼしを画面でも見せる
     const [missingPriceCount, setMissingPriceCount] = useState(0);
@@ -152,6 +168,9 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
             const data = await breakdownApi.rows(currentProject.id);
             setSections(data.sections);
             setTotal(data.total_formwork);
+            setSeparateClasses(data.separate_classes ?? []);
+            setConventionalTotal(data.conventional_total ?? null);
+            setUnsplitMembers(data.face_classes?.unsplit_members ?? 0);
             setMissingPriceCount(data.unit_price_missing_count ?? 0);
             setHeightMissingCount(data.support_height_missing_count ?? 0);
             setBandsNote(data.support_height_bands_note ?? '');
@@ -690,6 +709,49 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                 </div>
             </div>
 
+            {/* 型枠の区分（面ごと・2026-11-11）の帯。入口のボタンと、型枠合計の内訳（合計のすぐ下・右寄せ）。
+                上の見出しの帯には足さない: 見出しの帯は折り返さない横並びで、1366 幅の既定の配置
+                （表の領域 約 790px）では既に中身が詰まっている。ボタン 1 つで高さが 73px → 149px、
+                件数の知らせが並ぶ案件では横にはみ出した（実測）。
+                行が無い時（積算の前）も開ける＝先に区分と決まりを用意できる */}
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1 border-b border-zinc-800 text-xs">
+                <button
+                    type="button"
+                    onClick={() => setFaceClassesOpen(true)}
+                    className="px-2 py-0.5 rounded border border-amber-600/70 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20 whitespace-nowrap"
+                    title={'型枠の区分（普通・打放・デッキなど）の一覧と、階・通り芯の範囲・符号でまとめて指定する決まりを開きます。'
+                        + '区分は面積を変えません。内訳のどの行へ入れるかを決めます'}
+                >
+                    型枠の区分と範囲
+                </button>
+                {/* 「別の行にする」区分を使っている案件だけ、型枠合計の内訳を出す（内訳書の
+                    「うち 在来型枠の合計」「うち <区分>」と同じ数字）。使っていない案件では、何の画面かの説明だけ */}
+                {separateClasses.length > 0 ? (
+                    <div
+                        role="group"
+                        aria-label="型枠合計の内訳"
+                        className="ml-auto flex flex-wrap items-center justify-end gap-x-3 text-zinc-300"
+                        title="型枠合計の内数です。「別の行にする」区分は、在来型枠の合計に入れていません"
+                    >
+                        <span className="text-zinc-500">型枠合計のうち</span>
+                        {conventionalTotal != null && (
+                            <span className="whitespace-nowrap">
+                                在来型枠の合計 <span className="font-bold text-zinc-100">{conventionalTotal.toFixed(2)}</span> m²
+                            </span>
+                        )}
+                        {separateClasses.map(item => (
+                            <span key={item.code} className="whitespace-nowrap">
+                                {item.name} <span className="font-bold text-zinc-100">{item.formwork_area.toFixed(2)}</span> m²
+                            </span>
+                        ))}
+                    </div>
+                ) : (
+                    <span className="text-zinc-500">
+                        普通・打放・デッキなどの区分を、面（側面・底面）と範囲ごとに指定します。面積は変わりません
+                    </span>
+                )}
+            </div>
+
             {error && (
                 <div className="p-4 text-sm text-red-300 whitespace-pre-wrap">{error}</div>
             )}
@@ -703,6 +765,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                             （変更内容: {staleWarning.reason_ja}）
                         </span>
                     )}
+                </div>
+            )}
+            {/* 面ごとの区分で、底面の分を分けられなかった部材（人が数量を固定した部材など）。
+                推測で分けず、側面の区分の行に入れたまま件数を出す（帳票の前書きと同じ文） */}
+            {!error && unsplitMembers > 0 && (
+                <div role="note" className="mx-4 mt-3 rounded border border-amber-500/50 bg-amber-500/10
+                    px-3 py-2 text-xs text-amber-200">
+                    底面の面積が分からず、底面の区分へ分けていない部材 {unsplitMembers} 件（側面の区分に入れています）
                 </div>
             )}
             {!error && isLoading && sections.length === 0 && (
@@ -859,6 +929,18 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                 案件単位の項目なのに部材が要るという筋の悪さが残る
                 （打込み金物手間が現にその状態） */}
             <AdditionalItemsSection onSaved={load} />
+
+            {/* 型枠の区分と範囲（2026-11-11）。保存できたら行を読み直す（区分は行の分け方だけを変える） */}
+            {faceClassesOpen && currentProject && (
+                <FaceClassesDialog
+                    // 案件が変わったら作り直す（前の案件の編集を持ち越さない）
+                    key={currentProject.id}
+                    projectId={currentProject.id}
+                    approved={currentProject.settings?.status === 'approved'}
+                    onClose={() => setFaceClassesOpen(false)}
+                    onSaved={load}
+                />
+            )}
         </div>
     );
 };

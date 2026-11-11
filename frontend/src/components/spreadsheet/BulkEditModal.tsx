@@ -1,15 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { FormworkType, LocationType } from '@/store/useProjectStore';
 import { LENGTH_UNIT, MAX_HEIGHT_M, MAX_PLAN_DIMENSION_M } from '@/constants/dimensions';
+import { NO_MEMBER_CLASS_LABEL } from '@/features/face-classes/faceClassesModel';
+import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
 
 interface BulkEditModalProps {
     selectedCount: number;
     /** 開いた理由の説明（高さの案内から開いた時） */
     hint?: string | null;
+    /** 側面の区分・底面の区分の選択肢（案件の区分の一覧）を読む案件。無ければ「指定なし」だけを出す */
+    projectId?: string | null;
     onApply: (updates: Record<string, unknown>) => void;
     onClose: () => void;
 }
@@ -33,7 +37,11 @@ const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'include' | 'auto'; label: strin
     { value: 'auto', label: '指定を解除（既定に戻す）' },
 ];
 
-export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEditModalProps) => {
+// 面ごとの区分の「指定なし」。'' は「変更しない」なので、指定を外す（null を送る）選択には別の値を使う。
+// 区分のコード（英大文字で始まる）とは重ならない
+const CLEAR_FACE_CLASS = '__none__';
+
+export const BulkEditModal = ({ selectedCount, hint, projectId, onApply, onClose }: BulkEditModalProps) => {
     // Esc で閉じる（2026-08-11 UX検査）
     useEscapeToClose(onClose);
 
@@ -43,6 +51,11 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
     const [formworkType, setFormworkType] = useState<string>('');
     const [locationType, setLocationType] = useState<string>('');
     const [bottomFacePolicy, setBottomFacePolicy] = useState<string>('');
+    // 面ごとの型枠の区分（2026-11-11）。'' は変更しない
+    const [sideClass, setSideClass] = useState<string>('');
+    const [bottomClass, setBottomClass] = useState<string>('');
+    const faceClasses = useFaceClasses(projectId);
+    const faceClassInputId = useId();
 
     /**
      * 入力欄の値を保存値へ（単位は m。2026-08-03 段階4-7 で mm 表記を廃止）
@@ -97,6 +110,11 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
         // 底面型枠: 'auto' は指定解除＝null を明示的に送る（undefined だと「変更しない」）
         if (bottomFacePolicy === 'exclude' || bottomFacePolicy === 'include') updates.bottom_face_policy = bottomFacePolicy;
         else if (bottomFacePolicy === 'auto') updates.bottom_face_policy = null;
+        // 面ごとの区分: 「指定なし」は null を明示的に送る（決まり・既定に戻す）
+        ([['side_class', sideClass], ['bottom_class', bottomClass]] as const).forEach(([field, value]) => {
+            if (value === CLEAR_FACE_CLASS) updates[field] = null;
+            else if (value) updates[field] = value;
+        });
 
         if (Object.keys(updates).length === 0) {
             onClose();
@@ -107,8 +125,9 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
+            {/* 項目が増えて背が高くなったので、低い画面でも上下が切れないよう、収まらない分は中で送る */}
             <div
-                className="bg-zinc-900 border border-zinc-700 rounded-lg p-6 w-96 max-w-[90vw]"
+                className="bg-zinc-900 border border-zinc-700 rounded-lg p-6 w-96 max-w-[90vw] max-h-[94vh] overflow-y-auto"
                 onClick={(e) => e.stopPropagation()}
             >
                 <h3 className="text-lg font-bold text-white mb-4">
@@ -170,6 +189,40 @@ export const BulkEditModal = ({ selectedCount, hint, onApply, onClose }: BulkEdi
                             ))}
                         </select>
                     </div>
+                    {([
+                        ['side', '側面の区分', sideClass, setSideClass],
+                        ['bottom', '底面の区分', bottomClass, setBottomClass],
+                    ] as const).map(([face, label, value, setValue]) => (
+                        <div key={face}>
+                            <label htmlFor={`${faceClassInputId}-${face}`} className="text-xs text-gray-400 block mb-1">
+                                {label}
+                            </label>
+                            <select
+                                id={`${faceClassInputId}-${face}`}
+                                value={value}
+                                onChange={(e) => setValue(e.target.value)}
+                                className="w-full px-3 py-2 bg-zinc-800 border border-zinc-600 rounded text-sm focus:border-blue-500 focus:outline-none"
+                            >
+                                <option value="">変更しない</option>
+                                <option value={CLEAR_FACE_CLASS}>{NO_MEMBER_CLASS_LABEL}</option>
+                                {faceClasses.classes.map((item) => (
+                                    <option key={item.code} value={item.code}>{item.name}</option>
+                                ))}
+                            </select>
+                        </div>
+                    ))}
+                    <p className="text-xs text-gray-400 !mt-1">
+                        側面・底面の区分は、内訳のどの行へ入れるかを決めます（面積は変わりません）
+                        {faceClasses.status === 'loading' && '。区分の一覧を読み込んでいます…'}
+                    </p>
+                    {faceClasses.status === 'failed' && (
+                        <p role="alert" className="text-xs text-amber-300 !mt-1">
+                            型枠の区分の一覧を読み込めませんでした。
+                            <button type="button" onClick={faceClasses.reload} className="ml-1 underline hover:text-amber-200">
+                                読み込み直す
+                            </button>
+                        </p>
+                    )}
                     <div>
                         <label className="text-xs text-gray-400 block mb-1">部位</label>
                         <select

@@ -15,6 +15,8 @@ export const PATCHABLE_MEMBER_FIELDS = [
     'is_confirmed', 'is_locked', 'is_deleted',
     'formwork_type', 'location_type', 'properties',
     'needs_review', 'review_reason', 'bottom_face_policy',
+    // 面ごとの型枠の区分。null は「指定なし」へ戻す
+    'side_class', 'bottom_class',
     'source_drawing_id', 'source_page', 'source_bbox',
 ] as const;
 
