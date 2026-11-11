@@ -359,6 +359,15 @@ class TestExtract:
         result = await _extract(FakeAI(fail_labels="E_AI_PARSE"))
         assert result["success"] is False and result["error_code"] == "E_AI_PARSE"
 
+    async def test_page_with_too_many_labels_is_stopped_before_any_request(self, monkeypatch):
+        """費用の歯止め: 符号が上限を超える頁は、AI へ送る前に失敗にする"""
+        monkeypatch.setattr(settings, "LABEL_READING_MAX_LABELS", 3)
+        ai = FakeAI()
+        result = await _extract(ai)
+        assert result["success"] is False and result["error_code"] == "E_LABEL_READING_TOO_MANY"
+        assert "上限（3 個）" in result["error"] and "AI へは送っていません" in result["error"]
+        assert ai.layout_calls == 0 and ai.label_calls == []
+
     async def test_scale_that_cannot_be_determined_fails_the_page(self):
         words = [w for w in plan_words() if "," not in w["text"]]
         result = await _extract(FakeAI(), words=words)

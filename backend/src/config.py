@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     LABEL_READING_LABELS_PER_REQUEST: int = 150
     # 同時に送る要求の数
     LABEL_READING_CONCURRENCY: int = 2
+    # 1 頁で AI に聞く符号の数の上限（費用の歯止め）。超える頁は読まずに失敗にする（1,200 個で 8 回の依頼＝約 15 米ドル）。
+    # 実務の伏図は 1 頁 130〜310 個だった（2026-11-11 実測）
+    LABEL_READING_MAX_LABELS: int = 1200
     # 梁で囲まれた区画ごとの床の有無（吹抜け・階段）と、符号の書かれていない壁を、AI に 1 回で聞く。
     # 止めると、区画はすべて床板になり、符号の無い壁は読まない
     LABEL_READING_REGION_CHECK: bool = True

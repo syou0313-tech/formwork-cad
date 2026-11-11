@@ -625,6 +625,10 @@ class LabelAnchoredExtractionService:
           梁の天端の高さが注記に数値で書かれていれば、初期値として入れる（根拠の注記を残す。人が直せる）。
         """
         logger.info("符号の一覧を使う読取: project=%s 符号=%d", project_id, len(labels))
+        if len(labels) > int(settings.LABEL_READING_MAX_LABELS):
+            # 費用の歯止め: 符号が極端に多い頁は、AI へ送る前に止める（何枚もの図を 1 頁にまとめた図面など）
+            return _failure("E_LABEL_READING_TOO_MANY", user_message(
+                "E_LABEL_READING_TOO_MANY", count=len(labels), limit=int(settings.LABEL_READING_MAX_LABELS)))
         if progress is not None:
             await progress.report("AI_EXTRACT", 12, "AIが通り芯と柱の位置を読んでいます")
         # 通り芯を先に読む: 通り芯の記号（X1・YA3 など）は符号の形をしているので、一覧から外してから聞く
