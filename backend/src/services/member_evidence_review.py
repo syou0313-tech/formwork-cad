@@ -17,6 +17,16 @@ from uuid import uuid4
 RESOLUTIONS_KEY = "input_evidence_resolutions"
 REVISION_KEY = "input_evidence_revision"
 _TYPED_LEVEL = {"level.reference", "level.datum", "level.value_m", "level.floor_conversion"}
+# 高さの基準が、図面の記載でなく既定値・決まりの無い値のままの部材（符号の一覧を使う伏図の読取が付ける印）。
+#   level.assumed … 既定値（柱・壁は階の床から立ち上がる、梁と床板の天端は階の床の高さ）を入れた
+#   level.special … 図面に特別な高さの印があるが、数値の決まりが無い
+# 人が読取確認で採用の高さを記録し、保存済みの中心と一致した時に解決する（上の高さの項目と同じ扱い）。
+# 2026-11-11: それまでは 1 件ずつ根拠の登録が要る項目に数えられ、既定値の入った数百の部材をまとめて確認できず、
+# その階の数量が 1 つも出なかった（実測）。
+_ASSUMED_LEVEL = {"level.assumed", "level.special"}
+# 符号が読めなかった部材に入れる仮の名前（label_anchored_extraction_service の UNNAMED_*）。
+# 人が符号を入れれば解決する
+_PLACEHOLDER_NAMES = {"", "符号未入力"}
 
 
 def _value(member, key, default=None):
@@ -52,6 +62,9 @@ def evidence_issues(member) -> list[dict]:
         identity = _json([path, code, original])
         issue_id = "evidence_" + hashlib.sha256(identity.encode()).hexdigest()[:24]
         labels = {
+            "name": "符号が入っていません。図面で確かめて入力してください",
+            "level.assumed": "高さの基準が既定値のままです。読取確認で高さを確かめてください",
+            "level.special": "高さの決まりが図面から読めていません。読取確認で高さを入れてください",
             "width": "幅の読取根拠",
             "depth": "奥行・平面のもう一辺の読取根拠",
             "height": "高さの読取根拠",
@@ -73,7 +86,10 @@ def evidence_issues(member) -> list[dict]:
         }
 
     def typed_resolution(code, candidates):
-        if code in _TYPED_LEVEL:
+        if code == "name":
+            name = _value(member, "name")
+            return True, isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
+        if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL:
             from src.services.member_input_review import review_center_z
 
             center = review_center_z(review, _value(member, "height"))
