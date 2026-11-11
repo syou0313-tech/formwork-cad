@@ -62,6 +62,7 @@ from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.calculation_service import CalculationService
 from src.services.calculation_staleness import STALE_RULE_NOTE, report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
+from src.services.face_classes import load_context as load_face_context
 from src.services.formwork_result import FormworkResult
 from src.services.bottom_formwork import BottomFormwork, bottom_formwork
 from pydantic import ValidationError
@@ -257,6 +258,47 @@ class QuantityReadService:
         return {'project_id': str(project_id), 'rows': result_rows, 'summary': summary(result_rows),
                 'by_floor': [{**summary(f['rows']), 'floor_id': f['floor_id'], 'floor_name': f['floor_name']}
                              for f in floors.values()]}
+
+    @staticmethod
+    async def read_face_parts(db: AsyncSession, project_id: UUID) -> dict:
+        """部材ごとの、面ごとの区分と、採用済みの面積の分け方（読むだけ・面ごとの区分 2026-11-11）
+
+        内訳の行（build_breakdown_rows）と同じ部品（face_classes.FaceContext）で分ける。
+        行は多くの部材を足したものなので、「どの部材のどの面が、どの区分に、いくつ入ったか」をここで追える。
+        計算の対象外の部材（寸法不足・計算できなかった部材など）は、区分だけを返し、面積は返さない。
+        """
+        rows = (await db.execute(_MEMBERS_SQL, {"pid": project_id})).fetchall()
+        calculation = await CalculationService.calculate_project_formwork(db, project_id, save_history=False)
+        detail_by_id = {item["id"]: item for item in calculation["details"]}
+        face = await load_face_context(db, project_id)
+        members = []
+        for row in rows:
+            formwork_type = _enum_value(row.formwork_type, "NORMAL")
+            classes = face.resolver.resolve(row, formwork_type)
+            detail = detail_by_id.get(str(row.id)) or {}
+            item = {
+                "member_id": str(row.id), "member_name": row.name or "", "member_type": row.type,
+                "floor_id": str(row.floor_id), "floor_name": row.floor_name or "",
+                **classes,
+                "side_class_name": face.class_name(classes["side"]),
+                "bottom_class_name": face.class_name(classes["bottom"]),
+                "calculated": False, "adopted_area": None, "area_source": detail.get("area_source"), "parts": [],
+            }
+            area = detail.get("formwork_area")
+            if detail.get("calculation_status") not in (None, "excluded") and area is not None:
+                parts = face.parts(row, formwork_type, (area, detail.get("concrete_volume"), detail.get("area_source")))
+                item.update(calculated=True, adopted_area=area, parts=[
+                    {"class": part["class"], "class_name": face.class_name(part["class"]),
+                     "area": part["area"], "face": part["face"]} for part in parts])
+            members.append(item)
+        return {
+            "project_id": str(project_id), "members": members,
+            "summary": {
+                "split_members": len(face.split_members), "unsplit_members": len(face.unsplit_members),
+                "unsplit_member_ids": list(face.unsplit_members),
+                "undecided_rule_members": len(face.resolver.undecided_members),
+            },
+        }
 
     @staticmethod
     async def read_project_quantities(db: AsyncSession, project_id: UUID) -> dict:

@@ -274,3 +274,33 @@ async def test_reports_of_a_project_without_classes_are_unchanged(async_db_sessi
     data = await AuditReportService.build_report_data(db, pid, "x")
     assert data["class_split_lines"] == []
     assert not any("区分" in note and "決まり" in note for note in data["calculation_rule_notes"])
+
+
+async def test_member_parts_read_matches_the_rows(async_db_session, test_organization, test_user):
+    """部材ごとの分け方の読み出し（GET /face-classes/members の中身）は、内訳の行と同じ分け方"""
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization,
+                                         settings={"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]},
+                                         column={"side_class": "EXPOSED"})
+    saved = await _saved(db, pid)
+    data = await QuantityReadService.read_face_parts(db, pid)
+    by_id = {item["member_id"]: item for item in data["members"]}
+    beam, slab, column = (by_id[ids[name]] for name in ("beam", "slab", "column"))
+    assert (beam["side"], beam["bottom"], beam["side_source"], beam["bottom_source"]) == (
+        "NORMAL", "FERRO_DECK", "default", "rule")
+    assert [(p["class"], p["face"], p["area"]) for p in beam["parts"]] == [
+        ("NORMAL", "side", jis_round(saved[ids["beam"]][0] - 2.0, 2)), ("FERRO_DECK", "bottom", 2.0)]
+    assert beam["bottom_class_name"] == "フェローデッキ" and beam["adopted_area"] == saved[ids["beam"]][0]
+    assert sum(p["area"] for p in slab["parts"]) == pytest.approx(saved[ids["slab"]][0], abs=0.005)
+    # 柱: 側面は部材の指定（打放）、底面は決まりの種類に無いので側面と同じ → 分かれない
+    assert (column["side"], column["bottom"], column["side_source"], column["bottom_source"]) == (
+        "EXPOSED", "EXPOSED", "member", "side")
+    assert [(p["class"], p["face"]) for p in column["parts"]] == [("EXPOSED", "all")]
+    # 行の区分ごとの合計と、部材ごとの分の合計が一致する
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    totals: dict = {}
+    for item in data["members"]:
+        for part in item["parts"]:
+            totals[part["class"]] = jis_round(totals.get(part["class"], 0.0) + part["area"], 2)
+    assert totals == _class_areas(summary)
+    assert data["summary"]["split_members"] == summary["face_classes"]["split_members"] == 2

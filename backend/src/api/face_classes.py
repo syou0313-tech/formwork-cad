@@ -3,6 +3,8 @@
     GET /api/projects/{project_id}/face-classes
         区分の一覧（最初からある 2 つ＋足した区分）・よく使う区分の候補・決まり・
         決まりを作るための材料（階・通り芯の名前・部材の種類）・断面リストの備考から出した候補
+    GET /api/projects/{project_id}/face-classes/members
+        部材ごとの、面ごとの区分（どこから決まったか）と、採用済みの面積の分け方
     PUT /api/projects/{project_id}/face-classes
         足した区分の一覧と決まりを、まとめて置き換える
 
@@ -158,6 +160,23 @@ async def get_face_classes(
 ):
     """区分の一覧・決まり・決まりを作る材料・断面リストの備考から出した候補（読むだけ）"""
     return await _payload(db, await _project(db, project_id, org_id))
+
+
+@router.get("/projects/{project_id}/face-classes/members")
+async def get_face_class_members(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    """部材ごとの、面ごとの区分（どこから決まったか）と、採用済みの面積の分け方（読むだけ）
+
+    内訳の行と同じ分け方。どの部材のどの面が、どの区分に、いくつ入ったかを追える。
+    """
+    from src.services.quantity_read_service import QuantityReadService
+
+    await _project(db, project_id, org_id)
+    return await QuantityReadService.read_face_parts(db, project_id)
 
 
 @router.put("/projects/{project_id}/face-classes")
