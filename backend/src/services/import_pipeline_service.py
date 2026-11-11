@@ -662,6 +662,16 @@ class ImportPipelineService:
             texts = reading.get("bay_void_texts") or []
             add("W_LABEL_READING_BAY_VOIDS", "review", {"count": reading["bay_voids"], "texts": texts},
                 count=reading["bay_voids"], names="・".join(texts[:10]))
+        if reading.get("bay_voids_by_ai"):
+            add("W_LABEL_READING_BAY_VOIDS_BY_AI", "review",
+                {"count": reading["bay_voids_by_ai"], "area_m2": reading.get("bay_void_area_by_ai")},
+                count=reading["bay_voids_by_ai"], area=reading.get("bay_void_area_by_ai") or 0)
+        if reading.get("region_check") == "failed":
+            add("W_LABEL_READING_REGION_CHECK_FAILED", "review", {})
+        if reading.get("walls_without_symbol"):
+            add("W_LABEL_READING_WALLS_BY_AI", "review",
+                {"count": reading["walls_without_symbol"], "symbol": reading.get("default_wall_symbol")},
+                count=reading["walls_without_symbol"], symbol=reading.get("default_wall_symbol") or "未入力")
         if reading.get("bay_symbol_conflicts"):
             add("W_LABEL_READING_BAY_CONFLICT", "review", {"count": reading["bay_symbol_conflicts"]},
                 count=reading["bay_symbol_conflicts"])

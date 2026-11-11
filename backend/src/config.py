@@ -92,6 +92,9 @@ class Settings(BaseSettings):
     LABEL_READING_LABELS_PER_REQUEST: int = 150
     # 同時に送る要求の数
     LABEL_READING_CONCURRENCY: int = 2
+    # 梁で囲まれた区画ごとの床の有無（吹抜け・階段）と、符号の書かれていない壁を、AI に 1 回で聞く。
+    # 止めると、区画はすべて床板になり、符号の無い壁は読まない
+    LABEL_READING_REGION_CHECK: bool = True
     # AI の応答を受け取っている間、この秒数ごとに経過を進捗へ書く。
     # 画面は進捗が 5 分変わらないと「詰まっている可能性」と表示するので、それより十分短くする。0 以下で止める
     AI_PROGRESS_NOTE_INTERVAL_SECONDS: int = 30

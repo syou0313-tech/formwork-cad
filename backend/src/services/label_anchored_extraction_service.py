@@ -55,6 +55,7 @@ _TYPES_FROM_SCHEDULE = ("GIR", "BEM", "FGB", "SLB", "WAL", "COL", "FND")
 # （仮に "C" としていた時、鉄骨の部材の表にあった符号「C」に引き当たり、柱が全部「鉄骨」として落ちた。2026-11-11 実測）
 UNNAMED_COLUMN = "符号未入力"
 UNNAMED_SLAB = "符号未入力"
+UNNAMED_WALL = "符号未入力"
 # 区画の中にこの文字があれば、床板の無い区画（階段・吹抜け・昇降路・配管の縦穴）とみなす
 _VOID_TEXT = re.compile(r"階段|吹抜|吹き抜け|^EV\d*$|エレベーター|^(?:PS|DS|EPS)\d*$|^OPEN$")
 # 符号の文字と、AI が答えた部材の位置のずれの許容（頁の長辺に対する割合）。梁・壁は線からの距離、床板は範囲の外側の余白
@@ -436,11 +437,62 @@ class LabelAnchoredExtractionService:
 
     # ------------------------------------------------------------------ 床板（梁で囲まれた区画）
     @staticmethod
+    def _bay_box(bay: Bay, to_pixel: tuple[Any, Any], size: tuple[int, int]) -> list[float]:
+        """区画の、図面の上の枠（頁に対する割合。左上・右下）"""
+        pixel_x, pixel_y = to_pixel
+        left, right = sorted((pixel_x(bay.x0) / size[0], pixel_x(bay.x1) / size[0]))
+        top, bottom = sorted((pixel_y(bay.y0) / size[1], pixel_y(bay.y1) / size[1]))
+        return [min(1.0, max(0.0, left)), min(1.0, max(0.0, top)), min(1.0, max(0.0, right)), min(1.0, max(0.0, bottom))]
+
+    @staticmethod
+    def _unlabelled_walls(
+        walls: list[Any], members: list[dict[str, Any]], plan_notes: dict[str, Any] | None,
+        place_line: Any, point: Any,
+    ) -> dict[str, Any]:
+        """AI が挙げた「符号の書かれていない壁」を部材にする（members に足す）。件数の内訳を返す。
+
+        符号の文字が無いので、文字の位置での点検ができない。確度を下げ、AI が図から読んだ壁であることを根拠に残す。
+        既に入っている壁・梁と同じ線に重なる答えは足さない（同じ壁の二重の読取）。
+        """
+        default = (plan_notes or {}).get("default_wall") or None
+        added, skipped = 0, 0
+        existing = [member["_segment"] for member in members if member.get("type") == "WAL" and "_segment" in member]
+        for item in walls[:200]:
+            a, b = (point(item.get("a")), point(item.get("b"))) if isinstance(item, dict) else (None, None)
+            if a is None or b is None:
+                skipped += 1
+                continue
+            base = {
+                "type": "WAL", "name": default["symbol"] if default else UNNAMED_WALL,
+                "width": None, "depth": None, "height": None, "confidence": 0.4,
+                "input_evidence": {"source_text": default["source_text"] if default else None,
+                                   "unresolved_fields": [] if default else ["name"], "placement": {},
+                                   # 符号の書かれていない壁。AI が図の線から読んだ（文字の位置での点検はできない）
+                                   "wall": {"source": "ai_unlabelled"}},
+            }
+            if not place_line(base, a, b):
+                skipped += 1
+                continue
+            segment = base["_segment"]
+            if any(other.direction == segment.direction and abs(other.across - segment.across) <= 0.3
+                   and min(other.end, segment.end) - max(other.start, segment.start)
+                   > 0.5 * min(other.end - other.start, segment.end - segment.start) for other in existing):
+                skipped += 1
+                continue
+            existing.append(segment)
+            # 壁は床板の区画を仕切らない（壁の下・上に梁が無い所で区画を切らない）
+            base.pop("_segment")
+            members.append(base)
+            added += 1
+        return {"walls_without_symbol": added, "walls_answer_skipped": skipped,
+                "default_wall_symbol": default["symbol"] if default else None}
+
+    @staticmethod
     def _slabs_from_bays(
-        bays: list[Bay], slab_labels: list[tuple[PlanLabel, dict[str, Any] | None]],
+        bays: list[Bay], bay_boxes: list[list[float]], bay_kinds: dict[int, str] | None,
+        slab_labels: list[tuple[PlanLabel, dict[str, Any] | None]],
         members: list[dict[str, Any]], unplaced: list[PlanLabel], words: list[dict[str, Any]],
-        plan_notes: dict[str, Any] | None, to_world: tuple[Any, Any], to_pixel: tuple[Any, Any],
-        size: tuple[int, int],
+        plan_notes: dict[str, Any] | None, to_world: tuple[Any, Any], size: tuple[int, int],
     ) -> dict[str, Any]:
         """梁で閉じられた区画を床板にする。members と unplaced を書き換え、件数の内訳を返す。
 
@@ -451,20 +503,23 @@ class LabelAnchoredExtractionService:
         - 区画の外に書かれた床板の符号（片持ちの床板など）は、AI が答えた範囲のまま
         """
         world_x, world_y = to_world
-        pixel_x, pixel_y = to_pixel
         width_px, height_px = size
         info: dict[str, Any] = {"bays": 0, "slabs_from_bays": 0, "slabs_default_symbol": 0, "slabs_without_symbol": 0,
                                 "slab_area_from_bays": 0.0, "bay_voids": 0, "bay_void_texts": [],
+                                "bay_voids_by_ai": 0, "bay_void_area_by_ai": 0.0, "bay_ai_unknown": 0,
                                 "bay_symbol_conflicts": 0, "default_slab_symbol": None}
         if not bays:
             return info
-        regions: dict[int, list[Bay]] = {}
-        for bay in bays:
-            regions.setdefault(bay.region, []).append(bay)
+        regions: dict[int, list[tuple[int, Bay]]] = {}
+        for index, bay in enumerate(bays):
+            regions.setdefault(bay.region, []).append((index, bay))
         info["bays"] = len(regions)
 
         def region_at(x: float, y: float) -> int | None:
             return next((bay.region for bay in bays if bay.contains(x, y)), None)
+
+        # 念のため: 区画の番号と枠は同じ並び（bays[i] の枠が bay_boxes[i]）
+        assert len(bay_boxes) == len(bays)
 
         labelled: dict[int, list[tuple[PlanLabel, dict[str, Any] | None]]] = {}
         for label, member in slab_labels:
@@ -507,27 +562,34 @@ class LabelAnchoredExtractionService:
             elif default:
                 name, source, unresolved, confidence = default["symbol"], default["source_text"], [], 0.5
                 extra = {}
-                info["slabs_default_symbol"] += len(parts)
             else:
                 name, source, unresolved, confidence = UNNAMED_SLAB, None, ["name"], 0.4
                 extra = {}
-                info["slabs_without_symbol"] += len(parts)
-            for bay in parts:
-                left, right = sorted((pixel_x(bay.x0) / width_px, pixel_x(bay.x1) / width_px))
-                top, bottom = sorted((pixel_y(bay.y0) / height_px, pixel_y(bay.y1) / height_px))
+            before = info["slabs_from_bays"]
+            for index, bay in parts:
+                kind = (bay_kinds or {}).get(index)
+                if not found and kind in ("VOID", "STR", "OPN"):
+                    # 符号の文字が無い区画で、AI が「床が無い」と答えた所は床板にしない（件数と面積を返す）
+                    info["bay_voids_by_ai"] += 1
+                    info["bay_void_area_by_ai"] += bay.area
+                    continue
+                if not found and bay_kinds is not None and kind not in ("SLB",):
+                    info["bay_ai_unknown"] += 1      # AI が判断できなかった区画（床板として入れる。件数を示す）
                 members.append({
                     "type": "SLB", "name": name, "width": round(bay.width, 3), "depth": round(bay.depth, 3),
                     "height": None, "confidence": confidence,
                     "_x": (bay.x0 + bay.x1) / 2, "_y": (bay.y0 + bay.y1) / 2,
-                    "bbox_2d": [min(1.0, max(0.0, left)), min(1.0, max(0.0, top)),
-                                min(1.0, max(0.0, right)), min(1.0, max(0.0, bottom))],
+                    "bbox_2d": list(bay_boxes[index]),
                     "input_evidence": {"source_text": source, "unresolved_fields": list(unresolved), "placement": {},
                                        # 形の出所: 四方の梁で閉じられた区画（AI が答えた範囲ではない）
                                        "bay": {"source": "beams", "region": region}, **extra},
                 })
                 info["slabs_from_bays"] += 1
                 info["slab_area_from_bays"] += bay.area
+            if not found:
+                info["slabs_default_symbol" if default else "slabs_without_symbol"] += info["slabs_from_bays"] - before
         info["slab_area_from_bays"] = round(info["slab_area_from_bays"], 2)
+        info["bay_void_area_by_ai"] = round(info["bay_void_area_by_ai"], 2)
         info["bay_void_texts"] = sorted(set(info["bay_void_texts"]))[:20]
         return info
 
@@ -650,6 +712,54 @@ class LabelAnchoredExtractionService:
         anchor["is_anchor"] = True
         anchor_x, anchor_y = anchor["_x"], anchor["_y"]
 
+        pad = 0.004
+
+        def place_line(base: dict[str, Any], a: tuple[float, float], b: tuple[float, float]) -> bool:
+            """梁・壁の両端（画像上の位置）から、通り芯上の位置・長さ・図面の上の枠を base に入れる。短すぎれば False"""
+            ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
+            direction = "X" if abs(ax - bx) >= abs(ay - by) else "Y"
+            if direction == "X":
+                along_lines, across_lines = x_lines, y_lines
+                start, end, across = sorted((ax, bx))[0], sorted((ax, bx))[1], (ay + by) / 2
+                to_world_along, to_world_across = world_x, world_y
+            else:
+                along_lines, across_lines = y_lines, x_lines
+                start, end, across = sorted((ay, by))[0], sorted((ay, by))[1], (ax + bx) / 2
+                to_world_along, to_world_across = world_y, world_x
+            if end - start < tolerance:
+                return False
+            on_line = self._snap(across, across_lines, tolerance)
+            first, last = self._snap(start, along_lines, tolerance), self._snap(end, along_lines, tolerance)
+            across_world = on_line.position if on_line else to_world_across(across)
+            base["direction"] = direction
+            placement = base["input_evidence"]["placement"]
+            placement["direction"] = direction
+            if on_line is not None:
+                key = "grid_y" if direction == "X" else "grid_x"
+                base[key] = on_line.label
+                placement[key] = on_line.label
+            if first is not None and last is not None and first.label != last.label:
+                base["from_grid"], base["to_grid"] = first.label, last.label
+                placement["from_grid"], placement["to_grid"] = first.label, last.label
+                low_w, high_w = sorted((first.position, last.position))
+                along_world = (first.position + last.position) / 2
+            else:
+                low_w, high_w = sorted((to_world_along(start), to_world_along(end)))
+                base["length_m"] = round(high_w - low_w, 2)
+                along_world = (low_w + high_w) / 2
+                base["confidence"] = min(base["confidence"], 0.5)
+            # 梁・壁の芯の線分（実寸）。床板の区画を求めるのに使う
+            base["_segment"] = Segment(direction, across_world, low_w, high_w)
+            if direction == "X":
+                base["_x"], base["_y"] = along_world, across_world
+                base["bbox_2d"] = [min(a[0], b[0]), max(0.0, across / height_px - pad),
+                                   max(a[0], b[0]), min(1.0, across / height_px + pad)]
+            else:
+                base["_x"], base["_y"] = across_world, along_world
+                base["bbox_2d"] = [max(0.0, across / width_px - pad), min(a[1], b[1]),
+                                   min(1.0, across / width_px + pad), max(a[1], b[1])]
+            return True
+
         # --- 符号つきの部材 ---
         members: list[dict[str, Any]] = []
         not_member: list[str] = []
@@ -687,7 +797,6 @@ class LabelAnchoredExtractionService:
                                    # 符号の文字の位置（頁に対する割合）。部材の位置がこの文字と合うことを点検済み
                                    "label": {"text": label.text, "x": label.x, "y": label.y}},
             }
-            pad = 0.004
             if member_type == "SLB":
                 left, right = sorted((world_x(ax), world_x(bx)))
                 low, high = sorted((world_y(ay), world_y(by)))
@@ -703,48 +812,9 @@ class LabelAnchoredExtractionService:
                 members.append(base)
                 slab_labels.append((label, base))
                 continue
-            direction = "X" if abs(ax - bx) >= abs(ay - by) else "Y"
-            if direction == "X":
-                along_lines, across_lines = x_lines, y_lines
-                start, end, across = sorted((ax, bx))[0], sorted((ax, bx))[1], (ay + by) / 2
-                to_world_along, to_world_across = world_x, world_y
-            else:
-                along_lines, across_lines = y_lines, x_lines
-                start, end, across = sorted((ay, by))[0], sorted((ay, by))[1], (ax + bx) / 2
-                to_world_along, to_world_across = world_y, world_x
-            if end - start < tolerance:
+            if not place_line(base, a, b):
                 unplaced.append(label)
                 continue
-            on_line = self._snap(across, across_lines, tolerance)
-            first, last = self._snap(start, along_lines, tolerance), self._snap(end, along_lines, tolerance)
-            across_world = on_line.position if on_line else to_world_across(across)
-            base["direction"] = direction
-            placement = base["input_evidence"]["placement"]
-            placement["direction"] = direction
-            if on_line is not None:
-                key = "grid_y" if direction == "X" else "grid_x"
-                base[key] = on_line.label
-                placement[key] = on_line.label
-            if first is not None and last is not None and first.label != last.label:
-                base["from_grid"], base["to_grid"] = first.label, last.label
-                placement["from_grid"], placement["to_grid"] = first.label, last.label
-                low_w, high_w = sorted((first.position, last.position))
-                along_world = (first.position + last.position) / 2
-            else:
-                low_w, high_w = sorted((to_world_along(start), to_world_along(end)))
-                base["length_m"] = round(high_w - low_w, 2)
-                along_world = (low_w + high_w) / 2
-                base["confidence"] = 0.5
-            # 梁・壁の芯の線分（実寸）。床板の区画を求めるのに使う
-            base["_segment"] = Segment(direction, across_world, low_w, high_w)
-            if direction == "X":
-                base["_x"], base["_y"] = along_world, across_world
-                base["bbox_2d"] = [min(a[0], b[0]), max(0.0, across / height_px - pad),
-                                   max(a[0], b[0]), min(1.0, across / height_px + pad)]
-            else:
-                base["_x"], base["_y"] = across_world, along_world
-                base["bbox_2d"] = [max(0.0, across / width_px - pad), min(a[1], b[1]),
-                                   min(1.0, across / width_px + pad), max(a[1], b[1])]
             if member_type in ("GIR", "BEM", "FGB"):
                 # 梁の天端: 注記に数値で書かれている時だけ入れる（「水勾配による」などは入れない＝未解決のまま）
                 top = beam_top_for(plan_notes, label.text, floor_name)
@@ -756,13 +826,38 @@ class LabelAnchoredExtractionService:
             members.append(base)
 
         # --- 床板: 梁で囲まれた区画から作る（符号の無い区画は注記の既定の符号） ---
-        segments = [member.pop("_segment") for member in members if "_segment" in member]
+        # 区画を仕切るのは梁だけ（壁は床板の下にあり、梁の無い所では床板を切らない）
+        segments = [member["_segment"] for member in members if "_segment" in member and member["type"] != "WAL"]
+        bays = find_bays(segments)
+        to_pixel = (lambda value: self._pixel(value, x_lines, mm_per_pixel, "X"),
+                    lambda value: self._pixel(value, y_lines, mm_per_pixel, "Y"))
+        bay_boxes = [self._bay_box(bay, to_pixel, image_size) for bay in bays]
+        # 区画ごとの床の有無と、符号の書かれていない壁を、AI に 1 回で聞く（短い答え）。
+        # 聞けなかった時は、区画をすべて床板として入れ、確かめていないことを警告に出す（頁は失敗にしない）
+        bay_kinds: dict[int, str] | None = None
+        wall_info: dict[str, Any] = {"walls_without_symbol": 0, "default_wall_symbol": None, "region_requests": 0}
+        if settings.LABEL_READING_REGION_CHECK and hasattr(ai_service, "read_plan_regions"):
+            if progress is not None:
+                await progress.report("AI_EXTRACT", 45, "AIが床の無い区画（吹抜け・階段）と、符号の無い壁を確かめています")
+            regions_answer = await ai_service.read_plan_regions(page_png, [
+                {"i": index, "x0": round(box[0], 3), "y0": round(box[1], 3), "x1": round(box[2], 3), "y1": round(box[3], 3)}
+                for index, box in enumerate(bay_boxes)])
+            wall_info["region_requests"] = 1
+            if regions_answer.get("success"):
+                bay_kinds = {item["i"]: str(item.get("k") or "").upper()
+                             for item in regions_answer.get("bays") or []
+                             if isinstance(item, dict) and isinstance(item.get("i"), int)}
+                wall_info.update(self._unlabelled_walls(
+                    regions_answer.get("walls") or [], members, plan_notes, place_line, self._point))
+            else:
+                logger.warning("区画の床の有無・符号の無い壁の読取に失敗: %s", regions_answer.get("error_code"))
+        wall_info["region_check"] = ("done" if bay_kinds is not None
+                                     else "failed" if wall_info["region_requests"] else "off")
+        for member in members:
+            member.pop("_segment", None)
         slab_info = self._slabs_from_bays(
-            find_bays(segments), slab_labels, members, unplaced, words, plan_notes,
-            to_world=(world_x, world_y),
-            to_pixel=(lambda value: self._pixel(value, x_lines, mm_per_pixel, "X"),
-                      lambda value: self._pixel(value, y_lines, mm_per_pixel, "Y")),
-            size=image_size)
+            bays, bay_boxes, bay_kinds, slab_labels, members, unplaced, words, plan_notes,
+            to_world=(world_x, world_y), size=image_size)
         mismatched = sum(1 for label in unplaced if label.index in mismatch_indexes)
 
         # --- アンカーからの距離と拾い順 ---
@@ -791,9 +886,9 @@ class LabelAnchoredExtractionService:
             "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
             "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
             "beam_tops_from_notes": beam_tops_from_notes,
-            **slab_info,
+            **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
-            "requests": 1 + label_requests,
+            "requests": 1 + label_requests + wall_info["region_requests"],
             **grid_info,
         }
         logger.info("符号の一覧を使う読取の結果: %s", {k: v for k, v in reading.items() if not isinstance(v, list)})

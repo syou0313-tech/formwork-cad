@@ -64,7 +64,7 @@ class FakeAI:
     """
 
     def __init__(self, layout=None, truncate_over=None, fail_labels=None, answers=None, recheck_answers=None,
-                 fail_recheck=None):
+                 fail_recheck=None, regions=None):
         self.layout_calls = 0
         self.label_calls: list[list[int]] = []
         self.recheck_calls: list[list[int]] = []
@@ -74,6 +74,9 @@ class FakeAI:
         self.fail_recheck = fail_recheck
         self.answers = answers or {}
         self.recheck_answers = recheck_answers or {}
+        # 区画の床の有無と符号の無い壁の答え。{"kinds": {区画の番号: 種類}, "walls": [...]}。"fail" なら失敗を返す
+        self.regions = regions
+        self.region_calls: list[list[dict]] = []
 
     async def read_plan_layout(self, image_data, mime_type="image/png"):
         self.layout_calls += 1
@@ -104,6 +107,19 @@ class FakeAI:
         }
         return {"success": True, "members": [{"i": label["i"], **answers.get(label["s"], {"t": "UNK"})}
                                               for label in labels]}
+
+
+class RegionAI(FakeAI):
+    """区画の床の有無と符号の無い壁も答える代役（FakeAI は答えない＝その読取を使わない時の動き）"""
+
+    async def read_plan_regions(self, image_data, bays, mime_type="image/png"):
+        self.region_calls.append(bays)
+        if self.regions == "fail":
+            return {"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混雑"}
+        regions = self.regions or {}
+        kinds = regions.get("kinds") or {}
+        return {"success": True, "bays": [{"i": bay["i"], "k": kinds.get(bay["i"], "SLB")} for bay in bays],
+                "walls": regions.get("walls") or []}
 
 
 def png():
@@ -526,6 +542,49 @@ class TestSlabsFromBays:
         assert "bay" not in cantilever["input_evidence"]
         assert result["label_reading"]["slabs_from_bays"] == 2
 
+    async def test_bay_the_ai_reads_as_void_is_not_a_slab(self):
+        """符号の文字が無い区画で、AI が『床が無い』と答えた所は床板にしない。件数と面積を残す"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words()
+        ai = RegionAI(answers=FRAME_ANSWERS, regions={"kinds": {0: "VOID", 1: "VOID"}})
+        result = await _extract(ai, words=words, plan_notes=plan_notes(words))
+        # 区画 0（左・符号【S1】あり）: 符号の文字が勝つ。区画 1（右・符号なし）: 床板にしない
+        assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6)]
+        reading = result["label_reading"]
+        assert (reading["bay_voids_by_ai"], reading["bay_void_area_by_ai"], reading["region_check"]) == (1, 50.4, "done")
+        assert reading["requests"] == 3, "通り芯・符号・区画の 3 回"
+        sent = ai.region_calls[0]
+        assert [bay["i"] for bay in sent] == [0, 1]
+        assert (sent[1]["x0"], sent[1]["y0"], sent[1]["x1"], sent[1]["y1"]) == (0.3, round(Y2F, 3), 0.5, 0.75)
+
+    async def test_bay_the_ai_cannot_judge_stays_a_slab_and_is_counted(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words()
+        ai = RegionAI(answers=FRAME_ANSWERS, regions={"kinds": {1: "UNK"}})
+        result = await _extract(ai, words=words, plan_notes=plan_notes(words))
+        assert len(slabs_of(result)) == 2 and result["label_reading"]["bay_ai_unknown"] == 1
+
+    async def test_failed_region_check_keeps_every_bay_and_says_so(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words()
+        result = await _extract(RegionAI(answers=FRAME_ANSWERS, regions="fail"), words=words,
+                                plan_notes=plan_notes(words))
+        assert result["success"] is True and len(slabs_of(result)) == 2
+        reading = result["label_reading"]
+        assert reading["region_check"] == "failed"
+        codes = [w["code"] for w in ImportPipelineService._label_reading_warnings(reading)]
+        assert "W_LABEL_READING_REGION_CHECK_FAILED" in codes
+
+    async def test_region_check_can_be_turned_off(self, monkeypatch):
+        monkeypatch.setattr(settings, "LABEL_READING_REGION_CHECK", False)
+        ai = RegionAI(answers=FRAME_ANSWERS, regions={"kinds": {1: "VOID"}})
+        result = await _extract(ai, words=frame_words())
+        assert ai.region_calls == [] and result["label_reading"]["region_check"] == "off"
+        assert len(slabs_of(result)) == 2
+
     def test_warnings_name_what_was_inferred(self):
         found = ImportPipelineService._label_reading_warnings({
             "slabs_default_symbol": 12, "default_slab_symbol": "S15", "slab_area_from_bays": 846.72,
@@ -543,6 +602,52 @@ class TestSlabsFromBays:
         """梁が区画を閉じていない頁（従来の試験の伏図）では、床板は AI が答えた範囲のまま"""
         reading = (await _extract(FakeAI()))["label_reading"]
         assert (reading["bays"], reading["slabs_from_bays"]) == (0, 0)
+
+
+class TestUnlabelledWalls:
+    """符号の書かれていない壁（「壁は、W18とする」）は、AI が図の線から読む。文字の位置で点検できないので確度を下げる"""
+
+    WALL_NOTE = word("8.壁は、W18とする。", 800, 700, w_px=120)
+    MID_WALL = {"a": [0.4, Y1F], "b": [0.4, Y2F]}          # X2 と X3 の間（x=12.6m）を Y1〜Y2 に延びる壁
+
+    async def test_wall_the_ai_lists_becomes_a_low_confidence_member_with_the_default_symbol(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        words = frame_words([self.WALL_NOTE])
+        ai = RegionAI(answers=FRAME_ANSWERS, regions={"walls": [self.MID_WALL, {"a": [0.4, 0.6], "b": None}, "x"]})
+        result = await _extract(ai, words=words, plan_notes=plan_notes(words))
+        walls = [m for m in result["members"] if m["type"] == "WAL"]
+        assert len(walls) == 1
+        wall = walls[0]
+        assert (wall["name"], wall["direction"], wall["confidence"]) == ("W18", "Y", 0.4)
+        assert (wall["from_grid"], wall["to_grid"]) == ("Y2", "Y1") and "grid_x" not in wall
+        assert (wall["relative_x"], wall["relative_y"]) == (pytest.approx(-4.2), 3.0)
+        evidence = wall["input_evidence"]
+        assert evidence["source_text"] == "壁は、W18とする" and evidence["wall"] == {"source": "ai_unlabelled"}
+        reading = result["label_reading"]
+        assert (reading["walls_without_symbol"], reading["walls_answer_skipped"], reading["default_wall_symbol"]) == (
+            1, 2, "W18")
+        # 壁は床板の区画を切らない（右の区画は 8.4m のまま 1 枚）
+        assert [s[1] for s in slabs_of(result)] == [8.4, 8.4]
+        warning = next(w for w in ImportPipelineService._label_reading_warnings(reading)
+                       if w["code"] == "W_LABEL_READING_WALLS_BY_AI")
+        assert "1 枚" in warning["message"] and "W18" in warning["message"] and "点検ができていません" in warning["message"]
+
+    async def test_wall_without_a_note_has_no_symbol(self):
+        ai = RegionAI(answers=FRAME_ANSWERS, regions={"walls": [self.MID_WALL]})
+        result = await _extract(ai, words=frame_words())
+        wall = next(m for m in result["members"] if m["type"] == "WAL")
+        assert wall["name"] == "符号未入力" and wall["input_evidence"]["unresolved_fields"] == ["name"]
+
+    async def test_answer_on_a_labelled_wall_is_not_added_twice(self):
+        """符号つきの壁（W46）と同じ線を AI が『符号の無い壁』として答えても、足さない"""
+        words = frame_words([word("W46", 392, 500)])
+        answers = {**FRAME_ANSWERS, "W46": {"t": "WAL", "d": "Y", "a": [0.4, Y1F], "b": [0.4, Y2F]}}
+        ai = RegionAI(answers=answers, regions={"walls": [self.MID_WALL, {"a": [0.2, Y1F], "b": [0.2, Y2F]}]})
+        result = await _extract(ai, words=words)
+        walls = sorted((m["name"], round(m["relative_x"], 2)) for m in result["members"] if m["type"] == "WAL")
+        assert walls == [("W46", -4.2), ("符号未入力", -12.6)]
+        assert result["label_reading"]["walls_answer_skipped"] == 1
 
 
 class TestBeamTopFromNotes:
@@ -655,6 +760,12 @@ class TestPipelineUsesLabelReading:
         monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
                             staticmethod(lambda *args: plan_words()))
         monkeypatch.setattr(AIVisionService, "read_plan_layout", lambda self, image, mime_type="image/png": ai.read_plan_layout(image))
+        if hasattr(ai, "read_plan_regions"):
+            monkeypatch.setattr(AIVisionService, "read_plan_regions",
+                                lambda self, image, bays, mime_type="image/png": ai.read_plan_regions(image, bays))
+        else:
+            # 代役が区画の読取を持たない試験では、その読取を止める（本物の AI を呼ばせない）
+            monkeypatch.setattr(settings, "LABEL_READING_REGION_CHECK", False)
         monkeypatch.setattr(
             AIVisionService, "read_plan_labels",
             lambda self, image, labels, mime_type="image/png", recheck=False: ai.read_plan_labels(

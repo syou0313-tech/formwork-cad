@@ -670,6 +670,50 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             logger.exception(f"Unexpected error in read_plan_labels: {e}")
             return {"success": False, "error": str(e), "error_code": "E_AI_PARSE"}
 
+    async def read_plan_regions(
+        self, image_data: bytes, bays: list[dict[str, Any]], mime_type: str = "image/png",
+    ) -> dict[str, Any]:
+        """梁で囲まれた区画ごとに床板の有無を答えさせ、符号の書かれていない RC の壁を線分で挙げさせる。
+
+        区画の形は梁の位置から計算済み（slab_bays）。AI には「その区画に床があるか」だけを聞く。
+        壁は符号の文字が無いので、文字の位置での点検ができない。答えは確度の低い候補として扱う（呼び出し側）。
+        """
+        system_prompt = """あなたは日本の建築構造図（伏図）を読む構造技術者です。
+渡された画像は伏図 1 枚です。梁で囲まれた区画の一覧（番号と、画像上の範囲）を別に渡します。
+
+座標: 画像の左上が (0,0)、右下が (1,1)。区画の x0,y0 は左上、x1,y1 は右下。
+
+- bays: 一覧の番号 i ごとに 1 件。その区画に鉄筋コンクリートの床板（スラブ。デッキの上に打つ床も含む）があるかを答える
+  - k: SLB=床板がある／VOID=吹抜け・床が無い（「吹抜」の文字、対角の×印や斜線で床が無いことを示した区画）／
+       STR=階段／OPN=昇降路・設備の縦穴・大きな開口で、区画の大半に床が無い／UNK=図から判断できない
+  - 区画の一部に小さな開口（床開口・スリーブ）があるだけなら SLB
+- walls: 符号（W15・EW18 など）が書かれていない鉄筋コンクリートの壁を、芯の線分で挙げる
+  - a, b: 壁の両端の位置
+  - 梁（二本線で、柱と柱・梁と梁をつなぐもの）、通り芯、寸法線、仕上げや間仕切りの線は壁ではない
+  - 符号が書かれている壁は挙げない（別に読み取っている）。壁が無ければ空の一覧にする
+- 推測で足さない。図に描かれているものだけを答える"""
+        point = {"type": "ARRAY", "items": {"type": "NUMBER"}}
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "bays": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                    "i": {"type": "INTEGER"}, "k": {"type": "STRING"}}, "required": ["i", "k"]}},
+                "walls": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                    "a": point, "b": point}, "required": ["a", "b"]}},
+            },
+            "required": ["bays", "walls"],
+        }
+        user_prompt = ("梁で囲まれた区画の一覧（i=番号, x0,y0=左上, x1,y1=右下）:\n"
+                       + json.dumps(bays, ensure_ascii=False, separators=(",", ":"))
+                       + "\nこの一覧の全部の番号について床板の有無を答え、符号の書かれていない壁を挙げてください。")
+        try:
+            return await self.gemini.analyze_with_prompt(
+                image_data=image_data, system_prompt=system_prompt, user_prompt=user_prompt,
+                use_pro=True, response_schema=response_schema, mime_type=mime_type)
+        except Exception as e:
+            logger.exception(f"Unexpected error in read_plan_regions: {e}")
+            return {"success": False, "error": str(e), "error_code": "E_AI_PARSE"}
+
     async def extract_member_schedule(
         self, image_data: bytes, mime_type: str = "image/png",
         floor_names: list[str] | None = None,
