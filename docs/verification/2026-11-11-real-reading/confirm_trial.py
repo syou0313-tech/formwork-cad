@@ -4,11 +4,17 @@
   python3 confirm_trial.py                 # 確認できる部材を、読取のまま確認済みにする
   python3 confirm_trial.py --dry-run       # 件数だけ数える（何も書かない）
   python3 confirm_trial.py --default-level # 高さの基準が決まっていない部材に、既定の高さを入れてから確認する
+  python3 confirm_trial.py --set-aside     # 寸法が足りず数量を出せない部材を、削除の印で外す（復元できる）
 
 読取確認の画面の「問題のない N 符号を確認」「注意の N 符号も確認」と同じ要求を送る
 （PATCH /api/floors/{階}/members/batch。部材ごとに、読取確認の記録 input_review と、確認の指紋）。
 人の訂正はしない。確認できない部材（寸法が足りない・高さの基準が決まっていない・符号が無い）は、
 理由ごとに数えて残す（数量には入らない）。
+
+製品は、未解決の項目が残る部材が 1 つでもある階の数量を、階ごと止める（原図との対応が決まるまで小計にしない）。
+答え合わせで階の数量を出すための仮の扱いが 2 つあり、どちらも件数を結果に残す（付けなければ何もしない）:
+  --default-level … 高さの決まりが図面から読めなかった部材に、製品の既定と同じ高さを入れる
+  --set-aside     … 寸法が足りない部材（その階の断面が符号表に無い柱・厚さの無い床・高さの無い壁）を外す
 
 答え合わせの数量は「人の訂正なしで、読取をそのまま確認済みにした場合」の値になる。製品の精度の保証ではない。
 顧客の図面と結果は repo に置かない。結果は FWRR_PRIVATE_DIR（権限 700 の非公開の場所）へ書く。
@@ -110,15 +116,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--default-level", action="store_true")
+    parser.add_argument("--set-aside", action="store_true")
     args = parser.parse_args()
     api, state = Api(), load_state()
     project = api.must("GET", f"/api/projects/{state['project_id']}")
     basis = project.get("quantity_basis") or "design"
-    report = {"started_at_utc": now(), "dry_run": args.dry_run, "default_level": args.default_level, "floors": {}}
+    report = {"started_at_utc": now(), "dry_run": args.dry_run, "default_level": args.default_level,
+              "set_aside": args.set_aside, "floors": {}}
     names = {}
     for floor in sorted(project.get("floors") or [], key=lambda f: f.get("elevation") or 0):
         counts = collections.Counter()
         items, reasons = [], collections.defaultdict(list)
+        aside = []
         for member in floor.get("members") or []:
             verdict, top = classify(member, args.default_level)
             counts[verdict] += 1
@@ -126,6 +135,8 @@ def main():
             if verdict not in ("confirm", "confirm_with_default_level"):
                 if verdict in ("missing_dimensions", "level_undecided", "no_fingerprint"):
                     reasons[verdict].append(f"{member.get('type')} {member.get('name')}")
+                if verdict == "missing_dimensions" and args.set_aside:
+                    aside.append(member)
                 continue
             review, seen = review_for(member, basis, top)
             items.append({
@@ -135,13 +146,20 @@ def main():
                 "confirm_input": True,
                 "expected_input_fingerprint": (member.get("input_status") or {}).get("input_fingerprint"),
             })
-        failures, confirmed = [], 0
+        failures, confirmed, set_aside = [], 0, 0
         if not args.dry_run:
             for start in range(0, len(items), BATCH):
                 confirmed += send(api, floor["id"], items[start:start + BATCH], failures)
+            for start in range(0, len(aside), BATCH):
+                chunk = aside[start:start + BATCH]
+                done = api.must("PATCH", f"/api/floors/{floor['id']}/members/bulk-update",
+                                {"member_ids": [m["id"] for m in chunk], "updates": {"is_deleted": True}})
+                set_aside += int(done.get("updated_count") or 0)
         report["floors"][floor["name"]] = {
             "members": sum(counts.values()), "by_verdict": dict(counts), "requested": len(items),
             "confirmed": confirmed, "failed": len(failures),
+            "set_aside": set_aside,
+            "set_aside_by_type": dict(collections.Counter(m.get("type") for m in aside)) if args.set_aside else {},
             "failure_samples": [{"member": names.get(f["member_id"]), "status": f["status"], "detail": f["detail"]}
                                 for f in failures[:8]],
             "not_confirmable": {key: dict(collections.Counter(values).most_common(12))
@@ -150,7 +168,7 @@ def main():
     report["finished_at_utc"] = now()
     path = private_write("confirm-" + now().replace(":", "")[11:17] + ".json", report)
     summary = {name: {"部材": f["members"], "確認を依頼": f["requested"], "確認済みにした": f["confirmed"],
-                      "断られた": f["failed"], "内訳": f["by_verdict"]}
+                      "断られた": f["failed"], "外した": f["set_aside"], "内訳": f["by_verdict"]}
                for name, f in report["floors"].items()}
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     print(json.dumps({"saved_to": str(path)}, ensure_ascii=False))
