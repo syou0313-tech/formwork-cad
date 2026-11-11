@@ -345,9 +345,15 @@ def run(variant):
     state = load_state()
     guard()
     targets = VARIANTS[variant]
+    skipped = []
     if targets == "ALL":
+        # 組織の無い案件（試験の残り）は API から計算できないので対象外として記録する
         everything = psql("select distinct f.project_id::text from members m join floors f on f.id = m.floor_id "
-                          "where not coalesce(m.is_deleted,false) order by 1").splitlines()
+                          "join projects p on p.id = f.project_id "
+                          "where not coalesce(m.is_deleted,false) and p.organization_id is not null order by 1").splitlines()
+        skipped = psql("select distinct f.project_id::text from members m join floors f on f.id = m.floor_id "
+                       "join projects p on p.id = f.project_id "
+                       "where not coalesce(m.is_deleted,false) and p.organization_id is null order by 1").splitlines()
         P.update({pid[:8]: pid for pid in everything})
         targets = {pid[:8]: None for pid in everything}
     pids = [P[s] for s in targets]
@@ -356,7 +362,8 @@ def run(variant):
     tokens = {org: item.pop("token") for org, item in auth["orgs"].items()}  # メモリにだけ置く
     assert auth["ai_keys_empty"] and not auth["live"], auth
     url = state["api_url"]
-    record = dict(variant=variant, started_at_utc=now(), auth=auth, projects={})
+    record: dict = dict(variant=variant, started_at_utc=now(), auth=auth, projects={},
+                        skipped_no_organization=[pid[:8] for pid in skipped])
 
     for short, options in targets.items():
         pid = P[short]
