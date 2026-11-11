@@ -1,0 +1,36 @@
+{
+ "started_at_utc": "2026-11-11T21:46:32.062478+00:00",
+ "label": "live61a8e90",
+ "git_head": "61a8e903243c24d3d35a52cbdd5af9a98c99b5eb",
+ "git_branch": "HEAD",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "3068eca927c7c429e2525e06f2adda44e304191e82ccba165dae59cc7782e1ae",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1684.0,
+ "alembic_ran": true,
+ "summary_line": "========== 5360 passed, 18 skipped, 2 warnings in 1669.98s (0:27:49) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5378",
+   "time": "1669.897",
+   "timestamp": "2026-11-11T21:46:47.249445+00:00",
+   "hostname": "f23702aba938"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-11T22:14:50.068854+00:00"
+}
