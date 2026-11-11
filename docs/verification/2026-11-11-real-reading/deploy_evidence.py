@@ -10,8 +10,8 @@
 - 事後の確認: 動いている版が、確認 C の部品（記録の問題の一覧）と前からの部品を読み込んでいること
 
 数量の式は変えていないので、要再計算の印は付けない。
-**翔さんの確認（計画の追記 3 の確認 C「公開環境への反映は、検証の後に改めて確認を取る」）が済むまで、
---backup・--check・--apply は実行しない（--check は公開中の処理担当へ空の依頼を 1 件往復させる）。**
+翔さんの確認（計画の追記 3 の確認 C「公開環境への反映は、検証の後に改めて確認を取る」）は、計画の追記 4 の確認 D として
+2026-11-12 04:0x JST に承認された。--check は、公開中の処理担当へ空の依頼を 1 件往復させる。
 
 コードの反映は deploy_calc_through.py と同じ:
   1. API → 処理担当の順に止める
@@ -580,8 +580,8 @@ def main():
     report = {"started_at_utc": now(), "mode": "check" if arguments.check else "apply", "steps": [],
               "order": ["stop backend", "stop celery-worker", "merge --ff-only", "start celery-worker",
                         "start backend", "frontend image"],
-              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 3 の確認 C の公開環境への反映"
-                               "（反映の前に、翔さんの確認を改めて取る）"}
+              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 4 の確認 D"
+                               "（追記 3 の確認 C の公開環境への反映。2026-11-12 04:0x JST 翔さん承認・plan mode）"}
     target = HERE / ("deploy-evidence-preflight.json" if arguments.check else "deploy-evidence-result.json")
     try:
         report["preflight"] = preflight(arguments)
