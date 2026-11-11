@@ -1828,8 +1828,11 @@ async def _apply_member_patch(
         member, before,
         shape_changed=bool(effective.keys() & _SHAPE_INPUT_FIELDS) or previous_z != (member.pos_z, member.offset_z),
         outline_refresh=bool(effective.keys() & _OUTLINE_INPUT_FIELDS),
-        # 実際に変わる項目が区分だけで、確認・根拠の登録を伴わない時だけ（輪郭などが一緒なら要再計算）
-        face_class_only=bool(effective) and effective.keys() <= FACE_CLASS_FIELDS and not confirm and not resolutions,
+        # 実際に変わる項目が区分だけで、確認・根拠の登録を伴わない時だけ（輪郭などが一緒なら要再計算）。
+        # 保存の処理は、高さの基準から中心の高さを計算し直すことがある（_finish_input_edit）。送っていないのに
+        # 高さが動いた保存は、区分だけの変更に数えない
+        face_class_only=(bool(effective) and effective.keys() <= FACE_CLASS_FIELDS and not confirm and not resolutions
+                         and previous_z == (member.pos_z, member.offset_z)),
     )
 
 

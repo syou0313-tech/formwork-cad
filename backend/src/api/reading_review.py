@@ -16,7 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from src.api.deps import get_current_org_id, get_current_user, get_db, require_floor_editable
+from src.api.deps import APPROVED_STATUS, get_current_org_id, get_current_user, get_db, require_floor_editable
 from src.api.members import verify_floor_access
 from src.core.permissions import Role, has_permission
 from src.db.models import FLOOR_SCOPE_COMMON, Drawing, Floor, Member, MemberSchedule, Project, User
@@ -89,7 +89,16 @@ async def _floor_page(db: AsyncSession, floor: Floor, floor_id: UUID) -> dict:
         Member.floor_id == floor_id, Member.is_deleted.is_not(True)))).scalars().all()
     members = [_as_dict(row) for row in rows]
 
-    sources = Counter((row.source_drawing_id, row.source_page or 1) for row in rows if row.source_drawing_id)
+    # この階の伏図は、この階の部材の出どころで一番多い頁。ほかの階の伏図から移ってきた部材（伏図の柱・壁を
+    # 1 つ下の階へ移す扱い。部材に plan_floor_id が残っている）は数えない（本数しだいで頁が入れ替わると、
+    # 対象外の印が当たらなくなる。2026-11-11 レビュー）
+    def read_on_this_floor(row) -> bool:
+        extracted = getattr(row, "ai_extracted", None)
+        plan_floor = extracted.get("plan_floor_id") if isinstance(extracted, dict) else None
+        return not plan_floor or str(plan_floor) == str(floor_id)
+
+    sources = Counter((row.source_drawing_id, row.source_page or 1) for row in rows
+                      if row.source_drawing_id and read_on_this_floor(row))
     drawing_info, words, page_members = None, [], members
     drawing_id, page = None, None
     if sources:
@@ -135,6 +144,15 @@ async def _missing_labels(db: AsyncSession, floor: Floor, context: dict, fallbac
         return unplaced_labels.with_reason(fallback)
     schedule_types = unplaced_labels.types_for_floor(
         schedule_rows, normalize_floor_scope(floor.name), FLOOR_SCOPE_COMMON)
+    # この頁から読んで、ほかの階に置かれている部材（伏図の柱・壁を 1 つ下の階へ移した案件）。
+    # その符号の文字を「部材が無い」と出さないために、突き合わせの相手に入れる
+    moved: list[dict] = []
+    if context["drawing_id"]:
+        moved_rows = (await db.execute(select(Member).join(Floor, Member.floor_id == Floor.id).where(
+            Floor.project_id == floor.project_id, Member.floor_id != floor.id,
+            Member.source_drawing_id == UUID(context["drawing_id"]),
+            Member.is_deleted.is_not(True)))).scalars().all()
+        moved = [_as_dict(row) for row in moved_rows if (row.source_page or 1) == context["page"]]
     # 通り芯の記号は符号の形をしている。部材に残っている通り芯の名前（案件の全部の階）を候補から外す
     grid_names = (await db.execute(text("""
         SELECT DISTINCT name FROM (
@@ -148,7 +166,7 @@ async def _missing_labels(db: AsyncSession, floor: Floor, context: dict, fallbac
         ) names WHERE name IS NOT NULL
     """), {"pid": floor.project_id})).scalars().all()
     return unplaced_labels.schedule_labels(
-        context["members"], context["words"], context["overlay"], schedule_types, grid_names)
+        context["members"], context["words"], context["overlay"], schedule_types, grid_names, moved)
 
 
 @router.get("/floors/{floor_id}/reading-review")
@@ -192,7 +210,10 @@ async def reading_review(
             "flags": checks["flags"], "missing_symbols": open_items,
             # 人が「対象外にする」と決めた符号（理由つき。戻せる）と、理由ごとの件数
             "dismissed_symbols": dismissed,
-            "missing_summary": unplaced_labels.summary(open_items, dismissed),
+            # checked: 調べられたか（頁の文字があり、図面と部材の対応付けが作れて、部材がある時だけ）。
+            # 偽の時の 0 件は「無い」ではなく「調べられなかった」
+            "missing_summary": unplaced_labels.summary(
+                open_items, dismissed, checked=bool(words) and overlay is not None and bool(members)),
             "dismiss_reasons": unplaced_labels.DEFAULT_DISMISS_REASON,
             "page_member_ids": [str(member["id"]) for member in page_members]}
 
@@ -209,8 +230,17 @@ class DismissLabelBody(BaseModel):
 
 
 async def _project_for_update(db: AsyncSession, project_id: UUID) -> Project:
-    """対象外の印は案件の設定の中の一覧。同時の書込で片方が消えないよう、行を取ってから読む"""
-    return (await db.execute(select(Project).where(Project.id == project_id).with_for_update())).scalar_one()
+    """対象外の印は案件の設定の中の一覧。同時の書込で片方が消えないよう、行を取ってから読み直す。
+
+    同じ接続が先に読んだ案件の写しを使わない（populate_existing）。図面の検証の記録が古い時は、候補を作る
+    途中で取引が 1 回確定する（DrawingService.validated_content）。その後に別の画面が確定した設定（別の印・
+    型枠の区分と決まり・承認）を、古い写しで書き戻さない。行を取った後で、承認済みになっていないかも見直す。
+    """
+    project = (await db.execute(select(Project).where(Project.id == project_id).with_for_update()
+                                .execution_options(populate_existing=True))).scalar_one()
+    if (project.settings or {}).get("status") == APPROVED_STATUS:
+        raise HTTPException(status_code=409, detail="この案件は承認済みです。変更するには先に承認を取り消してください")
+    return project
 
 
 @router.post("/floors/{floor_id}/reading-review/dismissed")

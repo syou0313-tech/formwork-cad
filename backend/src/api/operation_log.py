@@ -337,8 +337,16 @@ async def undo_last_operation(
                 # 保存のたびに書き直される付随の項目）。区分は面積を変えないので、区分だけを戻す時は
                 # 入力の確認を外さず、要再計算の印も付けない（区分を付けた時と同じ扱い。2026-11-11 レビュー）
                 if current is not None:
-                    differing = {key for key, value in restore.items()
-                                 if getattr(getattr(current, key, None), "value", getattr(current, key, None)) != value}
+                    def same(key, value):
+                        now = getattr(current, key, None)
+                        now = getattr(now, "value", now)
+                        if key == "properties":
+                            # 人が保存した印（human_modified）は保存のたびに付く。数量の入力ではない
+                            strip = lambda raw: {k: v for k, v in (raw or {}).items() if k != "human_modified"}
+                            return strip(now) == strip(value)
+                        return now == value
+
+                    differing = {key for key, value in restore.items() if not same(key, value)}
                     class_only_undo = (bool(differing & FACE_CLASS_FIELDS)
                                        and differing <= FACE_CLASS_FIELDS | {"needs_review", "review_reason"})
                 if current is not None and not class_only_undo:

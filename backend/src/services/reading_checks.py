@@ -96,15 +96,26 @@ def overlay_from_grid_labels(words: list[dict], members: list[dict]) -> dict | N
     （XA7）と 7 本のうち 1 本（YA4）が引っ張り、重ね合わせが東西 約 2.5m・南北 約 2.3m ずれた。
     図面の符号 24 か所が「部材が無い」と誤って出た（どれも近くに同じ符号の部材があった。2026-11-11 実測）。
     1 か所に決まる記号で対応付けを作り、複数ある記号はそれに最も近い文字を採り、外れた記号を 1 回除く。
+    1 か所に決まる記号だけでは決められない時（記号が少ない・全部の記号が 2 か所に書かれている）は、
+    部材の読取範囲からの対応付け（overlay_from_members）を手がかりに近い文字を採る。それも無ければ、
+    通り芯の記号からは作らない（どの文字が正しいかを推測しない）。
     """
     from src.services.grid_positions import grids_from_placements
 
-    lines = grids_from_placements(
-        {"floor_id": "page", "type": member.get("type"), "pos_x": member.get("relative_x"),
-         "pos_y": member.get("relative_y"), "placement": _evidence(member).get("placement")}
-        for member in members).get("page", {})
+    def placed(member: dict) -> dict:
+        # relative_x・relative_y は通り芯の位置そのもの（読めた偏心は別の列で、pos_x にだけ入っている）。
+        # grids_from_placements は「位置 − 読めた偏心」で通り芯を出すので、偏心を渡すと 2 回引いてしまう
+        placement = _evidence(member).get("placement")
+        if isinstance(placement, dict):
+            placement = {key: value for key, value in placement.items() if key not in ("offset_x_m", "offset_y_m")}
+        return {"floor_id": "page", "type": member.get("type"), "pos_x": member.get("relative_x"),
+                "pos_y": member.get("relative_y"), "placement": placement}
+
+    lines = grids_from_placements(placed(member) for member in members).get("page", {})
+    hint = None   # 部材の読取範囲からの対応付け（要る時にだけ作る）
 
     def fit(axis: str, index: int) -> tuple[float, float] | None:
+        nonlocal hint
         settled: list[tuple[float, float]] = []          # 文字の位置が 1 か所に決まる記号
         scattered: list[tuple[float, list[float]]] = []  # 離れた複数の場所に書かれている記号
         for label, coordinate in (lines.get(axis) or {}).items():
@@ -118,10 +129,15 @@ def overlay_from_grid_labels(words: list[dict], members: list[dict]) -> dict | N
                 scattered.append((coordinate, centers))
         line = _fit_line(settled)
         if line is None:
-            # 1 か所に決まる記号だけでは決められない時は、複数ある記号の中央も使って仮に決める
-            line = _fit_line(settled + [(coordinate, statistics.median(centers)) for coordinate, centers in scattered])
-            if line is None:
+            if not scattered:
                 return None
+            # 1 か所に決まる記号だけでは決められない。離れた 2 か所の中央から仮に決めると、どちらの文字が
+            # 採られるかが並び順で決まってしまう。部材の読取範囲からの対応付けを手がかりにする
+            if hint is None:
+                hint = overlay_from_members(members) or {}
+            if not hint:
+                return None
+            line = (hint["x_scale"], hint["x_offset"]) if axis == "X" else (hint["y_scale"], hint["y_offset"])
         chosen = settled + [
             (coordinate, min(centers, key=lambda center: abs(line[0] * coordinate + line[1] - center)))
             for coordinate, centers in scattered]

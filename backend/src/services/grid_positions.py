@@ -38,9 +38,30 @@ def grids_from_placements(rows: Iterable[Any]) -> Grids:
     """取込が部材に残した「どの通り芯の上か」から、階ごとの通り芯の位置を出す。
 
     通り芯の交点に立つ柱・基礎は両方向、線の部材（梁・壁）は直交方向だけを使う。読めた偏心は引く。
-    同じ通り芯を指す部材が複数ある時は中央値（1 本の読み違いで動かない）。外した部材も使う
-    （図面のその位置に描かれていた事実は変わらない）。
+    同じ通り芯を指す部材が複数ある時は中央値（1 本の読み違いで動かない）。
+
+    外した部材（is_deleted）の扱い: 位置は、外していない部材から決める。外した部材にしか無い通り芯
+    （下の階で終わる柱を外した屋上の端の通り芯・部材を確認できずに外した基礎の階の通り芯）は、
+    その階・その方向で、外した部材と外していない部材の両方にある通り芯の位置がすべて一致する時だけ足す
+    （図面のその位置に描かれていた事実は変わらない）。一致しない・比べる通り芯が無い時は足さない
+    （外した部材が、位置をそろえる前の古い位置のままかもしれない。2026-11-11 レビュー）。
     """
+    rows = list(rows)
+    live = _lines([row for row in rows if not _get(row, "is_deleted", False)])
+    trashed = _lines([row for row in rows if _get(row, "is_deleted", False)])
+    for floor_id, axes in trashed.items():
+        for axis, lines in axes.items():
+            known = (live.get(floor_id) or {}).get(axis) or {}
+            common = set(known) & set(lines)
+            if not common or any(abs(known[label] - lines[label]) > ALIGNED_TOLERANCE_M for label in common):
+                continue
+            target = live.setdefault(floor_id, {}).setdefault(axis, {})
+            for label, coordinate in lines.items():
+                target.setdefault(label, coordinate)
+    return live
+
+
+def _lines(rows: Iterable[Any]) -> Grids:
     values: dict[tuple[str, str, str], list[float]] = {}
     for row in rows:
         placement = _get(row, "placement")
@@ -116,6 +137,7 @@ async def placement_rows(db, project_id) -> list:
 
     return (await db.execute(text("""
         SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.pos_x, m.pos_y,
+               COALESCE(m.is_deleted, false) AS is_deleted,
                m.ai_extracted -> 'input_evidence' -> 'placement' AS placement
         FROM members m JOIN floors f ON f.id = m.floor_id
         WHERE f.project_id = :pid

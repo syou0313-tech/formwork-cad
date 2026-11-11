@@ -25,8 +25,8 @@ LOWER, UPPER = "floor-2f", "floor-3f"
 SPAN = 8.4
 
 
-def row(member_id, floor, x, y, grid_x, grid_y, kind="COL", direction=None):
-    return SimpleNamespace(id=member_id, floor_id=floor, type=kind, pos_x=x, pos_y=y,
+def row(member_id, floor, x, y, grid_x, grid_y, kind="COL", direction=None, is_deleted=False):
+    return SimpleNamespace(id=member_id, floor_id=floor, type=kind, pos_x=x, pos_y=y, is_deleted=is_deleted,
                            placement={"grid_x": grid_x, "grid_y": grid_y, "direction": direction})
 
 
@@ -74,6 +74,39 @@ def test_plan_shift_prefers_members_already_on_the_same_floor():
     new = upper_floor()
     plan = plan_shift(lower_floor() + kept + new, UPPER, {r.id for r in new})
     assert plan["reference"]["X"] == "same_floor" and (plan["dx"], plan["dy"]) == (0.0, 0.0)
+    # 前からある部材（動かさない）が、ほかの階と 1 スパンずれたままであることは知らせる
+    assert plan["axes"]["X"]["floor_offset"] == -SPAN and plan["axes"]["Y"]["floor_offset"] is None
+    assert unaligned_reasons(plan) == [
+        "X 方向: この階に前からある部材に合わせたため、ほかの階と通り芯の位置が 8.400 m ずれたまま"]
+    # 前からある部材がほかの階とそろっていれば、知らせない
+    aligned_kept = [row("k1", UPPER, -SPAN, 0.0, "XA2", "YA7"), row("k2", UPPER, -SPAN * 2, 12.8, "XA3", "YA6")]
+    plan = plan_shift(lower_floor() + aligned_kept + new, UPPER, {r.id for r in new})
+    assert plan["reference"]["X"] == "same_floor" and plan["dx"] == -SPAN and unaligned_reasons(plan) == []
+
+
+def test_set_aside_members_are_not_the_reference_unless_they_agree_with_live_members():
+    """外した（復元できる）部材は、外していない部材と位置が一致する時だけ通り芯の位置に使う。
+
+    古い位置のまま外した部材に合わせて、新しい部材が動かなくなる（ずれたままになる）のを防ぐ。
+    """
+    new = upper_floor()
+    # この階に前からある部材を、全部外してある（位置はそろえる前の古い位置＝XA2 が 0）
+    trashed = [row("k1", UPPER, 0.0, 0.0, "XA2", "YA7", is_deleted=True),
+               row("k2", UPPER, -SPAN, 12.8, "XA3", "YA6", is_deleted=True)]
+    plan = plan_shift(lower_floor() + trashed + new, UPPER, {r.id for r in new})
+    assert plan["reference"]["X"] == "other_floors" and plan["dx"] == -SPAN
+    # 通り芯の読み出し: 外した部材にしか無い通り芯は、外していない部材と一致する時だけ足す
+    live = [row("a", LOWER, 0.0, 0.0, "XA1", "YA7"), row("b", LOWER, -SPAN, 12.8, "XA2", "YA6")]
+    agree = live + [row("c", LOWER, -SPAN, 0.0, "XA2", "YA7", is_deleted=True),
+                    row("d", LOWER, -SPAN * 2, 0.0, "XA3", "YA7", is_deleted=True)]
+    assert grids_from_placements(agree)[LOWER]["X"] == {"XA1": 0.0, "XA2": -SPAN, "XA3": -SPAN * 2}
+    disagree = live + [row("c", LOWER, 0.0, 0.0, "XA2", "YA7", is_deleted=True),
+                       row("d", LOWER, -SPAN, 0.0, "XA3", "YA7", is_deleted=True)]
+    assert grids_from_placements(disagree)[LOWER]["X"] == {"XA1": 0.0, "XA2": -SPAN}
+    # 比べられる通り芯が無い（外していない部材が持つ通り芯と 1 本も重ならない）時も足さない
+    apart = live + [row("d", LOWER, -SPAN * 2, 0.0, "XA3", "YA9", is_deleted=True)]
+    assert grids_from_placements(apart)[LOWER]["X"] == {"XA1": 0.0, "XA2": -SPAN}
+    assert "YA9" not in grids_from_placements(apart)[LOWER]["Y"]
 
 
 def test_borrowed_lines_only_for_floors_that_agree_with_the_project():

@@ -5,10 +5,12 @@ DB を使わない。部品 src/services/unplaced_labels.py の、候補の出�
 """
 import pytest
 
+from types import SimpleNamespace
+
 from src.services.unplaced_labels import (
     DismissalError, PAGE_MATCH, REASON_NOT_IN_SCHEDULE, REASON_NOT_READ, REASON_STEEL, SETTING_DISMISSED,
-    bare_symbol, new_dismissal, saved_dismissed, schedule_labels, split_dismissed, suggested_type, summary,
-    with_reason,
+    bare_symbol, label_position, new_dismissal, saved_dismissed, schedule_labels, split_dismissed, suggested_type,
+    summary, types_for_floor, with_reason,
 )
 
 # 頁の位置 = 部材の座標 × 0.01 ＋ 0.1（X・Y とも）。部材の座標 (10, 20) は頁の (0.2, 0.3)
@@ -23,8 +25,14 @@ def word(text, x_m, y_m):
     return {"text": text, "bbox_2d": [px - 0.002, py - 0.002, px + 0.002, py + 0.002]}
 
 
-def member(member_id, name, kind, x, y, width, depth):
-    return {"id": member_id, "name": name, "type": kind, "pos_x": x, "pos_y": y, "width": width, "depth": depth}
+def member(member_id, name, kind, x, y, width, depth, label_at=None):
+    """label_at: この部材を作った符号の文字の位置（部材の座標）。符号の一覧を使う読取が根拠に残す形で入れる"""
+    out = {"id": member_id, "name": name, "type": kind, "pos_x": x, "pos_y": y, "width": width, "depth": depth}
+    if label_at is not None:
+        px, py = label_at[0] * 0.01 + 0.1, label_at[1] * 0.01 + 0.1
+        out["ai_extracted"] = {"input_evidence": {"raw_input_evidence": {"label": {
+            "text": name, "x": round(px, 5), "y": round(py, 5)}}}}
+    return out
 
 
 # 建物の範囲: 柱 2 本が (0, 0) と (40, 30)。その間に梁 G1（X 方向・中心 (20, 0)・長さ 40）と床板 S15
@@ -90,6 +98,52 @@ class TestCandidates:
         schedule = {**SCHEDULE, "A": {"STL"}, "G": {"STL"}, "階段A": {"STL"}}
         found = labels([word("A", 20.0, 15.0), word("G", 22.0, 15.0), word("階段A", 24.0, 15.0)], schedule=schedule)
         assert [(i["symbol"], i["reason"]) for i in found] == [("階段A", REASON_STEEL)]
+
+    def test_missed_beam_between_two_beams_of_the_same_symbol_is_listed(self):
+        """同じ符号の小梁が 2.4m 間隔で 3 本並び、真ん中の 1 本だけ読めなかった時。
+
+        両隣の梁は、それぞれ自分の符号の文字から作られている（根拠に文字の位置がある）。真ん中の文字から作った
+        部材は無いので、両隣が 2.5m 以内にあっても候補に出す（距離だけで決めると隠れていた。2026-11-11 レビュー）。
+        """
+        frame = [m for m in MEMBERS if m["name"] == "C1"]
+        beams = [member("b-a", "b80", "BEM", 20.0, 10.0, 6.0, 0.3, label_at=(20.0, 10.4)),
+                 member("b-c", "b80", "BEM", 20.0, 14.8, 6.0, 0.3, label_at=(20.0, 15.2))]
+        words = [word("b80", 20.0, 10.4), word("b80", 20.0, 12.8), word("b80", 20.0, 15.2)]
+        found = labels(words, members=frame + beams)
+        assert [(i["symbol"], i["reason"], i["y"], i["sample_member_id"]) for i in found] == [
+            ("b80", REASON_NOT_READ, 12.8, "b-a")]
+
+    def test_label_far_from_the_member_it_made_is_not_listed(self):
+        # 符号の文字が梁から 2.9m 離れていても、その文字から作った部材があれば候補にしない
+        frame = [m for m in MEMBERS if m["name"] == "C1"]
+        beam = member("fb", "Fb235", "FGB", 20.0, 10.0, 8.0, 0.35, label_at=(20.0, 13.075))
+        assert labels([word("Fb235", 20.0, 13.075)], members=frame + [beam], schedule={"FB235": {"FGB"}}) == []
+
+    def test_second_label_right_beside_a_member_is_its_label_too(self):
+        # 1 本の梁に符号が 2 つ書かれている（両端）。2 つ目の文字から作った部材は無いが、梁のすぐそば（1m 以内）
+        frame = [m for m in MEMBERS if m["name"] == "C1"]
+        beam = member("g2", "G2", "GIR", 20.0, 10.0, 30.0, 0.5, label_at=(10.0, 10.6))
+        assert labels([word("G2", 10.0, 10.6), word("G2", 30.0, 10.9)], members=frame + [beam]) == []
+        # すぐそばでなければ（1.5m）、別の部材の符号として候補に出す
+        assert [i["y"] for i in labels([word("G2", 10.0, 10.6), word("G2", 30.0, 11.75)], members=frame + [beam])] == [11.75]
+
+    def test_case_matters_only_when_the_page_has_both_spellings(self):
+        """大梁 B1 と小梁 b1 が別の部材の図面。頁に両方の書き方がある符号だけ、大文字と小文字を区別する"""
+        frame = [m for m in MEMBERS if m["name"] == "C1"]
+        girder = member("big", "B1", "GIR", 20.0, 10.0, 30.0, 0.5)          # 文字の位置を持たない部材（従来の読み方）
+        schedule = {"B1": {"GIR", "BEM"}}
+        # 頁に b1 と B1 の両方がある: 小梁 b1 の文字の近くに大梁 B1 があっても、b1 の部材は無いので候補
+        both = [word("B1", 12.0, 10.5), word("b1", 20.0, 11.5)]
+        assert [(i["symbol"], i["y"]) for i in labels(both, members=frame + [girder], schedule=schedule)] == [("b1", 11.5)]
+        # 頁に b1 しか無い（従来の読み方が符号を大文字で返した）: 同じ符号として扱う
+        assert labels([word("b1", 20.0, 11.5)], members=frame + [girder], schedule=schedule) == []
+
+    def test_members_moved_to_another_floor_still_count_for_their_page(self):
+        # 伏図の柱・壁を 1 つ下の階へ移した案件。この頁から読んだ壁はほかの階にいるが、その符号は「部材が無い」と出さない
+        moved = [member("w", "W20", "WAL", 20.0, 15.0, 6.0, 0.2, label_at=(20.0, 15.6))]
+        words = [word("W20", 20.0, 15.6)]
+        assert [i["symbol"] for i in labels(words)] == ["W20"]
+        assert schedule_labels(MEMBERS, words, OVERLAY, SCHEDULE, (), moved) == []
 
     def test_steel_symbol_gets_steel_reason(self):
         found = labels([word("SG1", 20.0, 15.0)])
@@ -189,9 +243,34 @@ class TestHelpers:
                       {"reason": REASON_NOT_IN_SCHEDULE}]
         assert summary(open_items, [{}, {}]) == {
             "by_reason": {REASON_NOT_READ: 2, REASON_NOT_IN_SCHEDULE: 1, REASON_STEEL: 1},
-            "needs_decision": 3, "dismissed": 2}
-        assert summary([], []) == {"by_reason": {REASON_NOT_READ: 0, REASON_NOT_IN_SCHEDULE: 0, REASON_STEEL: 0},
-                                   "needs_decision": 0, "dismissed": 0}
+            "needs_decision": 3, "dismissed": 2, "checked": True}
+        # 調べられなかった時（頁の文字が無い・対応付けが作れない）は、0 件でも checked が偽
+        assert summary([], [], checked=False) == {
+            "by_reason": {REASON_NOT_READ: 0, REASON_NOT_IN_SCHEDULE: 0, REASON_STEEL: 0},
+            "needs_decision": 0, "dismissed": 0, "checked": False}
+
+    def test_label_position_reads_what_the_label_reading_left(self):
+        assert label_position(member("a", "G1", "GIR", 0, 0, 1, 1, label_at=(20.0, 15.0))) == (0.3, 0.25)
+        assert label_position({"ai_extracted": {"input_evidence": {"label": {"x": 0.5, "y": 0.6}}}}) == (0.5, 0.6)
+        for broken in ({}, {"ai_extracted": None}, {"ai_extracted": {"input_evidence": "x"}},
+                       {"ai_extracted": {"input_evidence": {"label": {"x": "0.5", "y": 0.6}}}},
+                       {"ai_extracted": {"input_evidence": {"raw_input_evidence": {"label": {"x": True, "y": 0.6}}}}},
+                       {"ai_extracted": {"input_evidence": {"label": {"x": float("nan"), "y": 0.6}}}}):
+            assert label_position(broken) is None
+
+    def test_types_for_floor_follows_the_schedule_lookup_order(self):
+        def row(scope, symbol, kind):
+            return SimpleNamespace(floor_scope=scope, symbol=symbol, member_type=kind)
+
+        rows = [row("共通", "G1", "GIR"), row("2F", "G1", "STL"),          # その階の行が、共通の行より先
+                row("3F", "W9", "WAL"),                                     # ほかの階にしか無い符号
+                row("共通", "2C1", "COL"), row("共通", "3C1", "COL"),       # 階を頭に付けた形（伏図の文字は C1）
+                row("共通", "C2", "COL"), row("共通", "2C2", "STL")]        # 符号そのものの行があれば、そちら
+        assert types_for_floor(rows, "2F", "共通") == {
+            "G1": {"STL"}, "W9": {"WAL"}, "2C1": {"COL"}, "3C1": {"COL"}, "C1": {"COL"},
+            "C2": {"COL"}, "2C2": {"STL"}}
+        assert types_for_floor(rows, "1F", "共通")["G1"] == {"GIR"}
+        assert types_for_floor([], "2F", "共通") == {}
 
 
 class TestDismissal:
@@ -220,9 +299,42 @@ class TestDismissal:
     def test_all_labels_of_the_symbol(self):
         entry = self.make(all_same_symbol=True, page_x=None, page_y=None)
         assert entry["scope"] == "symbol" and "page_x" not in entry
+        # まとめての印は、付けた時の候補の位置と、理由の種類を残す
+        assert entry["kind"] == REASON_NOT_READ and entry["positions"] == [[0.3, 0.25], [0.4, 0.35]]
         open_items, closed = split_dismissed(self.candidates(), [entry], FLOOR, DRAWING, 39)
         assert [i["symbol"] for i in open_items] == ["B9"]
         assert [i["symbol"] for i in closed] == ["G2", "G2"]
+
+    def test_bulk_entry_does_not_hide_a_label_that_appears_later(self):
+        """まとめて対象外にした後で、同じ符号を読み落とした（新しく候補になった）時は、黙って対象外にしない"""
+        entry = self.make(all_same_symbol=True, page_x=None, page_y=None)
+        later = labels([word("G2", 20.0, 15.0), word("G2", 30.0, 25.0), word("G2", 10.0, 20.0)])
+        open_items, closed = split_dismissed(later, [entry], FLOOR, DRAWING, 39)
+        assert [(i["symbol"], i["y"]) for i in open_items] == [("G2", 20.0)]
+        assert [i["y"] for i in closed] == [15.0, 25.0]
+
+    def test_bulk_entry_stops_applying_when_the_reason_kind_changes(self):
+        # 鉄骨としてまとめて対象外にした符号が、符号表を直して鉄骨でなくなった → 古い理由のまま隠さない
+        steel = labels([word("SG1", 20.0, 15.0), word("SG1", 30.0, 25.0)])
+        entry = new_dismissal(floor_id=FLOOR, drawing_id=DRAWING, page=39, symbol="SG1", all_same_symbol=True,
+                              page_x=None, page_y=None, reason="鉄骨の部材", user_id="user-1", candidates=steel)
+        assert entry["kind"] == REASON_STEEL
+        # 鉄骨のままなら、後から増えた同じ符号の文字にも当たる（符号ごと）
+        more = labels([word("SG1", 20.0, 15.0), word("SG1", 30.0, 25.0), word("SG1", 10.0, 20.0)])
+        assert [len(part) for part in split_dismissed(more, [entry], FLOOR, DRAWING, 39)] == [0, 3]
+        # この階では RC になった
+        changed = labels([word("SG1", 20.0, 15.0)], schedule={**SCHEDULE, "SG1": {"GIR"}})
+        assert [len(part) for part in split_dismissed(changed, [entry], FLOOR, DRAWING, 39)] == [1, 0]
+
+    def test_case_is_kept_when_matching_entries(self):
+        """B1 と b1 は別の符号。片方をまとめて対象外にしても、もう片方は残る"""
+        both = labels([word("B9", 5.0, 25.0), word("b9", 8.0, 25.0)])
+        assert sorted(i["symbol"] for i in both) == ["B9", "b9"]
+        entry = new_dismissal(floor_id=FLOOR, drawing_id=DRAWING, page=39, symbol="b9", all_same_symbol=True,
+                              page_x=None, page_y=None, reason="注記", user_id="user-1", candidates=both)
+        assert entry["symbol"] == "b9" and entry["positions"] == [[0.18, 0.35]]
+        open_items, closed = split_dismissed(both, [entry], FLOOR, DRAWING, 39)
+        assert [i["symbol"] for i in open_items] == ["B9"] and [i["symbol"] for i in closed] == ["b9"]
 
     def test_position_tolerance(self):
         entry = self.make(page_x=0.3 + PAGE_MATCH * 0.9, page_y=0.25 - PAGE_MATCH * 0.9)
@@ -230,8 +342,10 @@ class TestDismissal:
         with pytest.raises(DismissalError, match="この位置の符号"):
             self.make(page_x=0.3 + PAGE_MATCH * 1.5)
 
-    def test_symbol_is_matched_without_case_or_width(self):
-        assert self.make(symbol="ｇ２")["symbol"] == "G2"
+    def test_symbol_is_matched_without_width_but_with_case(self):
+        assert self.make(symbol="Ｇ２")["symbol"] == "G2"
+        with pytest.raises(DismissalError, match="一覧にありません"):
+            self.make(symbol="g2")
 
     @pytest.mark.parametrize("overrides, message", [
         ({"reason": ""}, "理由を入れてください"),

@@ -191,8 +191,9 @@ def test_overlay_from_grid_labels_ignores_the_long_direction_of_line_members():
         member("c1", "COL", "C1", 0.8, 0.8, 3, x=0.0, y=0.0, ai_extracted=placement(grid_x="X1", grid_y="Y1")),
         member("c2", "COL", "C1", 0.8, 0.8, 3, x=8.0, y=0.0, ai_extracted=placement(grid_x="X2", grid_y="Y1")),
         member("c3", "COL", "C1", 0.8, 0.8, 3, x=16.0, y=6.0, ai_extracted=placement(grid_x="X3", grid_y="Y2")),
-        # 南北に走る梁（X2 の上・偏心 0.1m）。東西の位置だけ通り芯で決まる
-        member("gy", "GIR", "G1", 0.5, 6.0, 0.8, x=8.1, y=3.0,
+        # 南北に走る梁（X2 の上・偏心 0.1m）。東西の位置だけ通り芯で決まる。
+        # relative_x は通り芯の位置（8.0）で、読めた偏心は pos_x（8.1）にだけ入る
+        member("gy", "GIR", "G1", 0.5, 6.0, 0.8, x=8.1, y=3.0, relative_x=8.0,
                ai_extracted=placement(grid_x="X2", grid_y="Y1", direction="Y", offset_x_m=0.1)),
     ]
     # 東西に走る梁が各スパンに 3 本ずつ（柱より多い）。左端の通り芯の名前を持つが、中心は +4m
@@ -250,14 +251,53 @@ def test_overlay_from_grid_labels_is_not_pulled_by_a_grid_name_written_elsewhere
     assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.005, 0.2, -0.008, 0.7]
 
 
-def test_overlay_from_grid_labels_with_every_name_written_twice_still_fits():
-    """すべての記号が離れた 2 か所にある（1 か所に決まる記号が無い）時も、対応付けを返す（仮の対応付けから近い方を採る）"""
-    members = [placed("a", 0.0, 0.0, "X1", "Y1"), placed("b", 10.0, 0.0, "X2", "Y1"), placed("c", 20.0, 10.0, "X3", "Y2")]
-    words = [word("X1", 0.1, 0.9), word("X2", 0.2, 0.9), word("X3", 0.3, 0.9), word("Y1", 0.05, 0.8), word("Y2", 0.05, 0.7)]
-    assert overlay_from_grid_labels(words, members) is not None
-    doubled = words + [word("X1", 0.12, 0.2), word("X2", 0.22, 0.2), word("X3", 0.32, 0.2)]
-    overlay = overlay_from_grid_labels(doubled, members)
-    assert overlay is not None and round(overlay["x_scale"], 6) == 0.01
+def test_overlay_from_grid_labels_with_every_name_written_twice_uses_the_member_boxes_or_gives_up():
+    """すべての記号が離れた 2 か所にある（1 か所に決まる記号が無い）時は、どの文字が正しいかを推測しない。
+
+    部材の読取範囲からの対応付けがあれば、それに近い方の文字を採る。無ければ、通り芯の記号からは作らない
+    （呼び出し側が、部材の読取範囲からの対応付けへ回る）。頁の位置 = 0.01 × 座標 ＋ 0.1（東西）／ −0.01 × 座標 ＋ 0.9（南北）。
+    """
+    def boxed(id_, x, y, gx, gy):
+        px, py = 0.01 * x + 0.1, -0.01 * y + 0.9
+        return member(id_, "COL", "C", 1, 1, 1, x=x, y=y, source_bbox=[px - 0.004, py - 0.004, px + 0.004, py + 0.004],
+                      ai_extracted={"input_evidence": {"placement": {"grid_x": gx, "grid_y": gy}}})
+
+    words = [word("X1", 0.1, 0.95), word("X2", 0.2, 0.95), word("X3", 0.3, 0.95),
+             word("Y1", 0.05, 0.9), word("Y2", 0.05, 0.8)]
+    # キープラン（別の場所に、全部の記号がもう 1 回ずつ）
+    key_plan = [word("X1", 0.72, 0.2), word("X2", 0.74, 0.2), word("X3", 0.76, 0.2),
+                word("Y1", 0.7, 0.24), word("Y2", 0.7, 0.22)]
+    plain = [placed("a", 0.0, 0.0, "X1", "Y1"), placed("b", 10.0, 0.0, "X2", "Y1"), placed("c", 20.0, 10.0, "X3", "Y2")]
+    assert overlay_from_grid_labels(words, plain) is not None
+    assert overlay_from_grid_labels(words + key_plan, plain) is None           # 手がかりが無いので作らない
+    with_boxes = [boxed("a", 0.0, 0.0, "X1", "Y1"), boxed("b", 10.0, 0.0, "X2", "Y1"), boxed("c", 20.0, 10.0, "X3", "Y2")]
+    overlay = overlay_from_grid_labels(words + key_plan, with_boxes)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.01, 0.1, -0.01, 0.9]
+    # 記号が 2 本だけで、片方が 2 か所にある時（1 か所に決まる記号が 1 本）も同じ。
+    # 3 つ目の部材は通り芯の名前を持たない（部材の読取範囲からの対応付けにだけ効く）
+    two = [boxed("a", 0.0, 0.0, "X1", "Y1"), boxed("c", 20.0, 10.0, "X3", "Y2"), boxed("s", 10.0, 5.0, None, None)]
+    fewer = [w for w in words if w["text"] != "X2"] + [w for w in key_plan if w["text"] in ("X3", "Y2")]
+    overlay = overlay_from_grid_labels(fewer, two)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.01, 0.1, -0.01, 0.9]
+
+
+def test_overlay_from_grid_labels_does_not_subtract_the_read_eccentricity_twice():
+    """relative_x・relative_y は通り芯の位置（読めた偏心は pos_x・pos_y にだけ入る）。偏心をもう一度引かない。
+
+    通り芯 X1=0・X2=8、Y1=0・Y2=6。柱はどれも通り芯から東へ 0.15m・北へ 0.10m の偏心。
+    頁の位置 = 0.01 × 座標 ＋ 0.1（東西）／ −0.01 × 座標 ＋ 0.9（南北）。
+    """
+    def eccentric(id_, gx_pos, gy_pos, gx, gy):
+        return member(id_, "COL", "C1", 0.8, 0.8, 3, x=gx_pos + 0.15, y=gy_pos + 0.10,
+                      relative_x=gx_pos, relative_y=gy_pos,
+                      ai_extracted={"input_evidence": {"placement": {
+                          "grid_x": gx, "grid_y": gy, "offset_x_m": 0.15, "offset_y_m": 0.10}}})
+
+    members = [eccentric("a", 0.0, 0.0, "X1", "Y1"), eccentric("b", 8.0, 0.0, "X2", "Y1"),
+               eccentric("c", 8.0, 6.0, "X2", "Y2")]
+    words = [word("X1", 0.10, 0.05), word("X2", 0.18, 0.05), word("Y1", 0.05, 0.90), word("Y2", 0.05, 0.84)]
+    overlay = overlay_from_grid_labels(words, members)
+    assert [round(overlay[key], 6) for key in ("x_scale", "x_offset", "y_scale", "y_offset")] == [0.01, 0.1, -0.01, 0.9]
 
 
 # ---------------------------------------------------------------- 端部と中央で断面が違う梁（2026-11-11・確認 3-7）

@@ -478,16 +478,29 @@ async def test_undo_of_a_class_only_change_keeps_confirmation_and_does_not_mark_
 
 async def test_grid_labels_also_come_from_what_the_import_left_on_members(
         client, async_db_session, test_organization, test_user, auth_cookies):
-    """図面の取込は通り芯の表を作らない。部材に残った通り芯の名前と位置から、選択肢を出す"""
+    """図面の取込は通り芯の表を作らない。部材に残った通り芯の名前と位置から、選択肢を出す。
+
+    外した（復元できる）部材にしか無い通り芯は、外していない部材と位置が一致する通り芯が 1 本でもあれば使う
+    （下の階で終わる柱を外した階の、端の通り芯）。一致を確かめられない・食い違う時は使わない
+    （外した部材が、位置をそろえる前の古い位置のままかもしれない）。
+    """
     db = async_db_session
     project, floor, *_ = await _project(db, test_organization, test_user)
     def column(x, y, grid_x, grid_y, deleted=False):
         return Member(id=uuid4(), floor_id=floor.id, name="C1", type="COL", width=.6, depth=.6, height=3,
                       pos_x=x, pos_y=y, pos_z=1.5, is_deleted=deleted,
                       ai_extracted={"input_evidence": {"placement": {"grid_x": grid_x, "grid_y": grid_y}}})
-    db.add_all([column(-8.4, 12.8, "XA2", "YA6"), column(-16.8, 21.2, "XA3", "YA5"),
-                column(0.0, 29.6, "XA1", "YA4", deleted=True)])
+    live = [column(-8.4, 12.8, "XA2", "YA6"), column(-16.8, 21.2, "XA3", "YA5")]
+    # 外した柱 2 本: XA2・YA5 は外していない柱と同じ位置。XA1・YA4 は外した柱にしか無い
+    trashed = [column(-8.4, 29.6, "XA2", "YA4", deleted=True), column(0.0, 21.2, "XA1", "YA5", deleted=True)]
+    db.add_all([*live, *trashed])
     await db.commit()
     data = (await client.get(_url(project), cookies=auth_cookies)).json()
     # 座標の順。通り芯の表の X1（0.0）・X2（8.0）と、部材から出した XA1〜XA3・YA4〜YA6
     assert data["grid_labels"] == {"X": ["XA3", "XA2", "X1", "XA1", "X2"], "Y": ["YA6", "YA5", "YA4"]}
+    # 外した柱の位置が、外していない柱と食い違う（古い位置のまま）時は、外した柱にしか無い通り芯を使わない
+    for member in trashed:
+        member.pos_x += 8.4
+    await db.commit()
+    data = (await client.get(_url(project), cookies=auth_cookies)).json()
+    assert data["grid_labels"] == {"X": ["XA3", "XA2", "X1", "X2"], "Y": ["YA6", "YA5", "YA4"]}

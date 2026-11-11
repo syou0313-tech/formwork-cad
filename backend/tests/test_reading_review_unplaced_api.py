@@ -114,7 +114,7 @@ async def test_candidates_carry_reasons_from_the_schedule(
     assert first["reason_text"] == "近くに同じ符号の部材がありません"
     assert (first["page_x"], first["page_y"]) == (0.3, 0.25)
     assert data["missing_summary"] == {"by_reason": {"NOT_READ": 2, "NOT_IN_SCHEDULE": 1, "STEEL": 1},
-                                       "needs_decision": 3, "dismissed": 0}
+                                       "needs_decision": 3, "dismissed": 0, "checked": True}
     assert data["dismissed_symbols"] == []
     assert set(data["dismiss_reasons"]) == {"NOT_READ", "NOT_IN_SCHEDULE", "STEEL"}
 
@@ -125,6 +125,15 @@ async def test_reason_uses_the_schedule_rows_of_this_floor(
     project, floor, *_ = await _project(async_db_session, test_organization, test_user)
     page_text["words"] = [word("W9", 20.0, 15.0)]
     assert _open(await _read(client, floor, auth_cookies)) == [("W9", "STEEL", 15.0)]
+
+
+async def test_unchecked_page_is_not_reported_as_zero_labels(
+        client, async_db_session, test_organization, test_user, auth_cookies, page_text):
+    """頁の文字が取れない（文字の層の無い図面）時は、「部材になっていない符号 0 件」ではなく「調べられなかった」"""
+    project, floor, *_ = await _project(async_db_session, test_organization, test_user)
+    page_text["words"] = []
+    data = await _read(client, floor, auth_cookies)
+    assert data["missing_symbols"] == [] and data["missing_summary"]["checked"] is False
 
 
 async def test_project_without_schedule_keeps_the_old_candidates(
@@ -187,15 +196,19 @@ async def test_dismiss_all_labels_of_a_symbol(
         client, async_db_session, test_organization, test_user, auth_cookies, page_text):
     project, floor, *_ = await _project(async_db_session, test_organization, test_user)
     response = await client.post(_url(floor, "/dismissed"), cookies=auth_cookies, json={
-        "symbol": "g2", "all_same_symbol": True, "reason": "別途工事"})
+        "symbol": "Ｇ２", "all_same_symbol": True, "reason": "別途工事"})
     assert response.status_code == 200, response.text
-    assert response.json()["dismissed"]["scope"] == "symbol" and "page_x" not in response.json()["dismissed"]
+    entry = response.json()["dismissed"]
+    assert entry["scope"] == "symbol" and "page_x" not in entry
+    assert entry["kind"] == "NOT_READ" and entry["positions"] == [[0.3, 0.25], [0.4, 0.35]]
     data = await _read(client, floor, auth_cookies)
     assert _open(data) == [("B9", "NOT_IN_SCHEDULE", 25.0), ("SG1", "STEEL", 20.0)]
     assert [(i["symbol"], i["dismissed_scope"]) for i in data["dismissed_symbols"]] == [("G2", "symbol"), ("G2", "symbol")]
-    # 後から同じ符号の文字が増えても（図面の差し替えではなく、候補が増えた時）、同じ印が当たる
+    # 後から同じ符号の文字が候補に増えた時（読み落とし）は、前の印で黙って対象外にしない
     page_text["words"] = WORDS + [word("G2", 10.0, 20.0)]
-    assert [s for s, *_ in _open(await _read(client, floor, auth_cookies))] == ["B9", "SG1"]
+    data = await _read(client, floor, auth_cookies)
+    assert _open(data) == [("B9", "NOT_IN_SCHEDULE", 25.0), ("G2", "NOT_READ", 20.0), ("SG1", "STEEL", 20.0)]
+    assert data["missing_summary"]["dismissed"] == 2 and data["missing_summary"]["needs_decision"] == 2
 
 
 @pytest.mark.parametrize("body, status, message", [

@@ -40,6 +40,7 @@ MOVE_THRESHOLD_M = 0.001
 # 動かせなかった理由（方向ごと）。利用者に見せる文は error_codes の W_FLOOR_ORIGIN_UNALIGNED に入れる
 STATUS_TEXT = {
     "inconsistent": "通り芯の間隔がほかの階と合わない",
+    "inconsistent_same_floor": "通り芯の間隔が、この階に前からある部材と合わない",
     "too_few": "ほかの階と共通の通り芯が 1 本しか無い",
     "others_disagree": "ほかの階どうしで通り芯の位置がそろっていない",
 }
@@ -118,6 +119,13 @@ def plan_shift(rows: list, floor_id: str, new_ids: set[str]) -> dict:
         if undecided and shift["status"] == "too_few":
             shift = {**shift, "shift": 0.0, "status": "others_disagree"}
         shift["split_lines"] = undecided
+        # この階に前からある部材に合わせた方向は、その階がほかの階とずれたままかもしれない。
+        # 前からある部材（人が確認した部材）は動かさないので、ずれの大きさだけを残して知らせる
+        shift["floor_offset"] = None
+        if use_own:
+            against_others = axis_shift(own, others.get(axis, {}))
+            if against_others["status"] == "move":
+                shift["floor_offset"] = against_others["shift"]
         result["axes"][axis] = shift
     result["dx"], result["dy"] = result["axes"]["X"]["shift"], result["axes"]["Y"]["shift"]
     return result
@@ -129,10 +137,16 @@ def unaligned_reasons(plan: dict) -> list[str]:
     for axis in ("X", "Y"):
         item = (plan.get("axes") or {}).get(axis) or {}
         status = item.get("status")
-        if status in ("inconsistent", "others_disagree"):
+        same_floor = (plan.get("reference") or {}).get(axis) == "same_floor"
+        if status == "inconsistent":
+            reasons.append(f"{axis} 方向: {STATUS_TEXT['inconsistent_same_floor' if same_floor else 'inconsistent']}")
+        elif status == "others_disagree":
             reasons.append(f"{axis} 方向: {STATUS_TEXT[status]}")
         elif status == "too_few" and item.get("hint") and abs(item["hint"]) >= MOVE_THRESHOLD_M:
             reasons.append(f"{axis} 方向: {STATUS_TEXT[status]}")
+        if item.get("floor_offset"):
+            reasons.append(f"{axis} 方向: この階に前からある部材に合わせたため、ほかの階と通り芯の位置が "
+                           f"{abs(item['floor_offset']):.3f} m ずれたまま")
     return reasons
 
 
