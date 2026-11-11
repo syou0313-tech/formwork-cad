@@ -27,8 +27,8 @@ DB・Redis・ngrok は触らない。AI へは送らない。資格情報の値�
   export FWRR_GATE_DIR=<非公開の置き場> FWRR_GATE_RESULT=$PWD/gate-diff-evidence-deploy-result.json
   python3 gate_diff.py up <その退避> && python3 gate_diff.py snap old 61be960 \
       && python3 gate_diff.py snap new feat/real-reading-5 && python3 gate_diff.py compare old new && python3 gate_diff.py down
-  deploy_evidence.py --check --frontend-image <id> --frontend-commit <commit> --full-label cevfull
-  deploy_evidence.py --apply --frontend-image <id> --frontend-commit <commit> --full-label cevfull
+  deploy_evidence.py --check --frontend-image <id> --frontend-commit <commit> --full-label cevfinal
+  deploy_evidence.py --apply --frontend-image <id> --frontend-commit <commit> --full-label cevfinal
 """
 import argparse
 import datetime
@@ -150,8 +150,8 @@ def loaded_parts(container):
             "'result_visibility': (celery_app.conf.result_backend_transport_options or {}).get('visibility_timeout'), "
             "'plan_vertical_choices': sorted(plan.CHOICES), "
             "'keeps_going_after_one_failed_member': hasattr(SpatialCalculationServiceV2, '_mark_member_uncalculated'), "
-            "'record_problems_listed': bool(getattr(__import__('src.services.member_evidence_review', fromlist=['x']), "
-            "'_RECORD_PROBLEMS', None))}))")
+            "'record_problems_listed': all(hasattr(__import__('src.services.member_evidence_review', fromlist=['x']), name) "
+            "for name in ('_RECORD_PROBLEMS', 'is_record_problem', 'clear_reviewer_checks'))}))")
     return json.loads(command(["docker", "exec", container, "python", "-c", code]).splitlines()[-1])
 
 

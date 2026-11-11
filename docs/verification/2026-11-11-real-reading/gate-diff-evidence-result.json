@@ -1,5 +1,5 @@
 {
- "compared_at_utc": "2026-11-11T17:21:36.052127+00:00",
+ "compared_at_utc": "2026-11-11T18:27:22.593240+00:00",
  "dump_sha256": "fee38380cc32b8309e8a636c3ee5483aeae7f9a628a6bcdd0f8a9d9618d0f80c",
  "a": {
   "label": "old",
@@ -8,7 +8,7 @@
  },
  "b": {
   "label": "new",
-  "commit": "09f82b9e0d969dd664c5a465c380875067f4c7bc",
+  "commit": "c3736656b460f198265358b6df2b29c94068b567",
   "alembic": "20261112_reasons_member_index"
  },
  "data_unchanged_while_reading": true,
@@ -43,6 +43,6 @@
   "compose_is_public_six": true,
   "public_unchanged": true,
   "sources_removed": true,
-  "finished_at_utc": "2026-11-11T17:21:43.755034+00:00"
+  "finished_at_utc": "2026-11-11T18:27:28.114195+00:00"
  }
 }
