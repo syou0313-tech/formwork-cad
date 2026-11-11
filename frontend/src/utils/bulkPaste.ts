@@ -87,10 +87,10 @@ export function parseGridPaste(
     return { rows, errors };
 }
 
-// 種別: コードそのまま or 日本語名（符号表APIが受ける8種のみ）
+// 種別: コードそのまま or 日本語名（符号表APIが受ける種類のみ）。STL＝鉄骨の部材（型枠の対象外）
 const SCHEDULE_TYPE_BY_NAME: Record<string, string> = {
     COL: 'COL', GIR: 'GIR', BEM: 'BEM', WAL: 'WAL',
-    SLB: 'SLB', FGB: 'FGB', FND: 'FND', OTH: 'OTH',
+    SLB: 'SLB', FGB: 'FGB', FND: 'FND', OTH: 'OTH', STL: 'STL', 鉄骨: 'STL',
     柱: 'COL', 大梁: 'GIR', 小梁: 'BEM', 梁: 'GIR',
     壁: 'WAL', スラブ: 'SLB', 床: 'SLB',
     地中梁: 'FGB', 基礎梁: 'FGB', 基礎: 'FND', その他: 'OTH',

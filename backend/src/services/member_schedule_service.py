@@ -30,7 +30,13 @@ _TYPE_BY_PREFIX = (
     ("FG", "FGB"), ("CG", "GIR"), ("G", "GIR"), ("B", "BEM"),
     ("C", "COL"), ("W", "WAL"), ("S", "SLB"),
 )
-_ALLOWED_TYPES = {"COL", "GIR", "BEM", "WAL", "SLB", "FGB", "FND", "OTH"}
+# 鉄骨の部材（型枠の対象外）。符号表には残す: 伏図に同じ符号が出た時に「RC の梁」として部材にしないため。
+# 2026-11-11 実測: 鉄骨部材リストの sb20・SB1 などが RC の梁（BEM）として保存されていた
+STEEL_TYPE = "STL"
+STEEL_REMARK = "鉄骨（型枠の対象外）"
+_STEEL_MATERIALS = {"S", "STEEL", "鉄骨", "S造"}
+_BEAM_FAMILY = {"GIR", "BEM"}
+_ALLOWED_TYPES = {"COL", "GIR", "BEM", "WAL", "SLB", "FGB", "FND", "OTH", STEEL_TYPE}
 
 
 def _confidence(value, default: float = 0.5) -> float:
@@ -88,6 +94,31 @@ def normalize_floor_scope(scope: str | None) -> str:
     return s[:16]
 
 
+def _is_steel(row: dict) -> bool:
+    """AI が「鉄骨の部材」と答えた行か（material が無い古い形の応答は RC として扱う）"""
+    material = unicodedata.normalize("NFKC", str(row.get("material") or "")).strip().upper()
+    return material in _STEEL_MATERIALS or str(row.get("member_type") or "").strip().upper() == STEEL_TYPE
+
+
+def _source_text(symbol: object) -> str:
+    """大文字・小文字の違いだけを残した符号（空白・ハイフン・全角半角の違いは寄せる）"""
+    text = unicodedata.normalize("NFKC", str(symbol or ""))
+    return re.sub(r"[\s\-‐－_・]", "", text)
+
+
+def _remarks(remarks: object, list_title: object, steel: bool) -> str | None:
+    """寸法の原文に、出所の表の見出しと鉄骨の印を添える（列の長さ 255 に収める）"""
+    parts = []
+    if steel:
+        parts.append(STEEL_REMARK)
+    if remarks:
+        parts.append(str(remarks).strip())
+    if list_title:
+        parts.append(f"［{str(list_title).strip()}］")
+    text = " ".join(part for part in parts if part)
+    return text[:255] or None
+
+
 def _infer_type(symbol: str, ai_type: str | None) -> str:
     if ai_type in _ALLOWED_TYPES:
         return ai_type
@@ -115,6 +146,14 @@ class MemberScheduleService:
         return normalize_floor_scope(name) if name else None
 
     @staticmethod
+    async def project_floor_names(db: AsyncSession, project_id: UUID) -> list[str]:
+        """案件の階の名前（低い階から）。断面リストの「階」を、この中から AI に選ばせるために渡す"""
+        from src.db.models import Floor
+        return [name for name in (await db.execute(
+            select(Floor.name).where(Floor.project_id == project_id).order_by(Floor.elevation, Floor.name)
+        )).scalars().all() if name]
+
+    @staticmethod
     async def save_extracted(
         db: AsyncSession, project_id: UUID, schedules: list[dict],
         source_page: int | None = None, floor_scope: str | None = None,
@@ -122,10 +161,13 @@ class MemberScheduleService:
         """AI抽出結果を保存する。人間が上書きした行（is_manual）は再読取でも消さない。
 
         floor_scope: この断面リスト頁が属する階（"2F" 等）。指定が無ければ「共通」。
-            AI 側の契約（extract_member_schedule の応答）は変えていない。階は
-            「どの頁を読ませたか」を知っている呼び出し側（頁計画・管理UI）が与える。
-            行ごとに階が違う表（1枚に 9F/2F/1F が並ぶ柱リスト）に備えて
-            行の "floor_scope" キーがあればそちらを優先する。
+            行ごとに階が違う表（1 枚に 2 階〜R 階が並ぶ大梁リスト・柱リスト）は、AI が行ごとに
+            "floor" を返す（2026-11-11。古い形の "floor_scope" も受ける）。行の階があればそちらを優先する。
+
+        鉄骨の部材（material が "S"）は種類 STL・寸法なしで保存する（型枠の対象外。伏図の同じ符号を部材にしない）。
+        大文字と小文字だけが違う符号（b1 と B1）は同じ鍵になって区別できない。黙って上書きせず、
+        後から出た方は保存せずに case_collisions で返す（呼び出し側が人へ知らせる）。
+        戻り値: saved / skipped_manual / steel（鉄骨として保存した行数）/ floors（保存した階の一覧）/ case_collisions。
         """
         # 全行の入力を先に検証し、途中の不正値で先行行だけを書き換えない。
         dimensions = [
@@ -143,17 +185,27 @@ class MemberScheduleService:
 
         saved = 0
         skipped_manual = 0
+        steel_rows = 0
+        scopes_saved: set[str] = set()
+        source_texts: dict[tuple[str, str], str] = {}
+        case_collisions: list[dict] = []
         for s, (width, depth) in zip(schedules, dimensions):
             symbol = normalize_symbol(s.get("symbol") or "")
             if not symbol:
                 continue
-            row_scope = (normalize_floor_scope(s.get("floor_scope"))
-                         if s.get("floor_scope") else page_scope)
+            row_floor = s.get("floor_scope") or s.get("floor")
+            row_scope = normalize_floor_scope(row_floor) if row_floor else page_scope
+            source_text = _source_text(s.get("symbol"))
+            first_text = source_texts.setdefault((row_scope, symbol), source_text)
+            if first_text != source_text:
+                case_collisions.append({"floor_scope": row_scope, "kept": first_text, "skipped": source_text})
+                continue
+            steel = _is_steel(s)
             row_values = dict(
-                member_type=_infer_type(symbol, s.get("member_type")),
-                width=width,
-                depth=depth,
-                remarks=(s.get("remarks") or None),
+                member_type=STEEL_TYPE if steel else _infer_type(symbol, s.get("member_type")),
+                width=None if steel else width,
+                depth=None if steel else depth,
+                remarks=_remarks(s.get("remarks"), s.get("list_title"), steel),
                 source_page=source_page,
                 confidence=_confidence(s.get("confidence")),
                 is_manual=False,
@@ -173,9 +225,14 @@ class MemberScheduleService:
                 # 追加した行も既知として持つ（後勝ちで上書き）
                 existing[(row_scope, symbol)] = new_row
             saved += 1
+            steel_rows += int(steel)
+            scopes_saved.add(row_scope)
 
         await db.commit()
-        return {"saved": saved, "skipped_manual": skipped_manual}
+        if case_collisions:
+            logger.warning("符号表: 大文字と小文字だけが違う符号が %d 組あり、後から出た方を保存していません", len(case_collisions))
+        return {"saved": saved, "skipped_manual": skipped_manual, "steel": steel_rows,
+                "floors": sorted(scopes_saved), "case_collisions": case_collisions}
 
     @staticmethod
     def _apply_section(m: dict, row) -> None:
@@ -262,6 +319,10 @@ class MemberScheduleService:
           _schedule_status = "unresolved_floor" … 表に符号はあるが該当階も共通も無い
                              ＝要確認（needs_review）にする対象
           _schedule_status = "missing"          … 表にその符号自体が無い（従来どおり無処理）
+          _schedule_status = "steel"            … 表では鉄骨の部材（型枠の対象外。呼び出し側が部材から外す）
+        大梁か小梁かは、伏図の見た目より断面リストの表の見出しが確か（同じ符号を階によって違う種類と
+        読むことがある・2026-11-11 実測）。伏図の読みが大梁・小梁のどちらかで、表がもう一方の時は表に合わせ、
+        元の読みを _type_before_schedule に残す。それ以外の食い違い（柱と梁など）は従来どおり要確認。
         戻り値: (members_data, 引当件数, 符号表の行数)。
         行数 0（表が未読込）と「表はあるが引当 0 件」を呼び出し側が区別し、
         前者は W_SCHEDULE_EMPTY 警告として人間に届ける（2026-07-30 WS-B）
@@ -310,6 +371,14 @@ class MemberScheduleService:
                 else:
                     m["_schedule_status"] = "missing"
                 continue
+            if row.member_type == STEEL_TYPE:
+                m["_schedule_status"] = "steel"
+                m["_schedule_symbol"] = row.symbol
+                continue
+            if (row.member_type != m.get("type")
+                    and row.member_type in _BEAM_FAMILY and m.get("type") in _BEAM_FAMILY):
+                m["_type_before_schedule"] = m.get("type")
+                m["type"] = row.member_type
             if row.member_type != m.get("type"):
                 m["_schedule_status"] = "type_mismatch"
                 m["_input_review_reason"] = (

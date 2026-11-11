@@ -37,7 +37,8 @@ router = APIRouter()
 
 
 class ScheduleUpdate(BaseModel):
-    member_type: str | None = Field(default=None, pattern="^(COL|GIR|BEM|WAL|SLB|FGB|FND|OTH)$")
+    # STL＝鉄骨の部材（型枠の対象外。伏図の同じ符号を部材にしない）
+    member_type: str | None = Field(default=None, pattern="^(COL|GIR|BEM|WAL|SLB|FGB|FND|OTH|STL)$")
     width_mm: float | None = Field(default=None, ge=0, le=10000)
     depth_mm: float | None = Field(default=None, ge=0, le=10000)
     remarks: str | None = Field(default=None, max_length=255)
@@ -48,7 +49,7 @@ class ScheduleUpdate(BaseModel):
 class ScheduleCreate(BaseModel):
     """符号表の手動追加（S8・2026-08-06）。単位は mm（更新APIと同じ流儀）"""
     symbol: str = Field(min_length=1, max_length=32)
-    member_type: str = Field(pattern="^(COL|GIR|BEM|WAL|SLB|FGB|FND|OTH)$")
+    member_type: str = Field(pattern="^(COL|GIR|BEM|WAL|SLB|FGB|FND|OTH|STL)$")
     width_mm: float | None = Field(default=None, ge=0, le=10000)
     depth_mm: float | None = Field(default=None, ge=0, le=10000)
     height_mm: float | None = Field(default=None, ge=0, le=20000)
@@ -156,10 +157,13 @@ async def import_schedule(
 
     from src.services.ai_vision_service import AIVisionService
     ai = AIVisionService(api_key=api_key, model_pro=model_pro, model_flash=model_flash)
+    # 断面リストの「階」を、この案件の階の名前から選ばせる（図面の「2階」「R階」を階の名前へ寄せる）
+    floor_names = await MemberScheduleService.project_floor_names(db, project_id)
     # AI の応答待ち（最長 5 分）の間は取引を閉じ、接続をプールへ返す。読取しかしていない。
     # 保存は応答の後に新しい取引で行う
     await db.commit()
-    result = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
+    result = await ai.extract_member_schedule(
+        image_bytes, mime_type=image_mime, floor_names=floor_names or None)
     if not result.get("success"):
         raise HTTPException(status_code=502,
                             detail=f"断面リストの読み取りに失敗しました: {result.get('error')}")

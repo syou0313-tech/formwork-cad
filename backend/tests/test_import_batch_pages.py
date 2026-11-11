@@ -191,7 +191,7 @@ class TestBatchOrdering:
     @staticmethod
     def _make_ai(calls, schedule_ok=True):
         class FakeAI:
-            async def extract_member_schedule(self, image_bytes, mime_type="image/png"):
+            async def extract_member_schedule(self, image_bytes, mime_type="image/png", floor_names=None):
                 calls.append(("schedule_ai", None, None, None, None))
                 if not schedule_ok:
                     return {"success": False, "error": "読み取り失敗", "schedules": []}
@@ -239,6 +239,12 @@ class TestBatchOrdering:
             return {"saved": len(schedules), "skipped_manual": 0}
         monkeypatch.setattr(MemberScheduleService, "save_extracted",
                             staticmethod(fake_save))
+
+        # 2026-11-11: 断面リストの階を選ばせるため、案件の階の名前を読む（DB の代役には無いので差し替える）
+        async def fake_floor_names(db, project_id):
+            return ["1F", "2F"]
+        monkeypatch.setattr(MemberScheduleService, "project_floor_names",
+                            staticmethod(fake_floor_names))
 
     @pytest.mark.asyncio
     async def test_schedule_first_then_plans_first_replace_rest_append(self, monkeypatch):

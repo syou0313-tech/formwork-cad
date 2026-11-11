@@ -1051,6 +1051,17 @@ class ImportPipelineService:
                 db, project_id, members_data, floor_scope=schedule_floor_scope,
             )
         )
+        # 符号表で鉄骨の部材になっている符号は、型枠の部材にしない（数えたうえで人へ知らせる）
+        steel_members = [m for m in members_data if m.get("_schedule_status") == "steel"]
+        if steel_members:
+            members_data = [m for m in members_data if m.get("_schedule_status") != "steel"]
+            steel_names = sorted({str(m.get("name") or "?") for m in steel_members})
+            warnings.append({
+                "code": "W_STEEL_MEMBERS_SKIPPED", "severity": "warning",
+                "message": user_message("W_STEEL_MEMBERS_SKIPPED", count=len(steel_members),
+                                        names="・".join(steel_names[:10])),
+                "detail": {"count": len(steel_members), "symbols": steel_names},
+            })
         type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
         if type_mismatches:
             gate_verdict = "NEEDS_REVIEW"

@@ -46,6 +46,10 @@ class BatchImportService:
         from src.services.task_progress import TaskInactiveError
 
         schedule_pages = [p for p in pages_plan if p.get("role") == "SCHEDULE"]
+        # 断面リストの「階」を、この案件の階の名前から選ばせる（図面の「2階」「R階」を階の名前へ寄せる）
+        floor_names: list[str] = []
+        if schedule_pages:
+            floor_names = await MemberScheduleService.project_floor_names(db, project_id)
         plan_pages = [p for p in pages_plan if p.get("role") == "FLOOR_PLAN"]
         total = len(schedule_pages) + len(plan_pages)
         page_results: list[dict] = []
@@ -77,7 +81,8 @@ class BatchImportService:
                 image_bytes, image_mime, _ = await asyncio.to_thread(
                     DrawingPreprocessService.prepare_image, content, **prepare_kwargs,
                 )
-                res = await ai.extract_member_schedule(image_bytes, mime_type=image_mime)
+                res = await ai.extract_member_schedule(
+                    image_bytes, mime_type=image_mime, floor_names=floor_names or None)
                 if not res.get("success"):
                     entry.update(status="failed", errors=[{
                         "code": res.get("error_code") or "E_AI_PARSE",
@@ -88,7 +93,17 @@ class BatchImportService:
                         db, project_id, res.get("schedules", []), source_page=page_no,
                         floor_scope=floor_scope)
                     entry.update(status="done", saved=stats["saved"],
-                                 floor_scope=floor_scope or FLOOR_SCOPE_COMMON)
+                                 floor_scope=floor_scope or FLOOR_SCOPE_COMMON,
+                                 floors=stats.get("floors") or [], steel=stats.get("steel", 0))
+                    collisions = stats.get("case_collisions") or []
+                    if collisions:
+                        from src.core.error_codes import user_message
+                        names = "・".join(f"{c['kept']}/{c['skipped']}" for c in collisions[:10])
+                        warning = {"code": "W_SCHEDULE_CASE_COLLISION", "severity": "review",
+                                   "message": user_message("W_SCHEDULE_CASE_COLLISION", names=names),
+                                   "detail": {"page": page_no, "symbols": collisions[:50]}}
+                        entry["warnings"] = [warning]
+                        all_warnings.append(warning)
             except TaskInactiveError:
                 await db.rollback()
                 raise

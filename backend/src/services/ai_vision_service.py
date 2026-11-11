@@ -588,7 +588,8 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                     "page_type": "OTHER", "confidence": 0.0}
 
     async def extract_member_schedule(
-        self, image_data: bytes, mime_type: str = "image/png"
+        self, image_data: bytes, mime_type: str = "image/png",
+        floor_names: list[str] | None = None,
     ) -> dict[str, Any]:
         """断面リスト（柱・梁リスト等）頁から 符号→断面寸法 の対応表を抽出する。
 
@@ -596,21 +597,41 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         実図面は伏図に符号のみ・寸法は別頁の断面リストに載るのが標準。
         ここで抽出した表を member_schedules に保存し、伏図取込時に符号で引当てる。
         寸法は図面慣行どおり mm で受け取り、呼び出し側で m へ換算する。
+
+        2026-11-11（実務の構造図 71 頁での実測）: 答えに「階」「表の見出し」「鉄骨かどうか」を足した。
+          - 同じ符号が階ごとに違う断面を持つ表（1 枚に 2 階〜R 階が並ぶ大梁リスト・柱リスト）で、
+            階の欄が無いと AI は「2B1・3B1」のように階を符号の頭へ付けて返し、伏図の「B1」と結び付かなかった。
+          - 種類を符号の頭文字で決めさせると、大梁リストに載っている B1 が小梁になった。表の見出しで決めさせる。
+          - 同じ頁にある鉄骨の部材の表が RC の梁として入った。鉄骨かどうかを分けて答えさせる。
+        floor_names: この案件の階の名前（"1F"・"RF" など）。渡すと、階をこの中から選ばせる。
         """
-        system_prompt = """あなたは日本の建築構造図の断面リスト（柱リスト・大梁リスト・小梁リスト・壁リスト等）を読むエキスパートです。
+        floors_rule = (
+            f"階の名前は次の中から選ぶ: {'、'.join(floor_names)}。この中に無い階は図面の表記のまま書く。"
+            if floor_names else
+            "階は \"2F\"・\"RF\"・\"B1F\" のように書く。")
+        system_prompt = f"""あなたは日本の建築構造図の断面リスト（柱リスト・大梁リスト・小梁リスト・壁リスト・スラブリスト等）を読むエキスパートです。
 
 この画像から、部材符号と断面寸法の対応表を抽出してください。
 
 ルール:
-- symbol: 図面の部材符号をそのまま（例: C1, C2, G1, B2, FG1, W15, S1。階プレフィクス付きは 2C1 のように保持）
-- member_type: C系=COL / G系(大梁)=GIR / B系(小梁)=BEM / FG系(基礎梁)=FGB / W系(壁)=WAL / S系(スラブ)=SLB / 不明=OTH
+- symbol: 表に書かれた符号そのまま（例: C1, G1, b70, FG1, W15, S1。階の数字や記号を符号に付け足さない）。
+  1 つの欄に複数の符号が並んでいれば（例: "SB1,SG1"）、符号ごとに別の行にする
+- list_title: その符号が載っている表の見出しそのまま（例: "大梁リスト"、"小梁リスト（1）"、"RC柱リスト"、"鉄骨柱リスト"）
+- member_type: **表の見出しで決める**。柱リスト=COL / 大梁リスト（PC大梁リストを含む）=GIR / 小梁リスト=BEM /
+  基礎梁・地中梁・基礎小梁のリスト=FGB / 壁リスト=WAL / スラブ・床・耐圧スラブのリスト=SLB / 基礎リスト=FND /
+  片持梁リスト=符号の頭文字が G なら GIR、それ以外は BEM。
+  見出しから決まらない時だけ符号の頭文字で決める（C系=COL / G系=GIR / B系=BEM / FG系=FGB / W系=WAL / S系=SLB）。それでも決まらなければ OTH
+- material: "RC"（鉄筋コンクリート。現場で打つ PC 梁も RC）か "S"（鉄骨の部材。鉄骨柱リスト・鉄骨部材リスト・
+  H 形鋼や鋼管の寸法で書かれた行）
+- floor: 階ごとに断面が違う表（行や列に「2階」「R階」などの見出しがある表）は、行ごとにその階を入れる。
+  {floors_rule}
+  表に階の区別が無い符号は null（全階共通）。斜線で消された欄（その階には無い）は行を作らない
 - width_mm / depth_mm: 断面寸法 b×D を mm で（例: 600×600 → width_mm=600, depth_mm=600。
-  梁は b（幅）を width_mm、D（せい）を depth_mm に）
+  梁は b（幅）を width_mm、D（せい）を depth_mm に）。鉄骨の部材は null でよい
 - 壁は厚み t を width_mm に、スラブは厚み t を width_mm に入れ、depth_mm は null
-- remarks: 寸法表記の原文（例: "600×600"、"t=180"）
+- remarks: 寸法表記の原文（例: "600×600"、"t=180"）。端部と中央で断面が違う時は両方を書く
 - confidence: 読み取りの確信度 0.0-1.0。表が不鮮明なら低く。読めない寸法は null とし、推測値を作らない
 - 配筋（主筋・帯筋・あばら筋）の情報は抽出不要
-- 同一符号が階別に複数載る場合は全行を出力する（例: 2C1 と 3C1 は別行）
 - 表以外の部分（凡例・注記）から符号を創作しない"""
 
         user_prompt = "この断面リストから部材符号と断面寸法の対応表を抽出してください。"
@@ -624,7 +645,10 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
                         "type": "OBJECT",
                         "properties": {
                             "symbol": {"type": "STRING"},
+                            "list_title": {"type": "STRING", "nullable": True},
                             "member_type": {"type": "STRING"},
+                            "material": {"type": "STRING", "nullable": True},
+                            "floor": {"type": "STRING", "nullable": True},
                             "width_mm": {"type": "NUMBER", "nullable": True},
                             "depth_mm": {"type": "NUMBER", "nullable": True},
                             "remarks": {"type": "STRING", "nullable": True},

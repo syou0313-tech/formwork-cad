@@ -6,6 +6,12 @@
 - 引当: 完全一致優先→階プレフィクス付き（2C1→C1）の一意フォールバック・
   曖昧（2C1/3C1 併存）なら引当てない・符号一致だけで読取確信度を上げない
 
+2026-11-11（実務の構造図での実測）で追加:
+- AI の答えの行ごとの階（1 枚に 2 階〜R 階が並ぶ大梁リスト・柱リスト）を、階ごとに保存して引き当てる
+- 鉄骨の部材は種類 STL・寸法なしで残し、伏図の同じ符号を型枠の部材にしない
+- 大梁か小梁かは表の見出し（符号表の種類）に合わせる。柱と梁などの食い違いは従来どおり要確認
+- 大文字と小文字だけが違う符号は、黙って上書きしない
+
 2026-08-02 段階2-3（階別断面）で追加:
 - 同一符号C1を階ごとに保存できる（一意キーは (project_id, floor_scope, symbol)）
 - 引当は「その階 → 共通」の順。どちらを使ったかを記録に残す
@@ -67,7 +73,8 @@ class TestSaveExtracted:
             [{"symbol": "C1", "member_type": "COL", "width_mm": 600, "depth_mm": 600},
              {"symbol": "G1", "member_type": "GIR", "width_mm": 400, "depth_mm": 700}],
             source_page=12)
-        assert stats == {"saved": 2, "skipped_manual": 0}
+        assert stats == {"saved": 2, "skipped_manual": 0, "steel": 0,
+                         "floors": [FLOOR_SCOPE_COMMON], "case_collisions": []}
 
         rows = {r.symbol: r for r in (await async_db_session.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project.id)
@@ -498,8 +505,11 @@ class TestBatchImportPassesFloorScope:
         await async_db_session.commit()
         pid = project.id
 
+        received_floor_names = []
+
         class FakeAI:
-            async def extract_member_schedule(self, image_bytes, mime_type="image/png"):
+            async def extract_member_schedule(self, image_bytes, mime_type="image/png", floor_names=None):
+                received_floor_names.append(floor_names)
                 # 同じ符号・違う断面を、階ちがいの2頁で読ませる
                 return {"success": True, "schedules": [
                     {"symbol": "C1", "member_type": "COL",
@@ -535,6 +545,8 @@ class TestBatchImportPassesFloorScope:
         assert scopes == sorted({FLOOR_SCOPE_COMMON, "2F", "9F"}), (
             f"符号表頁の階が渡っていない（保存された階: {scopes}）。"
             "階指定つきの頁はその階へ、指定なしの頁は共通へ入るのが仕様")
+        # 2026-11-11: 行ごとの階を答えさせるため、案件の階の名前（低い順）を AI へ渡す
+        assert received_floor_names == [["2F", "9F"]] * 3
 
 
 class TestScheduleGapSurvivesCalculation:
@@ -744,3 +756,101 @@ class TestUnitPrices:
         ])
         pm_other = await UnitPriceService.get_price_map(async_db_session, other_organization.id)
         assert pm_other == {}, "単価は組織スコープ（他組織に漏れない）"
+
+
+class TestRowFloorListTitleAndSteel:
+    """2026-11-11: 実務の構造図（大梁リスト・柱リストが 1 枚に全階ぶん載る）で見つかった 3 点"""
+
+    GIRDER_LIST = [
+        {"symbol": "B1", "list_title": "大梁リスト", "member_type": "GIR", "material": "RC", "floor": "RF",
+         "width_mm": 500, "depth_mm": 1000, "remarks": "500×1,000"},
+        {"symbol": "B1", "list_title": "大梁リスト", "member_type": "GIR", "material": "RC", "floor": "2F",
+         "width_mm": 650, "depth_mm": 1000, "remarks": "650×1,000"},
+        {"symbol": "CB1", "list_title": "小梁リスト（1）", "member_type": "BEM", "material": "RC", "floor": None,
+         "width_mm": 350, "depth_mm": 1000},
+    ]
+
+    async def test_row_floor_is_saved_and_resolved_per_floor(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        stats = await MemberScheduleService.save_extracted(
+            async_db_session, project.id, self.GIRDER_LIST, source_page=58)
+        assert stats["saved"] == 3 and stats["steel"] == 0
+        assert stats["floors"] == sorted(["2F", "RF", FLOOR_SCOPE_COMMON])
+
+        rows = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project.id))).scalars().all()
+        by_key = {(r.floor_scope, r.symbol): r for r in rows}
+        assert by_key[("RF", "B1")].width == 0.5 and by_key[("2F", "B1")].width == 0.65
+        assert by_key[("2F", "B1")].remarks == "650×1,000 ［大梁リスト］"
+
+        for floor, expected in (("2F", 0.65), ("RF", 0.5)):
+            out, matched, _ = await MemberScheduleService.apply_to_members(
+                async_db_session, project.id,
+                [{"name": "B1", "type": "GIR", "confidence": 0.9},
+                 {"name": "CB1", "type": "BEM", "confidence": 0.9}], floor_scope=floor)
+            assert matched == 2
+            assert out[0]["width"] == expected and out[0]["_schedule_scope_source"] == "floor"
+            assert out[1]["width"] == 0.35 and out[1]["_schedule_scope_source"] == "common"
+
+        # 表に無い階（3F）の B1 は、他の階の断面を流用しない
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, [{"name": "B1", "type": "GIR"}], floor_scope="3F")
+        assert matched == 0 and out[0]["_schedule_status"] == "unresolved_floor"
+
+    async def test_steel_rows_are_kept_as_out_of_scope(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        stats = await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "sb20", "list_title": "鉄骨二次部材リスト", "member_type": "BEM", "material": "S",
+              "width_mm": 100, "depth_mm": 200, "remarks": "H-200×100"},
+             {"symbol": "b70", "list_title": "小梁リスト（2）", "member_type": "BEM", "material": "RC",
+              "width_mm": 350, "depth_mm": 700}])
+        assert stats["saved"] == 2 and stats["steel"] == 1
+        steel = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project.id,
+                                         MemberSchedule.symbol == "SB20"))).scalar_one()
+        assert steel.member_type == "STL" and steel.width is None and steel.depth is None
+        assert steel.remarks == "鉄骨（型枠の対象外） H-200×100 ［鉄骨二次部材リスト］"
+
+        members = [{"name": "sb20", "type": "BEM", "width": 0.2, "confidence": 0.8},
+                   {"name": "b70", "type": "BEM", "confidence": 0.8}]
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert matched == 1, "鉄骨の符号は引き当ての件数に数えない"
+        assert out[0]["_schedule_status"] == "steel" and out[0]["width"] == 0.2
+        assert out[1]["_schedule_status"] == "matched" and out[1]["depth"] == 0.7
+
+    async def test_girder_or_beam_follows_the_list_title(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "B1", "list_title": "大梁リスト", "member_type": "GIR", "material": "RC",
+              "width_mm": 650, "depth_mm": 1000},
+             {"symbol": "C1", "list_title": "RC柱リスト", "member_type": "COL", "material": "RC",
+              "width_mm": 1100, "depth_mm": 1100}])
+        members = [{"name": "B1", "type": "BEM", "confidence": 0.9},   # 伏図では小梁と読んだ
+                   {"name": "C1", "type": "GIR", "confidence": 0.9}]   # 柱と梁の食い違いは寄せない
+        out, matched, _ = await MemberScheduleService.apply_to_members(
+            async_db_session, project.id, members)
+        assert matched == 1
+        assert out[0]["type"] == "GIR" and out[0]["_type_before_schedule"] == "BEM"
+        assert out[0]["width"] == 0.65 and out[0]["height"] == 1.0
+        assert out[1]["type"] == "GIR" and out[1]["_schedule_status"] == "type_mismatch"
+        assert "width" not in out[1]
+
+    async def test_case_only_difference_is_not_silently_overwritten(
+            self, async_db_session, test_organization, test_user):
+        project = await _make_project(async_db_session, test_organization, test_user)
+        stats = await MemberScheduleService.save_extracted(
+            async_db_session, project.id,
+            [{"symbol": "b1", "member_type": "BEM", "width_mm": 300, "depth_mm": 600},
+             {"symbol": "B1", "member_type": "GIR", "width_mm": 600, "depth_mm": 900},
+             {"symbol": "ｂ-1", "member_type": "BEM", "width_mm": 300, "depth_mm": 600}])  # 表記の揺れは同じ符号
+        assert stats["saved"] == 2, "同じ符号の 2 度目は上書き、大文字だけ違う符号は保存しない"
+        assert stats["case_collisions"] == [{"floor_scope": FLOOR_SCOPE_COMMON, "kept": "b1", "skipped": "B1"}]
+        row = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project.id))).scalar_one()
+        assert row.member_type == "BEM" and row.width == 0.3

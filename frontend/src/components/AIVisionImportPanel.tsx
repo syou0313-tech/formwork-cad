@@ -72,6 +72,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
     const [scheduleFloorScope, setScheduleFloorScope] = useState<string>('');
     const [schedulePreview, setSchedulePreview] = useState<Array<{
         id: string; symbol: string; floor_scope?: string;
+        // STL＝鉄骨の部材（型枠の対象外。伏図の同じ符号は部材にしない）
+        member_type?: string;
         width: number | null; depth: number | null;
     }>>([]);
 
@@ -480,7 +482,9 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                             <td className="pr-2 text-amber-300 whitespace-nowrap">{s.floor_scope ?? '共通'}</td>
                                             <td className="pr-2 whitespace-nowrap">{s.symbol}</td>
                                             <td className="pr-2 whitespace-nowrap">
-                                                {s.width ? Number(s.width.toFixed(3)) : '?'}×{s.depth ? Number(s.depth.toFixed(3)) : '−'}
+                                                {s.member_type === 'STL'
+                                                    ? <span className="text-gray-500">鉄骨（型枠の対象外）</span>
+                                                    : <>{s.width ? Number(s.width.toFixed(3)) : '?'}×{s.depth ? Number(s.depth.toFixed(3)) : '−'}</>}
                                             </td>
                                             <td className="text-right">
                                                 <button
@@ -517,7 +521,8 @@ export const AIVisionImportPanel: React.FC<AIVisionImportPanelProps> = ({ onClos
                                 className="w-full h-24 px-2 py-1 text-xs font-mono bg-gray-800 border border-gray-600 rounded"
                             />
                             <div className="text-[10px] text-gray-500">
-                                種別は 柱/大梁/小梁/壁/スラブ/地中梁/基礎/その他（または COL 等のコード）。
+                                種別は 柱/大梁/小梁/壁/スラブ/地中梁/基礎/その他/鉄骨（または COL 等のコード）。
+                                鉄骨にした符号は、型枠の対象外として伏図から部材にしません。
                                 適用階は上の「階」欄に従います（空欄＝共通）
                             </div>
                             <button
