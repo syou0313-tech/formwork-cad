@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""型枠面積の独立の手計算（完成の条件 1 の照合用。製品のコードを import しない・写さない）。
+
+入力: members の生の列（type, name, width, depth, height, pos_x, pos_y, pos_z, elevation, bottom_face_policy）
+      を JSON の配列で（公開 DB から読むだけで取り出したもの。顧客のデータなのでリポジトリの外に置く）。
+規則: 公共建築数量積算基準（令和5年改定）第4編第2章第2節の条文と、承認済みの判断（docs/formwork_calculation_explanation.md の 2.2〜2.3b）。
+
+  区分の順序（2)）
+    ラーメン構造: 独立基礎 → 基礎梁 → 柱 → 底盤 → 大梁 → 小梁 → 床板 → 壁
+                  （基礎柱は底盤の厚みを通る。底盤は柱の分を欠除しない (1)4)①）
+    壁式構造    : 独立基礎 → 基礎梁 → 底盤 → 柱 → 壁 → 大梁 → 小梁 → 床板
+                  （壁は「基礎上面から」。柱は壁式構造の区分に無いので、入力された時は基礎のあと・壁の前）
+                  （第1章第2節: 壁式構造の小梁は「壁又は壁梁に接する横架材の内法部分」、
+                    床板は「壁、壁梁等に接する水平材の内法部分」。壁は基礎上面からの垂直材）
+    底盤＝底面の型枠を外す設定の床板（基礎の区分 (1)4)）。同じ種類どうしは東西に長いものが先
+    （設定で南北が先）、次に南、西、下。空間の 1 点は、その点を含む箱のうち順序が最も早い部材のもの（内法）。
+  測る面
+    柱 側面 4 面／梁 側面 2 面＋底面＋空いた端／壁 側面 2 面＋空いた端／床板 底面だけ（外周の厚みは拾わない）
+    底盤 傾斜部分だけ（箱なので 0）。上面は拾わない。
+  面の格子
+    面を全部材の境界で格子に切り、格子ごとに内側の点と外側の点を見る。
+    内側の点の持ち主が自分でない格子は拾わない（さきの部分に切られた面）。
+    床板の底面のうち柱に切られた所は、その柱との接続として 1.0㎡ 判定に入れる（判断 3: 1.0㎡ 以下なら足し戻す）。
+  接続（通則(2)2)）。2026-11-12 に読みを 1 つに決めた（README）:
+    床板の底面のうち、梁・基礎（壁式構造では壁）と重なる範囲は、相手の入力の形で常に除く
+      （判断 3「梁・基礎と重なる範囲は常に底面から除きます」。柱の中でも梁の形の中なら除く）。
+    さきの部分の面で面積によらず引く接続（梁の側面×床板、同一幅の柱と梁、基礎梁×底盤、
+      壁式構造の壁の側面×床板）は、あとの部分が実際に接している所（外側の点の持ち主が相手）だけを引く。
+    これ以外の接続は、1 か所＝測る面×相手の部材とし、相手の入力の形（箱）で測った面積が 1.0㎡ を超えたら
+      その範囲を引く（部材の順序に関係なく判定）。引く範囲は和集合（重なりは一度だけ）。
+    端（梁・壁の小口）: 何かに接している所は面積によらず拾わず、空いている所だけ拾う。
+    階段は相手にしない（壁 (5)2)）。
+  測る桁: 寸法・階の高さは 1mm、位置（部材の中心）は 0.5mm（README の判断。基準 第1編 2(6)2) と第4編第2章第2節
+    1(1)1) の「断面寸法は小数点以下第 3 位まで」。図面の寸法は mm なので、図面どおりの入力は変わらない）。
+    --precision exact は入力の値のまま測る（比較用）。
+  丸め: 部材ごとに 0.01㎡（四捨五入）。
+
+使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
+                                        [--types WAL,SLB,...] [--samefloor] [--precision mm|exact]
+"""
+import argparse
+import json
+from decimal import ROUND_HALF_UP, Decimal as D
+
+EPS = D("0.0000001")
+Q6 = D("0.000001")
+MM = D("0.001")
+HALF_MM = D("0.0005")
+ONE = D("1.0")
+BEAMS = ("GIR", "BEM")
+FOUND = ("FND", "FGB")
+PRECISION = "mm"  # mm＝寸法・階の高さは 1mm、位置は 0.5mm で測る（README の判断）。exact＝入力の値のまま（比較用）
+
+
+def q(v):
+    return D(repr(float(v))).quantize(Q6, rounding=ROUND_HALF_UP)
+
+
+def dim(v):
+    """寸法・階の高さ。基準はコンクリートの断面寸法を小数点以下第 3 位（mm）まで測る（第4編第2章第2節 1(1)1)）"""
+    value = q(v)
+    return value.quantize(MM, rounding=ROUND_HALF_UP) if PRECISION == "mm" else value
+
+
+def pos(v):
+    """位置（部材の中心）。mm の寸法の部材の中心は 0.5mm 単位に乗る"""
+    value = q(v)
+    if PRECISION != "mm":
+        return value
+    return (value / HALF_MM).quantize(D("1"), rounding=ROUND_HALF_UP) * HALF_MM
+
+
+def r2(v):
+    return v.quantize(D("0.01"), rounding=ROUND_HALF_UP)
+
+
+def f(v):
+    return format(v.normalize(), "f") if v != 0 else "0"
+
+
+class Mem:
+    def __init__(self, row):
+        self.row = row
+        self.id = row["id"]
+        self.type = row["type"]
+        self.name = row.get("name") or ""
+        self.floor = row.get("floor_name")
+        w, d, h = dim(row["width"] or 0), dim(row["depth"] or 0), dim(row["height"] or 0)
+        self.w, self.d, self.h = w, d, h
+        cx, cy = pos(row["pos_x"]), pos(row["pos_y"])
+        cz = pos(row["pos_z"]) + dim(row["elevation"] or 0)
+        self.lo = (cx - w / 2, cy - d / 2, cz - h / 2)
+        self.hi = (cx + w / 2, cy + d / 2, cz + h / 2)
+        self.valid = w > 0 and d > 0 and h > 0
+        self.long_axis = 0 if w >= d else 1
+        self.base = self.type == "SLB" and (row.get("bottom_face_policy") == "exclude")
+
+    def contains(self, p):
+        return all(self.lo[i] < p[i] < self.hi[i] for i in range(3))
+
+    def label(self):
+        return f"{self.type}:{self.name}:{self.id[:8]}"
+
+
+def rank(m, structure):
+    if structure == "wall":
+        # 壁式構造の壁は「基礎上面から」（第1章第2節(5)・第2章第2節 3)）。底盤（基礎 (1)4)）は壁より先
+        if m.base:
+            return D("2")
+        table = {"FND": 0, "FGB": 1, "COL": D("2.5"), "WAL": 3, "GIR": 5, "BEM": 6, "SLB": 7}
+    else:
+        # ラーメン構造: 基礎柱は「独立基礎上面から基礎梁上面まで」で底盤の厚みを通り、底盤は柱の分を欠除しない
+        # （(1)4)①）ので、底盤は柱のあと。底盤は基礎の区分なので梁より先
+        if m.base:
+            return D("3.5")
+        table = {"FND": 0, "FGB": 1, "COL": 3, "GIR": 4, "BEM": 5, "SLB": 6, "WAL": 7}
+    return table.get(m.type, 99)
+
+
+def order_key(m, structure, same_type_order):
+    axis_flag = m.long_axis if same_type_order == "ew_first" else 1 - m.long_axis
+    return (rank(m, structure), axis_flag, m.lo[1], m.lo[0], m.lo[2], m.id)
+
+
+def faces_of(m):
+    """(軸, lo/hi, 種類) の一覧。種類は side・bottom・end"""
+    if m.type == "COL":
+        return [(0, "lo", "side"), (0, "hi", "side"), (1, "lo", "side"), (1, "hi", "side")]
+    if m.type in BEAMS:
+        la = m.long_axis
+        sa = 1 - la
+        return [(sa, "lo", "side"), (sa, "hi", "side"), (2, "lo", "bottom"), (la, "lo", "end"), (la, "hi", "end")]
+    if m.type == "WAL":
+        la = m.long_axis
+        ta = 1 - la
+        return [(ta, "lo", "side"), (ta, "hi", "side"), (la, "lo", "end"), (la, "hi", "end")]
+    if m.type == "SLB":
+        return [] if m.base else [(2, "lo", "bottom")]
+    raise ValueError(f"この手計算は {m.type} を扱わない")
+
+
+def always(m, kind, o, structure, axis):
+    """面積によらず引く接続か（通則(2)2) の前段）"""
+    if o is None:
+        return False
+    if m.type in BEAMS and kind == "side" and o.type == "SLB":
+        return True  # 梁と床板（梁がさき）
+    if m.type == "SLB" and kind == "bottom" and (o.type in BEAMS or o.type in FOUND):
+        return True  # 床板＝梁等に接する内法。梁・基礎の上は底面にならない
+    if m.type == "COL" and kind == "side" and o.type in BEAMS:
+        u = 1 - axis  # 柱の面の水平方向
+        return (o.hi[u] - o.lo[u]) == (m.hi[u] - m.lo[u])  # 同一幅の柱と梁
+    if m.type == "FGB" and kind == "side" and o.base:
+        return True  # 基礎梁等と底盤
+    if structure == "wall":
+        if m.type == "WAL" and kind == "side" and o.type == "SLB":
+            return True  # 壁式構造における壁と床板（壁がさき）
+        if m.type == "SLB" and kind == "bottom" and o.type == "WAL":
+            return True  # 壁式構造の床板＝壁に接する内法
+    return False
+
+
+def measure(m, members, keyf, structure):
+    total = D(0)
+    steps = []
+    for axis, side, kind in faces_of(m):
+        u, v = [i for i in range(3) if i != axis]
+        plane = m.lo[axis] if side == "lo" else m.hi[axis]
+        inward = EPS if side == "lo" else -EPS
+        near = [o for o in members if o is not m
+                and o.lo[u] < m.hi[u] and o.hi[u] > m.lo[u] and o.lo[v] < m.hi[v] and o.hi[v] > m.lo[v]
+                and o.lo[axis] <= plane + EPS and o.hi[axis] >= plane - EPS]
+
+        def cuts(i):
+            s = {m.lo[i], m.hi[i]}
+            for o in near:
+                for c in (o.lo[i], o.hi[i]):
+                    if m.lo[i] < c < m.hi[i]:
+                        s.add(c)
+            return sorted(s)
+
+        us, vs = cuts(u), cuts(v)
+        cells = []
+        for a0, a1 in zip(us, us[1:]):
+            for b0, b1 in zip(vs, vs[1:]):
+                p_in, p_out = [None] * 3, [None] * 3
+                p_in[u] = p_out[u] = (a0 + a1) / 2
+                p_in[v] = p_out[v] = (b0 + b1) / 2
+                p_in[axis] = plane + inward
+                p_out[axis] = plane - inward
+                inside = [o for o in near if o.contains(p_in)] + [m]
+                owner_in = min(inside, key=keyf)
+                outside = [o for o in near if o.type != "STR" and o.contains(p_out)]
+                owner_out = min(outside, key=keyf) if outside else None
+                # 床板の底面: 梁・基礎（壁式構造では壁）と重なる範囲は、相手の入力の形で常に除く（判断 3 の文）
+                slab_always = (m.type == "SLB" and kind == "bottom" and any(
+                    always(m, kind, o, structure, axis) for o in inside[:-1] + outside))
+                cells.append({"area": (a1 - a0) * (b1 - b0), "own": owner_in, "out": outside, "owner_out": owner_out,
+                              "slab_always": slab_always})
+        gross = sum((c["area"] for c in cells), D(0))
+        cut, contact, counted = {}, {}, D(0)
+        # 1.0㎡ 判定の面積（相手の入力の形で測る。面積によらず引く相手は判定に入れない）
+        for c in cells:
+            c["col_cut"] = False
+            if c["own"] is not m:
+                if m.type == "SLB" and kind == "bottom" and c["own"].type == "COL":
+                    contact[c["own"]] = contact.get(c["own"], D(0)) + c["area"]
+                    c["col_cut"] = True
+                continue
+            if kind == "end":
+                continue
+            for o in c["out"]:
+                if not always(m, kind, o, structure, axis):
+                    contact[o] = contact.get(o, D(0)) + c["area"]
+        removed_always, removed_contact, free_end, touching_end = D(0), D(0), D(0), D(0)
+        for c in cells:
+            if c["slab_always"]:
+                removed_always += c["area"]
+                continue
+            if c["own"] is not m:
+                if c["col_cut"]:
+                    if contact[c["own"]] <= ONE:
+                        counted += c["area"]  # 柱に切られた底面を足し戻す（判断 3）
+                    continue
+                cut[c["own"].label()] = cut.get(c["own"].label(), D(0)) + c["area"]
+                continue
+            if kind == "end":
+                if c["out"]:
+                    touching_end += c["area"]
+                else:
+                    free_end += c["area"]
+                    counted += c["area"]
+                continue
+            if always(m, kind, c["owner_out"], structure, axis):
+                removed_always += c["area"]
+                continue
+            if any(contact.get(o, D(0)) > ONE for o in c["out"] if not always(m, kind, o, structure, axis)):
+                removed_contact += c["area"]
+                continue
+            counted += c["area"]
+        step = {"face": f"{kind} {'xyz'[axis]}={f(plane)}", "gross": f(gross),
+                "cut_by_earlier": {k: f(a) for k, a in cut.items()}, "counted": f(counted)}
+        if kind == "end":
+            step.update({"touching_not_counted": f(touching_end), "free_counted": f(free_end)})
+        else:
+            step.update({"removed_always": f(removed_always), "removed_contact_gt1": f(removed_contact),
+                         "contacts": {o.label(): f(a) for o, a in contact.items()}})
+        steps.append(step)
+        total += counted
+    return total, steps
+
+
+def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_floor_only=False):
+    by_project = {}
+    for r in rows:
+        by_project.setdefault(r.get("project_id"), []).append(r)
+    out = []
+    for pid, prow in by_project.items():
+        mems = [Mem(r) for r in prow]
+        valid = [m for m in mems if m.valid]
+        keyf = lambda o: order_key(o, structure, same_type_order)  # noqa: E731
+        for m in mems:
+            if types and m.type not in types:
+                continue
+            rec = {"project_id": pid, "id": m.id, "type": m.type, "name": m.name, "floor": m.floor,
+                   "box": {"x": [f(m.lo[0]), f(m.hi[0])], "y": [f(m.lo[1]), f(m.hi[1])], "z": [f(m.lo[2]), f(m.hi[2])]},
+                   "base_slab": m.base}
+            if not m.valid:
+                rec["status"] = "寸法 0 のため手計算の対象外"
+                out.append(rec)
+                continue
+            pool = [o for o in valid if o.floor == m.floor] if same_floor_only else valid
+            raw, steps = measure(m, pool, keyf, structure)
+            rec.update({"raw": f(raw), "expected": str(r2(raw)), "faces": steps})
+            out.append(rec)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("rows")
+    ap.add_argument("out")
+    ap.add_argument("--structure", default="rahmen", choices=("rahmen", "wall"))
+    ap.add_argument("--order", default="ew_first", choices=("ew_first", "ns_first"))
+    ap.add_argument("--types", default="")
+    ap.add_argument("--samefloor", action="store_true")
+    ap.add_argument("--precision", default="mm", choices=("mm", "exact"))
+    a = ap.parse_args()
+    global PRECISION
+    PRECISION = a.precision
+    rows = json.load(open(a.rows))
+    types = tuple(t for t in a.types.split(",") if t) or None
+    res = run(rows, a.structure, a.order, types, a.samefloor)
+    with open(a.out, "w") as fh:
+        json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
+                   "precision": a.precision, "members": res}, fh, ensure_ascii=False, indent=1)
+    print(a.out, len(res))
+
+
+if __name__ == "__main__":
+    main()

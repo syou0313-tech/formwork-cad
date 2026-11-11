@@ -1,0 +1,225 @@
+{
+ "generated_at_utc": "2026-11-11T20:58:11.180766+00:00",
+ "commit": "291ded07e8b77e4aca0a28805c549eac5c43aea2",
+ "backend_tree": "a6e0af7092b404a098677a9b06989fb9903c521e",
+ "source_digest": "3068eca927c7c429e2525e06f2adda44e304191e82ccba165dae59cc7782e1ae",
+ "dump_sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
+ "alembic": "20261112_reasons_member_index",
+ "image_ids": {
+  "formwork-cad-backend:constraints-check-20261110": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+  "postgis/postgis:17-3.5": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+  "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+ },
+ "runs": {
+  "default": {
+   "finished_at_utc": "2026-11-11T20:51:04.892238+00:00",
+   "projects": {
+    "45e3180f": {
+     "members": 157,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "18c4644a-0d99-43f2-a50b-003869d97691",
+     "seconds": 36.2,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "462a2e57": {
+     "members": 49,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 5,
+     "post_status": 202,
+     "task_id": "8616616a-1283-45d4-9db3-58bb92766ce2",
+     "seconds": 108.0,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    }
+   },
+   "worker_log": {
+    "received": 2,
+    "succeeded": 2,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "wall_base": {
+   "finished_at_utc": "2026-11-11T20:52:16.571436+00:00",
+   "projects": {
+    "462a2e57": {
+     "members": 49,
+     "put_settings": {
+      "status": 200,
+      "payload": {
+       "structure_type": "wall",
+       "same_type_order": null,
+       "foundation_beam_column": null,
+       "cross_floor_contacts": null
+      }
+     },
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "wall",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 1,
+     "post_status": 202,
+     "task_id": "21789531-4200-489f-83cd-9cbab86d3152",
+     "seconds": 56.6,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    }
+   },
+   "worker_log": {
+    "received": 3,
+    "succeeded": 3,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  }
+ },
+ "summary": {
+  "default 45e3180f": {
+   "handcalc": "hc-45e3180f-rahmen-ew.json",
+   "structure": "rahmen",
+   "order": "ew_first",
+   "n": 157,
+   "match": 157,
+   "mismatch": 0,
+   "no_value": 0,
+   "by_type": {
+    "COL": {
+     "n": 40,
+     "match": 40
+    },
+    "GIR": {
+     "n": 66,
+     "match": 66
+    },
+    "SLB": {
+     "n": 27,
+     "match": 27
+    },
+    "WAL": {
+     "n": 24,
+     "match": 24
+    }
+   },
+   "product_total": "3190.08",
+   "expected_total": "3190.08"
+  },
+  "default 462a2e57": {
+   "handcalc": "hc-462a2e57-rahmen-ew.json",
+   "structure": "rahmen",
+   "order": "ew_first",
+   "n": 49,
+   "match": 49,
+   "mismatch": 0,
+   "no_value": 0,
+   "by_type": {
+    "GIR": {
+     "n": 7,
+     "match": 7
+    },
+    "SLB": {
+     "n": 15,
+     "match": 15
+    },
+    "WAL": {
+     "n": 27,
+     "match": 27
+    }
+   },
+   "product_total": "1479.42",
+   "expected_total": "1479.42"
+  },
+  "wall_base 462a2e57": {
+   "handcalc": "hc-462a2e57-wall-base-ew.json",
+   "structure": "wall",
+   "order": "ew_first",
+   "n": 49,
+   "match": 46,
+   "mismatch": 3,
+   "no_value": 0,
+   "by_type": {
+    "GIR": {
+     "n": 7,
+     "match": 7
+    },
+    "SLB": {
+     "n": 15,
+     "match": 15
+    },
+    "WAL": {
+     "n": 27,
+     "match": 24
+    }
+   },
+   "product_total": "1262.26",
+   "expected_total": "1262.23"
+  }
+ },
+ "private_detail": "/home/syou/backups/formwork-cad/completion-condition-1/compare-detail.json",
+ "note": "部材別の値・名前は顧客のデータなので非公開の private_detail にだけ置く。ここは件数・合計・時間だけ。",
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-11T20:58:29.258338+00:00"
+ }
+}
