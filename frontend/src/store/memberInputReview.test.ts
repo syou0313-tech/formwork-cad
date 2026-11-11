@@ -39,6 +39,27 @@ describe('入力確認のサーバー状態', () => {
         expect(members.map(isInputConfirmed)).toEqual([true, false, false]);
         expect(mocks.patch).toHaveBeenCalledTimes(2);
     });
+    it('読取確認のまとめての確認は、1 件ずつ根拠の登録が要る部材を外して数を返す（全部か無かの要求を断らせない）', async () => {
+        // 確認で解決する項目（typed_input）だけの部材は送る。根拠の登録が要る項目（drawing_evidence）が未解決の部材は送らない
+        const typed = { id: 'e1', code: 'depth', message: '奥行', resolved: false, state: 'pending', resolution_kind: 'typed_input' };
+        const record = { id: 'e2', code: 'tile.input_evidence', message: '記録', resolved: false, state: 'pending', resolution_kind: 'drawing_evidence' };
+        const review = (issues: unknown[]) => ({ context_fingerprint: 'c', issues, pending_count: issues.length, quantity_blocking: issues.length > 0 });
+        const ok = member('m1', { pos_z: 1.2, input_status: { ...status, evidence_review: review([typed]) } } as Partial<Member>);
+        const needs = member('m2', { pos_z: 1.2, input_status: { ...status, evidence_review: review([typed, record]) } } as Partial<Member>);
+        const noTop = member('m3', { pos_z: 0 });
+        setMembers([ok, needs, noTop]);
+        mocks.batchPatch.mockResolvedValue({ data: { members: [{ ...ok, is_confirmed: true, input_status: { ...status, is_confirmed: true } }] } });
+        expect(await useProjectStore.getState().confirmReadings(['m1', 'm2', 'm3'])).toEqual({ confirmed: 1, skipped: 1, needsEvidence: 1 });
+        expect(mocks.batchPatch).toHaveBeenCalledOnce();
+        expect(mocks.batchPatch.mock.calls[0][1].map((item: { member_id: string }) => item.member_id)).toEqual(['m1']);
+        expect(mocks.batchPatch.mock.calls[0][1][0]).toMatchObject({ confirm_input: true, expected_input_fingerprint: 'fp-before' });
+
+        // 送れる部材が 1 つも無ければ、要求を送らない
+        vi.clearAllMocks();
+        setMembers([needs]);
+        expect(await useProjectStore.getState().confirmReadings(['m2'])).toEqual({ confirmed: 0, skipped: 0, needsEvidence: 1 });
+        expect(mocks.batchPatch).not.toHaveBeenCalled();
+    });
     it('遅れて到着した別案件の確認応答で移動先を上書きしない', async () => {
         setMembers([member('m1')]); let resolve!: (value: unknown) => void;
         mocks.patch.mockReturnValue(new Promise(done => { resolve = done; }));
