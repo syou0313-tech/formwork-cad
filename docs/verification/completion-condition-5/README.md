@@ -18,10 +18,21 @@
 
 - 1 回目のバックエンドの下見は、別の再計算と同時に流してメモリが足りず、試験の途中で止まった（終了 137）。ほかの重い処理を止めて流し直した結果が上の表。
 
-## GitHub の CI と統合（この後に追記する）
+## GitHub の CI と統合（2026-11-12）
 
-- PR: （作ったら番号を書く）
-- PR の CI:
-- main の早送り: `85f26ee` → 
-- main への push の CI:
-- 消した枝と、その commit（どれも main に含まれる）:
+- PR: #2「完成の条件 5: 公開中の版を main へ統合する」（head `92f2373`）。
+- PR の CI: run 43110661367 **success**（Backend Tests・Frontend Quality Checks とも success）。
+- main の早送り: `85f26ee` → `92f2373`（07:40 JST・`git push origin 92f2373:main`）。PR #2 は merged になった。
+- 本体の作業ツリー（公開中のコードの元）を `codex/cad-preflight-bottom-audit` から main へ切り替えた。同じ commit なので backend のファイルは同じ。公開中の 6 つのコンテナの起動時刻とイメージは前後で同じ、API 200。
+- main への push の CI: run 43113683026 **success**（Backend Tests・Frontend Quality Checks とも success・07:58 JST）。→ **条件 5 済**。
+
+## 枝と作業ツリーの整理（2026-11-12 08:00 JST）
+
+- 消す前の全部の枝の commit は `/home/syou/backups/formwork-cad/worktree-leftovers-20261112/refs-before-cleanup.txt` に残した。どれも main に含まれる（消す前に `git merge-base --is-ancestor` で確かめた）ので、main から戻せる。
+- GitHub から消した枝（9 本）: `codex/cad-preflight-bottom-audit`・`feat/jww-tiled-import`・`feat/quantity-options`・`feat/real-reading`・`feat/real-reading-2`〜`-5`・`fix/editing-stability`。GitHub に残る枝は main だけ。
+- 手元で消した枝（10 本）: 上の 9 本と `worktree-wf_fdd7bac3-c7a-1`（`git branch -d`・統合されていない枝は消えない形）。手元に残る枝は main と、作業中の `feat/base-slab-order`（確認 F・push していない）。
+- 消した作業ツリー: 未コミットの差分の無い 6 つ（`quantity-options`・`real-reading`・`-2`〜`-5`）と、CI の下見に使った一時のもの。
+- 未コミットの差分があった 2 つ（`fix-editing`・07-30 の `.claude/worktrees/wf_fdd7bac3-c7a-1`）は、差分を `/home/syou/backups/formwork-cad/worktree-leftovers-20261112/` に保存してから消した。
+  - 保存したもの: 追跡ファイルのパッチ・追跡外のファイルのアーカイブ・元の commit。パッチは元の作業ツリーにそのまま当たることを `git apply --check -R` で確かめた。
+  - `fix-editing` のフォルダには、root の持ち物の試験の一時ファイル（`backend/.pytest_cache` の 6 個）だけが残る。消すには sudo が要るので残した。
+- 古い stash 1 件（8 月・main の上）は残した。
