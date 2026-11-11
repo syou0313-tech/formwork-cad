@@ -1,4 +1,8 @@
-"""読取確認の画面へ渡す検査結果（2026-11-07）。読むだけで、数量も部材も変えない。"""
+"""読取確認の画面へ渡す検査結果（2026-11-07）。検査の読み出しは、数量も部材も変えない。
+
+2026-11-11（計画の追記 2 の確認 3-6）: 図面に符号があるのに部材になっていない符号に理由を付け、
+人が「対象外にする」と決めた符号を案件の設定 dismissed_labels に残す（POST・DELETE）。面積は変えない。
+"""
 import asyncio
 import hashlib
 import unicodedata
@@ -6,20 +10,25 @@ from collections import Counter, OrderedDict
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
-from src.api.deps import get_current_org_id, get_current_user, get_db
+from src.api.deps import get_current_org_id, get_current_user, get_db, require_floor_editable
 from src.api.members import verify_floor_access
 from src.core.permissions import Role, has_permission
-from src.db.models import Drawing, Floor, Member, MemberSchedule, User
+from src.db.models import FLOOR_SCOPE_COMMON, Drawing, Floor, Member, MemberSchedule, Project, User
 from src.services.drawing_service import DrawingService
 from src.services.import_pipeline_service import ImportPipelineService
 from src.services.local_trial_preview import (
     LocalTrialPreviewRequest, LocalTrialPreviewUnavailable, inspect_local_trial_preview,
 )
+from src.services.member_schedule_service import normalize_floor_scope
+from src.services.operation_log_service import build_entry, log_operations
 from src.services.reading_checks import overlay_from_grid_labels, overlay_from_members, run_checks
+from src.services import unplaced_labels
 
 router = APIRouter()
 
@@ -74,20 +83,15 @@ def _as_dict(member: Member) -> dict:
     }
 
 
-@router.get("/floors/{floor_id}/reading-review")
-async def reading_review(
-    floor_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-    org_id: UUID = Depends(get_current_org_id),
-):
-    floor = await verify_floor_access(db, floor_id, org_id)
+async def _floor_page(db: AsyncSession, floor: Floor, floor_id: UUID) -> dict:
+    """この階の部材と、部材の多くを読んだ図面の頁（文字・対応付け）。読取確認の読み出しと、対象外の印の検査で使う"""
     rows = (await db.execute(select(Member).where(
         Member.floor_id == floor_id, Member.is_deleted.is_not(True)))).scalars().all()
     members = [_as_dict(row) for row in rows]
 
     sources = Counter((row.source_drawing_id, row.source_page or 1) for row in rows if row.source_drawing_id)
     drawing_info, words, page_members = None, [], members
+    drawing_id, page = None, None
     if sources:
         (drawing_id, page), _ = sources.most_common(1)[0]
         # 同じ階に別の図面から取り込んだ部材があっても、この図面の文字や座標と比べない
@@ -106,9 +110,59 @@ async def reading_review(
                 words = await _page_words(db, drawing, page, source=source)
 
     overlay = overlay_from_grid_labels(words, page_members) or overlay_from_members(page_members)
-    other_names = (await db.execute(select(Member.name).join(Floor, Member.floor_id == Floor.id).where(
+    return {"members": members, "page_members": page_members, "drawing_info": drawing_info, "words": words,
+            "overlay": overlay, "drawing_id": str(drawing_id) if drawing_id else None, "page": page}
+
+
+async def _other_floor_names(db: AsyncSession, floor: Floor, floor_id: UUID) -> frozenset[str]:
+    """ほかの階の部材の符号（符号表の無い案件で、参考に描かれた他の階の部材を候補から外すのに使う）"""
+    names = (await db.execute(select(Member.name).join(Floor, Member.floor_id == Floor.id).where(
         Floor.project_id == floor.project_id, Member.floor_id != floor_id,
         Member.is_deleted.is_not(True)))).scalars().all()
+    return frozenset(unicodedata.normalize("NFKC", name).strip() for name in names if name)
+
+
+async def _missing_labels(db: AsyncSession, floor: Floor, context: dict, fallback: list[dict]) -> list[dict]:
+    """図面に符号があるのに部材になっていない符号（理由つき）。
+
+    符号表（断面リスト）のある案件は、符号表を使って頁の文字から拾い直す（unplaced_labels.schedule_labels）。
+    符号表の無い案件は、これまでの候補（fallback＝reading_checks の結果）に理由を付けるだけ。
+    """
+    schedule_rows = (await db.execute(select(
+        MemberSchedule.symbol, MemberSchedule.member_type, MemberSchedule.floor_scope,
+    ).where(MemberSchedule.project_id == floor.project_id))).all()
+    if not schedule_rows:
+        return unplaced_labels.with_reason(fallback)
+    schedule_types = unplaced_labels.types_for_floor(
+        schedule_rows, normalize_floor_scope(floor.name), FLOOR_SCOPE_COMMON)
+    # 通り芯の記号は符号の形をしている。部材に残っている通り芯の名前（案件の全部の階）を候補から外す
+    grid_names = (await db.execute(text("""
+        SELECT DISTINCT name FROM (
+            SELECT m.ai_extracted -> 'input_evidence' -> 'placement' ->> 'grid_x' AS name
+            FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid
+            UNION ALL
+            SELECT m.ai_extracted -> 'input_evidence' -> 'placement' ->> 'grid_y'
+            FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid
+            UNION ALL
+            SELECT g.label FROM grids g JOIN floors f ON f.id = g.floor_id WHERE f.project_id = :pid
+        ) names WHERE name IS NOT NULL
+    """), {"pid": floor.project_id})).scalars().all()
+    return unplaced_labels.schedule_labels(
+        context["members"], context["words"], context["overlay"], schedule_types, grid_names)
+
+
+@router.get("/floors/{floor_id}/reading-review")
+async def reading_review(
+    floor_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+):
+    floor = await verify_floor_access(db, floor_id, org_id)
+    context = await _floor_page(db, floor, floor_id)
+    members, words, overlay, page_members = (
+        context["members"], context["words"], context["overlay"], context["page_members"])
+    other_names = await _other_floor_names(db, floor, floor_id)
     # 断面を引き当てた断面リストの行の備考（端部と中央で断面が違う梁を知らせるため）
     schedule_ids: dict[str, list[str]] = {}
     for member in members:
@@ -128,12 +182,119 @@ async def reading_review(
             for member_id in schedule_ids.get(str(schedule_id), []):
                 if remarks:
                     schedule_remarks[member_id] = remarks
-    checks = run_checks(members, words, overlay, frozenset(unicodedata.normalize("NFKC", name).strip()
-                                                            for name in other_names if name),
+    checks = run_checks(members, words, overlay, other_names,
                         {str(member["id"]) for member in page_members}, schedule_remarks)
-    return {"drawing": drawing_info, "overlay": overlay, "quantity_basis": floor.project.quantity_basis,
-            "flags": checks["flags"], "missing_symbols": checks["missing_symbols"],
+    candidates = await _missing_labels(db, floor, context, checks["missing_symbols"])
+    open_items, dismissed = unplaced_labels.split_dismissed(
+        candidates, unplaced_labels.saved_dismissed(floor.project.settings), str(floor_id),
+        context["drawing_id"], context["page"])
+    return {"drawing": context["drawing_info"], "overlay": overlay, "quantity_basis": floor.project.quantity_basis,
+            "flags": checks["flags"], "missing_symbols": open_items,
+            # 人が「対象外にする」と決めた符号（理由つき。戻せる）と、理由ごとの件数
+            "dismissed_symbols": dismissed,
+            "missing_summary": unplaced_labels.summary(open_items, dismissed),
+            "dismiss_reasons": unplaced_labels.DEFAULT_DISMISS_REASON,
             "page_member_ids": [str(member["id"]) for member in page_members]}
+
+
+class DismissLabelBody(BaseModel):
+    """部材になっていない符号を「対象外にする」（理由は必須）"""
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: str
+    reason: str
+    all_same_symbol: bool = False
+    page_x: float | None = None
+    page_y: float | None = None
+
+
+async def _project_for_update(db: AsyncSession, project_id: UUID) -> Project:
+    """対象外の印は案件の設定の中の一覧。同時の書込で片方が消えないよう、行を取ってから読む"""
+    return (await db.execute(select(Project).where(Project.id == project_id).with_for_update())).scalar_one()
+
+
+@router.post("/floors/{floor_id}/reading-review/dismissed")
+async def dismiss_label(
+    floor_id: UUID,
+    body: DismissLabelBody,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
+):
+    """部材になっていない符号を、理由を付けて「対象外」にする（面積は変えない・要再計算の印は付けない）。
+
+    今の候補にある符号・位置だけを受ける。all_same_symbol なら、この階の同じ符号をまとめて対象外にする。
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=403, detail="読取確認を変更する権限がありません")
+    floor = await verify_floor_access(db, floor_id, org_id)
+    context = await _floor_page(db, floor, floor_id)
+    # 読み出し（GET）と同じ候補を相手にする
+    fallback = run_checks(context["members"], context["words"], context["overlay"],
+                          await _other_floor_names(db, floor, floor_id),
+                          {str(member["id"]) for member in context["page_members"]})["missing_symbols"]
+    candidates = await _missing_labels(db, floor, context, fallback)
+    project = await _project_for_update(db, floor.project_id)
+    saved = unplaced_labels.saved_dismissed(project.settings)
+    open_items, _ = unplaced_labels.split_dismissed(
+        candidates, saved, str(floor_id), context["drawing_id"], context["page"])
+    try:
+        entry = unplaced_labels.new_dismissal(
+            floor_id=str(floor_id), drawing_id=context["drawing_id"], page=context["page"], symbol=body.symbol,
+            all_same_symbol=body.all_same_symbol, page_x=body.page_x, page_y=body.page_y, reason=body.reason,
+            user_id=str(current_user.id), candidates=open_items)
+    except unplaced_labels.DismissalError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if len(saved) >= unplaced_labels.MAX_DISMISSED:
+        raise HTTPException(status_code=422, detail="対象外にした符号が多すぎます。不要な印を戻してから、やり直してください")
+    settings = dict(project.settings or {})
+    settings[unplaced_labels.SETTING_DISMISSED] = saved + [entry]
+    project.settings = settings
+    flag_modified(project, "settings")
+    await db.flush()
+    # 対象の表は projects なので、要再計算の印は立たない（面積は変わらない）。誰が・何を・なぜ、を記録に残す
+    await log_operations(db, [build_entry(
+        user_id=current_user.id, project_id=project.id, action_type="SETTINGS_UPDATE",
+        target_table="projects", target_id=project.id, target_name=project.name,
+        old_value=None, new_value={unplaced_labels.SETTING_DISMISSED: {"added": entry, "floor": floor.name}},
+    )])
+    return {"dismissed": entry}
+
+
+@router.delete("/floors/{floor_id}/reading-review/dismissed/{dismissed_id}")
+async def restore_label(
+    floor_id: UUID,
+    dismissed_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_floor_editable),
+):
+    """「対象外」の印を外して、候補へ戻す"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=403, detail="読取確認を変更する権限がありません")
+    floor = await verify_floor_access(db, floor_id, org_id)
+    project = await _project_for_update(db, floor.project_id)
+    saved = unplaced_labels.saved_dismissed(project.settings)
+    entry = next((item for item in saved if item["id"] == dismissed_id and item["floor_id"] == str(floor_id)), None)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="対象外の印が見つかりません（画面を読み直してください）")
+    settings = dict(project.settings or {})
+    remaining = [item for item in saved if item is not entry]
+    if remaining:
+        settings[unplaced_labels.SETTING_DISMISSED] = remaining
+    else:
+        settings.pop(unplaced_labels.SETTING_DISMISSED, None)
+    project.settings = settings
+    flag_modified(project, "settings")
+    await db.flush()
+    await log_operations(db, [build_entry(
+        user_id=current_user.id, project_id=project.id, action_type="SETTINGS_UPDATE",
+        target_table="projects", target_id=project.id, target_name=project.name,
+        old_value={unplaced_labels.SETTING_DISMISSED: {"removed": entry, "floor": floor.name}}, new_value=None,
+    )])
+    return {"restored": dismissed_id}
 
 
 @router.post("/floors/{floor_id}/local-trial-preview")

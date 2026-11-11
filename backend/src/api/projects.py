@@ -36,7 +36,7 @@ from src.db.models import (
 )
 from src.services.member_input_review import build_input_status
 from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
-from src.services import face_classes, plan_vertical_members
+from src.services import face_classes, plan_vertical_members, unplaced_labels
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -670,7 +670,9 @@ async def update_project(
         decided_key = plan_vertical_members.SUGGESTION_KEY
         # 型枠の区分の一覧と決まり（2026-11-11）は、専用の入口（PUT /projects/{id}/face-classes）からだけ書く。
         # 画面のあちこちが設定の全体を送り返すので、古い写しで一覧や決まりが黙って戻らないようにする
-        for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES):
+        # 読取確認で「対象外にする」と決めた符号（dismissed_labels）も同じ理由で、専用の入口からだけ書く
+        for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
+                              unplaced_labels.SETTING_DISMISSED):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
             else:
