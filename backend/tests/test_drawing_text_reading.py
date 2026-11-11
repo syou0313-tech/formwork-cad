@@ -76,11 +76,14 @@ class TestClassifyTitle:
         ("雑詳細図", ROLE_DETAIL, None),
         ("杭伏図", ROLE_OTHER, None),
         ("2階スリーブ伏図", ROLE_OTHER, None),
+        # 実測: AI は「3階梁スリーブ図」を 3 階の伏図と答えた。図名で先に決めて、伏図として取り込ませない
+        ("3階梁スリーブ図", ROLE_OTHER, None),
+        ("基礎梁スリーブ図", ROLE_OTHER, None),
     ])
     def test_role_and_floor_follow_the_title(self, title, role, floor):
         assert classify_title(title) == (role, floor)
 
-    @pytest.mark.parametrize("title", [None, "", "溶媒庫構造図", "一般共通事項", "3階梁スリーブ図"])
+    @pytest.mark.parametrize("title", [None, "", "溶媒庫構造図", "一般共通事項", "機械式定着金物配筋要領図"])
     def test_unknown_titles_are_left_to_the_ai(self, title):
         assert classify_title(title) == (None, None)
 

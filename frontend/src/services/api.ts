@@ -203,7 +203,8 @@ export const dimensionOracleApi = {
 // WS-E: 複数ページ一括取込
 export interface BatchPageEntry {
     page: number;
-    role: 'FLOOR_PLAN' | 'SCHEDULE';
+    // COLUMN_KEY は柱の符号の図（柱芯線図）。図面の文字から柱の符号を読む（AI を使わない・階を持たない）
+    role: 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY';
     floor_id?: string | null;
 }
 export const batchImportApi = {

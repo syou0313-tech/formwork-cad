@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
     toastWarning: vi.fn(),
     classifyPages: vi.fn(),
     getTaskStatus: vi.fn(),
+    floorsCreate: vi.fn(),
+    batchStart: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -37,7 +39,8 @@ vi.mock('@/services/api', () => ({
         thumbnailUrl: vi.fn(),
     },
     schedulesApi: { list: mocks.schedulesList },
-    batchImportApi: { start: vi.fn() },
+    floorsApi: { create: mocks.floorsCreate },
+    batchImportApi: { start: mocks.batchStart },
     spatialCalcApi: { getTaskStatus: mocks.getTaskStatus },
     apiErrorStatus: (e: { response?: { status?: number } }) => e?.response?.status,
 }));
@@ -45,7 +48,7 @@ vi.mock('@/services/api', () => ({
 const storeState = {
     currentProject: {
         id: 'project-1',
-        floors: [{ id: 'floor-1', name: '1F', members: [] }],
+        floors: [{ id: 'floor-1', name: '1F', members: [] }] as { id: string; name: string; members: never[] }[],
     },
     currentFloorId: 'floor-1',
     activeImportTask: null as ActiveImportTask | null,
@@ -71,6 +74,7 @@ beforeEach(() => {
         available: true, reason: 'valid', message: '', source: 'environment', expires_at: null, expires_soon: false,
     });
     storeState.activeImportTask = null;
+    storeState.currentProject.floors = [{ id: 'floor-1', name: '1F', members: [] }];
     mocks.drawingsList.mockResolvedValue({ drawings: [] });
     mocks.schedulesList.mockResolvedValue({ total: 0 });
     mocks.importDxf.mockResolvedValue({ count: 2 });
@@ -230,5 +234,144 @@ describe('ImportWizardの頁判定の待ち方', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(25 * 60 * 1000); });
         expect(mocks.toastWarning).not.toHaveBeenCalled();
         expect(screen.getByText(/AIが頁の種類を判定中/)).toBeInTheDocument();
+    });
+});
+
+describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => {
+    const POLL_MS = 2000;
+    const byTitle = { confidence: 0.95, ok: true, source: 'title_text' };
+    const PAGES = [
+        { page: 1, role: 'FLOOR_PLAN', title: '1階伏図', floor_label: '1F', floor_elevation: 0, ...byTitle },
+        { page: 2, role: 'FLOOR_PLAN', title: '2階伏図', floor_label: '2F', floor_elevation: 5,
+          floor_elevation_note: '2FL=1FL+5,000', ...byTitle },
+        { page: 3, role: 'COLUMN_KEY', title: '柱芯線図', floor_label: null, ...byTitle },
+        { page: 4, role: 'SCHEDULE', title: '柱リスト', floor_label: null, ...byTitle },
+        { page: 5, role: 'FLOOR_PLAN', title: '基礎伏図', floor_label: '基礎', ...byTitle },
+        { page: 6, role: 'DETAIL', title: '雑詳細図', floor_label: null, ...byTitle },
+    ];
+    const value = (label: string) => (screen.getByLabelText(label) as HTMLSelectElement | HTMLInputElement).value;
+
+    beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        mocks.drawingsList.mockResolvedValue({
+            drawings: [{ id: 'drawing-1', filename: 'structure.pdf', page_count: 6, size_bytes: 1024 }],
+        });
+        mocks.classifyPages.mockResolvedValue({ task_id: 'task-1' });
+        mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: PAGES } });
+        mocks.batchStart.mockResolvedValue({ task_id: 'batch-1' });
+        mocks.floorsCreate.mockImplementation(async (_projectId: string, data: { name: string }) => {
+            // 階を作ると、案件の再取得でその階が一覧に入る
+            storeState.currentProject.floors = [
+                ...storeState.currentProject.floors, { id: `floor-${data.name}`, name: data.name, members: [] }];
+            return { id: `floor-${data.name}`, name: data.name };
+        });
+    });
+
+    afterEach(() => {
+        vi.clearAllTimers();
+        vi.useRealTimers();
+    });
+
+    const classify = async () => {
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/structure\.pdf/));
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await waitFor(() => expect(mocks.classifyPages).toHaveBeenCalledOnce());
+        await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+        await screen.findByLabelText('p6 の役割');
+    };
+
+    it('役割と階を最初から入れる。図面の階が案件に無い伏図は未選択にし、今見ている階へ入れない', async () => {
+        await classify();
+        expect([1, 2, 3, 4, 5, 6].map(n => value(`p${n} の役割`))).toEqual(
+            ['FLOOR_PLAN', 'FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'FLOOR_PLAN', 'SKIP']);
+        expect(value('p1 の階')).toBe('floor-1');
+        expect(value('p2 の階')).toBe('');
+        expect(screen.getByLabelText('p2 の階').textContent).toContain('未選択（図面は 2F）');
+
+        // 案件に無い階: 注記から読めた高さは入れてあり、読めなかった階は空のまま（推測で入れない）
+        expect(screen.getByLabelText('案件に無い階').textContent).toContain('案件にまだ 2 件ありません');
+        expect(value('2F の高さ（m）')).toBe('5');
+        expect(value('基礎 の高さ（m）')).toBe('');
+
+        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+        expect(screen.getByText('階が決まっていない伏図の頁があります（p2, p5）')).toBeInTheDocument();
+    });
+
+    it('高さが入っていない階があれば作らない。入れれば作って割り当て、柱の符号の図も一括取込へ送る', async () => {
+        await classify();
+        fireEvent.click(screen.getByText('この階を作って割り当てる'));
+        expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('高さが入っていない階があります'));
+        expect(mocks.floorsCreate).not.toHaveBeenCalled();
+
+        fireEvent.change(screen.getByLabelText('基礎 の高さ（m）'), { target: { value: '-1.5' } });
+        fireEvent.click(screen.getByText('この階を作って割り当てる'));
+        await waitFor(() => expect(mocks.floorsCreate).toHaveBeenCalledTimes(2));
+        expect(mocks.floorsCreate.mock.calls).toEqual([
+            ['project-1', { name: '2F', elevation: 5 }],
+            ['project-1', { name: '基礎', elevation: -1.5 }],
+        ]);
+        await waitFor(() => expect(screen.queryByLabelText('案件に無い階')).toBeNull());
+        expect(mocks.fetchProject).toHaveBeenCalledWith('project-1', { onlyIfCurrent: true });
+        expect(value('p2 の階')).toBe('floor-2F');
+        expect(value('p5 の階')).toBe('floor-基礎');
+
+        fireEvent.click(screen.getByText('実行内容の確認 →'));
+        expect(screen.getByText(/続けて、柱の符号の図から柱の符号を読取/).parentElement!.textContent).toContain('p3');
+        fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+        await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+        expect(mocks.batchStart).toHaveBeenCalledWith('project-1', 'floor-1', 'drawing-1', 'replace', [
+            { page: 4, role: 'SCHEDULE', floor_id: null },
+            { page: 3, role: 'COLUMN_KEY', floor_id: null },
+            { page: 1, role: 'FLOOR_PLAN', floor_id: 'floor-1' },
+            { page: 2, role: 'FLOOR_PLAN', floor_id: 'floor-2F' },
+            { page: 5, role: 'FLOOR_PLAN', floor_id: 'floor-基礎' },
+        ]);
+    });
+
+    it('階の作成が途中で失敗しても、作れた階は割り当てる', async () => {
+        mocks.floorsCreate.mockImplementationOnce(async (_projectId: string, data: { name: string }) => {
+            storeState.currentProject.floors = [
+                ...storeState.currentProject.floors, { id: 'floor-2F', name: data.name, members: [] }];
+            return { id: 'floor-2F', name: data.name };
+        });
+        mocks.floorsCreate.mockRejectedValueOnce({ response: { status: 400, data: { detail: '階の高さが不正です' } } });
+        await classify();
+        fireEvent.change(screen.getByLabelText('基礎 の高さ（m）'), { target: { value: '-1.5' } });
+        fireEvent.click(screen.getByText('この階を作って割り当てる'));
+
+        await waitFor(() => expect(value('p2 の階')).toBe('floor-2F'));
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(screen.getByLabelText('案件に無い階').textContent).toContain('案件にまだ 1 件ありません');
+        expect(value('p5 の階')).toBe('');
+        expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
+    });
+
+    it('既にある階を人が選べば、階を作らずに進める', async () => {
+        await classify();
+        fireEvent.change(screen.getByLabelText('p2 の階'), { target: { value: 'floor-1' } });
+        fireEvent.change(screen.getByLabelText('p5 の役割'), { target: { value: 'SKIP' } });
+        expect(screen.queryByLabelText('案件に無い階')).toBeNull();
+        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+    });
+
+    it('判定を待っている間に人が直した頁は、後から届いた判定で上書きしない', async () => {
+        // 前回の判定の控えがすぐ出て、新しい判定は後から届く
+        mocks.classifyPages.mockResolvedValue({
+            task_id: 'task-1',
+            cached_page_roles: PAGES.map(p => p.page === 3 ? { ...p, role: 'OTHER' } : p),
+        });
+        mocks.getTaskStatus.mockResolvedValueOnce({ status: 'RUNNING', result: { progress: 50 } });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/structure\.pdf/));
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await screen.findByLabelText('p6 の役割');
+        expect(value('p3 の役割')).toBe('SKIP');
+        fireEvent.change(screen.getByLabelText('p6 の役割'), { target: { value: 'FLOOR_PLAN' } });
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
+        await waitFor(() => expect(value('p3 の役割')).toBe('COLUMN_KEY'));   // 人が触っていない頁は新しい判定に従う
+        expect(value('p6 の役割')).toBe('FLOOR_PLAN');                          // 人が直した頁はそのまま
+        expect(value('p6 の階')).toBe('floor-1');
     });
 });

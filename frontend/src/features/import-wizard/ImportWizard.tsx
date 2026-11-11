@@ -4,17 +4,21 @@
  * 4ステップ: ①図面選択 → ②頁の役割（AI判定を人間が修正） → ③実行確認 → ④進捗
  * - 全画面幅モーダル（max-w-6xl）・横並びレイアウト（縦スタック禁止ルール準拠）
  * - AI判定は初期値であって固定でない（人間の修正が常に勝つ）
+ * - 2026-11-11: 頁の役割と階を最初から入れておく（図名・階の表記から）。案件に無い階は、
+ *   高さの候補つきで一覧にして、その場で作って割り当てられる。決まりは pagePlan.ts
  * - 実行後の追跡は importTaskWatcher（パネルを閉じても継続）
  */
 'use client';
 
 import { AiStatusNotice } from '@/components/AiStatusNotice';
 import { useAiStatus } from '@/hooks/useAiStatus';
-import React, { useEffect, useMemo, useReducer, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from 'sonner';
 import { useProjectStore } from '@/store/useProjectStore';
-import { apiErrorStatus, batchImportApi, drawingsApi, projectsApi, schedulesApi, spatialCalcApi } from '@/services/api';
+import {
+    apiErrorStatus, batchImportApi, drawingsApi, floorsApi, projectsApi, schedulesApi, spatialCalcApi,
+} from '@/services/api';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { formatApiError, notifyApiError } from '@/constants/errorMessages';
@@ -29,6 +33,9 @@ import {
     dxfHeightMissingMessage,
     DXF_REFRESH_FAILED_MESSAGE,
 } from '@/lib/drawing-file-formats';
+import {
+    type Role, matchFloor, missingFloors, parseElevation, toRole, unassignedPlanPages,
+} from './pagePlan';
 
 // 頁判定の待ち方。通常は数十秒で終わる
 const CLASSIFY_POLL_INTERVAL_MS = 2000;
@@ -37,16 +44,20 @@ const CLASSIFY_MAX_STATUS_FAILURES = 10;
 // 進み具合が変わらなくなった時だけ手動の選択へ切り替える（取込の進捗カードと同じ「5 分間更新なし」）。
 const CLASSIFY_STALL_MS = 5 * 60 * 1000;
 
-type Role = 'FLOOR_PLAN' | 'SCHEDULE' | 'SKIP';
-
 interface PageRow {
     page: number;
     role: Role;
     aiRole: string | null;       // AI 初期判定（修正差分の表示用）
+    // 判定の出所。'title_text' は図枠の図名の文字から決めた頁（AI へ画像を送っていない）
+    aiSource: string | null;
     title: string | null;
     floorLabel: string | null;
+    // 伏図の注記（2FL=1FL+5,000）からたどれた階の高さの候補（1FL を 0 とした m）。たどれない階は null
+    floorElevation: number | null;
+    floorElevationNote: string | null;
     confidence: number | null;
-    floorId: string | null;      // FLOOR_PLAN のみ
+    // FLOOR_PLAN のみ。null は「未選択」（図面の階に合う階が案件に無い）。未選択のままでは実行できない
+    floorId: string | null;
     // SCHEDULE のみ（段階2-3）: この断面リストが何階の断面か。
     // null = 共通（階を特定しない断面表）。既定を「現在の階」にしない ──
     // 階を特定した断面は他階から引き当てられないため、推測で階を付けると
@@ -56,6 +67,8 @@ interface PageRow {
     // レート制限等で落ちた伏図がスキップ既定に紛れると階まるごと数量から消える
     aiOk: boolean;
     aiError: string | null;
+    // 人がこの頁の役割か階を変えたか。変えた頁は、後から届いた判定で上書きしない
+    touched: boolean;
 }
 
 interface WizardState {
@@ -81,7 +94,7 @@ function reducer(state: WizardState, action: Action): WizardState {
         case 'PATCH_PAGE':
             return {
                 ...state,
-                pages: state.pages.map(p => p.page === action.page ? { ...p, ...action.patch } : p),
+                pages: state.pages.map(p => p.page === action.page ? { ...p, ...action.patch, touched: true } : p),
             };
         case 'SET_MODE':
             return { ...state, mode: action.mode };
@@ -95,21 +108,22 @@ function reducer(state: WizardState, action: Action): WizardState {
 const ROLE_LABEL: Record<string, string> = {
     FLOOR_PLAN: '伏図（部材を拾う）',
     SCHEDULE: '断面リスト（符号表・寸法を読む）',
+    COLUMN_KEY: '柱の符号の図（柱芯線図）',
     SKIP: '対象外',
 };
-
-// AI 判定 → ウィザードの3択への丸め
-function toRole(aiRole: string | null | undefined): Role {
-    if (aiRole === 'FLOOR_PLAN') return 'FLOOR_PLAN';
-    if (aiRole === 'SCHEDULE') return 'SCHEDULE';
-    return 'SKIP';
-}
+const ROLE_SHORT: Record<string, string> = { FLOOR_PLAN: '伏図', SCHEDULE: '符号表', COLUMN_KEY: '柱の符号' };
 
 export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
 
     const { currentProject, currentFloorId, fetchProject } = useProjectStore();
+    const projectFloors = useMemo(() => currentProject?.floors ?? [], [currentProject?.floors]);
+    // 頁の判定は待っている間に終わる。終わった時に「その時点の」頁と階を見るための控え
+    // （待ち始めた時の値を使うと、待っている間に人が直した役割や階が判定の結果で消える）
+    const latestPages = useRef<PageRow[]>([]);
+    const latestFloors = useRef(projectFloors);
+    useEffect(() => { latestFloors.current = projectFloors; }, [projectFloors]);
     const aiStatus = useAiStatus();
     const activeImportTask = useProjectStore(s => s.activeImportTask);
     const importInProgress = !!activeImportTask
@@ -119,6 +133,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const [state, dispatch] = useReducer(reducer, {
         step: 1, drawingId: null, pages: [], mode: 'replace',
     });
+    useEffect(() => { latestPages.current = state.pages; }, [state.pages]);
     // 開き直し・通信断の間も、既存の取込を追跡し新しい取込を重ねない。
     const visibleStep = importInProgress ? 4 : state.step;
 
@@ -286,19 +301,29 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         const rows: PageRow[] = Array.from({ length: count }, (_, i) => {
             const p = i + 1;
             const ai = byPage.get(p);
-            const prev = state.pages.find(r => r.page === p);
+            const prev = latestPages.current.find(r => r.page === p);
+            const kept = prev?.touched ? prev : null;   // 人が直した頁だけ、前の値を残す
+            const floorLabel: string | null = ai?.floor_label ?? null;
+            // 伏図の階: 図面の階の表記（2階・R階）に合う案件の階を最初から入れる。合う階が無い時は未選択
+            // （今見ている階へ黙って入れない）。階の表記が無い頁だけ、従来どおり今見ている階を初期値にする
+            const matched = matchFloor(floorLabel, latestFloors.current);
+            const initialFloorId = matched?.id ?? (floorLabel ? null : currentFloorId ?? null);
             return {
                 page: p,
                 // 人間が既に修正済みの行は AI 再判定で上書きしない（人間の修正が常に勝つ）
-                role: prev && prev.aiRole !== null ? prev.role : toRole(ai?.role),
+                role: kept ? kept.role : toRole(ai?.role),
                 aiRole: ai?.role ?? null,
+                aiSource: ai?.source ?? null,
                 title: ai?.title ?? null,
-                floorLabel: ai?.floor_label ?? null,
+                floorLabel,
+                floorElevation: typeof ai?.floor_elevation === 'number' ? ai.floor_elevation : null,
+                floorElevationNote: ai?.floor_elevation_note ?? null,
                 confidence: ai?.confidence ?? null,
                 aiOk: ai ? ai.ok !== false : true,
                 aiError: ai?.error ?? null,
-                floorId: prev?.floorId ?? currentFloorId ?? null,
-                scheduleFloorId: prev?.scheduleFloorId ?? null,
+                floorId: kept ? kept.floorId : initialFloorId,
+                scheduleFloorId: kept ? kept.scheduleFloorId : null,
+                touched: !!kept,
             };
         });
         dispatch({ type: 'SET_PAGES', pages: rows });
@@ -307,9 +332,51 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     // ---- 実行（Step3 → Step4） ----
     const plan = useMemo(() => ({
         schedules: state.pages.filter(p => p.role === 'SCHEDULE'),
+        columnKeys: state.pages.filter(p => p.role === 'COLUMN_KEY'),
         plans: state.pages.filter(p => p.role === 'FLOOR_PLAN'),
         skips: state.pages.filter(p => p.role === 'SKIP'),
     }), [state.pages]);
+
+    // 案件にまだ無い階（伏図の階の表記から）と、階が決まっていない伏図の頁
+    const floorsToCreate = useMemo(
+        () => missingFloors(state.pages, projectFloors), [state.pages, projectFloors]);
+    const unassigned = useMemo(() => unassignedPlanPages(state.pages), [state.pages]);
+    // 作る階の高さの入力（階の名前 → 文字）。候補がある階は最初から入れておき、人が直した値を優先する
+    const [elevationInputs, setElevationInputs] = useState<Record<string, string>>({});
+    const [creatingFloors, setCreatingFloors] = useState(false);
+    const elevationText = (name: string, candidate: number | null) =>
+        elevationInputs[name] ?? (candidate != null ? String(candidate) : '');
+
+    const handleCreateFloors = async () => {
+        if (!currentProject || creatingFloors) return;
+        const targets = floorsToCreate.map(floor => ({
+            ...floor, value: parseElevation(elevationText(floor.name, floor.elevation)),
+        }));
+        if (targets.some(target => target.value == null)) {
+            toast.error('高さが入っていない階があります。図面で確かめて m で入力してください');
+            return;
+        }
+        setCreatingFloors(true);
+        const created: { name: string; id: string; pages: number[] }[] = [];
+        try {
+            for (const target of targets) {
+                const floor = await floorsApi.create(currentProject.id, { name: target.name, elevation: target.value! });
+                created.push({ name: target.name, id: floor.id, pages: target.pages });
+            }
+            toast.success(`階を ${created.length} 件作りました（${created.map(c => c.name).join('・')}）`);
+        } catch (e) {
+            notifyApiError(e, { fallback: '階を作れませんでした' });
+        } finally {
+            // 途中で失敗しても、作れた階までは割り当てる（作った階を宙に浮かせない）
+            for (const item of created) {
+                for (const page of item.pages) {
+                    dispatch({ type: 'PATCH_PAGE', page, patch: { floorId: item.id } });
+                }
+            }
+            if (created.length > 0) await fetchProject(currentProject.id, { onlyIfCurrent: true });
+            setCreatingFloors(false);
+        }
+    };
 
     // AIが判定できなかった頁（「その他と判定した頁」とは別物）
     const unclassified = useMemo(
@@ -327,13 +394,17 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         }
         const toastId = toast.loading('一括取込を開始しています…');
         try {
-            const entries = [...plan.schedules, ...plan.plans].map(p => ({
+            if (unassigned.length > 0) {
+                toast.error(`階が決まっていない伏図の頁があります（p${unassigned.join(', p')}）`, { id: toastId });
+                return;
+            }
+            const entries = [...plan.schedules, ...plan.columnKeys, ...plan.plans].map(p => ({
                 page: p.page,
-                role: p.role as 'FLOOR_PLAN' | 'SCHEDULE',
+                role: p.role as 'FLOOR_PLAN' | 'SCHEDULE' | 'COLUMN_KEY',
                 // 符号表頁も階を送る（段階2-3）。実図面の柱リストは同一符号C1が
                 // 階ごとに違う断面を持つため、その階の断面として保存する。
-                // 未選択（null）は「共通」＝階の断面が無いときのフォールバック
-                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.scheduleFloorId,
+                // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
+                floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.role === 'SCHEDULE' ? p.scheduleFloorId : null,
             }));
             const res = await batchImportApi.start(
                 currentProject.id, currentFloorId, state.drawingId, state.mode, entries);
@@ -349,7 +420,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
 
     if (!currentProject) return null;
     if (typeof document === 'undefined') return null;
-    const floors = currentProject.floors ?? [];
+    const floors = projectFloors;
 
     const stepChip = (n: WizardState['step'], label: string) => (
         <div className={`flex items-center gap-1.5 ${visibleStep === n ? 'text-indigo-300 font-bold' : 'text-gray-500'}`}>
@@ -489,6 +560,43 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         </span>
                                     )}
                                 </div>
+                                {floorsToCreate.length > 0 && (
+                                    <div className="rounded border border-amber-500/70 bg-amber-900/10 p-3 text-sm"
+                                        aria-label="案件に無い階">
+                                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                                            <span className="font-bold text-amber-300 shrink-0">
+                                                この図面の伏図の階が、案件にまだ {floorsToCreate.length} 件ありません
+                                            </span>
+                                            {floorsToCreate.map(floor => (
+                                                <label key={floor.name} className="flex items-center gap-1 text-xs text-gray-200"
+                                                    title={floor.note ? `高さの候補の根拠: ${floor.note}` : '図面の注記から高さをたどれませんでした。図面で確かめて入力してください'}>
+                                                    <span className="font-bold">{floor.name}</span>
+                                                    <span className="text-gray-500">（p{floor.pages.join(', p')}）高さ</span>
+                                                    <input
+                                                        aria-label={`${floor.name} の高さ（m）`}
+                                                        inputMode="decimal"
+                                                        value={elevationText(floor.name, floor.elevation)}
+                                                        onChange={e => setElevationInputs(prev => ({ ...prev, [floor.name]: e.target.value }))}
+                                                        placeholder="未入力"
+                                                        className={`w-16 px-1 py-0.5 bg-gray-800 border rounded text-right
+                                                            ${parseElevation(elevationText(floor.name, floor.elevation)) == null ? 'border-amber-500' : 'border-gray-600'}`}
+                                                    />
+                                                    <span className="text-gray-500">m</span>
+                                                </label>
+                                            ))}
+                                            <button
+                                                disabled={creatingFloors}
+                                                onClick={handleCreateFloors}
+                                                className="px-3 py-1 rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-xs font-bold shrink-0">
+                                                {creatingFloors ? '作成中…' : 'この階を作って割り当てる'}
+                                            </button>
+                                        </div>
+                                        <div className="mt-1 text-xs text-gray-400">
+                                            高さは 1 階の床を 0 とした m です。伏図の注記（例: 2FL=1FL+5,000）から読めた階は最初から入れてあります。
+                                            図面と違う時は直してください。作らずに、下の各頁で既にある階を選ぶこともできます。
+                                        </div>
+                                    </div>
+                                )}
                                 <div className="grid grid-cols-4 xl:grid-cols-5 gap-3">
                                     {state.pages.map(p => (
                                         <div key={p.page}
@@ -511,9 +619,11 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                                         ⚠ 判定できず・要選択
                                                     </span>
                                                 ) : p.aiRole && (
-                                                    <span title={`AI判定: ${p.aiRole}${p.confidence != null ? `（確信度${p.confidence.toFixed(1)}）` : ''}`}
+                                                    <span title={p.aiSource === 'title_text'
+                                                        ? `図名の文字から判定: ${p.aiRole}`
+                                                        : `AI判定: ${p.aiRole}${p.confidence != null ? `（確信度${p.confidence.toFixed(1)}）` : ''}`}
                                                         className={(p.confidence ?? 1) < 0.7 ? 'text-amber-400' : 'text-gray-500'}>
-                                                        🤖{p.aiRole === 'FLOOR_PLAN' ? '伏図' : p.aiRole === 'SCHEDULE' ? '符号表' : '他'}
+                                                        {p.aiSource === 'title_text' ? '図名' : '🤖'}{ROLE_SHORT[p.aiRole] ?? '他'}
                                                     </span>
                                                 )}
                                             </div>
@@ -521,6 +631,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                                 <div className="text-[11px] text-gray-300 truncate" title={p.title}>{p.title}</div>
                                             )}
                                             <select
+                                                aria-label={`p${p.page} の役割`}
                                                 value={p.role}
                                                 onChange={e => dispatch({
                                                     type: 'PATCH_PAGE', page: p.page,
@@ -529,16 +640,24 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                                 className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
                                                 <option value="FLOOR_PLAN">{ROLE_LABEL.FLOOR_PLAN}</option>
                                                 <option value="SCHEDULE">{ROLE_LABEL.SCHEDULE}</option>
+                                                <option value="COLUMN_KEY">{ROLE_LABEL.COLUMN_KEY}</option>
                                                 <option value="SKIP">{ROLE_LABEL.SKIP}</option>
                                             </select>
                                             {p.role === 'FLOOR_PLAN' && (
                                                 <select
+                                                    aria-label={`p${p.page} の階`}
                                                     value={p.floorId ?? ''}
                                                     onChange={e => dispatch({
                                                         type: 'PATCH_PAGE', page: p.page,
                                                         patch: { floorId: e.target.value || null },
                                                     })}
-                                                    className="w-full px-1 py-1 text-xs bg-gray-800 border border-gray-600 rounded">
+                                                    className={`w-full px-1 py-1 text-xs bg-gray-800 border rounded
+                                                        ${p.floorId ? 'border-gray-600' : 'border-amber-500 text-amber-300'}`}>
+                                                    {!p.floorId && (
+                                                        <option value="">
+                                                            階: 未選択{p.floorLabel ? `（図面は ${p.floorLabel}）` : ''}
+                                                        </option>
+                                                    )}
                                                     {floors.map(f => (
                                                         <option key={f.id} value={f.id}>階: {f.name}</option>
                                                     ))}
@@ -567,12 +686,19 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 <div className="flex justify-between pt-2">
                                     <button onClick={() => dispatch({ type: 'GO', step: 1 })}
                                         className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
-                                    <button
-                                        disabled={classifying && state.pages.length === 0}
-                                        onClick={() => dispatch({ type: 'GO', step: 3 })}
-                                        className="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
-                                        実行内容の確認 →
-                                    </button>
+                                    <div className="flex items-center gap-3">
+                                        {unassigned.length > 0 && (
+                                            <span className="text-xs text-amber-300">
+                                                階が決まっていない伏図の頁があります（p{unassigned.join(', p')}）
+                                            </span>
+                                        )}
+                                        <button
+                                            disabled={(classifying && state.pages.length === 0) || unassigned.length > 0}
+                                            onClick={() => dispatch({ type: 'GO', step: 3 })}
+                                            className="px-4 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-sm font-bold">
+                                            実行内容の確認 →
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         )}
@@ -610,6 +736,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                                     {p.title ? ` ${p.title}` : ''}
                                                 </div>
                                             ))}
+                                        {plan.columnKeys.length > 0 && (
+                                            <div className="mt-2 pt-2 border-t border-amber-600/30 text-xs">
+                                                <span className="text-amber-200">続けて、柱の符号の図から柱の符号を読取: </span>
+                                                p{plan.columnKeys.map(p => p.page).join(', p')}
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="rounded border border-indigo-600/50 bg-indigo-900/10 p-3">
                                         <div className="font-bold text-indigo-300 mb-1">② 伏図を順に取込</div>
@@ -649,7 +781,8 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                     <button onClick={() => dispatch({ type: 'GO', step: 2 })}
                                         className="px-3 py-1.5 rounded border border-gray-600 text-sm text-gray-300 hover:bg-gray-800">← 戻る</button>
                                     <button
-                                        disabled={(plan.plans.length === 0 && plan.schedules.length === 0) || aiStatus.blocked}
+                                        disabled={(plan.plans.length === 0 && plan.schedules.length === 0 && plan.columnKeys.length === 0)
+                                            || unassigned.length > 0 || aiStatus.blocked}
                                         onClick={handleRun}
                                         className="px-5 py-2 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-sm font-bold">
                                         🚀 一括取込を実行

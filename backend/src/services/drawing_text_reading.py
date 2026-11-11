@@ -83,6 +83,10 @@ def classify_title(title: str | None) -> tuple[str | None, str | None]:
     text = title.replace(" ", "")
     if "図面リスト" in text or re.search(r"仕様書|特記|標準図|案内図|概要|ボーリング|柱状図|地質", text):
         return ROLE_NOTES, None
+    if "スリーブ" in text:
+        # 梁の貫通孔の位置の図（「3階梁スリーブ図」「2階梁スリーブ伏図」）。通り芯と梁の符号が並ぶので AI は伏図と
+        # 答えるが、部材を読む図ではない（伏図として取り込むと、同じ階の梁が二重に入る）
+        return ROLE_OTHER, None
     if re.search(r"柱芯線図|柱符号図|柱心線図|柱配置図", text):
         return ROLE_COLUMN_KEY, None
     if "リスト" in text or re.search(r"断面表|部材表", text):
