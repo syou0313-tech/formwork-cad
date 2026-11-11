@@ -5,7 +5,10 @@
   python3 run_condition1.py run <variant>   # 設定を HTTP で書き、案件を HTTP → 処理担当で再計算し、
                                             # 部材の数量と計算根拠を非公開の場所に保存
   python3 run_condition1.py compare         # 非公開の手計算（handcalc_general.py の出力）と部材別に照合
+  python3 run_condition1.py regress <直す前の commit> <直した commit>
+                                            # 2 つの版の run regression（全部の案件の再計算）を部材ごとに比べる
   python3 run_condition1.py down            # 片付け（fwc1- で始まるものだけ）
+  （版を変えて up し直す時は、down の後に state.json を state-<commit>.json へ移す）
 
 variant（積算の設定）:
   default     設定を書かない（既定＝ラーメン構造・東西が先・柱を通す・別の階も判定）。基準の案件と排水処理棟
@@ -59,6 +62,8 @@ BASE_SLABS = ["9bcf5ed7-a318-4c2a-8e9b-d3bc2528143b", "24e30cf5-c8d5-482e-aaec-3
 VARIANTS = {
     "default": {"45e3180f": None, "462a2e57": None},  # None = 設定を書かない
     "wall_base": {"462a2e57": {"structure_type": "wall"}},
+    # 退避にある全部の案件を、それぞれの設定のまま再計算する（直す前と後の版で数量が変わらないことの確かめ）
+    "regression": "ALL",
 }
 HANDCALC = {  # (variant, 案件) → 非公開の手計算の出力
     ("default", "45e3180f"): "hc-45e3180f-rahmen-ew.json",
@@ -340,8 +345,13 @@ def run(variant):
     state = load_state()
     guard()
     targets = VARIANTS[variant]
+    if targets == "ALL":
+        everything = psql("select distinct f.project_id::text from members m join floors f on f.id = m.floor_id "
+                          "where not coalesce(m.is_deleted,false) order by 1").splitlines()
+        P.update({pid[:8]: pid for pid in everything})
+        targets = {pid[:8]: None for pid in everything}
     pids = [P[s] for s in targets]
-    code = TOKEN_CODE.replace("PROJECT_IDS", json.dumps(list(P.values())))
+    code = TOKEN_CODE.replace("PROJECT_IDS", json.dumps(sorted(set(P.values()))))
     auth = json.loads(sh(["docker", "exec", "-i", N["api"], "python", "-B", "-"], stdin=code).splitlines()[-1])
     tokens = {org: item.pop("token") for org, item in auth["orgs"].items()}  # メモリにだけ置く
     assert auth["ai_keys_empty"] and not auth["live"], auth
@@ -402,14 +412,19 @@ def run(variant):
     for row in rows:
         value = adopted(row, b_types)
         row["adopted"] = None if value is None else str(jis(value))
-    reasons = json.loads(psql(REASONS_SQL.format(ids=ids), timeout=900) or "[]")
     logs = subprocess.run(["docker", "logs", N["worker"]], capture_output=True, text=True)
     text = logs.stdout + logs.stderr
     record["worker_log"] = dict(received=text.count("] received"), succeeded=text.count("] succeeded in"),
                                 raised=text.count("] raised"), tracebacks=text.count("Traceback"))
     record["finished_at_utc"] = now()
-    write_private(PRIVATE / f"product-{variant}.json", dict(record=record, rows=rows))
-    write_private(PRIVATE / f"reasons-{variant}.json", reasons)
+    if variant == "regression":
+        # 版ごとに残す（根拠は量が多いので取らない）
+        record["commit"] = state["commit"]
+        write_private(PRIVATE / f"product-regression-{state['commit'][:7]}.json", dict(record=record, rows=rows))
+    else:
+        reasons = json.loads(psql(REASONS_SQL.format(ids=ids), timeout=900) or "[]")
+        write_private(PRIVATE / f"product-{variant}.json", dict(record=record, rows=rows))
+        write_private(PRIVATE / f"reasons-{variant}.json", reasons)
     state.setdefault("runs", {})[variant] = {
         "finished_at_utc": record["finished_at_utc"],
         "projects": {s: {k: v for k, v in i.items() if k != "base_slabs"} for s, i in record["projects"].items()},
@@ -472,6 +487,45 @@ def compare():
                   "raw", d["raw"], "product", d["product"])
 
 
+def regress(old_commit, new_commit):
+    """直す前と後の版で、退避の全部の案件を再計算した値を部材ごとに比べる（変化 0 を確かめる）"""
+    def load(commit):
+        files = sorted(PRIVATE.glob(f"product-regression-{commit[:7]}*.json"))
+        assert len(files) == 1, (commit, files)
+        return json.loads(files[0].read_text())
+
+    old, new = load(old_commit), load(new_commit)
+    a = {r["id"]: r for r in old["rows"]}
+    b = {r["id"]: r for r in new["rows"]}
+    fields = ("adopted", "formwork_area", "formwork_area_sfcgal", "concrete_volume", "is_locked", "bottom_face_policy")
+    changed = []
+    for mid in sorted(set(a) | set(b)):
+        x, y = a.get(mid), b.get(mid)
+        if x is None or y is None:
+            changed.append(dict(id=mid, missing_in="old" if x is None else "new"))
+            continue
+        diff = {f: (x.get(f), y.get(f)) for f in fields if x.get(f) != y.get(f)}
+        if diff:
+            changed.append(dict(id=mid, project=x.get("project_id"), type=x.get("type"), diff=diff))
+    statuses = {short: (old["record"]["projects"][short].get("final_status"),
+                        new["record"]["projects"][short].get("final_status"))
+                for short in sorted(set(old["record"]["projects"]) | set(new["record"]["projects"]))}
+    summary = dict(old_commit=old["record"].get("commit"), new_commit=new["record"].get("commit"),
+                   projects=len(statuses), members=len(set(a) | set(b)), changed_members=len(changed),
+                   all_completed=all(s == ("COMPLETED", "COMPLETED") for s in statuses.values()),
+                   base_slab_marked_members=sum(1 for r in new["rows"] if r.get("bottom_face_policy") == "exclude"
+                                                and r.get("type") in ("SLB", "SLA")),
+                   worker_log={"old": old["record"]["worker_log"], "new": new["record"]["worker_log"]},
+                   seconds={short: (old["record"]["projects"][short].get("seconds"),
+                                    new["record"]["projects"][short].get("seconds")) for short in statuses})
+    write_private(PRIVATE / "regression-detail.json", dict(summary=summary, changed=changed, statuses=statuses))
+    if RESULT.exists():
+        result = json.loads(RESULT.read_text())
+        result["regression"] = summary
+        RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+
+
 def down():
     state = load_state() if STATE.exists() else {}
     names = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n.startswith(PREFIX)]
@@ -507,6 +561,8 @@ if __name__ == "__main__":
         run(sys.argv[2])
     elif command == "compare":
         compare()
+    elif command == "regress" and len(sys.argv) == 4:
+        regress(sys.argv[2], sys.argv[3])
     elif command == "down":
         down()
     else:
