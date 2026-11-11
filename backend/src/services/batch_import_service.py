@@ -22,6 +22,53 @@ _FINAL_CALC_WARNING = (
 class BatchImportService:
 
     @staticmethod
+    async def read_column_key_page(
+        db: AsyncSession, project_id: UUID, content: bytes, page_no: int, drawing_id: UUID | None,
+    ) -> dict:
+        """柱の符号の図 1 頁を読み、案件の設定 column_marks に保存する。戻り値は頁ごとの結果の欄"""
+        import asyncio
+
+        from sqlalchemy import select
+        from sqlalchemy.orm.attributes import flag_modified
+
+        from src.core.error_codes import user_message
+        from src.db.models import MemberSchedule, Project
+        from src.services.drawing_text_reading import read_column_key
+        from src.services.import_pipeline_service import ImportPipelineService
+        from src.services.label_anchored_extraction_service import schedule_types_by_symbol
+
+        words = await asyncio.to_thread(ImportPipelineService._extract_pdf_text_evidence, content, page_no)
+        rows = (await db.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project_id))).scalars().all()
+        key = read_column_key(words, schedule_types_by_symbol(rows))
+        if key is None:
+            return {"status": "failed", "errors": [{
+                "code": "E_COLUMN_KEY_UNREADABLE", "message": user_message("E_COLUMN_KEY_UNREADABLE")}]}
+        # 行を押さえてから読む（設定の同時の変更を上書きしない）。この接続で読み込み済みの値は使わず、DB の今の値で判定する
+        project = (await db.execute(
+            select(Project).where(Project.id == project_id).with_for_update()
+            .execution_options(populate_existing=True))).scalar_one()
+        if (project.settings or {}).get("status") == "approved":
+            # 取込の途中で承認（確定）された案件は変えない（伏図の頁と同じ扱い。文は共通のものを使う）
+            await db.rollback()
+            await ImportPipelineService._assert_not_approved(db, project_id)
+        project.settings = {**(project.settings or {}), "column_marks": {
+            "version": 1, "drawing_id": str(drawing_id) if drawing_id else None, "page": page_no,
+            "marks": key["marks"], "grid_x": key["grid_x"], "grid_y": key["grid_y"]}}
+        flag_modified(project, "settings")
+        await db.commit()
+        result = {"status": "done", "columns": len(key["marks"]),
+                  "unassigned": key["unassigned"][:20], "conflicts": key["conflicts"][:20]}
+        if key["unassigned"] or key["conflicts"]:
+            names = "・".join(key["unassigned"][:10] + [c["at"] for c in key["conflicts"][:10]])
+            result["warnings"] = [{
+                "code": "W_COLUMN_KEY_PARTIAL", "severity": "review",
+                "message": user_message("W_COLUMN_KEY_PARTIAL",
+                                        count=len(key["unassigned"]) + len(key["conflicts"]), names=names),
+                "detail": {"page": page_no}}]
+        return result
+
+    @staticmethod
     async def run(
         db: AsyncSession,
         ai,                       # AIVisionService
@@ -46,12 +93,13 @@ class BatchImportService:
         from src.services.task_progress import TaskInactiveError
 
         schedule_pages = [p for p in pages_plan if p.get("role") == "SCHEDULE"]
+        column_key_pages = [p for p in pages_plan if p.get("role") == "COLUMN_KEY"]
         # 断面リストの「階」を、この案件の階の名前から選ばせる（図面の「2階」「R階」を階の名前へ寄せる）
         floor_names: list[str] = []
         if schedule_pages:
             floor_names = await MemberScheduleService.project_floor_names(db, project_id)
         plan_pages = [p for p in pages_plan if p.get("role") == "FLOOR_PLAN"]
-        total = len(schedule_pages) + len(plan_pages)
+        total = len(schedule_pages) + len(column_key_pages) + len(plan_pages)
         page_results: list[dict] = []
         all_warnings: list[dict] = []
         done = 0
@@ -111,6 +159,30 @@ class BatchImportService:
                 logger.exception(f"符号表頁 {page_no} の処理に失敗")
                 entry.update(status="failed",
                              errors=[{"code": "E_INTERNAL", "message": str(e)}])
+            page_results.append(entry)
+            done += 1
+
+        # --- 1b. 柱の符号の図（柱芯線図）: 図面の文字から、通り芯の交点ごとの柱の符号を取り出す ---
+        # 伏図には柱の符号が書かれていない。断面リストの後・伏図の前に読み、伏図の柱の名前に使う。AI は使わない
+        for p in column_key_pages:
+            page_no = int(p["page"])
+            await reporter.report(
+                "PAGE_IMPORT", 5 + int(done / max(total, 1) * 70),
+                f"{page_no}頁目（柱の符号の図）から柱の符号を取り出しています",
+                extra={"current_page": page_no, "total_pages": total, "pages": page_results})
+            entry = {"page": page_no, "role": "COLUMN_KEY", "status": "running"}
+            try:
+                await reporter.ensure_active()
+                entry.update(await BatchImportService.read_column_key_page(
+                    db, project_id, content, page_no, drawing_id))
+                all_warnings.extend(entry.get("warnings") or [])
+            except TaskInactiveError:
+                await db.rollback()
+                raise
+            except Exception as e:
+                logger.exception(f"柱の符号の図 {page_no} 頁の処理に失敗")
+                await db.rollback()
+                entry.update(status="failed", errors=[{"code": "E_INTERNAL", "message": str(e)}])
             page_results.append(entry)
             done += 1
 

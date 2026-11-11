@@ -624,11 +624,13 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
 
     async def read_plan_labels(
         self, image_data: bytes, labels: list[dict[str, Any]], mime_type: str = "image/png",
+        recheck: bool = False,
     ) -> dict[str, Any]:
         """図面の符号の一覧（番号・符号・位置）を渡し、番号ごとに種類・向き・両端だけを答えさせる。
 
         従来の読取（全部材を根拠つきの長い形で 1 回で答えさせる）は、部材の多い伏図で応答が上限に達する。
         符号と位置は PDF の文字から先に取れるので、AI には「その符号の部材がどこからどこまでか」だけを聞く。
+        recheck: 前の答えの位置が符号の文字と合わなかった符号だけを、もう一度聞く時（その旨を一文添える）。
         """
         system_prompt = """あなたは日本の建築構造図（伏図）を読む構造技術者です。
 渡された画像は伏図 1 枚です。図面に書かれた部材の符号（梁・床板などの名前）は、CAD の文字から取り出した
@@ -656,6 +658,10 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
         user_prompt = ("符号の一覧（i=番号, s=符号, x,y=文字の中心, r=1 は縦書き）:\n"
                        + json.dumps(labels, ensure_ascii=False, separators=(",", ":"))
                        + "\nこの一覧の全部の番号について答えてください。")
+        if recheck:
+            user_prompt += ("\nこの一覧は、前の読取で、答えた部材の位置が符号の文字の位置から離れていた符号です。"
+                            "符号の文字（x, y）のすぐそばに描かれている部材を画像で確かめ直して答えてください。"
+                            "そばに部材が無ければ t を \"NOT\"、判断できなければ \"UNK\" にしてください。")
         try:
             return await self.gemini.analyze_with_prompt(
                 image_data=image_data, system_prompt=system_prompt, user_prompt=user_prompt,

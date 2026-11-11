@@ -561,17 +561,53 @@ class ImportPipelineService:
 
     @staticmethod
     async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]]):
-        """符号の一覧を使う読取を選ぶか。選ぶ時は（符号の候補, 件数の内訳）、選ばない時は None"""
+        """符号の一覧を使う読取を選ぶか。選ばない時は None。
+
+        選ぶ時は {"labels": 符号の候補, "stats": 件数の内訳, "column_marks": 柱の符号の図から取り出した
+        「通り芯の交点 → 柱の符号」（無ければ None）, "steel_symbols": 符号表で鉄骨になっている符号}
+        """
         from src.db.models import MemberSchedule
         from src.services.label_anchored_extraction_service import (
             LabelAnchoredExtractionService, schedule_types_by_symbol,
         )
+        from src.services.member_schedule_service import STEEL_TYPE
         rows = (await db.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project_id)
         )).scalars().all()
-        labels, stats = LabelAnchoredExtractionService.candidate_labels(
-            words, schedule_types_by_symbol(rows))
-        return (labels, stats) if LabelAnchoredExtractionService.applicable(labels) else None
+        schedule_types = schedule_types_by_symbol(rows)
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types)
+        if not LabelAnchoredExtractionService.applicable(labels):
+            return None
+        project_settings = (await db.execute(
+            text("SELECT settings FROM projects WHERE id = :pid"), {"pid": str(project_id)})).scalar()
+        marks = ((project_settings or {}).get("column_marks") or {}).get("marks")
+        return {"labels": labels, "stats": stats, "column_marks": marks if isinstance(marks, dict) else None,
+                "steel_symbols": {symbol for symbol, types in schedule_types.items() if types <= {STEEL_TYPE}}}
+
+    @staticmethod
+    def _reanchor(members_data: list[dict[str, Any]]) -> bool:
+        """位置の基準の柱（アンカー）が一覧から外れた時に、残った柱から基準を選び直す。
+
+        部材の位置は「基準の柱からの距離」で持っている。基準の柱だけが消えると、どの部材も位置が解決されず、
+        原点に重なったまま積算に進む（2026-11-11 実測: 柱 72 本が鉄骨として外れ、282 部材の位置が壊れた）。
+        選び方は読取と同じ（南側の一番右の柱）。全部材の距離を、新しい基準からの距離に直す。
+        基準にできる柱（位置の分かる柱）が残っていなければ False。
+        """
+        if any(m.get("is_anchor") for m in members_data):
+            return True
+        candidates = [m for m in members_data if m.get("type") == "COL"
+                      and isinstance(m.get("relative_x"), (int, float)) and isinstance(m.get("relative_y"), (int, float))]
+        if not candidates:
+            return False
+        anchor = min(candidates, key=lambda m: (round(float(m["relative_y"]), 3), -float(m["relative_x"])))
+        shift_x, shift_y = float(anchor["relative_x"]), float(anchor["relative_y"])
+        for m in members_data:
+            if isinstance(m.get("relative_x"), (int, float)):
+                m["relative_x"] = round(float(m["relative_x"]) - shift_x, 6)
+            if isinstance(m.get("relative_y"), (int, float)):
+                m["relative_y"] = round(float(m["relative_y"]) - shift_y, 6)
+        anchor["is_anchor"] = True
+        return True
 
     @staticmethod
     def _label_reading_warnings(reading: dict[str, Any]) -> list[dict[str, Any]]:
@@ -585,7 +621,11 @@ class ImportPipelineService:
 
         if reading.get("unplaced"):
             symbols = reading.get("unplaced_symbols") or []
-            add("W_LABEL_READING_UNPLACED", "review", {"count": reading["unplaced"], "symbols": symbols},
+            add("W_LABEL_READING_UNPLACED", "review",
+                {"count": reading["unplaced"], "symbols": symbols,
+                 # 置けなかった符号の文字の位置（頁に対する割合）と、位置が文字と合わずに外した件数
+                 "labels": reading.get("unplaced_labels") or [],
+                 "position_mismatch": int(reading.get("position_mismatch") or 0)},
                 count=reading["unplaced"], names="・".join(symbols[:10]))
         unknown = reading.get("symbols_not_in_schedule") or []
         if unknown:
@@ -594,13 +634,26 @@ class ImportPipelineService:
         if reading.get("estimated_spans"):
             add("W_LABEL_READING_ESTIMATED_SPANS", "review", {"count": reading["estimated_spans"]},
                 count=reading["estimated_spans"])
-        if reading.get("columns"):
-            add("W_LABEL_READING_COLUMN_NAMES", "review", {"count": reading["columns"]},
-                count=reading["columns"])
-        if reading.get("steel_skipped"):
-            symbols = reading.get("steel_symbols") or []
-            add("W_STEEL_MEMBERS_SKIPPED", "warning", {"count": reading["steel_skipped"], "symbols": symbols},
-                count=reading["steel_skipped"], names="・".join(symbols[:10]))
+        if reading.get("columns_without_symbol"):
+            places = reading.get("columns_without_symbol_at") or []
+            if reading.get("column_key_used"):
+                # 柱の符号の図は読み込み済みなのに、その交点に符号が無い（柱でない物を柱と読んだか、符号の図に無い柱）
+                add("W_LABEL_READING_COLUMNS_NOT_IN_KEY", "review",
+                    {"count": reading["columns_without_symbol"], "grid_locations": places},
+                    count=reading["columns_without_symbol"], names="・".join(places[:10]))
+            else:
+                add("W_LABEL_READING_COLUMN_NAMES", "review", {"count": reading["columns_without_symbol"]},
+                    count=reading["columns_without_symbol"])
+        if reading.get("columns_only_in_key"):
+            places = reading.get("columns_only_in_key_at") or []
+            add("W_LABEL_READING_COLUMNS_NOT_READ", "review",
+                {"count": reading["columns_only_in_key"], "grid_locations": places},
+                count=reading["columns_only_in_key"], names="・".join(places[:10]))
+        steel_count = int(reading.get("steel_skipped") or 0) + int(reading.get("steel_columns") or 0)
+        if steel_count:
+            symbols = sorted(set((reading.get("steel_symbols") or []) + (reading.get("steel_column_symbols") or [])))
+            add("W_STEEL_MEMBERS_SKIPPED", "warning", {"count": steel_count, "symbols": symbols},
+                count=steel_count, names="・".join(symbols[:10]))
         return found
 
     @staticmethod
@@ -965,7 +1018,7 @@ class ImportPipelineService:
                     from src.services.label_anchored_extraction_service import (
                         LabelAnchoredExtractionService,
                     )
-                    labels, label_stats = label_plan
+                    labels, label_stats = label_plan["labels"], label_plan["stats"]
                     use_label_reading = True
                     await progress.report(
                         "AI_EXTRACT", 12,
@@ -975,7 +1028,8 @@ class ImportPipelineService:
                         image_size = rendered.size
                     extraction_result = await LabelAnchoredExtractionService().extract(
                         image_bytes, image_size, pdf_text_evidence, labels, label_stats,
-                        ai_service, project_id, progress=progress)
+                        ai_service, project_id, progress=progress,
+                        column_marks=label_plan["column_marks"], steel_symbols=label_plan["steel_symbols"])
                 else:
                     await progress.report(
                         "AI_EXTRACT", 15,
@@ -1136,6 +1190,20 @@ class ImportPipelineService:
                                         names="・".join(steel_names[:10])),
                 "detail": {"count": len(steel_members), "symbols": steel_names},
             })
+            # 位置の基準の柱が鉄骨として外れた時は、残った柱から選び直す。選べなければ何も書かずに却下する
+            # （基準の無いまま登録すると、部材の位置が解決されず原点に重なる）
+            if any(m.get("is_anchor") for m in steel_members) and not ImportPipelineService._reanchor(members_data):
+                logger.warning("取込却下（SCHEDULE_MATCH）: 位置の基準の柱が鉄骨で、代わりの柱が無い")
+                finding = {"code": "E_ANCHOR_IS_STEEL", "severity": "reject",
+                           "message": user_message("E_ANCHOR_IS_STEEL", names="・".join(steel_names[:10])),
+                           "detail": {"symbols": steel_names}}
+                return {
+                    "status": "REJECTED", "step": "SCHEDULE_MATCH",
+                    "error": finding["message"], "error_code": finding["code"],
+                    "errors": [finding], "warnings": warnings,
+                    "data_committed": False, "calculation_completed": False,
+                    "members_created": 0, "snapshot_id": None,
+                }
         type_mismatches = [m for m in members_data if m.get("_schedule_status") == "type_mismatch"]
         if type_mismatches:
             gate_verdict = "NEEDS_REVIEW"

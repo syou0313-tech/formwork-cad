@@ -126,6 +126,24 @@ class TestBatchApiValidation:
         await async_db_session.refresh(drawing)
         assert drawing.page_count == 8
 
+    async def test_column_key_role_is_accepted(
+        self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
+    ):
+        """柱の符号の図（柱芯線図）の頁を、実行計画に載せられる（2026-11-11）"""
+        project, floor, drawing = await _make_project_with_drawing(
+            async_db_session, test_organization, test_user, tmp_path)
+        with patch("src.tasks.calculation_tasks.import_ai_batch_task") as task:
+            res = await client.post(
+                f"/api/projects/{project.id}/floors/{floor.id}/import/ai/batch",
+                json={"drawing_id": str(drawing.id), "mode": "replace",
+                      "pages": [{"page": 4, "role": "COLUMN_KEY"}, {"page": 3, "role": "FLOOR_PLAN"}]},
+                cookies=_cookies(test_user))
+            assert res.status_code == 202, res.text
+            assert task.apply_async.call_args.kwargs["args"][4] == [
+                {"page": 4, "role": "COLUMN_KEY", "floor_id": None},
+                {"page": 3, "role": "FLOOR_PLAN", "floor_id": None},
+            ]
+
     async def test_batch_missing_drawing_file_returns_410(
         self, client: AsyncClient, async_db_session, test_organization, test_user, tmp_path,
     ):
@@ -283,6 +301,83 @@ class TestBatchOrdering:
         assert outcome["task_status"] == "COMPLETED"
         assert outcome["result"]["status"] == "success"
         assert outcome["result"]["members_created"] == 9
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("key_result, status, message", [
+        ({"status": "done", "columns": 78, "unassigned": [], "conflicts": []}, "success", "一括取込完了（全4頁）"),
+        ({"status": "done", "columns": 70, "unassigned": ["C9"], "conflicts": [],
+          "warnings": [{"code": "W_COLUMN_KEY_PARTIAL", "severity": "review", "message": "照合してください",
+                        "detail": {"page": 4}}]}, "warning", "一括取込完了（警告1件）"),
+        ({"status": "failed", "errors": [{"code": "E_COLUMN_KEY_UNREADABLE", "message": "取り出せません"}]},
+         "warning", "一括取込完了（失敗1頁）"),
+    ])
+    async def test_column_key_page_runs_after_schedules_and_before_plans(
+            self, monkeypatch, key_result, status, message):
+        """柱の符号の図は、断面リストの後（鉄骨かどうかが分かる）・伏図の前（柱の名前に使う）に読む（2026-11-11）"""
+        from src.services.batch_import_service import BatchImportService
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+        ai = self._make_ai(calls)
+
+        async def fake_key(db, project_id, content, page_no, drawing_id):
+            calls.append(("column_key", page_no, None, None, None))
+            return dict(key_result)
+        monkeypatch.setattr(BatchImportService, "read_column_key_page", staticmethod(fake_key))
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=ai, content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1},
+                        {"page": 4, "role": "COLUMN_KEY", "floor_id": None},
+                        {"page": 2, "role": "SCHEDULE", "floor_id": None},
+                        {"page": 6, "role": "FLOOR_PLAN", "floor_id": self.F2}],
+            reporter=NullProgressReporter(),
+        )
+        assert [c[0] for c in calls] == ["schedule_ai", "column_key", "plan", "plan", "calc"]
+        result = outcome["result"]
+        assert [(p["page"], p["role"]) for p in result["pages"]] == [
+            (2, "SCHEDULE"), (4, "COLUMN_KEY"), (5, "FLOOR_PLAN"), (6, "FLOOR_PLAN")]
+        assert result["total_pages"] == 4 and outcome["task_status"] == "COMPLETED"
+        assert (result["status"], result["message"]) == (status, message)
+        key_entry = result["pages"][1]
+        assert key_entry["status"] == key_result["status"]
+        assert result["warnings"] == key_result.get("warnings", [])
+
+    @pytest.mark.asyncio
+    async def test_column_key_page_error_is_recorded_and_the_batch_continues(self, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+
+        async def broken(db, project_id, content, page_no, drawing_id):
+            raise RuntimeError("壊れた頁")
+        monkeypatch.setattr(BatchImportService, "read_column_key_page", staticmethod(broken))
+        rollbacks: list[int] = []
+
+        class FakeDB:
+            async def rollback(self):
+                rollbacks.append(1)
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai(calls), content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 4, "role": "COLUMN_KEY", "floor_id": None},
+                        {"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1}],
+            reporter=NullProgressReporter(),
+        )
+        key_entry, plan_entry = outcome["result"]["pages"]
+        assert key_entry["status"] == "failed" and key_entry["errors"] == [
+            {"code": "E_INTERNAL", "message": "壊れた頁"}]
+        assert plan_entry["status"] == "done" and rollbacks == [1], "失敗した頁の書きかけを残さず、次の頁へ進む"
+        assert outcome["result"]["status"] == "warning"
 
     @pytest.mark.asyncio
     async def test_page_failure_continues_and_reports_warning_status(self, monkeypatch):

@@ -439,8 +439,8 @@ from pydantic import BaseModel, Field
 
 class BatchPageEntry(BaseModel):
     page: int = Field(ge=1)
-    role: str = Field(pattern="^(FLOOR_PLAN|SCHEDULE)$",
-                      description="実行計画に載るのは伏図と符号表のみ（他は対象外として送らない）")
+    role: str = Field(pattern="^(FLOOR_PLAN|SCHEDULE|COLUMN_KEY)$",
+                      description="実行計画に載るのは伏図・符号表・柱の符号の図（他は対象外として送らない）")
     floor_id: UUID | None = None
 
 

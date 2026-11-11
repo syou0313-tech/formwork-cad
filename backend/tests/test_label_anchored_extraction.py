@@ -57,14 +57,22 @@ SCHEDULE = [Row("G1", "GIR"), Row("B1", "BEM"), Row("S1", "SLB"), Row("SB1", "ST
 
 
 class FakeAI:
-    """決まった答えを返す AI の代役。呼ばれた回数と渡された番号を残す"""
+    """決まった答えを返す AI の代役。呼ばれた回数と渡された番号を残す
 
-    def __init__(self, layout=None, truncate_over=None, fail_labels=None):
+    answers / recheck_answers: 符号の文字 → 答え（1 回目／読み直しの時だけ差し替える）
+    """
+
+    def __init__(self, layout=None, truncate_over=None, fail_labels=None, answers=None, recheck_answers=None,
+                 fail_recheck=None):
         self.layout_calls = 0
         self.label_calls: list[list[int]] = []
+        self.recheck_calls: list[list[int]] = []
         self.layout = layout
         self.truncate_over = truncate_over
         self.fail_labels = fail_labels
+        self.fail_recheck = fail_recheck
+        self.answers = answers or {}
+        self.recheck_answers = recheck_answers or {}
 
     async def read_plan_layout(self, image_data, mime_type="image/png"):
         self.layout_calls += 1
@@ -77,9 +85,11 @@ class FakeAI:
                 "columns": [{"x": "X1", "y": "Y1"}, {"x": "X3", "y": "Y1"}, {"x": "X1", "y": "Y2"},
                             {"x": "X9", "y": "Y1"}]}   # 無い通り芯の柱は捨てる
 
-    async def read_plan_labels(self, image_data, labels, mime_type="image/png"):
+    async def read_plan_labels(self, image_data, labels, mime_type="image/png", recheck=False):
         indexes = [label["i"] for label in labels]
-        self.label_calls.append(indexes)
+        (self.recheck_calls if recheck else self.label_calls).append(indexes)
+        if recheck and self.fail_recheck:
+            return {"success": False, "error_code": self.fail_recheck, "error": "失敗"}
         if self.fail_labels:
             return {"success": False, "error_code": self.fail_labels, "error": "失敗"}
         if self.truncate_over is not None and len(labels) > self.truncate_over:
@@ -89,6 +99,7 @@ class FakeAI:
             "b1": {"t": "BEM", "d": "X", "a": [0.3, 0.66], "b": [0.5, 0.66]},
             "【S1】": {"t": "SLB", "d": None, "a": [0.1, Y2_PX / HEIGHT], "b": [0.3, Y1_PX / HEIGHT]},
             "Z9": {"t": "NOT", "d": None, "a": None, "b": None},
+            **self.answers, **(self.recheck_answers if recheck else {}),
         }
         return {"success": True, "members": [{"i": label["i"], **answers.get(label["s"], {"t": "UNK"})}
                                               for label in labels]}
@@ -168,11 +179,11 @@ class TestGridLines:
         assert LabelAnchoredExtractionService.grid_lines(self.X, self.Y, words, (WIDTH, HEIGHT)) is None
 
 
-async def _extract(ai, labels_per_request=150, words=None):
+async def _extract(ai, labels_per_request=150, words=None, **kwargs):
     words = words or plan_words()
     labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
     service = LabelAnchoredExtractionService(labels_per_request=labels_per_request, concurrency=2)
-    return await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, ai, uuid4())
+    return await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, ai, uuid4(), **kwargs)
 
 
 class TestExtract:
@@ -232,7 +243,11 @@ class TestExtract:
         asked = [i for call in ai.label_calls for i in call]
         assert [len(call) for call in ai.label_calls] == [10, 10, 10, 10, 2], "42 個を 10 個ずつ"
         assert len(set(asked)) == 42, "もれなく 1 回ずつ"
-        assert result["label_reading"]["unplaced"] == 38, "答えが『読めない』の符号は部材にせず、件数に残す"
+        # 答えが『読めない』だった 38 個は、もう一度だけ聞く。それでも読めなければ部材にせず、件数に残す
+        assert [len(call) for call in ai.recheck_calls] == [10, 10, 10, 8]
+        reading = result["label_reading"]
+        assert (reading["unplaced"], reading["rechecked"], reading["recheck_fixed"]) == (38, 38, 0)
+        assert reading["position_mismatch"] == 0 and reading["requests"] == 1 + 5 + 4
 
     async def test_truncated_part_is_split_once_then_fails_the_page(self):
         many = plan_words() + [word(f"b{i}", 150 + (i % 8) * 40, 300 + (i // 8) * 12) for i in range(2, 40)]
@@ -266,6 +281,146 @@ class TestExtract:
         assert result["success"] is False and result["error_code"] == "E_LABEL_READING_SCALE"
 
 
+FAR_FROM_B1 = {"t": "BEM", "d": "X", "a": [0.3, 0.2], "b": [0.5, 0.2]}      # 符号 b1 の文字（y=0.66）から遠い梁
+SLAB_ELSEWHERE = {"t": "SLB", "d": None, "a": [0.6, 0.1], "b": [0.8, 0.3]}   # 符号 S1 の文字が範囲の外
+
+
+class TestAnswersAreCheckedAgainstTheLabelPosition:
+    """符号の文字の位置（PDF の文字。正確）と、AI が答えた部材の位置を突き合わせる。
+
+    実測（伏図 6 枚・符号 1,482 個）では、答えの約 6% が符号の文字から離れた別の部材を指していた。
+    合わない答えは、もう一度だけ聞く。それでも合わなければ部材にしない（間違った位置の部材を入れない）。
+    """
+
+    async def test_answer_far_from_its_label_is_asked_again_and_the_better_answer_is_used(self):
+        ai = FakeAI(answers={"b1": FAR_FROM_B1},
+                    recheck_answers={"b1": {"t": "BEM", "d": "X", "a": [0.3, 0.66], "b": [0.5, 0.66]}})
+        result = await _extract(ai)
+        beam = next(m for m in result["members"] if m["name"] == "b1")
+        assert (beam["from_grid"], beam["to_grid"]) == ("X2", "X3")
+        assert beam["relative_y"] == pytest.approx(3.024, abs=0.01), "読み直した答えの位置で入る"
+        reading = result["label_reading"]
+        assert (reading["rechecked"], reading["recheck_fixed"], reading["unplaced"]) == (1, 1, 0)
+        assert reading["requests"] == 3 and ai.recheck_calls == [[2]], "読み直すのは合わなかった符号だけ"
+
+    async def test_answer_that_still_misses_its_label_is_not_made_a_member(self):
+        ai = FakeAI(answers={"b1": FAR_FROM_B1, "【S1】": SLAB_ELSEWHERE})
+        result = await _extract(ai)
+        assert sorted(m["name"] for m in result["members"] if m["type"] != "COL") == ["G1"]
+        reading = result["label_reading"]
+        assert (reading["unplaced"], reading["position_mismatch"], reading["rechecked"], reading["recheck_fixed"]) == (
+            2, 2, 2, 0)
+        assert reading["unplaced_symbols"] == ["b1", "【S1】"]
+        # 人が図面のどこを見ればよいか（符号の文字の位置）を残す
+        assert reading["unplaced_labels"] == [{"symbol": "b1", "x": 0.4, "y": 0.66},
+                                              {"symbol": "【S1】", "x": 0.2, "y": 0.675}]
+        warning = ImportPipelineService._label_reading_warnings(reading)[0]
+        assert warning["code"] == "W_LABEL_READING_UNPLACED" and warning["detail"]["position_mismatch"] == 2
+        assert warning["detail"]["labels"] == reading["unplaced_labels"] and "2 個" in warning["message"]
+
+    async def test_recheck_can_say_the_label_is_not_a_member(self):
+        ai = FakeAI(answers={"b1": FAR_FROM_B1}, recheck_answers={"b1": {"t": "NOT"}})
+        reading = (await _extract(ai))["label_reading"]
+        assert (reading["not_member"], reading["unplaced"], reading["recheck_fixed"]) == (2, 0, 1)
+
+    async def test_failed_recheck_does_not_fail_the_page(self):
+        ai = FakeAI(answers={"b1": FAR_FROM_B1}, fail_recheck="E_AI_RATE_LIMIT")
+        result = await _extract(ai)
+        assert result["success"] is True
+        reading = result["label_reading"]
+        assert (reading["unplaced"], reading["position_mismatch"], reading["recheck_fixed"]) == (1, 1, 0)
+        assert sorted(m["name"] for m in result["members"] if m["type"] != "COL") == ["G1", "S1"]
+
+    @pytest.mark.parametrize("answer, state", [
+        ({"t": "BEM", "a": [0.3, 0.66], "b": [0.5, 0.66]}, "member"),
+        ({"t": "BEM", "a": [0.3, 0.675], "b": [0.5, 0.675]}, "member"),       # 線から 12 画素（許容 18 画素）
+        ({"t": "BEM", "a": [0.3, 0.69], "b": [0.5, 0.69]}, "mismatch"),       # 線から 24 画素
+        ({"t": "BEM", "a": [0.42, 0.66], "b": [0.9, 0.66]}, "member"),        # 文字が端の少し手前（長さの 15% まで）
+        ({"t": "BEM", "a": [0.6, 0.66], "b": [0.9, 0.66]}, "mismatch"),       # 文字が線の延長の先
+        ({"t": "BEM", "a": [0.4, 0.5], "b": [0.4, 0.8]}, "member"),           # 上下に延びる梁
+        ({"t": "BEM", "a": [0.3, 0.66], "b": None}, "unread"),
+        ({"t": "BEM", "a": [0.3, 0.66], "b": [0.3, 0.66]}, "unread"),         # 両端が同じ点
+        ({"t": "UNK"}, "unread"), (None, "unread"),
+        ({"t": "NOT"}, "not_member"), ({"t": "STL", "a": [0.3, 0.66], "b": [0.5, 0.66]}, "not_member"),
+        ({"t": "OTH", "a": [0.3, 0.66], "b": [0.5, 0.66]}, "member"),         # 種類は符号表で決まる（AI の答えに左右されない）
+    ])
+    def test_states_of_an_answer_for_a_beam_label(self, answer, state):
+        labels, _ = LabelAnchoredExtractionService.candidate_labels(plan_words(), schedule_types_by_symbol(SCHEDULE))
+        label = next(item for item in labels if item.text == "b1")      # 文字の中心は (0.4, 0.66)
+        assert LabelAnchoredExtractionService._answer_state(label, answer, (WIDTH, HEIGHT)) == state
+
+    @pytest.mark.parametrize("answer, state", [
+        ({"t": "SLB", "a": [0.1, 0.57], "b": [0.3, 0.75]}, "member"),
+        ({"t": "SLB", "a": [0.205, 0.57], "b": [0.3, 0.75]}, "member"),       # 文字が範囲の縁のすぐ外（余白 9 画素）
+        ({"t": "SLB", "a": [0.25, 0.57], "b": [0.5, 0.75]}, "mismatch"),
+        ({"t": "BEM", "a": [0.1, 0.675], "b": [0.3, 0.675]}, "member"),       # 種類は符号表（床板）で決まる
+    ])
+    def test_states_of_an_answer_for_a_slab_label(self, answer, state):
+        labels, _ = LabelAnchoredExtractionService.candidate_labels(plan_words(), schedule_types_by_symbol(SCHEDULE))
+        label = next(item for item in labels if item.symbol == "S1")    # 文字の中心は (0.2, 0.675)
+        assert LabelAnchoredExtractionService._answer_state(label, answer, (WIDTH, HEIGHT)) == state
+
+    def test_symbol_that_is_not_in_the_schedule_follows_the_answer_kind(self):
+        """符号表に無い符号は AI の読みで種類を決める。部材の種類でない答え（その他）は部材にしない"""
+        labels, _ = LabelAnchoredExtractionService.candidate_labels(plan_words(), {})
+        label = next(item for item in labels if item.text == "b1")
+        check = lambda answer: LabelAnchoredExtractionService._answer_state(label, answer, (WIDTH, HEIGHT))  # noqa: E731
+        assert check({"t": "OTH", "a": [0.3, 0.66], "b": [0.5, 0.66]}) == "not_member"
+        assert check({"t": "CAN", "a": [0.3, 0.66], "b": [0.5, 0.66]}) == "member"
+
+
+class TestColumnKey:
+    """柱の符号の図（柱芯線図）から取り出した「通り芯の交点 → 柱の符号」を、伏図の柱の名前に使う"""
+
+    async def test_columns_take_their_symbols_from_the_column_key(self):
+        marks = {"X1/Y1": "C1", "X3/Y1": "C2", "X2/Y2": "C9", "X7/Y1": "C1"}
+        result = await _extract(FakeAI(), column_marks=marks)
+        columns = {c["grid_location"]: c for c in result["members"] if c["type"] == "COL"}
+        assert {key: c["name"] for key, c in columns.items()} == {
+            "X1-Y1": "C1", "X3-Y1": "C2", "X1-Y2": "符号未入力"}
+        assert columns["X1-Y1"]["input_evidence"] == {
+            "source_text": "C1（柱の符号の図）", "unresolved_fields": [],
+            "placement": {"grid_x": "X1", "grid_y": "Y1"}}
+        assert columns["X1-Y2"]["input_evidence"]["unresolved_fields"] == ["name"], "符号の図に無い交点は未入力のまま"
+        reading = result["label_reading"]
+        assert reading["column_key_used"] is True
+        assert (reading["columns_without_symbol"], reading["columns_without_symbol_at"]) == (1, ["X1-Y2"])
+        # 符号の図にはあるのに柱として読まれなかった交点（X2-Y2）。伏図に無い通り芯（X7）の交点は数えない
+        assert (reading["columns_only_in_key"], reading["columns_only_in_key_at"]) == (1, ["X2-Y2"])
+
+    async def test_without_a_column_key_nothing_changes(self):
+        reading = (await _extract(FakeAI()))["label_reading"]
+        assert reading["column_key_used"] is False and reading["columns_only_in_key"] == 0
+        assert reading["columns_without_symbol"] == 3 and reading["steel_columns"] == 0
+
+    async def test_steel_columns_are_left_out_and_counted(self):
+        marks = {"X1/Y1": "C1", "X3/Y1": "SC1", "X1/Y2": "C1"}
+        result = await _extract(FakeAI(), column_marks=marks, steel_symbols={"SC1"})
+        columns = [c for c in result["members"] if c["type"] == "COL"]
+        # 鉄骨の柱（X3-Y1）は部材にしない。アンカーは残った柱から選ぶ（南側の一番右）
+        assert [(c["grid_location"], c["name"], c["is_anchor"]) for c in columns] == [
+            ("X1-Y1", "C1", True), ("X1-Y2", "C1", False)]
+        reading = result["label_reading"]
+        assert (reading["columns"], reading["steel_columns"], reading["steel_column_symbols"]) == (2, 1, ["SC1"])
+        assert reading["columns_only_in_key"] == 0, "鉄骨として外した交点を『読み落とし』に数えない"
+
+    def test_warnings_tell_what_to_check(self):
+        base = {"columns_without_symbol": 2, "columns_without_symbol_at": ["X1-Y2", "X3-Y2"]}
+        without_key = ImportPipelineService._label_reading_warnings({**base, "column_key_used": False})
+        assert [w["code"] for w in without_key] == ["W_LABEL_READING_COLUMN_NAMES"]
+        with_key = ImportPipelineService._label_reading_warnings({
+            **base, "column_key_used": True, "columns_only_in_key": 1, "columns_only_in_key_at": ["X2-Y2"],
+            "steel_skipped": 3, "steel_symbols": ["sb1"], "steel_columns": 2, "steel_column_symbols": ["SC1"]})
+        by_code = {w["code"]: w for w in with_key}
+        assert sorted(by_code) == ["W_LABEL_READING_COLUMNS_NOT_IN_KEY", "W_LABEL_READING_COLUMNS_NOT_READ",
+                                   "W_STEEL_MEMBERS_SKIPPED"]
+        assert "X1-Y2・X3-Y2" in by_code["W_LABEL_READING_COLUMNS_NOT_IN_KEY"]["message"]
+        assert "X2-Y2" in by_code["W_LABEL_READING_COLUMNS_NOT_READ"]["message"]
+        steel = by_code["W_STEEL_MEMBERS_SKIPPED"]
+        assert steel["detail"] == {"count": 5, "symbols": ["SC1", "sb1"]} and "5 件" in steel["message"]
+        assert all("{" not in w["message"] for w in with_key), "文の差し込みが埋まっている"
+
+
 class TestPipelineUsesLabelReading:
     """取込の本体（検査 → 保存 → 符号表の引き当て）まで、実際の DB で通す"""
 
@@ -292,8 +447,10 @@ class TestPipelineUsesLabelReading:
         monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
                             staticmethod(lambda *args: plan_words()))
         monkeypatch.setattr(AIVisionService, "read_plan_layout", lambda self, image, mime_type="image/png": ai.read_plan_layout(image))
-        monkeypatch.setattr(AIVisionService, "read_plan_labels",
-                            lambda self, image, labels, mime_type="image/png": ai.read_plan_labels(image, labels))
+        monkeypatch.setattr(
+            AIVisionService, "read_plan_labels",
+            lambda self, image, labels, mime_type="image/png", recheck=False: ai.read_plan_labels(
+                image, labels, recheck=recheck))
 
     async def test_dense_page_goes_through_gate_registration_and_schedule(
             self, async_db_session, test_organization, test_user, monkeypatch):
@@ -348,3 +505,167 @@ class TestPipelineUsesLabelReading:
             use_mock=False, mode="replace", run_calculation=False, page=39)
         assert result["status"] == "SUCCESS" and "label_reading" not in result
         assert called == [len(plan_words())] and ai.layout_calls == 0 and ai.label_calls == []
+
+    async def test_column_key_page_names_the_columns_and_drops_steel_columns(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        """柱の符号の図を読む（設定へ保存）→ 伏図を読む、の順で、柱に符号と断面が入る"""
+        from src.services.batch_import_service import BatchImportService
+
+        pid, fid = await self._project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(async_db_session, pid, [
+            {"symbol": "C1", "list_title": "柱リスト", "member_type": "COL", "material": "RC", "floor": "2F",
+             "width_mm": 900, "depth_mm": 900},
+            {"symbol": "SC1", "list_title": "鉄骨柱リスト", "member_type": "COL", "material": "S"},
+        ], source_page=50)
+        project = (await async_db_session.execute(select(Project).where(Project.id == pid))).scalar_one()
+        project.settings = {"structure_type": "rahmen"}
+        await async_db_session.commit()
+        ai = FakeAI()
+        self._patch(monkeypatch, ai, min_labels=3)
+        key_page = [word("X1", 100, 700), word("X2", 300, 700), word("X3", 500, 700),
+                    word("Y1", 40, Y1_PX), word("Y2", 40, Y2_PX),
+                    word("C1", 112, Y1_PX - 8), word("SC1", 512, Y1_PX - 8), word("C1", 112, Y2_PX - 8),
+                    word("柱芯線図", 500, 780)]
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
+                            staticmethod(lambda data, page: key_page if page == 49 else plan_words()))
+
+        entry = await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
+        assert entry == {"status": "done", "columns": 3, "unassigned": [], "conflicts": []}
+        await async_db_session.refresh(project)
+        assert project.settings["structure_type"] == "rahmen", "ほかの設定は残す"
+        assert project.settings["column_marks"] == {
+            "version": 1, "drawing_id": None, "page": 49, "grid_x": ["X1", "X2", "X3"], "grid_y": ["Y2", "Y1"],
+            "marks": {"X1/Y1": "C1", "X3/Y1": "SC1", "X1/Y2": "C1"}}
+
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, floor_id=fid, image_data=b"%PDF-synthetic",
+            use_mock=False, mode="replace", run_calculation=False, page=39)
+        assert result["status"] == "SUCCESS", result
+        codes = {w["code"]: w for w in result["warnings"]}
+        assert "W_LABEL_READING_COLUMN_NAMES" not in codes and "W_LABEL_READING_COLUMNS_NOT_IN_KEY" not in codes
+        assert codes["W_STEEL_MEMBERS_SKIPPED"]["detail"] == {"count": 2, "symbols": ["SC1", "sb1"]}
+        rows = (await async_db_session.execute(select(Member).where(Member.floor_id == fid))).scalars().all()
+        columns = sorted((m for m in rows if m.type == "COL"), key=lambda m: m.relative_y)
+        assert [(m.name, m.width, m.depth, m.is_anchor) for m in columns] == [
+            ("C1", 0.9, 0.9, True), ("C1", 0.9, 0.9, False)], "鉄骨の柱（X3-Y1）は部材にしない"
+        assert result["schedule_matched"] == 5
+        girder = next(m for m in rows if m.name == "G1")
+        assert (girder.relative_x, girder.relative_y) == (4.2, 0.0), "アンカーは残った柱（X1-Y1）"
+
+    async def test_unreadable_column_key_page_changes_nothing(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        from src.services.batch_import_service import BatchImportService
+
+        pid, _ = await self._project(async_db_session, test_organization, test_user)
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence", staticmethod(lambda data, page: []))
+        entry = await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
+        assert entry["status"] == "failed" and entry["errors"][0]["code"] == "E_COLUMN_KEY_UNREADABLE"
+        assert "スキャン" in entry["errors"][0]["message"] or "文字" in entry["errors"][0]["message"]
+        settings_now = (await async_db_session.execute(select(Project.settings).where(Project.id == pid))).scalar_one()
+        assert "column_marks" not in (settings_now or {})
+
+    async def test_column_key_is_not_written_to_an_approved_project(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        """取込の途中で承認（確定）された案件は変えない"""
+        from src.core.exceptions import ConflictError
+        from src.services.batch_import_service import BatchImportService
+
+        pid, _ = await self._project(async_db_session, test_organization, test_user)
+        project = (await async_db_session.execute(select(Project).where(Project.id == pid))).scalar_one()
+        project.settings = {"status": "approved"}
+        await async_db_session.commit()
+        key_page = [word("X1", 100, 700), word("X2", 300, 700), word("Y1", 40, Y1_PX), word("Y2", 40, Y2_PX),
+                    word("C1", 112, Y1_PX - 8)]
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
+                            staticmethod(lambda data, page: key_page))
+        with pytest.raises(ConflictError):
+            await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
+        await async_db_session.rollback()
+        settings_now = (await async_db_session.execute(select(Project.settings).where(Project.id == pid))).scalar_one()
+        assert settings_now == {"status": "approved"}
+
+    async def test_unnamed_columns_are_not_taken_for_a_steel_symbol(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        """実測（2026-11-11）: 鉄骨の部材の表に「A〜G」という符号があり、符号の無い柱の仮の名前「C」が
+        それに引き当たって、柱 72 本が全部『鉄骨』として落ちた。位置の基準の柱も一緒に消え、部材の位置が壊れた"""
+        pid, fid = await self._project(async_db_session, test_organization, test_user)
+        await MemberScheduleService.save_extracted(async_db_session, pid, [
+            {"symbol": letter, "list_title": "鉄骨部材リスト", "member_type": "BEM", "material": "S"}
+            for letter in "ABCDEFG"], source_page=59)
+        self._patch(monkeypatch, FakeAI(), min_labels=3)
+        result = await ImportPipelineService.run_import_pipeline(
+            db=async_db_session, project_id=pid, floor_id=fid, image_data=b"%PDF-synthetic",
+            use_mock=False, mode="replace", run_calculation=False, page=39)
+        assert result["status"] == "SUCCESS", result
+        rows = (await async_db_session.execute(select(Member).where(Member.floor_id == fid))).scalars().all()
+        columns = [m for m in rows if m.type == "COL"]
+        assert [m.name for m in columns] == ["符号未入力"] * 3
+        assert sum(m.is_anchor for m in rows) == 1, "位置の基準の柱が残っている"
+        steel = next(w for w in result["warnings"] if w["code"] == "W_STEEL_MEMBERS_SKIPPED")
+        assert steel["detail"] == {"count": 1, "symbols": ["sb1"]}, "柱を鉄骨として数えていない"
+
+
+class TestAnchorSurvivesTheSteelFilter:
+    """符号表で鉄骨の部材は取込で外す。位置の基準の柱（アンカー）が外れた時は、残った柱から選び直す"""
+
+    def test_reanchor_shifts_every_member_to_the_new_anchor(self):
+        members = [
+            {"type": "COL", "name": "C2", "relative_x": -7.0, "relative_y": 0.0},
+            {"type": "COL", "name": "C3", "relative_x": 0.0, "relative_y": 6.0},
+            {"type": "COL", "name": "C4", "relative_x": -7.0, "relative_y": 6.0},
+            {"type": "GIR", "name": "G1", "relative_x": -3.5, "relative_y": 0.0},
+            {"type": "SLB", "name": "S1", "relative_x": None, "relative_y": None},
+        ]
+        assert ImportPipelineService._reanchor(members) is True
+        assert [(m["name"], m.get("is_anchor", False), m["relative_x"], m["relative_y"]) for m in members] == [
+            ("C2", True, 0.0, 0.0), ("C3", False, 7.0, 6.0), ("C4", False, 0.0, 6.0), ("G1", False, 3.5, 0.0),
+            ("S1", False, None, None)], "南側の一番右の柱が基準。位置の分からない部材は分からないまま"
+
+    def test_reanchor_keeps_an_existing_anchor_and_reports_when_no_column_is_left(self):
+        kept = [{"type": "COL", "name": "C1", "is_anchor": True, "relative_x": 0.0, "relative_y": 0.0},
+                {"type": "COL", "name": "C2", "relative_x": -7.0, "relative_y": 0.0}]
+        assert ImportPipelineService._reanchor(kept) is True and kept[1]["relative_x"] == -7.0
+        assert ImportPipelineService._reanchor([{"type": "GIR", "name": "G1", "relative_x": 1.0, "relative_y": 0.0},
+                                                {"type": "COL", "name": "C9", "relative_x": None, "relative_y": None}]) is False
+
+    async def _run(self, db, org, user, monkeypatch, steel_symbols):
+        project = Project(id=uuid4(), organization_id=org.id, name="基準の柱の守り", created_by=user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+        db.add_all([project, floor])
+        await db.commit()
+        await MemberScheduleService.save_extracted(db, project.id, [
+            {"symbol": symbol, "list_title": "鉄骨柱リスト", "member_type": "COL", "material": "S"}
+            for symbol in steel_symbols], source_page=50)
+
+        async def legacy(self, image_data, project_id, mime_type="image/png", pdf_text_evidence=None):
+            return AIVisionService(api_key=None).mock_extraction()
+        monkeypatch.setattr(AIVisionService, "extract_anchor_layout", legacy)
+        monkeypatch.setattr(DrawingPreprocessService, "prepare_image", staticmethod(
+            lambda *args, **kwargs: (png(), "image/png", {"source": "image"})))
+        result = await ImportPipelineService.run_import_pipeline(
+            db=db, project_id=project.id, floor_id=floor.id, image_data=png(),
+            use_mock=False, mode="replace", run_calculation=False, page=1)
+        rows = (await db.execute(select(Member).where(Member.floor_id == floor.id))).scalars().all()
+        return result, {m.name: m for m in rows}
+
+    async def test_steel_anchor_is_replaced_by_another_column(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, members = await self._run(async_db_session, test_organization, test_user, monkeypatch, ["C1"])
+        assert result["status"] == "SUCCESS", result
+        assert "C1" not in members and sorted(members) == ["C2", "C3", "C4", "G1", "G2", "S1", "W1"]
+        assert [name for name, m in members.items() if m.is_anchor] == ["C2"]
+        # 代役の読取では C1 が基準（0,0）。C2 は C1 から (-7, 0)。基準を C2 にしたので、どの部材も +7 だけ動く
+        assert (members["C2"].relative_x, members["C2"].relative_y) == (0.0, 0.0)
+        assert (members["C3"].relative_x, members["C3"].relative_y) == (7.0, 6.0)
+        assert (members["G1"].relative_x, members["G1"].relative_y) == (3.5, 0.0)
+        assert (members["S1"].relative_x, members["S1"].relative_y) == (3.5, 3.0)
+        assert (members["C3"].pos_x, members["C3"].pos_y) == (7.0, 6.0), "位置が基準から解決されている"
+
+    async def test_page_is_rejected_when_no_column_can_take_over(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, members = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch, ["C1", "C2", "C3", "C4"])
+        assert result["status"] == "REJECTED" and result["error_code"] == "E_ANCHOR_IS_STEEL"
+        assert result["step"] == "SCHEDULE_MATCH" and result["data_committed"] is False
+        assert "C1" in result["error"] and "保存データは変更していません" in result["error"]
+        assert members == {}, "却下の時は何も書かない"

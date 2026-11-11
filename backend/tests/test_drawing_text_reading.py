@@ -1,0 +1,191 @@
+"""図面の文字だけから決まること（頁の役割と階・階の高さの候補・柱の符号）の試験（2026-11-11）。
+
+AI は使わない。座標は頁に対する割合（左上が 0,0）。固定すること:
+- 図名は図枠の「図名」の欄の右隣の文字。縮尺の欄は図名に含めない
+- 図名から役割が決まらない頁は None（呼び出し側が AI の判定へ回す。推測で役割を付けない）
+- 階の高さは注記をたどれた階だけ（たどれない階に値を入れない）
+- 柱の符号は通り芯の交点へ割り当てる。どちらの通り芯とも言えない文字・通り芯の外の凡例の文字は割り当てない
+"""
+import pytest
+
+from src.services.drawing_text_reading import (
+    ROLE_COLUMN_KEY, ROLE_DETAIL, ROLE_NOTES, ROLE_OTHER, ROLE_PLAN, ROLE_SCHEDULE, ROLE_SECTION,
+    classify_title, column_mark, floor_elevations, floor_label, level_notes, page_title, read_column_key,
+)
+
+
+def word(text, x, y, w=0.02, h=0.008):
+    return {"text": text, "bbox_2d": [x - w / 2, y - h / 2, x + w / 2, y + h / 2]}
+
+
+def title_block(title, *, split_label=True, scale="1/200"):
+    """図枠の下の帯。「図名」の欄の右に図名、その右に縮尺の欄"""
+    label = [word("図", 0.242, 0.951, w=0.006), word("名", 0.252, 0.951, w=0.006)] if split_label else [
+        word("図名", 0.247, 0.951)]
+    return [
+        word("工事名", 0.247, 0.926), word("(仮称)試験用学舎建設工事", 0.33, 0.932, w=0.12),
+        *label, word(title, 0.33, 0.958, w=0.06),
+        word("縮尺", 0.43, 0.951), word("A1:", 0.442, 0.957, w=0.01), word(scale, 0.452, 0.957, w=0.012),
+        word("S-010", 0.957, 0.945),
+    ]
+
+
+class TestPageTitle:
+    def test_title_is_the_text_right_of_the_label(self):
+        assert page_title(title_block("2階伏図")) == "2階伏図"
+        assert page_title(title_block("柱リスト", split_label=False)) == "柱リスト"
+
+    def test_scale_cell_is_not_part_of_the_title(self):
+        words = title_block("基礎伏図") + [word("1/100", 0.40, 0.958, w=0.012)]
+        assert page_title(words) == "基礎伏図"
+
+    def test_title_in_several_words_is_joined_left_to_right(self):
+        words = [w for w in title_block("x") if w["text"] != "x"] + [
+            word("伏図", 0.36, 0.958), word("3階", 0.32, 0.958)]
+        assert page_title(words) == "3階伏図"
+
+    def test_label_inside_the_drawing_area_is_ignored(self):
+        """図の中の「図名」という文字（凡例など）は図枠ではない"""
+        words = [word("図名", 0.30, 0.40), word("詳細", 0.34, 0.40)]
+        assert page_title(words) is None
+
+    def test_no_text_layer_or_no_title_gives_none(self):
+        assert page_title([]) is None
+        assert page_title([word("工事名", 0.247, 0.926), word("S-010", 0.957, 0.945)]) is None
+        only_label = [word("図", 0.242, 0.951, w=0.006), word("名", 0.252, 0.951, w=0.006)]
+        assert page_title(only_label) is None, "図名の欄が空（文字として入っていない頁）は None"
+
+
+class TestClassifyTitle:
+    @pytest.mark.parametrize("title, role, floor", [
+        ("2階伏図", ROLE_PLAN, "2F"),
+        ("基礎伏図", ROLE_PLAN, "基礎"),
+        ("R階伏図", ROLE_PLAN, "RF"),
+        ("屋根伏図", ROLE_PLAN, "RF"),
+        ("B1階伏図", ROLE_PLAN, "B1F"),
+        ("ピット階伏図", ROLE_PLAN, "ピット"),
+        ("伏図", ROLE_PLAN, None),
+        ("柱リスト", ROLE_SCHEDULE, None),
+        ("大梁リスト（1）", ROLE_SCHEDULE, None),
+        ("基礎梁断面表", ROLE_SCHEDULE, None),
+        ("柱芯線図", ROLE_COLUMN_KEY, None),
+        ("図面リスト", ROLE_NOTES, None),
+        ("構造特記仕様書（1）", ROLE_NOTES, None),
+        ("鉄筋コンクリート構造配筋標準図", ROLE_NOTES, None),
+        ("YA3通り軸組図", ROLE_SECTION, None),
+        ("雑詳細図", ROLE_DETAIL, None),
+        ("杭伏図", ROLE_OTHER, None),
+        ("2階スリーブ伏図", ROLE_OTHER, None),
+    ])
+    def test_role_and_floor_follow_the_title(self, title, role, floor):
+        assert classify_title(title) == (role, floor)
+
+    @pytest.mark.parametrize("title", [None, "", "溶媒庫構造図", "一般共通事項", "3階梁スリーブ図"])
+    def test_unknown_titles_are_left_to_the_ai(self, title):
+        assert classify_title(title) == (None, None)
+
+    def test_spaces_in_the_title_do_not_matter(self):
+        assert classify_title("2 階 伏 図") == (ROLE_PLAN, "2F")
+
+    def test_floor_label(self):
+        assert [floor_label(v) for v in ("1階", "１０階", "R階", "基礎", "屋上階")] == ["1F", "10F", "RF", "基礎", "RF"]
+
+
+class TestFloorElevations:
+    def test_level_note_split_into_words_is_read_as_one_line(self):
+        words = [word("2FL", 0.905, 0.712, w=0.012), word("=", 0.915, 0.712, w=0.004),
+                 word("1FL", 0.925, 0.712, w=0.012), word("+5,000", 0.942, 0.712, w=0.02)]
+        assert level_notes(words) == {"2F": ("1F", 5.0, "2FL=1FL+5,000")}
+
+    def test_minus_and_plain_digits(self):
+        words = [word("B1FL=1FL-4500", 0.5, 0.5, w=0.06), word("3FL＝2FL＋4,500", 0.5, 0.6, w=0.06)]
+        assert level_notes(words) == {"B1F": ("1F", -4.5, "B1FL=1FL-4500"), "3F": ("2F", 4.5, "3FL=2FL+4,500")}
+
+    def test_words_far_apart_on_the_same_row_are_not_joined(self):
+        """同じ高さでも離れている文字（別の段の注記・図の中の文字）をつないで注記を作らない"""
+        words = [word("2FL", 0.10, 0.712, w=0.012), word("=1FL+5,000", 0.60, 0.712, w=0.04)]
+        assert level_notes(words) == {}
+
+    def test_notes_that_do_not_relate_two_floors_are_ignored(self):
+        words = [word("1FL=GL+300", 0.5, 0.5, w=0.05), word("梁天端は2FL-70とする", 0.5, 0.6, w=0.08)]
+        assert level_notes(words) == {}
+
+    def test_elevations_follow_the_chain_from_1f(self):
+        notes = {"3F": ("2F", 4.5, ""), "2F": ("1F", 5.0, ""), "B1F": ("1F", -4.5, ""), "RF": ("5F", 4.0, "")}
+        assert floor_elevations(notes) == {"1F": 0.0, "2F": 5.0, "3F": 9.5, "B1F": -4.5}, \
+            "たどれない階（RF: 5F の高さが分からない）には値を入れない"
+        assert floor_elevations({}) == {"1F": 0.0}
+
+
+def key_words(extra=()):
+    """通り芯 X1〜X3（x=0.2・0.4・0.6）と Y1〜Y2（y=0.7・0.3）の柱の符号の図"""
+    return [
+        word("X1", 0.2, 0.9), word("X2", 0.4, 0.9), word("X3", 0.6, 0.9),
+        word("Y1", 0.05, 0.7), word("Y2", 0.05, 0.3),
+        word("C1", 0.215, 0.69), word("C2", 0.415, 0.69), word("C1A", 0.615, 0.69),
+        word("C1", 0.215, 0.29), word("C2", 0.415, 0.29),
+        word("8,400", 0.3, 0.86), word("柱芯線図", 0.33, 0.958),
+        *extra,
+    ]
+
+
+class TestReadColumnKey:
+    def test_marks_are_assigned_to_grid_intersections(self):
+        key = read_column_key(key_words())
+        assert key["grid_x"] == ["X1", "X2", "X3"] and key["grid_y"] == ["Y2", "Y1"]
+        assert key["marks"] == {"X1/Y1": "C1", "X2/Y1": "C2", "X3/Y1": "C1A", "X1/Y2": "C1", "X2/Y2": "C2"}
+        assert key["unassigned"] == [] and key["conflicts"] == []
+
+    def test_text_halfway_between_two_lines_is_not_assigned(self):
+        key = read_column_key(key_words([word("C3", 0.30, 0.69)]))
+        assert "C3" not in key["marks"].values() and key["unassigned"] == ["C3"]
+
+    def test_legend_outside_the_grid_is_not_assigned_to_the_edge(self):
+        """通り芯の並びの外にある凡例の「C1」を、端の交点の柱にしない（端から隣の間隔の 45% まで）"""
+        key = read_column_key(key_words([word("C2", 0.85, 0.69), word("C1", 0.215, 0.05)]))
+        assert key["marks"]["X3/Y1"] == "C1A", "凡例の C2 で端の交点が食い違いにならない"
+        assert key["conflicts"] == [] and key["unassigned"] == ["C1", "C2"]
+
+    def test_mark_just_outside_the_edge_line_is_still_assigned(self):
+        """端の通り芯のすぐ外側に書かれた符号（柱の外側に文字を置く図面）は、端の交点に入る"""
+        key = read_column_key(key_words([word("C5", 0.615, 0.20)]))
+        assert key["marks"]["X3/Y2"] == "C5" and key["unassigned"] == []
+
+    def test_two_different_symbols_at_one_intersection_are_reported_not_guessed(self):
+        key = read_column_key(key_words([word("C4", 0.195, 0.71)]))
+        assert "X1/Y1" not in key["marks"], "どちらが正しいか決められない交点には入れない"
+        assert key["conflicts"] == [{"at": "X1/Y1", "symbols": ["C1", "C4"]}]
+
+    def test_schedule_symbols_and_steel_columns_are_kept(self):
+        """符号表で柱になっている符号は形が違っても拾う。鉄骨の柱も返す（対象外にするのは使う側）"""
+        words = [w for w in key_words() if round(w["bbox_2d"][1] + 0.004, 2) != 0.29] + [
+            word("P1", 0.215, 0.29), word("SC1", 0.415, 0.29)]
+        without_schedule = read_column_key(words)
+        assert "P1" not in without_schedule["marks"].values(), "符号表が無ければ、柱の符号の形の文字だけ"
+        assert without_schedule["marks"]["X2/Y2"] == "SC1"
+        key = read_column_key(words, {"P1": {"COL"}, "C1": {"COL"}, "SC1": {"STL"}})
+        assert key["marks"]["X1/Y2"] == "P1" and key["marks"]["X2/Y2"] == "SC1"
+        assert key["marks"]["X2/Y1"] == "C2", "符号表に無くても、柱の符号の形の文字は拾う"
+        assert key["conflicts"] == [] and key["unassigned"] == []
+
+    def test_text_that_is_a_schedule_column_is_not_taken_as_a_grid_label(self):
+        """通り芯の記号の並びにある文字でも、符号表で柱になっている符号は通り芯にしない"""
+        words = key_words([word("X9", 0.8, 0.9)])
+        assert read_column_key(words)["grid_x"] == ["X1", "X2", "X3", "X9"]
+        key = read_column_key(words, {"X9": {"COL"}})
+        assert key["grid_x"] == ["X1", "X2", "X3"] and key["unassigned"] == ["X9"]
+
+    @pytest.mark.parametrize("words", [
+        [],
+        [word("X1", 0.2, 0.9), word("Y1", 0.05, 0.7), word("C1", 0.215, 0.69)],                 # 通り芯が 1 本ずつ
+        [word("X1", 0.2, 0.9), word("X2", 0.4, 0.9), word("Y1", 0.05, 0.7), word("Y2", 0.05, 0.3)],  # 柱の符号なし
+    ])
+    def test_unreadable_pages_give_none(self, words):
+        assert read_column_key(words) is None
+
+    def test_column_mark_lookup_ignores_notation_differences(self):
+        marks = {"XA1/YA7": "C1", "X3a/Y2": "C2"}
+        assert column_mark(marks, "ＸＡ１", "YA7") == "C1"
+        assert column_mark(marks, "x3A", "Y2") == "C2"
+        assert column_mark(marks, "XA2", "YA7") is None
+        assert column_mark(None, "XA1", "YA7") is None and column_mark({}, "XA1", "YA7") is None

@@ -266,7 +266,7 @@ def test_safe_tiled_import_keeps_values_at_business_limits():
 
 
 def _patch_prepare(monkeypatch, *, tiled: bool, source: str = "jww"):
-    prepare = AsyncMock(return_value=(
+    prepared = (
         b"png",
         "image/png",
         {
@@ -277,7 +277,16 @@ def _patch_prepare(monkeypatch, *, tiled: bool, source: str = "jww"):
             "render_long_side": 8192 if tiled else 4096,
             "use_tiled_extraction": tiled,
         },
-    ))
+    )
+
+    async def run(function, *args, **kwargs):
+        # 別スレッドで動かす処理は 2 つある（画像の用意と、PDF の文字の取り出し）。
+        # 文字の取り出しへ画像の用意の結果を返すと、取込が「文字のある PDF」と誤って扱う（2026-11-11）
+        if getattr(function, "__name__", "") == "_extract_pdf_text_evidence":
+            return []
+        return prepared
+
+    prepare = AsyncMock(side_effect=run)
     monkeypatch.setattr(
         "src.services.import_pipeline_service.asyncio.to_thread", prepare,
     )

@@ -33,6 +33,7 @@ from uuid import UUID
 
 from src.config import settings
 from src.core.error_codes import user_message
+from src.services.drawing_text_reading import column_mark
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,12 @@ _LINE_KINDS = {"GIR", "BEM", "CAN", "WAL", "FGB"}
 # AI の答えの種類 → 製品の種類（符号表に無い符号にだけ使う）。片持ち梁は梁として数える
 _AI_KIND_TO_TYPE = {"GIR": "GIR", "BEM": "BEM", "CAN": "BEM", "FGB": "FGB", "SLB": "SLB", "WAL": "WAL"}
 _TYPES_FROM_SCHEDULE = ("GIR", "BEM", "FGB", "SLB", "WAL", "COL", "FND")
+# 符号が分からない柱の名前。符号表のどの符号とも重ならない文字にする
+# （仮に "C" としていた時、鉄骨の部材の表にあった符号「C」に引き当たり、柱が全部「鉄骨」として落ちた。2026-11-11 実測）
+UNNAMED_COLUMN = "符号未入力"
+# 符号の文字と、AI が答えた部材の位置のずれの許容（頁の長辺に対する割合）。梁・壁は線からの距離、床板は範囲の外側の余白
+# （A1・1/200 の図面で、紙の上で約 15mm）。これを超える答えは別の部材を指している疑いがあるので部材にしない
+LABEL_NEAR_MEMBER = 0.018
 
 
 @dataclass(frozen=True)
@@ -279,24 +286,76 @@ class LabelAnchoredExtractionService:
             return float(value[0]), float(value[1])
         return None
 
+    @classmethod
+    def _member_type(cls, label: PlanLabel, kind: str) -> str | None:
+        """部材の種類。符号表にある符号は符号表の種類、無い符号は AI の読み"""
+        if label.schedule_type in _TYPES_FROM_SCHEDULE:
+            return label.schedule_type
+        return _AI_KIND_TO_TYPE.get(kind)
+
+    @classmethod
+    def _answer_state(cls, label: PlanLabel, answer: dict[str, Any] | None, size: tuple[int, int]) -> str:
+        """AI の答えを、符号の文字の位置（PDF の文字。正確）と突き合わせて分ける。
+
+        "member"     … 部材。答えた位置が符号の文字と合う（梁・壁は線のそば、床板は範囲の中）
+        "not_member" … 部材の符号ではない（通り芯・凡例・鉄骨・柱や基礎の符号）
+        "unread"     … AI が読めないと答えた・位置が無い
+        "mismatch"   … 答えた位置が符号の文字から離れている（別の部材を答えた疑い。部材にしない）
+        """
+        kind = str((answer or {}).get("t") or "").upper()
+        if answer is None or kind in ("UNK", ""):
+            return "unread"
+        if kind in ("NOT", "STL"):
+            return "not_member"
+        member_type = cls._member_type(label, kind)
+        if member_type is None or member_type in ("COL", "FND"):
+            return "not_member"
+        a, b = cls._point(answer.get("a")), cls._point(answer.get("b"))
+        if a is None or b is None:
+            return "unread"
+        width_px, height_px = size
+        tolerance = LABEL_NEAR_MEMBER * max(width_px, height_px)
+        lx, ly = label.x * width_px, label.y * height_px
+        ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
+        if member_type == "SLB":
+            margin = tolerance / 2
+            inside = (min(ax, bx) - margin <= lx <= max(ax, bx) + margin
+                      and min(ay, by) - margin <= ly <= max(ay, by) + margin)
+            return "member" if inside else "mismatch"
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        if length2 < 1.0:
+            return "unread"
+        along = ((lx - ax) * dx + (ly - ay) * dy) / length2
+        distance = math.hypot(lx - (ax + along * dx), ly - (ay + along * dy))
+        return "member" if -0.15 <= along <= 1.15 and distance <= tolerance else "mismatch"
+
     async def _read_labels(
         self, ai_service: Any, page_png: bytes, labels: list[PlanLabel], progress: Any, total: int,
-        done: list[int],
-    ) -> tuple[dict[int, dict[str, Any]], dict[str, Any] | None]:
-        """一覧を分けて AI に聞く。途中で切れた組は半分に分けてもう一度だけ聞く。失敗は頁の失敗として返す"""
+        done: list[int], recheck: bool = False,
+    ) -> tuple[dict[int, dict[str, Any]], dict[str, Any] | None, int]:
+        """一覧を分けて AI に聞く。途中で切れた組は半分に分けてもう一度だけ聞く。失敗は頁の失敗として返す。
+
+        戻り値: （番号 → 答え, 失敗の内容, AI への要求の数）
+        """
         answers: dict[int, dict[str, Any]] = {}
         chunks = [labels[i:i + self.labels_per_request] for i in range(0, len(labels), self.labels_per_request)]
         semaphore = asyncio.Semaphore(self.concurrency)
         failure: dict[str, Any] | None = None
+        requests = [0]
 
         async def ask(chunk: list[PlanLabel], may_split: bool) -> None:
             nonlocal failure
             if failure is not None:
                 return
             async with semaphore:
-                result = await ai_service.read_plan_labels(page_png, [
-                    {"i": label.index, "s": label.text, "x": round(label.x, 4), "y": round(label.y, 4),
-                     "r": 1 if label.vertical else 0} for label in chunk])
+                requests[0] += 1
+                payload = [{"i": label.index, "s": label.text, "x": round(label.x, 4), "y": round(label.y, 4),
+                            "r": 1 if label.vertical else 0} for label in chunk]
+                if recheck:
+                    result = await ai_service.read_plan_labels(page_png, payload, recheck=True)
+                else:
+                    result = await ai_service.read_plan_labels(page_png, payload)
             if not result.get("success"):
                 if result.get("error_code") == "E_AI_TRUNCATED" and may_split and len(chunk) >= 20:
                     half = len(chunk) // 2
@@ -310,19 +369,27 @@ class LabelAnchoredExtractionService:
                     answers[item["i"]] = item
             done[0] += len(chunk)
             if progress is not None:
-                await progress.report("AI_EXTRACT", 15 + int(28 * done[0] / max(total, 1)),
-                                      f"AIが図面の符号 {done[0]}/{total} 個の位置を読んでいます")
+                if recheck:
+                    await progress.report("AI_EXTRACT", 44, f"AIが位置の合わなかった符号 {done[0]}/{total} 個を読み直しています")
+                else:
+                    await progress.report("AI_EXTRACT", 15 + int(28 * done[0] / max(total, 1)),
+                                          f"AIが図面の符号 {done[0]}/{total} 個の位置を読んでいます")
 
         await asyncio.gather(*(ask(chunk, True) for chunk in chunks))
-        return answers, failure
+        return answers, failure, requests[0]
 
     # ------------------------------------------------------------------ 本体
     async def extract(
         self, page_png: bytes, image_size: tuple[int, int], words: list[dict[str, Any]],
         labels: list[PlanLabel], label_stats: dict[str, Any], ai_service: Any, project_id: UUID,
-        progress: Any | None = None,
+        progress: Any | None = None, column_marks: dict[str, str] | None = None,
+        steel_symbols: set[str] | None = None,
     ) -> dict[str, Any]:
-        """1 頁を読み、従来の読取と同じ形で返す（DB には触らない）"""
+        """1 頁を読み、従来の読取と同じ形で返す（DB には触らない）
+
+        column_marks: 柱の符号の図から取り出した「通り芯の交点 → 柱の符号」。あれば柱の名前に使う。
+        steel_symbols: 符号表で鉄骨の部材になっている符号（正規化済み）。その符号の柱は型枠の対象外として部材にしない。
+        """
         logger.info("符号の一覧を使う読取: project=%s 符号=%d", project_id, len(labels))
         if progress is not None:
             await progress.report("AI_EXTRACT", 12, "AIが通り芯と柱の位置を読んでいます")
@@ -341,9 +408,27 @@ class LabelAnchoredExtractionService:
         labels = [label for label in all_labels
                   if label.schedule_type is not None or normalize_symbol(label.symbol) not in grid_names]
         done = [0]
-        answers, failure = await self._read_labels(ai_service, page_png, labels, progress, len(labels), done)
+        answers, failure, label_requests = await self._read_labels(
+            ai_service, page_png, labels, progress, len(labels), done)
         if failure is not None:
             return _failure(failure.get("error_code") or "E_AI_PARSE", failure.get("error"))
+        # 点検: 答えた位置が、符号の文字の位置（PDF の文字。正確）と合うか。合わない符号と読めなかった符号だけ、
+        # もう一度だけ聞く（一覧が短いと 1 つずつを確かめやすい）。読み直しても合わない符号は部材にしない
+        suspects = [label for label in labels
+                    if self._answer_state(label, answers.get(label.index), image_size) in ("unread", "mismatch")]
+        recheck_fixed = 0
+        if suspects:
+            again, recheck_failure, recheck_requests = await self._read_labels(
+                ai_service, page_png, suspects, progress, len(suspects), [0], recheck=True)
+            label_requests += recheck_requests
+            if recheck_failure is None:
+                for label in suspects:
+                    if self._answer_state(label, again.get(label.index), image_size) in ("member", "not_member"):
+                        answers[label.index] = again[label.index]
+                        recheck_fixed += 1
+            else:
+                # 読み直しの失敗で頁を失敗にしない（最初の答えは残っている。合わない符号は部材にせず件数に出す）
+                logger.warning("符号の読み直しに失敗: %s", recheck_failure.get("error_code"))
         grid = self.grid_lines(x_pixels, y_pixels, words, image_size)
         if grid is None:
             return _failure("E_LABEL_READING_SCALE")
@@ -362,6 +447,8 @@ class LabelAnchoredExtractionService:
         y_by_label = {normalize_symbol(line.label): line for line in y_lines}
         columns: list[dict[str, Any]] = []
         seen_columns: set[tuple[str, str]] = set()
+        steel_columns: list[str] = []
+        steel_symbols = steel_symbols or set()
         for item in layout.get("columns") or []:
             if not isinstance(item, dict):
                 continue
@@ -371,17 +458,32 @@ class LabelAnchoredExtractionService:
                 continue
             seen_columns.add((gx.label, gy.label))
             half = 0.006
+            mark = column_mark(column_marks, gx.label, gy.label)
+            if mark and normalize_symbol(mark) in steel_symbols:
+                # 柱の符号の図で鉄骨の柱になっている交点。型枠の対象外（件数と符号を返す）
+                steel_columns.append(mark)
+                continue
             columns.append({
-                "type": "COL", "name": "C", "width": None, "depth": None, "height": None,
+                "type": "COL", "name": mark or UNNAMED_COLUMN, "width": None, "depth": None, "height": None,
                 "grid_x": gx.label, "grid_y": gy.label, "grid_location": f"{gx.label}-{gy.label}",
                 "_x": gx.position, "_y": gy.position, "confidence": 0.5,
                 "bbox_2d": [max(0.0, gx.pixel / width_px - half), max(0.0, gy.pixel / height_px - half),
                             min(1.0, gx.pixel / width_px + half), min(1.0, gy.pixel / height_px + half)],
-                "input_evidence": {"source_text": None, "unresolved_fields": ["name"],
+                "input_evidence": {"source_text": f"{mark}（柱の符号の図）" if mark else None,
+                                   "unresolved_fields": [] if mark else ["name"],
                                    "placement": {"grid_x": gx.label, "grid_y": gy.label}},
             })
         if not columns:
             return _failure("E_LABEL_READING_NO_COLUMNS")
+        # 柱の符号の図にはあるのに、この伏図の読取では柱にならなかった交点（この階に無い柱か、読み落とし）。
+        # 伏図の通り芯にある交点だけを数える（符号の図の方が広い時に、関係の無い交点を数えない）
+        columns_only_in_key: list[str] = []
+        for key in sorted(column_marks or {}):
+            key_x, _, key_y = key.partition("/")
+            gx, gy = x_by_label.get(normalize_symbol(key_x)), y_by_label.get(normalize_symbol(key_y))
+            if gx is not None and gy is not None and (gx.label, gy.label) not in seen_columns:
+                columns_only_in_key.append(f"{gx.label}-{gy.label}")
+        unnamed_columns = [c["grid_location"] for c in columns if "name" in c["input_evidence"]["unresolved_fields"]]
         anchor = min(columns, key=lambda c: (round(c["_y"], 3), -c["_x"]))
         anchor["is_anchor"] = True
         anchor_x, anchor_y = anchor["_x"], anchor["_y"]
@@ -389,30 +491,25 @@ class LabelAnchoredExtractionService:
         # --- 符号つきの部材 ---
         members: list[dict[str, Any]] = []
         not_member: list[str] = []
-        unplaced: list[str] = []
+        unplaced: list[PlanLabel] = []
+        mismatched = 0
         unknown_symbols: set[str] = set()
         for label in labels:
             answer = answers.get(label.index)
-            kind = str((answer or {}).get("t") or "").upper()
-            if answer is None or kind in ("UNK", ""):
-                unplaced.append(label.text)
-                continue
-            if kind in ("NOT", "STL"):
+            state = self._answer_state(label, answer, image_size)
+            if state == "not_member":
+                # 通り芯・凡例・鉄骨のほか、柱・基礎の符号（柱の位置は通り芯の交点の読取で扱う）
                 not_member.append(label.text)
                 continue
-            member_type = label.schedule_type if label.schedule_type in _TYPES_FROM_SCHEDULE else None
-            if member_type is None:
-                member_type = _AI_KIND_TO_TYPE.get(kind)
-                if label.schedule_type is None:
-                    unknown_symbols.add(label.symbol)
-            if member_type is None or member_type in ("COL", "FND"):
-                # 柱・基礎の符号は、柱の位置（通り芯の交点）の読取で扱う。ここでは部材にしない
-                not_member.append(label.text)
+            if state != "member":
+                mismatched += state == "mismatch"
+                unplaced.append(label)
                 continue
+            kind = str(answer.get("t") or "").upper()
+            member_type = self._member_type(label, kind)
+            if label.schedule_type is None:
+                unknown_symbols.add(label.symbol)
             a, b = self._point(answer.get("a")), self._point(answer.get("b"))
-            if a is None or b is None:
-                unplaced.append(label.text)
-                continue
             ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
             base = {
                 "type": member_type, "name": label.symbol, "width": None, "depth": None, "height": None,
@@ -425,7 +522,7 @@ class LabelAnchoredExtractionService:
                 left, right = sorted((world_x(ax), world_x(bx)))
                 low, high = sorted((world_y(ay), world_y(by)))
                 if right - left < 0.05 or high - low < 0.05:
-                    unplaced.append(label.text)
+                    unplaced.append(label)
                     continue
                 base.update({
                     "width": round(right - left, 3), "depth": round(high - low, 3),
@@ -444,7 +541,7 @@ class LabelAnchoredExtractionService:
                 start, end, across = sorted((ay, by))[0], sorted((ay, by))[1], (ax + bx) / 2
                 to_world_along, to_world_across = world_y, world_x
             if end - start < tolerance:
-                unplaced.append(label.text)
+                unplaced.append(label)
                 continue
             on_line = self._snap(across, across_lines, tolerance)
             first, last = self._snap(start, along_lines, tolerance), self._snap(end, along_lines, tolerance)
@@ -491,10 +588,17 @@ class LabelAnchoredExtractionService:
             **label_stats,
             "labels": len(labels), "grid_labels_dropped": len(all_labels) - len(labels),
             "answered": len(answers), "members": len(members), "columns": len(columns),
+            "columns_without_symbol": len(unnamed_columns), "columns_without_symbol_at": unnamed_columns[:50],
+            "column_key_used": bool(column_marks),
+            "steel_columns": len(steel_columns), "steel_column_symbols": sorted(set(steel_columns)),
+            "columns_only_in_key": len(columns_only_in_key), "columns_only_in_key_at": columns_only_in_key[:50],
             "not_member": len(not_member), "unplaced": len(unplaced),
-            "unplaced_symbols": sorted(set(unplaced))[:50],
+            "unplaced_symbols": sorted({label.text for label in unplaced})[:50],
+            # 置けなかった符号の文字の位置（頁に対する割合）。人が図面のどこを見ればよいかを示す
+            "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
+            "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
-            "requests": 1 + math.ceil(len(labels) / self.labels_per_request),
+            "requests": 1 + label_requests,
             **grid_info,
         }
         logger.info("符号の一覧を使う読取の結果: %s", {k: v for k, v in reading.items() if not isinstance(v, list)})

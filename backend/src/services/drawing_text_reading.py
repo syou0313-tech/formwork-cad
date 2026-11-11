@@ -1,0 +1,255 @@
+"""図面の文字（PDF に入っている文字と位置）だけから決まることを読む（2026-11-11）。AI は使わない。
+
+- 頁の役割と階: 図枠の「図名」の欄（「2階伏図」「柱リスト」「柱芯線図」など）から決める。
+  それまでは 1 頁ずつ画像を AI へ送って判定していた（71 頁の構造図で 71 要求）。
+- 階の高さの候補: 伏図の注記（「2FL=1FL+5,000」など）から、1FL を 0 とした高さを出す。
+- 柱の符号: 柱の符号の図（柱芯線図）の文字から、通り芯の交点ごとの柱の符号を取り出す。
+  伏図には柱の符号が書かれていないので、伏図の読取で柱の名前に使う。
+
+文字の層が無い図面（スキャン・画像）では何も返さない（呼び出し側は従来の AI の判定へ進む）。
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+from src.services.member_schedule_service import normalize_symbol
+
+# 頁の役割（頁の判定の答えと同じ語。COLUMN_KEY は柱の符号の図）
+ROLE_PLAN, ROLE_SCHEDULE, ROLE_COLUMN_KEY = "FLOOR_PLAN", "SCHEDULE", "COLUMN_KEY"
+ROLE_SECTION, ROLE_DETAIL, ROLE_NOTES, ROLE_OTHER = "SECTION", "DETAIL", "COVER_OR_NOTES", "OTHER"
+
+_TITLE_LABELS = {"図名", "図面名称", "図面名", "名称", "TITLE", "DRAWINGTITLE"}
+_FLOOR_IN_TITLE = re.compile(r"(基礎|ピット階|PHR?階|R階|屋上階|屋根|B\d{1,2}階|\d{1,2}階)")
+# 「2FL=1FL+5,000」。数は 3 桁区切り（5,000）か、区切りなしの 3〜5 桁（4500）
+_LEVEL_NOTE = re.compile(r"([0-9A-Z]{1,3})FL\s*=\s*([0-9A-Z]{1,3})FL\s*([+\-])\s*(\d{1,3}(?:,\d{3})+|\d{3,5})")
+_COLUMN_SYMBOL = re.compile(r"^S?C\d{1,3}[A-Za-z]{0,2}$")
+_GRID_LABEL = re.compile(r"^([^\d\s]{0,3}?)(\d{1,3})([A-Za-z]?)$")
+
+
+def _norm(text: Any) -> str:
+    return unicodedata.normalize("NFKC", str(text or "")).strip()
+
+
+def _tokens(words: list[dict[str, Any]]) -> list[tuple[str, float, float, float, float]]:
+    """(文字, 中心 x, 中心 y, 幅, 高さ)。座標は頁に対する割合"""
+    result = []
+    for word in words or []:
+        text, box = _norm(word.get("text")), word.get("bbox_2d")
+        if text and isinstance(box, (list, tuple)) and len(box) == 4:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            result.append((text, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0))
+    return result
+
+
+# ---------------------------------------------------------------------------- 頁の役割と階
+def page_title(words: list[dict[str, Any]]) -> str | None:
+    """図枠の「図名」の欄の文字。見つからなければ None。
+
+    図枠は頁の下か右の帯にある。「図名」（「図」「名」に分かれて入っていることが多い）の右隣で、
+    同じ行にある文字を図名とする。
+    """
+    tokens = _tokens(words)
+    anchors = []
+    for text, x, y, _, _ in tokens:
+        if y < 0.80 and x < 0.80:
+            continue
+        compact = text.replace(" ", "").upper()
+        if compact in _TITLE_LABELS:
+            anchors.append((x, y))
+        elif compact == "名" and any(t == "図" and abs(ty - y) < 0.006 and 0 < x - tx < 0.03 for t, tx, ty, _, _ in tokens):
+            anchors.append((x, y))
+    for ax, ay in anchors:
+        cell = sorted((x, text) for text, x, y, _, _ in tokens
+                      if abs(y - ay) <= 0.012 and ax + 0.01 < x < ax + 0.20
+                      and text.replace(" ", "") not in ("縮尺", "SCALE", "図", "名"))
+        # 図名の欄の右には縮尺の欄が続く。縮尺の文字（A1:1/200 など）より左だけを図名にする
+        parts = []
+        for _, text in cell:
+            if re.search(r"1\s*[/:：]\s*\d{2,4}|^A\d[:：]", text):
+                break
+            parts.append(text)
+        title = "".join(parts).strip()
+        if title:
+            return title[:80]
+    return None
+
+
+def classify_title(title: str | None) -> tuple[str | None, str | None]:
+    """図名 → （頁の役割, 階の表記）。図名から決まらなければ役割は None（AI の判定へ）"""
+    if not title:
+        return None, None
+    text = title.replace(" ", "")
+    if "図面リスト" in text or re.search(r"仕様書|特記|標準図|案内図|概要|ボーリング|柱状図|地質", text):
+        return ROLE_NOTES, None
+    if re.search(r"柱芯線図|柱符号図|柱心線図|柱配置図", text):
+        return ROLE_COLUMN_KEY, None
+    if "リスト" in text or re.search(r"断面表|部材表", text):
+        return ROLE_SCHEDULE, None
+    if "伏図" in text:
+        if re.search(r"スリーブ|地盤改良|杭|天井|配線|設備", text):
+            return ROLE_OTHER, None
+        match = _FLOOR_IN_TITLE.search(text)
+        return ROLE_PLAN, floor_label(match.group(1)) if match else None
+    if re.search(r"軸組図|断面図|矩計", text):
+        return ROLE_SECTION, None
+    if re.search(r"詳細図|配筋図|配線図|キープラン|架構図", text):
+        return ROLE_DETAIL, None
+    return None, None
+
+
+def floor_label(text: str) -> str:
+    """図名の階の表記 → 階の名前（"2階" → "2F"、"R階" → "RF"、"基礎" はそのまま）"""
+    value = _norm(text)
+    if value in ("基礎", "ピット階"):
+        return "基礎" if value == "基礎" else "ピット"
+    if value in ("屋上階", "屋根"):
+        return "RF"
+    return value.replace("階", "F")
+
+
+def _lines(tokens) -> list[str]:
+    """同じ行で隣り合う文字を、左から順につなぐ（注記は語ごとに分かれて入っているので、行に戻してから読む）。
+
+    同じ高さでも離れている文字（別の段の注記・図の中の文字）はつながない。
+    """
+    rows: list[list[tuple[float, float, float, str]]] = []   # (左端, 右端, y, 文字)
+    for text, x, y, width, height in sorted(tokens, key=lambda item: (item[2], item[1])):
+        entry = (x - width / 2, x + width / 2, y, text)
+        if rows and abs(rows[-1][-1][2] - y) <= max(0.003, height * 0.6):
+            rows[-1].append(entry)
+        else:
+            rows.append([entry])
+    lines: list[str] = []
+    for row in rows:
+        row.sort()
+        current, right = row[0][3], row[0][1]
+        for left, end, _, text in row[1:]:
+            if left - right > 0.012:
+                lines.append(current)
+                current = text
+            else:
+                current += text
+            right = end
+        lines.append(current)
+    return lines
+
+
+def level_notes(words: list[dict[str, Any]]) -> dict[str, tuple[str, float, str]]:
+    """伏図の注記の「2FL=1FL+5,000」を読む → {"2F": ("1F", 5.0, "2FL=1FL+5,000")}"""
+    found: dict[str, tuple[str, float, str]] = {}
+    for text in _lines(_tokens(words)):
+        for match in _LEVEL_NOTE.finditer(text.replace(" ", "").upper()):
+            upper, lower, sign, amount = match.groups()
+            offset = float(amount.replace(",", "")) / 1000.0 * (1 if sign == "+" else -1)
+            found.setdefault(f"{upper}F", (f"{lower}F", offset, match.group(0)))
+    return found
+
+
+def floor_elevations(notes: dict[str, tuple[str, float, str]], base: str = "1F") -> dict[str, float]:
+    """注記をたどって、base（1F）を 0 とした各階の高さを出す。たどれない階は入れない（推測しない）"""
+    elevations = {base: 0.0}
+    changed = True
+    while changed:
+        changed = False
+        for upper, (lower, offset, _) in notes.items():
+            if upper not in elevations and lower in elevations:
+                elevations[upper] = round(elevations[lower] + offset, 4)
+                changed = True
+    return elevations
+
+
+# ---------------------------------------------------------------------------- 柱の符号の図
+def _axis_labels(tokens, column_symbols: set[str]) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+    """通り芯の記号の並びを探す。横一列に並ぶ別々の記号（X の線）と、縦一列に並ぶ別々の記号（Y の線）"""
+    candidates = [(text, x, y) for text, x, y, _, _ in tokens
+                  if _GRID_LABEL.match(text) and normalize_symbol(text) not in column_symbols
+                  and not _COLUMN_SYMBOL.match(text)]
+
+    def best_line(along: int, across: int) -> list[tuple[str, float]]:
+        best: list[tuple[str, float]] = []
+        ordered = sorted(candidates, key=lambda item: item[across])
+        start = 0
+        for end in range(len(ordered)):
+            while ordered[end][across] - ordered[start][across] > 0.008:
+                start += 1
+            group: dict[str, float] = {}
+            for text, x, y in ordered[start:end + 1]:
+                group.setdefault(text, (x, y)[along - 1])
+            if len(group) > len(best):
+                best = sorted(group.items(), key=lambda kv: kv[1])
+        return best if len(best) >= 2 else []
+
+    return best_line(1, 2), best_line(2, 1)
+
+
+def read_column_key(words: list[dict[str, Any]], schedule_types: dict[str, set[str]] | None = None) -> dict[str, Any] | None:
+    """柱の符号の図の文字から、通り芯の交点ごとの柱の符号を取り出す。
+
+    戻り値: {"marks": {"XA1/YA7": "C1", ...}, "grid_x": [...], "grid_y": [...],
+             "unassigned": [交点に割り当てられなかった符号], "conflicts": [1 つの交点に別の符号が重なった所]}
+    通り芯の並びが見つからない・柱の符号が無い時は None。
+
+    柱の符号とみなす文字: 符号表で柱になっている符号、または柱の符号の形（C1・C1A・SC1 など）の 1 語。
+    鉄骨の柱（符号表で鉄骨）もそのまま返す。型枠の対象にするかは、使う側が符号表で決める
+    （ここで落とすと、伏図の読取がその交点の柱を「符号の無い RC の柱」として入れてしまう）。
+    """
+    schedule_types = schedule_types or {}
+    column_symbols = {symbol for symbol, types in schedule_types.items() if "COL" in types}
+    tokens = _tokens(words)
+    x_labels, y_labels = _axis_labels(tokens, column_symbols)
+    if len(x_labels) < 2 or len(y_labels) < 2:
+        return None
+    columns = [(text, x, y) for text, x, y, _, _ in tokens
+               if normalize_symbol(text) in column_symbols or _COLUMN_SYMBOL.match(text)]
+    if not columns:
+        return None
+
+    def nearest(lines: list[tuple[str, float]], value: float) -> tuple[str, float] | None:
+        """文字を割り当てる通り芯。両隣の通り芯の間隔の、近い側 45% に入っている時だけ（どちらとも言えない所は割り当てない）。
+
+        通り芯の並びの外側にある文字（凡例・注記の中の符号）は、端の通り芯から隣の間隔の 45% までに限る。
+        限らないと、図の外の凡例の「C1」が端の交点の柱として入る。
+        """
+        ordered = sorted(lines, key=lambda item: item[1])
+        below = [item for item in ordered if item[1] <= value]
+        above = [item for item in ordered if item[1] > value]
+        if below and above:
+            low, high = below[-1], above[0]
+            pick = low if value - low[1] <= high[1] - value else high
+            return pick if abs(pick[1] - value) <= 0.45 * (high[1] - low[1]) else None
+        edge, neighbour = (ordered[0], ordered[1]) if not below else (ordered[-1], ordered[-2])
+        return edge if abs(edge[1] - value) <= 0.45 * abs(neighbour[1] - edge[1]) else None
+
+    marks: dict[str, str] = {}
+    conflicts: list[dict[str, Any]] = []
+    unassigned: list[str] = []
+    for text, x, y in columns:
+        nearest_x, nearest_y = nearest(x_labels, x), nearest(y_labels, y)
+        if nearest_x is None or nearest_y is None:
+            unassigned.append(text)
+            continue
+        key = f"{nearest_x[0]}/{nearest_y[0]}"
+        if key in marks and marks[key] != text:
+            conflicts.append({"at": key, "symbols": sorted({marks[key], text})})
+            continue
+        marks[key] = text
+    for conflict in conflicts:
+        marks.pop(conflict["at"], None)
+    if not marks:
+        return None
+    return {"marks": marks, "grid_x": [label for label, _ in x_labels], "grid_y": [label for label, _ in y_labels],
+            "unassigned": sorted(set(unassigned)), "conflicts": conflicts}
+
+
+def column_mark(marks: dict[str, str] | None, grid_x: str, grid_y: str) -> str | None:
+    """通り芯の交点の柱の符号。記号の表記の揺れ（全角・空白・ハイフン）は寄せて引く"""
+    if not marks:
+        return None
+    wanted = (normalize_symbol(grid_x), normalize_symbol(grid_y))
+    for key, symbol in marks.items():
+        gx, _, gy = key.partition("/")
+        if (normalize_symbol(gx), normalize_symbol(gy)) == wanted:
+            return symbol
+    return None

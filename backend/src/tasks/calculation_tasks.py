@@ -938,6 +938,11 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
     from src.services.ai_vision_service import AIVisionService
     from src.services.drawing_preprocess_service import DrawingPreprocessService
     from src.services.drawing_service import DrawingService
+    from src.services.drawing_text_reading import (
+        ROLE_PLAN, classify_title, floor_elevations, page_title,
+    )
+    from src.services.drawing_text_reading import level_notes as read_level_notes
+    from src.services.import_pipeline_service import ImportPipelineService
     from src.services.settings_service import SettingsService
     from src.services.task_progress import TaskProgressReporter
 
@@ -984,11 +989,24 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
             # TIFF も複数ページを持てるため、MIME ではなく保管時に検証した
             # Drawing.page_count を正典にする。
             pages: list[dict] = []
+            level_notes_found: dict = {}
             for p in range(1, page_count + 1):
                 await reporter.report(
                     "CLASSIFY", 5 + int(p / page_count * 90),
                     f"{p}/{page_count}頁目の種類を判定しています",
                     extra={"current_page": p, "total_pages": page_count, "pages": pages})
+                # 図面に文字が入っていれば、図枠の図名（「2階伏図」「柱リスト」など）で決める。
+                # AI へ画像を送らずに済み、すぐ終わる。図名から決まらない頁だけ AI に判定させる
+                words = await asyncio.to_thread(
+                    ImportPipelineService._extract_pdf_text_evidence, content, p)
+                title = page_title(words) if words else None
+                title_role, title_floor = classify_title(title)
+                if title_role is not None:
+                    if title_role == ROLE_PLAN:
+                        level_notes_found.update(read_level_notes(words))
+                    pages.append({"page": p, "role": title_role, "title": title, "floor_label": title_floor,
+                                  "confidence": 0.95, "ok": True, "source": "title_text"})
+                    continue
                 png, mime, _meta = await asyncio.to_thread(
                     DrawingPreprocessService.prepare_image,
                     content,
@@ -1014,6 +1032,16 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                     entry["error"] = res.get("error") or "AIが頁の種類を判定できませんでした"
                     logger.warning(f"頁{p}の種類を判定できませんでした: {res.get('error')}")
                 pages.append(entry)
+
+            # 伏図の注記（「2FL=1FL+5,000」など）から、1FL を 0 とした階の高さの候補を添える。
+            # たどれない階には入れない（推測しない）。取込の案内画面が、階を作る時の初期値に使う
+            elevations = floor_elevations(level_notes_found)
+            for entry in pages:
+                label = entry.get("floor_label")
+                if entry.get("role") == ROLE_PLAN and label in elevations:
+                    entry["floor_elevation"] = elevations[label]
+                    if label in level_notes_found:
+                        entry["floor_elevation_note"] = level_notes_found[label][2]
 
             drawing.page_roles = pages
             # 判定できなかった頁を「成功」で包まない。伏図が1頁落ちると階まるごと
