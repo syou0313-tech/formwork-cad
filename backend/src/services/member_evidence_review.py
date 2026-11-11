@@ -25,8 +25,15 @@ _TYPED_LEVEL = {"level.reference", "level.datum", "level.value_m", "level.floor_
 # その階の数量が 1 つも出なかった（実測）。
 _ASSUMED_LEVEL = {"level.assumed", "level.special"}
 # 符号が読めなかった部材に入れる仮の名前（label_anchored_extraction_service の UNNAMED_*）。
-# 人が符号を入れれば解決する
+# 人が符号を入れれば解決する。符号の一覧を使う伏図の読取で読んだ部材だけの扱い
+# （従来の読み方で AI が「符号を読めなかった」と書いた部材は、今までどおり根拠の登録が要る）
 _PLACEHOLDER_NAMES = {"", "符号未入力"}
+# 高さが決まらなかった部材に取込が付ける「中心の高さ」の項目（import_pipeline_service）。
+# 符号の一覧を使う伏図の読取で読んだ部材では、上の高さの項目と同じく、人が読取確認で高さを入れて
+# 保存済みの中心と一致した時に解決する。2026-11-11: 高さの決まりが読めなかった梁（level.special）に
+# 高さを入れても、この項目だけが「1 件ずつ根拠の登録が要る項目」に残り、まとめての確認が通らなかった（実測 12 本）。
+# 従来の読み方の部材では、今までどおり根拠の登録が要る
+_CENTER_LEVEL = "level.center"
 # 符号の一覧を使う伏図の読取（reading_observation.source.mode == "label"）で読んだ部材の寸法の項目。
 # この読み方では、寸法は伏図に書かれていない（読み落としではない）。断面は符号表、長さは通り芯と梁の区画、
 # 柱・壁の高さは階の高さから入る。値が入っていて、人が読取確認で寸法を確かめた時（dimensions_checked）に解決する。
@@ -72,6 +79,11 @@ def evidence_issues(member) -> list[dict]:
             "name": "符号が入っていません。図面で確かめて入力してください",
             "level.assumed": "高さの基準が既定値のままです。読取確認で高さを確かめてください",
             "level.special": "高さの決まりが図面から読めていません。読取確認で高さを入れてください",
+            "level.reference": "高さの基準（天端・下端・中心）の読取根拠",
+            "level.datum": "標高の起点の読取根拠",
+            "level.value_m": "標高の値の読取根拠",
+            "level.center": "中心の高さの読取根拠",
+            "level.floor_conversion": "絶対標高から階基準への換算の根拠",
             "width": "幅の読取根拠",
             "depth": "奥行・平面のもう一辺の読取根拠",
             "height": "高さの読取根拠",
@@ -100,10 +112,10 @@ def evidence_issues(member) -> list[dict]:
             checked = review.get("dimensions_checked") is True and (
                 code != "dimensions.basis" or review.get("basis") in ("design", "shop"))
             return True, checked and all(_positive(_value(member, key)) for key in keys)
-        if code == "name":
+        if label_reading and code == "name":
             name = _value(member, "name")
             return True, isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
-        if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL:
+        if code in _TYPED_LEVEL or code in _ASSUMED_LEVEL or (label_reading and code == _CENTER_LEVEL):
             from src.services.member_input_review import review_center_z
 
             center = review_center_z(review, _value(member, "height"))
