@@ -129,3 +129,80 @@ async def test_align_new_members_translates_only_the_new_members(async_db_sessio
     # もう一度かけても動かない
     again = await align_new_members(db, project.id, upper.id, new_ids)
     assert again["moved"] == 0 and again["axes"]["X"]["status"] == "aligned"
+
+
+# ---------------------------------------------------------------- 取込の経路（読取は合成の結果に差し替える）
+def _reading(lines_x, columns):
+    """伏図 1 枚の読取の結果。lines_x: [(通り芯の名前, その頁での位置)]。columns: [(通り芯 X, 通り芯 Y)]。先頭が位置の基準の柱
+
+    取込は、通り芯で決まる位置を「頁の通り芯の位置 − 位置の基準の柱の通り芯の位置」から出す
+    （import_reading_adoption.relative_from_grid）。頁の通り芯の位置は、その頁の左端の通り芯が 0。
+    """
+    x_of = dict(lines_x)
+    y_of = {"Y1": 0.0, "Y2": 6.0}
+    anchor_x, anchor_y = x_of[columns[0][0]], y_of[columns[0][1]]
+    members = [{"type": "COL", "name": "C1", "width": 0.8, "depth": 0.8, "height": 4.5,
+                "is_anchor": index == 0, "relative_x": x_of[grid_x] - anchor_x, "relative_y": y_of[grid_y] - anchor_y,
+                "pickup_order": index + 1, "confidence": 1.0, "grid_x": grid_x, "grid_y": grid_y,
+                "bbox_2d": [0.1 + 0.1 * index, 0.2, 0.15 + 0.1 * index, 0.25]}
+               for index, (grid_x, grid_y) in enumerate(columns)]
+    positions = [position for _, position in lines_x]
+    return {"success": True, "members": members,
+            "building_dimensions": {
+                "width": max(positions) - min(positions), "depth": 6.0,
+                "grid_spacings_x": [b - a for a, b in zip(positions, positions[1:])], "grid_spacings_y": [6.0],
+                "grid_labels_x": [{"label": label, "position": position} for label, position in lines_x],
+                "grid_labels_y": [{"label": label, "position": position} for label, position in y_of.items()]},
+            "scale_info": {"unit": "mm", "scale": "1/100"}}
+
+
+async def test_import_aligns_an_upper_floor_whose_anchor_sits_on_another_grid_line(
+        async_db_session, test_organization, test_user, monkeypatch):
+    from src.services.ai_vision_service import AIVisionService
+    from src.services.import_pipeline_service import ImportPipelineService
+
+    db = async_db_session
+    project = Project(id=uuid4(), name="階の位置（取込）", created_by=test_user.id, organization_id=test_organization.id)
+    lower = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=5.0)
+    upper = Floor(id=uuid4(), project_id=project.id, name="3F", elevation=9.5)
+    db.add_all([project, lower, upper])
+    await db.commit()
+
+    readings = [
+        # 2 階伏図: X1〜X3（7m 間隔）。位置の基準の柱は X1-Y1
+        _reading([("X1", 0.0), ("X2", 7.0), ("X3", 14.0)],
+                 [("X1", "Y1"), ("X2", "Y1"), ("X3", "Y1"), ("X1", "Y2"), ("X2", "Y2"), ("X3", "Y2")]),
+        # 3 階伏図: 建物が小さく X1 が無い。頁の左端は X2（X2 が 0）。位置の基準の柱は X2-Y1
+        _reading([("X2", 0.0), ("X3", 7.0)], [("X2", "Y1"), ("X3", "Y1"), ("X2", "Y2"), ("X3", "Y2")]),
+    ]
+    monkeypatch.setattr(AIVisionService, "mock_extraction", lambda self: readings.pop(0))
+
+    first = await ImportPipelineService.run_import_pipeline(
+        db=db, project_id=project.id, image_data=b"", floor_id=lower.id, use_mock=True,
+        mode="replace", run_calculation=False)
+    assert first["status"] == "SUCCESS", first
+    assert not [w for w in first["warnings"] if w["code"].startswith("W_FLOOR_ORIGIN")]     # 最初の頁は動かさない
+
+    second = await ImportPipelineService.run_import_pipeline(
+        db=db, project_id=project.id, image_data=b"", floor_id=upper.id, use_mock=True,
+        mode="replace", run_calculation=False)
+    assert second["status"] == "SUCCESS", second
+    rows = (await db.execute(text("""
+        SELECT f.name AS floor, m.ai_extracted -> 'input_evidence' -> 'placement' ->> 'grid_x' AS grid_x,
+               round(m.pos_x::numeric, 3) AS x, m.is_anchor
+        FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid ORDER BY f.name, m.pos_x
+    """), {"pid": project.id})).fetchall()
+    seen = [(item.floor, item.grid_x, None if item.x is None else float(item.x), item.is_anchor) for item in rows]
+    aligned = [w for w in second["warnings"] if w["code"] == "W_FLOOR_ORIGIN_ALIGNED"]
+    assert len(aligned) == 1, ([w["code"] for w in second["warnings"]], seen)
+    assert aligned[0]["detail"]["dx"] == 7.0 and aligned[0]["detail"]["dy"] == 0.0 and aligned[0]["detail"]["moved"] == 4
+    assert "X +7.000 m" in aligned[0]["message"]
+
+    expected = {"X1": 0.0, "X2": 7.0, "X3": 14.0}
+    assert len(rows) == 10
+    for item in rows:
+        # 同じ名前の通り芯は、どの階でも同じ位置（輪郭は積算の時に作るので、この時点ではまだ無い。
+        # 輪郭の平行移動は、上の DB の試験で確かめている）
+        assert float(item.x) == expected[item.grid_x], seen
+    assert sum(1 for item in rows if item.floor == "2F" and item.is_anchor) == 1      # 動かしていない階の印は残る
+    assert not [item for item in rows if item.floor == "3F" and item.is_anchor]       # 動かした階の印は外れる
