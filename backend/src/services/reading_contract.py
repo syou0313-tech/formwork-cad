@@ -96,7 +96,9 @@ def reading_observation(member: dict, *, drawing_id: str | None,
         if f"field_readings.{key}.conflict" in value_issues or key in conflicts:
             status = "conflicting"
         fields[key] = {"value": value, "unit": unit, "status": status,
-                       "origin": "derived" if extraction_mode == "tiled" and key in ("relative_x", "relative_y") else "ai",
+                       # 分割読取と、符号の一覧を使う読取（label）は、位置を通り芯から計算している
+                       "origin": ("derived" if extraction_mode in ("tiled", "label")
+                                  and key in ("relative_x", "relative_y") else "ai"),
                        "axis": next(iter(axes)) if len(axes) == 1 and "unknown" not in axes else None,
                        "candidates": candidates}
     keys = ("type", "name", "direction", "grid_x", "grid_y", "from_grid", "to_grid", "grid_location",
@@ -108,7 +110,8 @@ def reading_observation(member: dict, *, drawing_id: str | None,
                    "format": source_format, "mode": extraction_mode,
                    "bbox_2d": deepcopy(member.get("bbox_2d")), "bbox_space": "page_normalized",
                    "bbox_origin": "tile_union" if extraction_mode == "tiled" else "ai",
-                   "coordinate_derivation": "canonical_grid_and_anchor_rebase" if extraction_mode == "tiled" else None},
+                   "coordinate_derivation": {"tiled": "canonical_grid_and_anchor_rebase",
+                                             "label": "grid_dimension_text_and_ai_endpoints"}.get(extraction_mode)},
         "member": {"name": member.get("name"), "type": member.get("type")},
         "fields": fields,
         "field_evidence_issues": value_issues,

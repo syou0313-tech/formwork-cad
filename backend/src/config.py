@@ -83,6 +83,15 @@ class Settings(BaseSettings):
     # Celery は処理ごとの「上限なし」を指定できない（None は全体の既定 5 分へ戻る）ので、
     # 実質なしの 24 時間を置く。応答が返らなくなった処理が処理担当の枠を塞ぎ続けないための安全弁でもある。
     IMPORT_TASK_TIME_LIMIT_SECONDS: int = 86400
+    # 符号の一覧を使う伏図の読取（2026-11-11・label_anchored_extraction_service.py）。
+    # 文字の層がある PDF で、符号の候補がこの数以上ある頁だけに使う。従来の読取は 80 部材前後で
+    # 応答が上限に達する（66 部材で上限の 82%・実測）。少ない頁は従来の読取のまま（独立基礎・土間も 1 回で読める）
+    LABEL_READING_ENABLED: bool = True
+    LABEL_READING_MIN_LABELS: int = 90
+    # 1 回に聞く符号の数。271 個を 1 回で聞くと出力が上限の 86% に達した（実測）
+    LABEL_READING_LABELS_PER_REQUEST: int = 150
+    # 同時に送る要求の数
+    LABEL_READING_CONCURRENCY: int = 2
     # AI の応答を受け取っている間、この秒数ごとに経過を進捗へ書く。
     # 画面は進捗が 5 分変わらないと「詰まっている可能性」と表示するので、それより十分短くする。0 以下で止める
     AI_PROGRESS_NOTE_INTERVAL_SECONDS: int = 30

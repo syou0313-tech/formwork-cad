@@ -587,6 +587,83 @@ pickup_order は全部材で通し番号（柱1,2,3... → 大梁n+1,n+2... → 
             return {"success": False, "error": str(e),
                     "page_type": "OTHER", "confidence": 0.0}
 
+    async def read_plan_layout(self, image_data: bytes, mime_type: str = "image/png") -> dict[str, Any]:
+        """伏図 1 頁の通り芯と柱の位置だけを読む（符号の一覧を使う読取。label_anchored_extraction_service）"""
+        system_prompt = """あなたは日本の建築構造図（伏図）を読む構造技術者です。
+渡された画像は伏図 1 枚です。この図の通り芯と、RC の柱の位置だけを答えてください。
+
+座標: 画像の左上が (0,0)、右下が (1,1)。
+
+- grid_x: 縦に引かれた通り芯（左右に並ぶ線）の記号と、その線の画像上の x（px）
+- grid_y: 横に引かれた通り芯（上下に並ぶ線）の記号と、その線の画像上の y（py）
+- columns: RC の柱（通り芯の交点にある、塗りつぶし・ハッチ・太線の四角や丸）がある交点。
+  x に縦の通り芯の記号、y に横の通り芯の記号を入れる
+- 1 枚に複数の図（階段の踊場伏図・庇伏図・部分詳細など）がある時は、いちばん大きい伏図だけを対象にする。
+  小さい図の通り芯や柱は答えない
+- 鉄骨の柱（H 形・鋼管の記号）と間柱は columns に入れない
+- 記号は図面の文字のまま書く。読み取れない通り芯は答えない（推測で足さない）"""
+        line = lambda key: {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {  # noqa: E731
+            "label": {"type": "STRING"}, key: {"type": "NUMBER"}}, "required": ["label", key]}}
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {
+                "grid_x": line("px"), "grid_y": line("py"),
+                "columns": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                    "x": {"type": "STRING"}, "y": {"type": "STRING"}}, "required": ["x", "y"]}},
+            },
+            "required": ["grid_x", "grid_y", "columns"],
+        }
+        try:
+            return await self.gemini.analyze_with_prompt(
+                image_data=image_data, system_prompt=system_prompt,
+                user_prompt="この伏図の通り芯と柱の位置を答えてください。",
+                use_pro=True, response_schema=response_schema, mime_type=mime_type)
+        except Exception as e:
+            logger.exception(f"Unexpected error in read_plan_layout: {e}")
+            return {"success": False, "error": str(e), "error_code": "E_AI_PARSE"}
+
+    async def read_plan_labels(
+        self, image_data: bytes, labels: list[dict[str, Any]], mime_type: str = "image/png",
+    ) -> dict[str, Any]:
+        """図面の符号の一覧（番号・符号・位置）を渡し、番号ごとに種類・向き・両端だけを答えさせる。
+
+        従来の読取（全部材を根拠つきの長い形で 1 回で答えさせる）は、部材の多い伏図で応答が上限に達する。
+        符号と位置は PDF の文字から先に取れるので、AI には「その符号の部材がどこからどこまでか」だけを聞く。
+        """
+        system_prompt = """あなたは日本の建築構造図（伏図）を読む構造技術者です。
+渡された画像は伏図 1 枚です。図面に書かれた部材の符号（梁・床板などの名前）は、CAD の文字から取り出した
+一覧として別に渡します。一覧の各符号について、その符号が指している部材を画像で確かめ、決められた短い形で
+答えてください。
+
+座標: 画像の左上が (0,0)、右下が (1,1)。一覧の x, y は符号の文字の中心。r=1 は縦書き（90 度回した文字）。
+
+- members: 一覧の番号 i ごとに 1 件。一覧に無い部材は足さない
+  - t: GIR=大梁（柱と柱をつなぐ梁。PC 梁・基礎梁も含む）／BEM=小梁（梁と梁をつなぐ梁）／CAN=片持ち梁／
+       SLB=床板（片持ちの床板も含む）／WAL=壁／STL=鉄骨の部材／OTH=その他の部材／
+       NOT=部材の符号ではない（通り芯の記号・凡例・注記・別の小さな図の文字）
+  - d: 梁・壁の延びる向き。X=左右、Y=上下。床板は null
+  - a, b: 梁・壁は両端（柱や梁に取り付く点。梁の芯の上）の位置。床板は、その床板の範囲の左上と右下
+- 図から読み取れないものは t を "UNK"、a と b を null にする。推測で埋めない"""
+        point = {"type": "ARRAY", "items": {"type": "NUMBER"}, "nullable": True}
+        response_schema = {
+            "type": "OBJECT",
+            "properties": {"members": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "i": {"type": "INTEGER"}, "t": {"type": "STRING"},
+                "d": {"type": "STRING", "nullable": True}, "a": point, "b": point,
+            }, "required": ["i", "t"]}}},
+            "required": ["members"],
+        }
+        user_prompt = ("符号の一覧（i=番号, s=符号, x,y=文字の中心, r=1 は縦書き）:\n"
+                       + json.dumps(labels, ensure_ascii=False, separators=(",", ":"))
+                       + "\nこの一覧の全部の番号について答えてください。")
+        try:
+            return await self.gemini.analyze_with_prompt(
+                image_data=image_data, system_prompt=system_prompt, user_prompt=user_prompt,
+                use_pro=True, response_schema=response_schema, mime_type=mime_type)
+        except Exception as e:
+            logger.exception(f"Unexpected error in read_plan_labels: {e}")
+            return {"success": False, "error": str(e), "error_code": "E_AI_PARSE"}
+
     async def extract_member_schedule(
         self, image_data: bytes, mime_type: str = "image/png",
         floor_names: list[str] | None = None,

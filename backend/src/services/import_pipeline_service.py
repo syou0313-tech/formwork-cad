@@ -8,9 +8,12 @@ import subprocess
 import tempfile
 import unicodedata
 import xml.etree.ElementTree as ET
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict
 from uuid import UUID
+
+from PIL import Image
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -557,6 +560,50 @@ class ImportPipelineService:
         return float(center), f"floor_{reference}"
 
     @staticmethod
+    async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]]):
+        """符号の一覧を使う読取を選ぶか。選ぶ時は（符号の候補, 件数の内訳）、選ばない時は None"""
+        from src.db.models import MemberSchedule
+        from src.services.label_anchored_extraction_service import (
+            LabelAnchoredExtractionService, schedule_types_by_symbol,
+        )
+        rows = (await db.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == project_id)
+        )).scalars().all()
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(
+            words, schedule_types_by_symbol(rows))
+        return (labels, stats) if LabelAnchoredExtractionService.applicable(labels) else None
+
+    @staticmethod
+    def _label_reading_warnings(reading: dict[str, Any]) -> list[dict[str, Any]]:
+        """符号の一覧を使う読取で、人が確かめる必要のあること（部材にしなかった符号・仮に入れた値）"""
+        from src.core.error_codes import user_message
+        found: list[dict[str, Any]] = []
+
+        def add(code: str, severity: str, detail: dict[str, Any], **params: Any) -> None:
+            found.append({"code": code, "severity": severity,
+                          "message": user_message(code, **params), "detail": detail})
+
+        if reading.get("unplaced"):
+            symbols = reading.get("unplaced_symbols") or []
+            add("W_LABEL_READING_UNPLACED", "review", {"count": reading["unplaced"], "symbols": symbols},
+                count=reading["unplaced"], names="・".join(symbols[:10]))
+        unknown = reading.get("symbols_not_in_schedule") or []
+        if unknown:
+            add("W_LABEL_READING_UNKNOWN_SYMBOLS", "review", {"symbols": unknown},
+                count=len(unknown), names="・".join(unknown[:10]))
+        if reading.get("estimated_spans"):
+            add("W_LABEL_READING_ESTIMATED_SPANS", "review", {"count": reading["estimated_spans"]},
+                count=reading["estimated_spans"])
+        if reading.get("columns"):
+            add("W_LABEL_READING_COLUMN_NAMES", "review", {"count": reading["columns"]},
+                count=reading["columns"])
+        if reading.get("steel_skipped"):
+            symbols = reading.get("steel_symbols") or []
+            add("W_STEEL_MEMBERS_SKIPPED", "warning", {"count": reading["steel_skipped"], "symbols": symbols},
+                count=reading["steel_skipped"], names="・".join(symbols[:10]))
+        return found
+
+    @staticmethod
     def _extract_pdf_text_evidence(data: bytes, page: int) -> list[dict[str, Any]]:
         """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。"""
         if not DrawingPreprocessService.is_pdf(data):
@@ -857,6 +904,7 @@ class ImportPipelineService:
         preprocess_meta: dict[str, Any] = {}
         pdf_text_evidence: list[dict[str, Any]] = []
         use_tiled_extraction = False
+        use_label_reading = False
         if use_mock:
             logger.info("Using AI Vision Mock Data")
             extraction_result = ai_service.mock_extraction()
@@ -907,13 +955,35 @@ class ImportPipelineService:
             else:
                 pdf_text_evidence = await asyncio.to_thread(
                     ImportPipelineService._extract_pdf_text_evidence, image_data, page)
-                await progress.report(
-                    "AI_EXTRACT", 15,
-                    "AIが図面を解析しています（1頁に10〜20分かかることがあります）",
-                )
-                extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
-                extraction_result = await ai_service.extract_anchor_layout(
-                    image_bytes, project_id, mime_type=mime_type, **extra)
+                # 文字の層があり、部材の符号が多い頁は、符号の一覧を使う読取に切り替える。
+                # 従来の読取（全部材を 1 回で答えさせる）は、80 部材前後で応答が上限に達する。
+                label_plan = None
+                if pdf_text_evidence and preprocess_meta.get("source") == "pdf":
+                    label_plan = await ImportPipelineService._plan_label_reading(
+                        db, project_id, pdf_text_evidence)
+                if label_plan is not None:
+                    from src.services.label_anchored_extraction_service import (
+                        LabelAnchoredExtractionService,
+                    )
+                    labels, label_stats = label_plan
+                    use_label_reading = True
+                    await progress.report(
+                        "AI_EXTRACT", 12,
+                        f"図面の文字から符号 {len(labels)} 個を取り出しました。AIが位置を読んでいます",
+                    )
+                    with Image.open(BytesIO(image_bytes)) as rendered:
+                        image_size = rendered.size
+                    extraction_result = await LabelAnchoredExtractionService().extract(
+                        image_bytes, image_size, pdf_text_evidence, labels, label_stats,
+                        ai_service, project_id, progress=progress)
+                else:
+                    await progress.report(
+                        "AI_EXTRACT", 15,
+                        "AIが図面を解析しています（1頁に10〜20分かかることがあります）",
+                    )
+                    extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
+                    extraction_result = await ai_service.extract_anchor_layout(
+                        image_bytes, project_id, mime_type=mime_type, **extra)
 
         if not extraction_result.get("success"):
             failure = {
@@ -1013,7 +1083,8 @@ class ImportPipelineService:
                 member_data, drawing_id=str(drawing_id) if drawing_id else None,
                 page=page, content_sha256=source_sha256,
                 source_format=preprocess_meta.get("source") or ("synthetic" if use_mock else "unknown"),
-                extraction_mode="tiled" if use_tiled_extraction else "single",
+                extraction_mode=("tiled" if use_tiled_extraction
+                                 else "label" if use_label_reading else "single"),
             )
             member_data["input_evidence"] = ExtractionValidationService.normalize_input_evidence(member_data)
         # AIの確信度と人の原図確認は独立。後段の計算で成功しても確定入力にはしない。
@@ -1022,6 +1093,9 @@ class ImportPipelineService:
             *(f.as_dict() for f in gate.findings),
             *tile_warnings,
         ]
+        label_reading = extraction_result.get("label_reading") if use_label_reading else None
+        if label_reading:
+            warnings.extend(ImportPipelineService._label_reading_warnings(label_reading))
 
         # 同一通り芯ラベルに異なる座標（後勝ちの黙殺上書きの検出・2026-08-06）。
         # 取込警告に載せると readiness の「直近の取込に警告」チップで自動的に人へ届く
@@ -1497,6 +1571,8 @@ class ImportPipelineService:
             if use_tiled_extraction:
                 success["tiled_import"] = tiled_import
                 success["tile_findings"] = tile_findings
+            if label_reading:
+                success["label_reading"] = label_reading
             return success
 
         except Exception as e:
