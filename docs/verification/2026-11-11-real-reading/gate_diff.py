@@ -34,7 +34,9 @@ WORKTREE = HERE.parents[2]
 BACKUPS = Path("/home/syou/backups/formwork-cad")
 PRIVATE = Path(os.environ.get("FWRR_GATE_DIR") or BACKUPS / "intake-20261111" / "gate-diff")
 STATE = PRIVATE / "state.json"
-RESULT = HERE / "gate-diff-result.json"
+# 結果（件数だけ）の置き場。別の反映の前提として取り直す時は、FWRR_GATE_RESULT で別のファイルへ出す
+# （既定のファイルは、確認 2 の反映の道具 deploy_calc_through.py が前提として読む）
+RESULT = Path(os.environ.get("FWRR_GATE_RESULT") or HERE / "gate-diff-result.json")
 IMAGE = "formwork-cad-backend:constraints-check-20261110"
 DB_IMAGE = "postgis/postgis:17-3.5"
 REDIS_IMAGE = "redis:7-alpine"

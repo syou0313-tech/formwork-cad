@@ -1,0 +1,105 @@
+{
+ "started_at_utc": "2026-11-11T15:25:26.112217+00:00",
+ "dump_sha256": "fee38380cc32b8309e8a636c3ee5483aeae7f9a628a6bcdd0f8a9d9618d0f80c",
+ "old_commit": "9f55353dd66b375f46d095f72a4e2f14b51a57bc",
+ "new_commit": "95c0c5474a124a5ec5b30f3d226bf9c85828c5dc",
+ "old_alembic": "20261110_local_trial_workflow",
+ "migration_files_added": [
+  "backend/alembic/versions/20261111_member_face_classes.py"
+ ],
+ "projects": 15,
+ "members": 3333,
+ "baseline": {
+  "alembic": "20261110_local_trial_workflow",
+  "content_md5": {
+   "projects": "741e9efdfbbd6003c13f58266a749d24",
+   "floors": "72345de2756d5187d75eaf3a554e8704",
+   "members": "1803254bd3271cda81e411c9f05c0307"
+  }
+ },
+ "after_deploy": {
+  "alembic": "20261111_member_face_classes",
+  "columns": [
+   "bottom_class",
+   "side_class"
+  ]
+ },
+ "naive_rollback": {
+  "api_starts": false,
+  "mentions_unknown_revision": true,
+  "error_tail": "api exited: INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nERROR [alembic.util.messaging] Can't locate revision identified by '20261111_member_face_classes'\n"
+ },
+ "keep_files_commit_differs_from_old_only_by": [
+  "backend/alembic/versions/20261111_member_face_classes.py"
+ ],
+ "rollback_1_keep_migration_files": {
+  "alembic": "20261111_member_face_classes",
+  "columns": [
+   "bottom_class",
+   "side_class"
+  ],
+  "projects": 14,
+  "members": 3332,
+  "calculation_details": 3332,
+  "same_data_for_both": true,
+  "changed": {
+   "projects_only_in_one": 0,
+   "member_gate_changed": 0,
+   "member_state_changed": 0,
+   "member_issue_text_only_changed": 0,
+   "member_other_fields_changed": 0,
+   "calculation_details_changed": 0,
+   "calculation_totals_changed_projects": 0,
+   "calculation_other_fields_changed_projects": 0,
+   "readiness_changed_projects": 0,
+   "project_fields_changed_projects": 0,
+   "floor_fields_changed_projects": 0,
+   "http_status_changed_projects": 0
+  },
+  "unchanged": true,
+  "a_alembic": "20261110_local_trial_workflow",
+  "b_alembic": "20261111_member_face_classes"
+ },
+ "downgrade": {
+  "exit_code": 0,
+  "output_tail": "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running downgrade 20261111_member_face_classes -> 20261110_local_trial_workflow, 部材の面ごとの型枠の区分（members.side_class / members.bottom_class）\n",
+  "alembic": "20261110_local_trial_workflow",
+  "columns": []
+ },
+ "rollback_2_downgrade_then_old_code": {
+  "alembic": "20261110_local_trial_workflow",
+  "content_md5_same_as_before_deploy": true,
+  "row_counts_same_as_before_deploy": true,
+  "projects": 14,
+  "members": 3332,
+  "calculation_details": 3332,
+  "same_data_for_both": true,
+  "changed": {
+   "projects_only_in_one": 0,
+   "member_gate_changed": 0,
+   "member_state_changed": 0,
+   "member_issue_text_only_changed": 0,
+   "member_other_fields_changed": 0,
+   "calculation_details_changed": 0,
+   "calculation_totals_changed_projects": 0,
+   "calculation_other_fields_changed_projects": 0,
+   "readiness_changed_projects": 0,
+   "project_fields_changed_projects": 0,
+   "floor_fields_changed_projects": 0,
+   "http_status_changed_projects": 0
+  },
+  "unchanged": true,
+  "a_alembic": "20261110_local_trial_workflow",
+  "b_alembic": "20261110_local_trial_workflow"
+ },
+ "passed": true,
+ "finished_at_utc": "2026-11-11T15:33:19.883625+00:00",
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "sources_removed": true,
+  "finished_at_utc": "2026-11-11T15:33:33.718449+00:00"
+ }
+}
