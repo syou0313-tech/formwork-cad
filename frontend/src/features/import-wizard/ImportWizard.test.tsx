@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     getTaskStatus: vi.fn(),
     floorsCreate: vi.fn(),
     batchStart: vi.fn(),
+    projectUpdate: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
@@ -31,7 +32,7 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/services/api', () => ({
     aiStatusApi: { get: () => mocks.aiStatus() },
-    projectsApi: { importDxf: mocks.importDxf },
+    projectsApi: { importDxf: mocks.importDxf, update: mocks.projectUpdate },
     drawingsApi: {
         list: mocks.drawingsList,
         upload: vi.fn(),
@@ -49,6 +50,7 @@ const storeState = {
     currentProject: {
         id: 'project-1',
         floors: [{ id: 'floor-1', name: '1F', members: [] }] as { id: string; name: string; members: never[] }[],
+        settings: {} as Record<string, unknown>,
     },
     currentFloorId: 'floor-1',
     activeImportTask: null as ActiveImportTask | null,
@@ -75,6 +77,8 @@ beforeEach(() => {
     });
     storeState.activeImportTask = null;
     storeState.currentProject.floors = [{ id: 'floor-1', name: '1F', members: [] }];
+    storeState.currentProject.settings = {};
+    mocks.projectUpdate.mockResolvedValue({ data: {} });
     mocks.drawingsList.mockResolvedValue({ drawings: [] });
     mocks.schedulesList.mockResolvedValue({ total: 0 });
     mocks.importDxf.mockResolvedValue({ count: 2 });
@@ -327,6 +331,73 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             { page: 2, role: 'FLOOR_PLAN', floor_id: 'floor-2F' },
             { page: 5, role: 'FLOOR_PLAN', floor_id: 'floor-基礎' },
         ]);
+    });
+
+    describe('伏図の柱・壁の階', () => {
+        const ALL_FLOORS = [
+            { id: 'floor-1', name: '1F', members: [] as never[] },
+            { id: 'floor-2F', name: '2F', members: [] as never[] },
+            { id: 'floor-基礎', name: '基礎', members: [] as never[] },
+        ];
+        const toConfirm = async () => {
+            storeState.currentProject.floors = ALL_FLOORS;
+            await classify();
+            fireEvent.click(screen.getByText('実行内容の確認 →'));
+            return screen.getByLabelText('伏図の柱・壁の階') as HTMLSelectElement;
+        };
+
+        it('最初は「自動で判定」が入っている。変えなければ設定を保存せずに取込を始める', async () => {
+            const select = await toConfirm();
+            expect(select.value).toBe('auto');
+            expect(screen.getByText(/柱リストの階と、伏図から読んだ柱の符号を突き合わせて決めます/)).toBeInTheDocument();
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+            expect(mocks.projectUpdate).not.toHaveBeenCalled();
+        });
+
+        it('「下の階」を選ぶと、案件の設定へ保存してから取込を始める', async () => {
+            const select = await toConfirm();
+            fireEvent.change(select, { target: { value: 'below' } });
+            expect(screen.getByText(/選んだ扱いで登録します/)).toBeInTheDocument();
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+            expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'below' } });
+            expect(mocks.projectUpdate.mock.invocationCallOrder[0])
+                .toBeLessThan(mocks.batchStart.mock.invocationCallOrder[0]);
+        });
+
+        it('設定の保存に失敗したら、取込を始めない', async () => {
+            mocks.projectUpdate.mockRejectedValue({ response: { status: 409, data: { detail: '承認済みです' } } });
+            const select = await toConfirm();
+            fireEvent.change(select, { target: { value: 'above' } });
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.projectUpdate).toHaveBeenCalledOnce());
+            expect(mocks.batchStart).not.toHaveBeenCalled();
+        });
+
+        it('保存済みの選択から始まり、「自動」へ戻す時は設定を外す', async () => {
+            storeState.currentProject.settings = { plan_vertical_members: 'below' };
+            const select = await toConfirm();
+            expect(select.value).toBe('below');
+            fireEvent.change(select, { target: { value: 'auto' } });
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+            expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: null } });
+        });
+
+        it('前回の取込で自動で決めた扱いと理由を示す', async () => {
+            storeState.currentProject.settings = { plan_vertical_members_decided: {
+                value: 'below', reason: '2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません' } };
+            const select = await toConfirm();
+            expect(select.value).toBe('auto');
+            expect(screen.getByText(
+                /前回の取込で「1 つ下の階の柱・壁」と判定しました（2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません）/,
+            )).toBeInTheDocument();
+        });
     });
 
     it('階の作成が途中で失敗しても、作れた階は割り当てる', async () => {

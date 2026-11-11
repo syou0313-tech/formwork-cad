@@ -365,8 +365,10 @@ export interface ActiveImportTask {
         phase?: string;
         message?: string;
         status?: string;            // success | warning | rejected | failed | cancelled
-        warnings?: Array<{ code: string; message: string }>;
+        warnings?: Array<{ code: string; message: string; page?: number }>;
         errors?: Array<{ code: string; message: string }>;
+        // 伏図の柱・壁の階を自動で決めた時の結果（一括取込・2026-11-11）。決めなかった時は null
+        plan_vertical_members?: { value?: string; reason?: string; moved?: number; conflict?: boolean } | null;
         // WS-E（一括取込）で使用
         current_page?: number;
         total_pages?: number;

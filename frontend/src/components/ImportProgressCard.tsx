@@ -131,6 +131,22 @@ export const ImportProgressCard: React.FC<{ floating?: boolean }> = ({ floating 
                 </div>
             )}
 
+            {/* 終わった取込の「確認が必要な点」（2026-11-11）。それまでは件数と先頭の 1 件が通知に出るだけで、
+                伏図の柱・壁を下の階へ登録した・立体計算できなかった部材がある、などを後から読めなかった */}
+            {finished && r.warnings && r.warnings.length > 0 && (
+                <div role="region" aria-label="確認が必要な点"
+                    className="mt-2 max-h-32 overflow-auto rounded border border-amber-600/40 bg-amber-900/10 p-2 text-xs text-amber-100">
+                    <div className="font-semibold text-amber-300">確認が必要な点（{r.warnings.length} 件）</div>
+                    <ul className="mt-1 space-y-1">
+                        {r.warnings.map((w, i) => (
+                            <li key={`${w.code}-${w.page ?? 'all'}-${i}`}>
+                                {w.page ? <span className="text-amber-300">p{w.page}: </span> : null}{w.message}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
             {task.statusUnavailable && !finished && (
                 <div role="status" className="mt-2 p-2 rounded border border-amber-600/60 bg-amber-900/20 text-xs text-amber-300">
                     進捗を確認できません。接続が戻ると自動で確認します。

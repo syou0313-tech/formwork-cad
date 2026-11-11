@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config import settings
 from src.db.models import Anchor, Floor, Member
-from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE
+from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE, MEMBER_WRITABLE_PREDICATE_M
 from src.services.ai_vision_service import AIVisionService
 from src.services.reading_contract import reading_observation
 from src.services.calculation_staleness import mark_stale
@@ -1386,7 +1386,62 @@ class ImportPipelineService:
             # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
             #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
             # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
-            if mode == "replace":
+            # 伏図の柱・壁を下の階へ登録する案件（plan_vertical_members）では、置き換える範囲を頁の持ち物で決める:
+            #   この階にある、上の頁から移ってきた柱・壁は消さない（上の頁の持ち物）
+            #   この頁から読んで下の階へ移した柱・壁は、下の階にあっても消す（この頁の持ち物）
+            from src.services import plan_vertical_members
+            _vertical_below = plan_vertical_members.effective(
+                await plan_vertical_members.project_settings(db, project_id)) == plan_vertical_members.BELOW
+            if mode == "replace" and _vertical_below:
+                _owned = f"""
+                    FROM members m JOIN floors f ON f.id = m.floor_id
+                    WHERE f.project_id = :pid
+                      AND {MEMBER_WRITABLE_PREDICATE_M}
+                      AND COALESCE(m.is_confirmed, false) = false
+                      AND COALESCE(m.properties->>'human_modified', 'false') <> 'true'
+                      AND (
+                        (m.floor_id = :fid AND NOT (
+                            m.type = ANY(:vertical) AND m.source_page IS NOT NULL
+                            AND (m.source_page IS DISTINCT FROM :page
+                                 OR m.source_drawing_id IS DISTINCT FROM CAST(:drawing AS uuid))))
+                        OR (m.floor_id <> :fid AND m.type = ANY(:vertical) AND m.source_page IS NOT NULL
+                            AND m.source_page IS NOT DISTINCT FROM :page
+                            AND m.source_drawing_id IS NOT DISTINCT FROM CAST(:drawing AS uuid))
+                      )
+                """
+                _owned_params = {"pid": project_id, "fid": floor_id, "page": page,
+                                 "drawing": str(drawing_id) if drawing_id else None,
+                                 "vertical": list(plan_vertical_members.VERTICAL_TYPES)}
+                doomed = (await db.execute(text(f"""
+                    SELECT m.id, m.name, m.type, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z
+                    {_owned}
+                """), _owned_params)).fetchall()
+                if doomed:
+                    await db.execute(text("""
+                        DELETE FROM members m USING floors f
+                        WHERE m.floor_id = f.id AND f.project_id = :pid AND m.id = ANY(:ids)
+                    """), {"pid": project_id, "ids": [r.id for r in doomed]})
+                    audit_entries.extend(build_entry(
+                        user_id=None,
+                        project_id=project_id,
+                        action_type="DELETE",
+                        target_table="members",
+                        target_id=r.id,
+                        target_name=r.name,
+                        old_value={"name": r.name, "type": r.type,
+                                   "width": _f_or_none(r.width),
+                                   "depth": _f_or_none(r.depth),
+                                   "height": _f_or_none(r.height),
+                                   "pos_x": _f_or_none(r.pos_x),
+                                   "pos_y": _f_or_none(r.pos_y),
+                                   "pos_z": _f_or_none(r.pos_z)},
+                        new_value=None,
+                        ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
+                    ) for r in doomed)
+                logger.info(
+                    "Cleared unconfirmed members owned by page %s for floor %s "
+                    "(locked/confirmed and other pages' columns/walls preserved)", page, floor_id)
+            elif mode == "replace":
                 # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
                 # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
                 # 「取込で置き換えたら部材が減っていた、誰がやったか記録が無い」が
@@ -1691,6 +1746,24 @@ class ImportPipelineService:
                             pct=round(ratio * 100),
                         ),
                         "detail": validation,
+                    })
+
+            # 5b. 伏図の柱・壁の階（2026-11-11）。案件の扱いが「下の階」と決まっている時だけ、この頁から読んだ
+            #     未確認の柱・壁を 1 つ下の階へ移す。座標の解決の後に行う（位置の基準の柱と解決の範囲を変えない）。
+            #     扱いが未定（自動）の案件は、一括取込の最後に BatchImportService がまとめて決める
+            vertical_move = await plan_vertical_members.apply_after_page(db, project_id, drawing_id, page)
+            if vertical_move is not None:
+                await db.commit()
+                if vertical_move["moved"] or vertical_move["duplicates_removed"]:
+                    _decided = (await plan_vertical_members.project_settings(db, project_id)).get(
+                        plan_vertical_members.DECISION_KEY) or {}
+                    _reason = ("案件の設定で「下の階」を選択" if plan_vertical_members.setting_value(
+                        await plan_vertical_members.project_settings(db, project_id)) == plan_vertical_members.BELOW
+                        else str(_decided.get("reason") or "前回の取込での判定"))
+                    warnings.append({
+                        "code": "W_PLAN_VERTICALS_BELOW", "severity": "review",
+                        "message": user_message("W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"], reason=_reason),
+                        "detail": vertical_move,
                     })
 
             # 6. 積算実行（一括取込では最終頁の後に1回だけ実行される）

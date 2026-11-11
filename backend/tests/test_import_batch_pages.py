@@ -258,6 +258,14 @@ class TestBatchOrdering:
         monkeypatch.setattr(MemberScheduleService, "save_extracted",
                             staticmethod(fake_save))
 
+        # 2026-11-11: 伏図の柱・壁の階の判定（DB の代役では読めないので「決め手なし＝何もしない」に差し替える。
+        # 判定そのものは tests/test_plan_vertical_members.py が実際の DB で確かめる）
+        from src.services import plan_vertical_members
+
+        async def no_decision(db, project_id):
+            return None
+        monkeypatch.setattr(plan_vertical_members, "decide_for_project", no_decision)
+
         # 2026-11-11: 断面リストの階を選ばせるため、案件の階の名前を読む（DB の代役には無いので差し替える）
         async def fake_floor_names(db, project_id):
             return ["1F", "2F"]
@@ -406,6 +414,49 @@ class TestBatchOrdering:
             {"code": "E_INTERNAL", "message": "壊れた頁"}]
         assert plan_entry["status"] == "done" and rollbacks == [1], "失敗した頁の書きかけを残さず、次の頁へ進む"
         assert outcome["result"]["status"] == "warning"
+
+    @pytest.mark.asyncio
+    async def test_vertical_members_are_decided_once_after_the_pages_and_before_the_calculation(self, monkeypatch):
+        """伏図の柱・壁の階は、全頁の登録の後・立体計算の前に 1 回だけ決める。結果は警告と結果に出す。"""
+        from src.services import plan_vertical_members
+        from src.services.batch_import_service import BatchImportService
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+        decision = {"value": "below", "previous": None, "moved": 3, "kept_lowest": 1, "duplicates_removed": 0,
+                    "reason": "2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません", "votes": {"below": 2}}
+
+        async def decided(db, project_id):
+            calls.append(("vertical", None, None, None, None))
+            return decision
+        monkeypatch.setattr(plan_vertical_members, "decide_for_project", decided)
+        commits: list[int] = []
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+            async def commit(self):
+                commits.append(1)
+
+        outcome = await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai(calls), content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1},
+                        {"page": 6, "role": "FLOOR_PLAN", "floor_id": self.F2}],
+            reporter=NullProgressReporter(),
+        )
+        kinds = [call[0] for call in calls]
+        assert kinds.count("vertical") == 1
+        assert kinds.index("vertical") > max(i for i, kind in enumerate(kinds) if kind == "plan")
+        assert kinds.index("vertical") < kinds.index("calc")
+        assert commits == [1], "決めた扱いと移した部材は、立体計算の前に確定する"
+        result = outcome["result"]
+        assert result["plan_vertical_members"] == decision
+        warning = next(w for w in result["warnings"] if w["code"] == "W_PLAN_VERTICALS_BELOW")
+        assert "柱・壁 3 件" in warning["message"] and "C3" in warning["message"]
+        assert result["status"] == "warning"
 
     @pytest.mark.asyncio
     async def test_page_failure_continues_and_reports_warning_status(self, monkeypatch):

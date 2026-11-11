@@ -49,6 +49,26 @@ describe('ImportProgressCard monitoring failures', () => {
         expect(screen.queryByText(/処理が詰まっている可能性/)).not.toBeInTheDocument();
     });
 
+    it('終わった取込は、確認が必要な点を頁の番号つきで並べる（途中では出さない）', () => {
+        const warnings = [
+            { code: 'W_PLAN_VERTICALS_BELOW', message: '伏図の柱・壁 12 件を、1 つ下の階の部材として登録しました（2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません）。' },
+            { code: 'W_LABEL_READING_UNPLACED', message: '図面の符号 3 個は位置を決められず、部材にしていません（b12・b13・S15）。', page: 39 },
+        ];
+        mocks.activeImportTask = { ...mocks.activeImportTask!, stalledSince: null, lastResult: { progress: 60, warnings } };
+        const { rerender } = render(<ImportProgressCard />);
+        expect(screen.queryByRole('region', { name: '確認が必要な点' })).not.toBeInTheDocument();
+
+        mocks.activeImportTask = {
+            ...mocks.activeImportTask!, status: 'COMPLETED',
+            lastResult: { progress: 100, status: 'warning', message: '一括取込完了（警告2件）', warnings },
+        };
+        rerender(<ImportProgressCard />);
+        const region = screen.getByRole('region', { name: '確認が必要な点' });
+        expect(region).toHaveTextContent('確認が必要な点（2 件）');
+        expect(region).toHaveTextContent('1 つ下の階の部材として登録しました');
+        expect(region).toHaveTextContent('p39: 図面の符号 3 個は位置を決められず');
+    });
+
     it('通信できているが進捗が変わらない場合は既存のstall警告を表示する', () => {
         render(<ImportProgressCard />);
 

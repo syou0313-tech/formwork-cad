@@ -36,6 +36,7 @@ from src.db.models import (
 )
 from src.services.member_input_review import build_input_status
 from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
+from src.services import plan_vertical_members
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -311,6 +312,10 @@ class ProjectUpdate(BaseModel):
                      else isinstance(option, str) and option in choices)
             if not valid:
                 raise ValueError(QUANTITY_OPTION_ERRORS[key])
+        # 伏図の柱・壁の階（取込の設定・2026-11-11）。決めた値だけを受け付ける。null は既定（自動）へ戻す
+        vertical = value.get(plan_vertical_members.SETTING_KEY)
+        if vertical is not None and vertical not in plan_vertical_members.CHOICES:
+            raise ValueError(plan_vertical_members.SETTING_ERROR)
         return value
 
 
@@ -652,9 +657,16 @@ async def update_project(
         merged = {**before, **project_in.settings}
         # 積算の設定の null は「既定に戻す」。キーを外す（null を保存すると、計算は既定で読むのに
         # 画面には値があるように見える）。要再計算と監査は外した前後を比べる
-        for key in QUANTITY_OPTION_CHOICES:
+        for key in (*QUANTITY_OPTION_CHOICES, plan_vertical_members.SETTING_KEY):
             if key in project_in.settings and project_in.settings[key] is None:
                 merged.pop(key, None)
+        # 取込が自動で決めた「伏図の柱・壁の階」は、画面から書き換えない
+        # （画面が持っている古い写しで、取込が後から書いた結果を上書きしない）
+        decided_key = plan_vertical_members.DECISION_KEY
+        if decided_key in before:
+            merged[decided_key] = before[decided_key]
+        else:
+            merged.pop(decided_key, None)
         project.settings = merged
         stale_reason = stale_reason_for_settings(before, project.settings)
 
@@ -662,9 +674,11 @@ async def update_project(
         # 監査対象（2026-08-03 段階4 是正）。部材1本の幅の変更は記録されるのに、
         # 全体に効く設定が「誰が・いつ・いくつからいくつへ」を残さないのは
         # 監査として筋が通らない。値が変わったキーだけを前後で記録する。
+        # 伏図の柱・壁の階は取込の設定。数量は取り込み直すまで変わらないので要再計算の印は立てないが、
+        # 誰が・いつ変えたかは同じ器で残す
         changed = {
             key: (before.get(key), project.settings.get(key))
-            for key in QUANTITY_SETTING_KEYS
+            for key in (*QUANTITY_SETTING_KEYS, plan_vertical_members.SETTING_KEY)
             if before.get(key) != project.settings.get(key)
         }
         if changed:

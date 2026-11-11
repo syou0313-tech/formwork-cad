@@ -1,0 +1,268 @@
+"""伏図の柱・壁が、どの階のものか（2026-11-11・計画の追記 2 の確認 2-3）。
+
+実務の構造図で見つけた形を、小さな案件で再現する: 階は 基礎・1F・2F・3F。柱リストには 1F〜3F の行がある
+（基礎階の行は無い）。C3 は 1F にだけ、SC1 は 2F にだけある。伏図は「下の階の柱」を描いているので、
+2 階伏図に C3、3 階伏図に SC1 が現れる。
+"""
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from src.db.models import Floor, Member, MemberSchedule, Project
+from src.services import plan_vertical_members as pvm
+from src.services.import_pipeline_service import ImportPipelineService
+
+DRAWING = None   # 図面を保管しない取込と同じ（出所は頁だけ）
+
+
+def _column(floor, name, x, page, **extra):
+    """伏図から読んだ未確認の柱（高さは階の高さの差から入った値・基準は「階の床から立ち上がる」の既定）。"""
+    height = extra.pop("height", 5.0)
+    values = dict(
+        id=uuid4(), floor_id=floor.id, type="COL", name=name, width=1.1, depth=1.1, height=height,
+        pos_x=x, pos_y=0.0, pos_z=height / 2, source_page=page, is_confirmed=False, needs_review=True,
+        ai_extracted={
+            "height_source": "floor_elevation", "schedule_status": "matched", "confidence": 0.5,
+            "input_evidence": {"level": {"reference": "bottom", "value_m": 0.0, "datum": "floor",
+                                         "source_text": "既定: 柱は、階の床から立ち上がる"},
+                               "unresolved_fields": ["level.assumed"]},
+        },
+    )
+    values.update(extra)
+    return Member(**values)
+
+
+async def _building(db, org, user, *, schedule=True):
+    project = Project(id=uuid4(), organization_id=org.id, name="柱の階", created_by=user.id)
+    floors = {name: Floor(id=uuid4(), project_id=project.id, name=name, elevation=elevation)
+              for name, elevation in (("基礎", -1.5), ("1F", 0.0), ("2F", 5.0), ("3F", 9.5))}
+    db.add_all([project, *floors.values()])
+    await db.commit()          # 符号表・部材より先に案件と階を確定する（外部キーの順）
+    if schedule:
+        for scope, symbols in (("1F", ("C1", "C3")), ("2F", ("C1", "SC1")), ("3F", ("C1",))):
+            for symbol in symbols:
+                size = 0.8 if symbol == "SC1" else 1.1
+                db.add(MemberSchedule(id=uuid4(), project_id=project.id, floor_scope=scope, symbol=symbol,
+                                      member_type="COL", width=size, depth=size, confidence=0.9))
+    members = {
+        # 一番下の伏図（基礎）: その階の柱と壁
+        "p37_c1a": _column(floors["基礎"], "C1", 0.0, 37, height=1.5),
+        "p37_c1b": _column(floors["基礎"], "C1", 8.0, 37, height=1.5),
+        "p37_wall": Member(id=uuid4(), floor_id=floors["基礎"].id, type="WAL", name="W20", width=6.0, depth=0.2,
+                           height=1.5, pos_x=4.0, pos_y=3.0, pos_z=0.75, source_page=37, is_confirmed=False,
+                           ai_extracted={"height_source": "floor_elevation", "input_evidence": {}}),
+        # 1 階伏図: 基礎階の柱を描いている（基礎伏図と同じ位置）。柱リストに基礎階の行は無い
+        "p38_c1a": _column(floors["1F"], "C1", 0.0, 38),
+        "p38_c1b": _column(floors["1F"], "C1", 8.0, 38),
+        # 2 階伏図: 1 階の柱。C3 は柱リストで 1F にだけある（2F には無い）
+        "p39_c1": _column(floors["2F"], "C1", 0.0, 39, height=4.5),
+        "p39_c3a": _column(floors["2F"], "C3", 8.0, 39, height=4.5, width=0.0, depth=0.0),
+        "p39_c3b": _column(floors["2F"], "C3", 16.0, 39, height=4.5, width=0.0, depth=0.0),
+        "p39_confirmed": _column(floors["2F"], "C3", 24.0, 39, height=4.5, is_confirmed=True),
+        # 3 階伏図: 2 階の柱。SC1 は柱リストで 2F にだけある。上の階が無いので高さは未入力だった
+        "p40_c1": _column(floors["3F"], "C1", 0.0, 40, height=0.0, pos_z=0.0),
+        "p40_sc1": _column(floors["3F"], "SC1", 8.0, 40, height=0.0, pos_z=0.0, width=0.0, depth=0.0),
+    }
+    members["p40_c1"].ai_extracted = {**members["p40_c1"].ai_extracted, "height_source": "missing"}
+    members["p40_sc1"].ai_extracted = {**members["p40_sc1"].ai_extracted, "height_source": "missing"}
+    db.add_all(members.values())
+    await db.commit()
+    return project, floors, {key: member.id for key, member in members.items()}
+
+
+async def _rows(db, ids):
+    rows = (await db.execute(text("""
+        SELECT m.id, f.name AS floor, m.width, m.depth, m.height, m.pos_z, m.review_reason,
+               m.ai_extracted->>'plan_vertical' AS plan_vertical,
+               m.ai_extracted->>'plan_floor_name' AS plan_floor,
+               m.ai_extracted->>'schedule_status' AS schedule_status
+        FROM members m JOIN floors f ON f.id = m.floor_id WHERE m.id = ANY(:ids)
+    """), {"ids": list(ids.values())})).all()
+    by_id = {row.id: row for row in rows}
+    return {key: by_id.get(member_id) for key, member_id in ids.items()}
+
+
+def test_effective_value_prefers_the_human_choice_then_the_stored_decision():
+    assert pvm.effective(None) == pvm.ABOVE
+    assert pvm.effective({}) == pvm.ABOVE
+    assert pvm.effective({pvm.SETTING_KEY: "below"}) == pvm.BELOW
+    assert pvm.effective({pvm.DECISION_KEY: {"value": "below"}}) == pvm.BELOW
+    assert pvm.effective({pvm.SETTING_KEY: "above", pvm.DECISION_KEY: {"value": "below"}}) == pvm.ABOVE
+    assert pvm.effective({pvm.SETTING_KEY: "sideways", pvm.DECISION_KEY: {"value": "sideways"}}) == pvm.ABOVE
+    assert pvm.setting_value({pvm.SETTING_KEY: "sideways"}) == pvm.AUTO
+
+
+def test_decision_needs_a_clear_majority():
+    assert pvm.decide({"below": 3, "above": 0}) == pvm.BELOW
+    assert pvm.decide({"below": 0, "above": 4}) == pvm.ABOVE
+    assert pvm.decide({"below": 1, "above": 0}) is None          # 1 件の読み違いで決めない
+    assert pvm.decide({"below": 3, "above": 2}) is None          # 割れている
+    assert pvm.decide({"below": 0, "above": 0}) is None
+
+
+async def test_votes_count_only_symbols_that_distinguish_floors_covered_by_the_schedule(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, _ = await _building(db, test_organization, test_user)
+    votes = await pvm.collect_votes(db, project.id)
+    # 2 階伏図の C3 × 3（確認済みの 1 本も証拠には数える）と、3 階伏図の SC1 × 1。
+    # 1 階伏図の C1 は、基礎階が柱リストに無いので数えない
+    assert (votes["below"], votes["above"]) == (4, 0)
+    assert votes["pages"] == 2
+    assert any("2F の伏図の C3" in line and "1F にあり 2F にありません" in line for line in votes["examples"])
+    assert any("3F の伏図の SC1" in line for line in votes["examples"])
+
+
+async def test_no_schedule_means_no_decision_and_nothing_moves(async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, ids = await _building(db, test_organization, test_user, schedule=False)
+    assert await pvm.decide_for_project(db, project.id) is None
+    await db.commit()
+    rows = await _rows(db, ids)
+    assert rows["p39_c3a"].floor == "2F" and rows["p39_c3a"].plan_vertical is None
+    settings = (await db.execute(text("SELECT settings FROM projects WHERE id=:id"), {"id": project.id})).scalar()
+    assert pvm.DECISION_KEY not in (settings or {})
+
+
+async def test_automatic_decision_moves_columns_and_walls_one_floor_down(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, ids = await _building(db, test_organization, test_user)
+    result = await pvm.decide_for_project(db, project.id)
+    await db.commit()
+
+    assert result["value"] == pvm.BELOW and result["previous"] is None
+    assert "C3" in result["reason"]
+    settings = (await db.execute(text("SELECT settings FROM projects WHERE id=:id"), {"id": project.id})).scalar()
+    assert settings[pvm.DECISION_KEY]["value"] == pvm.BELOW
+    assert settings[pvm.DECISION_KEY]["below_votes"] == 4
+    assert pvm.effective(settings) == pvm.BELOW
+
+    rows = await _rows(db, ids)
+    # 2 階伏図の柱 → 1F。高さは 1 階の階高（2F の床 5.0 − 1F の床 0.0）、中心はその半分。断面は 1F の行
+    for key in ("p39_c1", "p39_c3a", "p39_c3b"):
+        row = rows[key]
+        assert (row.floor, row.plan_vertical, row.plan_floor) == ("1F", "below", "2F"), key
+        assert (row.height, row.pos_z) == (5.0, 2.5), key
+        assert (row.width, row.depth, row.schedule_status) == (1.1, 1.1, "matched"), key
+    # 3 階伏図の柱 → 2F。高さが未入力だった柱にも、2 階の階高（9.5 − 5.0）が入る。SC1 は 2F の断面
+    assert (rows["p40_sc1"].floor, rows["p40_sc1"].height, rows["p40_sc1"].pos_z) == ("2F", 4.5, 2.25)
+    assert (rows["p40_sc1"].width, rows["p40_sc1"].schedule_status) == (0.8, "matched")
+    assert rows["p40_c1"].floor == "2F"
+    # 人が確認した柱は動かさない
+    assert rows["p39_confirmed"].floor == "2F" and rows["p39_confirmed"].plan_vertical is None
+    # 一番下の伏図の柱・壁は、その階のまま
+    for key in ("p37_c1a", "p37_c1b", "p37_wall"):
+        assert (rows[key].floor, rows[key].plan_vertical) == ("基礎", "lowest"), key
+    # 1 階伏図の柱は基礎階へ移るが、基礎伏図の柱と同じ位置なので重ねて作らない
+    assert rows["p38_c1a"] is None and rows["p38_c1b"] is None
+    assert (result["moved"], result["kept_lowest"], result["duplicates_removed"]) == (5, 3, 2)
+
+    # もう一度呼んでも、決めた扱いは変わらず、何も動かない
+    assert await pvm.decide_for_project(db, project.id) is None
+    assert (await pvm.move_page_verticals_below(db, project.id, DRAWING, 39))["moved"] == 0
+
+
+async def test_lower_floor_without_a_section_row_gets_no_borrowed_section(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, floors, ids = await _building(db, test_organization, test_user)
+    # 基礎伏図を取り込んでいない案件: 1 階伏図の柱は基礎階へ移り、柱リストに基礎階の行が無いので断面は入らない
+    await db.execute(text("DELETE FROM members WHERE source_page = 37 AND floor_id = :fid"),
+                     {"fid": floors["基礎"].id})
+    await db.commit()
+    result = await pvm.decide_for_project(db, project.id)
+    await db.commit()
+    rows = await _rows(db, ids)
+    row = rows["p38_c1a"]
+    assert (row.floor, row.plan_vertical, row.schedule_status) == ("基礎", "below", "unresolved_floor")
+    assert (row.width, row.depth) == (0.0, 0.0)
+    assert (row.height, row.pos_z) == (1.5, 0.75)
+    assert "基礎 の断面が無い符号です" in row.review_reason and "流用していません" in row.review_reason
+    assert result["unresolved_sections"] == 2 and result["duplicates_removed"] == 0
+
+
+async def test_explicit_choices_win_over_the_evidence(async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, ids = await _building(db, test_organization, test_user)
+    await db.execute(text("UPDATE projects SET settings = CAST(:s AS jsonb) WHERE id = :id"),
+                     {"s": '{"plan_vertical_members": "above"}', "id": project.id})
+    await db.commit()
+    # 人が「その階の床から上」を選んでいれば、証拠があっても動かさない
+    assert await pvm.decide_for_project(db, project.id) is None
+    assert await pvm.apply_after_page(db, project.id, DRAWING, 39) is None
+    assert (await _rows(db, ids))["p39_c3a"].floor == "2F"
+
+    # 人が「下の階」を選んでいれば、頁の取込の後にその頁の柱だけを移す（証拠は要らない）
+    await db.execute(text("UPDATE projects SET settings = CAST(:s AS jsonb) WHERE id = :id"),
+                     {"s": '{"plan_vertical_members": "below"}', "id": project.id})
+    await db.commit()
+    moved = await pvm.apply_after_page(db, project.id, DRAWING, 39)
+    await db.commit()
+    assert moved["moved"] == 3 and moved["from_floors"] == ["2F"] and moved["to_floors"] == ["1F"]
+    rows = await _rows(db, ids)
+    assert rows["p39_c3a"].floor == "1F" and rows["p40_sc1"].floor == "3F"
+
+
+async def test_unmoved_columns_of_the_lower_page_are_not_treated_as_duplicates(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, ids = await _building(db, test_organization, test_user)
+    # 3 階伏図だけを「下の階」の扱いで移す。2F には、2 階伏図から読んだまま動かしていない柱が同じ位置にあるが、
+    # それは 2F の柱と決まっていない（1F へ移るはずの柱）ので、重なりの相手にしない
+    moved = await pvm.move_page_verticals_below(db, project.id, DRAWING, 40)
+    await db.commit()
+    assert (moved["moved"], moved["duplicates_removed"]) == (2, 0)
+    rows = await _rows(db, ids)
+    assert rows["p40_c1"].floor == "2F" and rows["p39_c1"].floor == "2F"
+
+
+async def test_replace_under_below_keeps_columns_owned_by_the_upper_page(
+        async_db_session, test_organization, test_user):
+    """「下の階」の案件で 1 階伏図を取り込み直しても、2 階伏図から移ってきた 1F の柱は消さない。"""
+    db = async_db_session
+    project, floors, ids = await _building(db, test_organization, test_user)
+    await pvm.decide_for_project(db, project.id)
+    # 1F に、1 階伏図から読んだ梁（この頁の持ち物）を置く
+    beam_id = uuid4()
+    db.add(Member(id=beam_id, floor_id=floors["1F"].id, type="GIR", name="G1", width=0.5, depth=8.0, height=0.9,
+                  pos_x=4.0, pos_y=0.0, pos_z=-0.45, source_page=38, is_confirmed=False))
+    await db.commit()
+
+    result = await ImportPipelineService.run_import_pipeline(
+        db=db, project_id=project.id, image_data=b"", floor_id=floors["1F"].id, use_mock=True,
+        page=38, mode="replace", run_calculation=False,
+    )
+    assert result["status"] == "SUCCESS"
+
+    alive = set((await db.execute(text(
+        "SELECT m.id FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid"),
+        {"pid": project.id})).scalars())
+    # 2 階伏図から移ってきた 1F の柱（上の頁の持ち物）は残る
+    for key in ("p39_c1", "p39_c3a", "p39_c3b"):
+        assert ids[key] in alive, key
+    # この頁の持ち物（1F の梁）は置き換えで消える
+    assert beam_id not in alive
+    # 取り込み直した頁の柱・壁は、基礎階へ移っている（1F には、この頁の柱・壁は残らない）
+    here = (await db.execute(text("""
+        SELECT count(*) FROM members WHERE floor_id = :fid AND source_page = 38 AND type = ANY(:types)
+    """), {"fid": floors["1F"].id, "types": list(pvm.VERTICAL_TYPES)})).scalar_one()
+    assert here == 0
+    assert any(w["code"] == "W_PLAN_VERTICALS_BELOW" for w in result["warnings"]) \
+        or (result.get("members_created") or 0) > 0
+
+
+@pytest.mark.parametrize("value,accepted", [("auto", True), ("above", True), ("below", True),
+                                            (None, True), ("sideways", False), (1, False)])
+def test_project_settings_accept_only_the_defined_choices(value, accepted):
+    from pydantic import ValidationError
+
+    from src.api.projects import ProjectUpdate
+
+    payload = {"settings": {pvm.SETTING_KEY: value}}
+    if accepted:
+        assert ProjectUpdate(**payload).settings[pvm.SETTING_KEY] == value
+    else:
+        with pytest.raises(ValidationError, match="伏図の柱・壁の階"):
+            ProjectUpdate(**payload)

@@ -117,6 +117,24 @@ const ROLE_LABEL: Record<string, string> = {
 };
 const ROLE_SHORT: Record<string, string> = { FLOOR_PLAN: '伏図', SCHEDULE: '符号表', COLUMN_KEY: '柱の符号' };
 
+// 伏図の柱・壁が、どの階のものか（案件の設定 plan_vertical_members）。図面の描き方で変わる扱い。
+// 既定は「自動」: 柱リストの階と、読んだ柱の符号を突き合わせて、取込の中で決める（結果と理由は取込の後に出る）
+type VerticalChoice = 'auto' | 'above' | 'below';
+const VERTICAL_CHOICES: Array<{ value: VerticalChoice; label: string }> = [
+    { value: 'auto', label: '自動で判定する（柱リストの階と突き合わせる）' },
+    { value: 'above', label: 'その階の床から上に立つ柱・壁' },
+    { value: 'below', label: '1 つ下の階の柱・壁（その階の床を支える）' },
+];
+const verticalChoiceOf = (settings: Record<string, unknown> | undefined): VerticalChoice => {
+    const value = settings?.plan_vertical_members;
+    return value === 'above' || value === 'below' ? value : 'auto';
+};
+const verticalDecisionOf = (settings: Record<string, unknown> | undefined): { value: string; reason: string } | null => {
+    const decided = settings?.plan_vertical_members_decided as { value?: unknown; reason?: unknown } | undefined;
+    return decided && (decided.value === 'above' || decided.value === 'below')
+        ? { value: decided.value, reason: typeof decided.reason === 'string' ? decided.reason : '' } : null;
+};
+
 export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     // Esc で閉じる（2026-08-11 UX検査: 11モーダル中1つしか対応していなかった）
     useEscapeToClose(onClose);
@@ -403,6 +421,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const unclassified = useMemo(
         () => state.pages.filter(p => !p.aiOk), [state.pages]);
 
+    // 伏図の柱・壁の階。案件に保存済みの選択から始め、変えた時だけ実行の前に保存する
+    const savedVertical = verticalChoiceOf(currentProject?.settings);
+    const verticalDecision = verticalDecisionOf(currentProject?.settings);
+    const [vertical, setVertical] = useState<VerticalChoice>(savedVertical);
+    useEffect(() => { setVertical(savedVertical); }, [currentProject?.id, savedVertical]);
+
     const handleRun = async () => {
         if (importInProgress) return;
         if (!currentProject || !currentFloorId) {
@@ -427,6 +451,13 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
                 floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.role === 'SCHEDULE' ? p.scheduleFloorId : null,
             }));
+            if (vertical !== savedVertical) {
+                // null は「自動」へ戻す（キーを外す）。保存に失敗したら取込を始めない
+                await projectsApi.update(currentProject.id, {
+                    settings: { plan_vertical_members: vertical === 'auto' ? null : vertical },
+                });
+                await fetchProject(currentProject.id, { onlyIfCurrent: true });
+            }
             const res = await batchImportApi.start(
                 currentProject.id, currentFloorId, state.drawingId, state.mode, entries);
             importTaskWatcher.start({
@@ -817,6 +848,28 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                         <span>追記 <span className="text-xs text-gray-500">（既存部材を残したまま追加）</span></span>
                                     </label>
                                 </div>
+
+                                {plan.plans.length > 0 && (
+                                    <div className="rounded border border-gray-700 p-3 space-y-1.5 text-sm">
+                                        <label htmlFor="plan-vertical-members" className="block text-xs text-gray-400">
+                                            伏図の柱・壁の階（図面の描き方で変わります。最初は自動で入ります）
+                                        </label>
+                                        <select id="plan-vertical-members" aria-label="伏図の柱・壁の階"
+                                            value={vertical}
+                                            onChange={e => setVertical(e.target.value as VerticalChoice)}
+                                            className="w-full rounded border border-gray-600 bg-gray-900 px-2 py-1 text-sm">
+                                            {VERTICAL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                                        </select>
+                                        <div className="text-xs text-gray-500">
+                                            {vertical !== 'auto'
+                                                ? '選んだ扱いで登録します（自動の判定より優先します）。'
+                                                : verticalDecision
+                                                    ? `前回の取込で「${verticalDecision.value === 'below' ? '1 つ下の階の柱・壁' : 'その階の床から上'}」と判定しました`
+                                                        + (verticalDecision.reason ? `（${verticalDecision.reason}）` : '') + '。今回も同じ扱いで登録します。'
+                                                    : '柱リストの階と、伏図から読んだ柱の符号を突き合わせて決めます。決め手が無い時は「その階の床から上」のままです。結果と理由は、取込の後に表示します。'}
+                                        </div>
+                                    </div>
+                                )}
 
                                 <div className="text-xs text-gray-500">
                                     立体計算は全頁の登録後に1回だけ実行されます（頁ごとには走りません）。
