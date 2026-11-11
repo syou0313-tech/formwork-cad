@@ -1,8 +1,12 @@
 """伏図の柱・壁が、どの階のものか（2026-11-11・計画の追記 2 の確認 2-3）。
 
-実務の構造図で見つけた形を、小さな案件で再現する: 階は 基礎・1F・2F・3F。柱リストには 1F〜3F の行がある
-（基礎階の行は無い）。C3 は 1F にだけ、SC1 は 2F にだけある。伏図は「下の階の柱」を描いているので、
-2 階伏図に C3、3 階伏図に SC1 が現れる。
+小さな案件で 2 つの描き方を再現する。階は 基礎・1F・2F・3F・RF。柱リストには 1F〜3F の行がある（基礎階の行は無い）。
+
+- 「下の階」の描き方（_building）: N 階の伏図が、N−1 階の柱を描く。SC1 は 2F から、C9 は 3F から始まる柱で、
+  それぞれ 1 つ上の階（3 階・屋上）の伏図にだけ現れる。
+- 「その階の床から上」の描き方（_above_building）: 実務の構造図で見た形。下の階で終わる柱（1F だけの C3・C5）が
+  2 階伏図に枠だけで描かれ、読取がそれも柱として数えている。3F から始まる C4 は 3 階伏図にある。
+  これを「下の階」と判定してはいけない。
 """
 from uuid import uuid4
 
@@ -32,18 +36,27 @@ def _column(floor, name, x, page, **extra):
     return Member(**values)
 
 
-async def _building(db, org, user, *, schedule=True):
+FLOORS = (("基礎", -1.5), ("1F", 0.0), ("2F", 5.0), ("3F", 9.5), ("RF", 14.0))
+
+
+async def _project(db, org, user, schedule):
     project = Project(id=uuid4(), organization_id=org.id, name="柱の階", created_by=user.id)
     floors = {name: Floor(id=uuid4(), project_id=project.id, name=name, elevation=elevation)
-              for name, elevation in (("基礎", -1.5), ("1F", 0.0), ("2F", 5.0), ("3F", 9.5))}
+              for name, elevation in FLOORS}
     db.add_all([project, *floors.values()])
     await db.commit()          # 符号表・部材より先に案件と階を確定する（外部キーの順）
-    if schedule:
-        for scope, symbols in (("1F", ("C1", "C3")), ("2F", ("C1", "SC1")), ("3F", ("C1",))):
-            for symbol in symbols:
-                size = 0.8 if symbol == "SC1" else 1.1
-                db.add(MemberSchedule(id=uuid4(), project_id=project.id, floor_scope=scope, symbol=symbol,
-                                      member_type="COL", width=size, depth=size, confidence=0.9))
+    for scope, symbols in schedule:
+        for symbol in symbols:
+            size = 0.8 if symbol == "SC1" else 1.1
+            db.add(MemberSchedule(id=uuid4(), project_id=project.id, floor_scope=scope, symbol=symbol,
+                                  member_type="COL", width=size, depth=size, confidence=0.9))
+    return project, floors
+
+
+async def _building(db, org, user, *, schedule=True):
+    """「下の階」の描き方の図面を、今までどおり（その階の伏図の階に）取り込んだ直後の状態。"""
+    project, floors = await _project(db, org, user, (
+        ("1F", ("C1", "C3")), ("2F", ("C1", "SC1")), ("3F", ("C1", "C9"))) if schedule else ())
     members = {
         # 一番下の伏図（基礎）: その階の柱と壁
         "p37_c1a": _column(floors["基礎"], "C1", 0.0, 37, height=1.5),
@@ -54,17 +67,47 @@ async def _building(db, org, user, *, schedule=True):
         # 1 階伏図: 基礎階の柱を描いている（基礎伏図と同じ位置）。柱リストに基礎階の行は無い
         "p38_c1a": _column(floors["1F"], "C1", 0.0, 38),
         "p38_c1b": _column(floors["1F"], "C1", 8.0, 38),
-        # 2 階伏図: 1 階の柱。C3 は柱リストで 1F にだけある（2F には無い）
+        # 2 階伏図: 1 階の柱。C3 は 1F にだけある
         "p39_c1": _column(floors["2F"], "C1", 0.0, 39, height=4.5),
         "p39_c3a": _column(floors["2F"], "C3", 8.0, 39, height=4.5, width=0.0, depth=0.0),
         "p39_c3b": _column(floors["2F"], "C3", 16.0, 39, height=4.5, width=0.0, depth=0.0),
         "p39_confirmed": _column(floors["2F"], "C3", 24.0, 39, height=4.5, is_confirmed=True),
-        # 3 階伏図: 2 階の柱。SC1 は柱リストで 2F にだけある。上の階が無いので高さは未入力だった
-        "p40_c1": _column(floors["3F"], "C1", 0.0, 40, height=0.0, pos_z=0.0),
-        "p40_sc1": _column(floors["3F"], "SC1", 8.0, 40, height=0.0, pos_z=0.0, width=0.0, depth=0.0),
+        # 3 階伏図: 2 階の柱。SC1 は 2F から始まる柱で、2 階伏図には無い
+        "p40_c1": _column(floors["3F"], "C1", 0.0, 40, height=4.5),
+        "p40_sc1": _column(floors["3F"], "SC1", 8.0, 40, height=4.5, width=0.0, depth=0.0),
+        # 屋上伏図: 3 階の柱。C9 は 3F から始まる柱。上の階が無いので高さは未入力だった
+        "p41_c1": _column(floors["RF"], "C1", 0.0, 41, height=0.0, pos_z=0.0),
+        "p41_c9": _column(floors["RF"], "C9", 8.0, 41, height=0.0, pos_z=0.0, width=0.0, depth=0.0),
     }
-    members["p40_c1"].ai_extracted = {**members["p40_c1"].ai_extracted, "height_source": "missing"}
-    members["p40_sc1"].ai_extracted = {**members["p40_sc1"].ai_extracted, "height_source": "missing"}
+    for key in ("p41_c1", "p41_c9"):
+        members[key].ai_extracted = {**members[key].ai_extracted, "height_source": "missing"}
+    db.add_all(members.values())
+    await db.commit()
+    return project, floors, {key: member.id for key, member in members.items()}
+
+
+async def _above_building(db, org, user, *, second_start=False):
+    """「その階の床から上」の描き方の図面。下の階で終わる柱（枠だけ）も、読取が柱として数えている。"""
+    project, floors = await _project(db, org, user, (
+        ("1F", ("C1", "C3", "C5")), ("2F", ("C1", "C6") if second_start else ("C1",)), ("3F", ("C1", "C4"))))
+    members = {
+        "p38_c1": _column(floors["1F"], "C1", 0.0, 38),
+        "p38_c3": _column(floors["1F"], "C3", 8.0, 38),
+        "p38_c5": _column(floors["1F"], "C5", 16.0, 38),
+        # 2 階伏図: C3・C5 は 1 階で終わる柱（図面では枠だけ）。読取はこれも柱として数えた
+        "p39_c1": _column(floors["2F"], "C1", 0.0, 39, height=4.5),
+        "p39_c3_outline": _column(floors["2F"], "C3", 8.0, 39, height=4.5, width=0.0, depth=0.0),
+        "p39_c5_outline": _column(floors["2F"], "C5", 16.0, 39, height=4.5, width=0.0, depth=0.0),
+        # 3 階伏図: C4 は 3F から始まる柱（塗りつぶし）
+        "p40_c1": _column(floors["3F"], "C1", 0.0, 40, height=4.5),
+        "p40_c4a": _column(floors["3F"], "C4", 24.0, 40, height=4.5),
+        "p40_c4b": _column(floors["3F"], "C4", 32.0, 40, height=4.5),
+        # 屋上伏図: 3 階で終わる柱（枠だけ）を、読取が柱として数えた
+        "p41_c1_outline": _column(floors["RF"], "C1", 0.0, 41, height=0.0, pos_z=0.0, width=0.0, depth=0.0),
+        "p41_c4_outline": _column(floors["RF"], "C4", 24.0, 41, height=0.0, pos_z=0.0, width=0.0, depth=0.0),
+    }
+    if second_start:
+        members["p39_c6"] = _column(floors["2F"], "C6", 40.0, 39, height=4.5)
     db.add_all(members.values())
     await db.commit()
     return project, floors, {key: member.id for key, member in members.items()}
@@ -100,35 +143,66 @@ def test_decision_needs_a_clear_majority():
     assert pvm.decide({"below": 0, "above": 0}) is None
 
 
-async def test_votes_count_only_symbols_that_distinguish_floors_covered_by_the_schedule(
-        async_db_session, test_organization, test_user):
+async def test_votes_come_from_columns_that_start_at_a_floor(async_db_session, test_organization, test_user):
     db = async_db_session
     project, _, _ = await _building(db, test_organization, test_user)
     votes = await pvm.collect_votes(db, project.id)
-    # 票は「階と符号の組」で数える: 2 階伏図の C3（柱は 3 本。確認済みの 1 本も証拠には数える）と、
-    # 3 階伏図の SC1 の 2 組。1 階伏図の C1 は、基礎階が柱リストに無いので数えない
+    # SC1（2F から始まる）は 2 階伏図に無く 3 階伏図にある。C9（3F から始まる）は 3 階伏図に無く屋上伏図にある。
+    # 1F の符号は、基礎階が柱リストに無いので数えない。2 階伏図の C3（1F にだけある）は証拠にしない
     assert (votes["below"], votes["above"]) == (2, 0)
     assert votes["floors"] == 2
     assert votes["examples"] == [
-        "2F の伏図の C3（3 本）は柱リストで 1F にあり 2F にありません",
-        "3F の伏図の SC1（1 本）は柱リストで 2F にあり 3F にありません",
+        "SC1（柱リストで 2F から始まる）は 2F の伏図に無く、3F の伏図に 1 本あります",
+        "C9（柱リストで 3F から始まる）は 3F の伏図に無く、RF の伏図に 1 本あります",
     ]
     assert pvm.reason_text(votes) == "・".join(votes["examples"])
 
 
-async def test_many_columns_of_one_symbol_are_one_vote_and_do_not_decide_alone(
-        async_db_session, test_organization, test_user):
-    """断面リストの 1 行の読み違い（ある階にだけ符号が無い）で、建物全体の柱を動かさない。"""
+async def test_one_starting_symbol_alone_does_not_decide(async_db_session, test_organization, test_user):
+    """証拠が 1 組だけの時は決めない（断面リストの 1 行の読み違いで、建物全体の柱を動かさない）。"""
     db = async_db_session
     project, _, ids = await _building(db, test_organization, test_user)
-    # SC1 の証拠を無くす（2F の行から外す）。残る食い違いは「2 階伏図の C3」の 1 組だけ（柱は 3 本）
-    await db.execute(text("DELETE FROM member_schedules WHERE project_id = :pid AND symbol = 'SC1'"),
+    await db.execute(text("DELETE FROM member_schedules WHERE project_id = :pid AND symbol = 'C9'"),
                      {"pid": project.id})
     await db.commit()
     votes = await pvm.collect_votes(db, project.id)
     assert (votes["below"], votes["above"]) == (1, 0)
     assert await pvm.decide_for_project(db, project.id) is None
     assert (await _rows(db, ids))["p39_c3a"].floor == "2F"
+
+
+async def test_columns_that_end_below_are_not_evidence_for_the_lower_floor_reading(
+        async_db_session, test_organization, test_user):
+    """「その階の床から上」の図面で、下の階で終わる柱（枠だけ）が柱として読まれていても、「下の階」と決めない。
+
+    実務の構造図（2026-11-11）: 2 階伏図の C3・C5（1 階にだけある柱）は枠だけの柱だった。これを「下の階の柱を
+    描いている証拠」に数えると、建物全体の柱を 1 階ぶん下へ動かしてしまう。
+    """
+    db = async_db_session
+    project, _, ids = await _above_building(db, test_organization, test_user)
+    votes = await pvm.collect_votes(db, project.id)
+    # 証拠は、3F から始まる C4 が 3 階伏図にあること（above に 1 票）だけ
+    assert (votes["below"], votes["above"]) == (0, 1)
+    assert votes["examples"] == ["C4（柱リストで 3F から始まる）は 3F の伏図に 2 本あります"]
+    assert await pvm.decide_for_project(db, project.id) is None
+    await db.commit()
+    rows = await _rows(db, ids)
+    assert rows["p39_c3_outline"].floor == "2F" and rows["p40_c4a"].floor == "3F"
+    assert pvm.effective(await pvm.project_settings(db, project.id)) == pvm.ABOVE
+
+
+async def test_two_starting_symbols_on_their_own_plans_record_the_above_reading_and_move_nothing(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    project, _, ids = await _above_building(db, test_organization, test_user, second_start=True)
+    result = await pvm.decide_for_project(db, project.id)
+    await db.commit()
+    assert result["value"] == pvm.ABOVE and "moved" not in result
+    settings = await pvm.project_settings(db, project.id)
+    assert settings[pvm.DECISION_KEY]["value"] == pvm.ABOVE and settings[pvm.DECISION_KEY]["above_votes"] == 2
+    rows = await _rows(db, ids)
+    assert all(row.plan_vertical is None for row in rows.values())
+    assert not await pvm.has_moved_members(db, project.id)
 
 
 async def test_no_schedule_means_no_decision_and_nothing_moves(async_db_session, test_organization, test_user):
@@ -151,7 +225,7 @@ async def test_automatic_decision_moves_columns_and_walls_one_floor_down(
     await db.commit()
 
     assert result["value"] == pvm.BELOW and result["previous"] is None
-    assert "C3" in result["reason"]
+    assert "SC1" in result["reason"] and "C9" in result["reason"]
     settings = (await db.execute(text("SELECT settings FROM projects WHERE id=:id"), {"id": project.id})).scalar()
     assert settings[pvm.DECISION_KEY]["value"] == pvm.BELOW
     assert settings[pvm.DECISION_KEY]["below_votes"] == 2
@@ -164,10 +238,14 @@ async def test_automatic_decision_moves_columns_and_walls_one_floor_down(
         assert (row.floor, row.plan_vertical, row.plan_floor) == ("1F", "below", "2F"), key
         assert (row.height, row.pos_z) == (5.0, 2.5), key
         assert (row.width, row.depth, row.schedule_status) == (1.1, 1.1, "matched"), key
-    # 3 階伏図の柱 → 2F。高さが未入力だった柱にも、2 階の階高（9.5 − 5.0）が入る。SC1 は 2F の断面
+    # 3 階伏図の柱 → 2F。高さは 2 階の階高（9.5 − 5.0）。SC1 は 2F の断面
     assert (rows["p40_sc1"].floor, rows["p40_sc1"].height, rows["p40_sc1"].pos_z) == ("2F", 4.5, 2.25)
     assert (rows["p40_sc1"].width, rows["p40_sc1"].schedule_status) == (0.8, "matched")
     assert rows["p40_c1"].floor == "2F"
+    # 屋上伏図の柱 → 3F。上の階が無く高さが未入力だった柱にも、3 階の階高（14.0 − 9.5）が入る。C9 は 3F の断面
+    assert (rows["p41_c9"].floor, rows["p41_c9"].height, rows["p41_c9"].pos_z) == ("3F", 4.5, 2.25)
+    assert (rows["p41_c9"].width, rows["p41_c9"].schedule_status) == (1.1, "matched")
+    assert rows["p41_c1"].floor == "3F"
     # 人が確認した柱は動かさない
     assert rows["p39_confirmed"].floor == "2F" and rows["p39_confirmed"].plan_vertical is None
     # 一番下の伏図の柱・壁は、その階のまま
@@ -175,7 +253,7 @@ async def test_automatic_decision_moves_columns_and_walls_one_floor_down(
         assert (rows[key].floor, rows[key].plan_vertical) == ("基礎", "lowest"), key
     # 1 階伏図の柱は基礎階へ移るが、基礎伏図の柱と同じ位置なので重ねて作らない
     assert rows["p38_c1a"] is None and rows["p38_c1b"] is None
-    assert (result["moved"], result["kept_lowest"], result["duplicates_removed"]) == (5, 3, 2)
+    assert (result["moved"], result["kept_lowest"], result["duplicates_removed"]) == (7, 3, 2)
 
     # もう一度呼んでも、決めた扱いは変わらず、何も動かない
     assert await pvm.decide_for_project(db, project.id) is None

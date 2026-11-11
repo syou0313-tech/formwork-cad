@@ -6,8 +6,11 @@
   above … その階の床から上に立つ柱・壁を描く（製品の今までの扱い）
   below … その階の床を支える、1 つ下の階の柱・壁を描く（見下げ図）
 
-実務の構造図（伏図 6 枚）は below だった。2 階伏図に、柱リストで 1 階にしか無い柱（C3・C5）が描かれていて、
-above のまま登録すると 1 階ぶんずれ、その階の断面が柱リストに無い柱 9 本に断面が入らなかった（実測）。
+どちらの描き方かは、「その階から始まる柱」（柱リストで、その階にあって 1 つ下の階に無い符号）が
+どの伏図に描かれているかで分かる。その階の伏図に描かれていれば above、1 つ上の階の伏図にだけ描かれていれば below。
+「下の階にあってその階に無い符号」がその階の伏図にあることは、証拠にしない: above の図面でも、下の階で終わる柱は
+その階の伏図に枠だけで描かれ、読取はそれも柱として数えることがある（2026-11-11 に実務の構造図で確認。
+この図面は above で、2 階伏図の C3・C5 は枠だけの柱だった。朝の時点では below と読み違えていた）。
 
 案件の設定 `plan_vertical_members`:
   auto（既定）… 柱リストの階と、伏図から読んだ柱の符号を突き合わせて決める。決め手が無ければ above のまま
@@ -53,8 +56,8 @@ LABELS = {
 SETTING_ERROR = "伏図の柱・壁の階は「自動で判定」「その階の床から上」「下の階」のいずれかを選択してください"
 # 動かす部材の種類（伏図に描かれる立上りのうち、階をまたいで床を支えるもの）
 VERTICAL_TYPES = ("COL", "WAL")
-# 自動の判定に要る食い違いの数と、反対の票に対する倍率（1 件の読み違いで決めない）。
-# 票は「階と符号の組」で数える（同じ符号の柱が 12 本あっても 1 票。断面リストの 1 行の読み違いで
+# 自動の判定に要る証拠の数と、反対の票に対する倍率（1 件の読み違いで決めない）。
+# 票は「始まる階と符号の組」で数える（同じ符号の柱が 12 本あっても 1 票。断面リストの 1 行の読み違いで
 # 建物全体の柱を動かさないため）
 MIN_VOTES = 2
 MAJORITY = 2.0
@@ -141,12 +144,12 @@ def _plan_floor_id(member) -> UUID:
 
 
 async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
-    """柱リストの階と、伏図から読んだ柱の符号の食い違いを数える（AI は使わない）。
+    """「その階から始まる柱」が、どの伏図に描かれているかを数える（AI は使わない）。
 
-    数えるのは、伏図の階 N と 1 つ下の階 L の両方が柱リストにある時だけ（片方が表に無い時は、無いことが
-    証拠にならない。例: 柱リストに基礎階の行が無い建物の 1 階伏図）。
-      L にあって N に無い符号 → below に 1 票（その伏図は下の階の柱を描いている）
-      N にあって L に無い符号 → above に 1 票
+    柱リストで、階 N にあって 1 つ下の階 L に無い符号（N と L の両方が柱リストにある時だけ）について:
+      N の伏図に描かれている                         → above に 1 票（その伏図は、その階から上の柱を描いている）
+      N の伏図に無く、1 つ上の階 U の伏図に描かれている → below に 1 票（U の伏図が、N の階の柱を描いている）
+    N の伏図を取り込んでいない符号は数えない。
     """
     floors = await _floors(db, project_id)
     by_id = {f.id: f for f in floors}
@@ -166,31 +169,40 @@ async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
         .where(Floor.project_id == project_id, Member.type == "COL",
                Member.source_page.is_not(None), Member.is_deleted.is_not(True))
     )).scalars().all()
-    # (どちらの票か, 伏図の階, 符号) → その符号の柱の本数
-    pairs: dict[tuple[str, UUID, str], int] = {}
+    # 伏図の階 → その伏図に描かれていた柱の符号 → 本数
+    drawn: dict[UUID, dict[str, int]] = {}
     for member in members:
-        plan_floor = by_id.get(_plan_floor_id(member))
-        lower = _lower_floor(floors, plan_floor.id) if plan_floor else None
         symbol = normalize_symbol(member.name or "")
-        if plan_floor is None or lower is None or not symbol:
+        plan_floor_id = _plan_floor_id(member)
+        if symbol and plan_floor_id in by_id:
+            counts = drawn.setdefault(plan_floor_id, {})
+            counts[symbol] = counts.get(symbol, 0) + 1
+    seen_floors = set()
+    for index, floor in enumerate(floors):
+        lower = _lower_floor(floors, floor.id)
+        if lower is None or floor.id not in drawn:
             continue
-        here, below = normalize_floor_scope(plan_floor.name), normalize_floor_scope(lower.name)
+        here, below = normalize_floor_scope(floor.name), normalize_floor_scope(lower.name)
         if here not in symbols_by_scope or below not in symbols_by_scope:
             continue
-        in_here, in_below = symbol in symbols_by_scope[here], symbol in symbols_by_scope[below]
-        if in_here == in_below:
-            continue
-        key = (BELOW if in_below else ABOVE, plan_floor.id, symbol)
-        pairs[key] = pairs.get(key, 0) + 1
-    order = {floor.id: index for index, floor in enumerate(floors)}
-    for (side, floor_id, symbol), count in sorted(pairs.items(), key=lambda item: (order[item[0][1]], item[0][2])):
-        plan_floor = by_id[floor_id]
-        lower = _lower_floor(floors, floor_id)
-        votes[side] += 1
-        where = (f"柱リストで {lower.name} にあり {plan_floor.name} にありません" if side == BELOW
-                 else f"柱リストで {plan_floor.name} にあり {lower.name} にありません")
-        votes["examples"].append(f"{plan_floor.name} の伏図の {symbol}（{count} 本）は{where}")
-    votes["floors"] = len({floor_id for _, floor_id, _ in pairs})
+        upper = next((f for f in floors[index + 1:] if f.elevation is not None and floor.elevation is not None
+                      and f.elevation > floor.elevation), None)
+        for symbol in sorted(symbols_by_scope[here] - symbols_by_scope[below]):
+            on_this_plan = drawn[floor.id].get(symbol, 0)
+            on_upper_plan = drawn.get(upper.id, {}).get(symbol, 0) if upper is not None else 0
+            if on_this_plan:
+                votes[ABOVE] += 1
+                votes["examples"].append(
+                    f"{symbol}（柱リストで {floor.name} から始まる）は {floor.name} の伏図に {on_this_plan} 本あります")
+            elif on_upper_plan:
+                votes[BELOW] += 1
+                votes["examples"].append(
+                    f"{symbol}（柱リストで {floor.name} から始まる）は {floor.name} の伏図に無く、"
+                    f"{upper.name} の伏図に {on_upper_plan} 本あります")
+            else:
+                continue
+            seen_floors.add(floor.id)
+    votes["floors"] = len(seen_floors)
     return votes
 
 
