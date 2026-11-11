@@ -37,6 +37,7 @@ from src.services.slope_formwork import (
     slope_top_area,
 )
 from src.services.calculation_constants import (
+    BASE_SLAB_ORDER_KIND,
     CalculationMode,
     VerificationResult,
     SMALL_OPENING_THRESHOLD,
@@ -1965,7 +1966,9 @@ class SpatialCalculationServiceV2:
                     await ProgressService.update_progress(
                         task_id,
                         percent=percent,
-                        message=f"{target_type}型部材の差分計算中...",
+                        # 底盤（順序の区分 BSE）は部材の種類の記号ではないので、利用者には「底盤」と出す
+                        message=("底盤の差分計算中..." if target_type == BASE_SLAB_ORDER_KIND
+                                 else f"{target_type}型部材の差分計算中..."),
                         phase="BATCH_DIFF"
                     )
 
