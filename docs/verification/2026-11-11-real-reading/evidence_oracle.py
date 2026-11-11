@@ -57,6 +57,29 @@ def members_of(path):
     return {str(member["id"]): member for member in rows}
 
 
+def content_key(member):
+    """部材の ID が違う時（保存済みの読取を別の案件へ入れ直した時）に、同じ部材を見つける鍵。
+    AI の読取の記録（ai_extracted）は人の確認で変わらない（製品が原文を変えない）。符号・種類・平面の位置を添える"""
+    raw = json.dumps(member.get("ai_extracted"), sort_keys=True, ensure_ascii=False)
+    return json.dumps([raw, member.get("name"), member.get("type"), member.get("pos_x"), member.get("pos_y")],
+                      ensure_ascii=False)
+
+
+def matched(before, after):
+    """確認の前の部材と後の部材の対応（ID で。ID が 1 つも合わなければ、内容の鍵で）"""
+    if set(before) & set(after):
+        return {mid: after.get(mid) for mid in before}, "id"
+    keys = {}
+    for mid, member in after.items():
+        keys.setdefault(content_key(member), []).append(member)
+    assert all(len(found) == 1 for found in keys.values()), "内容の鍵が一意でない"
+    out = {}
+    for mid, member in before.items():
+        found = keys.get(content_key(member)) or []
+        out[mid] = found[0] if found else None
+    return out, "content"
+
+
 def evidence_parts(member):
     """AI の読取の記録のうち、未解決の項目と寸法の候補を持つ所（場所の名前, 中身）"""
     ai = member.get("ai_extracted") if isinstance(member.get("ai_extracted"), dict) else {}
@@ -192,10 +215,11 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == "compare":
         before, after = members_of(sys.argv[2]), members_of(sys.argv[3])
         expected = {mid: expectation(member) for mid, member in before.items()}
+        pairs, matched_by = matched(before, after)
         result = collections.Counter()
         differences = []
         for mid, want in expected.items():
-            got = after.get(mid)
+            got = pairs.get(mid)
             if got is None:
                 result["missing_after"] += 1
                 differences.append({"member": mid, "problem": "確認の後の結果に無い"})
@@ -218,7 +242,8 @@ def main():
                                     "got": {"confirmed": confirmed, "pending": pending, "registration": registration,
                                             "blocking": status.get("quantity_blocking"),
                                             "issues": status.get("issues")}})
-        summary = {**summarize(expected), **{f"compare_{key}": value for key, value in result.items()},
+        summary = {**summarize(expected), "matched_by": matched_by, "after_members": len(after),
+                   **{f"compare_{key}": value for key, value in result.items()},
                    "mismatches": len(differences), "passed": not differences and result["members"] == len(expected)}
         print(json.dumps(summary, ensure_ascii=False, indent=1))
         private = Path(sys.argv[3]).with_name("evidence-oracle-differences.json")
