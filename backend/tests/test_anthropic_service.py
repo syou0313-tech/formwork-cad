@@ -41,6 +41,22 @@ def transport(monkeypatch):
     return requests, responses
 
 
+def test_output_limit_is_the_model_maximum():
+    # 2026-11-12: 使っているモデル（claude-fable-5-1）の出力の最大は 128,000（提供元の Models API で確かめた）。
+    # 65,536 では、伏図 1 枚（70 部材前後）の読取が答えの長さによって上限に達して失敗した
+    assert settings.ANTHROPIC_MODEL_PRO == "claude-fable-5-1"
+    assert settings.ANTHROPIC_MAX_OUTPUT_TOKENS == 128000
+
+
+@pytest.mark.asyncio
+async def test_request_asks_for_the_configured_output_limit(transport):
+    requests, responses = transport
+    responses.append(stream_response())
+    svc = AnthropicService(api_key="test-secret", model_pro="claude-fable-5-1", model_flash="claude-sonnet-5-5")
+    await svc.analyze_with_prompt(IMAGE, "system", "user", use_pro=True)
+    assert json.loads(requests[0].content)["max_tokens"] == settings.ANTHROPIC_MAX_OUTPUT_TOKENS == 128000
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use_pro", [True, False])
 async def test_model_routing_and_schema(transport, use_pro):
