@@ -33,6 +33,9 @@ const TYPE_LABELS: Record<string, string> = {
 const COLUMN_ORDER: ReviewField[] = ['a', 'b', 'h', 'top', 'x', 'y'];
 const SEVERITY_STYLE = ['bg-red-950/50', 'bg-amber-950/40', '', 'opacity-60'];
 const STATUS_LABEL = ['要修正', '注意', '確認待ち', '確認済み'];
+/** 検査を読み込んでいる間・読めなかった時に、確認のボタンを止める理由 */
+export const CHECKS_LOADING = '検査を読み込んでいます…（読み込むまで確認できません）';
+export const CHECKS_FAILED = '検査の結果を読めませんでした。画面を読み込み直してから確認してください';
 const STATUS_STYLE = ['text-red-300', 'text-amber-300', 'text-sky-300', 'text-emerald-300'];
 
 interface CalculationDetail {
@@ -387,6 +390,12 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         wasCalculating.current = isCalculating;
     }, [isCalculating, floorId, scope, setFloorMembers, loadQuantities, reloadAfterTasks]);
 
+    // 検査（読取確認の知らせ）を読めている間だけ、確認できる（2026-11-12）。読み込みの途中・読めなかった時は、
+    // 知らせの無い行が「確認待ち」に見える。そのまま押すと、要修正・注意の知らせを見ないまま確認してしまう
+    const checksState: 'none' | 'loading' | 'failed' | 'shown' = !floorId || members.length === 0 ? 'none'
+        : reviewLoading ? 'loading' : data === null ? 'failed' : 'shown';
+    const checksBlockConfirm = checksState === 'loading' || checksState === 'failed';
+    const checksTitle = checksState === 'failed' ? CHECKS_FAILED : CHECKS_LOADING;
     const cleanRows = rows.filter(row => row.severity === 2);
     const warnRows = rows.filter(row => row.severity === 1);
     const totalArea = rows.reduce((total, row) => total + (row.area ?? 0), 0);
@@ -468,8 +477,8 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                     {isSelected && notes.map(flag => <p key={flag.message} className="text-zinc-400">{flag.message}</p>)}
                 </td>
                 <td className="px-1 py-0.5 whitespace-nowrap text-right">
-                    {!row.confirmed && <button type="button" disabled={busy || row.severity === 0}
-                        title={row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
+                    {!row.confirmed && <button type="button" disabled={busy || checksBlockConfirm || row.severity === 0}
+                        title={checksBlockConfirm ? checksTitle : row.severity === 0 ? '足りない値を入れると確認できます' : '図面と合っていれば確認します'}
                         className="rounded bg-emerald-800 px-2 py-0.5 text-xs disabled:opacity-30"
                         onClick={event => { event.stopPropagation(); void confirmRows([row]); }}>確認</button>}
                     {child && <button type="button" aria-label={`${row.name} を削除`} className="ml-1 text-xs text-zinc-500 hover:text-red-300"
@@ -496,13 +505,18 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                 <span className="text-red-300">要修正 {counts[0]}</span> ／ <span className="text-amber-300">注意 {counts[1]}</span>
                 {' ／ '}<span className="text-sky-300">確認待ち {counts[2]}</span> ／ <span className="text-emerald-300">確認済み {counts[3]}</span>
             </span>
+            {checksBlockConfirm && <span className={`text-xs ${checksState === 'failed' ? 'text-amber-300' : 'text-zinc-400'}`} role="status">
+                {checksTitle}
+            </span>}
             <span className="text-xs text-zinc-400 tabular-nums">
                 {isCalculating || refreshing ? '数量を更新しています…' : rows.length === 0 || rows.some(row => row.area === null || row.volume === null) ? '数量は未取得・未確定です' : `型枠 ${totalArea.toFixed(2)}㎡ ／ コンクリート ${totalVolume.toFixed(3)}m³`}
             </span>
             <span className="ml-auto flex items-center gap-2">
-                <button type="button" disabled={busy || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
+                <button type="button" disabled={busy || checksBlockConfirm || cleanRows.length === 0} onClick={() => void confirmRows(cleanRows)}
+                    title={checksBlockConfirm ? checksTitle : undefined}
                     className="rounded bg-emerald-700 px-3 py-1 text-sm disabled:opacity-30">問題のない {cleanRows.length} 符号を確認</button>
-                <button type="button" disabled={busy || warnRows.length === 0} onClick={() => void confirmRows(warnRows)}
+                <button type="button" disabled={busy || checksBlockConfirm || warnRows.length === 0} onClick={() => void confirmRows(warnRows)}
+                    title={checksBlockConfirm ? checksTitle : undefined}
                     className="rounded bg-amber-800 px-2 py-1 text-sm disabled:opacity-30">注意の {warnRows.length} 符号も確認</button>
                 <button type="button" disabled={isCalculating} onClick={() => void handleCalculate()}
                     className="rounded bg-sky-700 px-3 py-1 text-sm disabled:opacity-50">

@@ -11,7 +11,7 @@ vi.mock('@/services/api', () => ({ readingReviewApi: { get: mocks.review }, calc
 vi.mock('@/components/MemberConflictDialog', () => ({ MemberConflictDialog: () => null }));
 vi.mock('@/components/EditableCell', () => ({ EditableCell: () => null }));
 vi.mock('./ReadingDrawing', () => ({ ReadingDrawing: ({ imageUrl }: { imageUrl: string | null }) => <div data-testid="image">{imageUrl}</div> }));
-import { ReadingReview } from './ReadingReview';
+import { CHECKS_FAILED, CHECKS_LOADING, ReadingReview } from './ReadingReview';
 const member = { id: 'm1', name: 'C1', type: 'COL', width: 1, depth: 1, height: 3, pos_x: 1, pos_y: 1, pos_z: 2, properties: {} };
 const review = (name: string) => ({ drawing: { image_url: name }, flags: {}, overlay: null, page_member_ids: [], missing_symbols: [] });
 const quantity = (area: number) => ({ data: { details: [{ id: 'm1', calculation_status: 'calculated', formwork_area: area, concrete_volume: 3 }] } });
@@ -242,5 +242,40 @@ describe('ReadingReview local trial size boundary', () => {
         expect(mocks.state.setFloorMembers).not.toHaveBeenCalled();
         expect(screen.getByLabelText('選択内容の確認')).toHaveTextContent('実際の対象：未指定');
         ui.unmount();
+    });
+});
+
+describe('検査を読めるまで確認させない（2026-11-12）', () => {
+    const bulk = () => screen.getByRole('button', { name: '問題のない 1 符号を確認' });
+    const rowConfirm = () => screen.getByRole('button', { name: '確認' });
+
+    it('検査を読み込んでいる間は、まとめての確認も行の確認も押せない。読めたら押せる', async () => {
+        const pending = deferred<ReturnType<typeof review>>(); mocks.review.mockReturnValueOnce(pending.promise);
+        render(<ReadingReview projectId="p1" />); await tick();
+        // 知らせの無い行は「確認待ち」に見えるが、検査の結果がまだ無い
+        expect(bulk()).toBeDisabled(); expect(rowConfirm()).toBeDisabled();
+        expect(screen.getByText(CHECKS_LOADING)).toBeVisible();
+        expect(bulk()).toHaveAttribute('title', CHECKS_LOADING);
+        await act(async () => pending.resolve(review('current')));
+        expect(bulk()).toBeEnabled(); expect(rowConfirm()).toBeEnabled();
+        expect(screen.queryByText(CHECKS_LOADING)).toBeNull();
+    });
+
+    it('検査を読めなかった時は、確認を止めたまま、読めなかったと知らせる', async () => {
+        mocks.review.mockRejectedValueOnce(new Error('timeout'));
+        render(<ReadingReview projectId="p1" />); await tick();
+        expect(bulk()).toBeDisabled(); expect(rowConfirm()).toBeDisabled();
+        expect(screen.getByText(CHECKS_FAILED)).toBeVisible();
+        expect(rowConfirm()).toHaveAttribute('title', CHECKS_FAILED);
+    });
+
+    it('部材を直して検査を読み直している間も、確認は止まる', async () => {
+        const ui = render(<ReadingReview projectId="p1" />); await tick();
+        expect(bulk()).toBeEnabled();
+        const pending = deferred<ReturnType<typeof review>>(); mocks.review.mockReturnValueOnce(pending.promise);
+        state('p1', 'f1', [{ ...member, width: 2 }]); ui.rerender(<ReadingReview projectId="p1" />);
+        expect(bulk()).toBeDisabled();
+        await tick(); expect(bulk()).toBeDisabled();
+        await act(async () => pending.resolve(review('current'))); expect(bulk()).toBeEnabled();
     });
 });
