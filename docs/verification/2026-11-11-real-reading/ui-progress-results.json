@@ -1,0 +1,97 @@
+{
+ "started_at": "2026-11-11T00:01:04.916Z",
+ "widths": [
+  1366,
+  1920
+ ],
+ "checks": [
+  {
+   "name": "ログインして案件を開く",
+   "passed": true,
+   "ms": 17884,
+   "detail": {
+    "1366": "ok",
+    "1920": "ok"
+   }
+  },
+  {
+   "name": "進捗カードに、取込の案内と経過の実況が出る",
+   "passed": true,
+   "ms": 14782,
+   "detail": {
+    "1366": "⏳ AIが図面を読んでいます（30秒経過）。1頁に10〜20分かかることがあります。このままお待ちください",
+    "1920": "⏳ AIが図面を読んでいます（30秒経過）。1頁に10〜20分かかることがあります。このままお待ちください"
+   }
+  },
+  {
+   "name": "実況が変わり続けている間は、5 分を過ぎても「詰まっている可能性」の警告が出ない",
+   "passed": true,
+   "ms": 1607,
+   "detail": {
+    "1366": "355秒 経過・実況「AIが図面を読んでいます（6分00秒経過）。1頁」",
+    "1920": "355秒 経過・実況「AIが図面を読んでいます（6分00秒経過）。1頁」"
+   }
+  },
+  {
+   "name": "実況が止まって 5 分を過ぎたら、警告が出る",
+   "passed": true,
+   "ms": 1095,
+   "detail": {
+    "1366": "320秒 変化なし",
+    "1920": "321秒 変化なし"
+   }
+  },
+  {
+   "name": "終わった行は、警告ではなく結果として表示される",
+   "passed": true,
+   "ms": 827,
+   "detail": {
+    "1366": "ok",
+    "1920": "ok"
+   }
+  }
+ ],
+ "page_errors": [],
+ "console_errors": [],
+ "non_get_requests": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login"
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login"
+  }
+ ],
+ "unexpected_writes": [],
+ "external_blocked": [],
+ "overflow": [
+  {
+   "width": 1366,
+   "scene": "start",
+   "scrollWidth": 1366,
+   "innerWidth": 1366
+  },
+  {
+   "width": 1920,
+   "scene": "start",
+   "scrollWidth": 1920,
+   "innerWidth": 1920
+  }
+ ],
+ "screenshots": [
+  "progress-start-1366.png",
+  "progress-start-1920.png",
+  "progress-after-5min-with-notes-1366.png",
+  "progress-after-5min-with-notes-1920.png",
+  "progress-stalled-1366.png",
+  "progress-stalled-1920.png"
+ ],
+ "customer_data_used": true,
+ "finished_at": "2026-11-11T00:13:30.459Z",
+ "passed": true,
+ "note": "画面写真（実測で読ませた図面の部材が写る）は repo に置かない。非公開の場所に保存",
+ "image": "formwork-cad-frontend:real-reading-3dd46a5"
+}
