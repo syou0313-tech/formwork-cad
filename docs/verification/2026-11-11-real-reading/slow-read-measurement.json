@@ -1,0 +1,47 @@
+{
+ "measured_at_jst": "2026-11-11 20:05〜20:12",
+ "where": "隔離環境 J（答え合わせの試用データ・2,093 部材・計算根拠 27,046 行）と、公開環境の DB（読み取りだけ）",
+ "finding": "計算根拠の表 calculation_reasons に、部材（member_id）・案件（project_id）で引く索引が無い（主キーだけ）。部材ごとに「最新の根拠 1 件」を引く問い合わせが、部材 1 件ごとに表を全部読む",
+ "plan_of_the_slow_statement": {
+  "statement": "部材の読み出し（calculation_service の部材一覧。LEFT JOIN LATERAL で根拠を 2 回引く）",
+  "without_index": {
+   "scan": "Seq Scan on calculation_reasons ×2,093 回 ×2",
+   "rows_removed_per_scan": 27035,
+   "execution_ms": 24595
+  },
+  "with_index_on_member_id": {
+   "scan": "Bitmap Index Scan ×2,093 回 ×2",
+   "execution_ms": 40
+  },
+  "index_build_ms": 30
+ },
+ "endpoints_seconds": {
+  "GET /projects/{id}/calculation": {
+   "without_index": 27.1,
+   "with_index": 1.9
+  },
+  "GET /projects/{id}/export/internal-breakdown/rows": {
+   "without_index": 27.6,
+   "with_index": 3.0
+  },
+  "GET /projects/{id}/face-classes/members": {
+   "without_index": 27.4,
+   "with_index": 2.3
+  },
+  "GET /projects/{id}/readiness": {
+   "without_index": 53.1,
+   "with_index": 3.7
+  }
+ },
+ "concurrent_page_load_without_index": "画面を開くと読み出しが同時に走り、60 秒の上限（statement_timeout）で 503「DB の時間制限で中断」・内訳の行は 500 になった（実測）",
+ "public_environment_read_only": {
+  "indexes_on_calculation_reasons": [
+   "calculation_reasons_pkey"
+  ],
+  "rows": 15183,
+  "largest_project_members": 785,
+  "same_lookup_for_the_largest_project_ms": 2296,
+  "note": "EXPLAIN ANALYZE（読み取りだけ・書込なし）を 2 回。1 回は表示の絞り込みの誤りで時間の行を取り損ねた"
+ },
+ "not_done": "索引の追加は DB の変更（計画の追記 2 では members の 2 列だけを承認）。移行のファイルは作っていない。隔離環境で測るために付けた索引は、測った後に落とす。積算そのものの時間への効果は測っていない"
+}

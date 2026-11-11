@@ -4,7 +4,7 @@
  *
  * 区分と決まりが入っている案件（答え合わせ 2 回目の後の試用データ）を相手に、1366×900 と 1920×900 で確かめる。
  *   1. 内訳のタブに「型枠の区分と範囲」の入口があり、型枠合計の内訳（在来型枠の合計・別の行の区分）が出ている。
- *      その数字が、内訳の行の読み出し（API）と同じ。
+ *      その数字が、内訳の行の読み出し（API）と同じ。入口と内訳の行が、既定の配置で画面の中に見える（下端で切れない）。
  *   2. 「型枠の区分と範囲」の画面が 1 画面に収まる（画面の外へはみ出さない・横スクロールが出ない）。
  *      区分の一覧と決まりが並んで見える。
  *   3. 区分を 1 つ足して保存 → 一覧に入る → 消して保存 → 元に戻る（製品の API へ保存。要再計算の印は付かない）。
@@ -92,12 +92,18 @@ async function open(browser, width) {
     return { context, page };
 }
 
+// 画面と同じ認証（Cookie）で API を読む。応答が 200 でなければ、その状態と本文の頭を返す（数字の比較に使わない）。
 async function apiJson(page, pathName) {
-    return page.evaluate(async url => (await fetch(url, { credentials: 'include' })).json(), pathName);
+    return page.evaluate(async url => {
+        const response = await fetch(url, { credentials: 'include' });
+        const text = await response.text();
+        if (!response.ok) return { __error: { status: response.status, body: text.slice(0, 200) } };
+        return JSON.parse(text);
+    }, pathName);
 }
 
 async function openBreakdown(page) {
-    await page.getByRole('button', { name: /内訳書を見る/ }).first().click();
+    await page.getByRole('tab', { name: /内訳書を見る/ }).first().click();
     const entry = page.getByRole('button', { name: '型枠の区分と範囲', exact: true });
     await entry.waitFor({ state: 'visible', timeout: 180000 });
     return entry;
@@ -110,17 +116,24 @@ async function openBreakdown(page) {
     });
     try {
         const { context, page } = await open(browser, 1366);
-        const rows = await apiJson(page, `/api/projects/${projectId}/export/internal-breakdown/rows`);
 
         // 1. 内訳のタブ: 入口と、型枠合計の内訳
         const entry = await openBreakdown(page);
         const split = page.getByRole('group', { name: '型枠合計の内訳' });
         await split.waitFor({ state: 'visible', timeout: 120000 });
         const splitText = (await split.textContent()).replace(/\s+/g, ' ');
-        const wanted = [`在来型枠の合計 ${Number(rows.conventional_total).toFixed(2)}`]
+        // 比べる相手の数字は、画面が出そろってから API で読む（画面の読み込みと同時に読むと、大きい案件で打ち切られる）
+        const rows = await apiJson(page, `/api/projects/${projectId}/export/internal-breakdown/rows`);
+        const readable = !rows.__error && Number.isFinite(Number(rows.conventional_total));
+        const wanted = !readable ? [] : [`在来型枠の合計 ${Number(rows.conventional_total).toFixed(2)}`]
             .concat((rows.separate_classes || []).map(item => `${item.name} ${Number(item.formwork_area).toFixed(2)}`));
         record('内訳のタブに、型枠合計の内訳（在来型枠の合計・別の行の区分）が API と同じ数字で出る',
-            wanted.every(text => splitText.includes(text)), { shown: splitText.slice(0, 300), wanted });
+            readable && wanted.length >= 2 && wanted.every(text => splitText.includes(text)),
+            { shown: splitText.slice(0, 300), wanted, api_error: rows.__error ?? null });
+        // 既定の配置（表を広げていない）で、入口のボタンと内訳の行が画面の中に見えている（下端で切れていない）
+        const entryFit = await inViewport(page, entry), splitFit = await inViewport(page, split);
+        record('入口のボタンと型枠合計の内訳が、既定の配置で画面の中に見える（1366×900）', entryFit.ok && splitFit.ok,
+            { entry: entryFit.box, split: splitFit.box });
         await shot(page, 'classes-breakdown-1366.png');
         const m1366 = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));
         report.overflow.push({ where: 'breakdown', width: 1366, ...m1366 });
@@ -129,14 +142,19 @@ async function openBreakdown(page) {
         await entry.click();
         const dialog = page.getByRole('dialog', { name: '型枠の区分と範囲' });
         await dialog.waitFor({ state: 'visible', timeout: 60000 });
-        await page.getByText('フェローデッキ').first().waitFor({ state: 'visible', timeout: 60000 });
+        // 読み込みが終わるまで待つ（画面の中の区分の行で待つ。後ろの内訳にも同じ名前が出ているので、文字では待たない）
+        await dialog.locator('li[aria-label]').first().waitFor({ state: 'visible', timeout: 180000 });
+        await dialog.getByText('読み込んでいます').first().waitFor({ state: 'hidden', timeout: 180000 });
         const fit = await inViewport(page, dialog);
-        const classCount = await dialog.getByRole('listitem').count();
+        const classCount = await dialog.locator('li[aria-label]').count();
         record('「型枠の区分と範囲」の画面が 1 画面に収まる（1366×900）', fit.ok, fit.box);
         await shot(page, 'classes-dialog-1366.png');
         const dialogText = (await dialog.textContent()).replace(/\s+/g, ' ');
-        record('区分の一覧と決まりが出る', ['普通型枠', '打放型枠', 'フェローデッキ', 'フラットデッキ', '断熱兼用型枠', '底面'].every(t => dialogText.includes(t)),
-            { listitems: classCount });
+        // 区分 6（普通・打放・足した 4）と決まり 3 が、行として出ている（名前は入力欄の中なので、行の名前で見る）
+        const rowLabels = await dialog.locator('li[aria-label]').evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+        record('区分の一覧と決まりが出る',
+            ['普通型枠', '打放型枠', 'フェローデッキ', 'フラットデッキ', '断熱兼用型枠', '化粧打放型枠', '決まり 1', '決まり 2', '決まり 3'].every(t => rowLabels.includes(t))
+            && dialogText.includes('底面'), { rows: rowLabels });
 
         // 3. 区分を 1 つ足して保存 → 消して保存
         await dialog.getByRole('button', { name: '区分を足す', exact: true }).click();
@@ -160,10 +178,11 @@ async function openBreakdown(page) {
         const stillOpen = page.getByRole('dialog', { name: '型枠の区分と範囲' });
         if (await stillOpen.count()) await stillOpen.getByRole('button', { name: '型枠の区分と範囲を閉じる' }).click();
 
-        // 4. 部材の指定（プロパティ）
-        await page.getByRole('button', { name: /部材一覧/ }).first().click();
-        const firstRow = page.locator('tbody tr').filter({ hasText: /SLB|床/ }).first();
-        await firstRow.click({ position: { x: 20, y: 8 } });
+        // 4. 部材の指定（プロパティ）。底受けのタブの表の符号のボタンで、部材を 1 つ選ぶ
+        await page.getByRole('tab', { name: '底受け', exact: true }).click();
+        const memberButton = page.locator('table tbody tr td button.underline').first();
+        await memberButton.waitFor({ state: 'visible', timeout: 180000 });
+        await memberButton.click();
         const bottomSelect = page.getByRole('combobox', { name: '底面の区分' });
         await bottomSelect.waitFor({ state: 'visible', timeout: 60000 });
         const sideSelect = page.getByRole('combobox', { name: '側面の区分' });
@@ -187,12 +206,17 @@ async function openBreakdown(page) {
         // 1920×900
         const wide = await open(browser, 1920);
         const wideEntry = await openBreakdown(wide.page);
-        await wide.page.getByRole('group', { name: '型枠合計の内訳' }).waitFor({ state: 'visible', timeout: 120000 });
+        const wideSplit = wide.page.getByRole('group', { name: '型枠合計の内訳' });
+        await wideSplit.waitFor({ state: 'visible', timeout: 120000 });
+        const wideEntryFit = await inViewport(wide.page, wideEntry), wideSplitFit = await inViewport(wide.page, wideSplit);
+        record('入口のボタンと型枠合計の内訳が、既定の配置で画面の中に見える（1920×900）', wideEntryFit.ok && wideSplitFit.ok,
+            { entry: wideEntryFit.box, split: wideSplitFit.box });
         await shot(wide.page, 'classes-breakdown-1920.png');
         await wideEntry.click();
         const wideDialog = wide.page.getByRole('dialog', { name: '型枠の区分と範囲' });
         await wideDialog.waitFor({ state: 'visible', timeout: 60000 });
-        await wide.page.getByText('フェローデッキ').first().waitFor({ state: 'visible', timeout: 60000 });
+        await wideDialog.locator('li[aria-label]').first().waitFor({ state: 'visible', timeout: 180000 });
+        await wideDialog.getByText('読み込んでいます').first().waitFor({ state: 'hidden', timeout: 180000 });
         const wideFit = await inViewport(wide.page, wideDialog);
         record('「型枠の区分と範囲」の画面が 1 画面に収まる（1920×900）', wideFit.ok, wideFit.box);
         await shot(wide.page, 'classes-dialog-1920.png');

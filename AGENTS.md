@@ -10,6 +10,7 @@
 | 数量計算・丸め・控除（仕様正典） | `docs/formwork_calculation_explanation.md`、`docs/bottom-formwork-area.md`、対象 service（`backend/src/services/estimation_service.py` 等）と test |
 | 2D/3D の位置・選択・通り芯 | `docs/anchor-system-design.md`、`frontend/src/store/useProjectStore.ts`、FabricCanvas / ThreeCanvas |
 | 図面の読取（頁の仕分け・符号の一覧を使う伏図の読取・梁の区画からの床板） | `docs/verification/2026-11-11-real-reading/README.md`、`backend/src/services/label_anchored_extraction_service.py`・`drawing_text_reading.py`・`slab_bays.py` |
+| 型枠の区分（面ごと）・部材になっていない符号の受け皿・階の位置合わせ | `docs/verification/2026-11-11-real-reading/README.md`「計画の追記 2 の確認 3」、`backend/src/services/face_classes.py`・`unplaced_labels.py`・`floor_origin_alignment.py`・`grid_positions.py` |
 | AI 提供元・キー解決 | `docs/anthropic-ai-configuration.md`、`backend/src/config.py` |
 | 本番構成・公開（ngrok）・バックアップ復旧 | `docs/production-deploy.md`、`docs/backup-restore.md`、`scripts/db_backup.sh` |
 | 受領資料・顧客向け成果物 | 配布物は `docs/customer-materials/`。則武2図面等の原本・監査データは repo 外の Windows `output/` 配下（HANDOFF 該当項目に経路） |
@@ -30,6 +31,7 @@
 - 積算の仕様は公共建築数量積算基準（令和5年改定）第4編第2章第2節の条文で決める。実務者へ確認しない。会社や現場で計算方法は変わらない（2026-11-06 翔さん）。基準で決まらない扱い・建物の条件で変わる扱い（構造の種類・底盤・同じ種類の部材の先後の向きなど）は、既定値を基準どおりにしたうえで、利用者が案件ごと（部材ごと）にソフトで選べるようにする（2026-11-11 翔さん「イレギュラーは選択肢としてソフトが選択出来る様に」）。条文で読めない部分は判断と理由を報告する。
 - 積算式・単位・丸め（面積 0.01㎡・体積 0.001m³、部材単位で丸めてから合算）・控除条件（開口 0.5㎡超、梁床等の先側接続控除）を変える時は、製品コードを使わない独立期待値を先に作り部材別に照合する。総量の相殺一致や旧 ±3% で容認しない。
 - AI 抽出候補／人が確認した入力／式の計算結果を区別し、未確認・不足・対象外・計算失敗を 0 や確定済みに置き換えない。集計・帳票でもその状態を保持し、推定値で補完しない。
+- `estimation_service.py`・`calculation_constants.py`・`bottom_formwork.py`・`formwork_result.py`・`utils/jis_round.py` を変えたら、`geometry_quantity_bridge.py` の `_CODE`（見直した計算のソースの指紋）を、積算式の関数が変わっていないことを確かめたうえで更新し、理由を残す。更新しないと、孤立した直方体の数量の照合が数量を出さなくなる（意図した守り。全体試験で 35 件が落ちる。2026-11-11 に集計だけの変更で見落とした）。
 - 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
 - 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
 - 顧客図面原本を外部 AI へ送る前に明示判断を得る（試用顧客の檀社長の図面は 2026-11-05 に翔さんが送信可と判断済み）。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。

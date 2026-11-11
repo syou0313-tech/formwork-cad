@@ -12,7 +12,10 @@
 期待値の決め方（計画 docs/plans/2026-11-11-real-reading-plan.md 追記 2 の確認 3-3・3-5）:
   側面の区分 = 部材の side_class ＞（これまでの「打放」＝ formwork_type が NORMAL 以外）＞ 側面の決まり（上から最初の 1 つ）＞ NORMAL
   底面の区分 = 部材の bottom_class ＞ 底面の決まり（上から最初の 1 つ）＞ 側面の区分
-  底面の区分が側面と違う部材だけ分ける: 底面の分 = 底受けの面積 × 係数 を 0.01㎡ に四捨五入、側面の分 = 採用済み − 底面の分。
+  底面の区分が側面と違う部材だけ分ける: 底面の分 = 底受けの面積を 0.01㎡ に四捨五入 → × 係数 → 0.01㎡ に四捨五入
+  （採用済みの面積と同じ順。保存の時に丸め、承認で係数を掛け、読む時に丸める）、側面の分 = 採用済み − 底面の分。
+  決まりの符号は、全角と半角・空白・ハイフンの違いを無くして比べる（大文字と小文字は区別する）。
+  在来型枠の合計 = 「別の行にする」区分でない区分の行の合計（特殊型枠は内訳書で別の節なので入れない）。
   底受けが分からない（人が固定した数量・根拠なし・系統が違う）・採用済みより大きい時は分けない（全部を側面の区分へ）
 
 突き合わせる相手:
@@ -25,6 +28,7 @@ import argparse
 import collections
 import json
 import subprocess
+import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -45,13 +49,21 @@ def psql_json(container, sql):
     return json.loads(out)
 
 
+def same_symbol(text):
+    """符号を比べる形: 全角と半角をそろえ、空白とハイフンの類を取る（大文字と小文字は図面どおりに区別する）"""
+    out = unicodedata.normalize("NFKC", str(text or ""))
+    for ch in (" ", "\t", "\u3000", "-", "\u2010", "\uff0d", "_", "\u30fb"):
+        out = out.replace(ch, "")
+    return out
+
+
 def rule_applies(rule, member, grids):
     """True / False / None（通り芯の範囲を判定できない）"""
     if rule.get("floors") and member["floor_id"] not in rule["floors"]:
         return False
     if rule.get("types") and member["type"] not in rule["types"]:
         return False
-    if rule.get("names") and (member["name"] or "").strip() not in rule["names"]:
+    if rule.get("names") and same_symbol(member["name"]) not in {same_symbol(name) for name in rule["names"]}:
         return False
     for axis, key in (("x", "pos_x"), ("y", "pos_y")):
         pair = (rule.get("grid") or {}).get(axis)
@@ -234,7 +246,10 @@ def main():
     product_classes = {item["code"]: item["formwork_area"] for item in rows.get("by_class") or []}
     class_totals = {code: round_half_up(area) for code, area in want_classes.items()}
     total = round_half_up(sum(want["adopted"] for want in expected.values()))
-    separate = round_half_up(sum(area for code, area in want_classes.items() if catalog.get(code, ("", "separate"))[1] == "separate"))
+    # 在来型枠の合計 = 型枠工事の行（特殊型枠を除く部材）のうち、「別の行にする」区分でない区分の合計
+    conventional = round_half_up(sum(area for code, area in want_classes.items()
+                                     if catalog.get(code, ("", "separate"))[1] != "separate"))
+    special = round_half_up(total - sum(want_classes.values()))
 
     summary = {
         "at_utc": now(), "label": args.label, "project_id": pid,
@@ -248,8 +263,9 @@ def main():
         "class_totals_match": class_totals == {k: round_half_up(v) for k, v in product_classes.items()},
         "floor_class_cells": len(set(want_cells) | set(row_cells)), "floor_class_cell_diffs": len(cell_diffs),
         "expected_total": total, "product_total": rows.get("total_formwork"),
-        "expected_conventional_total": round_half_up(total - separate),
+        "expected_conventional_total": conventional,
         "product_conventional_total": rows.get("conventional_total"),
+        "expected_special_total": special, "product_special_total": rows.get("special_total"),
         "product_split_members": (rows.get("face_classes") or {}).get("split_members"),
         "product_unsplit_members": (rows.get("face_classes") or {}).get("unsplit_members"),
         "members_outside_the_core_rows_by_type": dict(outside_core),
@@ -258,6 +274,7 @@ def main():
         not mismatches and not extra and not cell_diffs and summary["class_totals_match"]
         and abs(total - float(rows.get("total_formwork") or 0)) <= 0.005
         and abs(summary["expected_conventional_total"] - float(rows.get("conventional_total") or 0)) <= 0.005
+        and abs(special - float(rows.get("special_total") or 0)) <= 0.005
         and summary["product_split_members"] == kinds["split"]
         and summary["product_unsplit_members"] == kinds["unknown"])
     path = private_write(f"class-oracle-{args.label}.json",

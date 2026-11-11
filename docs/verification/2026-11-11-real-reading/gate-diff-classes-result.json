@@ -1,5 +1,5 @@
 {
- "compared_at_utc": "2026-11-11T10:07:36.475647+00:00",
+ "compared_at_utc": "2026-11-11T13:09:08.927905+00:00",
  "dump_sha256": "fee38380cc32b8309e8a636c3ee5483aeae7f9a628a6bcdd0f8a9d9618d0f80c",
  "a": {
   "label": "old",
@@ -7,8 +7,8 @@
   "alembic": "20261110_local_trial_workflow"
  },
  "b": {
-  "label": "new",
-  "commit": "8ac69561029e3c28715dbe6fec83fd82a6fff6d5",
+  "label": "final",
+  "commit": "f29b94170013e2580cbdc984c8932fc88d822784",
   "alembic": "20261111_member_face_classes"
  },
  "data_unchanged_while_reading": true,
@@ -43,6 +43,6 @@
   "compose_is_public_six": true,
   "public_unchanged": true,
   "sources_removed": true,
-  "finished_at_utc": "2026-11-11T10:07:39.979603+00:00"
+  "finished_at_utc": "2026-11-11T13:09:12.568537+00:00"
  }
 }
