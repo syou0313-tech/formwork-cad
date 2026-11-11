@@ -50,11 +50,29 @@ def _workbook_text(book):
 def _old_b_marker_absent(content):
     """旧い B の目印（formwork_area_sfcgal=999）が帳票に出ていないこと。
 
-    帳票には部材の ID（毎回ランダムな UUID）も載る。UUID にたまたま 999 が含まれると、
-    数量とは無関係に失敗していた（2026-11-10 の全体試験で 1 回発生）。ID を除いてから見る。
+    帳票には、毎回変わる 16 進の文字列も載る。そこにたまたま 999 が含まれると、数量とは無関係に失敗していた。
+      - 部材の ID（UUID）: 2026-11-10 の全体試験で 1 回発生
+      - 汎用の Excel の明細の「入力の指紋」（部材ごとの 64 桁）: 2026-11-11 の全体試験で 1 回発生。
+        3 部材ぶんで、1 回の出力あたり数 % の確率で起きる
+    ID・16 進の長い並び・時刻を除き、999 という数そのもの（前後が英数字でない）だけを探す。
+    0.6999 や 1999 のような別の数の一部は目印ではない。
     """
-    without_ids = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "", content)
-    return "999" not in without_ids
+    cleaned = re.sub(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "", content)
+    cleaned = re.sub(r"(?<![0-9A-Za-z])[0-9a-f]{16,}(?![0-9A-Za-z])", "", cleaned)
+    cleaned = re.sub(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)?", "", cleaned)
+    return re.search(r"(?<![0-9A-Za-z.])999(?:\.0+)?(?![0-9A-Za-z]|\.\d)", cleaned) is None
+
+
+def test_old_b_marker_check_ignores_changing_values_but_finds_the_number():
+    """目印の判定そのものの確認（毎回変わる値で落ちず、999 という数は見つける）"""
+    fingerprint = "3373428d4fe791b7091884115039f1e14afa8ed1da63a79990c1b2a3d4e5f6a7"
+    assert _old_b_marker_absent(f"{{'input_fingerprint': '{fingerprint}'}}")
+    assert _old_b_marker_absent("id 7b9b2999-b234-4dd1-814f-5a05b271ded1 run 2026-11-11T00:33:29.685999+00:00")
+    assert _old_b_marker_absent("2026-11-11 00:33:29.999123 0.6999 1999 9990 a999b")
+    assert not _old_b_marker_absent("formwork_area_sfcgal\n999")
+    assert not _old_b_marker_absent("999.0")
+    assert not _old_b_marker_absent("面積 999 m2")
+    assert not _old_b_marker_absent(f"{fingerprint}\n999\n{fingerprint}")
 
 
 async def _download(client, project, cookies, suffix):
