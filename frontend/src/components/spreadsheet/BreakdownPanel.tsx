@@ -739,13 +739,14 @@ export const BreakdownPanel: React.FC<Props> = ({ onInspectMembers }) => {
                     <div
                         role="group"
                         aria-label="型枠合計の内訳"
-                        className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 text-zinc-300"
+                        className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-2 text-[11px] text-zinc-300"
                         title={'型枠合計の内数です。「別の行にする」区分は、在来型枠の合計に入れていません'
                             + (specialTotal > 0 ? '。特殊型枠（溝・釜場など）も、在来型枠の合計に入れていません' : '')}
                     >
-                        {/* 帳票の「うち 在来型枠の合計」と同じ言い方。1366 幅の既定の配置（帯の中 約 766px）で
-                            入口のボタンと同じ行に収める（「型枠合計のうち」では 1px 足りず、内訳が次の行へ落ちて
-                            画面の下端で切れた。2026-11-11 実画面で確認） */}
+                        {/* 帳票の「うち 在来型枠の合計」と同じ言い方。1366 幅の既定の配置（帯の中 約 766px・
+                            入口のボタンの右に約 640px）で、別の行にする区分が 3 つまでなら 1 行に収まるよう、
+                            字を 1 段小さく・間を詰めてある（12px の字では約 680px になり、2 行に折り返して
+                            画面の下端で切れた。2026-11-11 実画面で実測）。区分が多い・特殊型枠もある案件は 2 行になる */}
                         <span className="text-zinc-500">うち</span>
                         {conventionalTotal != null && (
                             <span className="whitespace-nowrap">

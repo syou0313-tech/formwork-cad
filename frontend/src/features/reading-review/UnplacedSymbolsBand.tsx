@@ -15,7 +15,7 @@
  * 開閉・選んでいる表示・原図で目立たせる位置は、原図の印を決めるので画面（ReadingReview）が持つ。
  * この帯が持つのは、行の中の入力（足す・対象外にする）と、処理中かどうかだけ。
  */
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { notifyApiError } from '@/constants/errorMessages';
 import { MEMBER_TYPE_LABELS, memberTypeLabel } from '@/constants/memberTypes';
@@ -102,6 +102,11 @@ export function UnplacedSymbolsBand({
     const [busy, setBusy] = useState(false);
     // 処理が走っている間は、次の処理を始めない（画面の描き直しを待たずに二度押されても、部材を二重に足さない）
     const running = useRef(false);
+    // 「足す」「対象外にする」の欄は行のすぐ下に開く。帯は高さに上限があって中で送るので、下の方の行で開くと
+    // 欄が見えない所に出る（2026-11-11 実画面で確認）。開いた時に、帯の中で見える所まで送る
+    const revealForm = useCallback((node: HTMLDivElement | null) => {
+        node?.scrollIntoView?.({ block: 'nearest' });
+    }, []);
     const [classesOpen, setClassesOpen] = useState(false);
     const mounted = useRef(true);
     useEffect(() => {
@@ -281,7 +286,7 @@ export function UnplacedSymbolsBand({
         return (
             <tr className="border-b border-zinc-800 bg-zinc-900/80">
                 <td colSpan={4} className="px-2 py-1.5">
-                    <div role="group" aria-label={`${group.label} を部材として足す`}
+                    <div role="group" aria-label={`${group.label} を部材として足す`} ref={revealForm}
                         className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <label className="flex items-center gap-1">
                             <span>種類</span>
@@ -329,7 +334,7 @@ export function UnplacedSymbolsBand({
         return (
             <tr className="border-b border-zinc-800 bg-zinc-900/80">
                 <td colSpan={4} className="px-2 py-1.5">
-                    <div role="group" aria-label={`${group.label} を対象外にする理由と範囲`}
+                    <div role="group" aria-label={`${group.label} を対象外にする理由と範囲`} ref={revealForm}
                         className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <label className="flex min-w-[16rem] flex-1 items-center gap-1">
                             <span className="shrink-0">理由</span>
@@ -395,7 +400,9 @@ export function UnplacedSymbolsBand({
                         {/* 「G1A ×3」と読めるように、符号と数の間は空白の文字で空ける */}
                         {count > 1 && <span className="text-zinc-400"> ×{count}</span>}
                     </td>
-                    <td className="px-2 py-1 text-zinc-200">{group.reasonText}</td>
+                    {/* 決まった理由の文は 1 行で出す（折り返すと行が 2 段になり、帯に入る行が半分になる）。
+                        人が入れた「対象外にした理由」は長いことがあるので折り返す */}
+                    <td className={`px-2 py-1 text-zinc-200 ${dismissed ? '' : 'whitespace-nowrap'}`}>{group.reasonText}</td>
                     <td className="whitespace-nowrap px-2 py-1 text-zinc-300">
                         {placeText(group)}
                         {/* まとめて対象外にした印は、その時にあった位置にだけ当たる（後から出た同じ符号には当たらない） */}
