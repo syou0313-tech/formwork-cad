@@ -1779,12 +1779,20 @@ class ImportPipelineService:
                                             dx=f"{origin['dx']:+.3f}", dy=f"{origin['dy']:+.3f}"),
                     "detail": origin,
                 })
-            unaligned = [axis for axis, item in (origin.get("axes") or {}).items() if item["status"] == "inconsistent"]
+            unaligned = floor_origin_alignment.unaligned_reasons(origin)
             if unaligned:
                 warnings.append({
                     "code": "W_FLOOR_ORIGIN_UNALIGNED", "severity": "review",
-                    "message": user_message("W_FLOOR_ORIGIN_UNALIGNED", axes="・".join(unaligned)),
+                    "message": user_message("W_FLOOR_ORIGIN_UNALIGNED", reasons="／".join(unaligned)),
                     "detail": origin,
+                })
+            # この階に前からある部材（位置を通り芯で確かめられなかったもの）と、動かせなかったこの取込の部材
+            not_moved = int(origin.get("kept_unchecked") or 0) + int(origin.get("skipped") or 0)
+            if origin["moved"] and not_moved:
+                warnings.append({
+                    "code": "W_FLOOR_ORIGIN_KEPT_MEMBERS", "severity": "review",
+                    "message": user_message("W_FLOOR_ORIGIN_KEPT_MEMBERS", count=not_moved),
+                    "detail": {"kept_unchecked": origin.get("kept_unchecked"), "skipped": origin.get("skipped")},
                 })
 
             # 5b. 伏図の柱・壁の階（2026-11-11）。人が案件の設定で「下の階」を選んでいる時だけ、この階の伏図から読んだ

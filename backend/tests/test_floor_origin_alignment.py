@@ -16,7 +16,9 @@ import pytest
 from sqlalchemy import text
 
 from src.db.models import Floor, Member, Project
-from src.services.floor_origin_alignment import align_new_members, axis_shift, plan_shift
+from src.services.floor_origin_alignment import (
+    agreed_lines, align_new_members, axis_shift, plan_shift, unaligned_reasons,
+)
 from src.services.grid_positions import grids_from_placements, with_borrowed_lines
 
 LOWER, UPPER = "floor-2f", "floor-3f"
@@ -42,9 +44,12 @@ def upper_floor(shift=SPAN):
 # ---------------------------------------------------------------- ずれの出し方
 def test_axis_shift_moves_only_when_two_or_more_lines_agree():
     assert axis_shift({"XA2": 0.0, "XA3": -8.4}, {"XA1": 0.0, "XA2": -8.4, "XA3": -16.8}) == {
-        "shift": -8.4, "common": 2, "spread": 0.0, "status": "move"}
+        "shift": -8.4, "common": 2, "spread": 0.0, "status": "move", "hint": None}
     assert axis_shift({"XA2": -8.4, "XA3": -16.8}, {"XA2": -8.4, "XA3": -16.8})["status"] == "aligned"
-    assert axis_shift({"XA2": 0.0}, {"XA2": -8.4}) == {"shift": 0.0, "common": 1, "spread": None, "status": "too_few"}
+    # 共通の通り芯が 1 本だけの時は動かさない。その 1 本のずれは hint に残す（知らせるため）
+    assert axis_shift({"XA2": 0.0}, {"XA2": -8.4}) == {
+        "shift": 0.0, "common": 1, "spread": None, "status": "too_few", "hint": -8.4}
+    assert axis_shift({"XA2": 0.0}, {"YA1": 0.0})["hint"] is None
     # 間隔が合わない（こちらは 8.4m、相手は 9.0m）→ 動かさない
     inconsistent = axis_shift({"XA2": 0.0, "XA3": -8.4}, {"XA2": -8.4, "XA3": -17.4})
     assert inconsistent["status"] == "inconsistent" and inconsistent["shift"] == 0.0
@@ -129,6 +134,98 @@ async def test_align_new_members_translates_only_the_new_members(async_db_sessio
     # もう一度かけても動かない
     again = await align_new_members(db, project.id, upper.id, new_ids)
     assert again["moved"] == 0 and again["axes"]["X"]["status"] == "aligned"
+
+
+def test_reference_uses_only_lines_most_floors_agree_on():
+    """ほかの階の基準は、その通り芯を持つ階の過半がそろっている位置。割れている通り芯は基準にしない"""
+    third = "floor-4f"
+    aligned_third = [row(f"t{i}{j}", third, -SPAN * i, 12.8 * j, f"XA{i + 1}", f"YA{7 - j}") for i in range(1, 4) for j in range(2)]
+    # 3 つの階のうち 2 つ（2 階・4 階）がそろい、3 階だけ 1 スパンずれている → そろっている 2 つの位置
+    table, split = agreed_lines(grids_from_placements(lower_floor() + upper_floor() + aligned_third))
+    assert table["X"]["XA2"] == -SPAN and table["X"]["XA1"] == 0.0 and split == {"X": [], "Y": []}
+    # 2 つの階が割れている（2 階は XA2 = −8.4、3 階は XA2 = 0）→ どちらとも決めない
+    table, split = agreed_lines(grids_from_placements(lower_floor() + upper_floor()))
+    assert "XA2" not in table["X"] and split["X"] == ["XA2", "XA3", "XA4"]
+    assert table["X"]["XA1"] == 0.0            # 1 つの階にしか無い通り芯は、その階の位置
+    assert table["Y"] == {"YA7": 0.0, "YA6": 12.8}
+
+
+def test_new_floor_is_not_moved_between_two_floors_that_disagree():
+    """ずれた 2 つの階だけがある案件へ 3 つ目の階を取り込む時、2 つの階の中間へ動かさない（動かさずに知らせる）"""
+    third = "floor-4f"
+    new = [row(f"n{i}{j}", third, -SPAN * (i - 1), 12.8 * j, f"XA{i + 1}", f"YA{7 - j}") for i in range(1, 4) for j in range(2)]
+    plan = plan_shift(lower_floor() + upper_floor() + new, third, {r.id for r in new})
+    assert (plan["dx"], plan["dy"]) == (0.0, 0.0)
+    assert plan["axes"]["X"]["status"] == "others_disagree" and plan["axes"]["X"]["split_lines"] == ["XA2", "XA3", "XA4"]
+    assert unaligned_reasons(plan) == ["X 方向: ほかの階どうしで通り芯の位置がそろっていない"]
+    # 過半がそろっている案件（2 階・4 階がそろい、3 階だけずれている）へ取り込む時は、そろっている方へ動かす
+    aligned_third = [row(f"t{i}{j}", "floor-5f", -SPAN * i, 12.8 * j, f"XA{i + 1}", f"YA{7 - j}") for i in range(1, 4) for j in range(2)]
+    plan = plan_shift(lower_floor() + upper_floor() + aligned_third + new, third, {r.id for r in new})
+    assert (plan["dx"], plan["dy"]) == (-SPAN, 0.0) and unaligned_reasons(plan) == []
+
+
+def test_single_common_line_with_an_offset_is_reported_not_moved():
+    """共通の通り芯が 1 本だけでずれている時は、動かさずに知らせる（1 本では間隔を確かめられない）"""
+    new = [row("n1", UPPER, 0.0, 0.0, "XA2", "YA7"), row("n2", UPPER, 0.0, 12.8, "XA2", "YA6")]
+    plan = plan_shift(lower_floor() + new, UPPER, {r.id for r in new})
+    assert plan["dx"] == 0.0 and plan["axes"]["X"]["status"] == "too_few" and plan["axes"]["X"]["hint"] == -SPAN
+    assert unaligned_reasons(plan) == ["X 方向: ほかの階と共通の通り芯が 1 本しか無い"]
+    # 1 本だけでも、ずれていなければ知らせない。最初の頁（ほかの階が無い）も知らせない
+    same = [row("n1", UPPER, -SPAN, 0.0, "XA2", "YA7"), row("n2", UPPER, -SPAN, 12.8, "XA2", "YA6")]
+    assert unaligned_reasons(plan_shift(lower_floor() + same, UPPER, {r.id for r in same})) == []
+    assert unaligned_reasons(plan_shift(lower_floor(), LOWER, {r.id for r in lower_floor()})) == []
+
+
+async def test_align_never_moves_confirmed_locked_or_foreign_members_and_counts_kept_members(
+        async_db_session, test_organization, test_user):
+    """動かすのは、この取込の未確認・未ロックの部材だけ。別の案件の部材を指しても動かさない。
+
+    この階に前からある部材（通り芯で位置を確かめられないもの）は動かさず、数を返す（呼び出し側が知らせる）。
+    """
+    db = async_db_session
+    project = Project(id=uuid4(), name="階の位置（守り）", created_by=test_user.id, organization_id=test_organization.id)
+    other = Project(id=uuid4(), name="別の案件", created_by=test_user.id, organization_id=test_organization.id)
+    lower = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=5.0)
+    upper = Floor(id=uuid4(), project_id=project.id, name="3F", elevation=9.5)
+    foreign = Floor(id=uuid4(), project_id=other.id, name="3F", elevation=9.5)
+    db.add_all([project, other, lower, upper, foreign])
+    await db.commit()
+
+    def column(floor, x, grid_x, grid_y="YA1", y=0.0, **extra):
+        return Member(id=uuid4(), floor_id=floor.id, name="C1", type="COL", width=.8, depth=.8, height=4.5,
+                      pos_x=x, pos_y=y, pos_z=2.25, relative_x=x, relative_y=y,
+                      ai_extracted={"input_evidence": {"placement": {"grid_x": grid_x, "grid_y": grid_y}}}, **extra)
+
+    lower_columns = [column(lower, -SPAN * i, f"XA{i + 1}") for i in range(4)]
+    new_columns = [column(upper, -SPAN * (i - 1), f"XA{i + 1}") for i in range(1, 4)]
+    confirmed = column(upper, -SPAN * 3, "XA5", is_confirmed=True)       # この取込の部材だが、もう人が確認した
+    locked = column(upper, -SPAN * 4, "XA6", is_locked=True)
+    # 前からある床板（通り芯の読取を持たない）
+    kept_slab = Member(id=uuid4(), floor_id=upper.id, name="S15", type="SLB", width=8.4, depth=6, height=.15,
+                       pos_x=-4.2, pos_y=3, pos_z=4.4, relative_x=-4.2, relative_y=3, is_confirmed=True)
+    foreign_columns = [column(foreign, -SPAN * (i - 1), f"XA{i + 1}") for i in range(1, 4)]
+    db.add_all([*lower_columns, *new_columns, confirmed, locked, kept_slab, *foreign_columns])
+    await db.commit()
+
+    ids = [m.id for m in (*new_columns, confirmed, locked)]
+    result = await align_new_members(db, project.id, upper.id, ids)
+    await db.commit()
+    assert result["dx"] == -SPAN and result["moved"] == 3 and result["skipped"] == 2
+    assert result["kept_unchecked"] == 1
+    xs = {str(r.id): float(r.x) for r in (await db.execute(text(
+        "SELECT id, round(pos_x::numeric, 3) AS x FROM members"))).fetchall()}
+    assert sorted(xs[str(m.id)] for m in new_columns) == pytest.approx([-SPAN * 3, -SPAN * 2, -SPAN])
+    assert xs[str(confirmed.id)] == pytest.approx(-SPAN * 3) and xs[str(locked.id)] == pytest.approx(-SPAN * 4)
+    assert xs[str(kept_slab.id)] == pytest.approx(-4.2)
+
+    # 別の案件の部材の ID を渡しても、1 件も動かない
+    before = sorted(xs[str(m.id)] for m in foreign_columns)
+    moved = await align_new_members(db, project.id, upper.id, [m.id for m in foreign_columns])
+    await db.commit()
+    assert moved["moved"] == 0
+    after = sorted(float(r.x) for r in (await db.execute(text(
+        "SELECT round(pos_x::numeric, 3) AS x FROM members WHERE floor_id = :fid"), {"fid": foreign.id})).fetchall())
+    assert after == pytest.approx(before)
 
 
 # ---------------------------------------------------------------- 取込の経路（読取は合成の結果に差し替える）

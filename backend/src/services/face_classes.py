@@ -28,7 +28,8 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Mapping, Sequence
+import unicodedata
+from typing import Any, Iterable, Mapping, Sequence
 
 from src.services.grid_positions import grids_from_placements, load_grids  # noqa: F401  試験と API が使う
 from src.utils.jis_round import jis_round
@@ -78,7 +79,7 @@ def _get(row: Any, key: str, default=None):
     return getattr(row, key, default)
 
 
-def _text(value, label: str, limit: int) -> str:
+def _text(value, label: str, limit: int, cell_start: bool = False) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FaceClassError(f"{label}を入力してください")
     text = value.strip()
@@ -86,7 +87,24 @@ def _text(value, label: str, limit: int) -> str:
         raise FaceClassError(f"{label}は {limit} 文字までにしてください")
     if any(ord(ch) < 32 for ch in text) or ":" in text:
         raise FaceClassError(f"{label}に使えない文字（改行・コロン）があります")
+    # 帳票の欄の先頭に来る文字（区分の名前）。= で始まる文字は内訳書（Excel）で式として書かれ、
+    # + - @ で始まる文字は CSV を表計算ソフトで開いた時に式として読まれる
+    if cell_start and unicodedata.normalize("NFKC", text)[0] in "=+-@":
+        raise FaceClassError(f"{label}の先頭に「=」「+」「-」「@」は使えません（表計算ソフトで式として扱われます）")
     return text
+
+
+_SYMBOL_NOISE = re.compile(r"[\s\-‐－_・]")
+
+
+def symbol_key(value) -> str:
+    """決まりの符号と部材の符号を比べる時の形。全角と半角・空白・ハイフンの違いを無くす（大文字と小文字は区別する）。
+
+    断面リストの引き当て（member_schedule_service.normalize_symbol）は大文字と小文字も区別しないが、
+    図面には大文字と小文字で別の部材がある（大梁 B1 と小梁 b1 など）。決まりは人が部材を名指しするものなので、
+    大文字と小文字は図面どおりに区別する。
+    """
+    return _SYMBOL_NOISE.sub("", unicodedata.normalize("NFKC", str(value or "")))
 
 
 def validate_class_list(raw) -> list[dict]:
@@ -110,7 +128,7 @@ def validate_class_list(raw) -> list[dict]:
             raise FaceClassError("区分のコードは、英大文字で始まる英大文字・数字・下線の 2〜32 文字にしてください")
         if code in codes:
             raise FaceClassError(f"区分のコード {code} が重なっています（普通型枠・打放型枠は最初からあります）")
-        name = _text(entry.get("name"), "区分の名前", NAME_MAX)
+        name = _text(entry.get("name"), "区分の名前", NAME_MAX, cell_start=True)
         if name in names:
             raise FaceClassError(f"区分の名前「{name}」が重なっています")
         total = entry.get("total")
@@ -174,7 +192,7 @@ def validate_rules(raw, catalog: Mapping[str, dict], floor_ids: Sequence[str] | 
         raise FaceClassError(f"決まりは {MAX_RULES} 件までにしてください")
     known_floors = None if floor_ids is None else {str(item) for item in floor_ids}
     out, ids = [], set()
-    for entry in raw:
+    for number, entry in enumerate(raw, 1):
         if not isinstance(entry, dict) or set(entry) - {"id", "face", "class", "floors", "types", "names", "grid", "note"}:
             raise FaceClassError("決まりの形が正しくありません")
         rule_id = entry.get("id")
@@ -192,7 +210,7 @@ def validate_rules(raw, catalog: Mapping[str, dict], floor_ids: Sequence[str] | 
                     or not all(isinstance(item, str) and item for item in floors)):
                 raise FaceClassError("決まりの階は、1 つ以上の階で指定してください")
             if known_floors is not None and not set(floors) <= known_floors:
-                raise FaceClassError("決まりの階に、この案件に無い階があります")
+                raise FaceClassError(f"決まり {number} の階に、この案件に無い階があります（階が削除されています。階を選び直してください）")
             rule["floors"] = list(dict.fromkeys(floors))
         types = entry.get("types")
         if types is not None:
@@ -265,7 +283,7 @@ def rule_matches(rule: Mapping, member: Any, grids_by_floor: Mapping[str, Mappin
     if types and _get(member, "type") not in types:
         return False
     names = rule.get("names")
-    if names and str(_get(member, "name") or "").strip() not in names:
+    if names and symbol_key(_get(member, "name")) not in {symbol_key(name) for name in names}:
         return False
     grid = rule.get("grid")
     if grid:
@@ -305,6 +323,33 @@ class FaceClassResolver:
                 return rule["class"]
         return None
 
+    def rule_effects(self, members: Iterable[Any]) -> dict[str, dict[str, int]]:
+        """決まりごとの効き方。{決まりの番号: {decides: この決まりで区分が決まる部材の数, undecided: 判定できなかった部材の数}}
+
+        resolve と同じ順で見る: 部材ごとの指定（これまでの「打放」を含む）がある面には、決まりは効かない。
+        上の決まりが当たった部材は、下の決まりに数えない。通り芯の範囲を判定できなかった部材は、その決まりの
+        undecided に数えて次の決まりへ進む（当てはめない）。画面が「この決まりは 1 件も当たっていない」を見せるため。
+        """
+        effects = {rule["id"]: {"decides": 0, "undecided": 0} for rule in self.rules if isinstance(rule.get("id"), str)}
+        for member in members:
+            legacy = _get(member, "formwork_type")
+            legacy = getattr(legacy, "value", legacy) or DEFAULT_CLASS
+            chosen = {"side": bool(_get(member, "side_class")) or legacy != DEFAULT_CLASS,
+                      "bottom": bool(_get(member, "bottom_class"))}
+            for face in FACES:
+                if chosen[face]:
+                    continue
+                for rule in self.rules:
+                    if rule.get("face") != face or rule.get("id") not in effects:
+                        continue
+                    matched = rule_matches(rule, member, self.grids_by_floor)
+                    if matched is None:
+                        effects[rule["id"]]["undecided"] += 1
+                    elif matched:
+                        effects[rule["id"]]["decides"] += 1
+                        break
+        return effects
+
     def resolve(self, member, formwork_type: str | None = None) -> dict:
         """{side, bottom, side_source, bottom_source}。source は member / rule / default（底面の既定は side）"""
         legacy = formwork_type if formwork_type is not None else _get(member, "formwork_type")
@@ -330,7 +375,11 @@ class FaceClassResolver:
 def split_adopted(adopted_area: float, bottom_net_area, factor: float = 1.0):
     """採用済みの面積を、側面の分と底面の分に分ける。(側面の分, 底面の分, 分けられたか)
 
-    底面の分は、保存済みの底受けの内訳（係数を掛ける前・未丸め）に、承認の時の係数を掛けて 0.01㎡ に丸めた値。
+    底面の分は、採用済みの面積と同じ順で作る: 保存済みの底受けの内訳（未丸め）を 0.01㎡ に丸める →
+    承認の時の係数を掛ける → 0.01㎡ に丸める（採用済みの面積は、0.01㎡ に丸めて保存した値に、承認で係数を
+    掛け、読む時にもう一度丸めた値）。丸める前に係数を掛けると、採用値がほぼ底面だけの床板（四周を梁に
+    囲まれた床板）で 0.01㎡ 食い違い、「つじつまが合わない」として分けられなかった（2026-11-11 レビュー。
+    例: 底受け 7.3441㎡・係数 1.1 → 採用値 8.07、先に掛けると 8.08）。
     側面の分は「採用済みの面積 − 底面の分」。和は必ず採用済みの面積になる。
     底面の面積が分からない・採用済みの面積より大きい（つじつまが合わない）時は分けない。
     """
@@ -340,7 +389,7 @@ def split_adopted(adopted_area: float, bottom_net_area, factor: float = 1.0):
         return adopted_area, 0.0, False
     if bottom is None or bottom < 0:
         return area, 0.0, False
-    part = jis_round(bottom * factor, 2)
+    part = jis_round(jis_round(bottom, 2) * factor, 2)
     if part > area + 0.005:
         return area, 0.0, False
     part = min(part, area)

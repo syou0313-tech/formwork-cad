@@ -2032,6 +2032,8 @@ class InternalBreakdownExportService:
             "by_class": summary.get("by_class", []),
             "separate_classes": summary.get("separate_classes", []),
             "conventional_total": summary.get("conventional_total", summary.get("total_formwork", 0)),
+            # 特殊型枠（別の節）の合計。在来型枠の合計 ＋ 別の行の区分 ＋ これ ＝ total_formwork
+            "special_total": summary.get("special_total", 0),
             "face_classes": summary.get("face_classes"),
             # 単価未設定の行数（Excel 冒頭サマリと同じ数）。画面側で必ず併記させ、
             # 「金額が出ている＝全部入っている」と読み違えられないようにする

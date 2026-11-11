@@ -111,6 +111,24 @@ def test_duplicate_rule_ids_are_rejected():
 
 
 # ---------------------------------------------------------------- 決まりの当てはめ
+@pytest.mark.parametrize("written,typed,expected", [
+    ("S15", "S15", True),
+    ("S15", "Ｓ１５", True),       # 日本語入力のまま打った全角
+    ("S-15", "S15", True),        # 図面はハイフンつき、決まりはハイフンなし
+    ("S15", "S-15", True),
+    ("S 15", "S15", True),
+    ("b80", "b80", True),
+    ("b80", "B80", False),        # 大文字と小文字は図面どおりに区別する（大梁 B と小梁 b が別の部材の図面がある）
+    ("B80", "b80", False),
+    ("S15A", "S15", False),
+    ("", "S15", False),
+    (None, "S15", False),
+])
+def test_rule_symbols_ignore_width_spaces_and_hyphens_but_keep_case(written, typed, expected):
+    rule = {"id": "r", "face": "bottom", "class": "FERRO_DECK", "names": [typed]}
+    assert rule_matches(rule, member(name=written), GRIDS) is expected
+
+
 def test_rule_conditions_must_all_match():
     rule = {"id": "r1", "face": "bottom", "class": "FERRO_DECK", "floors": [FLOOR_2F], "types": ["SLB"],
             "names": ["S15"], "grid": {"x": ["X1", "X2"], "y": ["Y1", "Y2"]}}
@@ -211,6 +229,35 @@ def test_split_scales_the_bottom_with_the_approval_factor():
     # 承認の時の係数は保存値に掛かっている（採用済み 9.33 = 8.48 × 1.1 を丸めた値）。底受けの保存値は掛ける前
     side, part, known = split_adopted(9.33, 2.0, factor=1.1)
     assert (side, part, known) == (7.13, 2.2, True)
+
+
+@pytest.mark.parametrize("bottom,sides,factor", [
+    (7.3441, 0.0, 1.1),      # 2.71m 角の床板。先に係数を掛けると 8.08 になり、採用値 8.07 より大きくて分けられなかった
+    (10.0449, 0.0, 1.1),
+    (7.3441, 0.0, 1.05),
+    (3.335, 0.0, 1.1),       # 保存の時の丸めが切り上げになる値
+    (7.3441, 0.004, 1.1),    # 側面がわずかに残る床板
+    (7.3441, 2.5123, 1.1),
+    (0.0049, 1.0, 1.1),      # 底面が 0.01㎡ に満たない
+])
+def test_split_follows_the_rounding_order_of_the_adopted_area(bottom, sides, factor):
+    """採用済みの面積は「0.01㎡ に丸めて保存 → 承認で係数を掛ける → 読む時に丸める」。底面の分も同じ順で作る。
+
+    期待値は、この順を手で書いたもの（製品の関数を使わない）。採用値が底面だけの部材は、全部が底面の分になる。
+    """
+    from decimal import ROUND_HALF_UP, Decimal
+
+    def r2(value):
+        return float(Decimal(str(round(value, 10))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+    adopted = r2(r2(bottom + sides) * factor)
+    want_bottom = r2(r2(bottom) * factor)
+    side, part, known = split_adopted(adopted, bottom, factor=factor)
+    assert known is True
+    assert part == want_bottom and side == r2(adopted - want_bottom)
+    assert round(side + part, 2) == adopted
+    if sides == 0.0:
+        assert (side, part) == (0.0, adopted)
 
 
 def context(settings, bottoms=None, factor=1.0):

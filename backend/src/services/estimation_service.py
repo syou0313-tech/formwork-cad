@@ -597,11 +597,15 @@ async def build_summary(
     )
     # 旧来の6区分は **行から畳んで作る**（別集計を書くと行と合計がずれる）
     by_classification_list = rollup_classification(by_breakdown)
-    # 区分ごとの合計も行から畳む。「別の行にする」区分の合計を、全体から引いたものが在来型枠の合計
+    # 区分ごとの合計も行から畳む。在来型枠の合計は、「別の行にする」区分でない区分の行の合計
+    # （内訳書・根拠書の「うち 在来型枠の合計」と同じ作り方。全体から引く作り方では、特殊型枠のある案件で
+    # 特殊型枠の分だけ画面と帳票が食い違った。2026-11-11 レビュー）
     by_class = rollup_classes(by_breakdown, list(face.catalog))
     separate_classes = [item for item in by_class if item["total"] == "separate"]
-    separate_total = jis_round(sum(item["formwork_area"] for item in separate_classes), 2)
-    floor_names = {str(getattr(m, "floor_id", "")): getattr(m, "floor_name", None) or "" for m in members}
+    conventional_total = jis_round(sum(item["formwork_area"] for item in by_class if item["total"] != "separate"), 2)
+    # 前書きの決まりの文に出す階の名前は、階の表から引く（部材の無い階の決まりも、階の名前で出す）
+    floor_names = {str(row.id): row.name or "" for row in (await db.execute(
+        text("SELECT id, name FROM floors WHERE project_id = :pid"), {"pid": project_id})).fetchall()}
 
     # S1-C: 特殊型枠の集計
     special_formwork = [
@@ -694,7 +698,9 @@ async def build_summary(
         # 「別の行にする」区分を使っていない案件では、separate_classes は空で、conventional_total は total_formwork と同じ
         "by_class": by_class,
         "separate_classes": separate_classes,
-        "conventional_total": jis_round(jis_round(total_fw, 2) - separate_total, 2),
+        "conventional_total": conventional_total,
+        # 特殊型枠（溝・釜場など。内訳書では別の節）の合計。在来型枠の合計 ＋ 別の行の区分 ＋ これ ＝ total_formwork
+        "special_total": jis_round(sum(item["formwork_area"] for item in special_formwork), 2),
         "face_classes": {
             "split_members": len(face.split_members),
             "unsplit_members": len(face.unsplit_members),

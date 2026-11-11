@@ -110,20 +110,24 @@ def with_borrowed_lines(grids: Grids) -> Grids:
     return out
 
 
-PLACEMENT_ROWS_SQL = """
-    SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.pos_x, m.pos_y,
-           m.ai_extracted -> 'input_evidence' -> 'placement' AS placement
-    FROM members m JOIN floors f ON f.id = m.floor_id
-    WHERE f.project_id = :pid
-      AND jsonb_typeof(m.ai_extracted -> 'input_evidence' -> 'placement') = 'object'
-"""
+async def placement_rows(db, project_id) -> list:
+    """案件の部材のうち、取込が通り芯の名前を残したもの（id・階・種類・位置・placement）。外した部材も含む（読むだけ）"""
+    from sqlalchemy import text
+
+    return (await db.execute(text("""
+        SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.pos_x, m.pos_y,
+               m.ai_extracted -> 'input_evidence' -> 'placement' AS placement
+        FROM members m JOIN floors f ON f.id = m.floor_id
+        WHERE f.project_id = :pid
+          AND jsonb_typeof(m.ai_extracted -> 'input_evidence' -> 'placement') = 'object'
+    """), {"pid": project_id})).fetchall()
 
 
 async def load_grids(db, project_id) -> Grids:
     """階ごとの通り芯の位置。通り芯の表（人が登録したもの）を優先し、無い名前は部材の読取から補う（読むだけ）"""
     from sqlalchemy import text
 
-    grids = grids_from_placements((await db.execute(text(PLACEMENT_ROWS_SQL), {"pid": project_id})).fetchall())
+    grids = grids_from_placements(await placement_rows(db, project_id))
     for grid in (await db.execute(text("""
         SELECT g.floor_id::text AS floor_id, upper(g.axis_type) AS axis, g.label, g.coordinate
         FROM grids g JOIN floors f ON f.id = g.floor_id

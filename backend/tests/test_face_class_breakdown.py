@@ -260,6 +260,65 @@ async def test_reports_show_added_classes_rules_and_the_split_of_the_subtotal(
     assert (await AuditReportService.export(db, pid, "面ごとの区分"))[:4] == b"%PDF"
 
 
+async def test_conventional_total_excludes_special_formwork_on_screen_and_reports_alike(
+        async_db_session, test_organization, test_user):
+    """特殊型枠（溝・釜場など。内訳書では別の節）のある案件でも、画面と帳票の「在来型枠の合計」は同じ数字。
+
+    在来型枠の合計 ＝「別の行にする」区分でない区分の行の合計。特殊型枠は入れない。
+    在来型枠の合計 ＋ 別の行の区分 ＋ 特殊型枠 ＝ 全体の合計。
+    2026-11-11 レビュー: 集計だけが「全体 − 別の行の区分」で作っていて、特殊型枠の分だけ帳票と食い違った。
+    """
+    from src.services.audit_report_service import AuditReportService
+    from src.services.internal_breakdown_export_service import InternalBreakdownExportService
+
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization,
+                                         settings={"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]})
+    floor_id = (await db.execute(text("SELECT id FROM floors WHERE project_id = :pid"), {"pid": pid})).scalar_one()
+    # 釜場（特殊型枠）を 1 つ、計算済みの保存値つきで足す（ほかの部材から離して置く）
+    pit = Member(id=uuid4(), floor_id=floor_id, name="釜場1", type="KMB", width=1.0, depth=1.0, height=0.5,
+                 pos_x=60, pos_y=0, pos_z=-0.25, formwork_area=3.0, concrete_volume=0.0)
+    db.add(pit)
+    await db.commit()
+    await EstimationService.calculate_project(db, pid)
+    await db.commit()
+
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    special = jis_round(sum(item["formwork_area"] for item in summary["special_formwork"]), 2)
+    assert special > 0, summary["special_formwork"]
+    rows_total = jis_round(sum(row["formwork_area"] for row in summary["by_breakdown"]), 2)
+    assert summary["total_formwork"] == jis_round(rows_total + special, 2)
+    assert summary["special_total"] == special
+    # 独立の期待値: 型枠工事の行の合計から、別の行の区分（梁 2.00 ＋ 床板 12.00）を引いたもの
+    conventional = jis_round(rows_total - 14.0, 2)
+    assert summary["conventional_total"] == conventional
+    assert jis_round(summary["conventional_total"] + 14.0 + special, 2) == summary["total_formwork"]
+
+    rows = await InternalBreakdownExportService.rows(db, pid)
+    assert rows["conventional_total"] == conventional and rows["special_total"] == special
+    lines = _excel_lines(await InternalBreakdownExportService.export(db=db, project_id=pid, project_name="特殊型枠あり"))
+    split = {line[1]: float(line[3]) for line in lines if line[1].startswith("　うち ")}
+    assert split == {"　うち 在来型枠の合計": conventional, "　うち フェローデッキ": 14.0}
+    data = await AuditReportService.build_report_data(db, pid, "特殊型枠あり")
+    assert data["class_split_lines"] == [f"うち 在来型枠の合計: {conventional} m²", "うち フェローデッキ: 14.0 m²"]
+
+
+async def test_rule_on_a_floor_without_members_is_printed_with_the_floor_name(
+        async_db_session, test_organization, test_user):
+    """積算の前に用意した決まり（部材がまだ無い階）も、帳票の前書きに階の名前で出る（「無い階」としない）"""
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization)
+    roof = Floor(id=uuid4(), project_id=pid, name="RF", elevation=12.0)
+    db.add(roof)
+    await db.commit()
+    rule = {"id": "r-roof", "face": "bottom", "class": "FERRO_DECK", "types": ["SLB"], "floors": [str(roof.id)]}
+    await _set_settings(db, pid, {"formwork_classes": [DECK], "face_class_rules": [rule]})
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    notes = summary["face_classes"]["notes"]
+    assert any("区分の決まり 1" in note and "RF" in note for note in notes), notes
+    assert not any("無い階" in note for note in notes), notes
+
+
 async def test_reports_of_a_project_without_classes_are_unchanged(async_db_session, test_organization, test_user):
     from src.services.audit_report_service import AuditReportService
     from src.services.internal_breakdown_export_service import InternalBreakdownExportService

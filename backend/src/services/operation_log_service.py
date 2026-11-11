@@ -113,8 +113,10 @@ async def log_operations(db: AsyncSession, entries: list[dict]) -> None:
     """
     try:
         if entries:
-            # executemany（1文 + パラメータ配列）。JSONB のバインド型は _INSERT_SQL で指定済み
-            await db.execute(_INSERT_SQL, entries)
+            # executemany（1文 + パラメータ配列）。JSONB のバインド型は _INSERT_SQL で指定済み。
+            # 下線で始まる項目は、書いた側が要再計算の判定へ渡す印（FACE_CLASS_ONLY_KEY）。表には書かない
+            await db.execute(_INSERT_SQL, [
+                {key: value for key, value in entry.items() if not key.startswith("_")} for entry in entries])
             await mark_stale_for_log_entries(db, entries)
         await db.commit()
     except HTTPException:

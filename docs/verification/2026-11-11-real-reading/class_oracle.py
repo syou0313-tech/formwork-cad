@@ -98,7 +98,8 @@ def expected_parts(member, adopted, source, bottoms, rules, grids, factor, undec
         net = float(saved["net_area_m2"])
     if net is None:
         return side, bottom, [(side, adopted)], "unknown"
-    part = round_half_up(net * factor)
+    # 採用済みの面積と同じ順: 保存の時に 0.01㎡ に丸める → 承認の係数を掛ける → 読む時に丸める
+    part = round_half_up(round_half_up(net) * factor)
     if part > adopted + 0.005:
         return side, bottom, [(side, adopted)], "unknown"
     part = min(part, adopted)

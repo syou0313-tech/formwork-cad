@@ -36,6 +36,7 @@ from src.api.deps import (
 )
 from src.db.models import Member, Project, User
 from src.db.queries.spatial_queries import MEMBER_WRITABLE_PREDICATE_M
+from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
 from src.services.member_evidence_review import invalidate_source_input
 from src.services.operation_log_service import (
     MEMBER_AUDIT_FIELDS,
@@ -291,9 +292,10 @@ async def undo_last_operation(
     if not row:
         return UndoResult(success=False, message="元に戻す操作がありません")
 
-    async def _append_undo_log(old_value: dict | None, new_value: dict | None) -> None:
+    async def _append_undo_log(old_value: dict | None, new_value: dict | None,
+                               face_class_only: bool = False) -> None:
         """取り消しを1件追記する（元の行は残したまま）"""
-        await log_operations(db, [build_entry(
+        await log_operations(db, [{**build_entry(
             user_id=current_user.id,
             project_id=project_id,
             action_type=ACTION_UNDO,
@@ -303,11 +305,12 @@ async def undo_last_operation(
             old_value=old_value,
             new_value=new_value,
             undone_log_id=row.id,
-        )])
+        ), FACE_CLASS_ONLY_KEY: face_class_only}])
 
     try:
         if row.action_type == "UPDATE" and row.old_value:
             old = row.old_value
+            class_only_undo = False
             if row.target_table == "members":
                 # 「戻せない変更が混ざっていないか」を先に見る。
                 # 戻せる列だけ書き戻して success=True にすると、数量に効く列
@@ -330,7 +333,15 @@ async def undo_last_operation(
                 # Undo restores input values, never a historical drawing attestation.
                 current = (await db.execute(select(Member).where(Member.id == row.target_id)
                            .execution_options(populate_existing=True))).scalar_one_or_none()
+                # 今の値と比べて、戻ることで変わるのが面ごとの型枠の区分だけか（要確認の印と理由の文は、
+                # 保存のたびに書き直される付随の項目）。区分は面積を変えないので、区分だけを戻す時は
+                # 入力の確認を外さず、要再計算の印も付けない（区分を付けた時と同じ扱い。2026-11-11 レビュー）
                 if current is not None:
+                    differing = {key for key, value in restore.items()
+                                 if getattr(getattr(current, key, None), "value", getattr(current, key, None)) != value}
+                    class_only_undo = (bool(differing & FACE_CLASS_FIELDS)
+                                       and differing <= FACE_CLASS_FIELDS | {"needs_review", "review_reason"})
+                if current is not None and not class_only_undo:
                     restored_context = {"ai_extracted": current.ai_extracted,
                                         "source_drawing_id": current.source_drawing_id,
                                         "properties": current.properties, **restore}
@@ -388,7 +399,8 @@ async def undo_last_operation(
                     success=False,
                     message="この部材はロック（または承認）されているため戻せません")
 
-            await _append_undo_log(old_value=row.new_value, new_value=restore)
+            await _append_undo_log(old_value=row.new_value, new_value=restore,
+                                   face_class_only=class_only_undo)
             return UndoResult(success=True, message="変更を元に戻しました",
                               restored_value=restore)
 

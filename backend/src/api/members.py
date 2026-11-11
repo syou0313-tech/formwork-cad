@@ -47,6 +47,7 @@ from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
 )
+from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
@@ -1588,6 +1589,8 @@ class _AppliedPatch:
     before: dict
     shape_changed: bool
     outline_refresh: bool
+    # 送られた変更が、面ごとの型枠の区分だけか（要再計算の印を付けない。calculation_staleness）
+    face_class_only: bool = False
 
 
 def _requested_changes(item: _MemberPatchFields) -> dict[str, Any]:
@@ -1825,6 +1828,8 @@ async def _apply_member_patch(
         member, before,
         shape_changed=bool(effective.keys() & _SHAPE_INPUT_FIELDS) or previous_z != (member.pos_z, member.offset_z),
         outline_refresh=bool(effective.keys() & _OUTLINE_INPUT_FIELDS),
+        # 実際に変わる項目が区分だけで、確認・根拠の登録を伴わない時だけ（輪郭などが一緒なら要再計算）
+        face_class_only=bool(effective) and effective.keys() <= FACE_CLASS_FIELDS and not confirm and not resolutions,
     )
 
 
@@ -1898,7 +1903,7 @@ async def _save_member_patches(
             await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"ids": outline_ids})
         # 輪郭 SQL と DB 側の変更を読み直す（1 文にまとめ、部材ごとに refresh しない）
         members = await load_members()
-        await log_operations(db, [build_entry(
+        await log_operations(db, [{**build_entry(
             user_id=actor_id,
             project_id=project_id,
             action_type=ACTION_UPDATE,
@@ -1907,7 +1912,7 @@ async def _save_member_patches(
             target_name=entry.member.name,
             old_value=entry.before,
             new_value=member_snapshot(entry.member),
-        ) for entry in applied])
+        ), FACE_CLASS_ONLY_KEY: entry.face_class_only} for entry in applied])
         return (
             [_member_to_response(m, quantity_basis) for m in members],
             len(applied),
@@ -2195,7 +2200,9 @@ async def bulk_update_members(
             confirm_input(member, current_user.id, basis)
     await db.flush()
     updated_ids = [m.id for m in editable]
-    await log_operations(db, [build_entry(
+    # 送られた項目が区分だけなら、要再計算の印を付けない（値が変わらなかった部材が混ざっていても同じ）
+    class_only = bool(safe_updates) and safe_updates.keys() <= FACE_CLASS_FIELDS
+    await log_operations(db, [{**build_entry(
             user_id=current_user.id,
             project_id=floor.project_id,
             action_type=ACTION_UPDATE,
@@ -2204,7 +2211,7 @@ async def bulk_update_members(
             target_name=m.name,
             old_value=before_by_id[m.id],
             new_value=member_snapshot(m),
-        ) for m in editable])
+        ), FACE_CLASS_ONLY_KEY: class_only} for m in editable])
 
     # 実際に書き換わった件数を返す（指定件数を返すと、ロック済みで
     # 除外された分まで「更新しました」と嘘をつくことになる）
