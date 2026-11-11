@@ -57,8 +57,20 @@ _OWN_INPUT_CODES = _TYPED_LEVEL | _ASSUMED_LEVEL | {_CENTER_LEVEL, "variable_hei
 _RECORD_PROBLEMS = {
     "dimensions.same_basis_conflict", "tile.input_evidence", "dimension_candidates.truncated",
     "dimension_candidates.malformed", "unresolved_fields.malformed", "unresolved_fields.truncated",
-    "input_evidence.malformed",
+    "input_evidence.malformed", "field_readings.malformed", "field_readings.truncated",
 }
+# 値ごとの読取の記録（field_readings.<項目>.<印>）のうち、記録の問題にあたる印。同じ区分で値が食い違う・採用した値が
+# 読取のどれとも合わない・入りきらなかった（field_reading_evidence.py）。ほかの印（原文・範囲・軸・値が読めなかった・
+# 候補が複数ある＝ambiguous）は、読めなかった・決まらない項目として照合の印で解決する（2026-11-12 のレビューで足した）
+_FIELD_READING_PROBLEMS = {"conflict", "declared_value_mismatch", "truncated"}
+
+
+def is_record_problem(code: str) -> bool:
+    """1 件ずつ根拠の登録が要る「記録の問題」か。タイル間の食い違い（tile.<項目>。分割読取が、タイルで値が割れた項目に
+    付ける。「候補の選択は食い違いの解決ではない」tiled_extraction_service）も含む"""
+    if code in _RECORD_PROBLEMS or code.startswith("tile."):
+        return True
+    return code.startswith("field_readings.") and code.rsplit(".", 1)[-1] in _FIELD_READING_PROBLEMS
 
 
 def _value(member, key, default=None):
@@ -115,7 +127,9 @@ def evidence_issues(member) -> list[dict]:
         text = labels.get(code, str(code))
         if typed and not label_reading and code not in _OWN_INPUT_CODES:
             # 従来の読み方の部材で、人が原図と照合した印で解決する項目（確認 C）。何をすれば解決するかを添える
-            if code not in labels:
+            if code == "name":
+                text = "AI が符号を読めていません。図面で確かめて、違えば直してください"
+            elif code not in labels:
                 text = f"AI の申し送り: {code}"
             text += "（原図と照合して確認すると解決します）"
         text = text[:500]
@@ -132,7 +146,7 @@ def evidence_issues(member) -> list[dict]:
 
     def checked_by_person(code):
         """従来の読み方の部材: 人が原図と照合した印で解決する項目か・解決したか（確認 C）"""
-        if code in _RECORD_PROBLEMS:
+        if is_record_problem(code):
             return False, False
         if code in _DERIVED_DIMENSIONS:
             from src.services.member_input_requirements import required_dimension_fields
@@ -433,6 +447,36 @@ def invalidate_evidence_resolutions(member, *, bump_revision=False) -> None:
         member.properties = {**properties, RESOLUTIONS_KEY: invalidated}
 
 
+def reviewer_checks_sent(properties) -> bool:
+    """要求の properties が、照合の印（dimensions_checked・position_checked）を明示しているか（人が印を見て送ったか）"""
+    review = properties.get("input_review") if isinstance(properties, dict) else None
+    return isinstance(review, dict) and ("dimensions_checked" in review or "position_checked" in review)
+
+
+def clear_reviewer_checks(member) -> bool:
+    """従来の読み方の部材（AI の読取で、符号の一覧を使う読取でないもの）の照合の印（寸法・配置）を外す。外したら True。
+
+    2026-11-12（計画の追記 3 の確認 C）: 従来の読み方の部材では、AI が読めなかった項目を照合の印で解決する。印は、人が
+    原図と見比べた時の値についての印なので、値が人の照合なしに変わったら外す（もう一度照合して確認するまで数量を止める）。
+    呼ぶ所: 人の手を経ない変更（invalidate_source_input＝取り消し・復元・階の複製・通り芯の移動・AI の補助機能）と、
+    印を送らずに値を変えた保存（画面の「元に戻す」・表の値の修正・一括更新。members.py の _finish_input_edit）。
+    符号の一覧を使う読取の部材は、今までどおり外さない（確認 2 の扱いを変えない。レビューの指摘 4）
+    """
+    ai = _dict(_value(member, "ai_extracted"))
+    if not ai or _dict(_dict(ai.get("reading_observation")).get("source")).get("mode") == "label":
+        return False
+    properties = _dict(_value(member, "properties"))
+    review = properties.get("input_review")
+    if not (isinstance(review, dict) and (review.get("dimensions_checked") or review.get("position_checked"))):
+        return False
+    cleared = {**properties, "input_review": {**review, "dimensions_checked": False, "position_checked": False}}
+    if isinstance(member, dict):
+        member["properties"] = cleared
+    else:
+        member.properties = cleared
+    return True
+
+
 def invalidate_source_input(member) -> bool:
     """Indirect edits/restores never revive drawing proof; ordinary manual rows stay untouched."""
     properties = _dict(_value(member, "properties"))
@@ -444,18 +488,7 @@ def invalidate_source_input(member) -> bool:
     ):
         return False
     invalidate_evidence_resolutions(member, bump_revision=True)
-    # 人が原図と照合した印（寸法・配置）も外す。照合の印で解決する項目（符号の一覧を使う読取の寸法と、
-    # 2026-11-12 からは従来の読み方で AI が読めなかった項目）が、人の手を経ない変更の後も解決済みのまま残らないようにする
-    # （取り消し・復元・階の複製・通り芯の移動・AI の補助機能による変更。人がもう一度照合して確認するまで数量を止める）。
-    # 人が自分で値を直した時（部材の保存）は、この関数を通らない＝印は残る（直した人が照合している）
-    properties = _dict(_value(member, "properties"))
-    review = properties.get("input_review")
-    if isinstance(review, dict) and (review.get("dimensions_checked") or review.get("position_checked")):
-        cleared = {**properties, "input_review": {**review, "dimensions_checked": False, "position_checked": False}}
-        if isinstance(member, dict):
-            member["properties"] = cleared
-        else:
-            member.properties = cleared
+    clear_reviewer_checks(member)
     if isinstance(member, dict):
         member["is_confirmed"] = False
     else:

@@ -8,7 +8,7 @@
  *   2. 「問題のない N 符号を確認」「注意の N 符号も確認」を押す
  *   3. 確かめる: 天端を入れた基礎梁のうち、寸法がそろっている部材がすべて確認済みになり、原図の根拠の登録が要る項目が
  *      0 で、数量を止めていない（API の部材の状態と DB）。寸法が足りない部材は確認済みにならない。
- *      「原図の根拠の登録が要るので確認していません」の知らせは出ない（この図面には登録が要る項目が無い）
+ *      「原図の根拠を登録する項目があるので、ここでは確認していません」の知らせは出ない（この図面には登録が要る項目が無い）
  *   4. 1920×900 でも開いて、表と確認のボタンが画面の中にあり、横のはみ出しが無い
  *   検査（読取確認の知らせ）を読み込んでいる間は、確認のボタンが止まり「検査を読み込んでいます…」が出る（2026-11-12 の直し）。
  *   数を読む前に、その知らせが消えるのを待つ
@@ -215,10 +215,10 @@ const waitBatch = page => page.waitForResponse(r => r.request().method() === 'PA
             { confirmations, complete_beams: complete.length, confirmed_beams: confirmedBeams.length, db_confirmed: dbConfirmed,
                 not_confirmed: notConfirmed.map(m => m.name), unexpected: unexpected.map(m => m.name), leftover_items: leftover.length,
                 beams_missing_dimensions: beams.length - complete.length, summary: afterSummary });
-        const needsEvidenceToast = await page.getByText(/原図の根拠の登録が要るので確認していません/).count();
+        const needsEvidenceToast = await page.getByText(/原図の根拠を登録する項目があるので、ここでは確認していません/).count();
         record('検査を読み込んでいる間は「検査を読み込んでいます…」が出て、確認のボタンが止まっている（見えた時だけ。読み込みが速いと見えない）',
             !report.loading.seen || report.loading.bulk_button_disabled_while_loading === true, report.loading);
-        record('「原図の根拠の登録が要るので確認していません」の知らせは出ない（この図面には登録が要る項目が無い）', needsEvidenceToast === 0,
+        record('「原図の根拠を登録する項目があるので、ここでは確認していません」の知らせは出ない（この図面には登録が要る項目が無い）', needsEvidenceToast === 0,
             { count: needsEvidenceToast, registration_items_before: report.before.registration_items });
         await shot(page, 'confirm-after-1366.png');
         const scroll = await page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));

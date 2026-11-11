@@ -51,7 +51,8 @@ from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONL
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
-    RESOLUTIONS_KEY, REVISION_KEY, attach_evidence_source_contexts, evidence_issues, invalidate_evidence_resolutions, invalidate_source_input,
+    RESOLUTIONS_KEY, REVISION_KEY, attach_evidence_source_contexts, clear_reviewer_checks, evidence_issues,
+    invalidate_evidence_resolutions, invalidate_source_input, reviewer_checks_sent,
     register_evidence_resolutions, reject_evidence_property_write,
 )
 from src.services.member_input_requirements import dimension_issue_message, missing_required_dimensions
@@ -825,8 +826,12 @@ async def _verify_source(db, project_id, member_in, saved=None):
         raise HTTPException(status_code=422, detail=f"原図の頁は1〜{drawing.page_count}で指定してください")
 
 
-async def _finish_input_edit(db, member, request, user_id, project_id, previous_fingerprint=None):
-    """採用標高を中心へ換算し、確認/失効を保存前に一貫して判定する。"""
+async def _finish_input_edit(db, member, request, user_id, project_id, previous_fingerprint=None, checks_sent=False):
+    """採用標高を中心へ換算し、確認/失効を保存前に一貫して判定する。
+
+    checks_sent: この要求が照合の印（input_review の dimensions_checked・position_checked）を明示して送ったか。
+    送らずに値を変えた時は、従来の読み方の部材の照合の印を外す（clear_reviewer_checks。2026-11-12 確認 C）
+    """
     review = (member.properties or {}).get("input_review")
     if isinstance(review, dict):
         center = review_center_z(review, member.height)
@@ -838,6 +843,8 @@ async def _finish_input_edit(db, member, request, user_id, project_id, previous_
     changed = previous_fingerprint is not None and previous_fingerprint != input_fingerprint(member)
     if changed:
         invalidate_evidence_resolutions(member)
+        if not checks_sent:
+            clear_reviewer_checks(member)
     if changed or ("is_confirmed" in request.model_fields_set and not request.is_confirmed):
         member.is_confirmed = False
     explicit = request.confirm_input or (not requires_input_review(member) and request.is_confirmed and not changed)
@@ -1317,7 +1324,9 @@ async def update_member(
         if member_in.confirm_input:
             raise HTTPException(status_code=422, detail="輪郭の変更を先に保存し、原図を再確認してください")
         invalidate_evidence_resolutions(member, bump_revision=True)
-    await _finish_input_edit(db, member, member_in, current_user.id, member_project_id, previous_fingerprint)
+    await _finish_input_edit(db, member, member_in, current_user.id, member_project_id, previous_fingerprint,
+                             checks_sent="properties" in member_in.model_fields_set
+                             and reviewer_checks_sent(member_in.properties))
 
     if explicit_outline or outline_changed:
         # 偏心/通り芯のDBトリガで解決した実座標に合わせて輪郭も移動する。
@@ -1788,7 +1797,8 @@ async def _apply_member_patch(
         if confirm:
             raise HTTPException(status_code=422, detail="輪郭の変更を先に保存し、原図を再確認してください")
         invalidate_evidence_resolutions(member, bump_revision=True)
-    await _finish_input_edit(db, member, intent, actor_id, project_id, previous_fingerprint)
+    await _finish_input_edit(db, member, intent, actor_id, project_id, previous_fingerprint,
+                             checks_sent=reviewer_checks_sent(requested.get("properties")))
 
     if outline_changed or (explicit_outline and effective.keys() & _OUTLINE_POSITION_FIELDS):
         # 偏心/通り芯のDBトリガで解決した実座標に合わせて輪郭も移動する。
@@ -2194,6 +2204,8 @@ async def bulk_update_members(
         member.properties = human_properties(member.properties, member.properties)
         if previous != input_fingerprint(member):
             invalidate_evidence_resolutions(member)
+            # 一括更新は照合の印を送れない。値が変わった従来の読み方の部材は、照合の印を外す（確認 C）
+            clear_reviewer_checks(member)
         if previous != input_fingerprint(member) or safe_updates.get("is_confirmed") is False:
             member.is_confirmed = False
         if explicit:

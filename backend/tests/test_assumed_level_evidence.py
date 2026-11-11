@@ -143,7 +143,11 @@ def test_legacy_ai_note_is_resolved_only_by_both_checks_of_the_reviewer(note):
 
 
 @pytest.mark.parametrize("code", ["tile.input_evidence", "dimension_candidates.truncated", "unresolved_fields.truncated",
-                                  "dimensions.same_basis_conflict"])
+                                  "dimensions.same_basis_conflict",
+                                  # 2026-11-12 のレビュー: 分割読取のタイル間の食い違いと、値の読取の記録の食い違い・壊れ・入りきらない
+                                  "tile.width", "tile.pos_z", "tile.properties.slope_rise",
+                                  "field_readings.width.conflict", "field_readings.width.declared_value_mismatch",
+                                  "field_readings.width.truncated", "field_readings.malformed", "field_readings.truncated"])
 def test_record_problems_still_need_registered_drawing_evidence(code):
     # 読めなかった項目ではなく、記録が食い違っている・入りきっていないことを言う項目は、照合の印では片付けない
     member = _column([code], properties={"input_review": dict(REVIEW)})
@@ -152,24 +156,46 @@ def test_record_problems_still_need_registered_drawing_evidence(code):
     assert build_input_status(member, "design")["quantity_blocking"]
 
 
-def test_indirect_change_clears_the_reviewers_checks_so_the_items_block_again():
-    # 取り消し・復元・階の複製・通り芯の移動などの、人の手を経ない変更の後は、照合の印を外す
-    # （人がもう一度照合して確認するまで、数量を止める）。従来の読み方の部材も、符号の一覧を使う読取の部材も同じ
+@pytest.mark.parametrize("note", ["field_readings.width.axis", "field_readings.width.value", "field_readings.width.ambiguous"])
+def test_field_readings_that_could_not_be_read_are_resolved_by_the_checks(note):
+    # 値の読取の記録のうち、読めなかった・決まらない印（軸・値が読めない・候補が複数）は、照合の印で解決する
+    member = _column([note], properties={"input_review": dict(REVIEW)})
+    assert (_issue(member, note)["resolution_kind"], _issue(member, note)["resolved"]) == ("typed_input", True)
+    unchecked = _column([note], properties={"input_review": {**REVIEW, "position_checked": False}})
+    assert _issue(unchecked, note)["resolved"] is False
+
+
+def test_legacy_name_item_message_says_the_symbol_was_not_read():
+    # 従来の読み方の部材の符号の項目は、符号が入っていても「入っていません」と言わない
+    issue = _issue(_column(["name"], name="FG12(記号未読)", properties={}), "name")
+    assert issue["message"] == "AI が符号を読めていません。図面で確かめて、違えば直してください（原図と照合して確認すると解決します）"
+
+
+def test_indirect_change_clears_the_reviewers_checks_of_legacy_read_members_only():
+    # 取り消し・復元・階の複製・通り芯の移動などの、人の手を経ない変更の後は、従来の読み方の部材の照合の印を外す
+    # （人がもう一度照合して確認するまで、数量を止める）
     from src.services.member_evidence_review import invalidate_source_input
 
-    for member in (_column(["depth", "150+600の意味"], properties={"input_review": dict(REVIEW)}),
-                   _label_read(_column(["width", "depth", "height"], properties={"input_review": dict(REVIEW)}))):
-        assert not build_input_status(member, "design")["quantity_blocking"]
-        assert invalidate_source_input(member) is True
-        review = member["properties"]["input_review"]
-        assert (review["dimensions_checked"], review["position_checked"]) == (False, False)
-        # 採用の区分・根拠の文・高さの記録は残す（照合の印だけを外す）
-        assert (review["basis"], review["note"], review["level_value_m"]) == ("design", REVIEW["note"], 5.0)
-        status = build_input_status(member, "design")
-        assert status["quantity_blocking"] and not status["is_confirmed"]
-        # 人がもう一度照合の印を付ければ、解決に戻る
-        member["properties"]["input_review"].update(dimensions_checked=True, position_checked=True)
-        assert not build_input_status(member, "design")["quantity_blocking"]
+    member = _column(["depth", "150+600の意味"], properties={"input_review": dict(REVIEW)})
+    assert not build_input_status(member, "design")["quantity_blocking"]
+    assert invalidate_source_input(member) is True
+    review = member["properties"]["input_review"]
+    assert (review["dimensions_checked"], review["position_checked"]) == (False, False)
+    # 採用の区分・根拠の文・高さの記録は残す（照合の印だけを外す）
+    assert (review["basis"], review["note"], review["level_value_m"]) == ("design", REVIEW["note"], 5.0)
+    status = build_input_status(member, "design")
+    assert status["quantity_blocking"] and not status["is_confirmed"]
+    # 人がもう一度照合の印を付ければ、解決に戻る
+    member["properties"]["input_review"].update(dimensions_checked=True, position_checked=True)
+    assert not build_input_status(member, "design")["quantity_blocking"]
+
+    # 符号の一覧を使う読取の部材は、今までどおり印を外さない（確認 2 の扱いを変えない。レビューの指摘 4）
+    label = _label_read(_column(["width", "depth", "height"], properties={"input_review": dict(REVIEW)}))
+    assert invalidate_source_input(label) is True
+    review = label["properties"]["input_review"]
+    assert (review["dimensions_checked"], review["position_checked"]) == (True, True)
+    status = build_input_status(label, "design")
+    assert not status["quantity_blocking"] and not status["is_confirmed"]
 
 
 LABEL_READ = ["level.assumed", "dimensions.basis", "width", "depth", "height"]

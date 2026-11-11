@@ -298,7 +298,7 @@ class EvidenceReviewCoreTests(unittest.TestCase):
         m.properties["input_review"]["dimensions_checked"] = False
         self.assertFalse(build_input_status(m)["quantity_blocking"])
         # 採用の寸法が候補と違う時は、人が寸法を原図と照合した印が要る（2026-11-12 の確認 C。
-        # それまでは、1 件ずつ根拠の登録が要った）
+        # それまでは専用入力の項目のまま解決できなかった。登録できたのは区分を custom にした時だけ）
         m.width = 1.6
         self.assertTrue(build_input_status(m)["quantity_blocking"])
         m.properties["input_review"]["dimensions_checked"] = True

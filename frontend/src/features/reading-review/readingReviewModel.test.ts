@@ -104,10 +104,50 @@ describe('1 件ずつ根拠の登録が要る部材（まとめての確認か�
         // 種類の書かれていない古い応答の項目も、登録が要る方に数える（確認で通ると決めつけない）
         expect(needsEvidenceRegistration(withIssues([{ id: 'd', code: 'x', resolved: false, state: 'stale' }]))).toBe(true);
     });
-    it('登録が済んでいる項目・項目の無い部材は、外さない', () => {
+    it('登録が済んでいても、根拠を登録する項目のある部材は外す（読取確認の確認は入力を書き換えるので、サーバーが断る）', () => {
         expect(needsEvidenceRegistration(withIssues([
             { id: 'c', code: 'tile.input_evidence', resolved: true, state: 'resolved', resolution_kind: 'drawing_evidence' },
-        ]))).toBe(false);
+        ]))).toBe(true);
+    });
+    it('項目の無い部材は、外さない', () => {
         expect(needsEvidenceRegistration(member({}))).toBe(false);
+    });
+});
+
+describe('天端は、記録した高さの基準に合わせて読む（2026-11-12）', () => {
+    const recorded = (reference: string | undefined, value: number, extra: Record<string, unknown> = {}) => member({
+        height: 0.6, pos_z: 9, properties: { input_review: { level_reference: reference, level_value_m: value, level_datum: 'floor', ...extra } },
+    });
+    it('天端で記録した値はそのまま天端', () => {
+        expect(topOf(recorded('top', -0.05))).toBe(-0.05);
+        expect(topOf(recorded(undefined, -0.05))).toBe(-0.05);
+    });
+    it('下端・中心で記録した値は、高さから天端へ直す（そのまま天端にしない）', () => {
+        expect(topOf(recorded('bottom', -0.65))).toBe(-0.05);
+        expect(topOf(recorded('center', -0.35))).toBe(-0.05);
+    });
+    it('基準の分からない記録・階の床以外の起点・高さの無い部材は、天端を決めない', () => {
+        expect(topOf(recorded('unknown', 1))).toBeNull();
+        expect(topOf(recorded('top', 1, { level_datum: 'absolute' }))).toBeNull();
+        expect(topOf(member({ height: 0, pos_z: 0, properties: { input_review: { level_reference: 'bottom', level_value_m: 0, level_datum: 'floor' } } }))).toBeNull();
+    });
+    it('読取確認の確認は、下端で記録した部材も天端へ直して記録する（中心の高さを変えない）', () => {
+        const review = confirmationReview(recorded('bottom', -0.65, { dimensions_checked: false }), 'design');
+        expect(review).toMatchObject({ level_reference: 'top', level_value_m: -0.05, level_datum: 'floor', dimensions_checked: true });
+    });
+});
+
+describe('天端を直す保存は、照合の印を送らない（2026-11-12）', () => {
+    it('印は送らず、ほかの記録はそのまま', () => {
+        const checked = member({ height: 0.6, properties: { stairs: 3, input_review: {
+            basis: 'design', note: '読取確認', dimensions_checked: true, position_checked: true,
+            level_reference: 'top', level_value_m: 0, level_datum: 'floor',
+        } } });
+        const sent = changesFor(checked, 'top', -0.1).properties as Record<string, unknown>;
+        const review = sent.input_review as Record<string, unknown>;
+        expect(review).not.toHaveProperty('dimensions_checked');
+        expect(review).not.toHaveProperty('position_checked');
+        expect(review).toMatchObject({ basis: 'design', note: '読取確認', level_reference: 'top', level_value_m: -0.1 });
+        expect(sent.stairs).toBe(3);
     });
 });

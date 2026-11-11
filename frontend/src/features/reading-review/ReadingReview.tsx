@@ -332,7 +332,7 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
             if (result.confirmed > 0) toast.success(`${result.confirmed} 部材を確認しました`, TOAST_AT);
             if (result.skipped > 0) toast.warning(`${result.skipped} 部材は天端や寸法が無いので確認していません`, TOAST_AT);
             if (result.needsEvidence > 0) {
-                toast.warning(`${result.needsEvidence} 部材は、原図の根拠の登録が要るので確認していません。部材のプロパティ欄で登録してください`, TOAST_AT);
+                toast.warning(`${result.needsEvidence} 部材は、原図の根拠を登録する項目があるので、ここでは確認していません。部材のプロパティ欄で根拠を登録して、そこで確認してください`, TOAST_AT);
             }
         } finally {
             setBusy(false);

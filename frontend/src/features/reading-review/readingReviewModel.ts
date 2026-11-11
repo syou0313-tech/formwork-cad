@@ -71,8 +71,20 @@ function runsEastWest(member: Member): boolean {
 }
 
 export function topOf(member: Member): number | null {
-    const reviewed = reviewOf(member).level_value_m;
-    if (typeof reviewed === 'number' && Number.isFinite(reviewed)) return reviewed;
+    const review = reviewOf(member);
+    const reviewed = review.level_value_m;
+    if (typeof reviewed === 'number' && Number.isFinite(reviewed)) {
+        // 記録した高さの基準に合わせて天端へ直す（プロパティ欄では下端・中心でも記録できる。2026-11-12 のレビュー）。
+        // 天端として読むと、読取確認の確認が下端・中心の値を天端として記録し直し、中心の高さがずれる
+        if (review.level_datum !== undefined && review.level_datum !== 'floor') return null;
+        const reference = review.level_reference;
+        if (reference === undefined || reference === 'top') return reviewed;
+        const height = positive(member.height);
+        if (height === null) return null;
+        if (reference === 'bottom') return Number((reviewed + height).toFixed(6));
+        if (reference === 'center') return Number((reviewed + height / 2).toFixed(6));
+        return null;
+    }
     const source = asDict((member as unknown as Dict).ai_extracted).level_source;
     if (source === 'unresolved') return null;
     // 読取の記録が無い部材（人が追加した直後）の中心 0 は、まだ決めていないという意味
@@ -92,11 +104,17 @@ export function valuesOf(member: Member): ReviewValues {
     return runsEastWest(member) ? { a: depth, b: width, h, top, ...place } : { a: width, b: depth, h, top, ...place };
 }
 
-/** 保存は properties の全キーを見るので、他のキー（階段の段数など）も一緒に渡す */
+/**
+ * 保存は properties の全キーを見るので、他のキー（階段の段数など）も一緒に渡す。
+ * 照合の印（寸法・配置）は送らない: 値を直したら、もう一度原図と照合して確認する（印は確認の時に付く）。
+ * 画面が持っている古い印を送ると、ほかの操作で外れた印が書き戻される（2026-11-12 のレビュー）
+ */
 function withLevelReview(member: Member, top: number): Dict {
+    const { dimensions_checked: _checked, position_checked: _placed, ...review } = reviewOf(member);
+    void _checked; void _placed;
     return {
         ...asDict((member as unknown as Dict).properties),
-        input_review: { ...reviewOf(member), level_reference: 'top', level_value_m: top, level_datum: 'floor' },
+        input_review: { ...review, level_reference: 'top', level_value_m: top, level_datum: 'floor' },
     };
 }
 
@@ -211,13 +229,15 @@ export function memberRows(row: ReviewRow, flags: Record<string, ReviewFlag[]>,
 }
 
 /**
- * 1 件ずつ原図の根拠の登録が要る項目（記録の食い違い・入りきらなかった記録など）が残っている部材。
- * 読取確認の「確認」では通らない（サーバーが断る）。まとめての確認は全部か無かなので、先に外す。
- * AI が読めなかった項目（寸法・高さ・符号・AI の申し送り）は、ここには入らない（確認で解決する＝typed_input）
+ * 原図の根拠を 1 件ずつ登録する項目（記録の食い違い・入りきらなかった記録など）がある部材。登録が済んでいても入る。
+ * 読取確認の「確認」は入力（採用根拠の文・高さ）を書き換えるので、サーバーはその項目のある部材の確認を断る
+ * （書き換えると登録した根拠が失効するため）。まとめての確認は全部か無かなので、先に外す。こうした部材は、
+ * プロパティ欄で根拠を登録し、そこで確認する。AI が読めなかった項目（寸法・高さ・符号・AI の申し送り）は、
+ * ここには入らない（確認で解決する＝typed_input）
  */
 export function needsEvidenceRegistration(member: Member): boolean {
     return (member.input_status?.evidence_review?.issues ?? [])
-        .some(issue => issue.resolution_kind !== 'typed_input' && !issue.resolved);
+        .some(issue => issue.resolution_kind !== 'typed_input');
 }
 
 /** 人の確認の記録。AI の原文を根拠にする。値を変えていれば保存の履歴に別に残る */
