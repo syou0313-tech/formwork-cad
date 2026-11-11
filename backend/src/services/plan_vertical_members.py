@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -54,7 +53,9 @@ LABELS = {
 SETTING_ERROR = "伏図の柱・壁の階は「自動で判定」「その階の床から上」「下の階」のいずれかを選択してください"
 # 動かす部材の種類（伏図に描かれる立上りのうち、階をまたいで床を支えるもの）
 VERTICAL_TYPES = ("COL", "WAL")
-# 自動の判定に要る食い違いの数と、反対の票に対する倍率（1 件の読み違いで決めない）
+# 自動の判定に要る食い違いの数と、反対の票に対する倍率（1 件の読み違いで決めない）。
+# 票は「階と符号の組」で数える（同じ符号の柱が 12 本あっても 1 票。断面リストの 1 行の読み違いで
+# 建物全体の柱を動かさないため）
 MIN_VOTES = 2
 MAJORITY = 2.0
 # 同じ位置とみなす中心の距離（m）。同じ通り芯の交点の柱・同じ線上の壁
@@ -102,11 +103,10 @@ def decide(votes: dict) -> str | None:
 
 def reason_text(votes: dict) -> str:
     """判定の理由（人に見せる文）。例を先頭の数件だけ並べる。"""
-    examples = [str(item) for item in (votes.get("examples") or [])[:_EXAMPLES]]
-    text_ = "・".join(examples)
-    more = int(votes.get("below") or 0) + int(votes.get("above") or 0) - len(examples)
-    if more > 0:
-        text_ += f" ほか {more} 件"
+    every = [str(item) for item in (votes.get("examples") or [])]
+    text_ = "・".join(every[:_EXAMPLES])
+    if len(every) > _EXAMPLES:
+        text_ += f" ほか {len(every) - _EXAMPLES} 件"
     return text_
 
 
@@ -158,7 +158,7 @@ async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
     for scope, symbol in rows:
         if scope != FLOOR_SCOPE_COMMON:
             symbols_by_scope.setdefault(scope, set()).add(symbol)
-    votes: dict[str, Any] = {"below": 0, "above": 0, "examples": [], "pages": 0}
+    votes: dict[str, Any] = {"below": 0, "above": 0, "examples": [], "floors": 0}
     if len(symbols_by_scope) < 2:
         return votes
     members = (await db.execute(
@@ -166,8 +166,8 @@ async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
         .where(Floor.project_id == project_id, Member.type == "COL",
                Member.source_page.is_not(None), Member.is_deleted.is_not(True))
     )).scalars().all()
-    seen: dict[tuple[str, str, str], int] = {}
-    pages = set()
+    # (どちらの票か, 伏図の階, 符号) → その符号の柱の本数
+    pairs: dict[tuple[str, UUID, str], int] = {}
     for member in members:
         plan_floor = by_id.get(_plan_floor_id(member))
         lower = _lower_floor(floors, plan_floor.id) if plan_floor else None
@@ -180,23 +180,25 @@ async def collect_votes(db: AsyncSession, project_id: UUID) -> dict:
         in_here, in_below = symbol in symbols_by_scope[here], symbol in symbols_by_scope[below]
         if in_here == in_below:
             continue
-        side = BELOW if in_below else ABOVE
+        key = (BELOW if in_below else ABOVE, plan_floor.id, symbol)
+        pairs[key] = pairs.get(key, 0) + 1
+    order = {floor.id: index for index, floor in enumerate(floors)}
+    for (side, floor_id, symbol), count in sorted(pairs.items(), key=lambda item: (order[item[0][1]], item[0][2])):
+        plan_floor = by_id[floor_id]
+        lower = _lower_floor(floors, floor_id)
         votes[side] += 1
-        pages.add((str(member.source_drawing_id), member.source_page))
-        seen[(side, plan_floor.name, symbol)] = seen.get((side, plan_floor.name, symbol), 0) + 1
-    for (side, floor_name, symbol), count in sorted(seen.items(), key=lambda item: (-item[1], item[0])):
-        lower = _lower_floor(floors, next(f.id for f in floors if f.name == floor_name))
-        where = (f"柱リストで {lower.name} にあり {floor_name} にありません" if side == BELOW
-                 else f"柱リストで {floor_name} にあり {lower.name} にありません")
-        votes["examples"].append(f"{floor_name} の伏図の {symbol}（{count} 本）は{where}")
-    votes["pages"] = len(pages)
+        where = (f"柱リストで {lower.name} にあり {plan_floor.name} にありません" if side == BELOW
+                 else f"柱リストで {plan_floor.name} にあり {lower.name} にありません")
+        votes["examples"].append(f"{plan_floor.name} の伏図の {symbol}（{count} 本）は{where}")
+    votes["floors"] = len({floor_id for _, floor_id, _ in pairs})
     return votes
 
 
-async def move_page_verticals_below(
-    db: AsyncSession, project_id: UUID, drawing_id: UUID | None, page: int | None,
-) -> dict:
-    """その頁から読んだ未確認の柱・壁を、1 つ下の階の部材にする（commit はしない）。
+async def move_floor_verticals_below(db: AsyncSession, project_id: UUID, floor_id: UUID) -> dict:
+    """その階の伏図から読んだ未確認の柱・壁を、1 つ下の階の部材にする（commit はしない）。
+
+    対象は、その階にあって、まだ置き場所を決めていない、図面から読んだ柱・壁（何枚の頁から読んだ階でも同じ）。
+    図面の ID や頁の番号では選ばない（図面を保管しない取込は ID が無く、図面を上げ直すと ID が変わるため）。
 
     戻り値: moved（移した数）・kept_lowest（下の階が無く、その階のまま）・duplicates_removed（同じ位置に
     既にあり、重ねて作らなかった数）・unresolved_sections（下の階の断面が符号表に無い柱の数）。
@@ -208,15 +210,12 @@ async def move_page_verticals_below(
     floors = await _floors(db, project_id)
     members = (await db.execute(text(f"""
         SELECT m.id FROM members m JOIN floors f ON f.id = m.floor_id
-        WHERE f.project_id = :pid AND m.type = ANY(:types)
-          AND m.source_page IS NOT DISTINCT FROM :page
-          AND m.source_drawing_id IS NOT DISTINCT FROM CAST(:drawing AS uuid)
+        WHERE f.project_id = :pid AND m.floor_id = :fid AND m.type = ANY(:types)
           AND m.source_page IS NOT NULL
           AND COALESCE(m.ai_extracted->>'plan_vertical', '') = ''
           AND {_UNCONFIRMED}
         ORDER BY m.id
-    """), {"pid": project_id, "types": list(VERTICAL_TYPES), "page": page,
-           "drawing": str(drawing_id) if drawing_id else None})).scalars().all()
+    """), {"pid": project_id, "fid": floor_id, "types": list(VERTICAL_TYPES)})).scalars().all()
     if not members:
         return summary
     rows = (await db.execute(select(Member).where(Member.id.in_(members)))).scalars().all()
@@ -273,8 +272,9 @@ async def move_page_verticals_below(
                     member.width = float(section.get("width") or 0.0)
                     member.depth = float(section.get("depth") or 0.0)
                     reason = "原図と照合し、寸法・位置・高さの基準と適用範囲を確認してください"
-                elif status in ("unresolved_floor", "missing", "steel"):
-                    # 他の階の断面を流用しない。入っていた（伏図の階の）断面も外す
+                elif status in ("unresolved_floor", "steel"):
+                    # 他の階の断面を流用しない。入っていた（伏図の階の）断面も外す。
+                    # 符号表に符号そのものが無い柱（missing）は、伏図で読んだ断面のまま触らない
                     member.width, member.depth = 0.0, 0.0
                     if status == "steel":
                         reason = f"符号表では、{lower_scope} のこの符号は鉄骨の部材です。型枠の対象かを確認してください"
@@ -348,20 +348,21 @@ async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[U
     return list(doomed)
 
 
-async def apply_after_page(
-    db: AsyncSession, project_id: UUID, drawing_id: UUID | None, page: int | None,
-) -> dict | None:
-    """1 頁の取込の後（座標の解決の後）に呼ぶ。扱いが below と決まっている案件だけ、その頁の柱・壁を移す。"""
-    if effective(await project_settings(db, project_id)) != BELOW:
-        return None
-    return await move_page_verticals_below(db, project_id, drawing_id, page)
+async def has_moved_members(db: AsyncSession, project_id: UUID) -> bool:
+    """下の階へ移した柱・壁が案件にあるか（置き換えの取込が、持ち主を見て消す範囲を決めるのに使う）。"""
+    return bool((await db.execute(text("""
+        SELECT EXISTS (
+            SELECT 1 FROM members m JOIN floors f ON f.id = m.floor_id
+            WHERE f.project_id = :pid AND m.ai_extracted->>'plan_vertical' = 'below'
+        )
+    """), {"pid": project_id})).scalar())
 
 
 async def decide_for_project(db: AsyncSession, project_id: UUID) -> dict | None:
     """一括取込の最後（立体計算の前）に呼ぶ。設定が auto の案件で、扱いを決めて残し、必要なら部材を移す。
 
     戻り値（何もしなかった時は None）: value・reason・votes・moved など。呼び出し側が利用者への知らせにする。
-    人が above / below を選んでいる案件では何もしない（below は頁ごとに apply_after_page が済ませている）。
+    人が above / below を選んでいる案件では何もしない（below は、取込が頁ごとに move_floor_verticals_below で済ませている）。
     """
     settings = await project_settings(db, project_id)
     if setting_value(settings) != AUTO:
@@ -384,28 +385,11 @@ async def decide_for_project(db: AsyncSession, project_id: UUID) -> dict | None:
         WHERE id = :pid
     """), {"pid": project_id, "patch": json.dumps({DECISION_KEY: record}, ensure_ascii=False)})
     if decision == BELOW:
-        pages = (await db.execute(text(f"""
-            SELECT DISTINCT m.source_drawing_id, m.source_page FROM members m JOIN floors f ON f.id = m.floor_id
-            WHERE f.project_id = :pid AND m.type = ANY(:types) AND m.source_page IS NOT NULL
-              AND COALESCE(m.ai_extracted->>'plan_vertical', '') = ''
-              AND {_UNCONFIRMED}
-        """), {"pid": project_id, "types": list(VERTICAL_TYPES)})).all()
         totals = {"moved": 0, "kept_lowest": 0, "duplicates_removed": 0, "unresolved_sections": 0}
-        # 下の階から順に（一番下の伏図の柱・壁を先に「その階のまま」と決めてから、上の頁の部材を移す）
-        floors = await _floors(db, project_id)
-        order = {f.id: index for index, f in enumerate(floors)}
-        page_floor = {}
-        for drawing, page in pages:
-            floor_id = (await db.execute(text(f"""
-                SELECT m.floor_id FROM members m JOIN floors f ON f.id = m.floor_id
-                WHERE f.project_id = :pid AND m.type = ANY(:types)
-                  AND m.source_page = :page AND m.source_drawing_id IS NOT DISTINCT FROM :drawing
-                  AND COALESCE(m.ai_extracted->>'plan_vertical', '') = '' AND {_UNCONFIRMED}
-                LIMIT 1
-            """), {"pid": project_id, "types": list(VERTICAL_TYPES), "page": page, "drawing": drawing})).scalar()
-            page_floor[(drawing, page)] = order.get(floor_id, math.inf)
-        for drawing, page in sorted(pages, key=lambda item: page_floor[(item[0], item[1])]):
-            moved = await move_page_verticals_below(db, project_id, drawing, page)
+        # 下の階から順に（一番下の伏図の柱・壁を先に「その階のまま」と決めてから、上の階の伏図の部材を移す。
+        # 逆の順だと、移ってきた柱・壁と、まだ移していないその階の伏図の柱・壁が同じ位置に並ぶ）
+        for floor in await _floors(db, project_id):
+            moved = await move_floor_verticals_below(db, project_id, floor.id)
             for key in totals:
                 totals[key] += moved[key]
         result.update(totals)

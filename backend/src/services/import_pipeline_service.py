@@ -1386,13 +1386,17 @@ class ImportPipelineService:
             # mode="replace": 未確定部材を置き換える（ロック済み・承認済みは保持）。
             #   破壊操作のため直前に自動スナップショットを必須で取る（失敗したら取込を中止）。
             # mode="append": 既存部材を消さず追記する（複数ページから1つの階を合成する用途）
-            # 伏図の柱・壁を下の階へ登録する案件（plan_vertical_members）では、置き換える範囲を頁の持ち物で決める:
-            #   この階にある、上の頁から移ってきた柱・壁は消さない（上の頁の持ち物）
-            #   この頁から読んで下の階へ移した柱・壁は、下の階にあっても消す（この頁の持ち物）
+            # 伏図の柱・壁を下の階へ登録している案件（plan_vertical_members）では、置き換える範囲を
+            # 「どの階の伏図から読んだ部材か」で決める（部材に残した plan_floor_id。図面の ID や頁の番号では決めない）:
+            #   この階にある、上の階の伏図から移ってきた柱・壁は消さない（上の階の伏図の持ち物）
+            #   この階の伏図から読んで下の階へ移した柱・壁は、下の階にあっても消す（この階の伏図の持ち物）
+            # 扱いを「その階の床から上」へ戻した後の取り込み直しでも、移した部材が案件に残っている間は同じ決め方を使う
+            # （使わないと、移ってきた上の階の柱を消し、下の階へ移した自分の柱を残して二重になる）
             from src.services import plan_vertical_members
-            _vertical_below = plan_vertical_members.effective(
-                await plan_vertical_members.project_settings(db, project_id)) == plan_vertical_members.BELOW
-            if mode == "replace" and _vertical_below:
+            _vertical_settings = await plan_vertical_members.project_settings(db, project_id)
+            _vertical_below = plan_vertical_members.effective(_vertical_settings) == plan_vertical_members.BELOW
+            _owned_replace = _vertical_below or await plan_vertical_members.has_moved_members(db, project_id)
+            if mode == "replace" and _owned_replace:
                 _owned = f"""
                     FROM members m JOIN floors f ON f.id = m.floor_id
                     WHERE f.project_id = :pid
@@ -1401,16 +1405,14 @@ class ImportPipelineService:
                       AND COALESCE(m.properties->>'human_modified', 'false') <> 'true'
                       AND (
                         (m.floor_id = :fid AND NOT (
-                            m.type = ANY(:vertical) AND m.source_page IS NOT NULL
-                            AND (m.source_page IS DISTINCT FROM :page
-                                 OR m.source_drawing_id IS DISTINCT FROM CAST(:drawing AS uuid))))
-                        OR (m.floor_id <> :fid AND m.type = ANY(:vertical) AND m.source_page IS NOT NULL
-                            AND m.source_page IS NOT DISTINCT FROM :page
-                            AND m.source_drawing_id IS NOT DISTINCT FROM CAST(:drawing AS uuid))
+                            m.type = ANY(:vertical) AND m.ai_extracted->>'plan_vertical' = 'below'
+                            AND m.ai_extracted->>'plan_floor_id' IS DISTINCT FROM :plan_floor))
+                        OR (m.floor_id <> :fid AND m.type = ANY(:vertical)
+                            AND m.ai_extracted->>'plan_vertical' = 'below'
+                            AND m.ai_extracted->>'plan_floor_id' = :plan_floor)
                       )
                 """
-                _owned_params = {"pid": project_id, "fid": floor_id, "page": page,
-                                 "drawing": str(drawing_id) if drawing_id else None,
+                _owned_params = {"pid": project_id, "fid": floor_id, "plan_floor": str(floor_id),
                                  "vertical": list(plan_vertical_members.VERTICAL_TYPES)}
                 doomed = (await db.execute(text(f"""
                     SELECT m.id, m.name, m.type, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z
@@ -1439,8 +1441,8 @@ class ImportPipelineService:
                         ai_instruction=f"図面の取込（置き換え・page {page}）による削除",
                     ) for r in doomed)
                 logger.info(
-                    "Cleared unconfirmed members owned by page %s for floor %s "
-                    "(locked/confirmed and other pages' columns/walls preserved)", page, floor_id)
+                    "Cleared unconfirmed members owned by the plan of floor %s "
+                    "(locked/confirmed and columns/walls moved in from the upper plan preserved)", floor_id)
             elif mode == "replace":
                 # 消える部材を中身ごと先に取る（監査ログの材料・2026-08-03 段階4 是正）。
                 # 旧実装はここで DELETE するだけで operation_logs に1行も残さなかった。
@@ -1748,21 +1750,22 @@ class ImportPipelineService:
                         "detail": validation,
                     })
 
-            # 5b. 伏図の柱・壁の階（2026-11-11）。案件の扱いが「下の階」と決まっている時だけ、この頁から読んだ
+            # 5b. 伏図の柱・壁の階（2026-11-11）。案件の扱いが「下の階」と決まっている時だけ、この階の伏図から読んだ
             #     未確認の柱・壁を 1 つ下の階へ移す。座標の解決の後に行う（位置の基準の柱と解決の範囲を変えない）。
             #     扱いが未定（自動）の案件は、一括取込の最後に BatchImportService がまとめて決める
-            vertical_move = await plan_vertical_members.apply_after_page(db, project_id, drawing_id, page)
-            if vertical_move is not None:
+            if _vertical_below:
+                vertical_move = await plan_vertical_members.move_floor_verticals_below(db, project_id, floor_id)
                 await db.commit()
                 if vertical_move["moved"] or vertical_move["duplicates_removed"]:
-                    _decided = (await plan_vertical_members.project_settings(db, project_id)).get(
-                        plan_vertical_members.DECISION_KEY) or {}
-                    _reason = ("案件の設定で「下の階」を選択" if plan_vertical_members.setting_value(
-                        await plan_vertical_members.project_settings(db, project_id)) == plan_vertical_members.BELOW
-                        else str(_decided.get("reason") or "前回の取込での判定"))
+                    _explicit = plan_vertical_members.setting_value(_vertical_settings) == plan_vertical_members.BELOW
+                    _decided = _vertical_settings.get(plan_vertical_members.DECISION_KEY) or {}
                     warnings.append({
                         "code": "W_PLAN_VERTICALS_BELOW", "severity": "review",
-                        "message": user_message("W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"], reason=_reason),
+                        "message": user_message(
+                            "W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"],
+                            reason=("案件の設定で「下の階」を選択" if _explicit
+                                    else str(_decided.get("reason") or "前回の取込での判定")),
+                        ),
                         "detail": vertical_move,
                     })
 

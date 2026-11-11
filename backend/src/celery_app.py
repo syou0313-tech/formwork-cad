@@ -26,8 +26,23 @@ celery_app = Celery(
     include=["src.tasks.calculation_tasks", "src.tasks.local_trial_tasks"]
 )
 
+# 処理の受領の確認（ack）を待つ時間（秒）。Redis では、この時間内に ack が無い処理は別の枠へ配り直される
+# （Celery の既定は 1 時間）。この製品は処理の完了後に ack する（task_acks_late）ので、1 時間を超える処理は
+# 走っている最中に配り直される。2026-11-11 に取込と積算の時間の上限を実質なし（24 時間）にしたので、
+# 上限より長くしておく。配り直された処理は、先頭の「受付中の行だけを実行中にする」守りで無視されるが、
+# 配り直しのたびに処理担当の枠を使い、処理の状態の記録（結果の置き場）も上書きする。
+# 長くする代わりに、処理担当が強制終了された時の配り直しは遅くなる。ただし実行中のまま残った行は
+# 配り直しでは回復しない作りなので（calculation_tasks の claim の注記）、失うものは無い。
+# Celery の文書どおり、3 つの設定を同じ値にそろえる。
+TASK_VISIBILITY_TIMEOUT_SECONDS = max(
+    int(settings.IMPORT_TASK_TIME_LIMIT_SECONDS), int(settings.CALCULATION_TASK_TIME_LIMIT_SECONDS),
+) + 3600
+
 # 設定
 celery_app.conf.update(
+    broker_transport_options={"visibility_timeout": TASK_VISIBILITY_TIMEOUT_SECONDS},
+    result_backend_transport_options={"visibility_timeout": TASK_VISIBILITY_TIMEOUT_SECONDS},
+    visibility_timeout=TASK_VISIBILITY_TIMEOUT_SECONDS,
     # タスク設定
     task_serializer="json",
     accept_content=["json"],

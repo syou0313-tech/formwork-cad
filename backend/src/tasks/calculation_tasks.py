@@ -200,8 +200,7 @@ def background_task_update_target(pid: str, rec_id: str | None):
     return None
 
 
-# 結果に載せる「立体計算できなかった部材」の上限（文には先頭 5 件の名前、一覧には 50 件まで）
-GEOMETRY_FAILED_NAMES_IN_MESSAGE = 5
+# 結果に載せる「立体計算できなかった部材」の一覧の上限（文に入れる名前は先頭の数件。残りは件数）
 GEOMETRY_FAILED_LIST_LIMIT = 50
 
 
@@ -210,20 +209,16 @@ def geometry_failure_message(failed_members: list[dict] | None) -> str | None:
 
     1 部材の立体差分の失敗では計算を止めない（2026-11-11）。その部材は数量が出ていないので、
     件数と名前を必ず人に見せる（黙って小計から外れた状態にしない）。
+    文は取込の警告（W_CALC_MEMBERS_FAILED）と同じものを使う。
     """
     if not failed_members:
         return None
-    names = "・".join(
-        " ".join(part for part in (str(item.get("floor_name") or ""), str(item.get("name") or "")) if part)
-        for item in failed_members[:GEOMETRY_FAILED_NAMES_IN_MESSAGE]
-    )
-    more = len(failed_members) - GEOMETRY_FAILED_NAMES_IN_MESSAGE
-    if more > 0:
-        names += f" ほか {more} 件"
-    return (
-        f"立体計算できなかった部材が {len(failed_members)} 件あります（{names}）。"
-        "ほかの部材の数量は計算しました。その部材の形（重なり・高さ・寸法）を直して、再計算してください"
-    )
+    from src.core.error_codes import user_message
+    from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2
+
+    return user_message(
+        "W_CALC_MEMBERS_FAILED", count=len(failed_members),
+        names=SpatialCalculationServiceV2.geometry_failed_names(failed_members))
 
 
 async def run_legacy_geometry_fallback(

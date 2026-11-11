@@ -310,6 +310,25 @@ describe('Sidebar の積算完了通知', () => {
         expect(screen.getByText('WAL型部材の差分計算中...（経過 6 分）')).toBeInTheDocument();
     });
 
+    it('状況の確認が 10 分ずっと失敗し続けたら、中止は送らずに案内して終える', async () => {
+        mocks.getTaskStatus.mockRejectedValue(new Error('Network Error'));
+        render(<Sidebar />);
+
+        fireEvent.click(screen.getByRole('button', { name: '厳密積算を実行' }));
+        await act(async () => {
+            await Promise.resolve();
+            await vi.advanceTimersByTimeAsync(9 * 60 * 1000);
+        });
+        expect(screen.getByText(/サーバーに接続できません/)).toBeInTheDocument();
+        expect(mocks.toastError).not.toHaveBeenCalled();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2 * 60 * 1000); });
+        expect(mocks.toastError).toHaveBeenCalledWith(
+            expect.stringContaining('積算の状況を確認できない状態が続いています'), { id: 'calculation-toast' });
+        expect(mocks.cancelTask).not.toHaveBeenCalled();
+        expect(screen.queryByText(/サーバーに接続できません/)).toBeNull();
+    });
+
     it('タスクが無くなった 404 は待ち続けず、結果の確認を案内する', async () => {
         mocks.getTaskStatus.mockRejectedValue({ response: { status: 404 } });
         render(<Sidebar />);

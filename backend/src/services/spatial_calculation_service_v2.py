@@ -462,7 +462,10 @@ class SpatialCalculationServiceV2:
                         await db.execute(calc_sql, {"t_id": str(t_id), **options})
                     total_updated += 1
                 except Exception as e:
-                    # 1 部材の失敗で案件全体を止めない（2026-11-11）。その部材だけを印して続ける
+                    # 1 部材の形の失敗で案件全体を止めない（2026-11-11）。その部材だけを印して続ける。
+                    # 中断・ロック・接続などの全体の失敗は、今までどおり止める
+                    if not SpatialCalculationServiceV2._is_member_geometry_error(e):
+                        raise
                     await SpatialCalculationServiceV2._mark_member_uncalculated(db, project_id, t_id, e)
 
             await db.flush() # Flush per type loop
@@ -497,7 +500,9 @@ class SpatialCalculationServiceV2:
                         """), {"w_id": str(row[0]), "geoms": row[1]})
                     await db.commit()
                 except Exception as e:
-                    # 開口の減算に失敗した壁だけを印して続ける（2026-11-11）
+                    # 開口の減算に失敗した壁だけを印して続ける（2026-11-11）。全体の失敗は止める
+                    if not SpatialCalculationServiceV2._is_member_geometry_error(e):
+                        raise
                     await SpatialCalculationServiceV2._mark_member_uncalculated(db, project_id, row[0], e)
                     await db.commit()
         except Exception as outer_e:
@@ -509,8 +514,10 @@ class SpatialCalculationServiceV2:
     async def _save_volume_before_openings(db: AsyncSession, project_id: UUID) -> None:
         """Durable geometry evidence: member priority subtraction, before any openings.
 
-        全部材を 1 文で処理する。その 1 文が失敗した時は、部材ごとに分けてやり直し、失敗した部材だけを
-        「立体計算できなかった部材」にして続ける（2026-11-11。それまでは全部材に失敗を記録して計算を止めていた）。
+        全部材を 1 文で処理する。その 1 文が、部材の形が原因で失敗した時は、部材ごとに分けてやり直し、
+        失敗した部材だけを「立体計算できなかった部材」にして続ける（2026-11-11。それまでは全部材に失敗を
+        記録して計算を止めていた）。全体の失敗（中断・ロック・接続）は、今までどおり全部材に記録して止める。
+        外側の取引は巻き戻さない（この段の前の差分が未確定の経路があるため）。
         """
         async def prepare() -> dict:
             for helper in (sq.CREATE_PRIORITY_FUNC, sq.CREATE_PLANAR_FACE_METRICS_FUNC,
@@ -527,17 +534,17 @@ class SpatialCalculationServiceV2:
 
         try:
             options = await prepare()
-            await db.execute(SpatialCalculationServiceV2._volume_before_openings_sql(),
-                             {"pid": project_id, "only": None, **options})
-            await db.commit()
-            return
-        except Exception as bulk_error:
-            logger.warning("体積の根拠の一括保存に失敗。部材ごとにやり直す: %s", bulk_error)
-            await db.rollback()
-        try:
-            # 巻き戻しで一時関数と削除も戻っているので、用意からやり直す
-            options = await prepare()
             statement = SpatialCalculationServiceV2._volume_before_openings_sql()
+            try:
+                # savepoint の中で試す。失敗しても、ここまでの差分（未確定のこともある）と失敗の印を巻き戻さない
+                async with db.begin_nested():
+                    await db.execute(statement, {"pid": project_id, "only": None, **options})
+                await db.commit()
+                return
+            except Exception as bulk_error:
+                if not SpatialCalculationServiceV2._is_member_geometry_error(bulk_error):
+                    raise
+                logger.warning("体積の根拠の一括保存に失敗。部材ごとにやり直す: %s", bulk_error)
             ids = [row[0] for row in (await db.execute(text("""
                 SELECT m.id FROM members m JOIN floors f ON f.id=m.floor_id
                 WHERE f.project_id=:pid AND COALESCE(m.is_deleted,false)=false
@@ -550,6 +557,8 @@ class SpatialCalculationServiceV2:
                     async with db.begin_nested():
                         await db.execute(statement, {"pid": project_id, "only": member_id, **options})
                 except Exception as member_error:
+                    if not SpatialCalculationServiceV2._is_member_geometry_error(member_error):
+                        raise
                     await SpatialCalculationServiceV2._mark_member_uncalculated(
                         db, project_id, member_id, member_error)
             await db.commit()
@@ -646,6 +655,33 @@ class SpatialCalculationServiceV2:
         await db.commit()
 
     @staticmethod
+    def _is_member_geometry_error(error: Exception) -> bool:
+        """その部材の形が原因の失敗か（そうなら、その部材だけを外して続けてよい）。
+
+        形が原因とみなす SQLSTATE:
+          P0001 … 補助関数の RAISE EXCEPTION（閉じない立体・内向きの殻・開口の形が無い）
+          XX000 … PostGIS・SFCGAL の内部エラー（立体の差分を作れない）
+          22xxx … 値の例外（不正な図形・0 で割る など）
+        それ以外（問い合わせの中断・ロック・資源の不足・接続の切断、DB 以外の例外）は全体の失敗で、
+        部材のせいにしない（全部材が「計算できなかった部材」になって警告つきで完了する、を防ぐ）。
+        """
+        original = getattr(error, "orig", None)
+        state = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+        if not isinstance(state, str):
+            return False
+        return state in ("P0001", "XX000") or state.startswith("22")
+
+    @staticmethod
+    def geometry_failed_names(failed_members: list[dict], limit: int = 5) -> str:
+        """立体計算できなかった部材の名前を、文に入れる形に並べる（先頭 limit 件・残りは件数）。"""
+        names = "・".join(
+            " ".join(part for part in (str(item.get("floor_name") or ""), str(item.get("name") or "")) if part)
+            for item in failed_members[:limit])
+        if len(failed_members) > limit:
+            names += f" ほか {len(failed_members) - limit} 件"
+        return names
+
+    @staticmethod
     async def _mark_member_uncalculated(db: AsyncSession, project_id: UUID, member_id: UUID, error: Exception) -> None:
         """1 部材の立体差分の失敗を、その部材だけに記録する（2026-11-11）。ほかの部材の計算は続ける。
 
@@ -660,8 +696,11 @@ class SpatialCalculationServiceV2:
 
         変えないこと: 根拠 formwork_b_error を残す（古い数量は採用されず、集計では未計算として外れる）。
         再利用の印（geometry_hash）を空にする（案件は要再計算のまま残る）。保存済みの数量の列は触らない。
-        人が数量を固定した部材（ロック・承認）には根拠も印も書かない。ほかの部材は、この部材の元の立体
+        人が数量を固定した部材（ロック・承認）には、根拠を書かず、再利用の印も変えない（減算後の立体だけ
+        空にする。その部材の数量は人が決めた値で、幾何の結果を使わない）。ほかの部材は、この部材の元の立体
         （solid_geometry）を相手に控除を計算するので、この失敗の影響を受けない。
+
+        呼び出し側は、_is_member_geometry_error が真の失敗だけをここへ渡す（全体の失敗は止める）。
         """
         logger.warning("立体差分に失敗した部材を残して計算を続ける: member=%s: %s", member_id, error)
         params = {"pid": str(project_id), "mid": str(member_id),
@@ -1990,7 +2029,9 @@ class SpatialCalculationServiceV2:
                     await db.commit()
                     total_affected += 1 # Count affected walls
                 except Exception as e:
-                    # 開口の減算に失敗した壁だけを印して続ける（2026-11-11）
+                    # 開口の減算に失敗した壁だけを印して続ける（2026-11-11）。全体の失敗は止める
+                    if not SpatialCalculationServiceV2._is_member_geometry_error(e):
+                        raise
                     await SpatialCalculationServiceV2._mark_member_uncalculated(db, project_id, row[0], e)
                     await db.commit()
         except Exception as outer_e:
@@ -2096,7 +2137,10 @@ class SpatialCalculationServiceV2:
                     await db.execute(calc_sql, {"t_id": str(t_id), "s_ids": sub_ids})
                 count += 1
             except Exception as e:
-                # 1 部材の失敗で案件全体を止めない（2026-11-11）。その部材だけを印して、同じ種類の残りを続ける
+                # 1 部材の形の失敗で案件全体を止めない（2026-11-11）。その部材だけを印して、同じ種類の残りを続ける。
+                # 全体の失敗（中断・ロック・接続）は止める
+                if not SpatialCalculationServiceV2._is_member_geometry_error(e):
+                    raise
                 await SpatialCalculationServiceV2._mark_member_uncalculated(db, project_id, t_id, e)
 
         await db.commit()

@@ -34,6 +34,9 @@ const CALCULATION_STATUS_FAILURES_TO_SHOW = 5;
 // 取込の見張り（importTaskWatcher の STALL_MS）と同じ 5 分。積算の途中は、処理担当が 30 秒ごとに
 // 経過（result.ai_note）を書くので、動いている間は変わり続ける。打ち切りはしない（止めるのは人）
 const CALCULATION_STALL_MS = 5 * 60 * 1000;
+// 状況の確認がこの時間ずっと失敗し続けたら、待つのをやめて案内する（積算はサーバーで続いている可能性がある。
+// 中止は送らない）。打ち切りをやめた後も、つながらないまま画面が「実行中」で固まらないようにする
+const CALCULATION_UNREACHABLE_MS = 10 * 60 * 1000;
 
 function calculationWarningMessage(result: unknown): string | null {
     if (!result || typeof result !== 'object') return null;
@@ -255,17 +258,24 @@ export default function Sidebar() {
             let lastChangeAt = Date.now();
             let completedTaskResult: unknown;
             let statusFailures = 0;
+            let failingSince: number | null = null;
             for (;;) {
                 await new Promise(resolve => setTimeout(resolve, 2000));
                 let statusData;
                 try {
                     statusData = await spatialCalcApi.getTaskStatus(taskId);
                     statusFailures = 0;
+                    failingSince = null;
                 } catch (e) {
                     // タスクが無くなった時は待っても戻らない
                     if (apiErrorStatus(e) === 404) throw new Error('積算の状況を確認できなくなりました。画面を更新して結果を確認してください');
-                    // 一時的な通信断はリトライ（タイムアウトが上限）。積算はサーバーで続いている
+                    // 一時的な通信断はリトライ。積算はサーバーで続いている。つながらない状態が長く続いたら、
+                    // 画面を「実行中」のまま固めずに案内して終える（中止は送らない）
                     statusFailures += 1;
+                    failingSince ??= Date.now();
+                    if (Date.now() - failingSince > CALCULATION_UNREACHABLE_MS) {
+                        throw new Error('積算の状況を確認できない状態が続いています。積算はサーバーで続いている可能性があります。接続を確かめてから、画面を更新して結果を確認してください');
+                    }
                     if (statusFailures >= CALCULATION_STATUS_FAILURES_TO_SHOW) {
                         setCalculationMessage('サーバーに接続できません。接続が戻り次第、続きを確認します');
                     }

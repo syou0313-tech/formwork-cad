@@ -341,17 +341,13 @@ class BatchImportService:
             failed_members = (calc_result.get("geometry_failed_members") or []
                               if isinstance(calc_result, dict) else [])
             if failed_members:
-                from src.core.error_codes import user_message
-                names = "・".join(
-                    " ".join(part for part in (str(item.get("floor_name") or ""), str(item.get("name") or "")) if part)
-                    for item in failed_members[:5])
-                if len(failed_members) > 5:
-                    names += f" ほか {len(failed_members) - 5} 件"
+                from src.tasks.calculation_tasks import GEOMETRY_FAILED_LIST_LIMIT, geometry_failure_message
                 all_warnings.append({
                     "code": "W_CALC_MEMBERS_FAILED",
                     "severity": "warning",
-                    "message": user_message("W_CALC_MEMBERS_FAILED", count=len(failed_members), names=names),
-                    "detail": {"count": len(failed_members), "members": failed_members[:50]},
+                    "message": geometry_failure_message(failed_members),
+                    "detail": {"count": len(failed_members),
+                               "members": failed_members[:GEOMETRY_FAILED_LIST_LIMIT]},
                 })
 
         # --- 最終ステータス（沈黙させない: 部分失敗・警告は success と別の顔にする） ---

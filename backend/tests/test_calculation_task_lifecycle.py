@@ -123,6 +123,21 @@ class TestAiImportTaskCompletion:
         # 経過の実況は、画面の見張り（5 分）より十分短い間隔で書く
         assert 5 <= settings.CALCULATION_PROGRESS_NOTE_INTERVAL_SECONDS <= 60
 
+    def test_long_tasks_are_not_redelivered_while_they_run(self):
+        """処理の完了後に受領を確認する作りなので、配り直しまでの時間は、処理の時間の上限より長いこと。
+
+        Redis の既定は 1 時間で、それを超える取込・積算は走っている最中に別の枠へ配り直される
+        （配り直された方は無視されるが、処理担当の枠を使う）。
+        """
+        from src.celery_app import celery_app
+        from src.config import settings
+
+        longest = max(settings.IMPORT_TASK_TIME_LIMIT_SECONDS, settings.CALCULATION_TASK_TIME_LIMIT_SECONDS)
+        assert celery_app.conf.task_acks_late is True
+        for options in (celery_app.conf.broker_transport_options, celery_app.conf.result_backend_transport_options):
+            assert options["visibility_timeout"] > longest
+        assert celery_app.conf.visibility_timeout > longest
+
     async def test_cancelled_terminal_row_wins_over_import_completion(
         self, async_db_session,
     ):
