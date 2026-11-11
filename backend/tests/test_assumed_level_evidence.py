@@ -86,3 +86,51 @@ def test_other_unresolved_readings_still_need_registered_drawing_evidence():
     issue = _issue(member, "depth")
     assert (issue["resolution_kind"], issue["resolved"]) == ("drawing_evidence", False)
     assert build_input_status(member, "design")["quantity_blocking"]
+
+
+LABEL_READ = ["level.assumed", "dimensions.basis", "width", "depth", "height"]
+
+
+def _label_column(**extra):
+    """符号の一覧を使う伏図の読取で読んだ柱（断面は符号表・高さは階の高さから。伏図に寸法は書かれていない）。"""
+    member = _column(LABEL_READ, **extra)
+    member["ai_extracted"] = {
+        **member["ai_extracted"],
+        "reading_observation": {"origin": "ai", "source": {"mode": "label", "page": 39}},
+        "schedule_status": "matched",
+    }
+    member["ai_extracted"]["input_evidence"]["dimension_candidates"] = [
+        {"basis": "unknown", "width": None, "depth": None, "height": None}]
+    return member
+
+
+def test_label_read_dimensions_are_resolved_by_the_reading_review_not_by_registered_evidence():
+    before = _label_column()
+    kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(before)}
+    assert kinds == {code: ("typed_input", False) for code in LABEL_READ}
+    assert build_input_status(before, "design")["quantity_blocking"]
+
+    after = _label_column(properties={"input_review": dict(REVIEW)})
+    assert all(issue["resolved"] for issue in evidence_issues(after))
+    state = build_input_status(after, "design")
+    assert state["can_confirm"] and not state["quantity_blocking"]
+    row = SimpleNamespace(**after)
+    confirm_input(row, "22222222-2222-2222-2222-222222222222", "design")
+    assert row.is_confirmed is True
+
+
+def test_label_read_member_without_a_section_stays_unresolved_even_after_review():
+    # 符号表にその階の断面が無い柱（幅・奥行が入っていない）。読取確認の記録があっても解決にしない
+    member = _label_column(width=0.0, depth=0.0, properties={"input_review": dict(REVIEW)})
+    resolved = {issue["code"]: issue["resolved"] for issue in evidence_issues(member)}
+    assert resolved["width"] is False and resolved["depth"] is False and resolved["dimensions.basis"] is False
+    assert resolved["height"] is True and resolved["level.assumed"] is True
+    assert build_input_status(member, "design")["quantity_blocking"]
+
+
+def test_legacy_read_dimensions_still_need_registered_evidence():
+    # 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法は、今までどおり根拠の登録が要る
+    member = _column(["width", "dimensions.basis"], properties={"input_review": dict(REVIEW)})
+    member["ai_extracted"]["reading_observation"] = {"origin": "ai", "source": {"mode": "single", "page": 1}}
+    kinds = {issue["code"]: (issue["resolution_kind"], issue["resolved"]) for issue in evidence_issues(member)}
+    assert kinds == {"width": ("drawing_evidence", False), "dimensions.basis": ("drawing_evidence", False)}

@@ -27,6 +27,13 @@ _ASSUMED_LEVEL = {"level.assumed", "level.special"}
 # 符号が読めなかった部材に入れる仮の名前（label_anchored_extraction_service の UNNAMED_*）。
 # 人が符号を入れれば解決する
 _PLACEHOLDER_NAMES = {"", "符号未入力"}
+# 符号の一覧を使う伏図の読取（reading_observation.source.mode == "label"）で読んだ部材の寸法の項目。
+# この読み方では、寸法は伏図に書かれていない（読み落としではない）。断面は符号表、長さは通り芯と梁の区画、
+# 柱・壁の高さは階の高さから入る。値が入っていて、人が読取確認で寸法を確かめた時（dimensions_checked）に解決する。
+# 2026-11-11: それまでは全部材の幅・奥行・高さが「1 件ずつ根拠の登録が要る項目」になり、読取確認の
+# 「まとめて確認」が通らず、数量が 1 つも出なかった（実務の構造図 2,275 部材で実測）。
+# 従来の読み方（伏図から寸法を読む）で AI が読めなかった寸法は、今までどおり根拠の登録が要る。
+_DERIVED_DIMENSIONS = {"width", "depth", "height", "dimensions.basis"}
 
 
 def _value(member, key, default=None):
@@ -85,7 +92,14 @@ def evidence_issues(member) -> list[dict]:
             "resolution_kind": "typed_input" if typed else "drawing_evidence",
         }
 
+    label_reading = _dict(_dict(ai.get("reading_observation")).get("source")).get("mode") == "label"
+
     def typed_resolution(code, candidates):
+        if label_reading and code in _DERIVED_DIMENSIONS:
+            keys = ("width", "depth", "height") if code == "dimensions.basis" else (code,)
+            checked = review.get("dimensions_checked") is True and (
+                code != "dimensions.basis" or review.get("basis") in ("design", "shop"))
+            return True, checked and all(_positive(_value(member, key)) for key in keys)
         if code == "name":
             name = _value(member, "name")
             return True, isinstance(name, str) and name.strip() not in _PLACEHOLDER_NAMES
