@@ -77,6 +77,9 @@ class TaskStatus(str, enum.Enum):
     FAILED = "FAILED"
 
 
+# 計算根拠の表を部材で引く索引（移行 20261112_reasons_member_index と同じ名前）
+CALCULATION_REASONS_MEMBER_INDEX_NAME = "ix_calculation_reasons_member_id"
+
 ACTIVE_CALCULATION_TASK_INDEX_NAME = (
     "uq_background_tasks_active_calculation_per_org_name"
 )
@@ -1011,6 +1014,11 @@ class CalculationReason(Base):
     「なぜこの数字になったのか」を検証可能にする
     """
     __tablename__ = "calculation_reasons"
+    # 部材ごとに「最新の根拠 1 件」を引く問い合わせ（積算の読み出し・内訳・積算の前の点検）のための索引。
+    # 無いと、部材 1 件ごとに表を全部読む（2,093 部材で 27〜53 秒。2026-11-12 の移行で足した）
+    __table_args__ = (
+        Index(CALCULATION_REASONS_MEMBER_INDEX_NAME, "member_id"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid4)
     project_id = Column(UUID(as_uuid=True),
