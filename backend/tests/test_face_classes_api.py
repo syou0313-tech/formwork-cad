@@ -252,3 +252,20 @@ async def test_changing_other_fields_together_with_a_class_still_marks_stale(
     assert response.status_code == 200, response.text
     await db.refresh(project)
     assert project.calculation_stale_at is not None      # 寸法を変えたら、今までどおり要再計算
+
+
+async def test_grid_labels_also_come_from_what_the_import_left_on_members(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """図面の取込は通り芯の表を作らない。部材に残った通り芯の名前と位置から、選択肢を出す"""
+    db = async_db_session
+    project, floor, *_ = await _project(db, test_organization, test_user)
+    def column(x, y, grid_x, grid_y, deleted=False):
+        return Member(id=uuid4(), floor_id=floor.id, name="C1", type="COL", width=.6, depth=.6, height=3,
+                      pos_x=x, pos_y=y, pos_z=1.5, is_deleted=deleted,
+                      ai_extracted={"input_evidence": {"placement": {"grid_x": grid_x, "grid_y": grid_y}}})
+    db.add_all([column(-8.4, 12.8, "XA2", "YA6"), column(-16.8, 21.2, "XA3", "YA5"),
+                column(0.0, 29.6, "XA1", "YA4", deleted=True)])
+    await db.commit()
+    data = (await client.get(_url(project), cookies=auth_cookies)).json()
+    # 座標の順。通り芯の表の X1（0.0）・X2（8.0）と、部材から出した XA1〜XA3・YA4〜YA6
+    assert data["grid_labels"] == {"X": ["XA3", "XA2", "X1", "XA1", "X2"], "Y": ["YA6", "YA5", "YA4"]}

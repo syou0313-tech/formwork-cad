@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from src.services.face_classes import (
-    FaceClassError, FaceClassResolver, FaceContext, class_catalog, rule_matches, split_adopted,
-    validate_class_list, validate_member_class, validate_rules,
+    FaceClassError, FaceClassResolver, FaceContext, class_catalog, grids_from_placements, rule_matches,
+    split_adopted, validate_class_list, validate_member_class, validate_rules,
 )
 
 DECK = {"code": "FERRO_DECK", "name": "フェローデッキ", "total": "separate"}
@@ -267,3 +267,43 @@ def test_notes_list_added_classes_rules_and_unsplit_counts():
     assert notes[2].startswith("底面の面積が分からず、底面の区分へ分けていない部材: 1 件")
     # 足した区分も決まりも無い案件では何も印字しない（今までの帳票と同じ）
     assert context({}).notes() == []
+
+
+# ---------------------------------------------------------------- 通り芯の位置（取込が部材に残した名前から）
+def placed(kind, x, y, grid_x=None, grid_y=None, direction=None, floor=FLOOR_2F, **offsets):
+    return {"floor_id": floor, "type": kind, "pos_x": x, "pos_y": y,
+            "placement": {"grid_x": grid_x, "grid_y": grid_y, "direction": direction, **offsets}}
+
+
+def test_grids_are_derived_from_columns_and_the_grid_bound_axis_of_line_members():
+    grids = grids_from_placements([
+        placed("COL", -8.4, 12.8, "XA2", "YA6"),
+        placed("COL", -16.8, 12.8, "XA3", "YA6"),
+        placed("COL", -16.8, 21.2, "XA3", "YA5"),
+        # 東西方向の梁は Y 方向（直交方向）だけが通り芯で決まる。X の中心は通り芯の上ではない
+        placed("GIR", -12.6, 29.6, "XA9", "YA4", direction="X"),
+        placed("GIR", -25.2, 30.0, "XA4", "YA9", direction="Y"),
+        # 床板・通り芯の名前の無い部材は使わない
+        placed("SLB", -1.0, 1.0, "XA1", "YA1"),
+        placed("COL", 5.0, 5.0),
+        placed("COL", -8.4, 0.0, "XA2", "YA7", floor=FLOOR_3F),
+    ])
+    assert grids[FLOOR_2F]["X"] == {"XA2": -8.4, "XA3": -16.8, "XA4": -25.2}
+    assert grids[FLOOR_2F]["Y"] == {"YA6": 12.8, "YA5": 21.2, "YA4": 29.6}
+    assert grids[FLOOR_3F] == {"X": {"XA2": -8.4}, "Y": {"YA7": 0.0}}
+
+
+def test_grid_position_uses_the_median_and_removes_read_offsets():
+    grids = grids_from_placements([
+        placed("COL", 8.0, 0.0, "X2", "Y1"), placed("COL", 8.0, 6.0, "X2", "Y2"),
+        placed("COL", 9.5, 12.0, "X2", "Y3"),                      # 1 本だけ読み違い
+        placed("COL", 16.3, 0.0, "X3", "Y1", offset_x_m=0.3),      # 偏心 0.3 の柱
+    ])
+    assert grids[FLOOR_2F]["X"] == {"X2": 8.0, "X3": 16.0}
+
+
+def test_placement_grids_feed_grid_range_rules():
+    grids = grids_from_placements([placed("COL", 0.0, 0.0, "X1", "Y1"), placed("COL", 8.0, 6.0, "X2", "Y2")])
+    rule = {"id": "r1", "face": "bottom", "class": "FERRO_DECK", "grid": {"x": ["X1", "X2"], "y": ["Y1", "Y2"]}}
+    assert rule_matches(rule, member(pos_x=4.0, pos_y=3.0), grids) is True
+    assert rule_matches(rule, member(pos_x=9.0, pos_y=3.0), grids) is False

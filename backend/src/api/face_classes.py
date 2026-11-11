@@ -30,7 +30,7 @@ from src.core.permissions import Role, has_permission
 from src.db.models import Floor, Project, User
 from src.services.face_classes import (
     BUILTIN_CLASSES, PRESET_CLASSES, SETTING_CLASSES, SETTING_RULES, FaceClassError,
-    class_catalog, saved_rules, validate_class_list, validate_rules,
+    class_catalog, load_grids, saved_rules, validate_class_list, validate_rules,
 )
 from src.services.operation_log_service import build_entry, log_operations
 
@@ -128,11 +128,13 @@ async def _payload(db: AsyncSession, project: Project) -> dict:
     floors = (await db.execute(
         select(Floor.id, Floor.name, Floor.elevation).where(Floor.project_id == project.id)
         .order_by(Floor.elevation, Floor.name))).all()
-    grid_rows = (await db.execute(text("""
-        SELECT upper(g.axis_type) AS axis, g.label, min(g.coordinate) AS coordinate
-        FROM grids g JOIN floors f ON f.id = g.floor_id
-        WHERE f.project_id = :pid GROUP BY 1, 2 ORDER BY 1, 3, 2
-    """), {"pid": project.id})).fetchall()
+    # 通り芯の名前（決まりの範囲の選択肢）。通り芯の表と、取込が部材に残した通り芯の名前の両方から。
+    # 並びは座標の順（階で座標が違う時は小さい方）
+    grid_positions: dict[str, dict[str, float]] = {"X": {}, "Y": {}}
+    for floor_grids in (await load_grids(db, project.id)).values():
+        for axis in ("X", "Y"):
+            for label, coordinate in (floor_grids.get(axis) or {}).items():
+                grid_positions[axis][label] = min(coordinate, grid_positions[axis].get(label, coordinate))
     types = (await db.execute(text("""
         SELECT DISTINCT m.type FROM members m JOIN floors f ON f.id = m.floor_id
         WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false ORDER BY 1
@@ -143,7 +145,8 @@ async def _payload(db: AsyncSession, project: Project) -> dict:
         "presets": [item for item in PRESET_CLASSES if item["code"] not in catalog],
         "rules": rules,
         "floors": [{"id": str(row.id), "name": row.name, "elevation": row.elevation} for row in floors],
-        "grid_labels": {axis: [row.label for row in grid_rows if row.axis == axis] for axis in ("X", "Y")},
+        "grid_labels": {axis: [label for label, _ in sorted(grid_positions[axis].items(), key=lambda item: (item[1], item[0]))]
+                        for axis in ("X", "Y")},
         "member_types": list(types),
         "suggestions": await _remark_suggestions(db, project.id, rules),
         # 候補が指す区分のうち、まだ一覧に無いもの（採用の時に一緒に足す）
