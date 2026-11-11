@@ -58,6 +58,7 @@ BACKEND_IMAGE = "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cb
 OLD_FRONTEND_TAG = "formwork-cad-frontend:real-reading-2-d53ef53"
 OLD_FRONTEND_ID = "sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d"
 GATE_DIFF = HERE / "gate-diff-result.json"
+DB_CONTAINER, DB_NAME = "formwork-db-dev", "formwork_dev"   # 退避を取る相手（公開中の DB。読むだけ）
 # 配り直しまでの時間は、取込と積算の時間の上限（どちらも 24 時間）より 1 時間長い
 CALCULATION_LIMIT_SECONDS = 86400
 VISIBILITY_TIMEOUT_SECONDS = 86400 + 3600
@@ -161,7 +162,7 @@ def backup():
     PRIVATE.chmod(0o700)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = PRIVATE / f"pre-deploy-{stamp}.sql.gz"
-    script = ("set -o pipefail; umask 077; docker exec formwork-db-dev pg_dump -U postgres formwork_dev "
+    script = (f"set -o pipefail; umask 077; docker exec {DB_CONTAINER} pg_dump -U postgres {DB_NAME} "
               f"| gzip > '{target}'")
     process = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert process.returncode == 0, "pg_dump failed: " + process.stderr[-400:]
