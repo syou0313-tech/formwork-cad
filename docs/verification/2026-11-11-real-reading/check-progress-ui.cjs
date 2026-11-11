@@ -52,7 +52,9 @@ function setNote(seconds) {
 }
 
 const report = { started_at: new Date().toISOString(), widths: WIDTHS, checks: [], page_errors: [], console_errors: [],
-    non_get_requests: [], unexpected_writes: [], external_blocked: [], overflow: [], screenshots: [], customer_data_used: false };
+    non_get_requests: [], unexpected_writes: [], external_blocked: [], overflow: [], screenshots: [],
+    // 開く案件が、実測で読ませた図面の部材を含む時は true（画面写真は repo に置かず、非公開の場所へ出す）
+    customer_data_used: process.env.FWRR_UI_CUSTOMER_DATA === '1' };
 const pages = {};
 
 async function check(name, fn) {
