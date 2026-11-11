@@ -126,7 +126,8 @@ async def test_image_get_rechecks_changed_and_missing_bytes_without_browser_cach
 
 async def test_review_image_url_tracks_validated_bytes_and_hides_missing_source(tmp_path, monkeypatch):
     drawing = source(tmp_path, pdf_bytes("C1 600"))
-    floor = SimpleNamespace(project_id=uuid4(), project=SimpleNamespace(quantity_basis="design"))
+    floor = SimpleNamespace(project_id=uuid4(), name="1F",
+                            project=SimpleNamespace(quantity_basis="design", settings=None))
     member = SimpleNamespace(id=uuid4(), source_drawing_id=drawing.id, source_page=1)
     monkeypatch.setattr(review, "verify_floor_access", AsyncMock(return_value=floor))
     monkeypatch.setattr(review, "_as_dict", lambda row: {"id": row.id})
@@ -135,11 +136,12 @@ async def test_review_image_url_tracks_validated_bytes_and_hides_missing_source(
     monkeypatch.setattr(review, "run_checks", lambda *args: {"flags": {}, "missing_symbols": []})
     db = AsyncMock()
     async def get_review():
-        rows, source_row, others = Mock(), Mock(), Mock()
+        rows, source_row, others, schedule = Mock(), Mock(), Mock(), Mock()
         rows.scalars.return_value.all.return_value = [member]
         source_row.scalar_one_or_none.return_value = drawing
         others.scalars.return_value.all.return_value = []
-        db.execute.side_effect = [rows, source_row, others]
+        schedule.all.return_value = []          # 符号表の無い案件（部材になっていない符号は、これまでの候補のまま）
+        db.execute.side_effect = [rows, source_row, others, schedule]
         return await review.reading_review(uuid4(), db, SimpleNamespace(), uuid4())
     first = await get_review()
     assert first["drawing"]["image_url"].endswith("?source_sha256=" + drawing.content_sha256)

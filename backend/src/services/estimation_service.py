@@ -695,7 +695,8 @@ async def build_summary(
         "total_formwork": jis_round(total_fw, 2),
         "total_concrete": jis_round(total_cv, 3),
         # 面ごとの区分（2026-11-11）。total_formwork は今までどおり全部の合計。
-        # 「別の行にする」区分を使っていない案件では、separate_classes は空で、conventional_total は total_formwork と同じ
+        # 「別の行にする」区分を使っていない案件では、separate_classes は空で、conventional_total は型枠工事の行の合計
+        # （特殊型枠の無い案件では total_formwork と同じ）
         "by_class": by_class,
         "separate_classes": separate_classes,
         "conventional_total": conventional_total,

@@ -2028,7 +2028,7 @@ class InternalBreakdownExportService:
             # 補助項目・金物手間は単位が異なるため面積合計に含めない）
             "total_formwork": summary.get("total_formwork", 0),
             # 型枠の区分ごとの合計（面ごとの区分・2026-11-11）。別の行にする区分を使っていない案件では
-            # separate_classes は空で、conventional_total は total_formwork と同じ
+            # separate_classes は空で、conventional_total は型枠工事の行の合計（特殊型枠が無ければ total_formwork と同じ）
             "by_class": summary.get("by_class", []),
             "separate_classes": summary.get("separate_classes", []),
             "conventional_total": summary.get("conventional_total", summary.get("total_formwork", 0)),

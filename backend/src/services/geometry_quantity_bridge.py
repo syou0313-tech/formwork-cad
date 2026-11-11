@@ -53,8 +53,17 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   resolve_small_opening_threshold）は変えていない（git diff の削除行で確認）。
 #   bottom_formwork・formwork_result・jis_round は変えていない（sha256 が元のまま）。
 #   記録: docs/verification/2026-11-11-quantity-options/options-backend-report.md
+# 2026-11-11（型枠の区分を面ごとに持つ段）estimation_service.py を見直して更新:
+#   変わったのは、内訳の行を組む所と集計だけ（build_breakdown_rows が採用済みの面積を区分ごとの行へ分ける・
+#   rollup_classification の行の名前・rollup_classes の追加・build_summary の区分ごとの合計と階の名前）と、
+#   calculate_project の部材の読み出しに 2 列（side_class・bottom_class）を足したこと。
+#   EstimationService のメソッド 17 個のうち、中身が変わったのは calculate_project だけ。この照合が呼ぶ
+#   _calc_column・_calc_beam・_calc_wall・_calc_slab・_calc_foundation・_calc_foundation_beam と、ほかの
+#   内部のメソッド 10 個は 1 文字も変わっていない（メソッドごとのソースの sha256 を、変更前の版 4d53372 と比べて確認）。
+#   calculation_constants・bottom_formwork・formwork_result・jis_round は変えていない（sha256 が元のまま）。
+#   記録: docs/verification/2026-11-11-real-reading/README.md「全体試験で見つかったこと」
 _CODE = {
-    "services/estimation_service.py": "8d9f0dd225c0e233d8f2e39dea03f4708288e58f2bed97d0ef36dd0884f286f9",
+    "services/estimation_service.py": "57dad0a227e932a84c1d7304e5364921576fd2baecf0e6e5c99a27afa2c0945d",
     "services/calculation_constants.py": "0a9558a5ab5f885f5cdf3802a8d46e66691b6200d0d04998e4722a7f760fb61b",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
