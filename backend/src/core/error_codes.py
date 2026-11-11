@@ -65,6 +65,7 @@ ERROR_MESSAGES: dict[str, str] = {
     "W_LABEL_READING_REGION_CHECK_FAILED": "床の無い区画（吹抜け・階段）と符号の書かれていない壁を、AI で確かめられませんでした。梁で囲まれた区画はすべて床板として入れ、符号の無い壁は読んでいません。図面と照合してください。",
     "W_LABEL_READING_WALLS_BY_AI": "符号の書かれていない壁 {count} 枚を、AI が図から読みました（符号は {symbol}）。符号の文字が無いため、位置の点検ができていません。図面と照合してください。",
     "W_LABEL_READING_BAY_CONFLICT": "梁で囲まれた区画 {count} か所に、違う床板の符号が 2 つ以上あります（間の梁が読めていない可能性があります）。その区画の床板は AI の読んだ範囲のままです。図面と照合してください。",
+    "W_LABEL_READING_COLUMN_NAME_CONFLICT": "柱 {count} 本は、柱の符号の図と伏図で符号が違います（{names}）。伏図に書かれた符号を入れました。図面と照合してください。",
     "W_LABEL_READING_COLUMNS_NOT_IN_KEY": "柱 {count} 本は、柱の符号の図のその位置に符号がありません（{names}）。柱でない物を柱と読んだか、符号の図に無い柱です。符号は未入力です。図面と照合してください。",
     "W_LABEL_READING_COLUMNS_NOT_READ": "柱の符号の図にある柱 {count} 本が、この伏図の読取では柱になっていません（{names}）。この階に無い柱か、読み落としです。図面と照合してください。",
     "W_COLUMN_KEY_PARTIAL": "柱の符号 {count} 件を通り芯の交点へ割り当てられませんでした（{names}）。図面と照合してください。",

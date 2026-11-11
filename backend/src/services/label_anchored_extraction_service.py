@@ -49,7 +49,8 @@ DIMENSION_PATTERN = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 _GRID_LABEL_TEXT = re.compile(r"^[A-Za-z]{0,3}\d{1,3}[A-Za-z]?$")
 _LINE_KINDS = {"GIR", "BEM", "CAN", "WAL", "FGB"}
 # AI の答えの種類 → 製品の種類（符号表に無い符号にだけ使う）。片持ち梁は梁として数える
-_AI_KIND_TO_TYPE = {"GIR": "GIR", "BEM": "BEM", "CAN": "BEM", "FGB": "FGB", "SLB": "SLB", "WAL": "WAL"}
+_AI_KIND_TO_TYPE = {"GIR": "GIR", "BEM": "BEM", "CAN": "BEM", "FGB": "FGB", "SLB": "SLB", "WAL": "WAL",
+                    "COL": "COL", "FND": "FND"}
 _TYPES_FROM_SCHEDULE = ("GIR", "BEM", "FGB", "SLB", "WAL", "COL", "FND")
 # 符号が分からない柱の名前。符号表のどの符号とも重ならない文字にする
 # （仮に "C" としていた時、鉄骨の部材の表にあった符号「C」に引き当たり、柱が全部「鉄骨」として落ちた。2026-11-11 実測）
@@ -72,7 +73,8 @@ class PlanLabel:
     x: float                   # 文字の中心（頁の幅に対する割合）
     y: float                   # 文字の中心（頁の高さに対する割合）
     vertical: bool             # 縦書き（90 度回した文字）
-    schedule_type: str | None  # 符号表での種類。符号表に無ければ None
+    schedule_type: str | None  # 符号表での種類。符号表に無い・種類が 1 つに決まらない時は None
+    in_schedule: bool = False  # 符号表にある符号か（種類が 1 つに決まらない符号も True）
 
 
 @dataclass(frozen=True)
@@ -134,19 +136,28 @@ class LabelAnchoredExtractionService:
             if types:
                 kinds = sorted(t for t in types if t != STEEL_TYPE)
                 schedule_type = kinds[0] if len(kinds) == 1 else None
-            found.append(((y0 + y1) / 2, (x0 + x1) / 2, text, bare, vertical, schedule_type))
+            found.append(((y0 + y1) / 2, (x0 + x1) / 2, text, bare, vertical, schedule_type, bool(types)))
         found.sort(key=lambda item: (round(item[0], 3), item[1]))
         labels = [PlanLabel(index=i, text=text, symbol=bare, x=round(x, 5), y=round(y, 5),
-                            vertical=vertical, schedule_type=schedule_type)
-                  for i, (y, x, text, bare, vertical, schedule_type) in enumerate(found)]
-        stats = {"labels": len(labels), "in_schedule": sum(1 for label in labels if label.schedule_type),
+                            vertical=vertical, schedule_type=schedule_type, in_schedule=in_schedule)
+                  for i, (y, x, text, bare, vertical, schedule_type, in_schedule) in enumerate(found)]
+        stats = {"labels": len(labels), "in_schedule": sum(1 for label in labels if label.in_schedule),
                  "steel_skipped": len(steel), "steel_symbols": sorted(set(steel))}
         return labels, stats
 
     @staticmethod
-    def applicable(labels: list[PlanLabel]) -> bool:
-        """この読み方を選ぶか。符号が少ない頁は従来の読取（独立基礎・土間なども 1 回で読める）のまま"""
-        return bool(settings.LABEL_READING_ENABLED) and len(labels) >= int(settings.LABEL_READING_MIN_LABELS)
+    def applicable(labels: list[PlanLabel], fallback: bool = False) -> bool:
+        """この読み方を選ぶか。
+
+        選ぶのは、符号表（断面リスト）にある符号が頁に多い時。断面は符号表から入れるので、符号表が無い案件
+        （伏図 1 枚だけを読む・断面が伏図に書かれている小さな図面）は従来の読取のままにする
+        （実測 2026-11-11: 66 部材の基礎伏図は、符号の形の文字が 124 個あるが、従来の読取で読めていた）。
+        fallback: 従来の読取が出力の上限で切れた頁を読み直す時。符号表に無い符号も数える（断面は未入力で入る）。
+        """
+        if not settings.LABEL_READING_ENABLED:
+            return False
+        counted = len(labels) if fallback else sum(1 for label in labels if label.in_schedule)
+        return counted >= int(settings.LABEL_READING_MIN_LABELS)
 
     # ------------------------------------------------------------------ 3. 通り芯の位置（寸法の文字から）
     @staticmethod
@@ -365,7 +376,7 @@ class LabelAnchoredExtractionService:
         if kind in ("NOT", "STL"):
             return "not_member"
         member_type = cls._member_type(label, kind)
-        if member_type is None or member_type in ("COL", "FND"):
+        if member_type is None:
             return "not_member"
         a, b = cls._point(answer.get("a")), cls._point(answer.get("b"))
         if a is None or b is None:
@@ -374,6 +385,11 @@ class LabelAnchoredExtractionService:
         tolerance = LABEL_NEAR_MEMBER * max(width_px, height_px)
         lx, ly = label.x * width_px, label.y * height_px
         ax, ay, bx, by = a[0] * width_px, a[1] * height_px, b[0] * width_px, b[1] * height_px
+        if member_type in ("COL", "FND"):
+            # 柱・基礎の符号は、その範囲のそば（外側）に書かれる。範囲からの距離で見る
+            dx = max(min(ax, bx) - lx, 0.0, lx - max(ax, bx))
+            dy = max(min(ay, by) - ly, 0.0, ly - max(ay, by))
+            return "member" if math.hypot(dx, dy) <= tolerance else "mismatch"
         if member_type == "SLB":
             margin = tolerance / 2
             inside = (min(ax, bx) - margin <= lx <= max(ax, bx) + margin
@@ -626,6 +642,9 @@ class LabelAnchoredExtractionService:
         labels = [label for label in all_labels
                   if label.schedule_type is not None or normalize_symbol(label.symbol) not in grid_names]
         done = [0]
+        if progress is not None:
+            # 符号の位置の読取は 1 組に数分かかる。待ちの間に「通り芯を読んでいます」のままにしない
+            await progress.report("AI_EXTRACT", 15, f"AIが図面の符号 0/{len(labels)} 個の位置を読んでいます")
         answers, failure, label_requests = await self._read_labels(
             ai_service, page_png, labels, progress, len(labels), done)
         if failure is not None:
@@ -691,8 +710,6 @@ class LabelAnchoredExtractionService:
                                    "unresolved_fields": [] if mark else ["name"],
                                    "placement": {"grid_x": gx.label, "grid_y": gy.label}},
             })
-        if not columns:
-            return _failure("E_LABEL_READING_NO_COLUMNS")
         # 柱の符号の図にはあるのに、この伏図の読取では柱にならなかった交点（この階に無い柱か、読み落とし）。
         # 伏図の通り芯にある交点だけを数える（符号の図の方が広い時に、関係の無い交点を数えない）
         columns_only_in_key: list[str] = []
@@ -707,6 +724,54 @@ class LabelAnchoredExtractionService:
                 steel_columns.append(mark)
             else:
                 columns_only_in_key.append(f"{gx.label}-{gy.label}")
+        # 伏図に柱の符号が書かれている図面（小さな建物に多い）: その符号を、そばの柱の名前にする。
+        # 通り芯の交点に柱が読まれていなければ、符号の位置に柱を足す
+        unknown_symbols: set[str] = set()
+        column_labels: set[int] = set()
+        column_name_conflicts: list[str] = []
+        for label in labels:
+            answer = answers.get(label.index)
+            if self._answer_state(label, answer, image_size) != "member":
+                continue
+            if self._member_type(label, str(answer.get("t") or "").upper()) != "COL":
+                continue
+            a, b = self._point(answer.get("a")), self._point(answer.get("b"))
+            cx, cy = (a[0] + b[0]) / 2 * width_px, (a[1] + b[1]) / 2 * height_px
+            gx, gy = self._snap(cx, x_lines, tolerance * 2), self._snap(cy, y_lines, tolerance * 2)
+            column_labels.add(label.index)
+            if label.schedule_type is None:
+                unknown_symbols.add(label.symbol)
+            evidence_label = {"text": label.text, "x": label.x, "y": label.y}
+            existing = next((c for c in columns if gx is not None and gy is not None
+                             and (c.get("grid_x"), c.get("grid_y")) == (gx.label, gy.label)), None)
+            if existing is not None:
+                if "name" in existing["input_evidence"]["unresolved_fields"]:
+                    existing["name"] = label.symbol
+                    existing["input_evidence"].update({"source_text": label.text, "unresolved_fields": [],
+                                                       "label": evidence_label})
+                elif normalize_symbol(existing["name"]) != normalize_symbol(label.symbol):
+                    # 柱の符号の図と、伏図の符号が違う。伏図に書かれた符号を使い、食い違いを件数に出す
+                    column_name_conflicts.append(f"{existing['grid_location']}（{existing['name']}→{label.symbol}）")
+                    existing["name"] = label.symbol
+                    existing["input_evidence"].update({"source_text": label.text, "label": evidence_label})
+                continue
+            column = {
+                "type": "COL", "name": label.symbol, "width": None, "depth": None, "height": None,
+                "_x": gx.position if gx else world_x(cx), "_y": gy.position if gy else world_y(cy),
+                "confidence": 0.5,
+                "bbox_2d": [min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])],
+                "input_evidence": {"source_text": label.text, "unresolved_fields": [], "placement": {},
+                                   "label": evidence_label},
+            }
+            if gx is not None and gy is not None:
+                column.update({"grid_x": gx.label, "grid_y": gy.label, "grid_location": f"{gx.label}-{gy.label}"})
+                column["input_evidence"]["placement"] = {"grid_x": gx.label, "grid_y": gy.label}
+                seen_columns.add((gx.label, gy.label))
+            else:
+                column["grid_location"] = label.text
+            columns.append(column)
+        if not columns:
+            return _failure("E_LABEL_READING_NO_COLUMNS")
         unnamed_columns = [c["grid_location"] for c in columns if "name" in c["input_evidence"]["unresolved_fields"]]
         anchor = min(columns, key=lambda c: (round(c["_y"], 3), -c["_x"]))
         anchor["is_anchor"] = True
@@ -766,14 +831,15 @@ class LabelAnchoredExtractionService:
         unplaced: list[PlanLabel] = []
         mismatch_indexes: set[int] = set()
         beam_tops_from_notes = 0
-        unknown_symbols: set[str] = set()
         # 床板の符号（AI の答えが使えなかったものも含む）。梁で囲まれた区画の名前に使う
         slab_labels: list[tuple[PlanLabel, dict[str, Any] | None]] = []
         for label in labels:
+            if label.index in column_labels:
+                continue        # 柱の符号（上で柱の名前にした）
             answer = answers.get(label.index)
             state = self._answer_state(label, answer, image_size)
             if state == "not_member":
-                # 通り芯・凡例・鉄骨のほか、柱・基礎の符号（柱の位置は通り芯の交点の読取で扱う）
+                # 通り芯・凡例・鉄骨・部材の種類でない文字
                 not_member.append(label.text)
                 continue
             if state != "member":
@@ -797,6 +863,21 @@ class LabelAnchoredExtractionService:
                                    # 符号の文字の位置（頁に対する割合）。部材の位置がこの文字と合うことを点検済み
                                    "label": {"text": label.text, "x": label.x, "y": label.y}},
             }
+            if member_type == "FND":
+                # 独立基礎: 範囲の中心を通り芯の交点へ寄せる（寄らなければ図面上の位置のまま）。寸法は符号表から
+                cx, cy = (ax + bx) / 2, (ay + by) / 2
+                gx, gy = self._snap(cx, x_lines, tolerance * 2), self._snap(cy, y_lines, tolerance * 2)
+                base.update({
+                    "_x": gx.position if gx else world_x(cx), "_y": gy.position if gy else world_y(cy),
+                    "bbox_2d": [min(a[0], b[0]), min(a[1], b[1]), max(a[0], b[0]), max(a[1], b[1])],
+                })
+                if gx is not None and gy is not None:
+                    base.update({"grid_x": gx.label, "grid_y": gy.label, "grid_location": f"{gx.label}-{gy.label}"})
+                    base["input_evidence"]["placement"] = {"grid_x": gx.label, "grid_y": gy.label}
+                else:
+                    base["confidence"] = 0.5
+                members.append(base)
+                continue
             if member_type == "SLB":
                 left, right = sorted((world_x(ax), world_x(bx)))
                 low, high = sorted((world_y(ay), world_y(by)))
@@ -880,6 +961,7 @@ class LabelAnchoredExtractionService:
             "column_key_used": bool(column_marks),
             "steel_columns": len(steel_columns), "steel_column_symbols": sorted(set(steel_columns)),
             "columns_only_in_key": len(columns_only_in_key), "columns_only_in_key_at": columns_only_in_key[:50],
+            "columns_named_by_label": len(column_labels), "column_name_conflicts": column_name_conflicts[:50],
             "not_member": len(not_member), "unplaced": len(unplaced),
             "unplaced_symbols": sorted({label.text for label in unplaced})[:50],
             # 置けなかった符号の文字の位置（頁に対する割合）。人が図面のどこを見ればよいかを示す

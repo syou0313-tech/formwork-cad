@@ -561,7 +561,7 @@ class ImportPipelineService:
 
     @staticmethod
     async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]],
-                                  floor_id: UUID | None = None):
+                                  floor_id: UUID | None = None, fallback: bool = False):
         """符号の一覧を使う読取を選ぶか。選ばない時は None。
 
         選ぶ時は {"labels": 符号の候補, "stats": 件数の内訳, "column_marks": 柱の符号の図から取り出した
@@ -579,7 +579,7 @@ class ImportPipelineService:
         )).scalars().all()
         schedule_types = schedule_types_by_symbol(rows)
         labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types)
-        if not LabelAnchoredExtractionService.applicable(labels):
+        if not LabelAnchoredExtractionService.applicable(labels, fallback=fallback):
             return None
         project_settings = (await db.execute(
             text("SELECT settings FROM projects WHERE id = :pid"), {"pid": str(project_id)})).scalar()
@@ -675,6 +675,10 @@ class ImportPipelineService:
         if reading.get("bay_symbol_conflicts"):
             add("W_LABEL_READING_BAY_CONFLICT", "review", {"count": reading["bay_symbol_conflicts"]},
                 count=reading["bay_symbol_conflicts"])
+        if reading.get("column_name_conflicts"):
+            names = reading["column_name_conflicts"]
+            add("W_LABEL_READING_COLUMN_NAME_CONFLICT", "review", {"count": len(names), "columns": names},
+                count=len(names), names="・".join(names[:10]))
         if reading.get("columns_only_in_key"):
             places = reading.get("columns_only_in_key_at") or []
             add("W_LABEL_READING_COLUMNS_NOT_READ", "review",
@@ -1045,23 +1049,26 @@ class ImportPipelineService:
                 if pdf_text_evidence and preprocess_meta.get("source") == "pdf":
                     label_plan = await ImportPipelineService._plan_label_reading(
                         db, project_id, pdf_text_evidence, floor_id)
-                if label_plan is not None:
+                async def read_by_labels(plan: dict[str, Any]) -> dict[str, Any]:
                     from src.services.label_anchored_extraction_service import (
                         LabelAnchoredExtractionService,
                     )
-                    labels, label_stats = label_plan["labels"], label_plan["stats"]
-                    use_label_reading = True
+                    labels, label_stats = plan["labels"], plan["stats"]
                     await progress.report(
                         "AI_EXTRACT", 12,
                         f"図面の文字から符号 {len(labels)} 個を取り出しました。AIが位置を読んでいます",
                     )
                     with Image.open(BytesIO(image_bytes)) as rendered:
                         image_size = rendered.size
-                    extraction_result = await LabelAnchoredExtractionService().extract(
+                    return await LabelAnchoredExtractionService().extract(
                         image_bytes, image_size, pdf_text_evidence, labels, label_stats,
                         ai_service, project_id, progress=progress,
-                        column_marks=label_plan["column_marks"], steel_symbols=label_plan["steel_symbols"],
-                        plan_notes=label_plan["plan_notes"], floor_name=label_plan["floor_name"])
+                        column_marks=plan["column_marks"], steel_symbols=plan["steel_symbols"],
+                        plan_notes=plan["plan_notes"], floor_name=plan["floor_name"])
+
+                if label_plan is not None:
+                    use_label_reading = True
+                    extraction_result = await read_by_labels(label_plan)
                 else:
                     await progress.report(
                         "AI_EXTRACT", 15,
@@ -1070,6 +1077,16 @@ class ImportPipelineService:
                     extra = {"pdf_text_evidence": pdf_text_evidence} if pdf_text_evidence else {}
                     extraction_result = await ai_service.extract_anchor_layout(
                         image_bytes, project_id, mime_type=mime_type, **extra)
+                    # 従来の読取が出力の上限で切れた頁（部材が多い）は、文字の層があれば符号の一覧を使う読取で読み直す。
+                    # 符号表が無くても読めるが、断面は入らない（符号表に無い符号として警告に出る）
+                    if (not extraction_result.get("success") and extraction_result.get("error_code") == "E_AI_TRUNCATED"
+                            and pdf_text_evidence and preprocess_meta.get("source") == "pdf"):
+                        retry_plan = await ImportPipelineService._plan_label_reading(
+                            db, project_id, pdf_text_evidence, floor_id, fallback=True)
+                        if retry_plan is not None:
+                            logger.info("従来の読取が上限で切れたため、符号の一覧を使う読取で読み直す")
+                            use_label_reading = True
+                            extraction_result = await read_by_labels(retry_plan)
 
         if not extraction_result.get("success"):
             failure = {

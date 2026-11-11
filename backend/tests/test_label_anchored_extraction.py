@@ -155,15 +155,32 @@ class TestCandidateLabels:
             [word("PG1", 100, 300, w_px=10, h_px=30), word("B1", 300, 300)], {})
         assert {label.text: label.vertical for label in labels} == {"PG1": True, "B1": False}
 
-    def test_threshold_decides_which_reading_is_used(self, monkeypatch):
-        labels, _ = LabelAnchoredExtractionService.candidate_labels(plan_words(), {})
-        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", len(labels))
+    def test_reading_is_chosen_by_the_number_of_schedule_symbols_on_the_page(self, monkeypatch):
+        """選ぶのは、符号表にある符号が頁に多い時（断面は符号表から入れる）。符号の形の文字の数では選ばない"""
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(plan_words(), schedule_types_by_symbol(SCHEDULE))
+        assert stats["in_schedule"] == 3 and len(labels) > 3      # G1・b1・【S1】。ほかは通り芯の記号と Z9
+        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 3)
         assert LabelAnchoredExtractionService.applicable(labels)
-        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", len(labels) + 1)
+        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 4)
         assert not LabelAnchoredExtractionService.applicable(labels)
         monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 1)
         monkeypatch.setattr(settings, "LABEL_READING_ENABLED", False)
         assert not LabelAnchoredExtractionService.applicable(labels)
+
+    def test_project_without_a_schedule_keeps_the_previous_reading(self, monkeypatch):
+        """実測: 66 部材の基礎伏図は、符号の形の文字が 124 個あるが、符号表なしの従来の読取で読めていた"""
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(plan_words(), {})
+        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 1)
+        assert len(labels) >= 9 and stats["in_schedule"] == 0
+        assert not LabelAnchoredExtractionService.applicable(labels)
+        # 従来の読取が出力の上限で切れた頁の読み直しでは、符号表に無い符号も数える
+        assert LabelAnchoredExtractionService.applicable(labels, fallback=True)
+
+    def test_symbol_listed_in_two_tables_still_counts_as_a_schedule_symbol(self):
+        """同じ符号が 2 つの表にあると種類は決まらないが、符号表にある符号として数える"""
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(
+            [word("G1", 100, 100)], {"G1": {"GIR", "FGB"}})
+        assert (labels[0].schedule_type, labels[0].in_schedule, stats["in_schedule"]) == (None, True, 1)
 
 
 class TestGridLines:
@@ -464,6 +481,88 @@ FRAME_ANSWERS = {
 def slabs_of(result):
     return sorted(((m["name"], m["width"], m["depth"], m["relative_x"], m["relative_y"], m["confidence"])
                    for m in result["members"] if m["type"] == "SLB"), key=lambda item: item[3])
+
+
+class TestColumnAndFootingLabels:
+    """伏図に柱・独立基礎の符号が書かれている図面（小さな建物に多い）。符号の文字のそばの柱・基礎にする"""
+
+    WORDS = [word("C1", 122, Y1_PX - 14), word("C2", 122, Y2_PX - 14), word("C9", 322, Y1_PX - 14),
+             word("F1", 522, Y1_PX + 18), word("F2", 420, 500)]
+    TYPES = {"C1": {"COL"}, "C2": {"COL"}, "C9": {"COL"}, "F1": {"FND"}, "F2": {"FND"}}
+
+    @staticmethod
+    def box(cx_px, cy_px, half=12):
+        return {"a": [(cx_px - half) / WIDTH, (cy_px - half) / HEIGHT], "b": [(cx_px + half) / WIDTH, (cy_px + half) / HEIGHT]}
+
+    async def _run(self, answers, column_marks=None):
+        words = plan_words() + self.WORDS
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(
+            words, {**schedule_types_by_symbol(SCHEDULE), **self.TYPES})
+        service = LabelAnchoredExtractionService(labels_per_request=150, concurrency=2)
+        return await service.extract(png(), (WIDTH, HEIGHT), words, labels, stats, FakeAI(answers=answers), uuid4(),
+                                     column_marks=column_marks)
+
+    def answers(self):
+        return {
+            "C1": {"t": "COL", **self.box(100, Y1_PX)},       # X1-Y1（AI の柱の一覧にもある）
+            "C2": {"t": "COL", **self.box(100, Y2_PX)},       # X1-Y2（同上）
+            "C9": {"t": "COL", **self.box(300, Y1_PX)},       # X2-Y1（AI の柱の一覧に無い交点）
+            "F1": {"t": "FND", **self.box(500, Y1_PX, half=30)},   # X3-Y1 の独立基礎
+            "F2": {"t": "FND", **self.box(400, 520, half=20)},     # 通り芯の間の基礎
+        }
+
+    async def test_column_labels_name_the_columns_and_add_the_ones_the_layout_missed(self):
+        result = await self._run(self.answers())
+        columns = {c["grid_location"]: c for c in result["members"] if c["type"] == "COL"}
+        assert {key: c["name"] for key, c in columns.items()} == {
+            "X1-Y1": "C1", "X1-Y2": "C2", "X2-Y1": "C9", "X3-Y1": "符号未入力"}
+        assert columns["X1-Y1"]["input_evidence"]["source_text"] == "C1"
+        assert columns["X1-Y1"]["input_evidence"]["unresolved_fields"] == []
+        assert (columns["X2-Y1"]["relative_x"], columns["X2-Y1"]["relative_y"]) == (-8.4, 0.0), "符号の位置に柱を足す"
+        reading = result["label_reading"]
+        assert (reading["columns"], reading["columns_named_by_label"], reading["columns_without_symbol"]) == (4, 3, 1)
+        assert reading["not_member"] == 1, "柱・基礎の符号を『部材でない』に数えない（Z9 だけ）"
+
+    async def test_footings_become_point_members_on_the_grid(self):
+        result = await self._run(self.answers())
+        footings = {m["name"]: m for m in result["members"] if m["type"] == "FND"}
+        assert (footings["F1"]["grid_x"], footings["F1"]["grid_y"]) == ("X3", "Y1")
+        assert (footings["F1"]["relative_x"], footings["F1"]["relative_y"]) == (0.0, 0.0)
+        assert footings["F1"]["input_evidence"]["placement"] == {"grid_x": "X3", "grid_y": "Y1"}
+        assert "grid_x" not in footings["F2"], "通り芯の間の基礎は、図面上の位置のまま（通り芯へ寄せない）"
+        assert footings["F2"]["relative_x"] == pytest.approx(-4.2) and footings["F2"]["relative_y"] == pytest.approx(3.36)
+        assert footings["F2"]["confidence"] == 0.5 and footings["F1"]["width"] is None, "寸法は符号表から入る"
+
+    async def test_column_label_that_differs_from_the_column_key_is_reported(self):
+        result = await self._run(self.answers(), column_marks={"X1/Y1": "C7", "X1/Y2": "C2"})
+        columns = {c["grid_location"]: c["name"] for c in result["members"] if c["type"] == "COL"}
+        assert columns["X1-Y1"] == "C1", "伏図に書かれた符号を使う"
+        reading = result["label_reading"]
+        assert reading["column_name_conflicts"] == ["X1-Y1（C7→C1）"]
+        warning = next(w for w in ImportPipelineService._label_reading_warnings(reading)
+                       if w["code"] == "W_LABEL_READING_COLUMN_NAME_CONFLICT")
+        assert "X1-Y1（C7→C1）" in warning["message"]
+
+    async def test_answer_far_from_the_label_is_not_used(self):
+        answers = {**self.answers(), "F1": {"t": "FND", **self.box(200, 200)}, "C9": {"t": "COL", **self.box(700, 100)}}
+        result = await self._run(answers)
+        names = {m["name"] for m in result["members"]}
+        assert "F1" not in names and "C9" not in names
+        assert result["label_reading"]["unplaced_symbols"] == ["C9", "F1"]
+
+    async def test_columns_can_come_from_labels_alone(self):
+        """AI が柱を 1 本も答えなくても、伏図に柱の符号があれば柱になる（頁を失敗にしない）"""
+        layout = {"success": True, "model_used": "fake-model",
+                  "grid_x": [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}],
+                  "grid_y": [{"label": "Y1", "py": Y1F}, {"label": "Y2", "py": Y2F}], "columns": []}
+        words = plan_words() + self.WORDS
+        labels, stats = LabelAnchoredExtractionService.candidate_labels(
+            words, {**schedule_types_by_symbol(SCHEDULE), **self.TYPES})
+        result = await LabelAnchoredExtractionService().extract(
+            png(), (WIDTH, HEIGHT), words, labels, stats, FakeAI(layout=layout, answers=self.answers()), uuid4())
+        assert result["success"] is True
+        columns = sorted((c["name"], c["is_anchor"]) for c in result["members"] if c["type"] == "COL")
+        assert columns == [("C1", False), ("C2", False), ("C9", True)], "アンカーは南側の一番右の柱"
 
 
 class TestSlabsFromBays:
@@ -996,3 +1095,57 @@ class TestAnchorSurvivesTheSteelFilter:
         assert result["step"] == "SCHEDULE_MATCH" and result["data_committed"] is False
         assert "C1" in result["error"] and "保存データは変更していません" in result["error"]
         assert members == {}, "却下の時は何も書かない"
+
+
+class TestTruncatedLegacyReadingFallsBackToLabelReading:
+    """符号表の無い案件は従来の読取。部材が多くて出力の上限で切れた時だけ、符号の一覧を使う読取で読み直す"""
+
+    async def _run(self, db, org, user, monkeypatch, legacy_result):
+        project = Project(id=uuid4(), organization_id=org.id, name="符号表なし", created_by=user.id)
+        floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=5.0)
+        db.add_all([project, floor])
+        await db.commit()
+        ai, calls = FakeAI(), []
+        monkeypatch.setattr(settings, "LABEL_READING_MIN_LABELS", 3)
+        monkeypatch.setattr(settings, "LABEL_READING_REGION_CHECK", False)
+        monkeypatch.setattr(DrawingPreprocessService, "prepare_image", staticmethod(
+            lambda *args, **kwargs: (png(), "image/png", {"source": "pdf", "page": 1, "page_count": 1})))
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
+                            staticmethod(lambda *args: plan_words()))
+        monkeypatch.setattr(AIVisionService, "read_plan_layout",
+                            lambda self, image, mime_type="image/png": ai.read_plan_layout(image))
+        monkeypatch.setattr(
+            AIVisionService, "read_plan_labels",
+            lambda self, image, labels, mime_type="image/png", recheck=False: ai.read_plan_labels(
+                image, labels, recheck=recheck))
+
+        async def legacy(self, image_data, project_id, mime_type="image/png", pdf_text_evidence=None):
+            calls.append("legacy")
+            return dict(legacy_result)
+        monkeypatch.setattr(AIVisionService, "extract_anchor_layout", legacy)
+        result = await ImportPipelineService.run_import_pipeline(
+            db=db, project_id=project.id, floor_id=floor.id, image_data=b"%PDF-synthetic",
+            use_mock=False, mode="replace", run_calculation=False, page=1)
+        rows = (await db.execute(select(Member).where(Member.floor_id == floor.id))).scalars().all()
+        return result, rows, calls, ai
+
+    async def test_truncated_page_is_read_again_by_labels(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, rows, calls, ai = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch,
+            {"success": False, "error_code": "E_AI_TRUNCATED", "error": "応答が途中で切れました"})
+        assert result["status"] == "SUCCESS", result
+        assert calls == ["legacy"] and ai.layout_calls == 1, "従来の読取は 1 回だけ。続けて符号の一覧を使う読取"
+        assert sorted(m.name for m in rows if m.type != "COL") == ["G1", "S1", "b1"]
+        codes = {w["code"] for w in result["warnings"]}
+        # 符号表が無いので断面は入らない。そのことを警告に出す
+        assert {"W_LABEL_READING_UNKNOWN_SYMBOLS", "W_SCHEDULE_EMPTY"} <= codes
+        assert all((m.depth or 0) == 0 for m in rows if m.name == "G1")
+
+    async def test_other_failures_are_not_retried(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        result, rows, calls, ai = await self._run(
+            async_db_session, test_organization, test_user, monkeypatch,
+            {"success": False, "error_code": "E_AI_RATE_LIMIT", "error": "混雑しています"})
+        assert result["status"] == "FAILED" and result["error_code"] == "E_AI_RATE_LIMIT"
+        assert calls == ["legacy"] and ai.layout_calls == 0 and rows == []
