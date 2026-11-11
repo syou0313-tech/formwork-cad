@@ -85,39 +85,67 @@ def member_box(member):
     return None
 
 
+def distance_to_member(token, box):
+    """符号の文字から、部材の位置（枠）までの距離（頁の幅を 1 とした長さ）。枠の中なら 0"""
+    dx = max(box[0] - token["x"], 0.0, token["x"] - box[2])
+    dy = max(box[1] - token["y"], 0.0, token["y"] - box[3])
+    return (dx * dx + dy * dy) ** 0.5
+
+
 def compare(args):
+    """正解の一覧の符号 1 つずつに、同じ符号の部材を 1 対 1 で対応させる。
+
+    対応は近い組から決める（2026-11-11 改め。以前は「一覧の順に、許容内で最初に見つかった部材」を取っていたので、
+    2m 間隔で並ぶ同じ符号の小梁で隣どうしを取り違え、後の符号が「場所が違う」に数えられていた）。
+    --exclude で、数えない符号（鉄骨の部材など）を、その頭の文字で外せる。
+    """
     key = json.loads(Path(args.key).read_text())
     trial = json.loads(Path(args.trial).read_text())
     members = (trial.get("members") or {}).get(args.floor) or []
     margin = args.margin
+    excluded = tuple(args.exclude or ())
+    tokens = [t for t in key["symbols"] if not (excluded and t["symbol"].startswith(excluded))]
     by_name = collections.defaultdict(list)
     for index, member in enumerate(members):
         by_name[bare(member.get("name"))].append((index, member_box(member)))
-    used, matched_near, matched_name_only, missing = set(), 0, 0, collections.Counter()
-    for token in key["symbols"]:
-        candidates = [(i, box) for i, box in by_name.get(token["symbol"], []) if i not in used]
-        near = [i for i, box in candidates if box and box[0] - margin <= token["x"] <= box[2] + margin
-                and box[1] - margin <= token["y"] <= box[3] + margin]
-        if near:
-            used.add(near[0])
-            matched_near += 1
-        elif candidates:
-            used.add(candidates[0][0])
+    pairs = []
+    for t_index, token in enumerate(tokens):
+        for m_index, box in by_name.get(token["symbol"], []):
+            if box:
+                pairs.append((distance_to_member(token, box), t_index, m_index))
+    pairs.sort()
+    token_member, used = {}, set()
+    for distance, t_index, m_index in pairs:
+        if distance <= margin and t_index not in token_member and m_index not in used:
+            token_member[t_index] = (m_index, distance)
+            used.add(m_index)
+    matched_near = len(token_member)
+    matched_name_only, missing = 0, collections.Counter()
+    for t_index, token in enumerate(tokens):
+        if t_index in token_member:
+            continue
+        spare = [i for i, _ in by_name.get(token["symbol"], []) if i not in used]
+        if spare:
+            used.add(spare[0])
             matched_name_only += 1
         else:
             missing[token["symbol"]] += 1
-    key_counts = collections.Counter(t["symbol"] for t in key["symbols"])
+    key_counts = collections.Counter(t["symbol"] for t in tokens)
     ai_counts = collections.Counter(bare(m.get("name")) for m in members)
     extra = {name: count - key_counts.get(name, 0) for name, count in ai_counts.items()
              if count > key_counts.get(name, 0)}
-    total = key["symbol_total"]
+    total = len(tokens)
+    distances = sorted(distance for _, distance in token_member.values())
     report = {
-        "page": key["page"], "floor": args.floor,
-        "key_symbols": total, "ai_members": len(members), "ai_members_with_box": sum(1 for m in members if member_box(m)),
+        "page": key["page"], "floor": args.floor, "margin": margin, "excluded_prefixes": list(excluded),
+        "key_symbols": total, "key_symbols_before_exclusion": key["symbol_total"],
+        "ai_members": len(members), "ai_members_with_box": sum(1 for m in members if member_box(m)),
         "matched_same_name_and_place": matched_near, "matched_same_name_only": matched_name_only,
         "missing": total - matched_near - matched_name_only,
         "recall_name": round((matched_near + matched_name_only) / total, 4) if total else None,
         "recall_name_and_place": round(matched_near / total, 4) if total else None,
+        "distance_median": round(distances[len(distances) // 2], 4) if distances else None,
+        "distance_max": round(distances[-1], 4) if distances else None,
         "missing_by_symbol": dict(missing.most_common(30)),
         "ai_more_than_key": dict(sorted(extra.items(), key=lambda kv: -kv[1])[:30]),
         "ai_by_type": dict(collections.Counter(m.get("type") for m in members).most_common()),
@@ -140,6 +168,7 @@ def main():
     p_cmp.add_argument("--trial", required=True)
     p_cmp.add_argument("--floor", required=True)
     p_cmp.add_argument("--margin", type=float, default=0.02, help="位置の許容（頁の幅・高さに対する割合）")
+    p_cmp.add_argument("--exclude", nargs="*", help="数えない符号の頭の文字（鉄骨の部材など。例: sb sP SG SB SC sC）")
     p_cmp.add_argument("--out")
     args = parser.parse_args()
     {"key": build_key, "compare": compare}[args.command](args)

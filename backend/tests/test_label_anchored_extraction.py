@@ -44,6 +44,7 @@ def plan_words():
         word("G1", 200, Y1_PX - 8), word("b1", 400, 528), word("【S1】", 200, 540),
         word("sb1", 420, 590), word("Z9", 900, 100),
         word("特記なき限り、スラブはS1とする。", 800, 760, w_px=200),
+        word("3.大梁および小梁天端は、2FL-10とする。", 800, 730, w_px=240),
         word("2階伏図", 500, 780),
     ]
 
@@ -179,6 +180,55 @@ class TestGridLines:
         assert LabelAnchoredExtractionService.grid_lines(self.X, self.Y, words, (WIDTH, HEIGHT)) is None
 
 
+class TestGridLinePositionsComeFromTheText:
+    """通り芯の線の位置は、図の端に並ぶ通り芯の記号の文字から決める。AI が答えた位置の数値には頼らない。
+
+    実測（2026-11-11）: 同じ頁を 2 回読むと AI の位置の数値が揺れ、1 本が文字から離れた回は、その通り芯の間隔が
+    寸法の文字と合わず 8.4m が 9.97m になった（建物の奥行が 52.4m → 53.97m）。
+    """
+    SIZE = (WIDTH, HEIGHT)
+
+    @staticmethod
+    def refine(raw, words, axis="X"):
+        return LabelAnchoredExtractionService._refine_line_pixels(raw, words, axis, (WIDTH, HEIGHT))
+
+    def test_position_is_the_text_position_even_when_the_answer_is_far_off(self):
+        raw = [{"label": "X1", "px": 0.13}, {"label": "X2", "px": 0.36}, {"label": "X3", "px": 0.47}]
+        assert self.refine(raw, plan_words()) == [("X1", 100.0), ("X2", 300.0), ("X3", 500.0)]
+        raw_y = [{"label": "Y1", "py": 0.70}, {"label": "Y2", "py": 0.62}]
+        assert self.refine(raw_y, plan_words(), "Y") == [("Y2", pytest.approx(Y2_PX)), ("Y1", Y1_PX)]
+
+    def test_line_the_ai_left_out_is_added_from_the_same_row(self):
+        """途中の通り芯（X2a）を AI が答えなくても、通り芯の記号の列にあれば足す。部材の符号・寸法は足さない"""
+        words = plan_words() + [word("X2a", 420, 700), word("G9", 560, 700), word("600", 620, 700)]
+        raw = [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}]
+        assert self.refine(raw, words) == [
+            ("X1", 100.0), ("X2", 300.0), ("X2a", pytest.approx(420.0)), ("X3", 500.0)]
+
+    def test_same_label_in_a_small_side_drawing_is_not_used(self):
+        """別の小さな図（部分詳細）にも同じ記号がある。記号が並ぶ列の文字だけを使う"""
+        words = plan_words() + [word("X2", 310, 120), word("X1", 105, 120)]
+        raw = [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.31}, {"label": "X3", "px": 0.5}]
+        assert self.refine(raw, words) == [("X1", 100.0), ("X2", 300.0), ("X3", 500.0)]
+
+    def test_label_without_text_in_the_row_keeps_the_answer(self):
+        raw = [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5},
+               {"label": "X4", "px": 0.7}]
+        assert self.refine(raw, plan_words()) == [("X1", 100.0), ("X2", 300.0), ("X3", 500.0), ("X4", 700.0)]
+
+    def test_drawing_without_grid_label_text_uses_the_answers(self):
+        """通り芯の記号が文字として入っていない図面では、AI の位置を使う（近くに同じ記号の文字があればそれで直す）"""
+        words = [w for w in plan_words() if w["text"] not in ("X1", "X2", "X3")] + [word("X2", 305, 400)]
+        raw = [{"label": "X1", "px": 0.1}, {"label": "X2", "px": 0.3}, {"label": "X3", "px": 0.5}]
+        assert self.refine(raw, words) == [("X1", 100.0), ("X2", 305.0), ("X3", 500.0)]
+
+    def test_broken_answers_are_ignored(self):
+        raw = [{"label": "X1", "px": 0.1}, {"label": "", "px": 0.2}, {"label": "X2", "px": None},
+               {"label": "X3", "px": 1.5}, {"label": "X2", "px": True}, "X9"]
+        assert self.refine(raw, plan_words()) == [("X1", 100.0)]
+        assert self.refine([], plan_words()) == [] and self.refine(None, plan_words()) == []
+
+
 async def _extract(ai, labels_per_request=150, words=None, **kwargs):
     words = words or plan_words()
     labels, stats = LabelAnchoredExtractionService.candidate_labels(words, schedule_types_by_symbol(SCHEDULE))
@@ -211,6 +261,7 @@ class TestExtract:
         assert (girder["relative_x"], girder["relative_y"]) == (-12.6, 0.0)
         assert "length_m" not in girder and girder["width"] is None, "断面は符号表の引き当てで入る"
         assert girder["input_evidence"]["source_text"] == "G1"
+        assert girder["input_evidence"]["label"] == {"text": "G1", "x": 0.2, "y": 0.74}, "符号の文字の位置を残す"
 
         # 小梁: 通り芯の間にある。長さは通り芯から、直交する向きの位置は図面上の位置から
         beam = members["b1"]
@@ -369,6 +420,31 @@ class TestAnswersAreCheckedAgainstTheLabelPosition:
         assert check({"t": "CAN", "a": [0.3, 0.66], "b": [0.5, 0.66]}) == "member"
 
 
+class TestBeamTopFromNotes:
+    """梁の天端の高さは、伏図の注記に数値で書かれていれば初期値として入れる（人が直せる。根拠の注記を残す）"""
+
+    async def test_beams_get_their_top_level_from_the_note(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        result = await _extract(FakeAI(), plan_notes=plan_notes(plan_words()), floor_name="2F")
+        members = {m["name"]: m for m in result["members"] if m["type"] != "COL"}
+        expected = {"reference": "top", "value_m": -0.01, "datum": "floor",
+                    "source_text": "大梁および小梁天端は、2FL-10とする"}
+        assert members["G1"]["input_evidence"]["level"] == expected
+        assert members["b1"]["input_evidence"]["level"] == expected
+        assert "level" not in members["S1"]["input_evidence"], "床板の天端は注記に数値が無いので入れない"
+        assert result["label_reading"]["beam_tops_from_notes"] == 2
+
+    async def test_note_for_another_floor_or_no_note_leaves_the_level_open(self):
+        from src.services.drawing_text_reading import plan_notes
+
+        other_floor = await _extract(FakeAI(), plan_notes=plan_notes(plan_words()), floor_name="3F")
+        without = await _extract(FakeAI())
+        for result in (other_floor, without):
+            assert all("level" not in m["input_evidence"] for m in result["members"])
+            assert result["label_reading"]["beam_tops_from_notes"] == 0
+
+
 class TestColumnKey:
     """柱の符号の図（柱芯線図）から取り出した「通り芯の交点 → 柱の符号」を、伏図の柱の名前に使う"""
 
@@ -403,6 +479,13 @@ class TestColumnKey:
         reading = result["label_reading"]
         assert (reading["columns"], reading["steel_columns"], reading["steel_column_symbols"]) == (2, 1, ["SC1"])
         assert reading["columns_only_in_key"] == 0, "鉄骨として外した交点を『読み落とし』に数えない"
+
+    async def test_steel_column_the_ai_did_not_report_is_not_a_missed_column(self):
+        """AI には鉄骨の柱を答えさせていない。符号の図で鉄骨の柱の交点は、読み落としではなく対象外として数える"""
+        marks = {"X1/Y1": "C1", "X3/Y1": "C1", "X1/Y2": "C1", "X2/Y1": "SC1", "X2/Y2": "C9"}
+        reading = (await _extract(FakeAI(), column_marks=marks, steel_symbols={"SC1"}))["label_reading"]
+        assert (reading["steel_columns"], reading["steel_column_symbols"]) == (1, ["SC1"])
+        assert (reading["columns_only_in_key"], reading["columns_only_in_key_at"]) == (1, ["X2-Y2"])
 
     def test_warnings_tell_what_to_check(self):
         base = {"columns_without_symbol": 2, "columns_without_symbol_at": ["X1-Y2", "X3-Y2"]}
@@ -484,6 +567,14 @@ class TestPipelineUsesLabelReading:
         anchor = next(m for m in rows if m.is_anchor)
         assert anchor.type == "COL" and (anchor.relative_x, anchor.relative_y) == (0.0, 0.0)
         assert all(not m.is_confirmed for m in rows), "読んだだけでは確認済みにしない"
+        # 梁の天端: 注記「大梁および小梁天端は、2FL-10とする」から。中心の高さ = 天端 − せい ÷ 2
+        assert girder.pos_z == pytest.approx(-0.01 - 1.0 / 2) and beam.pos_z == pytest.approx(-0.01 - 0.7 / 2)
+        assert girder.ai_extracted["level_source"] == "floor_top"
+        assert girder.ai_extracted["input_evidence"]["level"] == {"reference": "top", "value_m": -0.01, "datum": "floor"}
+        assert "level.center" not in girder.ai_extracted["input_evidence"]["unresolved_fields"]
+        # 床板の天端は注記に数値が無い → 入れない（未解決として残る）
+        assert slab.ai_extracted["level_source"] == "unresolved"
+        assert "level.center" in slab.ai_extracted["input_evidence"]["unresolved_fields"]
         observation = girder.ai_extracted["reading_observation"]
         assert observation["source"]["mode"] == "label" and observation["source"]["page"] == 39
         assert observation["fields"]["relative_x"]["origin"] == "derived"

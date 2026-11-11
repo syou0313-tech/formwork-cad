@@ -10,7 +10,8 @@ import pytest
 
 from src.services.drawing_text_reading import (
     ROLE_COLUMN_KEY, ROLE_DETAIL, ROLE_NOTES, ROLE_OTHER, ROLE_PLAN, ROLE_SCHEDULE, ROLE_SECTION,
-    classify_title, column_mark, floor_elevations, floor_label, level_notes, page_title, read_column_key,
+    beam_top_for, classify_title, column_mark, floor_elevations, floor_label, level_notes, page_title,
+    plan_notes, read_column_key,
 )
 
 
@@ -118,6 +119,86 @@ class TestFloorElevations:
         assert floor_elevations(notes) == {"1F": 0.0, "2F": 5.0, "3F": 9.5, "B1F": -4.5}, \
             "たどれない階（RF: 5F の高さが分からない）には値を入れない"
         assert floor_elevations({}) == {"1F": 0.0}
+
+
+def note(text, x, y):
+    """注記の 1 行（文字の幅は文字数に比例）"""
+    return word(text, x, y, w=0.011 * len(text))
+
+
+def plan_note_words(extra=()):
+    """実務の 2 階伏図の注記と同じ書き方（括弧の開く側は別の文字に分かれて入る）"""
+    return [
+        note("特記なき限り、下記による。", 0.70, 0.827),
+        note("3.大梁および小梁天端は、2FL-10とする。", 0.70, 0.858),
+        word("【", 0.585, 0.868, w=0.006), note("】付き符号の梁天端は、2FL-500とする。", 0.70, 0.868),
+        word("<", 0.595, 0.878, w=0.006), note(">付き符号の梁天端は、水勾配による。", 0.70, 0.878),
+        note("5.スラブは、S15とする。", 0.70, 0.898), note("8.壁は、W18とする。", 0.90, 0.898),
+        note("6.スラブ天端は、下記による。", 0.90, 0.837),
+        note("1.鉄骨梁天端は、2FL-70とする。", 0.20, 0.754),
+        *extra,
+    ]
+
+
+class TestPlanNotes:
+    """伏図の注記から、符号の無い床板・壁の符号と、梁の天端の高さの決まりを読む（数値で書かれた決まりだけ）"""
+
+    def test_defaults_are_read_from_the_notes(self):
+        notes = plan_notes(plan_note_words())
+        assert notes["default_slab"] == {"symbol": "S15", "source_text": "スラブは、S15とする"}
+        assert notes["default_wall"] == {"symbol": "W18", "source_text": "壁は、W18とする"}
+        assert notes["beam_top"]["default"] == {
+            "floor": "2F", "value_m": -0.01, "source_text": "大梁および小梁天端は、2FL-10とする"}
+        assert notes["beam_top"]["by_bracket"] == {
+            "】": {"floor": "2F", "value_m": -0.5, "source_text": "】付き符号の梁天端は、2FL-500とする"},
+            ">": {"floor": None, "value_m": None, "source_text": ">付き符号の梁天端は、水勾配による"},
+        }
+
+    def test_beam_top_follows_the_bracket_of_the_symbol(self):
+        notes = plan_notes(plan_note_words())
+        assert beam_top_for(notes, "B1", "2F") == {
+            "value_m": -0.01, "source_text": "大梁および小梁天端は、2FL-10とする"}
+        assert beam_top_for(notes, "【b70】", "2F")["value_m"] == -0.5
+        assert beam_top_for(notes, "<b80>", "2F") is None, "水勾配による＝数値でない決まりは入れない"
+        assert beam_top_for(notes, "〈b80〉", "2F") is None
+        assert beam_top_for(notes, "(b1)", "2F") is None, "決まりの無い括弧に、括弧なしの決まりを当てない"
+        assert beam_top_for(notes, "B1", "2階")["value_m"] == -0.01, "階の名前の表記の違いは寄せる"
+
+    def test_rule_for_another_floor_is_not_applied(self):
+        """注記が別の階の床を基準にしている時は入れない（階の床からの高さに直せない）"""
+        notes = plan_notes(plan_note_words())
+        assert beam_top_for(notes, "B1", "3F") is None
+        assert beam_top_for(notes, "B1", None) is None
+        assert beam_top_for(None, "B1", "2F") is None and beam_top_for({}, "B1", "2F") is None
+
+    def test_steel_beam_note_and_other_slab_notes_are_not_defaults(self):
+        words = [note("1.鉄骨梁天端は、2FL-70とする。", 0.5, 0.5), note("6.スラブ天端は、下記による。", 0.5, 0.6),
+                 note("片持スラブは、CS15とする。", 0.5, 0.7), note("デッキスラブは、DS1とする。", 0.5, 0.8)]
+        notes = plan_notes(words)
+        assert notes == {"default_slab": None, "default_wall": None, "beam_top": {"default": None, "by_bracket": {}}}
+
+    def test_rule_written_two_ways_is_not_used(self):
+        """同じ決まりが 2 通りに書かれている頁（別の小さな図の注記）では、どちらか決められないので使わない"""
+        notes = plan_notes(plan_note_words([note("4.スラブは、S18Aとする。", 0.3, 0.3),
+                                            note("2.大梁および小梁天端は、2FL-200とする。", 0.3, 0.2)]))
+        assert notes["default_slab"] is None and notes["beam_top"]["default"] is None
+        assert notes["default_wall"]["symbol"] == "W18" and notes["beam_top"]["by_bracket"]["】"]["value_m"] == -0.5
+
+    def test_same_rule_repeated_is_still_one_rule(self):
+        notes = plan_notes(plan_note_words([note("5.スラブは、S15とする。", 0.3, 0.3)]))
+        assert notes["default_slab"]["symbol"] == "S15"
+
+    @pytest.mark.parametrize("text, floor, value", [
+        ("梁天端は、RFL+700とする。", "RF", 0.7), ("大梁天端は、3FLとする。", "3F", 0.0),
+        ("小梁天端は、B1FL-1,250とする。", "B1F", -1.25),
+    ])
+    def test_offsets(self, text, floor, value):
+        rule = plan_notes([note(text, 0.5, 0.5)])["beam_top"]["default"]
+        assert (rule["floor"], rule["value_m"]) == (floor, value)
+
+    def test_page_without_notes(self):
+        assert plan_notes([]) == {"default_slab": None, "default_wall": None,
+                                  "beam_top": {"default": None, "by_bracket": {}}}
 
 
 def key_words(extra=()):

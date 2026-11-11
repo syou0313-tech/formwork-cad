@@ -560,16 +560,19 @@ class ImportPipelineService:
         return float(center), f"floor_{reference}"
 
     @staticmethod
-    async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]]):
+    async def _plan_label_reading(db: AsyncSession, project_id: UUID, words: list[dict[str, Any]],
+                                  floor_id: UUID | None = None):
         """符号の一覧を使う読取を選ぶか。選ばない時は None。
 
         選ぶ時は {"labels": 符号の候補, "stats": 件数の内訳, "column_marks": 柱の符号の図から取り出した
-        「通り芯の交点 → 柱の符号」（無ければ None）, "steel_symbols": 符号表で鉄骨になっている符号}
+        「通り芯の交点 → 柱の符号」（無ければ None）, "steel_symbols": 符号表で鉄骨になっている符号,
+        "plan_notes": 伏図の注記の決まり, "floor_name": 取り込む階の名前}
         """
         from src.db.models import MemberSchedule
         from src.services.label_anchored_extraction_service import (
             LabelAnchoredExtractionService, schedule_types_by_symbol,
         )
+        from src.services.drawing_text_reading import plan_notes
         from src.services.member_schedule_service import STEEL_TYPE
         rows = (await db.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project_id)
@@ -581,8 +584,11 @@ class ImportPipelineService:
         project_settings = (await db.execute(
             text("SELECT settings FROM projects WHERE id = :pid"), {"pid": str(project_id)})).scalar()
         marks = ((project_settings or {}).get("column_marks") or {}).get("marks")
+        floor_name = (await db.execute(
+            text("SELECT name FROM floors WHERE id = :fid"), {"fid": str(floor_id)})).scalar() if floor_id else None
         return {"labels": labels, "stats": stats, "column_marks": marks if isinstance(marks, dict) else None,
-                "steel_symbols": {symbol for symbol, types in schedule_types.items() if types <= {STEEL_TYPE}}}
+                "steel_symbols": {symbol for symbol, types in schedule_types.items() if types <= {STEEL_TYPE}},
+                "plan_notes": plan_notes(words), "floor_name": floor_name}
 
     @staticmethod
     def _reanchor(members_data: list[dict[str, Any]]) -> bool:
@@ -1013,7 +1019,7 @@ class ImportPipelineService:
                 label_plan = None
                 if pdf_text_evidence and preprocess_meta.get("source") == "pdf":
                     label_plan = await ImportPipelineService._plan_label_reading(
-                        db, project_id, pdf_text_evidence)
+                        db, project_id, pdf_text_evidence, floor_id)
                 if label_plan is not None:
                     from src.services.label_anchored_extraction_service import (
                         LabelAnchoredExtractionService,
@@ -1029,7 +1035,8 @@ class ImportPipelineService:
                     extraction_result = await LabelAnchoredExtractionService().extract(
                         image_bytes, image_size, pdf_text_evidence, labels, label_stats,
                         ai_service, project_id, progress=progress,
-                        column_marks=label_plan["column_marks"], steel_symbols=label_plan["steel_symbols"])
+                        column_marks=label_plan["column_marks"], steel_symbols=label_plan["steel_symbols"],
+                        plan_notes=label_plan["plan_notes"], floor_name=label_plan["floor_name"])
                 else:
                     await progress.report(
                         "AI_EXTRACT", 15,

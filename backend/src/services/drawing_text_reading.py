@@ -6,6 +6,10 @@
 - 柱の符号: 柱の符号の図（柱芯線図）の文字から、通り芯の交点ごとの柱の符号を取り出す。
   伏図には柱の符号が書かれていないので、伏図の読取で柱の名前に使う。
 
+- 伏図の注記の既定: 「スラブは、S15とする。」「壁は、W18とする。」「大梁および小梁天端は、2FL-10とする。」
+  「】付き符号の梁天端は、2FL-500とする。」を読み、符号の無い床板・壁の符号と、梁の天端の高さの初期値にする。
+  数値で書かれていない決まり（「水勾配による」「スラブ天端とする」）は値を入れない（推測しない）。
+
 文字の層が無い図面（スキャン・画像）では何も返さない（呼び出し側は従来の AI の判定へ進む）。
 """
 from __future__ import annotations
@@ -162,6 +166,97 @@ def floor_elevations(notes: dict[str, tuple[str, float, str]], base: str = "1F")
                 elevations[upper] = round(elevations[lower] + offset, 4)
                 changed = True
     return elevations
+
+
+# ---------------------------------------------------------------------------- 伏図の注記の既定
+_SYMBOL_IN_NOTE = r"([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})"
+_DEFAULT_SLAB = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])スラブは、?" + _SYMBOL_IN_NOTE + r"とする")
+_DEFAULT_WALL = re.compile(r"(?<![A-Za-z一-龥ぁ-んァ-ヶ])壁は、?" + _SYMBOL_IN_NOTE + r"とする")
+_FL_OFFSET = r"([0-9A-Z]{1,3})FL([+\-±]\d[\d,]*)?"
+# 「3.大梁および小梁天端は、2FL-10とする。」。鉄骨梁の天端は RC の梁の決まりではないので読まない
+_BEAM_TOP = re.compile(r"(?<!鉄骨)(?<!骨)(大梁および小梁|大梁・小梁|大梁及び小梁|大梁|小梁|梁)天端は、?" + _FL_OFFSET + r"とする")
+# 「】付き符号の梁天端は、2FL-500とする。」「>付き符号の梁天端は、水勾配による。」（括弧の開く側は別の文字に分かれて入る）
+_BRACKET_TOP = re.compile(r"([】〉>\])）])付き符号の(?:大梁|小梁|梁)?天端は、?(?:" + _FL_OFFSET + r"とする|([^。]{1,30}?)(?:とする|による))")
+_BRACKET_KEYS = {"】": "】", "〉": ">", ">": ">", "]": "]", ")": ")", "）": ")"}
+
+
+def _offset_m(sign_and_digits: str | None) -> float:
+    """「-500」「+2,330」→ m。書かれていなければ 0（「2FLとする」）"""
+    if not sign_and_digits:
+        return 0.0
+    digits = float(sign_and_digits[1:].replace(",", "")) / 1000.0
+    return -digits if sign_and_digits[0] == "-" else digits
+
+
+def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
+    """伏図の注記から、符号の無い床板・壁の符号と、梁の天端の高さの決まりを読む。
+
+    戻り値:
+      {"default_slab": {"symbol": "S15", "source_text": "スラブは、S15とする"} | None,
+       "default_wall": {"symbol": "W18", "source_text": ...} | None,
+       "beam_top": {"default": {"floor": "2F", "value_m": -0.01, "source_text": ...} | None,
+                    "by_bracket": {"】": {"floor": "2F", "value_m": -0.5, "source_text": ...},
+                                   ">": {"floor": None, "value_m": None, "source_text": ...}}}}
+    同じ決まりが 2 通りに書かれている時（別の小さな図の注記など）は、その決まりを None にする（どちらか決められない）。
+    """
+    slabs: dict[str, str] = {}
+    walls: dict[str, str] = {}
+    tops: dict[tuple[str, float], str] = {}
+    brackets: dict[str, dict[tuple[str | None, float | None], str]] = {}
+    for line in _lines(_tokens(words)):
+        text = line.replace(" ", "")
+        for match in _DEFAULT_SLAB.finditer(text):
+            slabs.setdefault(match.group(1), match.group(0))
+        for match in _DEFAULT_WALL.finditer(text):
+            walls.setdefault(match.group(1), match.group(0))
+        for match in _BRACKET_TOP.finditer(text):
+            key = _BRACKET_KEYS[match.group(1)]
+            if match.group(2):
+                rule = (f"{match.group(2).upper()}F", _offset_m(match.group(3)))
+            else:
+                rule = (None, None)
+            brackets.setdefault(key, {}).setdefault(rule, match.group(0))
+        for match in _BEAM_TOP.finditer(_BRACKET_TOP.sub("", text)):
+            tops.setdefault((f"{match.group(2).upper()}F", _offset_m(match.group(3))), match.group(0))
+
+    def single(found: dict[str, str]) -> dict[str, str] | None:
+        if len(found) != 1:
+            return None
+        symbol, source = next(iter(found.items()))
+        return {"symbol": symbol, "source_text": source}
+
+    def rule_of(found: dict[tuple[str | None, float | None], str]) -> dict[str, Any] | None:
+        if len(found) != 1:
+            return None
+        (floor, value), source = next(iter(found.items()))
+        return {"floor": floor, "value_m": value, "source_text": source}
+
+    return {
+        "default_slab": single(slabs), "default_wall": single(walls),
+        "beam_top": {"default": rule_of(tops),
+                     "by_bracket": {key: rule for key, found in brackets.items() if (rule := rule_of(found))}},
+    }
+
+
+def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str | None) -> dict[str, Any] | None:
+    """この符号の梁の天端の決まり。{"value_m": 階の床からの高さ, "source_text": 注記} か None。
+
+    括弧つきの符号（【b70】・<b80>）は、その括弧の決まりを使う。括弧の決まりが数値でない時（水勾配による）と、
+    注記が別の階の床を基準にしている時は None（値を入れない）。括弧の無い符号は既定の決まり。
+    """
+    rules = (notes or {}).get("beam_top") or {}
+    text = _norm(label_text)
+    closing = _BRACKET_KEYS.get(text[-1]) if text else None
+    if closing is not None:
+        # 括弧つきの符号に、括弧の無い符号の決まりを当てない（括弧は「天端が違う」印）
+        rule = (rules.get("by_bracket") or {}).get(closing)
+    else:
+        rule = rules.get("default")
+    if not rule or rule.get("value_m") is None:
+        return None
+    if not floor_name or floor_label(rule.get("floor") or "") != floor_label(_norm(floor_name).upper()):
+        return None
+    return {"value_m": rule["value_m"], "source_text": rule["source_text"]}
 
 
 # ---------------------------------------------------------------------------- 柱の符号の図

@@ -33,7 +33,7 @@ from uuid import UUID
 
 from src.config import settings
 from src.core.error_codes import user_message
-from src.services.drawing_text_reading import column_mark
+from src.services.drawing_text_reading import beam_top_for, column_mark
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,8 @@ _BRACKETS = re.compile(r"^[\[<【(〔〈]|[\]>】)〕〉]$")
 # 寸法の文字（8,400・100,800・6000）。通り芯の間隔に使う
 DIMENSION_PATTERN = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 
+# 通り芯の記号の形（X1・XA13・Y2・XA3a・A1）。頭の文字 0〜3、数字 1〜3 桁、末尾の文字 0〜1
+_GRID_LABEL_TEXT = re.compile(r"^[A-Za-z]{0,3}\d{1,3}[A-Za-z]?$")
 _LINE_KINDS = {"GIR", "BEM", "CAN", "WAL", "FGB"}
 # AI の答えの種類 → 製品の種類（符号表に無い符号にだけ使う）。片持ち梁は梁として数える
 _AI_KIND_TO_TYPE = {"GIR": "GIR", "BEM": "BEM", "CAN": "BEM", "FGB": "FGB", "SLB": "SLB", "WAL": "WAL"}
@@ -146,20 +148,25 @@ class LabelAnchoredExtractionService:
     def _refine_line_pixels(
         raw_lines: list[dict[str, Any]], words: list[dict[str, Any]], axis: str, size: tuple[int, int],
     ) -> list[tuple[str, float]]:
-        """AI が答えた通り芯の位置を、同じ記号の文字の位置（±数画素で正確）で置き換える。
+        """AI が答えた通り芯の記号を手がかりに、線の位置を図面の文字（通り芯の記号の文字。正確）から決める。
 
-        同じ記号が別の小さな図にもあることがあるので、AI の答えに最も近い文字を選ぶ。
-        見つからなければ AI の答えのまま使う。
+        通り芯の記号は、図の端に 1 列に並んで書かれている。AI が答えた記号の文字が最も多く並ぶ列（X の線なら
+        同じ高さ、Y の線なら同じ横位置）を探し、その列の文字の位置を線の位置にする。AI が答えた位置の数値には頼らない
+        （実測 2026-11-11: 同じ頁でも実行ごとに数値が揺れ、1 本が文字から離れると通り芯の間隔が 1.5m 違った）。
+        - その列にあるのに AI が答えなかった記号（途中の通り芯 XA3a など）は足す。足すのは、AI が答えた記号と
+          同じ頭の文字を持つ記号だけ（同じ列に書かれた部材の符号や寸法を通り芯にしない）
+        - 列が見つからない時（記号が文字として入っていない図面）は、AI の位置を、近くの同じ記号の文字で直すだけにする
         """
-        length = size[0] if axis == "X" else size[1]
+        along_length, across_length = (size[0], size[1]) if axis == "X" else (size[1], size[0])
         key = "px" if axis == "X" else "py"
-        tokens: dict[str, list[float]] = {}
+        tokens: list[tuple[str, str, float, float]] = []   # (正規化した記号, 図面の文字, 線の向きの位置, 並びの向きの位置)
         for word in words or []:
             box = word.get("bbox_2d")
-            if isinstance(box, (list, tuple)) and len(box) == 4:
-                center = (float(box[0]) + float(box[2])) / 2 if axis == "X" else (float(box[1]) + float(box[3])) / 2
-                tokens.setdefault(normalize_symbol(str(word.get("text") or "")), []).append(center * length)
-        lines: dict[str, float] = {}
+            text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
+            if text and isinstance(box, (list, tuple)) and len(box) == 4:
+                cx, cy = (float(box[0]) + float(box[2])) / 2 * size[0], (float(box[1]) + float(box[3])) / 2 * size[1]
+                tokens.append((normalize_symbol(text), text, cx if axis == "X" else cy, cy if axis == "X" else cx))
+        answered: dict[str, tuple[str, float]] = {}        # 正規化した記号 → (AI が書いた記号, AI が答えた位置)
         for item in raw_lines or []:
             if not isinstance(item, dict):
                 continue
@@ -169,11 +176,41 @@ class LabelAnchoredExtractionService:
                 continue
             if not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0:
                 continue
-            pixel = float(value) * length
-            near = [t for t in tokens.get(normalize_symbol(label), []) if abs(t - pixel) <= length * 0.012]
-            if near:
-                pixel = min(near, key=lambda t: abs(t - pixel))
-            lines.setdefault(label, pixel)
+            answered.setdefault(normalize_symbol(label), (label, float(value) * along_length))
+        if not answered:
+            return []
+
+        # 記号の文字が並ぶ列: AI が答えた記号が最も多く入る帯（並びの向きの幅は頁の 0.8%）
+        band_width = across_length * 0.008
+        candidates = sorted((token for token in tokens if token[0] in answered), key=lambda token: token[3])
+        best: list[tuple[str, str, float, float]] = []
+        low = 0
+        for high in range(len(candidates)):
+            while candidates[high][3] - candidates[low][3] > band_width:
+                low += 1
+            window = candidates[low:high + 1]
+            if len({token[0] for token in window}) > len({token[0] for token in best}):
+                best = window
+        lines: dict[str, float] = {}
+        needed = max(2, math.ceil(len(answered) * 0.6))
+        if len({token[0] for token in best}) >= needed:
+            band_low, band_high = best[0][3] - band_width / 2, best[-1][3] + band_width / 2
+            in_band = [token for token in tokens if band_low <= token[3] <= band_high]
+            for name, (label, pixel) in answered.items():
+                same = [token[2] for token in in_band if token[0] == name]
+                # 列に文字が無い記号は、AI の位置のまま（線はあるが記号が文字でない時）
+                lines[label] = min(same, key=lambda value: abs(value - pixel)) if same else pixel
+            prefixes = {re.match(r"^[^0-9]*", name).group(0) for name in answered}
+            prefixes.discard("")
+            for name, text, along, _ in in_band:
+                head = re.match(r"^[^0-9]*", name).group(0)
+                if (name not in answered and head in prefixes and _GRID_LABEL_TEXT.match(text)
+                        and text not in lines):
+                    lines[text] = along
+        else:
+            for name, (label, pixel) in answered.items():
+                near = [token[2] for token in tokens if token[0] == name and abs(token[2] - pixel) <= along_length * 0.012]
+                lines[label] = min(near, key=lambda value: abs(value - pixel)) if near else pixel
         return sorted(lines.items(), key=lambda kv: kv[1])
 
     @staticmethod
@@ -383,12 +420,15 @@ class LabelAnchoredExtractionService:
         self, page_png: bytes, image_size: tuple[int, int], words: list[dict[str, Any]],
         labels: list[PlanLabel], label_stats: dict[str, Any], ai_service: Any, project_id: UUID,
         progress: Any | None = None, column_marks: dict[str, str] | None = None,
-        steel_symbols: set[str] | None = None,
+        steel_symbols: set[str] | None = None, plan_notes: dict[str, Any] | None = None,
+        floor_name: str | None = None,
     ) -> dict[str, Any]:
         """1 頁を読み、従来の読取と同じ形で返す（DB には触らない）
 
         column_marks: 柱の符号の図から取り出した「通り芯の交点 → 柱の符号」。あれば柱の名前に使う。
         steel_symbols: 符号表で鉄骨の部材になっている符号（正規化済み）。その符号の柱は型枠の対象外として部材にしない。
+        plan_notes / floor_name: 伏図の注記の決まり（drawing_text_reading.plan_notes）と、取り込む階の名前。
+          梁の天端の高さが注記に数値で書かれていれば、初期値として入れる（根拠の注記を残す。人が直せる）。
         """
         logger.info("符号の一覧を使う読取: project=%s 符号=%d", project_id, len(labels))
         if progress is not None:
@@ -481,7 +521,13 @@ class LabelAnchoredExtractionService:
         for key in sorted(column_marks or {}):
             key_x, _, key_y = key.partition("/")
             gx, gy = x_by_label.get(normalize_symbol(key_x)), y_by_label.get(normalize_symbol(key_y))
-            if gx is not None and gy is not None and (gx.label, gy.label) not in seen_columns:
+            if gx is None or gy is None or (gx.label, gy.label) in seen_columns:
+                continue
+            mark = column_marks[key]
+            if normalize_symbol(mark) in steel_symbols:
+                # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える
+                steel_columns.append(mark)
+            else:
                 columns_only_in_key.append(f"{gx.label}-{gy.label}")
         unnamed_columns = [c["grid_location"] for c in columns if "name" in c["input_evidence"]["unresolved_fields"]]
         anchor = min(columns, key=lambda c: (round(c["_y"], 3), -c["_x"]))
@@ -493,6 +539,7 @@ class LabelAnchoredExtractionService:
         not_member: list[str] = []
         unplaced: list[PlanLabel] = []
         mismatched = 0
+        beam_tops_from_notes = 0
         unknown_symbols: set[str] = set()
         for label in labels:
             answer = answers.get(label.index)
@@ -515,7 +562,9 @@ class LabelAnchoredExtractionService:
                 "type": member_type, "name": label.symbol, "width": None, "depth": None, "height": None,
                 "confidence": 0.6,
                 "input_evidence": {"source_text": label.text, "unresolved_fields": [],
-                                   "placement": {}},
+                                   "placement": {},
+                                   # 符号の文字の位置（頁に対する割合）。部材の位置がこの文字と合うことを点検済み
+                                   "label": {"text": label.text, "x": label.x, "y": label.y}},
             }
             pad = 0.004
             if member_type == "SLB":
@@ -570,6 +619,14 @@ class LabelAnchoredExtractionService:
                 base["_x"], base["_y"] = across_world, along_world
                 base["bbox_2d"] = [max(0.0, across / width_px - pad), min(a[1], b[1]),
                                    min(1.0, across / width_px + pad), max(a[1], b[1])]
+            if member_type in ("GIR", "BEM", "FGB"):
+                # 梁の天端: 注記に数値で書かれている時だけ入れる（「水勾配による」などは入れない＝未解決のまま）
+                top = beam_top_for(plan_notes, label.text, floor_name)
+                if top is not None:
+                    base["input_evidence"]["level"] = {
+                        "reference": "top", "value_m": top["value_m"], "datum": "floor",
+                        "source_text": top["source_text"]}
+                    beam_tops_from_notes += 1
             members.append(base)
 
         # --- アンカーからの距離と拾い順 ---
@@ -597,6 +654,7 @@ class LabelAnchoredExtractionService:
             # 置けなかった符号の文字の位置（頁に対する割合）。人が図面のどこを見ればよいかを示す
             "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
             "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
+            "beam_tops_from_notes": beam_tops_from_notes,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
             "requests": 1 + label_requests,
             **grid_info,
