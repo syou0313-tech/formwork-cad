@@ -284,6 +284,15 @@ describe('Sidebar の積算完了通知', () => {
         expect(mocks.toastError).not.toHaveBeenCalled();
         expect(screen.getByText('型枠面積を計算中... 2F（3/6階）（経過 40 分）')).toBeInTheDocument();
         expect(screen.queryByText(/止まっている可能性/)).toBeNull();
+        // 今の段と経過は、いつも見える通知にも出す（進捗の欄は、階や要確認の多い案件では画面の外へ押し出される）。
+        // 同じ通知を書き換える（増やさない）。文が変わった時だけ書き換える（2 秒ごとの確認のたびには書かない）
+        const shown = mocks.toastLoading.mock.calls.map(call => call[0]);
+        expect(shown[0]).toBe('厳密積算を開始しました...');
+        expect(shown).toContain('型枠面積を計算中... 2F（3/6階）（経過 1 分）');
+        expect(shown.at(-1)).toBe('型枠面積を計算中... 2F（3/6階）（経過 40 分）');
+        expect(mocks.toastLoading.mock.calls.slice(1).every(call => call[1]?.id === 'calculation-toast')).toBe(true);
+        expect(new Set(shown).size).toBe(shown.length);
+        expect(shown.length).toBeLessThan(50);
     });
 
     it('進捗が 5 分変わらないと「止まっている可能性」を出し、中止はしない。変われば元の表示に戻る', async () => {
@@ -303,6 +312,9 @@ describe('Sidebar の積算完了通知', () => {
         expect(screen.getByText(/進捗が \d+ 分間変わっていません。処理が止まっている可能性があります/)).toBeInTheDocument();
         expect(mocks.cancelTask).not.toHaveBeenCalled();
         expect(mocks.toastError).not.toHaveBeenCalled();
+        // 止まっている可能性は、いつも見える通知にも出す
+        expect(mocks.toastLoading).toHaveBeenCalledWith(
+            expect.stringMatching(/進捗が \d+ 分間変わっていません。処理が止まっている可能性があります/), { id: 'calculation-toast' });
 
         mocks.getTaskStatus.mockResolvedValue({ ...stuck, result: { ...stuck.result, ai_note: '計算を続けています（6分10秒経過）' } });
         await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });

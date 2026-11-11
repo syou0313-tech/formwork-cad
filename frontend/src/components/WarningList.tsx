@@ -9,10 +9,14 @@ import { useProjectStore, Member } from '@/store/useProjectStore';
  * 重大な整合性エラーのみを表示し、人間による裁定を可能にする。
  * 軽微な矛盾（30mm未満のズレ等）は自動スナップで解決されるため表示しない。
  */
+// 削除の印が付いた部材（人が外した部材・取込が「下の階で終わる柱」として外した部材）は数えない。
+// 表には取り消し線つきで残るが（復元できる）、直すものではない。2026-11-11: それまでは要確認に並び続け、
+// 外した 57 本の柱が「RF ⚠57」と出ていた（実務の構造図で実測）
 const isIssueMember = (m: Member) =>
-    m.integrity_status === 'WARNING' ||
-    m.integrity_status === 'INVALID' ||
-    m.needs_review === true;
+    !m.is_deleted && (
+        m.integrity_status === 'WARNING' ||
+        m.integrity_status === 'INVALID' ||
+        m.needs_review === true);
 
 export const WarningList = () => {
     const { currentProject, currentFloorId, selectMember, clearSelection, setCurrentFloor } = useProjectStore();
@@ -36,11 +40,7 @@ export const WarningList = () => {
         const floor = currentProject.floors.find(f => f.id === currentFloorId);
         if (!floor) return [];
 
-        return floor.members.filter(m =>
-            m.integrity_status === 'WARNING' ||
-            m.integrity_status === 'INVALID' ||
-            (m.needs_review === true)
-        );
+        return floor.members.filter(isIssueMember);
     }, [currentProject, currentFloorId]);
 
     const handleNavigate = (member: Member) => {
@@ -56,7 +56,7 @@ export const WarningList = () => {
         if (!floor) return [];
 
         return floor.members.filter(m =>
-            m.needs_review === true && (m.formwork_area === 0 || m.formwork_area === null)
+            !m.is_deleted && m.needs_review === true && (m.formwork_area === 0 || m.formwork_area === null)
         );
     }, [currentProject, currentFloorId]);
 

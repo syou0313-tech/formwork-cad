@@ -236,6 +236,21 @@ export default function Sidebar() {
         setCalculationProgress(0);
         setCalculationMessage('計算ジョブを初期化中...');
 
+        // toast.promise は resolve を常に green success として描画するため、
+        // COMPLETED + result.status=warning を区別できない。loading の同じIDを
+        // success / warning / error の正しい色へ明示的に更新する。
+        const calculationToastId = toast.loading('厳密積算を開始しました...');
+        // 今の段と経過は、進捗の欄と、この通知の両方に出す（2026-11-11）。進捗の欄はサイドバーの下にあり、
+        // 階や要確認の多い案件では画面の外へ押し出される（6 階の案件・1366×900 で実測。34 分の積算の間、
+        // 見えていたのは「厳密積算を開始しました...」だけだった）。通知はいつも見える位置に出る
+        let shownProgress = '';
+        const showProgress = (text: string) => {
+            setCalculationMessage(text);
+            if (text === shownProgress) return;
+            shownProgress = text;
+            toast.loading(text, { id: calculationToastId });
+        };
+
         // header 系統（/calculation/recalc = Celery で B幾何→A積算式が併走・スナップショット取得込み）に一本化。
         // 旧 Sidebar 独自経路は書込Aを実行せず特殊型枠が古い値のまま残り、SSE も localhost:8000 直結で
         // リモート利用時に必ず失敗していた（2026-07-28 監査 0-2）。
@@ -248,7 +263,7 @@ export default function Sidebar() {
             if (!taskId) throw new Error('タスクIDが取得できませんでした');
             setCalculatingTaskId(taskId);
 
-            setCalculationMessage('積算を実行中...');
+            showProgress('積算を実行中...');
             const startedAt = Date.now();
             // 画面側では打ち切らない（2026-11-11）。それまでは 35 分で中止していた（サーバの上限 30 分に
             // 合わせた値）。実務の構造図は 2 階ぶん 904 部材で 18 分 47 秒かかり、6 階ぶんは収まらない。
@@ -277,7 +292,7 @@ export default function Sidebar() {
                         throw new Error('積算の状況を確認できない状態が続いています。積算はサーバーで続いている可能性があります。接続を確かめてから、画面を更新して結果を確認してください');
                     }
                     if (statusFailures >= CALCULATION_STATUS_FAILURES_TO_SHOW) {
-                        setCalculationMessage('サーバーに接続できません。接続が戻り次第、続きを確認します');
+                        showProgress('サーバーに接続できません。接続が戻り次第、続きを確認します');
                     }
                     continue;
                 }
@@ -305,13 +320,13 @@ export default function Sidebar() {
                 const elapsedMin = Math.floor((Date.now() - startedAt) / 60000);
                 const unchangedMs = Date.now() - lastChangeAt;
                 if (unchangedMs > CALCULATION_STALL_MS) {
-                    setCalculationMessage(
+                    showProgress(
                         `進捗が ${Math.floor(unchangedMs / 60000)} 分間変わっていません。処理が止まっている可能性があります`
                         + '（このまま待つか、「積算を中止」で止められます）');
                 } else {
                     const stage = typeof progress.message === 'string' && progress.message.trim()
                         ? progress.message : '積算を実行中...';
-                    setCalculationMessage(elapsedMin >= 1 ? `${stage}（経過 ${elapsedMin} 分）` : stage);
+                    showProgress(elapsedMin >= 1 ? `${stage}（経過 ${elapsedMin} 分）` : stage);
                 }
                 const reported = typeof progress.progress === 'number' && Number.isFinite(progress.progress)
                     ? progress.progress : null;
@@ -349,11 +364,6 @@ export default function Sidebar() {
             }
             return completedTaskResult;
         })();
-
-        // toast.promise は resolve を常に green success として描画するため、
-        // COMPLETED + result.status=warning を区別できない。loading の同じIDを
-        // success / warning / error の正しい色へ明示的に更新する。
-        const calculationToastId = toast.loading('厳密積算を開始しました...');
 
         try {
             const taskResult = await promise;
