@@ -32,6 +32,43 @@ def test_unread_level_is_an_error_until_a_person_enters_it():
     assert "LEVEL_MISSING" not in codes(run_checks([unread], [], OVERLAY), "a")
 
 
+def _read_by_labels(unresolved, level_text=None, name="C1"):
+    """符号の一覧を使う読取が入れた部材（読取の根拠に、内部の印が残っている）"""
+    raw = {"level": {"reference": "bottom", "value_m": 0.0, "datum": "floor", "source_text": level_text}} if level_text else {}
+    return member("a", "COL", name, 1.1, 1.1, 4.5, ai_extracted={
+        "level_source": "floor_bottom" if level_text else "unresolved",
+        "input_evidence": {"unresolved_fields": unresolved, "raw_input_evidence": raw}})
+
+
+def test_default_level_is_shown_as_a_default_not_as_a_reading():
+    """取込が入れた既定の高さ（図面の記載ではない）は、既定値であることと根拠を、人向けの文で出す"""
+    assumed = _read_by_labels(["level.assumed"], "既定: 柱は、階の床から立ち上がる")
+    flags = {f["code"]: f for f in run_checks([assumed], [], OVERLAY)["flags"]["a"]}
+    assert flags["LEVEL_ASSUMED"]["severity"] == "warn"
+    assert flags["LEVEL_ASSUMED"]["message"] == "高さの基準は既定値です（柱は、階の床から立ち上がる）。図面で確かめてください"
+    assert "LEVEL_MISSING" not in flags and "AI_NOTE" not in flags, "内部の印を『AI の申し送り』として出さない"
+    # 人が天端を入れたら、既定値の印は出さない
+    assumed["properties"] = {"input_review": {"level_value_m": 0.0}}
+    assert "LEVEL_ASSUMED" not in codes(run_checks([assumed], [], OVERLAY), "a")
+
+
+def test_member_without_a_symbol_and_bracketed_beam_are_named_in_plain_words():
+    unnamed = _read_by_labels(["name", "level.assumed"], "既定: 柱は、階の床から立ち上がる", name="符号未入力")
+    flags = {f["code"]: f for f in run_checks([unnamed], [], OVERLAY)["flags"]["a"]}
+    assert flags["NAME_MISSING"]["severity"] == "error" and "符号が入っていません" in flags["NAME_MISSING"]["message"]
+    assert "AI_NOTE" not in flags
+    special = _read_by_labels(["level.special"])
+    special_flags = {f["code"]: f for f in run_checks([special], [], OVERLAY)["flags"]["a"]}
+    assert {"LEVEL_MISSING", "LEVEL_SPECIAL"} <= set(special_flags)
+    assert "括弧つきの符号" in special_flags["LEVEL_SPECIAL"]["message"]
+
+
+def test_other_notes_from_the_reading_are_still_shown():
+    noted = _read_by_labels(["柱脚は別図による"])
+    messages = [f["message"] for f in run_checks([noted], [], OVERLAY)["flags"]["a"] if f["code"] == "AI_NOTE"]
+    assert messages == ["AI の申し送り: 柱脚は別図による"]
+
+
 def test_member_added_by_hand_without_a_level_also_needs_one():
     added = member("a", "COL", "C4", 1.0, 1.0, 0.35, ai_extracted=None)
     assert "LEVEL_MISSING" in codes(run_checks([added], [], OVERLAY), "a")

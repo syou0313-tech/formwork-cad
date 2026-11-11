@@ -73,7 +73,7 @@ def apply_default_level(member: dict[str, Any]) -> bool:
     """高さの基準が決まっていない部材に、既定を入れる。入れたら True。
 
     未解決のまま（中心が床の高さ）にすると、柱・壁が床を半分突き抜けた形で積算に進み、梁が壁の中に丸ごと入って
-    立体計算が止まる（2026-11-11 実測）。既定値は図面の記載ではないので、その旨を申し送りに残す（人が直せる）。
+    立体計算が止まる（2026-11-11 実測）。既定値は図面の記載ではないので、印（level.assumed）を残す（人が直せる）。
     """
     evidence = member["input_evidence"]
     rule = _DEFAULT_LEVEL.get(member.get("type"))
@@ -81,7 +81,8 @@ def apply_default_level(member: dict[str, Any]) -> bool:
         return False
     reference, text = rule
     evidence["level"] = {"reference": reference, "value_m": 0.0, "datum": "floor", "source_text": f"既定: {text}"}
-    evidence["unresolved_fields"].append(f"高さの基準は既定値です（{text}）。図面で確かめてください")
+    # 読取確認が「高さの基準は既定値です」と表示するための印（reading_checks.LEVEL_ASSUMED）
+    evidence["unresolved_fields"].append("level.assumed")
     return True
 
 
@@ -595,10 +596,9 @@ class LabelAnchoredExtractionService:
                 continue
             # 符号の文字から名前が決まった区画: AI が答えた範囲の床板と「置けなかった符号」を、区画の床板で置き換える
             for label, member in found:
-                if member is not None and member in members:
-                    members.remove(member)
-                if label in unplaced:
-                    unplaced.remove(label)
+                if member is not None:
+                    members[:] = [item for item in members if item is not member]     # 同じ中身の別の部材を消さない
+                unplaced[:] = [item for item in unplaced if item is not label]
             if found:
                 label = found[0][0]
                 name, source, unresolved, confidence = label.symbol, label.text, [], 0.6
@@ -668,6 +668,12 @@ class LabelAnchoredExtractionService:
         y_pixels = self._refine_line_pixels(layout.get("grid_y") or [], words, "Y", image_size)
         if len(x_pixels) < 2 or len(y_pixels) < 2:
             return _failure("E_GRID_NONE")
+        # 通り芯の実寸（縮尺）は、符号の位置を聞く前に決める。決められない頁で、符号の読取の費用をかけない
+        grid = self.grid_lines(x_pixels, y_pixels, words, image_size)
+        if grid is None:
+            return _failure("E_LABEL_READING_SCALE")
+        x_lines, y_lines, grid_info = grid
+        mm_per_pixel = grid_info["mm_per_pixel"]
         grid_names = {normalize_symbol(label) for label, _ in x_pixels + y_pixels}
         all_labels = labels
         # 符号表にある符号は、通り芯と同じ文字でも残す（どちらかは AI が見分ける）
@@ -698,11 +704,6 @@ class LabelAnchoredExtractionService:
             else:
                 # 読み直しの失敗で頁を失敗にしない（最初の答えは残っている。合わない符号は部材にせず件数に出す）
                 logger.warning("符号の読み直しに失敗: %s", recheck_failure.get("error_code"))
-        grid = self.grid_lines(x_pixels, y_pixels, words, image_size)
-        if grid is None:
-            return _failure("E_LABEL_READING_SCALE")
-        x_lines, y_lines, grid_info = grid
-        mm_per_pixel = grid_info["mm_per_pixel"]
         tolerance = max(6.0, 0.003 * max(width_px, height_px))
 
         def world_x(px: float) -> float:
@@ -742,20 +743,6 @@ class LabelAnchoredExtractionService:
                                    "unresolved_fields": [] if mark else ["name"],
                                    "placement": {"grid_x": gx.label, "grid_y": gy.label}},
             })
-        # 柱の符号の図にはあるのに、この伏図の読取では柱にならなかった交点（この階に無い柱か、読み落とし）。
-        # 伏図の通り芯にある交点だけを数える（符号の図の方が広い時に、関係の無い交点を数えない）
-        columns_only_in_key: list[str] = []
-        for key in sorted(column_marks or {}):
-            key_x, _, key_y = key.partition("/")
-            gx, gy = x_by_label.get(normalize_symbol(key_x)), y_by_label.get(normalize_symbol(key_y))
-            if gx is None or gy is None or (gx.label, gy.label) in seen_columns:
-                continue
-            mark = column_marks[key]
-            if normalize_symbol(mark) in steel_symbols:
-                # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える
-                steel_columns.append(mark)
-            else:
-                columns_only_in_key.append(f"{gx.label}-{gy.label}")
         # 伏図に柱の符号が書かれている図面（小さな建物に多い）: その符号を、そばの柱の名前にする。
         # 通り芯の交点に柱が読まれていなければ、符号の位置に柱を足す
         unknown_symbols: set[str] = set()
@@ -802,6 +789,20 @@ class LabelAnchoredExtractionService:
             else:
                 column["grid_location"] = label.text
             columns.append(column)
+        # 柱の符号の図にはあるのに、この伏図の読取では柱にならなかった交点（この階に無い柱か、読み落とし）。
+        # 伏図の通り芯にある交点だけを数える（符号の図の方が広い時に、関係の無い交点を数えない）
+        columns_only_in_key: list[str] = []
+        for key in sorted(column_marks or {}):
+            key_x, _, key_y = key.partition("/")
+            gx, gy = x_by_label.get(normalize_symbol(key_x)), y_by_label.get(normalize_symbol(key_y))
+            if gx is None or gy is None or (gx.label, gy.label) in seen_columns:
+                continue
+            mark = column_marks[key]
+            if normalize_symbol(mark) in steel_symbols:
+                # 鉄骨の柱は AI に柱として答えさせていない（読み落としではない）。型枠の対象外として数える
+                steel_columns.append(mark)
+            else:
+                columns_only_in_key.append(f"{gx.label}-{gy.label}")
         if not columns:
             return _failure("E_LABEL_READING_NO_COLUMNS")
         unnamed_columns = [c["grid_location"] for c in columns if "name" in c["input_evidence"]["unresolved_fields"]]
@@ -941,7 +942,8 @@ class LabelAnchoredExtractionService:
                     beam_tops_from_notes += 1
                 elif beam_top_is_special(plan_notes, label.text):
                     # 括弧つきの符号（天端がほかと違う印）で、数値の決まりが無い。既定を入れず、人が決める
-                    base["input_evidence"]["unresolved_fields"].append("梁の天端は、括弧つきの符号の決まり（注記）によります")
+                    # （読取確認が reading_checks.LEVEL_SPECIAL として表示する）
+                    base["input_evidence"]["unresolved_fields"].append("level.special")
                     beam_tops_special += 1
             members.append(base)
 
@@ -983,9 +985,7 @@ class LabelAnchoredExtractionService:
         # --- 高さの基準: 図面から決まらなかった部材に既定を入れる（括弧つきで決まりの無い梁は除く） ---
         default_levels = 0
         for member in columns + members:
-            special = any(isinstance(field, str) and field.startswith("梁の天端は、括弧つき")
-                          for field in member["input_evidence"]["unresolved_fields"])
-            if not special and apply_default_level(member):
+            if "level.special" not in member["input_evidence"]["unresolved_fields"] and apply_default_level(member):
                 default_levels += 1
 
         # --- アンカーからの距離と拾い順 ---

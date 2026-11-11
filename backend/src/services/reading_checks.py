@@ -23,7 +23,8 @@ _END_TOUCH_M = 0.02
 _NEAR_MARGIN = 0.04  # 読取範囲の周りで寸法の文字を探す幅（図面の幅と高さに対する比）
 # 検査の内部で使う項目。人へ申し送る必要が無い
 _INTERNAL_UNRESOLVED = re.compile(
-    r"^(dimensions\.basis|level|level\.(reference|datum|value_m|center|floor_conversion)|variable_height|height|width"
+    r"^(dimensions\.basis|level|level\.(reference|datum|value_m|center|floor_conversion|assumed|special)|name"
+    r"|variable_height|height|width"
     r"|depth|length|direction|tile\.input_evidence|dimension_candidates\.truncated|placement\.line_not_labelled)$")
 
 
@@ -232,6 +233,16 @@ def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
         unknown = level_source == "unresolved" or (level_source is None and not _number(member.get("pos_z")))
         if unknown and review.get("level_value_m") is None:
             items.append(_flag("LEVEL_MISSING", "error", "天端が読めていません", "top"))
+        unresolved_keys = {field for field in evidence.get("unresolved_fields") or [] if isinstance(field, str)}
+        if "name" in unresolved_keys:
+            items.append(_flag("NAME_MISSING", "error", "符号が入っていません。図面で確かめて入力してください", "name"))
+        if "level.assumed" in unresolved_keys and review.get("level_value_m") is None:
+            # 取込が入れた既定の高さ（図面の記載ではない）。根拠の文は読取の記録に残っている
+            raw_level = (evidence.get("raw_input_evidence") or {}).get("level") or {}
+            basis = str(raw_level.get("source_text") or "既定").replace("既定: ", "")
+            items.append(_flag("LEVEL_ASSUMED", "warn", f"高さの基準は既定値です（{basis}）。図面で確かめてください", "top"))
+        if "level.special" in unresolved_keys and review.get("level_value_m") is None:
+            items.append(_flag("LEVEL_SPECIAL", "warn", "括弧つきの符号です。梁の天端は、伏図の注記の決まりで決めてください", "top"))
 
         # 2. 図面上の読取範囲と長さが合わない
         box = member.get("source_bbox")

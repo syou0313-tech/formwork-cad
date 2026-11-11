@@ -41,7 +41,7 @@ PAGES = {
     3: page_words("柱芯線図"),
     4: page_words("2階伏図", level_note("2FL=1FL+5,000", 0.712)),
     5: page_words("3階伏図", level_note("3FL=2FL+4,500", 0.712)),
-    6: page_words("R階伏図", level_note("RFL=5FL+4,000", 0.712)),   # 5FL の高さは、どの頁にも無い
+    6: page_words("R階伏図・PHR階伏図", level_note("RFL=5FL+4,000", 0.712)),   # 5FL の高さは、どの頁にも無い。図名に階が 2 つ
     7: page_words("溶媒庫構造図"),                                    # 図名から役割が決まらない
     8: [],                                                            # 文字の層が無い頁
 }
@@ -77,7 +77,7 @@ async def _run(async_db_engine, project, drawing, task, ai_answer):
     with (
         patch.object(settings, "DATABASE_URL", db_url),
         patch.object(ImportPipelineService, "_extract_pdf_text_evidence",
-                     staticmethod(lambda content, page: PAGES.get(page, []))),
+                     staticmethod(lambda content, page, *rest: PAGES.get(page, []))),
         patch.object(AIVisionService, "classify_page", classify_page),
     ):
         outcome = await asyncio.to_thread(
@@ -109,6 +109,9 @@ class TestClassifyPagesByTitle:
             (8, "DETAIL", None, None),
         ]
         assert pages[4]["title"] == "2階伏図" and pages[4]["ok"] is True and pages[4]["confidence"] == 0.95
+        # 図名に階が 2 つある頁は、最初の階を候補にし、確度を下げて、書かれていた階を残す（人が確かめる）
+        assert (pages[6]["floor_label"], pages[6]["confidence"], pages[6]["floor_labels"]) == ("RF", 0.6, ["RF", "PHRF"])
+        assert "floor_labels" not in pages[4]
         # 階の高さの候補: 1FL を 0 として注記をたどる。RF は 5FL の高さが分からないので入れない
         assert (pages[4]["floor_elevation"], pages[4]["floor_elevation_note"]) == (5.0, "2FL=1FL+5,000")
         assert (pages[5]["floor_elevation"], pages[5]["floor_elevation_note"]) == (9.5, "3FL=2FL+4,500")

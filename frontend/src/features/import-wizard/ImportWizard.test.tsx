@@ -403,6 +403,32 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(screen.getByLabelText('p4 の役割')).toBeInTheDocument();
     });
 
+    it('前回の判定の控えを表示した後で判定が失敗しても、控えを白紙に戻さない', async () => {
+        mocks.classifyPages.mockResolvedValue({ task_id: 'task-1', cached_page_roles: PAGES });
+        mocks.getTaskStatus.mockResolvedValue({ status: 'FAILED', result: {} });
+        render(<ImportWizard onClose={mocks.onClose} />);
+        fireEvent.click(await screen.findByText(/structure\.pdf/));
+        fireEvent.click(screen.getByText('選択した図面の頁を判定する →'));
+        await screen.findByLabelText('p6 の役割');
+        await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
+        await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith(
+            expect.stringContaining('全頁を手動で選択してください')));
+        // 控えの役割と階は残っている（すべて「対象外」に戻らない）
+        expect([1, 3, 4, 6].map(n => value(`p${n} の役割`))).toEqual(['FLOOR_PLAN', 'COLUMN_KEY', 'SCHEDULE', 'SKIP']);
+        expect(value('p1 の階')).toBe('floor-1');
+    });
+
+    it('図名に階が複数ある伏図は、最初の階を入れたうえで、複数あることを示す', async () => {
+        mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: [
+            ...PAGES.slice(0, 5),
+            { page: 6, role: 'FLOOR_PLAN', title: 'R階伏図・PHR階伏図', floor_label: 'RF', floor_labels: ['RF', 'PHRF'],
+              confidence: 0.6, ok: true, source: 'title_text' },
+        ] } });
+        await classify();
+        expect(screen.getByText('図名に階が複数（RF・PHRF）')).toBeInTheDocument();
+        expect(screen.getByLabelText('p6 の階').textContent).toContain('未選択（図面は RF）');
+    });
+
     it('判定を待っている間に人が直した頁は、後から届いた判定で上書きしない', async () => {
         // 前回の判定の控えがすぐ出て、新しい判定は後から届く
         mocks.classifyPages.mockResolvedValue({

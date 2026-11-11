@@ -25,7 +25,10 @@ ROLE_PLAN, ROLE_SCHEDULE, ROLE_COLUMN_KEY = "FLOOR_PLAN", "SCHEDULE", "COLUMN_KE
 ROLE_SECTION, ROLE_DETAIL, ROLE_NOTES, ROLE_OTHER = "SECTION", "DETAIL", "COVER_OR_NOTES", "OTHER"
 
 _TITLE_LABELS = {"図名", "図面名称", "図面名", "名称", "TITLE", "DRAWINGTITLE"}
-_FLOOR_IN_TITLE = re.compile(r"(基礎|ピット階|PHR?階|R階|屋上階|屋根|B\d{1,2}階|\d{1,2}階)")
+# 図名の中の階。英数字に続く「2階」（M2階・PH2階の一部）を、ただの 2 階として拾わない
+_FLOOR_IN_TITLE = re.compile(r"(?<![0-9A-Za-z])(基礎|ピット階|PHR?階|PH\d階|M\d{1,2}階|R階|屋上階|屋根|B\d{1,2}階|\d{1,2}階)")
+# 図名に「リスト」があっても、部材の断面の表ではないもの（読むと、伏図の同じ符号へ別の表の寸法が引き当たる）
+_NOT_SECTION_LIST = re.compile(r"杭|継手|ベースプレート|アンカー|建具|仕上|金物|溶接|ボルト|スリーブ")
 # 「2FL=1FL+5,000」。数は 3 桁区切り（5,000）か、区切りなしの 3〜5 桁（4500）
 _LEVEL_NOTE = re.compile(r"([0-9A-Z]{1,3})FL\s*=\s*([0-9A-Z]{1,3})FL\s*([+\-])\s*(\d{1,3}(?:,\d{3})+|\d{3,5})")
 _COLUMN_SYMBOL = re.compile(r"^S?C\d{1,3}[A-Za-z]{0,2}$")
@@ -80,8 +83,29 @@ def page_title(words: list[dict[str, Any]]) -> str | None:
     return None
 
 
+def title_floors(title: str | None) -> list[str]:
+    """図名に書かれた階（書かれた順・重複なし）。「R階伏図・PHR階伏図」→ ["RF", "PHRF"]、「2〜4階伏図」→ ["2F", "3F", "4F"]"""
+    text = unicodedata.normalize("NFKC", title or "").replace(" ", "")
+    # 「2〜4階」「2・3階」のように、階の字が最後の数にしか付かない書き方を、階ごとに開く
+    def spread(match: re.Match) -> str:
+        first, separator, last = int(match.group(1)), match.group(2), int(match.group(3))
+        numbers = range(first, last + 1) if separator in "~〜-" and first < last <= first + 30 else (first, last)
+        return "・".join(f"{number}階" for number in numbers)
+    text = re.sub(r"(?<![0-9A-Za-z])(\d{1,2})([~〜\-・,、])(\d{1,2})階", spread, text)
+    found: list[str] = []
+    for match in _FLOOR_IN_TITLE.finditer(text):
+        name = floor_label(match.group(1))
+        if name not in found:
+            found.append(name)
+    return found
+
+
 def classify_title(title: str | None) -> tuple[str | None, str | None]:
-    """図名 → （頁の役割, 階の表記）。図名から決まらなければ役割は None（AI の判定へ）"""
+    """図名 → （頁の役割, 階の表記）。図名から決まらなければ役割は None（AI の判定へ）。
+
+    図名に階が 2 つ以上ある時（1 枚に 2 つの伏図・複数の階に共通の伏図）は、最初の階を返す。
+    複数あることは title_floors で分かる（呼び出し側が確度を下げ、人に確かめてもらう）。
+    """
     if not title:
         return None, None
     text = title.replace(" ", "")
@@ -94,12 +118,14 @@ def classify_title(title: str | None) -> tuple[str | None, str | None]:
     if re.search(r"柱芯線図|柱符号図|柱心線図|柱配置図", text):
         return ROLE_COLUMN_KEY, None
     if "リスト" in text or re.search(r"断面表|部材表", text):
+        if _NOT_SECTION_LIST.search(text) and not re.search(r"柱|梁|壁|スラブ|床|基礎(?!杭)", text.replace("杭基礎", "")):
+            return ROLE_OTHER, None       # 杭リスト・継手リストなど（部材の断面の表ではない）
         return ROLE_SCHEDULE, None
     if "伏図" in text:
         if re.search(r"スリーブ|地盤改良|杭|天井|配線|設備", text):
             return ROLE_OTHER, None
-        match = _FLOOR_IN_TITLE.search(text)
-        return ROLE_PLAN, floor_label(match.group(1)) if match else None
+        floors = title_floors(text)
+        return ROLE_PLAN, floors[0] if floors else None
     if re.search(r"軸組図|断面図|矩計", text):
         return ROLE_SECTION, None
     if re.search(r"詳細図|配筋図|配線図|キープラン|架構図", text):
@@ -108,7 +134,7 @@ def classify_title(title: str | None) -> tuple[str | None, str | None]:
 
 
 def floor_label(text: str) -> str:
-    """図名の階の表記 → 階の名前（"2階" → "2F"、"R階" → "RF"、"基礎" はそのまま）"""
+    """図名の階の表記 → 階の名前（"2階" → "2F"、"R階" → "RF"、"M2階" → "M2F"、"基礎" はそのまま）"""
     value = _norm(text)
     if value in ("基礎", "ピット階"):
         return "基礎" if value == "基礎" else "ピット"
@@ -279,6 +305,18 @@ def _axis_labels(tokens, column_symbols: set[str]) -> tuple[list[tuple[str, floa
                   if _GRID_LABEL.match(text) and normalize_symbol(text) not in column_symbols
                   and not _COLUMN_SYMBOL.match(text)]
 
+    def plausible(line: list[tuple[str, float]]) -> bool:
+        """数字だけの文字の並びは、1・2・3 のように 1 ずつ増える（減る）時だけ通り芯の記号とみなす。
+
+        柱の符号の図には、柱の寄り寸法（350・400 など）が寸法線に沿って 1 列に並ぶ。数字だけを無条件に
+        通り芯の記号にすると、その列を通り芯の並びとして採ってしまう。
+        """
+        digits = [int(text) for text, _ in line if text.isdigit()]
+        if len(digits) < len(line):
+            return True          # 文字つきの記号（X1・YA3・A）が混じる並び
+        steps = {b - a for a, b in zip(digits, digits[1:])}
+        return steps <= {1} or steps <= {-1}
+
     def best_line(along: int, across: int) -> list[tuple[str, float]]:
         best: list[tuple[str, float]] = []
         ordered = sorted(candidates, key=lambda item: item[across])
@@ -289,8 +327,9 @@ def _axis_labels(tokens, column_symbols: set[str]) -> tuple[list[tuple[str, floa
             group: dict[str, float] = {}
             for text, x, y in ordered[start:end + 1]:
                 group.setdefault(text, (x, y)[along - 1])
-            if len(group) > len(best):
-                best = sorted(group.items(), key=lambda kv: kv[1])
+            line = sorted(group.items(), key=lambda kv: kv[1])
+            if len(line) > len(best) and plausible(line):
+                best = line
         return best if len(best) >= 2 else []
 
     return best_line(1, 2), best_line(2, 1)

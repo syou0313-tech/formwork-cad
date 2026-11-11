@@ -321,8 +321,8 @@ class TestBatchOrdering:
         self._patch_pipeline(monkeypatch, calls)
         ai = self._make_ai(calls)
 
-        async def fake_key(db, project_id, content, page_no, drawing_id):
-            calls.append(("column_key", page_no, None, None, None))
+        async def fake_key(db, project_id, content, page_no, drawing_id, merge=False):
+            calls.append(("column_key", page_no, None, None, merge))
             return dict(key_result)
         monkeypatch.setattr(BatchImportService, "read_column_key_page", staticmethod(fake_key))
 
@@ -350,6 +350,34 @@ class TestBatchOrdering:
         assert result["warnings"] == key_result.get("warnings", [])
 
     @pytest.mark.asyncio
+    async def test_second_column_key_page_is_merged_into_the_first(self, monkeypatch):
+        """柱の符号の図が 2 枚ある図面: 1 枚目は置き換え、2 枚目以降は足し合わせる（後の頁が前の頁を消さない）"""
+        from src.services.batch_import_service import BatchImportService
+        from src.services.task_progress import NullProgressReporter
+
+        calls: list[tuple] = []
+        self._patch_pipeline(monkeypatch, calls)
+
+        async def fake_key(db, project_id, content, page_no, drawing_id, merge=False):
+            calls.append(("column_key", page_no, merge))
+            return {"status": "done", "columns": 40, "unassigned": [], "conflicts": []}
+        monkeypatch.setattr(BatchImportService, "read_column_key_page", staticmethod(fake_key))
+
+        class FakeDB:
+            async def rollback(self):
+                pass
+
+        await BatchImportService.run(
+            db=FakeDB(), ai=self._make_ai(calls), content=b"pdf",
+            project_id=uuid4(), default_floor_id=uuid4(), drawing_id=uuid4(), mode="replace",
+            pages_plan=[{"page": 8, "role": "COLUMN_KEY", "floor_id": None},
+                        {"page": 4, "role": "COLUMN_KEY", "floor_id": None},
+                        {"page": 5, "role": "FLOOR_PLAN", "floor_id": self.F1}],
+            reporter=NullProgressReporter(),
+        )
+        assert [c for c in calls if c[0] == "column_key"] == [("column_key", 8, False), ("column_key", 4, True)]
+
+    @pytest.mark.asyncio
     async def test_column_key_page_error_is_recorded_and_the_batch_continues(self, monkeypatch):
         from src.services.batch_import_service import BatchImportService
         from src.services.task_progress import NullProgressReporter
@@ -357,7 +385,7 @@ class TestBatchOrdering:
         calls: list[tuple] = []
         self._patch_pipeline(monkeypatch, calls)
 
-        async def broken(db, project_id, content, page_no, drawing_id):
+        async def broken(db, project_id, content, page_no, drawing_id, merge=False):
             raise RuntimeError("壊れた頁")
         monkeypatch.setattr(BatchImportService, "read_column_key_page", staticmethod(broken))
         rollbacks: list[int] = []

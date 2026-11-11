@@ -939,7 +939,7 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
     from src.services.drawing_preprocess_service import DrawingPreprocessService
     from src.services.drawing_service import DrawingService
     from src.services.drawing_text_reading import (
-        ROLE_PLAN, classify_title, floor_elevations, page_title,
+        ROLE_PLAN, classify_title, floor_elevations, page_title, title_floors,
     )
     from src.services.drawing_text_reading import level_notes as read_level_notes
     from src.services.import_pipeline_service import ImportPipelineService
@@ -998,14 +998,20 @@ def classify_drawing_pages_task(self, project_id: str, drawing_id: str, task_db_
                 # 図面に文字が入っていれば、図枠の図名（「2階伏図」「柱リスト」など）で決める。
                 # AI へ画像を送らずに済み、すぐ終わる。図名から決まらない頁だけ AI に判定させる
                 words = await asyncio.to_thread(
-                    ImportPipelineService._extract_pdf_text_evidence, content, p)
+                    ImportPipelineService._extract_pdf_text_evidence, content, p, True)
                 title = page_title(words) if words else None
                 title_role, title_floor = classify_title(title)
                 if title_role is not None:
+                    entry = {"page": p, "role": title_role, "title": title, "floor_label": title_floor,
+                             "confidence": 0.95, "ok": True, "source": "title_text"}
                     if title_role == ROLE_PLAN:
                         level_notes_found.update(read_level_notes(words))
-                    pages.append({"page": p, "role": title_role, "title": title, "floor_label": title_floor,
-                                  "confidence": 0.95, "ok": True, "source": "title_text"})
+                        floors_in_title = title_floors(title)
+                        if len(floors_in_title) > 1:
+                            # 1 枚に 2 つの伏図・複数の階に共通の伏図。最初の階を候補にし、確度を下げて人に確かめてもらう
+                            entry["confidence"] = 0.6
+                            entry["floor_labels"] = floors_in_title
+                    pages.append(entry)
                     continue
                 png, mime, _meta = await asyncio.to_thread(
                     DrawingPreprocessService.prepare_image,

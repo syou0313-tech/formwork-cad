@@ -676,6 +676,9 @@ class ImportPipelineService:
             add("W_LABEL_READING_BAY_VOIDS_BY_AI", "review",
                 {"count": reading["bay_voids_by_ai"], "area_m2": reading.get("bay_void_area_by_ai")},
                 count=reading["bay_voids_by_ai"], area=reading.get("bay_void_area_by_ai") or 0)
+        if reading.get("bay_ai_unknown"):
+            add("W_LABEL_READING_BAY_UNCHECKED", "review", {"count": reading["bay_ai_unknown"]},
+                count=reading["bay_ai_unknown"])
         if reading.get("region_check") == "failed":
             add("W_LABEL_READING_REGION_CHECK_FAILED", "review", {})
         if reading.get("walls_without_symbol"):
@@ -702,8 +705,25 @@ class ImportPipelineService:
         return found
 
     @staticmethod
-    def _extract_pdf_text_evidence(data: bytes, page: int) -> list[dict[str, Any]]:
-        """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。"""
+    def _cap_text_evidence(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """AI へ渡す文字の候補の上限（2,000 語・24,000 文字）。_extract_pdf_text_evidence(full=False) と同じ切り方"""
+        capped: list[dict[str, Any]] = []
+        text_length = 0
+        for word in words:
+            capped.append(word)
+            text_length += len(str(word.get("text") or ""))
+            if len(capped) >= 2000 or text_length >= 24000:
+                break
+        return capped
+
+    @staticmethod
+    def _extract_pdf_text_evidence(data: bytes, page: int, full: bool = False) -> list[dict[str, Any]]:
+        """既存Popplerから選択頁の文字候補を得る。画像経路を壊さない任意の補助。
+
+        full=False: AI へ渡す文字の候補（先頭から 2,000 語・24,000 文字まで。従来どおり）。
+        full=True:  頁の文字をすべて返す。符号の一覧・図名・柱の符号の図は文字の全量から決めるので、途中で切ると
+                    切れた先の符号が黙って消える（部材にならず、警告も出ない）。大きさの歯止めは、下の 2MB の検査。
+        """
         if not DrawingPreprocessService.is_pdf(data):
             return []
         try:
@@ -748,7 +768,7 @@ class ImportPipelineService:
                 if value and bbox:
                     words.append({"text": value, "bbox_2d": bbox})
                     text_length += len(value)
-                if len(words) >= 2000 or text_length >= 24000:
+                if not full and (len(words) >= 2000 or text_length >= 24000):
                     break
             return words
         except (OSError, ValueError, KeyError, StopIteration, ET.ParseError, subprocess.SubprocessError):
@@ -1001,6 +1021,7 @@ class ImportPipelineService:
         # 1. AI抽出
         preprocess_meta: dict[str, Any] = {}
         pdf_text_evidence: list[dict[str, Any]] = []
+        pdf_words: list[dict[str, Any]] = []
         use_tiled_extraction = False
         use_label_reading = False
         if use_mock:
@@ -1051,14 +1072,16 @@ class ImportPipelineService:
                     progress=progress,
                 )
             else:
-                pdf_text_evidence = await asyncio.to_thread(
-                    ImportPipelineService._extract_pdf_text_evidence, image_data, page)
+                # 頁の文字はすべて取り出す（符号の一覧は全量から作る）。従来の読取で AI へ渡す分だけ上限で切る
+                pdf_words = await asyncio.to_thread(
+                    ImportPipelineService._extract_pdf_text_evidence, image_data, page, True)
+                pdf_text_evidence = ImportPipelineService._cap_text_evidence(pdf_words)
                 # 文字の層があり、部材の符号が多い頁は、符号の一覧を使う読取に切り替える。
                 # 従来の読取（全部材を 1 回で答えさせる）は、80 部材前後で応答が上限に達する。
                 label_plan = None
-                if pdf_text_evidence and preprocess_meta.get("source") == "pdf":
+                if pdf_words and preprocess_meta.get("source") == "pdf":
                     label_plan = await ImportPipelineService._plan_label_reading(
-                        db, project_id, pdf_text_evidence, floor_id)
+                        db, project_id, pdf_words, floor_id)
                 async def read_by_labels(plan: dict[str, Any]) -> dict[str, Any]:
                     from src.services.label_anchored_extraction_service import (
                         LabelAnchoredExtractionService,
@@ -1071,7 +1094,7 @@ class ImportPipelineService:
                     with Image.open(BytesIO(image_bytes)) as rendered:
                         image_size = rendered.size
                     return await LabelAnchoredExtractionService().extract(
-                        image_bytes, image_size, pdf_text_evidence, labels, label_stats,
+                        image_bytes, image_size, pdf_words, labels, label_stats,
                         ai_service, project_id, progress=progress,
                         column_marks=plan["column_marks"], steel_symbols=plan["steel_symbols"],
                         plan_notes=plan["plan_notes"], floor_name=plan["floor_name"])
@@ -1090,9 +1113,9 @@ class ImportPipelineService:
                     # 従来の読取が出力の上限で切れた頁（部材が多い）は、文字の層があれば符号の一覧を使う読取で読み直す。
                     # 符号表が無くても読めるが、断面は入らない（符号表に無い符号として警告に出る）
                     if (not extraction_result.get("success") and extraction_result.get("error_code") == "E_AI_TRUNCATED"
-                            and pdf_text_evidence and preprocess_meta.get("source") == "pdf"):
+                            and pdf_words and preprocess_meta.get("source") == "pdf"):
                         retry_plan = await ImportPipelineService._plan_label_reading(
-                            db, project_id, pdf_text_evidence, floor_id, fallback=True)
+                            db, project_id, pdf_words, floor_id, fallback=True)
                         if retry_plan is not None:
                             logger.info("従来の読取が上限で切れたため、符号の一覧を使う読取で読み直す")
                             use_label_reading = True
@@ -1573,7 +1596,7 @@ class ImportPipelineService:
                         "input_evidence": evidence,
                         "input_evidence_alternatives": m.get("_input_evidence_alternatives"),
                         "level_source": _z_source,
-                        "pdf_text_candidates": [word for word in pdf_text_evidence
+                        "pdf_text_candidates": [word for word in (pdf_words if use_label_reading else pdf_text_evidence)
                             if _source_bbox
                             and _source_bbox[0] <= (word["bbox_2d"][0] + word["bbox_2d"][2]) / 2 <= _source_bbox[2]
                             and _source_bbox[1] <= (word["bbox_2d"][1] + word["bbox_2d"][3]) / 2 <= _source_bbox[3]][:40],

@@ -80,6 +80,19 @@ class TestClassifyTitle:
         # 実測: AI は「3階梁スリーブ図」を 3 階の伏図と答えた。図名で先に決めて、伏図として取り込ませない
         ("3階梁スリーブ図", ROLE_OTHER, None),
         ("基礎梁スリーブ図", ROLE_OTHER, None),
+        # 中 2 階を 2 階にしない。複数の階が書かれた図名は最初の階（複数あることは title_floors で分かる）
+        ("M2階伏図", ROLE_PLAN, "M2F"),
+        ("PH1階伏図", ROLE_PLAN, "PH1F"),
+        ("2〜4階伏図", ROLE_PLAN, "2F"),
+        ("R階伏図・PHR階伏図", ROLE_PLAN, "RF"),
+        # 図名に「リスト」があっても、部材の断面の表でないものは読まない
+        ("杭リスト", ROLE_OTHER, None),
+        ("鉄骨継手リスト", ROLE_OTHER, None),
+        ("ベースプレートリスト", ROLE_OTHER, None),
+        ("建具リスト", ROLE_OTHER, None),
+        ("基礎梁リスト", ROLE_SCHEDULE, None),
+        ("大梁配筋リスト", ROLE_SCHEDULE, None),
+        ("RC二次部材・鉄骨部材リスト", ROLE_SCHEDULE, None),
     ])
     def test_role_and_floor_follow_the_title(self, title, role, floor):
         assert classify_title(title) == (role, floor)
@@ -87,6 +100,15 @@ class TestClassifyTitle:
     @pytest.mark.parametrize("title", [None, "", "溶媒庫構造図", "一般共通事項", "機械式定着金物配筋要領図"])
     def test_unknown_titles_are_left_to_the_ai(self, title):
         assert classify_title(title) == (None, None)
+
+    def test_floors_written_in_a_title(self):
+        from src.services.drawing_text_reading import title_floors
+
+        assert title_floors("2階伏図") == ["2F"]
+        assert title_floors("２～４階伏図") == ["2F", "3F", "4F"]
+        assert title_floors("2・3階伏図") == ["2F", "3F"] and title_floors("2階・3階伏図") == ["2F", "3F"]
+        assert title_floors("R階伏図・PHR階伏図") == ["RF", "PHRF"]
+        assert title_floors("柱リスト") == [] and title_floors(None) == []
 
     def test_spaces_in_the_title_do_not_matter(self):
         assert classify_title("2 階 伏 図") == (ROLE_PLAN, "2F")
@@ -251,6 +273,15 @@ class TestReadColumnKey:
         assert key["marks"]["X1/Y2"] == "P1" and key["marks"]["X2/Y2"] == "SC1"
         assert key["marks"]["X2/Y1"] == "C2", "符号表に無くても、柱の符号の形の文字は拾う"
         assert key["conflicts"] == [] and key["unassigned"] == []
+
+    def test_row_of_plain_numbers_is_a_grid_row_only_when_it_counts_up_by_one(self):
+        """柱の寄り寸法（350・400・450）が 1 列に並ぶ所を、通り芯の並びにしない。1・2・3 と並ぶ通り芯は読める"""
+        offsets = [word(text, x, 0.80) for text, x in (("350", 0.2), ("400", 0.3), ("450", 0.4), ("500", 0.5), ("600", 0.6))]
+        assert read_column_key(key_words(offsets))["grid_x"] == ["X1", "X2", "X3"]
+        numbered = [word("1", 0.2, 0.9), word("2", 0.4, 0.9), word("3", 0.6, 0.9), word("A", 0.05, 0.7), word("Y2", 0.05, 0.3),
+                    word("Y1", 0.05, 0.7), word("C1", 0.215, 0.69), word("C2", 0.415, 0.29), *offsets]
+        key = read_column_key(numbered)
+        assert key["grid_x"] == ["1", "2", "3"] and key["marks"] == {"1/Y1": "C1", "2/Y2": "C2"}
 
     def test_text_that_is_a_schedule_column_is_not_taken_as_a_grid_label(self):
         """通り芯の記号の並びにある文字でも、符号表で柱になっている符号は通り芯にしない"""

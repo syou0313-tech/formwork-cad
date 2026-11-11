@@ -8,7 +8,7 @@ const number = (value: unknown) => typeof value === 'number' && Number.isFinite(
 const basis = (value: unknown) => value === 'design' ? '構造寸法（設計）' : value === 'shop' ? '施工・増打寸法' : '基準不明';
 const reference = (value: unknown) => value === 'top' ? '天端' : value === 'bottom' ? '下端' : value === 'center' ? '中心' : '基準位置不明';
 const datum = (value: unknown) => value === 'floor' ? '当該階の基準から' : value === 'global' ? '絶対標高（階基準への換算が必要）' : '標高の起点不明';
-const unresolvedLabels: Record<string, string> = { name: '符号', width: '幅', depth: '奥行・断面せい', height: '高さ', 'dimensions.basis': '構造／施工寸法の採用区分', 'level.reference': '天端／下端／中心', 'level.datum': '標高の起点', 'level.value_m': '標高の値', 'level.floor_conversion': '絶対標高から階基準への換算', variable_height: '可変高さ', 'tile.input_evidence': '分割画像間で読取候補が不一致' };
+const unresolvedLabels: Record<string, string> = { name: '符号', 'level.assumed': '高さの基準（既定値のまま。図面で確認）', 'level.special': '梁の天端（括弧つきの符号。注記の決まりで決める）', width: '幅', depth: '奥行・断面せい', height: '高さ', 'dimensions.basis': '構造／施工寸法の採用区分', 'level.reference': '天端／下端／中心', 'level.datum': '標高の起点', 'level.value_m': '標高の値', 'level.floor_conversion': '絶対標高から階基準への換算', variable_height: '可変高さ', 'tile.input_evidence': '分割画像間で読取候補が不一致' };
 
 function Evidence({ evidence, label }: { evidence: RecordValue; label: string }) {
     const level = object(evidence.level), placement = object(evidence.placement), variable = object(evidence.variable_height);

@@ -55,7 +55,7 @@ async def _page_words(
         if cached is not None:
             _word_cache.move_to_end(key)
             return cached
-    words = await run_in_threadpool(ImportPipelineService._extract_pdf_text_evidence, content, page)
+    words = await run_in_threadpool(ImportPipelineService._extract_pdf_text_evidence, content, page, True)
     async with _word_lock:
         _word_cache[key] = words
         while len(_word_cache) > _WORD_CACHE_SIZE:

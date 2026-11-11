@@ -54,6 +54,8 @@ interface PageRow {
     aiSource: string | null;
     title: string | null;
     floorLabel: string | null;
+    // 図名に階が 2 つ以上書かれている頁（1 枚に 2 つの伏図・複数の階に共通の伏図）。初期値は最初の階。人が確かめる
+    floorLabels: string[];
     // 伏図の注記（2FL=1FL+5,000）からたどれた階の高さの候補（1FL を 0 とした m）。たどれない階は null
     floorElevation: number | null;
     floorElevationNote: string | null;
@@ -307,6 +309,9 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             const p = i + 1;
             const ai = byPage.get(p);
             const prev = latestPages.current.find(r => r.page === p);
+            // 新しい判定が届かなかった時（失敗・停止）は、いま表示している頁をそのまま残す
+            // （前回の判定の控えを表示していた場合に、70 頁ぶんの仕分けを白紙に戻さない）
+            if (aiPages === null && prev) return prev;
             const kept = prev?.touched ? prev : null;   // 人が直した頁だけ、前の値を残す
             const floorLabel: string | null = ai?.floor_label ?? null;
             // 伏図の階: 図面の階の表記（2階・R階）に合う案件の階を最初から入れる。合う階が無い時は未選択
@@ -321,6 +326,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 aiSource: ai?.source ?? null,
                 title: ai?.title ?? null,
                 floorLabel,
+                floorLabels: Array.isArray(ai?.floor_labels) ? ai.floor_labels.filter((v: unknown) => typeof v === 'string') : [],
                 floorElevation: typeof ai?.floor_elevation === 'number' ? ai.floor_elevation : null,
                 floorElevationNote: ai?.floor_elevation_note ?? null,
                 confidence: ai?.confidence ?? null,
@@ -662,6 +668,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                             </div>
                                             {p.title && (
                                                 <div className="text-[11px] text-gray-300 truncate" title={p.title}>{p.title}</div>
+                                            )}
+                                            {p.role === 'FLOOR_PLAN' && p.floorLabels.length > 1 && (
+                                                <div className="text-[11px] text-amber-300"
+                                                    title="1 枚に複数の階が書かれた図面です。取り込む階を確かめてください">
+                                                    図名に階が複数（{p.floorLabels.join('・')}）
+                                                </div>
                                             )}
                                             <select
                                                 aria-label={`p${p.page} の役割`}

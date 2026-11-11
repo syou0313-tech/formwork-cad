@@ -24,8 +24,14 @@ class BatchImportService:
     @staticmethod
     async def read_column_key_page(
         db: AsyncSession, project_id: UUID, content: bytes, page_no: int, drawing_id: UUID | None,
+        merge: bool = False,
     ) -> dict:
-        """柱の符号の図 1 頁を読み、案件の設定 column_marks に保存する。戻り値は頁ごとの結果の欄"""
+        """柱の符号の図 1 頁を読み、案件の設定 column_marks に保存する。戻り値は頁ごとの結果の欄
+
+        merge: 同じ一括取込の 2 枚目以降（柱の符号の図が階ごと・左右に分かれている図面）。前の頁の結果に足す。
+               同じ交点に違う符号がある時は、その交点を外して件数に出す（どちらが正しいか決められない）。
+               1 枚目は置き換える（前に読んだ別の図面の符号を残さない）。
+        """
         import asyncio
 
         from sqlalchemy import select
@@ -36,8 +42,9 @@ class BatchImportService:
         from src.services.drawing_text_reading import read_column_key
         from src.services.import_pipeline_service import ImportPipelineService
         from src.services.label_anchored_extraction_service import schedule_types_by_symbol
+        from src.services.member_schedule_service import normalize_symbol
 
-        words = await asyncio.to_thread(ImportPipelineService._extract_pdf_text_evidence, content, page_no)
+        words = await asyncio.to_thread(ImportPipelineService._extract_pdf_text_evidence, content, page_no, True)
         rows = (await db.execute(
             select(MemberSchedule).where(MemberSchedule.project_id == project_id))).scalars().all()
         key = read_column_key(words, schedule_types_by_symbol(rows))
@@ -52,12 +59,26 @@ class BatchImportService:
             # 取込の途中で承認（確定）された案件は変えない（伏図の頁と同じ扱い。文は共通のものを使う）
             await db.rollback()
             await ImportPipelineService._assert_not_approved(db, project_id)
+        marks, pages = dict(key["marks"]), [page_no]
+        grid_x, grid_y = list(key["grid_x"]), list(key["grid_y"])
+        previous = (project.settings or {}).get("column_marks") if merge else None
+        if isinstance(previous, dict) and isinstance(previous.get("marks"), dict):
+            marks = dict(previous["marks"])
+            for at, symbol in key["marks"].items():
+                if at in marks and normalize_symbol(marks[at]) != normalize_symbol(symbol):
+                    key["conflicts"].append({"at": at, "symbols": sorted({marks[at], symbol})})
+                    marks.pop(at)
+                elif not any(conflict["at"] == at for conflict in key["conflicts"]):
+                    marks[at] = symbol
+            pages = [*(previous.get("pages") or [previous.get("page")]), page_no]
+            grid_x = [*previous.get("grid_x", []), *(label for label in grid_x if label not in previous.get("grid_x", []))]
+            grid_y = [*previous.get("grid_y", []), *(label for label in grid_y if label not in previous.get("grid_y", []))]
         project.settings = {**(project.settings or {}), "column_marks": {
-            "version": 1, "drawing_id": str(drawing_id) if drawing_id else None, "page": page_no,
-            "marks": key["marks"], "grid_x": key["grid_x"], "grid_y": key["grid_y"]}}
+            "version": 1, "drawing_id": str(drawing_id) if drawing_id else None, "page": pages[0], "pages": pages,
+            "marks": marks, "grid_x": grid_x, "grid_y": grid_y}}
         flag_modified(project, "settings")
         await db.commit()
-        result = {"status": "done", "columns": len(key["marks"]),
+        result = {"status": "done", "columns": len(key["marks"]), "columns_total": len(marks),
                   "unassigned": key["unassigned"][:20], "conflicts": key["conflicts"][:20]}
         if key["unassigned"] or key["conflicts"]:
             names = "・".join(key["unassigned"][:10] + [c["at"] for c in key["conflicts"][:10]])
@@ -164,7 +185,7 @@ class BatchImportService:
 
         # --- 1b. 柱の符号の図（柱芯線図）: 図面の文字から、通り芯の交点ごとの柱の符号を取り出す ---
         # 伏図には柱の符号が書かれていない。断面リストの後・伏図の前に読み、伏図の柱の名前に使う。AI は使わない
-        for p in column_key_pages:
+        for key_index, p in enumerate(column_key_pages):
             page_no = int(p["page"])
             await reporter.report(
                 "PAGE_IMPORT", 5 + int(done / max(total, 1) * 70),
@@ -174,7 +195,7 @@ class BatchImportService:
             try:
                 await reporter.ensure_active()
                 entry.update(await BatchImportService.read_column_key_page(
-                    db, project_id, content, page_no, drawing_id))
+                    db, project_id, content, page_no, drawing_id, merge=key_index > 0))
                 all_warnings.extend(entry.get("warnings") or [])
             except TaskInactiveError:
                 await db.rollback()

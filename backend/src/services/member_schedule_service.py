@@ -77,6 +77,27 @@ def normalize_symbol(symbol: str) -> str:
     return re.sub(r"[\s\-‐－_・]", "", s)
 
 
+_FLOOR_RANGE = re.compile(r"^(\d{1,2})(?:F|階)?[~〜\-－](\d{1,2})(?:F|階)$")
+
+
+def split_floor_scopes(floor: str | None) -> list[str | None]:
+    """断面リストの行の「階」が複数の階を指す時に、階ごとに分ける。
+
+    「2〜4階」「2F〜4F」→ 2F・3F・4F、「2,3F」「2F・3F」→ 2F・3F。1 つの階・空・開けない書き方（「RF〜PH」など）はそのまま。
+    分けないと「2F〜4F」という 1 つの階の名前で保存され、伏図の 2F・3F・4F のどれにも引き当たらない。
+    """
+    if floor is None:
+        return [None]
+    text = re.sub(r"\s", "", unicodedata.normalize("NFKC", str(floor)).upper())
+    match = _FLOOR_RANGE.match(text)
+    if match and int(match.group(1)) < int(match.group(2)) <= int(match.group(1)) + 60:
+        return [f"{number}F" for number in range(int(match.group(1)), int(match.group(2)) + 1)]
+    parts = [part for part in re.split(r"[,、・/／]", text) if part]
+    if len(parts) > 1 and all(re.fullmatch(r"(?:B|M|PH)?\d{1,2}(?:F|階)?|R(?:F|階)?|PH(?:F|階)?", part) for part in parts):
+        return [part.replace("階", "F") if part.endswith(("F", "階")) else f"{part}F" for part in parts]
+    return [floor]
+
+
 def normalize_floor_scope(scope: str | None) -> str:
     """階スコープの正規化: 全角→半角・大文字化・空白除去。空なら「共通」。
 
@@ -169,6 +190,13 @@ class MemberScheduleService:
         後から出た方は保存せずに case_collisions で返す（呼び出し側が人へ知らせる）。
         戻り値: saved / skipped_manual / steel（鉄骨として保存した行数）/ floors（保存した階の一覧）/ case_collisions。
         """
+        # 複数の階にまたがる行（「2〜4階」）は、階ごとの行にしてから保存する
+        schedules = [
+            {**s, "floor": floor, "floor_scope": None} if len(floors) > 1 else s
+            for s in schedules
+            for floors in [split_floor_scopes(s.get("floor_scope") or s.get("floor"))]
+            for floor in floors
+        ]
         # 全行の入力を先に検証し、途中の不正値で先行行だけを書き換えない。
         dimensions = [
             (_dimension_m(s.get("width_mm"), f"schedules[{i}].width_mm"),

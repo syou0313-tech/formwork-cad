@@ -122,15 +122,8 @@ class RegionAI(FakeAI):
                 "walls": regions.get("walls") or []}
 
 
-def default_note(text):
-    """高さの基準を既定値で入れた部材に残る申し送り"""
-    return f"高さの基準は既定値です（{text}）。図面で確かめてください"
-
-
-COLUMN_NOTE = default_note("柱は、階の床から立ち上がる")
-WALL_NOTE_TEXT = default_note("壁は、階の床から立ち上がる")
-SLAB_NOTE = default_note("床板の天端は、階の床の高さ")
-BEAM_NOTE = default_note("梁の天端は、階の床の高さ")
+# 高さの基準を既定値で入れた部材に残る印（読取確認が「高さの基準は既定値です」と表示する）
+COLUMN_NOTE = WALL_NOTE_TEXT = SLAB_NOTE = BEAM_NOTE = "level.assumed"
 
 
 def png():
@@ -381,8 +374,10 @@ class TestExtract:
 
     async def test_scale_that_cannot_be_determined_fails_the_page(self):
         words = [w for w in plan_words() if "," not in w["text"]]
-        result = await _extract(FakeAI(), words=words)
+        ai = FakeAI()
+        result = await _extract(ai, words=words)
         assert result["success"] is False and result["error_code"] == "E_LABEL_READING_SCALE"
+        assert ai.layout_calls == 1 and ai.label_calls == [], "縮尺を決められない頁で、符号の読取の費用をかけない"
 
 
 FAR_FROM_B1 = {"t": "BEM", "d": "X", "a": [0.3, 0.2], "b": [0.5, 0.2]}      # 符号 b1 の文字（y=0.66）から遠い梁
@@ -814,7 +809,7 @@ class TestBeamTopFromNotes:
         result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words), floor_name="2F")
         beam = next(m for m in result["members"] if m["name"] == "b1")
         assert "level" not in beam["input_evidence"]
-        assert beam["input_evidence"]["unresolved_fields"] == ["梁の天端は、括弧つきの符号の決まり（注記）によります"]
+        assert beam["input_evidence"]["unresolved_fields"] == ["level.special"], "既定の印（level.assumed）は付かない"
         reading = result["label_reading"]
         assert (reading["beam_tops_special"], reading["beam_tops_from_notes"]) == (1, 1)
 
@@ -1019,14 +1014,15 @@ class TestPipelineUsesLabelReading:
                     word("C1", 112, Y1_PX - 8), word("SC1", 512, Y1_PX - 8), word("C1", 112, Y2_PX - 8),
                     word("柱芯線図", 500, 780)]
         monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
-                            staticmethod(lambda data, page: key_page if page == 49 else plan_words()))
+                            staticmethod(lambda data, page, *rest: key_page if page == 49 else plan_words()))
 
         entry = await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
-        assert entry == {"status": "done", "columns": 3, "unassigned": [], "conflicts": []}
+        assert entry == {"status": "done", "columns": 3, "columns_total": 3, "unassigned": [], "conflicts": []}
         await async_db_session.refresh(project)
         assert project.settings["structure_type"] == "rahmen", "ほかの設定は残す"
         assert project.settings["column_marks"] == {
-            "version": 1, "drawing_id": None, "page": 49, "grid_x": ["X1", "X2", "X3"], "grid_y": ["Y2", "Y1"],
+            "version": 1, "drawing_id": None, "page": 49, "pages": [49],
+            "grid_x": ["X1", "X2", "X3"], "grid_y": ["Y2", "Y1"],
             "marks": {"X1/Y1": "C1", "X3/Y1": "SC1", "X1/Y2": "C1"}}
 
         result = await ImportPipelineService.run_import_pipeline(
@@ -1044,12 +1040,54 @@ class TestPipelineUsesLabelReading:
         girder = next(m for m in rows if m.name == "G1")
         assert (girder.relative_x, girder.relative_y) == (4.2, 0.0), "アンカーは残った柱（X1-Y1）"
 
+    async def test_second_column_key_page_adds_to_the_first_and_conflicts_are_dropped(
+            self, async_db_session, test_organization, test_user, monkeypatch):
+        """柱の符号の図が 2 枚（左右に分かれた図など）。2 枚目は 1 枚目に足す。同じ交点に違う符号があれば外す"""
+        from src.services.batch_import_service import BatchImportService
+
+        pid, _ = await self._project(async_db_session, test_organization, test_user)
+        grid = [word("X1", 100, 700), word("X2", 300, 700), word("X3", 500, 700), word("Y1", 40, Y1_PX), word("Y2", 40, Y2_PX)]
+        first = grid + [word("C1", 112, Y1_PX - 8), word("C2", 312, Y1_PX - 8)]
+        second = grid + [word("C3", 512, Y1_PX - 8), word("C9", 112, Y1_PX - 8), word("C2", 312, Y1_PX - 8)]
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
+                            staticmethod(lambda data, page, *rest: first if page == 49 else second))
+        await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
+        entry = await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 50, None, merge=True)
+        assert entry["columns_total"] == 2 and entry["conflicts"] == [{"at": "X1/Y1", "symbols": ["C1", "C9"]}]
+        assert entry["warnings"][0]["code"] == "W_COLUMN_KEY_PARTIAL"
+        stored = (await async_db_session.execute(select(Project.settings).where(Project.id == pid))).scalar_one()
+        assert stored["column_marks"]["marks"] == {"X2/Y1": "C2", "X3/Y1": "C3"}, "食い違った交点（X1/Y1）は入れない"
+        assert stored["column_marks"]["pages"] == [49, 50]
+        # 次の一括取込の 1 枚目は置き換える（前に読んだ図面の符号を残さない）
+        await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 50, None)
+        stored = (await async_db_session.execute(select(Project.settings).where(Project.id == pid))).scalar_one()
+        assert stored["column_marks"]["marks"] == {"X3/Y1": "C3", "X1/Y1": "C9", "X2/Y1": "C2"}
+        assert stored["column_marks"]["pages"] == [50]
+
+    async def test_schedule_row_for_several_floors_is_saved_for_each_floor(
+            self, async_db_session, test_organization, test_user):
+        """断面リストの行が複数の階にまたがる時（2〜4階）。階ごとの行にして、伏図の階から引き当たるようにする"""
+        from src.db.models import MemberSchedule
+        from src.services.member_schedule_service import split_floor_scopes
+
+        assert split_floor_scopes("2〜4階") == ["2F", "3F", "4F"] and split_floor_scopes("2,3F") == ["2F", "3F"]
+        assert split_floor_scopes("2F") == ["2F"] and split_floor_scopes(None) == [None]
+        assert split_floor_scopes("RF〜PH") == ["RF〜PH"], "開けない書き方はそのまま（引き当たらない符号として警告に出る）"
+        pid, _ = await self._project(async_db_session, test_organization, test_user)
+        stats = await MemberScheduleService.save_extracted(async_db_session, pid, [
+            {"symbol": "C7", "list_title": "柱リスト", "member_type": "COL", "material": "RC", "floor": "2〜4階",
+             "width_mm": 900, "depth_mm": 900}], source_page=50)
+        rows = (await async_db_session.execute(
+            select(MemberSchedule).where(MemberSchedule.project_id == pid, MemberSchedule.symbol == "C7"))).scalars().all()
+        assert sorted(r.floor_scope for r in rows) == ["2F", "3F", "4F"] and stats["saved"] == 3
+        assert {(r.width, r.depth) for r in rows} == {(0.9, 0.9)}
+
     async def test_unreadable_column_key_page_changes_nothing(
             self, async_db_session, test_organization, test_user, monkeypatch):
         from src.services.batch_import_service import BatchImportService
 
         pid, _ = await self._project(async_db_session, test_organization, test_user)
-        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence", staticmethod(lambda data, page: []))
+        monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence", staticmethod(lambda data, page, *rest: []))
         entry = await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
         assert entry["status"] == "failed" and entry["errors"][0]["code"] == "E_COLUMN_KEY_UNREADABLE"
         assert "スキャン" in entry["errors"][0]["message"] or "文字" in entry["errors"][0]["message"]
@@ -1069,7 +1107,7 @@ class TestPipelineUsesLabelReading:
         key_page = [word("X1", 100, 700), word("X2", 300, 700), word("Y1", 40, Y1_PX), word("Y2", 40, Y2_PX),
                     word("C1", 112, Y1_PX - 8)]
         monkeypatch.setattr(ImportPipelineService, "_extract_pdf_text_evidence",
-                            staticmethod(lambda data, page: key_page))
+                            staticmethod(lambda data, page, *rest: key_page))
         with pytest.raises(ConflictError):
             await BatchImportService.read_column_key_page(async_db_session, pid, b"%PDF-synthetic", 49, None)
         await async_db_session.rollback()
