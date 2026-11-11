@@ -1,0 +1,204 @@
+"""型枠の区分（面ごと）で内訳の行を分ける（2026-11-11・計画の追記 2 の確認 3-5）。実際の計算の保存値で確かめる。
+
+面積の計算は変えない。採用済みの面積（部材ごとに 0.01㎡ に丸め済み）を、区分ごとの行へ入れるだけ。
+期待値は、この試験の中で保存値（部材の採用済みの面積・根拠に保存された底受けの面積）を SQL で読み、
+区分の部品（face_classes）を使わずに作る。
+
+確かめること:
+  - 足した区分も決まりも無い案件は、今までと同じ行・同じ合計（在来型枠の合計＝全体の合計）
+  - 底面の決まりを入れると、底面の分（保存済みの底受けを 0.01㎡ に丸めた値）だけが底面の区分の行へ移る
+  - 区分で分けても、行の合計は部材の採用済みの面積の合計と変わらない
+  - 部材ごとの指定は決まりより強い
+  - 人が数量を固定した部材は分けない（件数を出す）
+  - 承認の時の係数が掛かった後も、分けた分の和は採用済みの面積
+"""
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+
+from src.db.models import Floor, Member, Project
+from src.services.estimation_service import EstimationService
+from src.services.quantity_read_service import QuantityReadService
+from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
+from src.utils.jis_round import jis_round
+
+DECK = {"code": "FERRO_DECK", "name": "フェローデッキ", "total": "separate"}
+DECORATIVE = {"code": "DECORATIVE", "name": "化粧打放型枠", "total": "conventional"}
+BOTTOM_RULE = {"id": "r1", "face": "bottom", "class": "FERRO_DECK", "types": ["SLB", "GIR"]}
+
+
+async def _calculated_project(db, user, organization, settings=None, **member_extra):
+    """離して置いた梁・床板・柱（互いに接しない）。実際の立体計算と積算式で数量を保存する"""
+    project = Project(id=uuid4(), name="面ごとの区分", created_by=user.id, organization_id=organization.id,
+                      settings=settings)
+    floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=0)
+    members = {
+        # 梁 5.0 × 0.4 × 0.6（底面 5.0 × 0.4 = 2.00㎡）
+        "beam": Member(id=uuid4(), floor_id=floor.id, name="G1", type="GIR", width=5, depth=.4, height=.6,
+                       pos_x=0, pos_y=0, pos_z=3, **member_extra.get("beam", {})),
+        # 床板 4.0 × 3.0 × 0.15（底面 12.00㎡）
+        "slab": Member(id=uuid4(), floor_id=floor.id, name="S15", type="SLB", width=4, depth=3, height=.15,
+                       pos_x=20, pos_y=0, pos_z=3, **member_extra.get("slab", {})),
+        # 柱 0.6 × 0.6 × 3.0（底面なし）
+        "column": Member(id=uuid4(), floor_id=floor.id, name="C1", type="COL", width=.6, depth=.6, height=3,
+                         pos_x=40, pos_y=0, pos_z=1.5, **member_extra.get("column", {})),
+    }
+    db.add_all([project, floor, *members.values()])
+    await db.commit()
+    ids = {name: str(member.id) for name, member in members.items()}
+    await Spatial.generate_polygons_from_params(db, project.id)
+    await Spatial.run_optimized_pipeline(db, project.id)
+    await EstimationService.calculate_project(db, project.id)
+    await db.commit()
+    return project.id, ids
+
+
+async def _saved(db, project_id):
+    """保存値を SQL で読む（区分の部品を使わない）。部材 ID → (採用済みの面積, 底受けの面積)"""
+    rows = (await db.execute(text("""
+        SELECT m.id::text AS id, m.type, m.is_locked, m.formwork_area, m.formwork_area_sfcgal,
+               (SELECT r.input_values -> 'bottom_formwork' ->> 'net_area_m2' FROM calculation_reasons r
+                 WHERE r.member_id = m.id AND r.calculation_type = 'formwork_b'
+                 ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS bottom_b,
+               (SELECT r.input_values -> 'bottom_formwork' ->> 'net_area_m2' FROM calculation_reasons r
+                 WHERE r.member_id = m.id AND r.calculation_type = 'formwork'
+                 ORDER BY r.created_at DESC, r.id DESC LIMIT 1) AS bottom_a
+        FROM members m JOIN floors f ON f.id = m.floor_id WHERE f.project_id = :pid
+    """), {"pid": project_id})).fetchall()
+    out = {}
+    for row in rows:
+        geometry = row.formwork_area_sfcgal is not None and not row.is_locked
+        adopted = jis_round(row.formwork_area_sfcgal if geometry else row.formwork_area, 2)
+        bottom = row.bottom_b if geometry else row.bottom_a
+        out[row.id] = (adopted, None if bottom is None else float(bottom))
+    return out
+
+
+def _class_areas(summary):
+    return {item["code"]: item["formwork_area"] for item in summary["by_class"]}
+
+
+def _rows_for(summary, member_id):
+    return sorted((row["formwork_type"], row["formwork_area"]) for row in summary["by_breakdown"]
+                  if member_id in row["member_ids"])
+
+
+async def _set_settings(db, project_id, settings):
+    project = await db.get(Project, project_id)
+    project.settings = settings
+    await db.commit()
+
+
+async def test_project_without_classes_keeps_todays_rows_and_totals(async_db_session, test_organization, test_user):
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization)
+    saved = await _saved(db, pid)
+    # 底受けの面積は、形から決まる値（独立の期待値）
+    assert saved[ids["beam"]][1] == pytest.approx(2.0, abs=1e-6)
+    assert saved[ids["slab"]][1] == pytest.approx(12.0, abs=1e-6)
+    assert saved[ids["column"]][1] == pytest.approx(0.0, abs=1e-6)
+
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    total = jis_round(sum(area for area, _ in saved.values()), 2)
+    assert summary["total_formwork"] == total
+    assert {row["formwork_type"] for row in summary["by_breakdown"]} == {"NORMAL"}
+    assert sum(len(row["member_ids"]) for row in summary["by_breakdown"]) == 3      # 1 部材 1 行
+    assert summary["by_class"] == [{"code": "NORMAL", "name": "普通型枠", "total": "conventional",
+                                    "formwork_area": total, "count": 3}]
+    assert summary["separate_classes"] == [] and summary["conventional_total"] == total
+    assert summary["face_classes"] == {"split_members": 0, "unsplit_members": 0, "unsplit_member_ids": [],
+                                       "undecided_rule_members": 0, "notes": []}
+    assert [item["label"] for item in summary["by_classification"]] == ["普通型枠 地上部"]
+
+
+async def test_bottom_rule_moves_only_the_bottom_part_and_keeps_the_total(
+        async_db_session, test_organization, test_user):
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization)
+    before = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    await _set_settings(db, pid, {"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]})
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    saved = await _saved(db, pid)
+
+    # 独立の期待値: 底面の分＝保存済みの底受けを 0.01㎡ に丸めた値、側面の分＝採用済みの面積 − 底面の分
+    beam_area, slab_area, column_area = (saved[ids[name]][0] for name in ("beam", "slab", "column"))
+    assert _rows_for(summary, ids["beam"]) == [("FERRO_DECK", 2.0), ("NORMAL", jis_round(beam_area - 2.0, 2))]
+    assert beam_area > 2.0
+    slab_side = jis_round(slab_area - 12.0, 2)
+    assert _rows_for(summary, ids["slab"]) == sorted(
+        [("FERRO_DECK", 12.0)] + ([("NORMAL", slab_side)] if slab_side > 0 else []))
+    assert _rows_for(summary, ids["column"]) == [("NORMAL", column_area)]     # 決まりの種類に無い部材はそのまま
+
+    # 区分で分けても、行の合計・全体の合計は変わらない
+    total = jis_round(beam_area + slab_area + column_area, 2)
+    assert summary["total_formwork"] == before["total_formwork"] == total
+    assert jis_round(sum(row["formwork_area"] for row in summary["by_breakdown"]), 2) == total
+    assert jis_round(sum(item["formwork_area"] for item in summary["by_classification"]), 2) == total
+    # 区分ごとの合計と、在来型枠の合計（＝全体 − 別の行にする区分）
+    assert _class_areas(summary) == {"NORMAL": jis_round(total - 14.0, 2), "FERRO_DECK": 14.0}
+    assert summary["separate_classes"] == [{"code": "FERRO_DECK", "name": "フェローデッキ", "total": "separate",
+                                            "formwork_area": 14.0, "count": 2}]
+    assert summary["conventional_total"] == jis_round(total - 14.0, 2)
+    assert summary["face_classes"]["split_members"] == 2      # 梁と床板（柱は決まりが当たらない）
+    assert summary["face_classes"]["unsplit_members"] == 0
+    # 体積は面で分けない（合計が変わらない）
+    assert summary["total_concrete"] == before["total_concrete"]
+    assert jis_round(sum(row["concrete_volume"] for row in summary["by_breakdown"]), 3) == before["total_concrete"]
+    # 行の名前と単価のキーは区分ごと（足した区分はほかの区分の単価へ落ちない）
+    deck_rows = [row for row in summary["by_breakdown"] if row["formwork_type"] == "FERRO_DECK"]
+    assert {row["class_label"] for row in deck_rows} == {"フェローデッキ 地上部"}
+    assert all(row["item_key"].startswith("CORE:FERRO_DECK:ABOVE_GROUND:") for row in deck_rows)
+    assert all(all(key.startswith("CORE:FERRO_DECK:") for key in row["item_key_candidates"]) for row in deck_rows)
+    assert "フェローデッキ 地上部" in [item["label"] for item in summary["by_classification"]]
+    assert summary["face_classes"]["notes"][0].startswith("型枠の区分（足したもの）: フェローデッキ（別の行にする）")
+
+
+async def test_member_choice_beats_the_rule(async_db_session, test_organization, test_user):
+    db = async_db_session
+    pid, ids = await _calculated_project(
+        db, test_user, test_organization,
+        settings={"formwork_classes": [DECK, DECORATIVE], "face_class_rules": [BOTTOM_RULE]},
+        beam={"bottom_class": "DECORATIVE", "side_class": "DECORATIVE"}, slab={"bottom_class": "NORMAL"})
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    saved = await _saved(db, pid)
+    # 梁: 側面も底面も部材の指定（同じ区分なので分かれない）
+    assert _rows_for(summary, ids["beam"]) == [("DECORATIVE", saved[ids["beam"]][0])]
+    # 床板: 底面の指定が「普通」＝側面と同じなので、決まり（フェローデッキ）は効かない
+    assert _rows_for(summary, ids["slab"]) == [("NORMAL", saved[ids["slab"]][0])]
+    assert "FERRO_DECK" not in _class_areas(summary)
+    # 化粧打放は在来型枠の合計に入る区分
+    assert summary["separate_classes"] == [] and summary["conventional_total"] == summary["total_formwork"]
+
+
+async def test_locked_member_is_not_split_and_is_counted(async_db_session, test_organization, test_user):
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization)
+    # 人が数量を固定した梁（固定した総量からは底面を推し量らない）
+    await db.execute(text("UPDATE members SET is_locked = true, formwork_area = 9.99 WHERE id = :id"),
+                     {"id": ids["beam"]})
+    await db.commit()
+    await _set_settings(db, pid, {"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]})
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    assert _rows_for(summary, ids["beam"]) == [("NORMAL", 9.99)]
+    assert summary["face_classes"]["unsplit_members"] == 1
+    assert summary["face_classes"]["unsplit_member_ids"] == [ids["beam"]]
+    assert any("分けていない部材: 1 件" in note for note in summary["face_classes"]["notes"])
+    assert jis_round(sum(row["formwork_area"] for row in summary["by_breakdown"]), 2) == summary["total_formwork"]
+
+
+async def test_split_follows_the_approval_factor(async_db_session, test_organization, test_user):
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization,
+                                         settings={"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]})
+    unscaled = await _saved(db, pid)
+    await Spatial.apply_approval_lock(db, pid, 1.1)
+    project = await db.get(Project, pid)
+    project.settings = {**project.settings, "status": "approved", "safety_factor": 1.1}
+    await db.commit()
+    summary = (await QuantityReadService.read_project_quantities(db, pid))["summary"]
+    beam_scaled = jis_round(unscaled[ids["beam"]][0] * 1.1, 2)
+    # 底面の分も同じ係数（2.00 × 1.1 = 2.20）。和は、係数の掛かった採用済みの面積
+    assert _rows_for(summary, ids["beam"]) == [("FERRO_DECK", 2.2), ("NORMAL", jis_round(beam_scaled - 2.2, 2))]
+    assert jis_round(sum(row["formwork_area"] for row in summary["by_breakdown"]), 2) == summary["total_formwork"]
+    assert summary["face_classes"]["unsplit_members"] == 0

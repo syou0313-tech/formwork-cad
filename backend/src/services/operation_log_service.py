@@ -231,6 +231,8 @@ MEMBER_AUDIT_FIELDS = (
     # 集計から外す）のに監査対象から漏れており、変更が記録されないだけでなく
     # undo が「元に戻しました」と言いながらこの列を戻していなかった
     "bottom_face_policy",
+    # 面ごとの型枠の区分（2026-11-11）。面積は変えないが、内訳のどの行へ入るか＝金額に効く
+    "side_class", "bottom_class",
 )
 
 OPENING_AUDIT_FIELDS = ("name", "type", "width", "height", "offset_x", "offset_z",

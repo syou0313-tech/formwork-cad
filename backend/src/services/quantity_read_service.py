@@ -103,7 +103,9 @@ _MEMBERS_SQL = text("""
            m.concrete_volume,
            m.properties, m.ai_extracted, m.is_confirmed,
            m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
-           m.bottom_face_policy, m.source_drawing_id, m.source_page, m.source_bbox
+           m.bottom_face_policy, m.source_drawing_id, m.source_page, m.source_bbox,
+           -- 面ごとの区分（2026-11-11）。内訳の行を組む所（build_breakdown_rows）が読む
+           m.side_class, m.bottom_class
     FROM members m
     JOIN floors f ON m.floor_id = f.id
     WHERE f.project_id = :pid

@@ -36,7 +36,7 @@ from src.db.models import (
 )
 from src.services.member_input_review import build_input_status
 from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
-from src.services import plan_vertical_members
+from src.services import face_classes, plan_vertical_members
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -209,6 +209,9 @@ class MemberResponse(BaseModel):
     bottom_face_policy: str | None = None
     formwork_type: str | None = None
     location_type: str | None = None
+    # 面ごとの型枠の区分（部材ごとの指定。None＝指定なし・2026-11-11）
+    side_class: str | None = None
+    bottom_class: str | None = None
     # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
     # プロジェクト読込時点で持っておく（照合パネルが部材ごとに再取得しないで済む）
     source_drawing_id: UUID | None = None
@@ -531,6 +534,8 @@ async def get_project(
                         bottom_face_policy=m.bottom_face_policy,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
+                        side_class=m.side_class,
+                        bottom_class=m.bottom_class,
                         source_drawing_id=m.source_drawing_id,
                         source_page=m.source_page,
                         source_bbox=m.source_bbox,
@@ -663,10 +668,13 @@ async def update_project(
         # 取込が残した「伏図の柱・壁の階」の候補は、画面から書き換えない
         # （画面が持っている古い写しで、取込が後から書いた候補を上書きしない）
         decided_key = plan_vertical_members.SUGGESTION_KEY
-        if decided_key in before:
-            merged[decided_key] = before[decided_key]
-        else:
-            merged.pop(decided_key, None)
+        # 型枠の区分の一覧と決まり（2026-11-11）は、専用の入口（PUT /projects/{id}/face-classes）からだけ書く。
+        # 画面のあちこちが設定の全体を送り返すので、古い写しで一覧や決まりが黙って戻らないようにする
+        for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES):
+            if protected_key in before:
+                merged[protected_key] = before[protected_key]
+            else:
+                merged.pop(protected_key, None)
         project.settings = merged
         stale_reason = stale_reason_for_settings(before, project.settings)
 
@@ -787,6 +795,8 @@ async def update_project(
                         bottom_face_policy=m.bottom_face_policy,
                         formwork_type=m.formwork_type.value if m.formwork_type else None,
                         location_type=m.location_type.value if m.location_type else None,
+                        side_class=m.side_class,
+                        bottom_class=m.bottom_class,
                         source_drawing_id=m.source_drawing_id,
                         source_page=m.source_page,
                         source_bbox=m.source_bbox,

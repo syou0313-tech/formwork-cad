@@ -32,6 +32,7 @@ from src.services.breakdown_axes import (
     row_group_key,
     row_sort_key,
 )
+from src.services.face_classes import load_context as load_face_context
 from src.services.calculation_constants import (
     CONNECTION_THRESHOLD,
     FOUNDATION_BEAM_COLUMN_THROUGH,
@@ -395,9 +396,11 @@ def build_breakdown_rows(
     出力側でもう一度集計し直すと、画面と Excel で数字が食い違う。
 
     ## 総量は動かない
-    1部材は必ず1行にだけ入る（`row_group_key` は全部材に対して一意に決まる）。
-    軸を増やしても行が細かく割れるだけで、採用値の合計は変わらない。
+    1部材の採用値は、区分ごとの分（側面の分・底面の分）に分かれて、最大 2 行に入る
+    （面ごとの区分・2026-11-11。底面の区分が側面と同じ部材は今までどおり 1 行）。
+    分けた分の和は必ずその部材の採用値なので、軸を増やしても採用値の合計は変わらない。
     `tests/test_internal_breakdown_export.py::test_row_quantities_sum_to_total` が固定。
+    行の count は「その行に面積が入っている部材の数」（2 行に分かれた部材は両方で数える）。
 
     ## 軸を足す側へ
     この関数は直さない。`breakdown_axes.py` の
@@ -415,6 +418,7 @@ def build_breakdown_rows(
         行の list（内訳書に並べる順）。各行は軸・ラベル・数量・member_ids・単価キーを持つ
     """
     grouped: dict[tuple, dict] = {}
+    face = (context or {}).get("face")
     for r in results:
         if r.member_type in excluded_types:
             continue
@@ -424,32 +428,39 @@ def build_breakdown_rows(
             continue
         fw_sum, cv_sum = adopted[0], adopted[1]
 
-        axes = axes_for_member(
-            member_by_id.get(r.member_id),
-            formwork_type=r.formwork_type,
-            location_type=r.location_type,
-            member_type=r.member_type,
-            context=context,
-        )
-        key = row_group_key(axes)
-        row = grouped.get(key)
-        if row is None:
-            row = {
-                **axes,
-                "count": 0,
-                "formwork_area": 0.0,
-                "concrete_volume": 0.0,
-                "member_ids": [],
-                # 単価キー（現行の全軸）と、旧キーへ落ちる候補列。
-                # 候補の順に引いて最初に当たった単価を使う（unit_price 側で解決）
-                "item_key": core_item_key(axes),
-                "item_key_candidates": core_item_key_candidates(axes),
-            }
-            grouped[key] = row
-        row["count"] += 1
-        row["formwork_area"] += fw_sum
-        row["concrete_volume"] += cv_sum
-        row["member_ids"].append(str(r.member_id))
+        member_row = member_by_id.get(r.member_id)
+        if face is None or member_row is None:
+            parts = [{"class": r.formwork_type, "area": fw_sum, "volume": cv_sum}]
+        else:
+            # 面ごとの区分（face_classes）。底面の区分が側面と違う部材だけ 2 つの分に分かれる
+            parts = face.parts(member_row, r.formwork_type, adopted)
+        for part in parts:
+            axes = axes_for_member(
+                member_row,
+                formwork_type=part["class"],
+                location_type=r.location_type,
+                member_type=r.member_type,
+                context=context,
+            )
+            key = row_group_key(axes)
+            row = grouped.get(key)
+            if row is None:
+                row = {
+                    **axes,
+                    "count": 0,
+                    "formwork_area": 0.0,
+                    "concrete_volume": 0.0,
+                    "member_ids": [],
+                    # 単価キー（現行の全軸）と、旧キーへ落ちる候補列。
+                    # 候補の順に引いて最初に当たった単価を使う（unit_price 側で解決）
+                    "item_key": core_item_key(axes),
+                    "item_key_candidates": core_item_key_candidates(axes),
+                }
+                grouped[key] = row
+            row["count"] += 1
+            row["formwork_area"] += part["area"]
+            row["concrete_volume"] += part["volume"]
+            row["member_ids"].append(str(r.member_id))
 
     rows = sorted(grouped.values(), key=row_sort_key)
     for row in rows:
@@ -476,7 +487,8 @@ def rollup_classification(rows: list[dict]) -> list[dict]:
             item = {
                 "formwork_type": row["formwork_type"],
                 "location_type": row["location_type"],
-                "label": _classification_label(*ck),
+                # 行が持つ区分の名前を使う（案件で足した区分は、名前が行にしか無い）
+                "label": row.get("class_label") or _classification_label(*ck),
                 "count": 0,
                 "formwork_area": 0.0,
                 "concrete_volume": 0.0,
@@ -493,6 +505,32 @@ def rollup_classification(rows: list[dict]) -> list[dict]:
         item = merged[ck]
         item["formwork_area"] = jis_round(item["formwork_area"], 2)
         item["concrete_volume"] = jis_round(item["concrete_volume"], 3)
+        out.append(item)
+    return out
+
+
+def rollup_classes(rows: list[dict], catalog_order: list[str] | None = None) -> list[dict]:
+    """内訳書の行を、型枠の区分ごとに畳む（面ごとの区分・2026-11-11）
+
+    「在来型枠の合計」と「別の行にする区分ごとの合計」を分けて出すための材料。必ず行から畳む。
+    count は、その区分に面積が入っている部材の数（同じ部材を 2 回数えない）。
+    """
+    merged: dict[str, dict] = {}
+    members: dict[str, set] = {}
+    for row in rows:
+        code = row["formwork_type"]
+        item = merged.setdefault(code, {
+            "code": code, "name": row.get("class_name") or code,
+            "total": row.get("class_total") or "conventional", "formwork_area": 0.0,
+        })
+        item["formwork_area"] += row["formwork_area"]
+        members.setdefault(code, set()).update(row["member_ids"])
+    order = {code: index for index, code in enumerate(catalog_order or [])}
+    out = []
+    for code in sorted(merged, key=lambda c: (order.get(c, len(order)), c)):
+        item = merged[code]
+        item["formwork_area"] = jis_round(item["formwork_area"], 2)
+        item["count"] = len(members[code])
         out.append(item)
     return out
 
@@ -548,15 +586,22 @@ async def build_summary(
     # 内訳書の行（部位グループ × 階 × 型枠区分・2026-08-03 段階3-1）。
     # 特殊型枠7種は「特殊型枠」セクションで別掲するためコア型枠から除外する
     # （旧実装は両方に計上され、内訳書の総合計が特殊型枠分だけ過大だった）
+    # 面ごとの区分（2026-11-11）: 案件の区分の一覧・決まり・保存済みの底受けの内訳を読む（読むだけ）
+    face = await load_face_context(db, project_id)
     by_breakdown = build_breakdown_rows(
         results,
         member_by_id=member_by_id,
         adopted_by_member=adopted_by_member,
         excluded_types=SPECIAL_TYPES,
-        context=build_breakdown_context(members),
+        context={**build_breakdown_context(members), "face": face},
     )
     # 旧来の6区分は **行から畳んで作る**（別集計を書くと行と合計がずれる）
     by_classification_list = rollup_classification(by_breakdown)
+    # 区分ごとの合計も行から畳む。「別の行にする」区分の合計を、全体から引いたものが在来型枠の合計
+    by_class = rollup_classes(by_breakdown, list(face.catalog))
+    separate_classes = [item for item in by_class if item["total"] == "separate"]
+    separate_total = jis_round(sum(item["formwork_area"] for item in separate_classes), 2)
+    floor_names = {str(getattr(m, "floor_id", "")): getattr(m, "floor_name", None) or "" for m in members}
 
     # S1-C: 特殊型枠の集計
     special_formwork = [
@@ -645,6 +690,19 @@ async def build_summary(
         "additional_items": additional_items,           # 別途計上（2026-08-12 G-2）
         "total_formwork": jis_round(total_fw, 2),
         "total_concrete": jis_round(total_cv, 3),
+        # 面ごとの区分（2026-11-11）。total_formwork は今までどおり全部の合計。
+        # 「別の行にする」区分を使っていない案件では、separate_classes は空で、conventional_total は total_formwork と同じ
+        "by_class": by_class,
+        "separate_classes": separate_classes,
+        "conventional_total": jis_round(jis_round(total_fw, 2) - separate_total, 2),
+        "face_classes": {
+            "split_members": len(face.split_members),
+            "unsplit_members": len(face.unsplit_members),
+            "unsplit_member_ids": face.unsplit_members[:200],
+            "undecided_rule_members": len(face.resolver.undecided_members),
+            # 帳票の前提に印字する文（区分の一覧と決まり）。足した区分も決まりも無ければ空
+            "notes": face.notes(floor_names),
+        },
     }
 
 
@@ -704,6 +762,8 @@ class EstimationService:
                    -- 人が選んだ「底面不要」が A式だけ黙って無視される
                    -- （B式は効くため A/B が食い違う。実測で一度嵌った）
                    m.bottom_face_policy,
+                   -- 面ごとの区分（2026-11-11）。内訳の行を組む所（build_breakdown_rows）が読む
+                   m.side_class, m.bottom_class,
                    m.grid_id_x, m.grid_id_y, m.offset_x, m.offset_y, m.offset_z,
                    m.source_drawing_id, m.source_page, m.source_bbox,
                    m.ai_extracted, m.is_confirmed, m.needs_review,

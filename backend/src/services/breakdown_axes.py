@@ -81,9 +81,12 @@ LOCATION_TYPE_LABELS: dict[str, str] = {
 }
 
 
-def classification_label(formwork_type: str, location_type: str) -> str:
-    """型枠区分の組み合わせから日本語ラベルを生成（"普通型枠 地上部"）"""
-    ft = FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type)
+def classification_label(formwork_type: str, location_type: str, class_name: str | None = None) -> str:
+    """型枠区分の組み合わせから日本語ラベルを生成（"普通型枠 地上部"）
+
+    class_name: 案件で足した区分の名前（face_classes の一覧から引いたもの）。無ければ最初からある 2 つの名前
+    """
+    ft = class_name or FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type)
     lt = LOCATION_TYPE_LABELS.get(location_type, location_type)
     return f"{ft} {lt}"
 
@@ -587,7 +590,7 @@ def axes_for_member(
 
     Args:
         member_row: members×floors の1行（floor_id / floor_name / elevation / type を持つ）
-        formwork_type: NORMAL / EXPOSED（採用値と同じ出所＝FormworkResult のもの）
+        formwork_type: 区分のコード。NORMAL / EXPOSED と、案件で足した区分（面ごとの区分で決まった値）
         location_type: FOUNDATION / ABOVE_GROUND / EQUIPMENT_FOUNDATION
         member_type: 部材種別。省略時は member_row.type
         context: プロジェクト単位の前計算（build_breakdown_context の戻り値）。
@@ -598,7 +601,10 @@ def axes_for_member(
         軸として集計に使われるのは BREAKDOWN_ROW_AXES / CORE_PRICE_AXES に
         載っている名前だけで、それ以外は表示用。
     """
-    _ = context  # 現時点の軸はどれも部材1件（＋その階の列）で決まる
+    # 区分の名前と合計の扱いは、案件の区分の一覧から引く（face_classes.FaceContext。2026-11-11）。
+    # ほかの軸はどれも部材1件（＋その階の列）で決まる
+    face = (context or {}).get("face")
+    class_name = face.class_name(formwork_type) if face is not None else None
     mtype = member_type if member_type is not None else getattr(member_row, "type", None)
     part_group = part_group_for(mtype)
     floor_id = getattr(member_row, "floor_id", None)
@@ -625,7 +631,10 @@ def axes_for_member(
         "floor_name": getattr(member_row, "floor_name", None),
         "elevation": float(elevation) if elevation is not None else None,
         "part_group_label": part_group_label(part_group),
-        "class_label": classification_label(formwork_type, location_type),
+        "class_label": classification_label(formwork_type, location_type, class_name),
+        # 区分（formwork_type の軸の値＝区分のコード）の名前と、合計の扱い（在来の合計に入れる／別の行）
+        "class_name": class_name or FORMWORK_TYPE_LABELS.get(formwork_type, formwork_type),
+        "class_total": face.total_kind(formwork_type) if face is not None else "conventional",
         "support_height_m": float(story_height) if band is not None else None,
         # 区分が決まった行だけラベルを出す。未設定行は support_height_missing で
         # 別に警告するので、ここへ「階高未設定」を混ぜて品質・寸法欄を汚さない

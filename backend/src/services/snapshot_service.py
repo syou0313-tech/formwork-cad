@@ -118,6 +118,11 @@ class SnapshotService:
                         #     （フェーズ3-3 の視覚トレーサビリティ）。
                         #     数量は動かないが「どの図面のどこから読んだか」を辿る手段が消える
                         "bottom_face_policy": m.bottom_face_policy,
+                        # 面ごとの型枠の区分（2026-11-11）。区分の一覧と決まりは案件の設定にあり、
+                        # スナップショットには入らない（復元しても今の一覧のまま）。一覧に無い区分を指す
+                        # 部材は、内訳ではコードのまま「別の行」に出る（face_classes.FaceContext）
+                        "side_class": m.side_class,
+                        "bottom_class": m.bottom_class,
                         "properties": m.properties,
                         "source_drawing_id": (
                             str(m.source_drawing_id) if m.source_drawing_id else None
@@ -347,6 +352,8 @@ class SnapshotService:
                     # ただし旧スナップショットからの復元では元々これらが失われているため、
                     # 復元後に数量が動き得る事実は変わらない（下の警告で人へ伝える）
                     bottom_face_policy=m_data.get("bottom_face_policy"),
+                    side_class=m_data.get("side_class"),
+                    bottom_class=m_data.get("bottom_class"),
                     properties=m_data.get("properties"),
                     source_drawing_id=(UUID(m_data["source_drawing_id"])
                                        if m_data.get("source_drawing_id") else None),

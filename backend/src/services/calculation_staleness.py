@@ -150,6 +150,26 @@ def _is_lock_only(entry: dict) -> bool:
     return changed == {"is_locked"} and after.get("is_locked") is True
 
 
+def _is_face_class_only(entry: dict) -> bool:
+    """部材の面ごとの型枠の区分（side_class・bottom_class）だけを変えた記録か。
+
+    区分は、採用済みの面積を内訳のどの行へ入れるかだけを決める（面積は変えない。行は読むたびに今の
+    区分で組む）。要再計算を立てると、区分を 1 つ選ぶたびに「数量が古い」と出る（2026-11-11）。
+    """
+    old, new = entry.get("old_value"), entry.get("new_value")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return False
+
+    def inputs(snapshot: dict) -> dict:
+        properties = {key: value for key, value in (snapshot.get("properties") or {}).items()
+                      if key != "human_modified"}
+        return {**snapshot, "properties": properties}
+
+    before, after = inputs(old), inputs(new)
+    changed = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+    return bool(changed) and changed <= {"side_class", "bottom_class"}
+
+
 def _reason_from_entries(entries: list[dict]) -> str | None:
     """監査ログの記録から「なぜ古いのか」の短い日本語を作る
 
@@ -164,7 +184,8 @@ def _reason_from_entries(entries: list[dict]) -> str | None:
         # Enum で渡ってくる経路がある（services/ai_agent.py の ActionType）。
         # str() すると "ActionType.UPDATE" になって判定を外すので value を優先する
         action = str(getattr(raw_action, "value", raw_action) or "").upper()
-        if action in NON_MUTATING_ACTIONS or _is_lock_only(e):
+        if action in NON_MUTATING_ACTIONS or _is_lock_only(e) or (
+                table == "members" and action == "UPDATE" and _is_face_class_only(e)):
             continue
         label = f"{QUANTITY_INPUT_TABLES[table]}の{_ACTION_LABELS.get(action, '変更')}"
         if label not in labels:

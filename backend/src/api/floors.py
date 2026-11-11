@@ -302,6 +302,7 @@ async def duplicate_floor(
             integrity_message=m.integrity_message,
             rebar_size=m.rebar_size,
             formwork_type=m.formwork_type, location_type=m.location_type,
+            side_class=m.side_class, bottom_class=m.bottom_class,
             formwork_area=m.formwork_area,
             formwork_area_sfcgal=m.formwork_area_sfcgal,
             concrete_volume=m.concrete_volume,

@@ -47,6 +47,7 @@ from src.services.formwork_classification_service import (
     DEFAULT_FORMWORK_TYPE,
     FormworkClassificationService,
 )
+from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
     RESOLUTIONS_KEY, REVISION_KEY, attach_evidence_source_contexts, evidence_issues, invalidate_evidence_resolutions, invalidate_source_input,
@@ -189,6 +190,26 @@ def _resolved_location_type(member_type: str, requested: str | None) -> str:
     if requested is not None:
         return requested
     return FormworkClassificationService.location_type_for(member_type).value
+
+
+_FACE_CLASS_FIELDS = {"side_class": "側面の区分", "bottom_class": "底面の区分"}
+
+
+async def _verify_member_classes(db: AsyncSession, project_id: UUID, values: dict) -> None:
+    """面ごとの区分（side_class・bottom_class）が、この案件の区分の一覧にあること。空は「指定なし」。
+
+    一覧は案件の設定にあるので、形の検査（MemberCreate）と分けて、保存の直前に確かめる。
+    """
+    wanted = {key: value for key, value in values.items() if key in _FACE_CLASS_FIELDS and value}
+    if not wanted:
+        return
+    settings = (await db.execute(select(Project.settings).where(Project.id == project_id))).scalar_one_or_none()
+    catalog = class_catalog(settings)
+    for key, value in wanted.items():
+        try:
+            validate_member_class(value, catalog, _FACE_CLASS_FIELDS[key])
+        except FaceClassError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
 
 
 def _resolved_formwork_type(requested: str | None) -> str:
@@ -365,6 +386,16 @@ class MemberCreate(BaseModel):
             raise ValueError("寸法と位置は数値で指定してください")
         return value
 
+    @field_validator("side_class", "bottom_class", mode="before")
+    @classmethod
+    def normalize_face_class(cls, value):
+        # 空文字は「指定なし」。区分のコードの形でないものは、案件の一覧を見る前に断る
+        if value is None or value == "":
+            return None
+        if not isinstance(value, str) or not CODE_PATTERN.fullmatch(value):
+            raise ValueError("型枠の区分は、この案件の区分の一覧から選んでください")
+        return value
+
     @field_validator("properties")
     @classmethod
     def validate_calculation_properties(cls, value):
@@ -443,6 +474,11 @@ class MemberCreate(BaseModel):
     # 'include'=底面の型枠を計上する（基礎梁は既定で拾わないので、必要な部材だけ指定する。
     # 基準 第4編第2章第2節 (1)3)②）。自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
     bottom_face_policy: Literal['exclude', 'include'] | None = None
+    # 面ごとの型枠の区分（2026-11-11）。案件の区分の一覧のコード。None＝指定なし
+    # （側面は今までどおり formwork_type、底面は側面と同じ）。一覧にあるかは保存の時に確かめる。
+    # 面積は変えないので、入力の確認は外さず、要再計算の印も付けない
+    side_class: str | None = Field(default=None, max_length=32)
+    bottom_class: str | None = Field(default=None, max_length=32)
     source_drawing_id: UUID | None = None
     source_page: int | None = None
     source_bbox: list[float] | None = None
@@ -600,6 +636,9 @@ class MemberResponse(BaseModel):
     # 型枠区分（檀社長社内フォーマット用）
     formwork_type: FormworkTypeLiteral = 'NORMAL'
     location_type: LocationTypeLiteral = 'ABOVE_GROUND'
+    # 面ごとの型枠の区分（部材ごとの指定。None＝指定なし）
+    side_class: str | None = None
+    bottom_class: str | None = None
     # 図面出所（2026-07-30 フェーズ3-3 視覚トレーサビリティ）
     # 「この部材はどの図面の何頁のどこから読んだか」＋取込時のAI読取値。
     # 手入力・DXF取込は None＝辿れないことをそのまま返す
@@ -755,6 +794,8 @@ def _member_to_response(m: Member, quantity_basis=None) -> MemberResponse:
         bottom_face_policy=m.bottom_face_policy,
         formwork_type=(m.formwork_type.value if hasattr(m.formwork_type, 'value') else (m.formwork_type or 'NORMAL')),
         location_type=(m.location_type.value if hasattr(m.location_type, 'value') else (m.location_type or 'ABOVE_GROUND')),
+        side_class=m.side_class,
+        bottom_class=m.bottom_class,
         source_drawing_id=m.source_drawing_id,
         source_page=m.source_page,
         source_bbox=m.source_bbox,
@@ -887,6 +928,8 @@ async def create_member(
     floor = await verify_floor_access(db, floor_id, org_id)
     await verify_grid_refs(db, floor_id, member_in.grid_id_x, member_in.grid_id_y)
     await _verify_source(db, floor.project_id, member_in)
+    await _verify_member_classes(db, floor.project_id, {
+        "side_class": member_in.side_class, "bottom_class": member_in.bottom_class})
 
     # 人が打った値をそのまま検証する（マスター補完前）。補完後に見ると
     # 「打った 900 が補完値に置き換わって通る／メッセージが打った値と違う」が起きる
@@ -931,6 +974,8 @@ async def create_member(
         location_type=_resolved_location_type(member_in.type, member_in.location_type),
         properties=human_properties(member_in.properties),
         bottom_face_policy=member_in.bottom_face_policy,
+        side_class=member_in.side_class or None,
+        bottom_class=member_in.bottom_class or None,
         source_drawing_id=member_in.source_drawing_id,
         source_page=member_in.source_page,
         source_bbox=member_in.source_bbox,
@@ -986,6 +1031,8 @@ async def bulk_create_members(
         )
         await verify_grid_refs(db, floor_id, m_in.grid_id_x, m_in.grid_id_y)
         await _verify_source(db, floor.project_id, m_in)
+        await _verify_member_classes(db, floor.project_id, {
+            "side_class": m_in.side_class, "bottom_class": m_in.bottom_class})
         width, depth, height = (m_in.width or 0.0, m_in.depth or 0.0, m_in.height or 0.0)
 
         new_member = Member(
@@ -1010,6 +1057,8 @@ async def bulk_create_members(
             location_type=_resolved_location_type(m_in.type, m_in.location_type),
             properties=human_properties(m_in.properties),
             bottom_face_policy=m_in.bottom_face_policy,
+            side_class=m_in.side_class or None,
+            bottom_class=m_in.bottom_class or None,
             source_drawing_id=m_in.source_drawing_id,
             source_page=m_in.source_page,
             source_bbox=m_in.source_bbox,
@@ -1086,6 +1135,8 @@ async def update_member(
     # 通り芯を指す行が作れてしまう
     await verify_grid_refs(db, member.floor_id, member_in.grid_id_x, member_in.grid_id_y)
     await _verify_source(db, member.floor.project_id, member_in, member)
+    await _verify_member_classes(db, member.floor.project_id, {
+        name: getattr(member_in, name) for name in _FACE_CLASS_FIELDS if name in member_in.model_fields_set})
     quantity_basis = member.floor.project.quantity_basis
     member_project_id = member.floor.project_id
 
@@ -1217,6 +1268,11 @@ async def update_member(
     if (member_in.bottom_face_policy is not None
             and member_in.bottom_face_policy != member.bottom_face_policy):
         member.bottom_face_policy = member_in.bottom_face_policy
+
+    # 面ごとの型枠の区分。明示的に送られた時だけ反映する（null＝指定なしへ戻す）
+    for _class_field in ("side_class", "bottom_class"):
+        if _class_field in member_in.model_fields_set:
+            setattr(member, _class_field, getattr(member_in, _class_field) or None)
 
     # 部材固有の属性（階段の段数・蹴上・踏面等）。
     # None は「今回は触っていない」＝保存済みの値を残す。金額に効く入力を
@@ -1487,6 +1543,7 @@ _OUTLINE_POSITION_FIELDS = frozenset({
 _DIRECT_FIELDS = (
     "type", "name", "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z", "pos_x", "pos_y", "pos_z",
     "is_locked", "is_deleted", "formwork_type", "location_type", "bottom_face_policy",
+    "side_class", "bottom_class",
     "source_drawing_id", "source_page", "source_bbox",
 )
 _CONFLICT_MESSAGE = "他の変更と重なったため保存していません。値を確認してください"
@@ -1666,6 +1723,7 @@ async def _apply_member_patch(
         await verify_grid_refs(db, member.floor_id, effective.get("grid_id_x"), effective.get("grid_id_y"))
     if {"source_drawing_id", "source_page", "source_bbox"} & effective.keys():
         await _verify_source(db, project_id, item.changes, member)
+    await _verify_member_classes(db, project_id, effective)
     kind = str(getattr(effective.get("type", member.type), "value", effective.get("type", member.type)))
     if "type" in effective:
         _validate_dimensions(kind, *(effective.get(name, getattr(member, name)) for name in _DIMENSION_FIELDS),
@@ -2010,7 +2068,11 @@ _BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
 # NULL（=自動へ戻す）を受け付ける列。formwork_type/location_type は NOT NULL 列なので
 # None を通すと DB エラーになる＝nullable な列だけを明示的に列挙する
 _BULK_NULLABLE_ENUM_FIELDS = frozenset({"bottom_face_policy"})
-_BULK_ALLOWED_FIELDS = set(_BULK_BOOL_FIELDS) | set(_BULK_ENUM_FIELDS) | {"review_reason"}
+# 面ごとの型枠の区分（2026-11-11）。値は案件の区分の一覧のコードか null（指定なし）。
+# 一覧は案件ごとなので、ここでは形だけを見て、一覧にあるかは保存の直前に確かめる（_verify_member_classes）
+_BULK_CLASS_FIELDS = tuple(_FACE_CLASS_FIELDS)
+_BULK_ALLOWED_FIELDS = (set(_BULK_BOOL_FIELDS) | set(_BULK_ENUM_FIELDS) | set(_BULK_CLASS_FIELDS)
+                        | {"review_reason"})
 
 # 人が値を決め直した列。ここが変わったら「人間が確定させた部材」として印を付ける。
 # AI 再取込（replace）の DELETE 条件は is_locked / is_confirmed が両方 false の部材だけを
@@ -2037,6 +2099,11 @@ def _validate_bulk_updates(updates: dict) -> dict:
                     status_code=422,
                     detail=f"{key} に指定できるのは {', '.join(allowed)} のみです（受信値: {value}）",
                 )
+        elif key in _BULK_CLASS_FIELDS:
+            if value == "":
+                value = None
+            if value is not None and (not isinstance(value, str) or not CODE_PATTERN.fullmatch(value)):
+                raise HTTPException(status_code=422, detail="型枠の区分は、この案件の区分の一覧から選んでください")
         elif key in _BULK_BOOL_FIELDS and not isinstance(value, bool):
             raise HTTPException(
                 status_code=422, detail=f"{key} には true / false を指定してください（受信値: {value}）",
@@ -2082,6 +2149,7 @@ async def bulk_update_members(
         raise HTTPException(status_code=422, detail="更新可能なフィールドがありません")
     if not body.member_ids:
         raise HTTPException(status_code=422, detail="対象の部材が指定されていません")
+    await _verify_member_classes(db, floor.project_id, safe_updates)
 
     # 要レビューの出所印（2026-08-06）。この経路は人間の操作卓なので、
     # 人が立てた要レビュー（または理由文の記入）には 'human' を刻む。

@@ -578,6 +578,14 @@ class Member(Base):
         server_default=LocationType.ABOVE_GROUND.value,
         nullable=False,
     )
+    # 面ごとの型枠の区分（2026-11-11・計画の追記 2 の確認 3-1）。案件の区分の一覧（face_classes）のコード。
+    #   side_class   … 側面の区分。NULL＝今までどおり（formwork_type の値）
+    #   bottom_class … 底面の区分。NULL＝側面と同じ
+    # 面積の計算は変えない（採用済みの面積を、内訳のどの行へ入れるかだけを決める）。
+    # 上の bottom_face_policy の注記にある「2 つ目の面の列を足す前に一般化する」は採らなかった
+    # （既存の値の作り替えが要る・まとめての変更と検証が難しくなるため。翔さん 2026-11-11 承認）
+    side_class = Column(String(32), nullable=True)
+    bottom_class = Column(String(32), nullable=True)
 
     # 2D geometry (PostGIS)
     geometry = Column(Geometry('POLYGON', srid=0), nullable=True)

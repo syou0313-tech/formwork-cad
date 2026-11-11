@@ -72,7 +72,9 @@ _UNDO_MEMBER_FIELDS = tuple(
     f for f in MEMBER_AUDIT_FIELDS
     if f in {"name", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
              "formwork_type", "location_type", "is_confirmed", "needs_review",
-             "review_reason", "properties", "is_deleted", "bottom_face_policy"}
+             "review_reason", "properties", "is_deleted", "bottom_face_policy",
+             # 面ごとの型枠の区分（2026-11-11）。NULL（指定なし）へ戻すのも正当な旧値
+             "side_class", "bottom_class"}
 )
 
 # NOT NULL 列（src/db/models.Member）。記録された旧値が NULL の場合、

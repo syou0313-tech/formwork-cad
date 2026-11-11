@@ -206,6 +206,10 @@ app.include_router(reading_review.router, prefix="/api", tags=["Reading Review"]
 from src.api import local_trial
 app.include_router(local_trial.router, prefix="/api", tags=["Local Trial"])
 
+# 型枠の区分（面ごと）の一覧と決まり（2026-11-11）
+from src.api import face_classes
+app.include_router(face_classes.router, prefix="/api", tags=["Face Classes"])
+
 
 @app.get("/")
 def read_root():
