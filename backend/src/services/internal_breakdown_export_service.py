@@ -659,6 +659,30 @@ def group_rows_by_floor(
     return groups
 
 
+CLASS_SPLIT_NOTE = "型枠工事 小計の内数（合計には足していません）"
+
+
+def class_split_lines(rows: list[dict]) -> list[tuple[str, float]]:
+    """型枠工事の行を「在来型枠」と「別の行にする区分」に分けた内訳（表示用の文と面積）
+
+    別の行にする区分（デッキ・断熱兼用型枠など）を使っていない案件では空＝今までと同じ出力。
+    面積は行（estimation_service.build_breakdown_rows）の値をそのまま足す（集計し直さない）。
+    """
+    separate: dict[str, float] = {}
+    conventional = 0.0
+    for item in rows:
+        area = float(item.get("formwork_area") or 0.0)
+        if item.get("class_total") == "separate":
+            name = item.get("class_name") or item.get("formwork_type") or ""
+            separate[name] = separate.get(name, 0.0) + area
+        else:
+            conventional += area
+    if not separate:
+        return []
+    return [("　うち 在来型枠の合計", jis_round(conventional, 2))] + [
+        (f"　うち {name}", jis_round(area, 2)) for name, area in separate.items()]
+
+
 def row_name_and_spec(row: dict) -> tuple[str, str]:
     """内訳書の「名称」「品質・寸法」列に出す文字列
 
@@ -1143,6 +1167,17 @@ class InternalBreakdownExportService:
             subtotal_rows.append(row)
             area_subtotal_rows.append(row)   # 面積（m²）のセクション
             row += 1
+
+            # 型枠の区分ごとの内訳（面ごとの区分・2026-11-11）。「別の行にする」区分を使っている案件だけ出す
+            # （使っていない案件は今までと同じ形）。上の小計の内数なので、小計・合計の式には入れない
+            for label, area in class_split_lines(breakdown_rows):
+                ws.cell(row=row, column=2, value=label).alignment = LEFT_ALIGN
+                ws.cell(row=row, column=4, value=area).alignment = RIGHT_ALIGN
+                ws.cell(row=row, column=5, value="m²").alignment = CENTER_ALIGN
+                ws.cell(row=row, column=8, value=CLASS_SPLIT_NOTE).alignment = LEFT_ALIGN
+                for col_idx in range(1, LAST_COL + 1):
+                    ws.cell(row=row, column=col_idx).border = BORDER
+                row += 1
 
         # === S1-C: 大区分: 特殊型枠 ===
         special_formwork = summary.get("special_formwork", []) or []
@@ -1740,6 +1775,10 @@ class InternalBreakdownExportService:
                 "elevation": item.get("elevation"),
                 "part_group": item.get("part_group"),
                 "part_group_label": item.get("part_group_label"),
+                # --- 型枠の区分（面ごとの区分・2026-11-11）---
+                "class_code": item.get("formwork_type"),
+                "class_name": item.get("class_name"),
+                "class_total": item.get("class_total") or "conventional",
                 # --- 支保工の階高区分（2026-08-03 段階3-2）---
                 # band が None かつ support_height_missing=True＝階高が入っていない。
                 # 画面はここを見て「階高未設定」のバッジを出す（数量には影響しない）
@@ -1988,6 +2027,12 @@ class InternalBreakdownExportService:
             # 総合計は Excel の D 列総合計と同じ定義（コア型枠＋特殊型枠の面積のみ。
             # 補助項目・金物手間は単位が異なるため面積合計に含めない）
             "total_formwork": summary.get("total_formwork", 0),
+            # 型枠の区分ごとの合計（面ごとの区分・2026-11-11）。別の行にする区分を使っていない案件では
+            # separate_classes は空で、conventional_total は total_formwork と同じ
+            "by_class": summary.get("by_class", []),
+            "separate_classes": summary.get("separate_classes", []),
+            "conventional_total": summary.get("conventional_total", summary.get("total_formwork", 0)),
+            "face_classes": summary.get("face_classes"),
             # 単価未設定の行数（Excel 冒頭サマリと同じ数）。画面側で必ず併記させ、
             # 「金額が出ている＝全部入っている」と読み違えられないようにする
             "unit_price_missing_count": sum(

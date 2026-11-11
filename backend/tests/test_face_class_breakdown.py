@@ -202,3 +202,75 @@ async def test_split_follows_the_approval_factor(async_db_session, test_organiza
     assert _rows_for(summary, ids["beam"]) == [("FERRO_DECK", 2.2), ("NORMAL", jis_round(beam_scaled - 2.2, 2))]
     assert jis_round(sum(row["formwork_area"] for row in summary["by_breakdown"]), 2) == summary["total_formwork"]
     assert summary["face_classes"]["unsplit_members"] == 0
+
+
+# ---------------------------------------------------------------- 帳票（内訳書の Excel・画面の行・根拠書）
+def _excel_lines(content: bytes) -> list[list[str]]:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+    lines = []
+    for sheet in load_workbook(BytesIO(content), data_only=False).worksheets:
+        for row in sheet.iter_rows(values_only=True):
+            cells = ["" if cell is None else str(cell) for cell in row]
+            if any(cells):
+                lines.append(cells)
+    return lines
+
+
+async def test_reports_show_added_classes_rules_and_the_split_of_the_subtotal(
+        async_db_session, test_organization, test_user):
+    from src.services.audit_report_service import AuditReportService
+    from src.services.internal_breakdown_export_service import InternalBreakdownExportService
+
+    db = async_db_session
+    pid, ids = await _calculated_project(db, test_user, test_organization,
+                                         settings={"formwork_classes": [DECK], "face_class_rules": [BOTTOM_RULE]})
+    saved = await _saved(db, pid)
+    total = jis_round(sum(area for area, _ in saved.values()), 2)
+    conventional = jis_round(total - 14.0, 2)
+
+    # 画面の行（内訳のタブ）: 区分の名前・合計の扱い・区分ごとの合計
+    rows = await InternalBreakdownExportService.rows(db, pid)
+    core = next(section for section in rows["sections"] if section["key"] == "core")
+    deck_rows = [row for row in core["rows"] if row["class_code"] == "FERRO_DECK"]
+    assert deck_rows and all(row["class_name"] == "フェローデッキ" and row["class_total"] == "separate"
+                             for row in deck_rows)
+    assert all(row["unit_price"] is None and row["unit_price_missing"] for row in deck_rows)   # 単価は未登録のまま
+    assert jis_round(sum(row["quantity"] for row in deck_rows), 2) == 14.0
+    assert core["subtotal"] == total == rows["total_formwork"]
+    assert rows["conventional_total"] == conventional
+    assert [(item["code"], item["formwork_area"]) for item in rows["separate_classes"]] == [("FERRO_DECK", 14.0)]
+    assert rows["face_classes"]["split_members"] == 2
+
+    # 内訳書（Excel）: 区分の行・小計の内訳・前書きに区分と決まり
+    lines = _excel_lines(await InternalBreakdownExportService.export(db=db, project_id=pid, project_name="面ごとの区分"))
+    flat = [" | ".join(line) for line in lines]
+    assert any("フェローデッキ 地上部" in line for line in flat)
+    split = {line[1]: float(line[3]) for line in lines if line[1].startswith("　うち ")}
+    assert split == {"　うち 在来型枠の合計": conventional, "　うち フェローデッキ": 14.0}
+    assert any("型枠の区分（足したもの）: フェローデッキ（別の行にする）" in line for line in flat)
+    assert any("区分の決まり 1: 種類 SLB・GIR の底面 → フェローデッキ" in line for line in flat)
+
+    # 根拠書: 区分別の集計に足した区分が並び、小計の内訳が付く
+    data = await AuditReportService.build_report_data(db, pid, "面ごとの区分")
+    assert "フェローデッキ 地上部" in [item["label"] for item in data["by_classification"]]
+    assert data["class_split_lines"] == [f"うち 在来型枠の合計: {conventional} m²", "うち フェローデッキ: 14.0 m²"]
+    assert any("区分の決まり 1" in note for note in data["calculation_rule_notes"])
+    assert (await AuditReportService.export(db, pid, "面ごとの区分"))[:4] == b"%PDF"
+
+
+async def test_reports_of_a_project_without_classes_are_unchanged(async_db_session, test_organization, test_user):
+    from src.services.audit_report_service import AuditReportService
+    from src.services.internal_breakdown_export_service import InternalBreakdownExportService
+
+    db = async_db_session
+    pid, _ = await _calculated_project(db, test_user, test_organization)
+    rows = await InternalBreakdownExportService.rows(db, pid)
+    assert rows["separate_classes"] == [] and rows["conventional_total"] == rows["total_formwork"]
+    lines = _excel_lines(await InternalBreakdownExportService.export(db=db, project_id=pid, project_name="x"))
+    assert not any(cell.startswith("　うち ") for line in lines for cell in line)
+    assert not any("型枠の区分（足したもの）" in cell or "区分の決まり" in cell for line in lines for cell in line)
+    data = await AuditReportService.build_report_data(db, pid, "x")
+    assert data["class_split_lines"] == []
+    assert not any("区分" in note and "決まり" in note for note in data["calculation_rule_notes"])

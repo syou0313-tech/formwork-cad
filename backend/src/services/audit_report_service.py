@@ -67,6 +67,20 @@ def _wrap(line: str, width: int = 46) -> list[str]:
     return [line[i:i + width] for i in range(0, len(line), width)]
 
 
+def _class_split_lines(summary: dict, classification_total: float) -> list[str]:
+    """型枠区分別の小計を「在来型枠」と「別の行にする区分」に分けた文（面ごとの区分・2026-11-11）
+
+    別の行にする区分を使っていない案件では空＝今までと同じ帳票。値は集計（summary）のものを使う。
+    """
+    separate = summary.get("separate_classes") or []
+    if not separate:
+        return []
+    separate_total = jis_round(sum(float(item.get("formwork_area") or 0) for item in separate), 2)
+    lines = [f"うち 在来型枠の合計: {jis_round(classification_total - separate_total, 2)} m²"]
+    lines += [f"うち {item.get('name')}: {item.get('formwork_area')} m²" for item in separate]
+    return lines
+
+
 def _safety_factor_line(adopted: float, safety_factor) -> str | None:
     """「算出値 × 安全率 ＝ 提出値」の1行。安全率が無ければ None
 
@@ -361,6 +375,8 @@ class AuditReportService:
             "by_classification": by_classification,
             "special_formwork": special_formwork,
             "classification_total": classification_total,
+            # 「別の行にする」区分（デッキ・断熱兼用型枠など）を使っている案件だけ、小計の内訳の文を持つ
+            "class_split_lines": _class_split_lines(summary, classification_total),
             "special_total": special_total,
             "classification_sum": classification_sum,
             "classification_matches_cover":
@@ -611,6 +627,13 @@ class AuditReportService:
             y -= line_height
             if y < 30 * mm:
                 y = new_page()
+            # 型枠の区分のうち「別の行にする」区分を使っている案件だけ、小計の内訳を刷る（面ごとの区分・2026-11-11）
+            for line in data.get("class_split_lines") or []:
+                c.drawString(margin_left + 14 * mm, y, line)
+                y -= line_height
+                if y < 30 * mm:
+                    y = new_page()
+                    c.setFont(FONT_GOTHIC, 9)
 
         # 特殊型枠（区分別集計に含まれない分）。0件でも「0 件」と刷る＝
         # 「この案件に特殊型枠は無い」ことを文書上で確定させる

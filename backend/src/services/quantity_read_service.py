@@ -60,7 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.calculation_service import CalculationService
-from src.services.calculation_staleness import report_rule_notes, stale_export_warning
+from src.services.calculation_staleness import STALE_RULE_NOTE, report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
 from src.services.formwork_result import FormworkResult
 from src.services.bottom_formwork import BottomFormwork, bottom_formwork
@@ -181,6 +181,19 @@ def adopt(row) -> tuple[float | None, float | None, str]:
         # 幾何Bが未算出の部材は積算式Aの保存値へ落ちる（CASE の COALESCE と同じ順）
         return (_round_saved(fw, 2)), concrete, "estimation_a"
     return (_round_saved(fw, 2)), concrete, "estimation_a"
+
+
+def _rule_notes_with_classes(project, summary: dict) -> list[str]:
+    """帳票に印字する積算の扱いに、型枠の区分の一覧と決まりを足す（面ごとの区分・2026-11-11）
+
+    足した区分も決まりも無い案件では何も足さない（今までの帳票と同じ）。要再計算の注記は最後に置く。
+    """
+    notes = report_rule_notes(project)
+    face_notes = list((summary.get("face_classes") or {}).get("notes") or [])
+    if not face_notes:
+        return notes
+    stale = [note for note in notes if note == STALE_RULE_NOTE]
+    return [note for note in notes if note != STALE_RULE_NOTE] + face_notes + stale
 
 
 class QuantityReadService:
@@ -390,7 +403,7 @@ class QuantityReadService:
             "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
             # 国交省様式・根拠書・内訳書がこの 1 か所から読む
-            "calculation_rule_notes": report_rule_notes(project),
+            "calculation_rule_notes": _rule_notes_with_classes(project, summary),
             # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
             # 「保存値」であることを示す。確定可否は completion/report_status/stale_warning に従う。
             "mode": "stored_values",
