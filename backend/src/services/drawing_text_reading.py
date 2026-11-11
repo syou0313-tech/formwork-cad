@@ -259,6 +259,19 @@ def beam_top_for(notes: dict[str, Any] | None, label_text: str, floor_name: str 
     return {"value_m": rule["value_m"], "source_text": rule["source_text"]}
 
 
+def beam_top_is_special(notes: dict[str, Any] | None, label_text: str) -> bool:
+    """括弧つきの符号で、天端を数値で決められないもの（「水勾配による」など、または決まりの書かれていない括弧）。
+
+    括弧は「天端がほかと違う」印なので、既定の高さを入れない（未解決のまま人が決める）。
+    """
+    text = _norm(label_text)
+    closing = _BRACKET_KEYS.get(text[-1]) if text else None
+    if closing is None:
+        return False
+    rule = (((notes or {}).get("beam_top") or {}).get("by_bracket") or {}).get(closing)
+    return not rule or rule.get("value_m") is None
+
+
 # ---------------------------------------------------------------------------- 柱の符号の図
 def _axis_labels(tokens, column_symbols: set[str]) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
     """通り芯の記号の並びを探す。横一列に並ぶ別々の記号（X の線）と、縦一列に並ぶ別々の記号（Y の線）"""

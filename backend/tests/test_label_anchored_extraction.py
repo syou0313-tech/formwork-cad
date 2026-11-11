@@ -122,6 +122,17 @@ class RegionAI(FakeAI):
                 "walls": regions.get("walls") or []}
 
 
+def default_note(text):
+    """高さの基準を既定値で入れた部材に残る申し送り"""
+    return f"高さの基準は既定値です（{text}）。図面で確かめてください"
+
+
+COLUMN_NOTE = default_note("柱は、階の床から立ち上がる")
+WALL_NOTE_TEXT = default_note("壁は、階の床から立ち上がる")
+SLAB_NOTE = default_note("床板の天端は、階の床の高さ")
+BEAM_NOTE = default_note("梁の天端は、階の床の高さ")
+
+
 def png():
     buffer = BytesIO()
     Image.new("RGB", (WIDTH, HEIGHT), "white").save(buffer, format="PNG")
@@ -526,7 +537,7 @@ class TestColumnAndFootingLabels:
         assert {key: c["name"] for key, c in columns.items()} == {
             "X1-Y1": "C1", "X1-Y2": "C2", "X2-Y1": "C9", "X3-Y1": "符号未入力"}
         assert columns["X1-Y1"]["input_evidence"]["source_text"] == "C1"
-        assert columns["X1-Y1"]["input_evidence"]["unresolved_fields"] == []
+        assert columns["X1-Y1"]["input_evidence"]["unresolved_fields"] == [COLUMN_NOTE]
         assert (columns["X2-Y1"]["relative_x"], columns["X2-Y1"]["relative_y"]) == (-8.4, 0.0), "符号の位置に柱を足す"
         reading = result["label_reading"]
         assert (reading["columns"], reading["columns_named_by_label"], reading["columns_without_symbol"]) == (4, 3, 1)
@@ -541,6 +552,7 @@ class TestColumnAndFootingLabels:
         assert "grid_x" not in footings["F2"], "通り芯の間の基礎は、図面上の位置のまま（通り芯へ寄せない）"
         assert footings["F2"]["relative_x"] == pytest.approx(-4.2) and footings["F2"]["relative_y"] == pytest.approx(3.36)
         assert footings["F2"]["confidence"] == 0.5 and footings["F1"]["width"] is None, "寸法は符号表から入る"
+        assert "level" not in footings["F1"]["input_evidence"], "独立基礎の高さには既定を入れない（図面で決める）"
 
     async def test_column_label_that_differs_from_the_column_key_is_reported(self):
         result = await self._run(self.answers(), column_marks={"X1/Y1": "C7", "X1/Y2": "C2"})
@@ -591,7 +603,7 @@ class TestSlabsFromBays:
         left, right = sorted((m for m in result["members"] if m["type"] == "SLB"), key=lambda m: m["relative_x"])
         assert left["input_evidence"]["source_text"] == "【S1】" and left["input_evidence"]["bay"]["source"] == "beams"
         assert right["input_evidence"]["source_text"] == "スラブはS1とする", "既定の符号の根拠（注記）を残す"
-        assert right["input_evidence"]["unresolved_fields"] == []
+        assert right["input_evidence"]["unresolved_fields"] == [SLAB_NOTE]
         # 図面の上の枠は区画の形（通り芯 X2〜X3・Y2〜Y1）
         assert right["bbox_2d"] == pytest.approx([0.3, Y2F, 0.5, Y1F], abs=1e-6)
         reading = result["label_reading"]
@@ -613,7 +625,7 @@ class TestSlabsFromBays:
         words = [w for w in frame_words() if "スラブは" not in w["text"]]
         result = await _extract(FakeAI(answers=FRAME_ANSWERS), words=words)
         unnamed = [m for m in result["members"] if m["type"] == "SLB" and m["name"] == "符号未入力"]
-        assert len(unnamed) == 1 and unnamed[0]["input_evidence"]["unresolved_fields"] == ["name"]
+        assert len(unnamed) == 1 and unnamed[0]["input_evidence"]["unresolved_fields"] == ["name", SLAB_NOTE]
         assert unnamed[0]["confidence"] == 0.4
         assert result["label_reading"]["slabs_without_symbol"] == 1
 
@@ -745,7 +757,8 @@ class TestUnlabelledWalls:
         ai = RegionAI(answers=FRAME_ANSWERS, regions={"walls": [self.MID_WALL]})
         result = await _extract(ai, words=frame_words())
         wall = next(m for m in result["members"] if m["type"] == "WAL")
-        assert wall["name"] == "符号未入力" and wall["input_evidence"]["unresolved_fields"] == ["name"]
+        assert wall["name"] == "符号未入力" and wall["input_evidence"]["unresolved_fields"] == ["name", WALL_NOTE_TEXT]
+        assert wall["input_evidence"]["level"]["reference"] == "bottom"
 
     async def test_answer_on_a_labelled_wall_is_not_added_twice(self):
         """符号つきの壁（W46）と同じ線を AI が『符号の無い壁』として答えても、足さない"""
@@ -770,8 +783,13 @@ class TestBeamTopFromNotes:
                     "source_text": "大梁および小梁天端は、2FL-10とする"}
         assert members["G1"]["input_evidence"]["level"] == expected
         assert members["b1"]["input_evidence"]["level"] == expected
-        assert "level" not in members["S1"]["input_evidence"], "床板の天端は注記に数値が無いので入れない"
-        assert result["label_reading"]["beam_tops_from_notes"] == 2
+        assert members["G1"]["input_evidence"]["unresolved_fields"] == [], "注記から決まった高さは既定値ではない"
+        # 床板の天端は注記に数値が無い → 既定（階の床の高さ）を入れ、既定値であることを残す
+        assert members["S1"]["input_evidence"]["level"] == {
+            "reference": "top", "value_m": 0.0, "datum": "floor", "source_text": "既定: 床板の天端は、階の床の高さ"}
+        assert members["S1"]["input_evidence"]["unresolved_fields"] == [SLAB_NOTE]
+        reading = result["label_reading"]
+        assert (reading["beam_tops_from_notes"], reading["default_levels"]) == (2, 4), "既定は床板 1 と柱 3"
 
     async def test_note_for_another_floor_or_no_note_leaves_the_level_open(self):
         from src.services.drawing_text_reading import plan_notes
@@ -779,8 +797,38 @@ class TestBeamTopFromNotes:
         other_floor = await _extract(FakeAI(), plan_notes=plan_notes(plan_words()), floor_name="3F")
         without = await _extract(FakeAI())
         for result in (other_floor, without):
-            assert all("level" not in m["input_evidence"] for m in result["members"])
-            assert result["label_reading"]["beam_tops_from_notes"] == 0
+            beam = next(m for m in result["members"] if m["name"] == "G1")
+            # 注記が使えない時は既定（階の床の高さ）。既定値であることを申し送りに残す
+            assert beam["input_evidence"]["level"]["source_text"] == "既定: 梁の天端は、階の床の高さ"
+            assert beam["input_evidence"]["unresolved_fields"] == [BEAM_NOTE]
+            reading = result["label_reading"]
+            assert (reading["beam_tops_from_notes"], reading["default_levels"]) == (0, 6)
+
+    async def test_bracketed_beam_without_a_numeric_rule_gets_no_default(self):
+        """括弧つきの符号は『天端がほかと違う』印。数値の決まりが無ければ（水勾配による）、既定を入れず人が決める"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in plan_words() if w["text"] != "b1"] + [
+            word("<b1>", 400, 528), word("<", 640, 745, w_px=6), word(">付き符号の梁天端は、水勾配による。", 800, 745, w_px=240)]
+        answers = {"<b1>": {"t": "BEM", "d": "X", "a": [0.3, 0.66], "b": [0.5, 0.66]}}
+        result = await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words), floor_name="2F")
+        beam = next(m for m in result["members"] if m["name"] == "b1")
+        assert "level" not in beam["input_evidence"]
+        assert beam["input_evidence"]["unresolved_fields"] == ["梁の天端は、括弧つきの符号の決まり（注記）によります"]
+        reading = result["label_reading"]
+        assert (reading["beam_tops_special"], reading["beam_tops_from_notes"]) == (1, 1)
+
+    def test_default_levels_and_skipped_schedule_symbols_are_reported(self):
+        found = ImportPipelineService._label_reading_warnings({
+            "default_levels": 105, "beam_tops_from_notes": 247, "beam_tops_special": 3,
+            "not_member_in_schedule": [{"symbol": "EB100", "x": 0.42, "y": 0.44}, {"symbol": "EB100", "x": 0.68, "y": 0.44},
+                                       {"symbol": "b80", "x": 0.38, "y": 0.17}]})
+        by_code = {w["code"]: w for w in found}
+        assert sorted(by_code) == ["W_LABEL_READING_DEFAULT_LEVELS", "W_LABEL_READING_NOT_MEMBER"]
+        assert "105 件" in by_code["W_LABEL_READING_DEFAULT_LEVELS"]["message"]
+        skipped = by_code["W_LABEL_READING_NOT_MEMBER"]
+        assert "3 個" in skipped["message"] and "EB100・b80" in skipped["message"]
+        assert skipped["detail"]["symbols"] == ["EB100", "b80"] and len(skipped["detail"]["labels"]) == 3
 
 
 class TestColumnKey:
@@ -793,9 +841,12 @@ class TestColumnKey:
         assert {key: c["name"] for key, c in columns.items()} == {
             "X1-Y1": "C1", "X3-Y1": "C2", "X1-Y2": "符号未入力"}
         assert columns["X1-Y1"]["input_evidence"] == {
-            "source_text": "C1（柱の符号の図）", "unresolved_fields": [],
-            "placement": {"grid_x": "X1", "grid_y": "Y1"}}
-        assert columns["X1-Y2"]["input_evidence"]["unresolved_fields"] == ["name"], "符号の図に無い交点は未入力のまま"
+            "source_text": "C1（柱の符号の図）", "unresolved_fields": [COLUMN_NOTE],
+            "placement": {"grid_x": "X1", "grid_y": "Y1"},
+            "level": {"reference": "bottom", "value_m": 0.0, "datum": "floor",
+                      "source_text": "既定: 柱は、階の床から立ち上がる"}}
+        assert columns["X1-Y2"]["input_evidence"]["unresolved_fields"] == ["name", COLUMN_NOTE], \
+            "符号の図に無い交点は未入力のまま"
         reading = result["label_reading"]
         assert reading["column_key_used"] is True
         assert (reading["columns_without_symbol"], reading["columns_without_symbol_at"]) == (1, ["X1-Y2"])
@@ -916,9 +967,15 @@ class TestPipelineUsesLabelReading:
         assert girder.ai_extracted["level_source"] == "floor_top"
         assert girder.ai_extracted["input_evidence"]["level"] == {"reference": "top", "value_m": -0.01, "datum": "floor"}
         assert "level.center" not in girder.ai_extracted["input_evidence"]["unresolved_fields"]
-        # 床板の天端は注記に数値が無い → 入れない（未解決として残る）
-        assert slab.ai_extracted["level_source"] == "unresolved"
-        assert "level.center" in slab.ai_extracted["input_evidence"]["unresolved_fields"]
+        # 床板の天端は注記に数値が無い → 既定（階の床の高さ）。中心の高さ = −厚さ ÷ 2。既定値であることを残す
+        assert slab.ai_extracted["level_source"] == "floor_top" and slab.pos_z == pytest.approx(-0.15 / 2)
+        assert SLAB_NOTE in slab.ai_extracted["input_evidence"]["unresolved_fields"]
+        # 柱は階の床から立ち上がる（高さは階高 4.5m）。中心の高さ = 階高 ÷ 2
+        column = next(m for m in rows if m.type == "COL")
+        assert (column.height, column.pos_z) == (4.5, pytest.approx(2.25))
+        assert column.ai_extracted["level_source"] == "floor_bottom"
+        assert COLUMN_NOTE in column.ai_extracted["input_evidence"]["unresolved_fields"]
+        assert "W_LABEL_READING_DEFAULT_LEVELS" in codes
         observation = girder.ai_extracted["reading_observation"]
         assert observation["source"]["mode"] == "label" and observation["source"]["page"] == 39
         assert observation["fields"]["relative_x"]["origin"] == "derived"

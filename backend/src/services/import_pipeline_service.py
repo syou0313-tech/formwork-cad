@@ -633,6 +633,16 @@ class ImportPipelineService:
                  "labels": reading.get("unplaced_labels") or [],
                  "position_mismatch": int(reading.get("position_mismatch") or 0)},
                 count=reading["unplaced"], names="・".join(symbols[:10]))
+        skipped = reading.get("not_member_in_schedule") or []
+        if skipped:
+            names = sorted({item["symbol"] for item in skipped})
+            add("W_LABEL_READING_NOT_MEMBER", "review", {"count": len(skipped), "symbols": names, "labels": skipped},
+                count=len(skipped), names="・".join(names[:10]))
+        if reading.get("default_levels"):
+            add("W_LABEL_READING_DEFAULT_LEVELS", "review",
+                {"count": reading["default_levels"], "from_notes": int(reading.get("beam_tops_from_notes") or 0),
+                 "special": int(reading.get("beam_tops_special") or 0)},
+                count=reading["default_levels"])
         unknown = reading.get("symbols_not_in_schedule") or []
         if unknown:
             add("W_LABEL_READING_UNKNOWN_SYMBOLS", "review", {"symbols": unknown},

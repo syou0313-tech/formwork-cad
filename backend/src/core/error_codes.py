@@ -56,6 +56,8 @@ ERROR_MESSAGES: dict[str, str] = {
     "W_SCHEDULE_TYPE_MISMATCH": "伏図と符号表の部材種別が一致しない候補が {count} 件あります。表の寸法を流用せず元の読み取り値を残したため、符号と断面の対応を確認してください。",
     "W_SCHEDULE_FLOOR_MISS": "符号表に {floor} の断面が無い符号が {count} 件あります（{names}）。他階の断面は流用していません。該当階の断面リストを読み込むか、符号表で断面を入力してください。",
     "W_LABEL_READING_UNPLACED": "図面の符号 {count} 個は位置を決められず、部材にしていません（{names}）。図面と照合して手で入力してください。",
+    "W_LABEL_READING_NOT_MEMBER": "符号表にある符号 {count} 個を、AI が『部材の符号ではない』と読みました（{names}）。凡例や別の小さな図の文字なら問題ありません。図面の中の部材だった場合は、手で入力してください。",
+    "W_LABEL_READING_DEFAULT_LEVELS": "部材 {count} 件の高さの基準は、図面に記載が無いため既定値です（柱・壁は階の床から立ち上がる、梁と床板の天端は階の床の高さ）。図面と違う部材は直してください。",
     "W_LABEL_READING_UNKNOWN_SYMBOLS": "符号表に無い符号が {count} 種類あります（{names}）。種類は AI の読みで仮に入れ、断面は未入力です。断面リストを読み込むか、符号表へ足してください。",
     "W_LABEL_READING_ESTIMATED_SPANS": "通り芯の間隔 {count} か所は、図面の寸法の文字が見つからず、縮尺から計算した値です。図面と照合してください。",
     "W_LABEL_READING_COLUMN_NAMES": "柱 {count} 本の符号は伏図に書かれていないため未入力です。柱の符号の図（柱芯線図）を読み込むか、符号を入力してください。",

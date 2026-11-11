@@ -33,7 +33,7 @@ from uuid import UUID
 
 from src.config import settings
 from src.core.error_codes import user_message
-from src.services.drawing_text_reading import beam_top_for, column_mark
+from src.services.drawing_text_reading import beam_top_for, beam_top_is_special, column_mark
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays
 
@@ -57,6 +57,34 @@ _TYPES_FROM_SCHEDULE = ("GIR", "BEM", "FGB", "SLB", "WAL", "COL", "FND")
 UNNAMED_COLUMN = "符号未入力"
 UNNAMED_SLAB = "符号未入力"
 UNNAMED_WALL = "符号未入力"
+# 図面に高さが書かれていない部材の、高さの基準の既定（種類 → 基準, 説明）。
+# 既存の案件の部材と同じ扱い（柱・壁は床から立ち上がる）。図面の記載ではないので、既定値であることを部材に残す
+_DEFAULT_LEVEL = {
+    "COL": ("bottom", "柱は、階の床から立ち上がる"),
+    "WAL": ("bottom", "壁は、階の床から立ち上がる"),
+    "SLB": ("top", "床板の天端は、階の床の高さ"),
+    "GIR": ("top", "梁の天端は、階の床の高さ"),
+    "BEM": ("top", "梁の天端は、階の床の高さ"),
+    "FGB": ("top", "梁の天端は、階の床の高さ"),
+}
+
+
+def apply_default_level(member: dict[str, Any]) -> bool:
+    """高さの基準が決まっていない部材に、既定を入れる。入れたら True。
+
+    未解決のまま（中心が床の高さ）にすると、柱・壁が床を半分突き抜けた形で積算に進み、梁が壁の中に丸ごと入って
+    立体計算が止まる（2026-11-11 実測）。既定値は図面の記載ではないので、その旨を申し送りに残す（人が直せる）。
+    """
+    evidence = member["input_evidence"]
+    rule = _DEFAULT_LEVEL.get(member.get("type"))
+    if rule is None or evidence.get("level"):
+        return False
+    reference, text = rule
+    evidence["level"] = {"reference": reference, "value_m": 0.0, "datum": "floor", "source_text": f"既定: {text}"}
+    evidence["unresolved_fields"].append(f"高さの基準は既定値です（{text}）。図面で確かめてください")
+    return True
+
+
 # 区画の中にこの文字があれば、床板の無い区画（階段・吹抜け・昇降路・配管の縦穴）とみなす
 _VOID_TEXT = re.compile(r"階段|吹抜|吹き抜け|^EV\d*$|エレベーター|^(?:PS|DS|EPS)\d*$|^OPEN$")
 # 符号の文字と、AI が答えた部材の位置のずれの許容（頁の長辺に対する割合）。梁・壁は線からの距離、床板は範囲の外側の余白
@@ -832,9 +860,11 @@ class LabelAnchoredExtractionService:
         # --- 符号つきの部材 ---
         members: list[dict[str, Any]] = []
         not_member: list[str] = []
+        not_member_labels: list[PlanLabel] = []
         unplaced: list[PlanLabel] = []
         mismatch_indexes: set[int] = set()
         beam_tops_from_notes = 0
+        beam_tops_special = 0
         # 床板の符号（AI の答えが使えなかったものも含む）。梁で囲まれた区画の名前に使う
         slab_labels: list[tuple[PlanLabel, dict[str, Any] | None]] = []
         for label in labels:
@@ -845,6 +875,7 @@ class LabelAnchoredExtractionService:
             if state == "not_member":
                 # 通り芯・凡例・鉄骨・部材の種類でない文字
                 not_member.append(label.text)
+                not_member_labels.append(label)
                 continue
             if state != "member":
                 if state == "mismatch":
@@ -908,6 +939,10 @@ class LabelAnchoredExtractionService:
                         "reference": "top", "value_m": top["value_m"], "datum": "floor",
                         "source_text": top["source_text"]}
                     beam_tops_from_notes += 1
+                elif beam_top_is_special(plan_notes, label.text):
+                    # 括弧つきの符号（天端がほかと違う印）で、数値の決まりが無い。既定を入れず、人が決める
+                    base["input_evidence"]["unresolved_fields"].append("梁の天端は、括弧つきの符号の決まり（注記）によります")
+                    beam_tops_special += 1
             members.append(base)
 
         # --- 床板: 梁で囲まれた区画から作る（符号の無い区画は注記の既定の符号） ---
@@ -945,6 +980,14 @@ class LabelAnchoredExtractionService:
             to_world=(world_x, world_y), size=image_size)
         mismatched = sum(1 for label in unplaced if label.index in mismatch_indexes)
 
+        # --- 高さの基準: 図面から決まらなかった部材に既定を入れる（括弧つきで決まりの無い梁は除く） ---
+        default_levels = 0
+        for member in columns + members:
+            special = any(isinstance(field, str) and field.startswith("梁の天端は、括弧つき")
+                          for field in member["input_evidence"]["unresolved_fields"])
+            if not special and apply_default_level(member):
+                default_levels += 1
+
         # --- アンカーからの距離と拾い順 ---
         result_members: list[dict[str, Any]] = []
         for order, member in enumerate(columns + members, start=1):
@@ -971,7 +1014,11 @@ class LabelAnchoredExtractionService:
             # 置けなかった符号の文字の位置（頁に対する割合）。人が図面のどこを見ればよいかを示す
             "unplaced_labels": [{"symbol": label.text, "x": label.x, "y": label.y} for label in unplaced[:200]],
             "position_mismatch": mismatched, "rechecked": len(suspects), "recheck_fixed": recheck_fixed,
-            "beam_tops_from_notes": beam_tops_from_notes,
+            "beam_tops_from_notes": beam_tops_from_notes, "beam_tops_special": beam_tops_special,
+            "default_levels": default_levels,
+            # 符号表にある符号なのに、AI が部材でないと答えたもの（凡例・別の小さな図の文字か、読み違い）
+            "not_member_in_schedule": [{"symbol": label.text, "x": label.x, "y": label.y}
+                                       for label in not_member_labels if label.in_schedule][:100],
             **slab_info, **wall_info,
             "symbols_not_in_schedule": sorted(unknown_symbols)[:100],
             "requests": 1 + label_requests + wall_info["region_requests"],
