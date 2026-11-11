@@ -1,0 +1,68 @@
+{
+ "measured_at_utc": "2026-11-11T16:23:32Z",
+ "rows": [
+  {
+   "round": 1,
+   "path": "/calculation",
+   "status": 200,
+   "seconds": 3.6,
+   "size": 3708256
+  },
+  {
+   "round": 1,
+   "path": "/export/internal-breakdown/rows",
+   "status": 200,
+   "seconds": 4.4,
+   "size": 119173
+  },
+  {
+   "round": 1,
+   "path": "/face-classes/members",
+   "status": 200,
+   "seconds": 4.0,
+   "size": 996127
+  },
+  {
+   "round": 1,
+   "path": "/readiness",
+   "status": 200,
+   "seconds": 5.2,
+   "size": 862210
+  },
+  {
+   "round": 2,
+   "path": "/calculation",
+   "status": 200,
+   "seconds": 2.5,
+   "size": 3708256
+  },
+  {
+   "round": 2,
+   "path": "/export/internal-breakdown/rows",
+   "status": 200,
+   "seconds": 3.5,
+   "size": 119173
+  },
+  {
+   "round": 2,
+   "path": "/face-classes/members",
+   "status": 200,
+   "seconds": 3.5,
+   "size": 996127
+  },
+  {
+   "round": 2,
+   "path": "/readiness",
+   "status": 200,
+   "seconds": 5.8,
+   "size": 862210
+  }
+ ],
+ "best_seconds": {
+  "/calculation": 2.5,
+  "/export/internal-breakdown/rows": 3.5,
+  "/face-classes/members": 3.5,
+  "/readiness": 5.2
+ },
+ "all_ok": true
+}

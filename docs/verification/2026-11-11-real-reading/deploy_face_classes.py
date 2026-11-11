@@ -2,8 +2,8 @@
 
 確認 2 だけの反映の道具 deploy_calc_through.py を写したもの。違いは次のとおり。
 - 統合する枝は feat/real-reading-4（確認 2 の feat/real-reading-3 を含む）・退避と記録の置き場
-- **DB の移行を含む**（backend/alembic/versions に足したファイルだけ。`members` の空を許す 2 列 side_class・bottom_class。
-  計画の追記 3 の確認 B が承認された時は、計算根拠の表の索引も）。既にある移行のファイルが変わっていたら進めない
+- **DB の移行を含む**（backend/alembic/versions に足したファイルだけ。`members` の空を許す 2 列 side_class・bottom_class と、
+  計算根拠の表を部材で引く索引＝計画の追記 3 の確認 B）。既にある移行のファイルが変わっていたら進めない
 - 起こす順を変える: **API を先に起こす**（entrypoint の `alembic upgrade head` が DB の移行を実行する）→ 健全になり、
   DB の版と足した列を確かめてから、処理担当を起こす
 - **戻し方を変える**: DB の移行が済んだ後にコードだけを前の版へ戻すと、前の版の entrypoint の `alembic upgrade head` が
@@ -17,9 +17,8 @@
   動いている版が区分と受け皿の部品を読み込んでいる・積算式のソースの指紋の守りが通っている
 
 依存の変更なし・数量の式は変えていないので、要再計算の印は付けない。
-**翔さんの確認（計画の追記 2「確認 2・3 の公開環境への反映（DB の移行を含む）は、検証が済んだ時点で改めて確認を取る」。
-確認の文面は計画の追記 3 の確認 A）が済むまで、--backup と --apply は実行しない。--check も、公開中の処理担当へ
-空の依頼を 1 件往復させるので、確認の後に実行する。**
+翔さんの確認（計画の追記 2「確認 2・3 の公開環境への反映（DB の移行を含む）は、検証が済んだ時点で改めて確認を取る」）は、
+計画の追記 3 の確認 A・B として 2026-11-12 00:42 JST に承認された。--check は、公開中の処理担当へ空の依頼を 1 件往復させる。
 
 公開中の API（formwork-backend-dev）と処理担当（formwork-celery-dev）は、本体の作業ツリー
 ~/Projects/formwork-cad/backend をそのまま読む（bind mount）。依存は変えていないので、イメージは入れ替えない。
@@ -65,6 +64,8 @@ OLD_SCHEMA = "20261110_local_trial_workflow"   # 反映の前の DB の版（今
 VERSIONS = "backend/alembic/versions"
 # この反映の移行で足す列（確かめる分だけ。索引などほかの移行は、DB の版が新しい版になったことで確かめる）
 NEW_COLUMNS = ["bottom_class", "side_class"]
+# この反映の移行で足す索引（追記 3 の確認 B。計算根拠の表を部材で引く）
+NEW_INDEX = "ix_calculation_reasons_member_id"
 BACKEND_IMAGE = "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b"
 OLD_FRONTEND_TAG = "formwork-cad-frontend:real-reading-2-d53ef53"
 OLD_FRONTEND_ID = "sha256:f3057afc34f988ebbc1e3a53f1127e2ef7d32cf7ab2dbb45f50f5e7efcc7909d"
@@ -113,6 +114,11 @@ def new_columns():
     names = ", ".join(f"'{name}'" for name in NEW_COLUMNS)
     return sorted(query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' "
                         f"AND table_name = 'members' AND column_name IN ({names})").splitlines())
+
+
+def new_index_present():
+    return query("SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' "
+                 f"AND tablename = 'calculation_reasons' AND indexname = '{NEW_INDEX}'") == "1"
 
 
 def class_values():
@@ -415,6 +421,7 @@ def preflight(arguments):
     facts["schema"] = schema()
     expect(facts["schema"] == OLD_SCHEMA, "DB の移行の版が想定（反映の前の版）と違う")
     expect(new_columns() == [], "足す列が、もう DB にある")
+    expect(not new_index_present(), "足す索引が、もう DB にある")
     facts["queue"] = queue_state()
     expect(facts["queue"]["queued"] == 0 and facts["queue"]["unacked"] == 0 and facts["queue"]["db_tasks"] == 0,
            "処理担当に待ち・実行中の依頼がある")
@@ -534,7 +541,8 @@ def rollback_backend(report):
                                       capture_output=True, text=True, timeout=300)
                 info["downgrade"] = {"exit_code": down.returncode, "output_tail": (down.stdout + down.stderr)[-400:]}
                 info["schema_after_downgrade"] = schema()
-                if down.returncode == 0 and info["schema_after_downgrade"] == OLD_SCHEMA and new_columns() == []:
+                if (down.returncode == 0 and info["schema_after_downgrade"] == OLD_SCHEMA and new_columns() == []
+                        and not new_index_present()):
                     for name in info["kept_migration_files"]:
                         (ROOT / name).unlink()
                     info["kept_migration_files_removed"] = True
@@ -563,16 +571,21 @@ def apply(report, arguments):
     started = time.monotonic()
     # 1. API → 処理担当の順に止める（API が止まれば新しい依頼は来ない）
     dc("stop", "backend", report=report, step="stop-backend")
-    queue = queue_state()
+    try:
+        queue = queue_state()
+    except Exception:
+        # 待ちの数を読めなかった時は、何も変えずに API を起こして中止する（止めたままにしない）
+        dc("start", "backend", report=report, step="restart-backend-abort")
+        raise
     report["queue_after_api_stop"] = queue
     if queue["queued"] or queue["unacked"] or queue["db_tasks"]:
         dc("start", "backend", report=report, step="restart-backend-abort")
         raise RuntimeError("API を止めた時点で依頼が残っていた（処理担当は止めずに中止）")
-    dc("stop", "celery-worker", report=report, step="stop-worker")
-    # 止めた後の数量の要約（この後、移行と起動をはさんで同じことを確かめる）
-    report["quantities_while_stopped"] = quantity_summary()
-    # 2. 早送りで統合（ここで bind mount の中身が新しいコードになる）
+    # 2. 早送りで統合（ここで bind mount の中身が新しいコードになる）。ここから先は、何が起きても戻して起こす
     try:
+        dc("stop", "celery-worker", report=report, step="stop-worker")
+        # 止めた後の数量の要約（この後、移行と起動をはさんで同じことを確かめる）
+        report["quantities_while_stopped"] = quantity_summary()
         git("merge", "--ff-only", FEATURE_BRANCH)
         report["live_head_after"] = git("rev-parse", "HEAD")
         assert report["live_head_after"] == report["preflight"]["feature_head"], "統合後の HEAD が想定と違う"
@@ -589,6 +602,8 @@ def apply(report, arguments):
             raise RuntimeError("DB の移行の版が想定と違う")
         if new_columns() != NEW_COLUMNS:
             raise RuntimeError("足した列が DB に無い")
+        if not new_index_present():
+            raise RuntimeError("足した索引が DB に無い")
         # 移行と起動をはさんで、部材の数・確認済みの数・数量の合計・部材ごとの値の要約・計算根拠の行の数が同じこと
         report["quantities_after_migration"] = quantity_summary()
         if report["quantities_after_migration"] != report["quantities_while_stopped"]:
@@ -638,6 +653,7 @@ def postcheck(report):
     report["schema_after"] = schema()
     checks["schema_is_new_version"] = report["schema_after"] == report["preflight"]["new_schema"]
     checks["new_columns_present"] = new_columns() == NEW_COLUMNS
+    checks["new_index_present"] = new_index_present()
     report["class_values_after"] = class_values()
     checks["no_class_values_yet"] = report["class_values_after"] == 0
     # 部材の数・確認済みの数・数量の合計・部材ごとの値の要約・計算根拠の行の数が、止めた時点と、移行の直後とで同じ
@@ -723,8 +739,9 @@ def main():
     report = {"started_at_utc": now(), "mode": "check" if arguments.check else "apply", "steps": [],
               "order": ["stop backend", "stop celery-worker", "merge --ff-only", "start backend (alembic upgrade head)",
                         "start celery-worker", "frontend image"],
-              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 2「確認 2・3」の公開環境への反映"
-                               "（DB の移行を含む。反映の前に、翔さんの確認を改めて取る＝追記 3 の確認 A）"}
+              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 3 の確認 A・B"
+                               "（確認 2・3 の公開環境への反映。DB の移行＝ members の 2 列と計算根拠の表の索引を含む。"
+                               "2026-11-12 00:42 JST 翔さん承認・plan mode）"}
     target = HERE / ("deploy-face-classes-preflight.json" if arguments.check else "deploy-face-classes-result.json")
     try:
         report["preflight"] = preflight(arguments)

@@ -75,6 +75,12 @@ def columns():
                           "and table_name = 'members' and column_name in ('side_class', 'bottom_class')").splitlines())
 
 
+def indexes():
+    """計算根拠の表の索引の名前（確認 B の移行は、部材で引く索引を足す）"""
+    return sorted(gd.psql("select indexname from pg_indexes where schemaname = 'public' "
+                          "and tablename = 'calculation_reasons'").splitlines())
+
+
 def summary(label_a, label_b):
     gd.compare(label_a, label_b)
     out = json.loads((gd.PRIVATE / f"compare-{label_a}-{label_b}.json").read_text())["summary"]
@@ -118,12 +124,15 @@ def run(old, new):
     baseline = json.loads((gd.PRIVATE / "snap-old.json").read_text())
     out["baseline"] = {"alembic": baseline["alembic_after_start"], "content_md5": baseline["after"]["content_md5"]}
     assert baseline["alembic_after_start"] == old_head and columns() == []
+    out["baseline"]["indexes_on_calculation_reasons"] = indexes()
 
     # 反映（反映する版の起動で DB の移行が走る）
     gd.snap("new", new_full)
     new_head = gd.psql("select version_num from alembic_version")
-    out["after_deploy"] = {"alembic": new_head, "columns": columns()}
+    out["after_deploy"] = {"alembic": new_head, "columns": columns(), "indexes_on_calculation_reasons": indexes()}
     assert new_head != old_head and out["after_deploy"]["columns"] == ["bottom_class", "side_class"]
+    # 反映する版で、既にある案件の読み出しが変わらないこと（反映の直前にも、その時の退避で取り直す）
+    out["after_deploy"]["existing_projects_vs_before"] = summary("old", "new")
 
     # 1. 素朴な戻し方: コードだけ前の版へ戻す → 起動しないはず
     try:
@@ -141,11 +150,13 @@ def run(old, new):
     assert out["keep_files_commit_differs_from_old_only_by"] == files
     gd.snap("keepfile", kept)
     out["rollback_1_keep_migration_files"] = {"alembic": gd.psql("select version_num from alembic_version"),
-                                              "columns": columns(), **summary("old", "keepfile")}
+                                              "columns": columns(), "indexes_on_calculation_reasons": indexes(),
+                                              **summary("old", "keepfile")}
 
     # 3. 戻し方 2: その状態で downgrade → 前の版のコード（移行のファイルなし）がそのまま起動する
     out["downgrade"] = alembic_downgrade(kept, old_head)
-    out["downgrade"].update(alembic=gd.psql("select version_num from alembic_version"), columns=columns())
+    out["downgrade"].update(alembic=gd.psql("select version_num from alembic_version"), columns=columns(),
+                            indexes_on_calculation_reasons=indexes())
     gd.snap("oldagain", old_full)
     again = json.loads((gd.PRIVATE / "snap-oldagain.json").read_text())
     out["rollback_2_downgrade_then_old_code"] = {
@@ -161,12 +172,15 @@ def run(old, new):
         and out["rollback_1_keep_migration_files"]["same_data_for_both"]
         and out["downgrade"]["exit_code"] == 0 and out["downgrade"]["alembic"] == old_head
         and out["downgrade"]["columns"] == []
+        and out["downgrade"]["indexes_on_calculation_reasons"] == out["baseline"]["indexes_on_calculation_reasons"]
+        and out["after_deploy"]["existing_projects_vs_before"]["unchanged"]
         and out["rollback_2_downgrade_then_old_code"]["alembic"] == old_head
         and out["rollback_2_downgrade_then_old_code"]["unchanged"]
         and out["rollback_2_downgrade_then_old_code"]["content_md5_same_as_before_deploy"]
         and out["rollback_2_downgrade_then_old_code"]["row_counts_same_as_before_deploy"])
     out["finished_at_utc"] = gd.now()
     RESULT.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n")
+    print("=== 結果 ===")
     print(json.dumps({key: out[key] for key in ("after_deploy", "naive_rollback", "rollback_1_keep_migration_files",
                                                  "downgrade", "rollback_2_downgrade_then_old_code", "passed")},
                      ensure_ascii=False, indent=1))
