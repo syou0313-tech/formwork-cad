@@ -174,3 +174,35 @@ def test_overlay_from_grid_labels_and_members():
              for i in range(5)]
     fitted = overlay_from_members(boxed)
     assert round(fitted["x_scale"], 6) == 0.03 and round(fitted["y_scale"], 6) == -0.02
+
+
+# ---------------------------------------------------------------- 端部と中央で断面が違う梁（2026-11-11・確認 3-7）
+def test_section_variants_reads_distinct_sections_from_the_schedule_remark():
+    from src.services.reading_checks import section_variants
+
+    assert section_variants("端部 950x1,300 / 中央 750x1,300（ハンチ長=2,230mm） ［PC大梁リスト］") == [(950, 1300), (750, 1300)]
+    assert section_variants("YA4端側 950×1,350 / 中央 850×1,350 / YA2端側 950×1,350（ハンチ長=1,900mm / 1,825mm）") == [
+        (950, 1350), (850, 1350)]
+    # 断面が 1 つ（違いは配筋だけ）・断面の表記が無い備考は、違う断面として扱わない
+    assert section_variants("350x600 (端部／中央) ［小梁リスト（2）］") == [(350, 600)]
+    assert section_variants("スラブ厚150 ［スラブリスト］") == []
+    assert section_variants(None) == []
+
+
+def test_beam_with_different_end_and_centre_sections_is_flagged_with_both_sections():
+    from src.services.reading_checks import run_checks
+
+    beam = {"id": "g1", "type": "GIR", "name": "PG3", "width": 8.4, "depth": 0.95, "height": 1.3,
+            "pos_x": 0.0, "pos_y": 0.0, "pos_z": 0.0, "ai_extracted": {}, "properties": {}}
+    plain = {**beam, "id": "g2", "name": "B60"}
+    column = {**beam, "id": "c1", "type": "COL", "name": "C1", "width": 0.8, "depth": 0.8, "height": 4.5}
+    remarks = {"g1": "端部 950x1,300 / 中央 750x1,300（ハンチ長=2,230mm）", "g2": "350x600 (端部／中央)",
+               "c1": "端部 950x1,300 / 中央 750x1,300"}
+    flags = run_checks([beam, plain, column], [], None, schedule_remarks=remarks)["flags"]
+    varies = [flag for flag in flags["g1"] if flag["code"] == "SECTION_VARIES"]
+    assert len(varies) == 1 and varies[0]["severity"] == "warn"
+    assert "950×1300／750×1300" in varies[0]["message"] and "今の断面は 幅 950×せい 1300 です" in varies[0]["message"]
+    assert not [flag for flag in flags["g2"] if flag["code"] == "SECTION_VARIES"]
+    assert not [flag for flag in flags["c1"] if flag["code"] == "SECTION_VARIES"]      # 梁だけ
+    # 備考を渡さない呼び出しは今までどおり
+    assert not [flag for flag in run_checks([beam], [], None)["flags"]["g1"] if flag["code"] == "SECTION_VARIES"]

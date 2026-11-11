@@ -193,10 +193,31 @@ def _sections_differ(first: tuple[float, ...], second: tuple[float, ...], kind: 
     return any(abs(a - b) > limit * max(a, b) for a, b in zip(first, second) if a > 0 and b > 0)
 
 
+_SECTION_PAIR = re.compile(r"(\d[\d,]*)\s*[x×X]\s*(\d[\d,]*)")
+
+
+def section_variants(remarks: str | None) -> list[tuple[int, int]]:
+    """断面リストの備考（寸法表記の原文）に書かれた断面（幅 × せい・mm）。同じ断面は 1 つにまとめる。
+
+    端部と中央で断面が違う梁（ハンチ付きの梁）は、備考に「端部 950x1,300 / 中央 750x1,300」のように
+    2 つ以上の断面が書かれている。「350x600 (端部／中央)」のように断面が 1 つなら、違いは配筋だけ。
+    """
+    found: list[tuple[int, int]] = []
+    for width, depth in _SECTION_PAIR.findall(unicodedata.normalize("NFKC", remarks or "")):
+        pair = (int(width.replace(",", "")), int(depth.replace(",", "")))
+        if pair not in found:
+            found.append(pair)
+    return found
+
+
 def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
                other_floor_names: frozenset[str] = frozenset(),
-               page_member_ids: set[str] | None = None) -> dict[str, Any]:
-    """page_member_ids は words と overlay の頁から読んだ部材。他の頁の部材を別の図面の文字と比べない。"""
+               page_member_ids: set[str] | None = None,
+               schedule_remarks: dict[str, str] | None = None) -> dict[str, Any]:
+    """page_member_ids は words と overlay の頁から読んだ部材。他の頁の部材を別の図面の文字と比べない。
+
+    schedule_remarks: 部材 ID → その部材の断面を引き当てた断面リストの行の備考（寸法表記の原文）。
+    """
     flags: dict[str, list[dict]] = {str(m["id"]): [] for m in members}
     page_numbers = _page_numbers(words) if len(words) >= _MIN_WORDS_FOR_TEXT_CHECK else None
 
@@ -299,6 +320,20 @@ def run_checks(members: list[dict], words: list[dict], overlay: dict | None,
                         break
                 if not touched:
                     items.append(_flag("DANGLING", "warn", f"{side}の端がどこにも繋がっていません", "length"))
+
+        # 端部と中央で断面が違う梁（計画の追記 2 の確認 3-7・2026-11-11）。表の断面は 1 つしか持てない。
+        # 断面リストの行に 2 つ以上の断面が書かれていれば、原文を見せて、どちらで数えているかを知らせる。
+        # 途中で変わる形（ハンチ）そのものは計算に入れない（表せない形）
+        variants = section_variants((schedule_remarks or {}).get(mid)) if kind in BEAM_TYPES else []
+        if len(variants) >= 2:
+            section = min(width, depth) if width > 0 and depth > 0 else max(width, depth)
+            used = f"幅 {round(section * 1000)}×せい {round(height * 1000)}" if section > 0 and height > 0 else "未入力"
+            items.append(_flag(
+                "SECTION_VARIES", "warn",
+                "端部と中央で断面が違います（断面リスト: "
+                + "／".join(f"{w}×{d}" for w, d in variants)
+                + f"）。今の断面は {used} です。別の断面で数える時は、この行の幅・せいを直してください。"
+                  "途中で変わる形（ハンチ）は数量に入りません", "height"))
 
         variable = evidence.get("variable_height")
         if isinstance(variable, dict) and height > 0:

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.api.deps import get_current_org_id, get_current_user, get_db
 from src.api.members import verify_floor_access
 from src.core.permissions import Role, has_permission
-from src.db.models import Drawing, Floor, Member, User
+from src.db.models import Drawing, Floor, Member, MemberSchedule, User
 from src.services.drawing_service import DrawingService
 from src.services.import_pipeline_service import ImportPipelineService
 from src.services.local_trial_preview import (
@@ -109,9 +109,28 @@ async def reading_review(
     other_names = (await db.execute(select(Member.name).join(Floor, Member.floor_id == Floor.id).where(
         Floor.project_id == floor.project_id, Member.floor_id != floor_id,
         Member.is_deleted.is_not(True)))).scalars().all()
+    # 断面を引き当てた断面リストの行の備考（端部と中央で断面が違う梁を知らせるため）
+    schedule_ids: dict[str, list[str]] = {}
+    for member in members:
+        evidence = (member.get("ai_extracted") or {}).get("schedule_evidence")
+        if isinstance(evidence, dict) and evidence.get("id"):
+            schedule_ids.setdefault(str(evidence["id"]), []).append(str(member["id"]))
+    schedule_remarks: dict[str, str] = {}
+    if schedule_ids:
+        wanted = []
+        for raw in schedule_ids:
+            try:
+                wanted.append(UUID(raw))
+            except ValueError:
+                continue
+        for schedule_id, remarks in (await db.execute(select(MemberSchedule.id, MemberSchedule.remarks).where(
+                MemberSchedule.project_id == floor.project_id, MemberSchedule.id.in_(wanted)))).all():
+            for member_id in schedule_ids.get(str(schedule_id), []):
+                if remarks:
+                    schedule_remarks[member_id] = remarks
     checks = run_checks(members, words, overlay, frozenset(unicodedata.normalize("NFKC", name).strip()
                                                             for name in other_names if name),
-                        {str(member["id"]) for member in page_members})
+                        {str(member["id"]) for member in page_members}, schedule_remarks)
     return {"drawing": drawing_info, "overlay": overlay, "quantity_basis": floor.project.quantity_basis,
             "flags": checks["flags"], "missing_symbols": checks["missing_symbols"],
             "page_member_ids": [str(member["id"]) for member in page_members]}
