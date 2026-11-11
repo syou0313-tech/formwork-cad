@@ -1,8 +1,8 @@
 {
- "generated_at_utc": "2026-11-11T20:58:11.180766+00:00",
- "commit": "291ded07e8b77e4aca0a28805c549eac5c43aea2",
- "backend_tree": "a6e0af7092b404a098677a9b06989fb9903c521e",
- "source_digest": "3068eca927c7c429e2525e06f2adda44e304191e82ccba165dae59cc7782e1ae",
+ "generated_at_utc": "2026-11-11T21:45:52.283656+00:00",
+ "commit": "ca849cdc26010f487b8e0276c3ecf874008fe6f5",
+ "backend_tree": "7b3e942778d6308b78656d09e8299f9adf177be5",
+ "source_digest": "b9a99da2e73b362196b51b977b950fcd711afaae97d8b1f76b14b742f7c6af6b",
  "dump_sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
  "alembic": "20261112_reasons_member_index",
  "image_ids": {
@@ -12,7 +12,7 @@
  },
  "runs": {
   "default": {
-   "finished_at_utc": "2026-11-11T20:51:04.892238+00:00",
+   "finished_at_utc": "2026-11-11T21:45:01.668072+00:00",
    "projects": {
     "45e3180f": {
      "members": 157,
@@ -37,8 +37,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "18c4644a-0d99-43f2-a50b-003869d97691",
-     "seconds": 36.2,
+     "task_id": "fd5a8f88-b7b4-44b3-a156-c2052f8676ce",
+     "seconds": 32.2,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -66,8 +66,8 @@
      },
      "base_slab_candidates": 5,
      "post_status": 202,
-     "task_id": "8616616a-1283-45d4-9db3-58bb92766ce2",
-     "seconds": 108.0,
+     "task_id": "a7dca823-09e9-479e-be6f-cbc36e4171b2",
+     "seconds": 66.4,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -81,7 +81,7 @@
    }
   },
   "wall_base": {
-   "finished_at_utc": "2026-11-11T20:52:16.571436+00:00",
+   "finished_at_utc": "2026-11-11T21:45:51.831421+00:00",
    "projects": {
     "462a2e57": {
      "members": 49,
@@ -115,8 +115,8 @@
      },
      "base_slab_candidates": 1,
      "post_status": 202,
-     "task_id": "21789531-4200-489f-83cd-9cbab86d3152",
-     "seconds": 56.6,
+     "task_id": "d2ee9c95-5129-41e4-a6d2-b3258c999e36",
+     "seconds": 46.4,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -190,8 +190,8 @@
    "structure": "wall",
    "order": "ew_first",
    "n": 49,
-   "match": 46,
-   "mismatch": 3,
+   "match": 49,
+   "mismatch": 0,
    "no_value": 0,
    "by_type": {
     "GIR": {
@@ -204,10 +204,10 @@
     },
     "WAL": {
      "n": 27,
-     "match": 24
+     "match": 27
     }
    },
-   "product_total": "1262.26",
+   "product_total": "1262.23",
    "expected_total": "1262.23"
   }
  },
@@ -220,6 +220,6 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-11T20:58:29.258338+00:00"
+  "finished_at_utc": "2026-11-11T21:46:19.712747+00:00"
  }
 }
