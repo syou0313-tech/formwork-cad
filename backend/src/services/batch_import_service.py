@@ -290,32 +290,24 @@ class BatchImportService:
         calc_error: Exception | None = None
         vertical_decision = None
         if imported_ok:
-            # --- 2.5 伏図の柱・壁の階（設定が「自動」の案件）。柱リストの階と、読んだ柱の符号を突き合わせて
-            #     扱いを決め、「下の階」なら立体計算の前に柱・壁を移す。決め手が無ければ何も変えない
+            # --- 2.5 伏図の柱・壁の階の候補（設定が未設定＝自動の案件）。柱リストの階と、読んだ柱の符号を突き合わせて
+            #     候補を残す。部材は動かさない（人が取込の画面で選んでから、取り込み直す）
             try:
                 from src.core.error_codes import user_message as _vertical_message
                 from src.services import plan_vertical_members
-                vertical_decision = await plan_vertical_members.decide_for_project(db, project_id)
+                vertical_decision = await plan_vertical_members.suggest_for_project(db, project_id)
                 if vertical_decision is not None:
                     await db.commit()
-                if vertical_decision and vertical_decision.get("conflict"):
-                    all_warnings.append({
-                        "code": "W_PLAN_VERTICALS_CONFLICT", "severity": "review",
-                        "message": _vertical_message("W_PLAN_VERTICALS_CONFLICT",
-                                                     reason=vertical_decision.get("reason") or ""),
-                        "detail": vertical_decision,
-                    })
-                elif vertical_decision and vertical_decision.get("value") == plan_vertical_members.BELOW:
-                    all_warnings.append({
-                        "code": "W_PLAN_VERTICALS_BELOW", "severity": "review",
-                        "message": _vertical_message("W_PLAN_VERTICALS_BELOW",
-                                                     count=vertical_decision.get("moved", 0),
-                                                     reason=vertical_decision.get("reason") or ""),
-                        "detail": vertical_decision,
-                    })
+                    if vertical_decision.get("value") == plan_vertical_members.BELOW:
+                        all_warnings.append({
+                            "code": "W_PLAN_VERTICALS_SUGGEST", "severity": "review",
+                            "message": _vertical_message("W_PLAN_VERTICALS_SUGGEST",
+                                                         reason=vertical_decision.get("reason") or ""),
+                            "detail": vertical_decision,
+                        })
             except Exception:
-                # 判定の失敗で、取り込んだ頁を失敗にしない（部材は今までどおりその頁の階にある）
-                logger.exception("伏図の柱・壁の階の判定に失敗（部材は動かしていない）")
+                # 候補の判定の失敗で、取り込んだ頁を失敗にしない
+                logger.exception("伏図の柱・壁の階の候補の判定に失敗")
                 await db.rollback()
             await reporter.ensure_active()
             await reporter.report(
@@ -388,7 +380,7 @@ class BatchImportService:
                 "calculation_completed": bool(imported_ok) and calc_error is None,
                 "calculation": (calc_result or {}).get("status")
                 if isinstance(calc_result, dict) else None,
-                # 伏図の柱・壁の階を自動で決めた時の結果（値・理由・移した数）。決めなかった時は None
+                # 伏図の柱・壁の階の候補（値・理由・票）。候補が無い時は None。部材は動かしていない
                 "plan_vertical_members": vertical_decision,
                 "warning": (
                     _FINAL_CALC_WARNING if result_status == "partial"

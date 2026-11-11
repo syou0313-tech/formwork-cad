@@ -346,20 +346,20 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
             return screen.getByLabelText('伏図の柱・壁の階') as HTMLSelectElement;
         };
 
-        it('最初は「自動で判定」が入っている。変えなければ設定を保存せずに取込を始める', async () => {
+        it('最初は「その階の床から上」が入っている。変えなければ設定を保存せずに取込を始める', async () => {
             const select = await toConfirm();
-            expect(select.value).toBe('auto');
-            expect(screen.getByText(/柱リストの階と、伏図から読んだ柱の符号を突き合わせて決めます/)).toBeInTheDocument();
+            expect(select.value).toBe('above');
+            expect(screen.getByText(/その階の伏図の柱・壁を、その階の部材として登録します/)).toBeInTheDocument();
 
             fireEvent.click(screen.getByText('🚀 一括取込を実行'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
             expect(mocks.projectUpdate).not.toHaveBeenCalled();
         });
 
-        it('「下の階」を選ぶと、案件の設定へ保存してから取込を始める', async () => {
+        it('「1 つ下の階」を選ぶと、案件の設定へ保存してから取込を始める', async () => {
             const select = await toConfirm();
             fireEvent.change(select, { target: { value: 'below' } });
-            expect(screen.getByText(/選んだ扱いで登録します/)).toBeInTheDocument();
+            expect(screen.getByText(/1 つ下の階の部材として登録します/)).toBeInTheDocument();
 
             fireEvent.click(screen.getByText('🚀 一括取込を実行'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
@@ -371,32 +371,45 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         it('設定の保存に失敗したら、取込を始めない', async () => {
             mocks.projectUpdate.mockRejectedValue({ response: { status: 409, data: { detail: '承認済みです' } } });
             const select = await toConfirm();
-            fireEvent.change(select, { target: { value: 'above' } });
+            fireEvent.change(select, { target: { value: 'below' } });
 
             fireEvent.click(screen.getByText('🚀 一括取込を実行'));
             await waitFor(() => expect(mocks.projectUpdate).toHaveBeenCalledOnce());
             expect(mocks.batchStart).not.toHaveBeenCalled();
         });
 
-        it('保存済みの選択から始まり、「自動」へ戻す時は設定を外す', async () => {
+        it('保存済みの選択から始まり、同じままなら保存し直さない', async () => {
             storeState.currentProject.settings = { plan_vertical_members: 'below' };
             const select = await toConfirm();
             expect(select.value).toBe('below');
-            fireEvent.change(select, { target: { value: 'auto' } });
 
             fireEvent.click(screen.getByText('🚀 一括取込を実行'));
             await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
-            expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: null } });
+            expect(mocks.projectUpdate).not.toHaveBeenCalled();
         });
 
-        it('前回の取込で自動で決めた扱いと理由を示す', async () => {
-            storeState.currentProject.settings = { plan_vertical_members_decided: {
-                value: 'below', reason: '2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません' } };
+        it('前回の取込が残した候補を最初から入れて理由を示し、そのまま実行すれば人の選択として保存する', async () => {
+            storeState.currentProject.settings = { plan_vertical_members_suggested: {
+                value: 'below', reason: 'SC1（柱リストで 2F から始まる）は 2F の伏図に無く、3F の伏図に 1 本あります' } };
             const select = await toConfirm();
-            expect(select.value).toBe('auto');
+            expect(select.value).toBe('below');
             expect(screen.getByText(
-                /前回の取込で「1 つ下の階の柱・壁」と判定しました（2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません）/,
+                /前回の取込の結果から「1 つ下の階の柱・壁（その階の床を支える）」を入れてあります（SC1（柱リストで 2F から始まる）は 2F の伏図に無く、3F の伏図に 1 本あります）。図面を確かめて/,
             )).toBeInTheDocument();
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+            expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'below' } });
+        });
+
+        it('候補を採らずに「その階の床から上」へ戻して実行すると、その選択を保存する（次に同じ候補を入れない）', async () => {
+            storeState.currentProject.settings = { plan_vertical_members_suggested: { value: 'below', reason: '理由' } };
+            const select = await toConfirm();
+            fireEvent.change(select, { target: { value: 'above' } });
+
+            fireEvent.click(screen.getByText('🚀 一括取込を実行'));
+            await waitFor(() => expect(mocks.batchStart).toHaveBeenCalledOnce());
+            expect(mocks.projectUpdate).toHaveBeenCalledWith('project-1', { settings: { plan_vertical_members: 'above' } });
         });
     });
 

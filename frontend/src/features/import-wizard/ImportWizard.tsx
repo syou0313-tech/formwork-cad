@@ -118,21 +118,21 @@ const ROLE_LABEL: Record<string, string> = {
 const ROLE_SHORT: Record<string, string> = { FLOOR_PLAN: '伏図', SCHEDULE: '符号表', COLUMN_KEY: '柱の符号' };
 
 // 伏図の柱・壁が、どの階のものか（案件の設定 plan_vertical_members）。図面の描き方で変わる扱い。
-// 既定は「自動」: 柱リストの階と、読んだ柱の符号を突き合わせて、取込の中で決める（結果と理由は取込の後に出る）
-type VerticalChoice = 'auto' | 'above' | 'below';
+// 既定は「その階の床から上」。一括取込は、柱リストの階と読んだ柱の符号を突き合わせて候補を残すので
+// （plan_vertical_members_suggested）、人がまだ選んでいない案件では、その候補を最初から入れて理由を示す
+type VerticalChoice = 'above' | 'below';
 const VERTICAL_CHOICES: Array<{ value: VerticalChoice; label: string }> = [
-    { value: 'auto', label: '自動で判定する（柱リストの階と突き合わせる）' },
     { value: 'above', label: 'その階の床から上に立つ柱・壁' },
     { value: 'below', label: '1 つ下の階の柱・壁（その階の床を支える）' },
 ];
-const verticalChoiceOf = (settings: Record<string, unknown> | undefined): VerticalChoice => {
-    const value = settings?.plan_vertical_members;
-    return value === 'above' || value === 'below' ? value : 'auto';
-};
-const verticalDecisionOf = (settings: Record<string, unknown> | undefined): { value: string; reason: string } | null => {
-    const decided = settings?.plan_vertical_members_decided as { value?: unknown; reason?: unknown } | undefined;
-    return decided && (decided.value === 'above' || decided.value === 'below')
-        ? { value: decided.value, reason: typeof decided.reason === 'string' ? decided.reason : '' } : null;
+const verticalLabel = (value: VerticalChoice) => VERTICAL_CHOICES.find(c => c.value === value)!.label;
+const isVerticalChoice = (value: unknown): value is VerticalChoice => value === 'above' || value === 'below';
+const savedVerticalOf = (settings: Record<string, unknown> | undefined): VerticalChoice | null =>
+    isVerticalChoice(settings?.plan_vertical_members) ? settings.plan_vertical_members : null;
+const verticalSuggestionOf = (settings: Record<string, unknown> | undefined): { value: VerticalChoice; reason: string } | null => {
+    const suggested = settings?.plan_vertical_members_suggested as { value?: unknown; reason?: unknown } | undefined;
+    return suggested && isVerticalChoice(suggested.value)
+        ? { value: suggested.value, reason: typeof suggested.reason === 'string' ? suggested.reason : '' } : null;
 };
 
 export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => {
@@ -421,11 +421,15 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
     const unclassified = useMemo(
         () => state.pages.filter(p => !p.aiOk), [state.pages]);
 
-    // 伏図の柱・壁の階。案件に保存済みの選択から始め、変えた時だけ実行の前に保存する
-    const savedVertical = verticalChoiceOf(currentProject?.settings);
-    const verticalDecision = verticalDecisionOf(currentProject?.settings);
-    const [vertical, setVertical] = useState<VerticalChoice>(savedVertical);
-    useEffect(() => { setVertical(savedVertical); }, [currentProject?.id, savedVertical]);
+    // 伏図の柱・壁の階。人が選んだ値 → 前回の取込が残した候補 → 既定（その階の床から上）の順で最初の値を入れる。
+    // 保存済みの扱いと違う値で実行する時だけ、実行の前に保存する
+    const savedVertical = savedVerticalOf(currentProject?.settings);
+    const verticalSuggestion = verticalSuggestionOf(currentProject?.settings);
+    const initialVertical: VerticalChoice = savedVertical ?? verticalSuggestion?.value ?? 'above';
+    const [vertical, setVertical] = useState<VerticalChoice>(initialVertical);
+    useEffect(() => { setVertical(initialVertical); }, [currentProject?.id, initialVertical]);
+    const verticalFromSuggestion = savedVertical === null && verticalSuggestion !== null
+        && vertical === verticalSuggestion.value;
 
     const handleRun = async () => {
         if (importInProgress) return;
@@ -451,11 +455,12 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                 // 未選択（null）は「共通」＝階の断面が無いときのフォールバック。柱の符号の図は階を持たない
                 floor_id: p.role === 'FLOOR_PLAN' ? p.floorId : p.role === 'SCHEDULE' ? p.scheduleFloorId : null,
             }));
-            if (vertical !== savedVertical) {
-                // null は「自動」へ戻す（キーを外す）。保存に失敗したら取込を始めない
-                await projectsApi.update(currentProject.id, {
-                    settings: { plan_vertical_members: vertical === 'auto' ? null : vertical },
-                });
+            // 今の扱い（未設定なら「その階の床から上」）と違う時と、候補と違う値を人が選んだ時に保存する
+            // （候補を採らなかったことも残す。次に開いた時に、同じ候補をまた入れないため）。失敗したら取込を始めない
+            const differs = vertical !== (savedVertical ?? 'above');
+            const declined = savedVertical === null && verticalSuggestion !== null && vertical !== verticalSuggestion.value;
+            if (differs || declined) {
+                await projectsApi.update(currentProject.id, { settings: { plan_vertical_members: vertical } });
                 await fetchProject(currentProject.id, { onlyIfCurrent: true });
             }
             const res = await batchImportApi.start(
@@ -852,7 +857,7 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                 {plan.plans.length > 0 && (
                                     <div className="rounded border border-gray-700 p-3 space-y-1.5 text-sm">
                                         <label htmlFor="plan-vertical-members" className="block text-xs text-gray-400">
-                                            伏図の柱・壁の階（図面の描き方で変わります。最初は自動で入ります）
+                                            伏図の柱・壁の階（図面の描き方で変わります）
                                         </label>
                                         <select id="plan-vertical-members" aria-label="伏図の柱・壁の階"
                                             value={vertical}
@@ -861,12 +866,13 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
                                             {VERTICAL_CHOICES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                                         </select>
                                         <div className="text-xs text-gray-500">
-                                            {vertical !== 'auto'
-                                                ? '選んだ扱いで登録します（自動の判定より優先します）。'
-                                                : verticalDecision
-                                                    ? `前回の取込で「${verticalDecision.value === 'below' ? '1 つ下の階の柱・壁' : 'その階の床から上'}」と判定しました`
-                                                        + (verticalDecision.reason ? `（${verticalDecision.reason}）` : '') + '。今回も同じ扱いで登録します。'
-                                                    : '柱リストの階と、伏図から読んだ柱の符号を突き合わせて決めます。決め手が無い時は「その階の床から上」のままです。結果と理由は、取込の後に表示します。'}
+                                            {verticalFromSuggestion
+                                                ? `前回の取込の結果から「${verticalLabel(vertical)}」を入れてあります`
+                                                    + (verticalSuggestion!.reason ? `（${verticalSuggestion!.reason}）` : '')
+                                                    + '。図面を確かめて、違う時は選び直してください。'
+                                                : vertical === 'below'
+                                                    ? '伏図から読んだ柱・壁を、1 つ下の階の部材として登録します。'
+                                                    : 'その階の伏図の柱・壁を、その階の部材として登録します。伏図が下の階の柱を描いている図面では「1 つ下の階」を選んでください。'}
                                         </div>
                                     </div>
                                 )}

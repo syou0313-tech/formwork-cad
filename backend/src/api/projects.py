@@ -660,9 +660,9 @@ async def update_project(
         for key in (*QUANTITY_OPTION_CHOICES, plan_vertical_members.SETTING_KEY):
             if key in project_in.settings and project_in.settings[key] is None:
                 merged.pop(key, None)
-        # 取込が自動で決めた「伏図の柱・壁の階」は、画面から書き換えない
-        # （画面が持っている古い写しで、取込が後から書いた結果を上書きしない）
-        decided_key = plan_vertical_members.DECISION_KEY
+        # 取込が残した「伏図の柱・壁の階」の候補は、画面から書き換えない
+        # （画面が持っている古い写しで、取込が後から書いた候補を上書きしない）
+        decided_key = plan_vertical_members.SUGGESTION_KEY
         if decided_key in before:
             merged[decided_key] = before[decided_key]
         else:

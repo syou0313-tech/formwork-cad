@@ -258,13 +258,13 @@ class TestBatchOrdering:
         monkeypatch.setattr(MemberScheduleService, "save_extracted",
                             staticmethod(fake_save))
 
-        # 2026-11-11: 伏図の柱・壁の階の判定（DB の代役では読めないので「決め手なし＝何もしない」に差し替える。
-        # 判定そのものは tests/test_plan_vertical_members.py が実際の DB で確かめる）
+        # 2026-11-11: 伏図の柱・壁の階の候補（DB の代役では読めないので「候補なし＝何もしない」に差し替える。
+        # 候補の決め方は tests/test_plan_vertical_members.py が実際の DB で確かめる）
         from src.services import plan_vertical_members
 
-        async def no_decision(db, project_id):
+        async def no_suggestion(db, project_id):
             return None
-        monkeypatch.setattr(plan_vertical_members, "decide_for_project", no_decision)
+        monkeypatch.setattr(plan_vertical_members, "suggest_for_project", no_suggestion)
 
         # 2026-11-11: 断面リストの階を選ばせるため、案件の階の名前を読む（DB の代役には無いので差し替える）
         async def fake_floor_names(db, project_id):
@@ -416,21 +416,21 @@ class TestBatchOrdering:
         assert outcome["result"]["status"] == "warning"
 
     @pytest.mark.asyncio
-    async def test_vertical_members_are_decided_once_after_the_pages_and_before_the_calculation(self, monkeypatch):
-        """伏図の柱・壁の階は、全頁の登録の後・立体計算の前に 1 回だけ決める。結果は警告と結果に出す。"""
+    async def test_vertical_member_suggestion_runs_once_after_the_pages_and_before_the_calculation(self, monkeypatch):
+        """伏図の柱・壁の階の候補は、全頁の登録の後・立体計算の前に 1 回だけ決める。結果は警告と結果に出す。"""
         from src.services import plan_vertical_members
         from src.services.batch_import_service import BatchImportService
         from src.services.task_progress import NullProgressReporter
 
         calls: list[tuple] = []
         self._patch_pipeline(monkeypatch, calls)
-        decision = {"value": "below", "previous": None, "moved": 3, "kept_lowest": 1, "duplicates_removed": 0,
-                    "reason": "2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません", "votes": {"below": 2}}
+        suggestion = {"value": "below", "votes": {"below": 2, "above": 0},
+                      "reason": "SC1（柱リストで 2F から始まる）は 2F の伏図に無く、3F の伏図に 1 本あります"}
 
-        async def decided(db, project_id):
+        async def suggested(db, project_id):
             calls.append(("vertical", None, None, None, None))
-            return decision
-        monkeypatch.setattr(plan_vertical_members, "decide_for_project", decided)
+            return suggestion
+        monkeypatch.setattr(plan_vertical_members, "suggest_for_project", suggested)
         commits: list[int] = []
 
         class FakeDB:
@@ -451,11 +451,12 @@ class TestBatchOrdering:
         assert kinds.count("vertical") == 1
         assert kinds.index("vertical") > max(i for i, kind in enumerate(kinds) if kind == "plan")
         assert kinds.index("vertical") < kinds.index("calc")
-        assert commits == [1], "決めた扱いと移した部材は、立体計算の前に確定する"
+        assert commits == [1], "候補は、立体計算の前に確定する"
         result = outcome["result"]
-        assert result["plan_vertical_members"] == decision
-        warning = next(w for w in result["warnings"] if w["code"] == "W_PLAN_VERTICALS_BELOW")
-        assert "柱・壁 3 件" in warning["message"] and "C3" in warning["message"]
+        assert result["plan_vertical_members"] == suggestion
+        warning = next(w for w in result["warnings"] if w["code"] == "W_PLAN_VERTICALS_SUGGEST")
+        assert "1 つ下の階の柱・壁を描いている可能性" in warning["message"] and "SC1" in warning["message"]
+        assert "「その階の床から上」として登録しました" in warning["message"]
         assert result["status"] == "warning"
 
     @pytest.mark.asyncio

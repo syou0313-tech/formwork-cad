@@ -13,9 +13,11 @@
 この図面は above で、2 階伏図の C3・C5 は枠だけの柱だった。朝の時点では below と読み違えていた）。
 
 案件の設定 `plan_vertical_members`:
-  auto（既定）… 柱リストの階と、伏図から読んだ柱の符号を突き合わせて決める。決め手が無ければ above のまま
-  above / below … 人が選んだ扱い（自動の判定より優先）
-自動で決めた結果は `plan_vertical_members_decided`（値・票・理由）に残し、後の取込も同じ扱いにする。
+  auto（既定・未設定）… above として登録する。一括取込の最後に、柱リストの階と伏図から読んだ柱の符号を突き合わせ、
+                        決め手があれば候補（値・票・理由）を `plan_vertical_members_suggested` に残して知らせる
+  above / below       … 人が選んだ扱い
+候補は部材を動かさない。取込の案内画面が、次の取込の初期値として候補を入れて理由を示し、人が確かめて選ぶ
+（実際の図面で「下の階」の描き方を確かめられていない間は、自動で動かさない。2026-11-11）。
 
 below の実現は「登録の後で動かす」。取込そのもの（位置の基準の柱・座標の解決・置き換えの範囲）は今までどおり
 その頁の階で行い、座標が決まった後に、その頁から読んだ未確認の柱・壁だけを 1 つ下の階へ移す:
@@ -45,7 +47,7 @@ from src.services.member_schedule_service import (
 logger = logging.getLogger(__name__)
 
 SETTING_KEY = "plan_vertical_members"
-DECISION_KEY = "plan_vertical_members_decided"
+SUGGESTION_KEY = "plan_vertical_members_suggested"
 AUTO, ABOVE, BELOW = "auto", "above", "below"
 CHOICES = (AUTO, ABOVE, BELOW)
 LABELS = {
@@ -80,18 +82,16 @@ def setting_value(settings: dict | None) -> str:
     return value if value in CHOICES else AUTO
 
 
-def decided_value(settings: dict | None) -> str | None:
-    decided = (settings or {}).get(DECISION_KEY)
-    value = decided.get("value") if isinstance(decided, dict) else None
+def suggested_value(settings: dict | None) -> str | None:
+    """一括取込が残した候補（above / below）。無ければ None。"""
+    suggested = (settings or {}).get(SUGGESTION_KEY)
+    value = suggested.get("value") if isinstance(suggested, dict) else None
     return value if value in (ABOVE, BELOW) else None
 
 
 def effective(settings: dict | None) -> str:
-    """実際に使う扱い（above / below）。人の選択 ＞ 自動で決めた結果 ＞ above。"""
-    value = setting_value(settings)
-    if value in (ABOVE, BELOW):
-        return value
-    return decided_value(settings) or ABOVE
+    """実際に使う扱い（above / below）。人が「下の階」を選んだ時だけ below。候補だけでは動かさない。"""
+    return BELOW if setting_value(settings) == BELOW else ABOVE
 
 
 def decide(votes: dict) -> str | None:
@@ -360,6 +360,66 @@ async def _remove_duplicates(db: AsyncSession, floor_id: UUID, moved_ids: list[U
     return list(doomed)
 
 
+ENDED_BELOW_REASON = (
+    "柱リストでこの階に無い符号です。下の階で終わる柱（伏図では枠だけの柱）として外しました。"
+    "この階にも柱がある場合は、復元して断面を入れてください"
+)
+
+
+async def remove_columns_ending_below(
+    db: AsyncSession, project_id: UUID, floor_id: UUID, member_ids: list[UUID],
+) -> dict:
+    """取り込んだ柱のうち、柱リストでその階に無い符号の柱を外す（削除の印を付ける。復元できる。commit はしない）。
+
+    「その階の床から上」の描き方の伏図では、下の階で終わる柱が、その階の伏図に枠だけで描かれる。読取はそれも
+    柱として数えることがある（実務の構造図: 2 階伏図の C3・C5、屋上伏図の全部の柱。2026-11-11）。その柱には
+    その階の断面が無く、残すと「寸法の無い部材」として、その階の数量を止め続ける。
+
+    外すのは、符号が柱リストの別の階にだけある柱（schedule_status = unresolved_floor）で、次のどちらかの時:
+      - 柱リストに、その階の行がある（＝その階の柱は表に載っている。載っていない符号は、その階の柱ではない）
+      - その階が、柱リストに行のあるどの階よりも上にある（最上階の伏図。上に立つ柱が無い）
+    柱リストに行のある階より下の階（基礎階など）の柱は外さない（表に載っていないだけかもしれない）。
+    「下の階」の描き方の案件では何もしない（その扱いでは、伏図の柱は下の階へ移して断面を引き直す）。
+    戻り値: removed（外した数）・symbols（符号ごとの本数）。
+    """
+    summary: dict[str, Any] = {"removed": 0, "symbols": {}}
+    if not member_ids or effective(await project_settings(db, project_id)) != ABOVE:
+        return summary
+    floors = await _floors(db, project_id)
+    floor = next((f for f in floors if f.id == floor_id), None)
+    scopes = set((await db.execute(
+        select(MemberSchedule.floor_scope)
+        .where(MemberSchedule.project_id == project_id, MemberSchedule.member_type == "COL")
+    )).scalars().all()) - {FLOOR_SCOPE_COMMON}
+    if floor is None or not scopes:
+        return summary
+    covered = [f for f in floors if normalize_floor_scope(f.name) in scopes and f.elevation is not None]
+    listed_here = normalize_floor_scope(floor.name) in scopes
+    above_all = bool(covered) and floor.elevation is not None and all(floor.elevation > f.elevation for f in covered)
+    if not (listed_here or above_all):
+        return summary
+    rows = (await db.execute(text(f"""
+        SELECT m.id, m.name FROM members m JOIN floors f ON f.id = m.floor_id
+        WHERE f.project_id = :pid AND m.floor_id = :fid AND m.id = ANY(:ids) AND m.type = 'COL'
+          AND m.ai_extracted->>'schedule_status' = 'unresolved_floor'
+          AND {_UNCONFIRMED}
+    """), {"pid": project_id, "fid": floor_id, "ids": member_ids})).all()
+    if not rows:
+        return summary
+    await db.execute(text("""
+        UPDATE members m
+        SET is_deleted = TRUE, needs_review = TRUE, review_reason = :reason,
+            ai_extracted = COALESCE(m.ai_extracted, '{}'::jsonb) || '{"ended_below": true}'::jsonb
+        FROM floors f
+        WHERE m.floor_id = f.id AND f.project_id = :pid AND m.id = ANY(:ids)
+    """), {"pid": project_id, "ids": [row.id for row in rows], "reason": ENDED_BELOW_REASON})
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.name] = counts.get(row.name, 0) + 1
+    summary.update({"removed": len(rows), "symbols": dict(sorted(counts.items()))})
+    return summary
+
+
 async def has_moved_members(db: AsyncSession, project_id: UUID) -> bool:
     """下の階へ移した柱・壁が案件にあるか（置き換えの取込が、持ち主を見て消す範囲を決めるのに使う）。"""
     return bool((await db.execute(text("""
@@ -370,39 +430,24 @@ async def has_moved_members(db: AsyncSession, project_id: UUID) -> bool:
     """), {"pid": project_id})).scalar())
 
 
-async def decide_for_project(db: AsyncSession, project_id: UUID) -> dict | None:
-    """一括取込の最後（立体計算の前）に呼ぶ。設定が auto の案件で、扱いを決めて残し、必要なら部材を移す。
+async def suggest_for_project(db: AsyncSession, project_id: UUID) -> dict | None:
+    """一括取込の最後に呼ぶ。設定が auto の案件で、伏図の柱・壁の階の候補を決めて残す（部材は動かさない）。
 
-    戻り値（何もしなかった時は None）: value・reason・votes・moved など。呼び出し側が利用者への知らせにする。
-    人が above / below を選んでいる案件では何もしない（below は、取込が頁ごとに move_floor_verticals_below で済ませている）。
+    戻り値（候補が無い・前回と同じ時は None）: value・reason・votes。呼び出し側が利用者への知らせにする。
+    人が above / below を選んでいる案件では何もしない。
     """
     settings = await project_settings(db, project_id)
     if setting_value(settings) != AUTO:
         return None
     votes = await collect_votes(db, project_id)
-    decision = decide(votes)
-    previous = decided_value(settings)
-    if decision is None or decision == previous:
+    suggestion = decide(votes)
+    if suggestion is None or suggestion == suggested_value(settings):
         return None
-    result: dict[str, Any] = {"value": decision, "previous": previous, "votes": votes,
-                              "reason": reason_text(votes)}
-    if decision == ABOVE and previous == BELOW:
-        # 既に下の階へ移した部材を、自動で上へ戻すことはしない（人が決める）。食い違いだけを知らせる
-        result["conflict"] = True
-        return result
-    record = {"value": decision, "below_votes": votes["below"], "above_votes": votes["above"],
-              "reason": result["reason"], "decided_at": datetime.now(timezone.utc).isoformat()}
+    reason = reason_text(votes)
+    record = {"value": suggestion, "below_votes": votes["below"], "above_votes": votes["above"],
+              "reason": reason, "suggested_at": datetime.now(timezone.utc).isoformat()}
     await db.execute(text("""
         UPDATE projects SET settings = COALESCE(settings, '{}'::jsonb) || CAST(:patch AS jsonb)
         WHERE id = :pid
-    """), {"pid": project_id, "patch": json.dumps({DECISION_KEY: record}, ensure_ascii=False)})
-    if decision == BELOW:
-        totals = {"moved": 0, "kept_lowest": 0, "duplicates_removed": 0, "unresolved_sections": 0}
-        # 下の階から順に（一番下の伏図の柱・壁を先に「その階のまま」と決めてから、上の階の伏図の部材を移す。
-        # 逆の順だと、移ってきた柱・壁と、まだ移していないその階の伏図の柱・壁が同じ位置に並ぶ）
-        for floor in await _floors(db, project_id):
-            moved = await move_floor_verticals_below(db, project_id, floor.id)
-            for key in totals:
-                totals[key] += moved[key]
-        result.update(totals)
-    return result
+    """), {"pid": project_id, "patch": json.dumps({SUGGESTION_KEY: record}, ensure_ascii=False)})
+    return {"value": suggestion, "votes": votes, "reason": reason}

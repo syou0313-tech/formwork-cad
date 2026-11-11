@@ -51,7 +51,7 @@ describe('ImportProgressCard monitoring failures', () => {
 
     it('終わった取込は、確認が必要な点を頁の番号つきで並べる（途中では出さない）', () => {
         const warnings = [
-            { code: 'W_PLAN_VERTICALS_BELOW', message: '伏図の柱・壁 12 件を、1 つ下の階の部材として登録しました（2F の伏図の C3（2 本）は柱リストで 1F にあり 2F にありません）。' },
+            { code: 'W_COLUMNS_END_BELOW', message: '柱リストでこの階に無い符号の柱 5 本を、下の階で終わる柱として外しました（C3 2 本・C5 3 本）。', page: 39 },
             { code: 'W_LABEL_READING_UNPLACED', message: '図面の符号 3 個は位置を決められず、部材にしていません（b12・b13・S15）。', page: 39 },
         ];
         mocks.activeImportTask = { ...mocks.activeImportTask!, stalledSince: null, lastResult: { progress: 60, warnings } };
@@ -65,7 +65,7 @@ describe('ImportProgressCard monitoring failures', () => {
         rerender(<ImportProgressCard />);
         const region = screen.getByRole('region', { name: '確認が必要な点' });
         expect(region).toHaveTextContent('確認が必要な点（2 件）');
-        expect(region).toHaveTextContent('1 つ下の階の部材として登録しました');
+        expect(region).toHaveTextContent('p39: 柱リストでこの階に無い符号の柱 5 本を、下の階で終わる柱として外しました');
         expect(region).toHaveTextContent('p39: 図面の符号 3 個は位置を決められず');
     });
 

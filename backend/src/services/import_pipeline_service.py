@@ -1750,22 +1750,31 @@ class ImportPipelineService:
                         "detail": validation,
                     })
 
-            # 5b. 伏図の柱・壁の階（2026-11-11）。案件の扱いが「下の階」と決まっている時だけ、この階の伏図から読んだ
-            #     未確認の柱・壁を 1 つ下の階へ移す。座標の解決の後に行う（位置の基準の柱と解決の範囲を変えない）。
-            #     扱いが未定（自動）の案件は、一括取込の最後に BatchImportService がまとめて決める
+            # 5a. 柱リストでこの階に無い符号の柱（下の階で終わる柱が、伏図に枠だけで描かれたもの）を外す。
+            #     座標の解決の後に行う（位置の基準の柱が含まれていても、解決は済んでいる）。復元できる削除の印
+            ended_columns = await plan_vertical_members.remove_columns_ending_below(
+                db, project_id, floor_id, [member.id for member in new_members])
+            if ended_columns["removed"]:
+                await db.commit()
+                warnings.append({
+                    "code": "W_COLUMNS_END_BELOW", "severity": "review",
+                    "message": user_message(
+                        "W_COLUMNS_END_BELOW", count=ended_columns["removed"],
+                        names="・".join(f"{name} {count} 本" for name, count in
+                                        list(ended_columns["symbols"].items())[:10])),
+                    "detail": ended_columns,
+                })
+
+            # 5b. 伏図の柱・壁の階（2026-11-11）。人が案件の設定で「下の階」を選んでいる時だけ、この階の伏図から読んだ
+            #     未確認の柱・壁を 1 つ下の階へ移す。座標の解決の後に行う（位置の基準の柱と解決の範囲を変えない）
             if _vertical_below:
                 vertical_move = await plan_vertical_members.move_floor_verticals_below(db, project_id, floor_id)
                 await db.commit()
                 if vertical_move["moved"] or vertical_move["duplicates_removed"]:
-                    _explicit = plan_vertical_members.setting_value(_vertical_settings) == plan_vertical_members.BELOW
-                    _decided = _vertical_settings.get(plan_vertical_members.DECISION_KEY) or {}
                     warnings.append({
                         "code": "W_PLAN_VERTICALS_BELOW", "severity": "review",
-                        "message": user_message(
-                            "W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"],
-                            reason=("案件の設定で「下の階」を選択" if _explicit
-                                    else str(_decided.get("reason") or "前回の取込での判定")),
-                        ),
+                        "message": user_message("W_PLAN_VERTICALS_BELOW", count=vertical_move["moved"],
+                                                reason="案件の設定で「下の階」を選択"),
                         "detail": vertical_move,
                     })
 
