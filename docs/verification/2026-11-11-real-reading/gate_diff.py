@@ -96,8 +96,14 @@ def content_digest():
     """読む前後で変わっていないことを確かめるための要約（全部の表の行の数と、案件・階・部材の中身）。"""
     tables = psql("select tablename from pg_tables where schemaname = 'public' order by 1").splitlines()
     counts = {t: int(psql(f'select count(*) from "{t}"')) for t in tables}
-    hashes = {t: psql(f"select md5(coalesce(string_agg(md5(t::text), '' order by t.id::text), '')) from {t} t")
-              for t in ("projects", "floors", "members")}
+    # DB の移行で足した列（members.side_class・bottom_class。確認 3）は、中身の要約から外す
+    # （列が増えただけで「データが変わった」としない。値が入れば下の件数で分かる）
+    hashes = {}
+    for t in ("projects", "floors", "members"):
+        columns = psql("select string_agg(format('coalesce(%I::text, ''~'')', column_name), ', ' order by ordinal_position) "
+                       f"from information_schema.columns where table_schema = 'public' and table_name = '{t}' "
+                       "and column_name not in ('side_class', 'bottom_class')")
+        hashes[t] = psql(f"select md5(coalesce(string_agg(md5(concat_ws('|', {columns})), '' order by id::text), '')) from {t}")
     return {"row_counts": counts, "content_md5": hashes}
 
 
@@ -254,7 +260,9 @@ def member_state(member):
         "evidence": sorted([str(i.get("code")), i.get("resolution_kind"), bool(i.get("resolved")), i.get("state")]
                            for i in review.get("issues") or []),
         "issues": status.get("issues") or [],
-        "rest": digest({k: v for k, v in member.items() if k != "input_status"}),
+        # 版で増えた項目（面ごとの区分・確認 3）は、ほかの項目の要約から外して、別に値を持つ
+        "rest": digest({k: v for k, v in member.items() if k not in ("input_status", "side_class", "bottom_class")}),
+        "face_classes": [member.get("side_class"), member.get("bottom_class")],
     }
 
 
@@ -278,8 +286,10 @@ def snap(label, commit):
                                         "uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"], timeout=120)
         guard()
         url = wait_health()
+        # その版の API の起動で DB の移行が走ることがある（確認 3 は列を 2 つ足す）。版を記録する。
+        # 移行で既存の値が変わっていないことは、読む前後の中身の要約（content_digest）で確かめる
         record["alembic_after_start"] = psql("select version_num from alembic_version")
-        assert record["alembic_after_start"] == state["alembic_restored"], "DB の版が変わった"
+        record["migrated"] = record["alembic_after_start"] != state["alembic_restored"]
         rows = [line.split("|") for line in psql(
             "select id::text || '|' || coalesce(organization_id::text, '') from projects order by 1").splitlines()]
         org_ids = sorted({org for _, org in rows if org})
@@ -330,6 +340,7 @@ def snap(label, commit):
                   finished_at_utc=now())
     write_private(PRIVATE / f"snap-{label}.json", record)
     state["snaps"][label] = {"commit": full, "data_unchanged": record["data_unchanged"], "seconds": record["seconds"],
+                             "alembic": record.get("alembic_after_start"), "migrated": record.get("migrated"),
                              "projects": len(record.get("projects") or {}), "skipped": len(record.get("skipped") or [])}
     write_private(STATE, state)
     print(json.dumps({"label": label, "commit": full[:7], **state["snaps"][label],
@@ -351,11 +362,12 @@ def compare(label_a, label_b):
     a = json.loads((PRIVATE / f"snap-{label_a}.json").read_text())
     b = json.loads((PRIVATE / f"snap-{label_b}.json").read_text())
     out = dict(compared_at_utc=now(), dump_sha256=state["dump_sha256"],
-               a={"label": label_a, "commit": a["commit"]}, b={"label": label_b, "commit": b["commit"]},
+               a={"label": label_a, "commit": a["commit"], "alembic": a.get("alembic_after_start")},
+               b={"label": label_b, "commit": b["commit"], "alembic": b.get("alembic_after_start")},
                data_unchanged_while_reading=bool(a["data_unchanged"] and b["data_unchanged"]),
                same_data_for_both=a["before"] == b["before"] == a["after"] == b["after"],
                projects=len(a["projects"]), projects_only_in_one=len(set(a["projects"]) ^ set(b["projects"])))
-    members = state_changed = gate_changed = text_only = rest_changed = 0
+    members = state_changed = gate_changed = text_only = rest_changed = with_classes = 0
     fields, transitions, by_mode = collections.Counter(), collections.Counter(), collections.Counter()
     changed_by_mode = collections.Counter()
     http_changed = details_total = details_changed = totals_changed = calc_rest_changed = 0
@@ -388,6 +400,7 @@ def compare(label_a, label_b):
             elif x["issues"] != y["issues"]:
                 text_only += 1
             rest_changed += x["rest"] != y["rest"]
+            with_classes += any(y.get("face_classes") or [])
         da, db = pa.get("details") or {}, pb.get("details") or {}
         for key in sorted(set(da) | set(db)):
             details_total += 1
@@ -406,6 +419,7 @@ def compare(label_a, label_b):
         member_state_changed_by_reading_mode=dict(changed_by_mode),
         member_state_transitions=dict(transitions),
         member_issue_text_only_changed=text_only, member_other_fields_changed=rest_changed,
+        members_with_face_classes_in_b=with_classes,
         calculation_details=details_total, calculation_details_changed=details_changed,
         calculation_totals_changed_projects=totals_changed, calculation_other_fields_changed_projects=calc_rest_changed,
         readiness_changed_projects=readiness_changed, project_fields_changed_projects=project_rest_changed,
