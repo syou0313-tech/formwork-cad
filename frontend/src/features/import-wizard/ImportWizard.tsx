@@ -298,6 +298,9 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
         if (!selectedDrawing) return;
         const count = selectedDrawing.page_count;
         const byPage = new Map<number, any>((aiPages ?? []).map(p => [p.page, p]));
+        // 伏図が 1 枚だけの図面（基礎伏図 1 枚など）は、これまでどおり今見ている階を初期値にする。
+        // 伏図が複数ある図面で階が合わない頁を今見ている階へ入れると、別の階の部材が重なって入る
+        const planPageCount = (aiPages ?? []).filter(p => toRole(p?.role) === 'FLOOR_PLAN').length;
         const rows: PageRow[] = Array.from({ length: count }, (_, i) => {
             const p = i + 1;
             const ai = byPage.get(p);
@@ -305,9 +308,9 @@ export const ImportWizard: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             const kept = prev?.touched ? prev : null;   // 人が直した頁だけ、前の値を残す
             const floorLabel: string | null = ai?.floor_label ?? null;
             // 伏図の階: 図面の階の表記（2階・R階）に合う案件の階を最初から入れる。合う階が無い時は未選択
-            // （今見ている階へ黙って入れない）。階の表記が無い頁だけ、従来どおり今見ている階を初期値にする
+            // （今見ている階へ黙って入れない）。階の表記が無い頁と、伏図が 1 枚だけの図面は、今見ている階を初期値にする
             const matched = matchFloor(floorLabel, latestFloors.current);
-            const initialFloorId = matched?.id ?? (floorLabel ? null : currentFloorId ?? null);
+            const initialFloorId = matched?.id ?? (floorLabel && planPageCount > 1 ? null : currentFloorId ?? null);
             return {
                 page: p,
                 // 人間が既に修正済みの行は AI 再判定で上書きしない（人間の修正が常に勝つ）

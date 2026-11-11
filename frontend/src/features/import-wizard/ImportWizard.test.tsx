@@ -347,6 +347,19 @@ describe('ImportWizardの頁の役割と階の初期値（2026-11-11）', () => 
         expect(screen.getByText('実行内容の確認 →')).toBeDisabled();
     });
 
+    it('伏図が 1 枚だけの図面は、これまでどおり今見ている階が初期値（階の一覧も出さない）', async () => {
+        // 基礎伏図 1 枚だけを 1F の案件へ読む、これまでの使い方を変えない
+        mocks.getTaskStatus.mockResolvedValue({ status: 'COMPLETED', result: { pages: [
+            { page: 1, role: 'FLOOR_PLAN', title: '基礎伏図', floor_label: '基礎', ...byTitle },
+            ...PAGES.slice(2).map(p => p.role === 'FLOOR_PLAN' ? { ...p, role: 'DETAIL' } : p),
+        ] } });
+        await classify();
+        expect(value('p1 の役割')).toBe('FLOOR_PLAN');
+        expect(value('p1 の階')).toBe('floor-1');
+        expect(screen.queryByLabelText('案件に無い階')).toBeNull();
+        expect(screen.getByText('実行内容の確認 →')).toBeEnabled();
+    });
+
     it('既にある階を人が選べば、階を作らずに進める', async () => {
         await classify();
         fireEvent.change(screen.getByLabelText('p2 の階'), { target: { value: 'floor-1' } });
