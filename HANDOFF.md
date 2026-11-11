@@ -1,3 +1,16 @@
+## 2026-11-12 01:45 JST: 確認 2・3 と計算根拠の表の索引を公開環境へ反映した（計画の追記 3 の確認 A・B）。確認 C は作業中（未反映）
+
+- **承認**: 計画の追記 3（plan mode・2026-11-12 00:42 JST 翔さん承認。文面の写しは `docs/plans/2026-11-11-real-reading-plan.md` の末尾）。確認 A＝確認 2・3 の反映と push、確認 B＝計算根拠の表の索引、確認 C＝伏図 1 枚の読み方の確認の扱い（選択肢 1。反映は検証の後に改めて確認）。
+- **公開環境**: 本体の作業ツリー `codex/cad-preflight-bottom-audit` を `d6eb24b`（`feat/real-reading-4`）へ早送り統合。DB の版 `20261112_reasons_member_index`（`members.side_class`・`bottom_class` の 2 列と `ix_calculation_reasons_member_id`）。画面のイメージ `formwork-cad-frontend:real-reading-4-c47c4b1`（`sha256:f2c3462982a2…`）。API・処理担当のイメージは変えていない。
+- **やったこと**:
+  - 確認 B: 移行 `20261112_reasons_member_index`・モデルの同じ宣言・試験 3 件（`0ace826`）。全体試験（隔離）**5,349 件・失敗 0・スキップ 3**。試用データ（2,093 部材）で、移行の往復・行の中身が同じ・読み出し 2.5〜5.2 秒（索引なしは 27〜53 秒）。
+  - 戻し方の予行（`rollback_rehearsal.py`・公開環境の控えの複製）: **コードだけを前の版へ戻すと API が起動しない**（前の版の alembic が DB の版を知らない）。移行のファイルを残して戻す → 起動 → DB を下げる、の順なら、既存の 14 案件・3,332 部材の読み出しが反映の前と変わらない。この順を反映の道具 `deploy_face_classes.py` の自動の戻し方にし、`AGENTS.md`「起動と環境」に足した。
+  - 反映（01:24 退避 → 01:24〜01:28 その退避の複製で読み比べ＝変化 0 → `--check` 問題 0 → 01:31:27〜01:32:11 反映）。**API の停止 40.9 秒。事後の確認 22 項目すべて合格**（`deploy-face-classes-result.json`。移行の前後で部材 3,333・確認済み 361・型枠 77,459.69㎡・体積 17,278.197m³・計算根拠 15,183 行が同じ・要再計算の印 14 のまま）。手元でも、読むだけで、公開 URL 200・DB の版と 2 列と索引・3 つのコンテナの再起動 0・処理担当の応答・起動後の記録に Traceback 0 を確かめた。
+  - お知らせの下書き `docs/customer-materials/notice-update-2026-11-11.md` に 3 段落（型枠の区分・部材になっていない符号・図面一式の積算）と主担当のメモを足した（送信は翔さん）。
+- **未確認**: 公開環境の画面を実際のブラウザで開く確認（利用者の案件と認証を使うため、していない。同じイメージを隔離環境の実画面で確かめた）。
+- **確認 C（作業中・未反映・未 push）**: 枝 `feat/real-reading-5`（worktree `~/worktrees/formwork-cad/real-reading-5`）。`member_evidence_review.py`: 従来の読み方の部材で AI が読めなかった項目（寸法・中心の高さ・符号・AI の申し送り）を、人が原図と照合した印（寸法・配置）と高さの記録で解決する。記録の問題（候補の食い違い・入りきらなかった記録）は今までどおり 1 件ずつ登録。人の手を経ない変更の後は照合の印を外す。画面: まとめての確認から登録が要る部材を外して数を知らせる。関係する試験 141 件は通過。独立の期待の道具 `evidence_oracle.py`（保存済みの伏図 1 枚の読取で、登録が要る項目 469 → 0）。
+- **次の一手**: 確認 C の検証（全体試験・画面の検証の入口・既存の案件への影響の読み比べ・小さい図面 1 枚を実際の AI で読んで独立の期待と突き合わせ〔約 3 米ドル・承認済み〕・実画面・レビュー 1 回）→ 結果と既存の案件への影響を報告して、反映の確認を取る。
+
 ## 2026-11-12 00:30 JST: 確認 3（型枠の区分・受け皿）の実装と検証が済んだ（公開環境へは未反映・未 push・反映と DB の索引は翔さんの確認待ち）
 
 - branch `feat/real-reading-4`（worktree `~/worktrees/formwork-cad/real-reading-4`・確認 2 の枝 `feat/real-reading-3` = `4ce31ad` を含む）。裏側の最終の版は `f29b941`、画面の最終の版は `c47c4b1`。公開環境と本体の作業ツリーは段階 2 のまま（`9f55353`）。記録の入口は `docs/verification/2026-11-11-real-reading/README.md`「計画の追記 2 の確認 3」。
@@ -697,7 +710,7 @@
 **顧客**: 檀社長（型枠工事専業会社・下請け・試用合意済み・実図面入手可能）
 <!-- CURRENT_PLAN_START -->
 - canonical_source: /home/syou/Projects/formwork-cad/HANDOFF.md
-- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-real-reading-plan.md**（実務の図面一式を読めるようにする。段階 1＝時間の上限と経過の表示の反映／段階 2＝構造図の読み方／段階 3＝選べる区分と自動の記入／段階 4＝元請の内訳との答え合わせ。branch は段階 1＝`feat/real-reading`（反映済み）・段階 2＝`feat/real-reading-2`・追記 2 の確認 2・3＝`feat/real-reading-3`。**追記 2（2026-11-11 昼に翔さん承認）: 段階 2 の公開環境への反映と push・計算を最後まで通す変更・区分を足せる仕組み（DB の変更 1 件）・答え合わせを 2 回に分ける。確認 2・3 の公開環境への反映は、検証の後に改めて確認を取る**。記録 docs/verification/2026-11-11-real-reading/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md は次の計画で上書きされ得る）
+- **active_implementation_plan（2026-11-11 翔さん承認）: docs/plans/2026-11-11-real-reading-plan.md**（実務の図面一式を読めるようにする。段階 1＝時間の上限と経過の表示の反映／段階 2＝構造図の読み方／段階 3＝選べる区分と自動の記入／段階 4＝元請の内訳との答え合わせ。branch は段階 1＝`feat/real-reading`（反映済み）・段階 2＝`feat/real-reading-2`・追記 2 の確認 2・3＝`feat/real-reading-3`。**追記 2（2026-11-11 昼に翔さん承認）: 段階 2 の公開環境への反映と push・計算を最後まで通す変更・区分を足せる仕組み（DB の変更 1 件）・答え合わせを 2 回に分ける。確認 2・3 の公開環境への反映は、検証の後に改めて確認を取る**。**追記 3（2026-11-12 00:42 翔さん承認）: 確認 2・3 と計算根拠の表の索引を反映（2026-11-12 01:33 反映・`feat/real-reading-3`・`feat/real-reading-4`・`codex/cad-preflight-bottom-audit` を push）／確認 C＝伏図 1 枚の読み方で AI が読めなかった項目を、人が原図と照合した印で解決する（枝 `feat/real-reading-5`・worktree `~/worktrees/formwork-cad/real-reading-5`。公開環境への反映は、検証の後に改めて確認を取る）**。記録 docs/verification/2026-11-11-real-reading/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md（追記 2）・vast-whistling-book.md（追記 3）は次の計画で上書きされ得る。文面の写しは計画の文書の末尾）
 - **completed_implementation_plan（2026-11-11 翔さん承認・同日 06:22 JST に公開環境へ反映）: docs/plans/2026-11-11-quantity-options-plan.md**（記録 docs/verification/2026-11-11-quantity-options/README.md。原本 /home/syou/.claude/plans/idempotent-wibbling-russell.md。数量の過大分の修正〔端数・同じ種類の壁と床板・階をまたぐ判定〕と、判断が分かれる扱いの選択肢化〔構造の種類・交わる所の向き・基礎梁と柱・階をまたぐ判定・底盤〕。実装は worktree `~/worktrees/formwork-cad/quantity-options`〔branch feat/quantity-options〕で行う＝公開中の backend は本体の作業ツリーを読むため本体では編集しない）
 - completed_recovery_record: **docs/verification/2026-11-10-trial-live-recovery/README.md**（公開反映の復旧。2026-11-10 翔さん「前進して復旧」「推奨どおりで実行」で実施・完了。手順は適用前に書面化して反証レビューを通した。plan mode の画面承認は挟んでいない）
 - active_fix_plan: **/home/syou/.claude/plans/fuzzy-forging-stardust.md**（編集の安定化。2026-11-05 翔さん承認。branch `fix/editing-stability` で B-1〜B-4 を実施中。稼働反映は別途承認）

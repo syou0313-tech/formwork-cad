@@ -36,7 +36,7 @@
 - 計算結果は `calculation_reasons` の根拠と共に保存する（根拠なしの上書き禁止）。`members.pos_x/pos_y/pos_z` は DB トリガ計算の READ-ONLY。スキーマ変更は `backend/alembic/` のみ（手書き SQL 禁止）。API→service→DB の一方向、フロントは `services/api.ts` と `useProjectStore` 経由（直接 fetch 禁止）。
 - 実案件（利用者 DB・承認済み数量・手動ロック）を検証で変更しない。再計算・検証は隔離 DB／使い捨てコンテナで `-p <名前>` を付けて行い、既存 container 名・port・volume を並行 worktree 間で共有しない。
 - 顧客図面原本を外部 AI へ送る前に明示判断を得る（試用顧客の檀社長の図面は 2026-11-05 に翔さんが送信可と判断済み）。Anthropic と Gemini の組織別キー・モデルを相互流用しない。キー値をソース・文書・HANDOFF に書かない。
-- 現在の実装は branch `codex/cad-preflight-bottom-audit`（2026-11-11 に push 済み。公開中のコードはこの branch）。main は 10/02 時点で古く、古い stash も 1 件残る。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
+- 現在の実装は branch `codex/cad-preflight-bottom-audit`（公開中のコードはこの branch。2026-11-12 に確認 2・3 と索引を反映して push。作業の枝 `feat/real-reading-3`・`feat/real-reading-4` も同じ時に push）。main は 10/02 時点で古く、古い stash も 1 件残る。commit/push/main merge/本番配備は指示がある時だけ（commit は `fix(export):` 形式の Conventional Commits）。
 - ルートに `*.py` を置かない（`backend/scripts/` へ）。検証の証跡は `docs/verification/<日付>-<件名>/README.md` に残す。
 
 ## 検証の入口（＝完了条件）
