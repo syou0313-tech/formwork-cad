@@ -13,6 +13,7 @@ from src.db.queries.spatial_queries import (
     _GEOMETRY_CACHE_MEMBER_SCOPE_SQL,
     _GEOMETRY_CACHE_VALID_SQL,
     floor_elevation_sql,
+    member_order_kind_sql,
     member_rank_sql,
     partner_floor_sql,
     precedes_sql,
@@ -34,6 +35,9 @@ from src.services.quantity_validation import quantity_review_notes
 
 
 _ORDERED_SQL = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
+# 順位は順序の区分で比べる（底盤の印の床板は BSE・減算と同じ・2026-11-12）
+_KIND_S = member_order_kind_sql("s")
+_KIND_M = member_order_kind_sql("m")
 
 # Composite text keeps every field (including exact EWKB). to_jsonb(member) would
 # implicitly request GeoJSON, which PostGIS cannot produce for PolyhedralSurface.
@@ -77,8 +81,8 @@ _MEMBERS = text(f"""
               WHERE {partner_floor_sql('fs', 'f')} AND s.id<>m.id
                 AND COALESCE(s.is_deleted,false)=false
                 AND ({solid_dimensions_valid_sql('m')}) AND ({solid_dimensions_valid_sql('s')})
-                AND {member_rank_sql('s.type')} = {member_rank_sql('m.type')}
-                AND NOT (s.type = m.type AND m.type IN ({_ORDERED_SQL}))
+                AND {member_rank_sql(_KIND_S)} = {member_rank_sql(_KIND_M)}
+                AND NOT ({_KIND_S} = {_KIND_M} AND {_KIND_M} IN ({_ORDERED_SQL}))
                 AND s.solid_geometry &&& m.solid_geometry
                 AND GREATEST(ST_XMin(s.solid_geometry),ST_XMin(m.solid_geometry))
                     < LEAST(ST_XMax(s.solid_geometry),ST_XMax(m.solid_geometry))

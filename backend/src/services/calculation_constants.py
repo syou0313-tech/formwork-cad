@@ -95,10 +95,14 @@ PRIORITY_MAP = {
     'FGB': 2,   # 基礎梁
     'PIT': 2,   # ピット・人通口・釜場（基礎梁とは引き合わない）
     'COL': 3,   # 柱
+    # 底盤（2026-11-12）。部材の種類ではなく順序の区分（member_order_kind）。底盤の印の床板がこれになる。
+    # 基礎の区分（(1)4)）なので梁より先。基礎柱は底盤の厚みを通る（「独立基礎上面から基礎梁上面まで」）
+    # ので柱のあと（底盤は柱を欠除しない: NO_SUBTRACTION_PAIRS）。
+    'BSE': 3.5,
     'GIR': 4,   # 大梁
     'BEM': 5,   # 小梁（内法は大梁まで）
     'SLA': 6,   # スラブ（旧表記）
-    'SLB': 6,   # 床板・底盤
+    'SLB': 6,   # 床板（底盤の印のものは BSE）
     'DOM': 6,   # 土間
     'WAL': 7,   # 壁（床板に接する内法）
     'HRW': 7,   # 手摺壁・腰壁
@@ -118,7 +122,30 @@ PRIORITY_MAP = {
 # 最後に部材の ID の順（入力の順で数量が変わらないようにする）。案件の設定 same_type_order で
 # 南北方向に長い部材を先にできる（resolve_same_type_order）。
 # 種類が違う同じ順位の組（壁×手摺壁、床板×土間など）は順序を付けず、確定前の確認に出す。
-SAME_TYPE_ORDERED_TYPES = ('FGB', 'GIR', 'BEM', 'SLA', 'SLB', 'DOM', 'WAL', 'HRW')
+SAME_TYPE_ORDERED_TYPES = ('FGB', 'GIR', 'BEM', 'SLA', 'SLB', 'DOM', 'WAL', 'HRW', 'BSE')
+
+# 底盤の順序の区分（2026-11-12）。床板 SLB・SLA に底盤の印（bottom_face_policy='exclude'。製品の
+# 「底盤として扱う」）を付けたものは、区分の順序の上だけ基礎の区分の底盤として扱う:
+#   基準 第4編第2章第2節 2)「各部分の計測・計算は、第１章第２節の躯体の区分の順序に従い」、
+#   第1章第2節(1)4) 底盤（基礎スラブ）は基礎。壁式構造の壁は「基礎上面から屋上床板上面までの垂直材」
+#   （第1章第2節(5)・第2章第2節 3)）なので、底盤に食い込んだ壁の箱の所は底盤のもの。
+# 面の規則（床板の底面・壁式構造の壁と床板の接続・外周の厚み）は部材の種類 SLB・SLA のまま。
+# それまでは「床板・底盤」が同じ順位で、壁式構造の順序表で床板を壁の後ろへ移した時に底盤も壁の後ろへ回り、
+# 食い込んだ所を壁の型枠に数えていた（照合用の排水処理棟で壁 3 枚が +0.01㎡）。
+BASE_SLAB_ORDER_KIND = 'BSE'
+BASE_SLAB_TYPES = ('SLB', 'SLA')
+BASE_SLAB_POLICY = 'exclude'
+
+
+def member_order_kind(member_type, bottom_face_policy):
+    """区分の順序に使う区分。底盤の印の床板は 'BSE'、ほかは部材の種類のまま（2026-11-12）。
+
+    SQL 側は spatial_queries.member_order_kind_sql（試験で全組を照合）。土間（DOM）は底面を数えない
+    種類で、底盤の印の対象ではない（種類のまま）。
+    """
+    if member_type in BASE_SLAB_TYPES and bottom_face_policy == BASE_SLAB_POLICY:
+        return BASE_SLAB_ORDER_KIND
+    return member_type
 
 # 同じ種類の部材が交わる所の順序（案件設定 same_type_order）
 SAME_TYPE_ORDER_EAST_WEST_FIRST = "ew_first"
@@ -204,15 +231,17 @@ def geometry_option_params(settings) -> dict:
 
 # あとの部分でも引かない組（あとの部分, さきの部分）。
 # 基準 (4)1) と (1)4)①「柱との取り合い部分の床板（底盤）の欠除はないものとする」。
-NO_SUBTRACTION_PAIRS = frozenset({('SLA', 'COL'), ('SLB', 'COL'), ('DOM', 'COL')})
+NO_SUBTRACTION_PAIRS = frozenset({('SLA', 'COL'), ('SLB', 'COL'), ('DOM', 'COL'), ('BSE', 'COL')})
 
 # 壁式構造の区分の順序。ラーメン構造（PRIORITY_MAP）と違うのは壁・小梁・床板の並びだけ:
 # 基礎（独立基礎・基礎梁・ピット）→ 柱 → 壁（壁梁を含む: WAL・HRW）→ 小梁（GIR・BEM。
 # 壁の面から面まで）→ 床板（SLB・SLA・DOM。壁の内法）→ その他 → 階段。
 # 柱は壁式構造の区分に無いが、入力された時はラーメン構造と同じく基礎のあと・壁の前に置く（判断）。
 # 大梁（GIR）と小梁（BEM）の順は変えない（大梁を先にし、小梁が大梁に接する内法になる）。
+# 底盤（BSE）は基礎の区分なので、基礎・基礎梁・ピットのあと、柱・壁より先（壁は「基礎上面から」・2026-11-12）。
 WALL_STRUCTURE_PRIORITY_MAP = {
     **PRIORITY_MAP,
+    'BSE': 2.5,
     'WAL': 4, 'HRW': 4,
     'GIR': 5,
     'BEM': 6,

@@ -414,13 +414,13 @@ class SpatialCalculationServiceV2:
             # 有効で高さの違う階）。2026-08-02〜11-11 は同じ階だけだった（バッチ版と同じ規約）。
             find_sql = text(f"""
                 SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
-                WHERE f.project_id = :project_id AND m.type = :target_type AND m.solid_geometry IS NOT NULL
+                WHERE f.project_id = :project_id AND {sq.member_order_kind_sql("m")} = :target_type AND m.solid_geometry IS NOT NULL
                   AND COALESCE(m.is_deleted, false) = false
                   AND {sq.solid_dimensions_valid_sql("m")}
                   AND EXISTS (
                       SELECT 1 FROM members s JOIN floors fs ON fs.id = s.floor_id
                       WHERE {sq.partner_floor_sql("fs", "f")}
-                      AND s.type IN ('{subtrahend_list}')
+                      AND {sq.member_order_kind_sql("s")} IN ('{subtrahend_list}')
                       AND s.id != m.id
                       AND {sq.same_type_filter_sql("s", "m")}
                       AND s.solid_geometry IS NOT NULL
@@ -448,7 +448,7 @@ class SpatialCalculationServiceV2:
                                 JOIN floors fs ON fs.id = s.floor_id
                                 JOIN floors ft ON ft.id = members.floor_id
                                 WHERE {sq.partner_floor_sql("fs", "ft")}
-                                AND s.type IN ('{subtrahend_list}')
+                                AND {sq.member_order_kind_sql("s")} IN ('{subtrahend_list}')
                                 AND s.id != members.id
                                 AND {sq.same_type_filter_sql("s", "members")}
                                 AND s.solid_geometry IS NOT NULL
@@ -947,6 +947,8 @@ class SpatialCalculationServiceV2:
                     continue
                 f["contacts"].append({
                     "other_type": r.other_type,
+                    # 相手の順序の区分（底盤の印の床板は BSE・2026-11-12）。先に切った部材を選ぶのに使う
+                    "other_kind": getattr(r, "other_order_kind", None) or r.other_type,
                     # 相手の符号を根拠に残す。種別(COL/GIR)だけでは
                     # 「どの柱に食われたのか」を人が図面で確かめられない（2026-08-03 段階3-4）
                     "other_id": str(r.other_id),
@@ -1007,10 +1009,11 @@ class SpatialCalculationServiceV2:
                 own = contact_shape(contact)
                 if own is None:
                     continue
+                # 先後は順序の区分で比べる（底盤の印の床板は BSE。壁式構造でも壁に切られない・2026-11-12）
                 earlier = [(other, contact_shape(other)) for other in face["contacts"]
                            if other is not contact and other["contact_area"] > 1e-9
-                           and other["other_type"] != contact["other_type"]
-                           and member_cuts(other["other_type"], contact["other_type"], project_settings)]
+                           and other["other_kind"] != contact["other_kind"]
+                           and member_cuts(other["other_kind"], contact["other_kind"], project_settings)]
                 # 辺で触れるだけの相手は除かない（面積のある重なりだけ）
                 earlier = [(other, region) for other, region in earlier
                            if region is not None and region.intersection(own).area > 1e-9]
@@ -1600,8 +1603,9 @@ class SpatialCalculationServiceV2:
         await db.commit()
 
         masters_of = dict(sq.build_priority_chain(settings))
-        targets = (await db.execute(text("""
-            SELECT id, type FROM members
+        # 減算の相手は順序の区分で選ぶ（底盤の印の床板は BSE・2026-11-12。全件の計算と同じ）
+        targets = (await db.execute(text(f"""
+            SELECT id, {sq.member_order_kind_sql("members")} AS kind FROM members
             WHERE id = ANY(:ids) AND COALESCE(is_deleted, false) = false
               AND solid_geometry IS NOT NULL
         """), {"ids": [str(i) for i in affected]})).all()
@@ -2076,14 +2080,14 @@ class SpatialCalculationServiceV2:
         subtrahend_list = "', '".join(subtrahend_types)
         find_sql = text(f"""
             SELECT m.id FROM members m JOIN floors f ON m.floor_id = f.id
-            WHERE f.project_id = :project_id AND m.type = :target_type
+            WHERE f.project_id = :project_id AND {sq.member_order_kind_sql("m")} = :target_type
               AND m.solid_geometry IS NOT NULL
               AND {sq.solid_dimensions_valid_sql("m")}
               AND COALESCE(m.is_deleted, false) = false
               AND EXISTS (
                   SELECT 1 FROM members s JOIN floors fs ON fs.id = s.floor_id
                   WHERE {sq.partner_floor_sql("fs", "f")}
-                    AND s.type IN ('{subtrahend_list}')
+                    AND {sq.member_order_kind_sql("s")} IN ('{subtrahend_list}')
                     AND s.id != m.id
                     AND {sq.same_type_filter_sql("s", "m")}
                     AND {sq.solid_dimensions_valid_sql("s")}
@@ -2104,7 +2108,7 @@ class SpatialCalculationServiceV2:
             JOIN members t ON t.id = :t_id
             JOIN floors ft ON ft.id = t.floor_id
             WHERE {sq.partner_floor_sql("fs", "ft")}
-              AND s.type IN ('{subtrahend_list}')
+              AND {sq.member_order_kind_sql("s")} IN ('{subtrahend_list}')
               AND s.id != :t_id
               AND {sq.same_type_filter_sql("s", "t")}
               AND {sq.solid_dimensions_valid_sql("s")}

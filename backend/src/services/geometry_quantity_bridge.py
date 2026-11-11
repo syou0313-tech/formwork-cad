@@ -62,9 +62,17 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   内部のメソッド 10 個は 1 文字も変わっていない（メソッドごとのソースの sha256 を、変更前の版 4d53372 と比べて確認）。
 #   calculation_constants・bottom_formwork・formwork_result・jis_round は変えていない（sha256 が元のまま）。
 #   記録: docs/verification/2026-11-11-real-reading/README.md「全体試験で見つかったこと」
+# 2026-11-12（底盤の順序・計画の追記 5 の確認 F）calculation_constants.py と仕様書を見直して更新:
+#   calculation_constants の変更は、区分の順序の表（PRIORITY_MAP・WALL_STRUCTURE_PRIORITY_MAP に順序の区分 BSE）・
+#   NO_SUBTRACTION_PAIRS・SAME_TYPE_ORDERED_TYPES への BSE の追加と、member_order_kind・BASE_SLAB_* の追加だけ。
+#   積算式 A（estimation_service）はこのどれも import しない（import の一覧と grep で確認）。A が使う値
+#   （CONNECTION_THRESHOLD・HYBRID_B_TYPES・OPENING_AWARE_TYPES・SMALL_OPENING_THRESHOLD・
+#   opening_deduction_area・resolve_small_opening_threshold・構造の種類と基礎梁と柱の設定の関数）は変えていない。
+#   仕様書 formwork_calculation_explanation.md は 2.3b に底盤の順序の 1 項を足しただけ。孤立した直方体の照合の結果は変わらない。
+#   記録: docs/verification/completion-condition-1/README.md
 _CODE = {
     "services/estimation_service.py": "57dad0a227e932a84c1d7304e5364921576fd2baecf0e6e5c99a27afa2c0945d",
-    "services/calculation_constants.py": "0a9558a5ab5f885f5cdf3802a8d46e66691b6200d0d04998e4722a7f760fb61b",
+    "services/calculation_constants.py": "6a3cba2a47710323103f2e007aad6535cc1c2a165ceb9d09e422cff34856c9ba",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -74,7 +82,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "b46ae997b64138a2671ca82056dbf83d87065225f05b923d8359a899e1c0aaf5"},
+     "sha256": "fa3b0b567475b728abc9e435e1b0840a60758429c3b73ef0d24fa8e1cb415ed6"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

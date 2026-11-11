@@ -58,7 +58,8 @@ async def _net_volume(db, member_id) -> float:
 
 
 def test_walls_and_slabs_are_ordered_with_beams():
-    assert {"WAL", "SLB", "HRW", "SLA", "DOM", "FGB", "GIR", "BEM"} == set(SAME_TYPE_ORDERED_TYPES)
+    # BSE は底盤の印の床板の順序の区分（2026-11-12）。底盤どうしも位置の順で重なりを先の部材に寄せる
+    assert {"WAL", "SLB", "HRW", "SLA", "DOM", "FGB", "GIR", "BEM", "BSE"} == set(SAME_TYPE_ORDERED_TYPES)
 
 
 @pytest.mark.parametrize("raw,expected", [

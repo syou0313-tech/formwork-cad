@@ -46,6 +46,9 @@ from src.db.geometry_hash import (
     geometry_hash_sql_expression,
 )
 from src.services.calculation_constants import (
+    BASE_SLAB_ORDER_KIND,
+    BASE_SLAB_POLICY,
+    BASE_SLAB_TYPES,
     COLUMN_THROUGH_ORDER,
     NO_SUBTRACTION_PAIRS,
     PRIORITY_MAP,
@@ -576,7 +579,8 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 # pg_temp.get_priority は案件の設定を受けない固定の順位（ラーメン構造）なので、数量の経路では使わない。
 # 使っていない旧版の CALC_FORMWORK_AREAS_MAIN と、ヘルパーを作るだけの試験・ベンチのために残す。
 _PRIORITY_CASE_ARMS = "\n        ".join(
-    f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items()
+    # 底盤（BSE）は部材の種類ではなく順序の区分なので、種類を受けるこの旧い関数には入れない
+    f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items() if t != BASE_SLAB_ORDER_KIND
 )
 
 CREATE_PRIORITY_FUNC = text(f"""
@@ -631,6 +635,18 @@ COLUMN_THROUGH_SQL = "CAST(:column_through AS boolean)"
 WALL_SLAB_RULES = ('mlit_wall_slab_first', 'mlit_wall_slab_inner')
 
 
+def member_order_kind_sql(alias: str) -> str:
+    """区分の順序に使う区分の式（calculation_constants.member_order_kind と同じ規則・試験で全組を照合）。
+
+    alias は type と bottom_face_policy を持つ部材の行の別名。底盤の印の床板（SLB・SLA で底面の扱いが
+    'exclude'）は 'BSE'、ほかは部材の種類のまま（2026-11-12）。順序（減算・接続の先後・確定前の確認）は
+    この式で比べ、面の規則は部材の種類（{alias}.type）で決める。
+    """
+    types = ", ".join(f"'{kind}'" for kind in BASE_SLAB_TYPES)
+    return (f"(CASE WHEN {alias}.type IN ({types}) AND {alias}.bottom_face_policy = '{BASE_SLAB_POLICY}' "
+            f"THEN '{BASE_SLAB_ORDER_KIND}' ELSE {alias}.type END)")
+
+
 def member_rank_sql(type_expr: str) -> str:
     """区分の順位の式（数の小さい方が「さきの部分」）。構造の種類（:wall_structure）で変わる。
 
@@ -670,8 +686,11 @@ def _same_type_order_key(alias: str) -> str:
 
 
 def same_type_filter_sql(subtrahend: str, target: str) -> str:
-    """引く相手 subtrahend が、同じ種類の時は target より先の部分である条件。"""
-    return (f"({subtrahend}.type <> {target}.type "
+    """引く相手 subtrahend が、同じ順序の区分の時は target より先の部分である条件。
+
+    区分は member_order_kind_sql（底盤の印の床板は 'BSE'）。両方の別名に type と bottom_face_policy が要る。
+    """
+    return (f"({member_order_kind_sql(subtrahend)} <> {member_order_kind_sql(target)} "
             f"OR {_same_type_order_key(subtrahend)} < {_same_type_order_key(target)})")
 
 
@@ -708,12 +727,13 @@ def precedes_sql(first: str, second: str) -> str:
     同じ種類は位置の順序。バインド変数 :wall_structure・:column_through・:ns_first が要る
     （pg_temp の関数は使わないので、計算の接続でなくても使える＝確定前の確認と同じ式）。
     """
+    first_kind, second_kind = member_order_kind_sql(first), member_order_kind_sql(second)
     exempt = " OR ".join(
-        f"({second}.type = '{late}' AND {first}.type = '{early}')"
+        f"({second_kind} = '{late}' AND {first_kind} = '{early}')"
         for late, early in sorted(NO_SUBTRACTION_PAIRS))
     ordered = ", ".join(f"'{kind}'" for kind in SAME_TYPE_ORDERED_TYPES)
-    return (f"(({type_precedes_sql(f'{first}.type', f'{second}.type')} AND NOT ({exempt})) "
-            f"OR ({first}.type = {second}.type AND {first}.type IN ({ordered}) "
+    return (f"(({type_precedes_sql(first_kind, second_kind)} AND NOT ({exempt})) "
+            f"OR ({first_kind} = {second_kind} AND {first_kind} IN ({ordered}) "
             f"AND {_same_type_order_key(first)} < {_same_type_order_key(second)}))")
 
 # === Auto Healing（X/Y の通り芯スナップのみ。Zは触らない） ===
@@ -1248,7 +1268,7 @@ FIND_CLUSTER_SUBTRAHEND_IDS = text(f"""
     JOIN members t ON t.id = :tid
     JOIN floors ft ON ft.id = t.floor_id
     WHERE {partner_floor_sql("fs", "ft")}
-      AND s.type = ANY(CAST(:types AS varchar[]))
+      AND {member_order_kind_sql("s")} = ANY(CAST(:types AS varchar[]))
       AND s.id != :tid
       AND {same_type_filter_sql("s", "t")}
       AND {solid_dimensions_valid_sql("s")}
@@ -1461,23 +1481,23 @@ BATCH_INIT_NET_GEOMETRY_FOR_IDS = text("""
 # 満たすもの。2026-11-11 まで同じ階に限っていた（別の階に登録した梁と壁の重なりを両方で数えた）。
 BATCH_DIFF_BY_TYPE_SAFE = text(f"""
     WITH targets AS (
-        SELECT m.id, m.type, m.solid_geometry, m.net_geometry, m.floor_id,
+        SELECT m.id, m.type, m.bottom_face_policy, m.solid_geometry, m.net_geometry, m.floor_id,
                {floor_elevation_sql("f")} AS floor_elevation
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
-          AND m.type = :target_type
+          AND {member_order_kind_sql("m")} = :target_type
           AND {solid_dimensions_valid_sql()}
           AND m.solid_geometry IS NOT NULL
           AND COALESCE(m.is_deleted, false) = false
     ),
     subtrahends AS (
-        SELECT m.id, m.type, m.solid_geometry, m.floor_id,
+        SELECT m.id, m.type, m.bottom_face_policy, m.solid_geometry, m.floor_id,
                {floor_elevation_sql("f")} AS floor_elevation
         FROM members m
         JOIN floors f ON m.floor_id = f.id
         WHERE f.project_id = :project_id
-          AND m.type = ANY(:subtrahend_types)
+          AND {member_order_kind_sql("m")} = ANY(:subtrahend_types)
           AND {solid_dimensions_valid_sql()}
           AND m.solid_geometry IS NOT NULL
           AND COALESCE(m.is_deleted, false) = false
@@ -2201,6 +2221,8 @@ side_faces AS (
         fp.normalize_wall_faces,
         fp.is_box,
         fp.is_uncut_box,
+        -- 区分の順序（底盤の印の床板は順序の区分 BSE）を接続の先後で比べるため持ち回る（2026-11-12）
+        fp.bottom_face_policy,
         CASE WHEN ST_Z(fp.outward_normal) < -0.9 THEN 'bottom' ELSE 'side' END as face_kind,
         -- 小口（こぐち）＝部材の「端部の見付け面」。積算の補正層が次のように扱う
         -- （公共建築数量積算基準 第4編第2章第2節。案件ごとの選択は無い）:
@@ -2417,6 +2439,8 @@ SELECT
     ELSE false END AS is_opening_reveal,
     m2.id AS other_id,
     m2.type AS other_type,
+    -- 相手の順序の区分（底盤の印の床板は BSE・2026-11-12）。補正層が「相手を先に切った部材」を選ぶのに使う
+    {other_order_kind} AS other_order_kind,
     -- 相手の符号（C1・G12 等）。人が控除を検算するとき「何と接触して引かれたか」は
     -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
     m2.name AS other_name,
@@ -2474,7 +2498,7 @@ SELECT
     END AS contact_area
 FROM side_faces sf
 LEFT JOIN LATERAL (
-    SELECT m2.id, m2.type, m2.name, m2.solid_geometry, bf.is_box,
+    SELECT m2.id, m2.type, m2.bottom_face_policy, m2.name, m2.solid_geometry, bf.is_box,
            rules.deduction_rule,
            CASE WHEN verified.verified THEN verified.geom END AS mlit_contact_polygon
     FROM members m2
@@ -2623,8 +2647,10 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         solid_dimensions_valid=solid_dimensions_valid_sql(),
         other_solid_dimensions_valid=solid_dimensions_valid_sql("m2"),
         special_types_sql=_SPECIAL_TYPES_SQL,
-        sf_precedes_m2=type_precedes_sql("sf.type", "m2.type"),
-        m2_precedes_sf=type_precedes_sql("m2.type", "sf.type"),
+        # 接続の先後は順序の区分で比べる（底盤の印の床板は BSE・2026-11-12）。面の規則は種類のまま
+        sf_precedes_m2=type_precedes_sql(member_order_kind_sql("sf"), member_order_kind_sql("m2")),
+        m2_precedes_sf=type_precedes_sql(member_order_kind_sql("m2"), member_order_kind_sql("sf")),
+        other_order_kind=member_order_kind_sql("m2"),
         wall_structure=WALL_STRUCTURE_SQL,
         column_through=COLUMN_THROUGH_SQL,
         wall_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_WALL_TYPES),
