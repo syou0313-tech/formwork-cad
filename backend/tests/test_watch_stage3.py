@@ -58,6 +58,19 @@ def test_gaps_are_measured_on_the_same_half_millimetre_grid_as_the_solids():
     assert [s.kind for s in far] == ["position_drift"] and "2.5mm" in far[0].evidence
 
 
+def test_gaps_are_measured_on_the_calculated_solids_when_they_exist():
+    """計算が作った立体の外接の箱（solid_*）があれば、読取の値でなくそれで比べる（計算が見るすき間と同じ）。
+    読取の値では 1mm のすき間でも、立体で 3mm なら気づく。立体で 2mm なら読取の値が 3mm でも気づかない"""
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7,
+                  solid_x0=0.0, solid_x1=6.0, solid_y0=-0.2, solid_y1=0.2, solid_z0=3.3, solid_z1=4.0)
+    near_by_reading = member("C1", "COL", 6.301, 0.0, 2.0, 0.6, 0.6, 4.0,
+                             solid_x0=6.003, solid_x1=6.603, solid_y0=-0.3, solid_y1=0.3, solid_z0=0.0, solid_z1=4.0)
+    found, _ = drift([beam, near_by_reading])
+    assert [s.kind for s in found] == ["position_drift"] and "3.0mm" in found[0].evidence
+    far_by_reading = dict(near_by_reading, pos_x=6.303, solid_x0=6.002, solid_x1=6.602)
+    assert drift([beam, far_by_reading])[0] == []
+
+
 def test_gap_contacts_are_counted_from_the_calculation_marks():
     marks = {"G1": {"gap_marked": True, "gap_contacts": 2}, "G2": {"gap_marked": True, "gap_contacts": 0},
              "B1": {"gap_marked": True, "gap_contacts": 1}}

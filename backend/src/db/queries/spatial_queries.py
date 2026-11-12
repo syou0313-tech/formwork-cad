@@ -1747,13 +1747,17 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 CREATE_PLANAR_CONTACT_AREA_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.safe_planar_contact_area(face geometry,nx float,ny float,nz float,other_solid geometry)
 RETURNS float AS $$
-DECLARE intersection geometry; patch geometry; area_value float; total float:=0; gap float;
-    step float:={CONTACT_PROBE_M};
+DECLARE intersection geometry; patch geometry; area_value float; total float:=0;
+    gap float; step float;
 BEGIN
-    -- 面を外へ CONTACT_PROBE_M（0.25mm）押し出す（safe_contact_area・fast_contact_area と同じ・2026-11-12）。
-    -- 接続が無く、軸に平行な面で、相手の外接の箱の近い側が面の外側 2mm 以内にある時は（読取の誤差のすき間・
-    -- 2026-11-13 計画の追記 10）、相手の近い側から 0.25mm 入った所で測り直す
-    FOR attempt IN 1..2 LOOP
+    gap:={contact_gap_sql("face", "nx", "ny", "nz", "other_solid")};
+    -- 面を外へ CONTACT_PROBE_M（0.25mm）押し出して測り、接続が無ければ届く距離 CONTACT_REACH_M（2.25mm）でもう 1 回
+    -- 測る（読取の誤差の 2mm 以下のすき間・2026-11-13 計画の追記 10。safe_contact_area・contact_reach_sql と同じ判定）。
+    -- 相手の外接の箱が届く距離より遠ければ測らない。箱が 0.25mm より離れていれば 0.25mm では当たらないので、
+    -- 届く距離の 1 回だけ測る（箱でない相手は、箱が面に掛かっていても前に出た所が離れていることがあるので 2 回）
+    IF gap > {CONTACT_REACH_M} THEN RETURN 0; END IF;
+    step:=CASE WHEN gap > {CONTACT_PROBE_M} THEN {CONTACT_REACH_M} ELSE {CONTACT_PROBE_M} END;
+    LOOP
         intersection:=ST_3DIntersection(ST_Translate(face,nx*step,ny*step,nz*step),ST_MakeSolid(other_solid));
         total:=0;
         IF intersection IS NOT NULL AND NOT ST_IsEmpty(intersection) THEN
@@ -1764,12 +1768,9 @@ BEGIN
                 END IF;
             END LOOP;
         END IF;
-        IF total > 0 OR attempt = 2 THEN RETURN total; END IF;
-        gap:={contact_gap_sql("face", "nx", "ny", "nz", "other_solid")};
-        IF gap IS NULL OR gap <= {CONTACT_PROBE_M} OR gap > {CONTACT_REACH_M} THEN RETURN 0; END IF;
-        step:=gap+{CONTACT_PROBE_M};
+        IF total > 0 OR step = {CONTACT_REACH_M} THEN RETURN total; END IF;
+        step:={CONTACT_REACH_M};
     END LOOP;
-    RETURN total;
 EXCEPTION WHEN OTHERS THEN RETURN -1;
 END;
 $$ LANGUAGE plpgsql;
@@ -1791,13 +1792,20 @@ DECLARE
     inter geometry;
     total float := 0;
     g geometry;
-    gap float;
-    step float := {CONTACT_PROBE_M};
+    gap float;   -- 軸に平行な面から相手の外接の箱の近い側までのすき間（斜めの面は NULL）
+    step float;
 BEGIN
-    -- 面を外へ CONTACT_PROBE_M（0.25mm＝座標の格子 0.5mm の半分）押し出す（2026-11-12・計画の追記 7）。
-    -- 接続が無く、軸に平行な面で、相手の外接の箱の近い側が面の外側 2mm 以内にある時は（読取の誤差のすき間・
-    -- 2026-11-13 計画の追記 10）、相手の近い側から 0.25mm 入った所で測り直す（すき間の無い組は 1 回で終わる）
-    FOR attempt IN 1..2 LOOP
+    gap := {contact_gap_sql("face_geom", "nx", "ny", "nz", "other_solid")};
+    -- 面を外へ CONTACT_PROBE_M（0.25mm＝座標の格子 0.5mm の半分）押し出して測る（2026-11-12・計画の追記 7）。
+    -- 接続が無ければ、届く距離 CONTACT_REACH_M（2.25mm）でもう 1 回測る（読取の誤差の 2mm 以下のすき間・2026-11-13
+    -- 計画の追記 10。contact_reach_sql と同じ判定）。相手の外接の箱が届く距離より遠ければ測らない。箱が 0.25mm より
+    -- 離れていれば 0.25mm では当たらないので、届く距離の 1 回だけ測る（箱でない相手は、箱が面に掛かっていても
+    -- 前に出た所が離れていることがあるので 2 回。レビューの指摘）
+    IF gap > {CONTACT_REACH_M} THEN
+        RETURN 0;
+    END IF;
+    step := CASE WHEN gap > {CONTACT_PROBE_M} THEN {CONTACT_REACH_M} ELSE {CONTACT_PROBE_M} END;
+    LOOP
         nudged := ST_Translate(face_geom, nx * step, ny * step, nz * step);
         inter := ST_3DIntersection(nudged, ST_MakeSolid(other_solid));
         total := 0;
@@ -1806,16 +1814,11 @@ BEGIN
                 total := total + pg_temp.calc_3d_polygon_area(g);
             END LOOP;
         END IF;
-        IF total > 0 OR attempt = 2 THEN
+        IF total > 0 OR step = {CONTACT_REACH_M} THEN
             RETURN total;
         END IF;
-        gap := {contact_gap_sql("face_geom", "nx", "ny", "nz", "other_solid")};
-        IF gap IS NULL OR gap <= {CONTACT_PROBE_M} OR gap > {CONTACT_REACH_M} THEN
-            RETURN 0;
-        END IF;
-        step := gap + {CONTACT_PROBE_M};
+        step := {CONTACT_REACH_M};
     END LOOP;
-    RETURN total;
 EXCEPTION WHEN OTHERS THEN
     RETURN -1;
 END;
@@ -2423,7 +2426,8 @@ mlit_shared_contacts AS MATERIALIZED (
                      ELSE ST_MakeEnvelope(ST_XMin(b.beam_solid),ST_ZMin(b.beam_solid),
                      ST_XMax(b.beam_solid),ST_ZMax(b.beam_solid),ST_SRID(b.beam_solid)) END),3) AS geom
         ) clipped
-        -- 床板の側の面は梁の面と同じ平面か、梁の面の外側 2mm 以内（読取の誤差のすき間・2026-11-13）
+        -- 床板の側の面は梁の面と同じ平面か、梁の面の外側 2mm 以内（読取の誤差のすき間・2026-11-13）。梁の中へ入った
+        -- 床板の面は今までどおり外す（梁は床板より先で床板を切るので、重なっても床板の面は梁の面の上に来る）
         WHERE s.id=b.slab_id AND s.axis=b.axis AND s.direction=-b.direction
           AND (s.plane-b.plane)*b.direction BETWEEN -1e-9 AND {contact_reach}
           AND ST_Area(clipped.geom)>0
@@ -2572,7 +2576,9 @@ SELECT
          ELSE 'sfcgal'
     END AS contact_method,
     -- 面から相手の外接の箱の近い側までのすき間（m）。0.25mm を超えて接続になった組は、読取の誤差のすき間を
-    -- 接続とみなした印を根拠に残す（2026-11-13 計画の追記 10。数量には使わない）
+    -- 接続とみなした印を根拠に残す（2026-11-13 計画の追記 10。数量には使わない）。外接の箱で測るので、斜めの面と、
+    -- 箱が面に掛かる箱でない相手（前に出た所だけが離れている L 字など）には印が付かない（数量は SFCGAL の測り直しで
+    -- 正しく出る。印が少なめに出るだけ）
     CASE WHEN m2.id IS NOT NULL THEN {contact_gap} END AS contact_gap,
     CASE
         WHEN m2.id IS NULL THEN NULL

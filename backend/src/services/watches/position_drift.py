@@ -8,12 +8,11 @@ CONTACT_REACH_M（2.25mm）までに相手がいれば接している（2mm 以�
 いるなら読取確認で位置を直す）。建物で意図して空けるすき間（構造スリット・エキスパンションジョイント）は 20mm 以上。
 向き合う面の面積は根拠にも見込みにも使わない（台帳 10: 「向き合う面 約 117㎡」と出したが、接続として引かれるのは梁の端
 などの一部で、効き目は 7.12㎡ だった）。数量の不足ではないので、見込みの幅は出さない（知らせるだけ）。
-箱は、立体と同じ 0.5mm の格子にそろえてから比べる（計算が見るすき間と同じにする。そろえないと、読取で 0.2mm の
-すき間が立体では 0.5mm になる組や、2.2mm が 2.0mm になる組を取り違える・台帳 10）。
+箱は、計算が作った立体の外接の箱（DB の solid_geometry）で比べる（計算が見るすき間と同じにする。読取の値のままだと、
+0.2mm のすき間が立体では 0.5mm になる組や、2.2mm が 2.0mm になる組を取り違える・台帳 10）。立体がまだ無い部材
+（計算の前）は、読取の値の箱を 0.5mm の格子にそろえて比べる。
 """
 from __future__ import annotations
-
-from decimal import ROUND_HALF_UP, Decimal
 
 from .core import Option, Suspicion, fingerprint_of
 from .floor_coverage import Box
@@ -23,8 +22,7 @@ LABEL = "位置のずれ"
 MIN_FACE_M = 0.01      # 向き合う面とみなす、ほかの 2 つの向きの重なりの最小（1cm）
 GRID_M = 0.0005        # 立体の座標の格子（spatial_queries.generated_solid_sql と同じ）
 MAX_LISTED = 10
-_GRID = Decimal("0.0005")
-_MM = Decimal("0.001")
+SOLID_KEYS = ("solid_x0", "solid_x1", "solid_y0", "solid_y1", "solid_z0", "solid_z1")
 
 
 def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
@@ -33,42 +31,21 @@ def _overlap(a0: float, a1: float, b0: float, b1: float) -> float:
 
 
 def _grid(value: float) -> float:
-    """0.5mm の格子へ（PostGIS の ST_SnapToGrid と同じ、偶数への丸め）。4 桁で書き直す（立体の ST_AsText と同じ）"""
+    """0.5mm の格子へ（立体の生成と同じ。立体がまだ無い部材だけに使う）"""
     return round(round(value / GRID_M) * GRID_M, 4)
 
 
-def _decimal(value) -> Decimal:
-    # PostgreSQL の float8 → numeric と同じく、いちばん短い 10 進の書き方から作る
-    return Decimal(repr(float(value or 0.0)))
+def extent(box: Box, member: dict | None = None) -> tuple[float, ...]:
+    """比べる外形（x0, x1, y0, y1, z0, z1）。計算が作った立体の外接の箱があればそれ（service の _MEMBERS が読む）、
+    無ければ読取の値の箱を 0.5mm の格子にそろえたもの"""
+    if member is not None and all(member.get(key) is not None for key in SOLID_KEYS):
+        return tuple(float(member[key]) for key in SOLID_KEYS)
+    return tuple(_grid(v) for v in (box.x0, box.x1, box.y0, box.y1, box.z0, box.z1))
 
 
-def _round(value: Decimal, quantum: Decimal) -> Decimal:
-    """numeric の ROUND と同じ（0 から遠い方へ四捨五入）"""
-    return value.quantize(quantum, rounding=ROUND_HALF_UP)
-
-
-def snapped(box: Box, member: dict | None = None, elevation=None) -> tuple[float, ...]:
-    """立体と同じ丸めの外形（x0, x1, y0, y1, z0, z1）。spatial_queries の GENERATE_POLYGONS と generated_solid_sql:
-    平面は「中心 ± 1mm に丸めた寸法の半分」を 0.5mm の格子へ、高さは「中心を 0.5mm の格子へ（四捨五入）＋階の高さ（1mm）
-    − 1mm に丸めた高さの半分」から 1mm に丸めた高さだけ上。部材の行が無い時は箱の端をそのまま格子へそろえる。
-    寸法が mm の端数を持つ部材（例 5.3995m）は、立体と同じく丸めた形で比べる（2026-11-13 の試験で分かった）"""
-    if member is None:
-        return tuple(_grid(v) for v in (box.x0, box.x1, box.y0, box.y1, box.z0, box.z1))
-    x, y = float(member.get("pos_x") or 0.0), float(member.get("pos_y") or 0.0)
-    width, depth = float(_round(_decimal(member.get("width")), _MM)), float(_round(_decimal(member.get("depth")), _MM))
-    height = max(_round(_decimal(member.get("height")), _MM), _MM)
-    if elevation is None:
-        elevation = (box.z0 + box.z1) / 2 - float(member.get("pos_z") or 0.0)
-    bottom = (_round(_decimal(member.get("pos_z")) / _GRID, Decimal(1)) * _GRID
-              + _round(_decimal(elevation), _MM) - height / 2)
-    return (_grid(x - width / 2), _grid(x + width / 2), _grid(y - depth / 2), _grid(y + depth / 2),
-            round(float(bottom), 4), round(float(bottom + height), 4))
-
-
-def drifted_pairs(boxes: list[Box], reach: float, limit: float, members: list[dict] | None = None,
-                  floors: list[dict] | None = None) -> list[dict]:
+def drifted_pairs(boxes: list[Box], reach: float, limit: float, members: list[dict] | None = None) -> list[dict]:
     """reach より広く limit 以下のすき間で向き合う部材の組（1 つの向きだけがすき間で、ほかの 2 つの向きは重なる）。
-    members・floors があれば、立体と同じ丸めで比べる（snapped）。
+    members に立体の外接の箱があれば、それで比べる（extent）。
 
     平面の外接の箱を limit だけ広げた木（STRtree）で近い組だけを取り出す（2,000 部材でも 1 秒かからない）
     """
@@ -77,8 +54,7 @@ def drifted_pairs(boxes: list[Box], reach: float, limit: float, members: list[di
     if len(boxes) < 2:
         return []
     rows = {str(m.get("id")): m for m in members or []}
-    elevations = {str(f.get("id")): f.get("elevation") for f in floors or []}
-    grid = [snapped(b, rows.get(b.id), elevations.get(b.floor_id) if floors is not None else None) for b in boxes]
+    grid = [extent(b, rows.get(b.id)) for b in boxes]
     tree = STRtree([shape_box(g[0] - limit, g[2] - limit, g[1] + limit, g[3] + limit) for g in grid])
     left, right = tree.query([shape_box(g[0], g[2], g[1], g[3]) for g in grid], predicate="intersects")
     pairs = []
@@ -95,15 +71,15 @@ def drifted_pairs(boxes: list[Box], reach: float, limit: float, members: list[di
 
 
 def position_drift(boxes: list[Box], members: list[dict], thresholds: dict[str, float],
-                   reach: float, floors: list[dict] | None = None) -> tuple[list[Suspicion], list[dict]]:
-    """reach: 計算が接しているとみなす届く距離（calculation_constants.CONTACT_REACH_M）。floors: 階の行（高さの丸めに使う）"""
+                   reach: float) -> tuple[list[Suspicion], list[dict]]:
+    """reach: 計算が接しているとみなす届く距離（calculation_constants.CONTACT_REACH_M）"""
     names = {str(m.get("id")): str(m.get("name") or m.get("type") or "") for m in members}
     limit = thresholds["drift_max_m"]
     if limit <= reach:
         # 人が区切りの値を計算の届く距離以下にした時は、見つけようがない。「問題なし」と見せない
         return [], [dict(watch=KIND, label=LABEL, target="部材の組", result="skipped",
                          detail=f"区切りの値（{limit * 1000:.2f}mm）が計算の届く距離（{reach * 1000:.2f}mm）以下なので比べない")]
-    pairs = drifted_pairs(boxes, reach, limit, members, floors)
+    pairs = drifted_pairs(boxes, reach, limit, members)
     if not pairs:
         return [], [dict(watch=KIND, label=LABEL, target="部材の組", result="ok",
                          detail=f"{reach * 1000:.2f}mm より広く {limit * 1000:.0f}mm 以下のすき間で向き合う組は無い")]

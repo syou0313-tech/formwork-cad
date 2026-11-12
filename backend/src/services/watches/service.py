@@ -35,7 +35,11 @@ _MEMBERS = text("""
                     'plan_read', m.ai_extracted -> 'plan_read',
                     'schedule_evidence', m.ai_extracted -> 'schedule_evidence') END AS ai_extracted,
            CASE WHEN m.ai_extracted::text ~ 'level[.](assumed|special|center)'
-                THEN m.properties END AS properties
+                THEN m.properties END AS properties,
+           -- 計算が作った立体の外接の箱（位置のずれは計算と同じすき間で比べる・2026-11-13 計画の追記 10）
+           ST_XMin(m.solid_geometry) AS solid_x0, ST_XMax(m.solid_geometry) AS solid_x1,
+           ST_YMin(m.solid_geometry) AS solid_y0, ST_YMax(m.solid_geometry) AS solid_y1,
+           ST_ZMin(m.solid_geometry) AS solid_z0, ST_ZMax(m.solid_geometry) AS solid_z1
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
@@ -113,7 +117,7 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         # 段 3: 位置のずれ・代わりの経路の印・つながり（知らせるだけが中心。数量は変えない）
         from src.services.calculation_constants import CONTACT_REACH_M
 
-        drift, drift_checks = position_drift(boxes, members, thresholds, CONTACT_REACH_M, floors)
+        drift, drift_checks = position_drift(boxes, members, thresholds, CONTACT_REACH_M)
         marks = {row.member_id: {"marked": bool(row.marked), "outline_band": bool(row.outline_band),
                                  "gap_marked": bool(row.gap_marked), "gap_contacts": int(row.gap_contacts or 0)}
                  for row in (await db.execute(_REASON_MARKS, {"pid": project.id})).fetchall()}

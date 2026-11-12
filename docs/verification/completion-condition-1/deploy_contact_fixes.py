@@ -440,6 +440,10 @@ def preflight(arguments):
             detail_path = Path("/home/syou/backups/formwork-cad/completion-condition-1/regression-detail.json")
             detail = json.loads(detail_path.read_text()) if detail_path.exists() else {}
             changed_rows = detail.get("changed") or []
+            # 詳細は regress のたびに書き直されるので、比べの記録と同じ 2 つの版の比べであることを確かめる
+            same_run = all((detail.get("summary") or {}).get(key) == regression.get(key) for key in (
+                "old_commit", "new_commit", "changed_members", "members"))
+            expect(same_run, "変わった部材の詳細が、比べの記録と別の比べのもの（regress をやり直す）")
             other_fields = sorted({field for row in changed_rows for field in (row.get("diff") or {})} - FORMWORK_FIELDS)
             missing = [row["id"] for row in changed_rows if row.get("missing_in")]
             facts["regression_changed_fields"] = sorted({field for row in changed_rows for field in (row.get("diff") or {})})
@@ -645,6 +649,8 @@ def without_hashes(report):
 
 
 def main():
+    global BASE_COMMIT, FEATURE_BRANCH, PRIVATE, REGRESSION, REGRESSION_DUMP, REGRESSION_DUMP_UTC, REGRESSION_DUMP_SHA256
+    global EXPECT_ALGORITHM, EXPECT_CONTACT_GAP, EXPECT_CHANGED, OLD_FRONTEND_TAG, OLD_FRONTEND_ID, LABEL, AUTHORIZATION
     parser = argparse.ArgumentParser()
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--backup", action="store_true")
@@ -668,8 +674,6 @@ def main():
     parser.add_argument("--label", default=LABEL, help="記録のファイルの名前（deploy-<label>-result.json）")
     parser.add_argument("--plan", default=AUTHORIZATION, help="承認の文（記録に残す）")
     arguments = parser.parse_args()
-    global BASE_COMMIT, FEATURE_BRANCH, PRIVATE, REGRESSION, REGRESSION_DUMP, REGRESSION_DUMP_UTC, REGRESSION_DUMP_SHA256
-    global EXPECT_ALGORITHM, EXPECT_CONTACT_GAP, EXPECT_CHANGED, OLD_FRONTEND_TAG, OLD_FRONTEND_ID, LABEL, AUTHORIZATION
     BASE_COMMIT, FEATURE_BRANCH, PRIVATE = arguments.base, arguments.branch, Path(arguments.private)
     REGRESSION = HERE / arguments.regression
     REGRESSION_DUMP = Path(arguments.regression_dump)
@@ -677,7 +681,10 @@ def main():
     if REGRESSION_DUMP != Path(parser.get_default("regression_dump")):
         assert stamp, "比べに使った退避の名前に時刻（YYYYMMDDTHHMMSSZ）が無い"
         REGRESSION_DUMP_UTC = datetime.datetime.strptime(stamp.group(1), "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
-        REGRESSION_DUMP_SHA256 = hashlib.sha256(REGRESSION_DUMP.read_bytes()).hexdigest()
+        # 指紋の決め手は比べの記録（run_condition1.py が up の時に退避から取った dump_sha256）。ここでは記録の値を
+        # 期待の値にし、渡した退避の指紋と照らす（自分の指紋どうしを比べて必ず通る形にしない・レビューの指摘）
+        recorded = json.loads(REGRESSION.read_text()) if REGRESSION.exists() else {}
+        REGRESSION_DUMP_SHA256 = recorded.get("dump_sha256") or "（比べの記録に退避の指紋が無い）"
     EXPECT_ALGORITHM, EXPECT_CONTACT_GAP, EXPECT_CHANGED = (arguments.expect_algorithm, arguments.expect_contact_gap,
                                                            arguments.expect_changed)
     OLD_FRONTEND_TAG, OLD_FRONTEND_ID = arguments.old_frontend_tag, arguments.old_frontend_id
