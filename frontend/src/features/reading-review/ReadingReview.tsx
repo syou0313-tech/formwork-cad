@@ -17,7 +17,7 @@ import { SLAB_BOTTOM_TYPES } from '@/constants/calculation';
 import { FaceClassesDialog } from '@/features/face-classes/FaceClassesDialog';
 import { useFaceClasses } from '@/features/face-classes/useFaceClasses';
 import { useReadiness } from '@/features/readiness/ReadinessChips';
-import { BASE_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
+import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from '@/features/readiness/useBaseSlabActions';
 import { ReadingDrawing, type DrawingMark, type ReadingImageState } from './ReadingDrawing';
 import { LocalTrialPreparation } from './LocalTrialPreparation';
 import {
@@ -177,7 +177,7 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
     const floorBaseSlabs = useMemo(
         () => baseSlabCandidates.filter(candidate => candidate.floor_id === floorId), [baseSlabCandidates, floorId]);
     const baseSlabById = useMemo(() => new Map(floorBaseSlabs.map(candidate => [candidate.id, candidate])), [floorBaseSlabs]);
-    const { markAsBaseSlab, markAsSlab, busy: markingBaseSlab, approved } = useBaseSlabActions();
+    const { markAsBaseSlab, markAsSlab, markAsGroundSlab, busy: markingBaseSlab, approved } = useBaseSlabActions();
     /** その行で底盤か床板かを選べる部材（候補か、土間の底面を数えている警告の部材で、まだ人が選んでいないもの）。
      *  人が「計上しない」「計上する」のどちらかを選んだ部材は、積算準備の取り直しを待たずに外す */
     const baseSlabTargetsOf = useCallback((row: ReviewRow) => row.members.filter(member =>
@@ -194,6 +194,11 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
         if (!floorId || targets.length === 0) return;
         void markAsSlab(targets.map(member => ({ floorId, memberId: member.id })));
     }, [floorId, markAsSlab]);
+    /** 土間と確かめた部材に「計上しない」を付ける（底盤ではないので順序は床板のまま・2026-11-12） */
+    const markMembersAsGroundSlab = useCallback((targets: Member[]) => {
+        if (!floorId || targets.length === 0) return;
+        void markAsGroundSlab(targets.map(member => ({ floorId, memberId: member.id })));
+    }, [floorId, markAsGroundSlab]);
     const [quantityResult, setQuantityResult] = useState<{ scope: string; values: ReviewQuantities } | null>(null);
     const quantities = useMemo(() => quantityResult?.scope === scope ? quantityResult.values : {}, [quantityResult, scope]);
     const rows = useMemo(() => buildRows(members, flags, quantities), [members, flags, quantities]);
@@ -472,6 +477,13 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                             onClick={event => { event.stopPropagation(); markMembersAsSlab(baseSlabTargets); }}>
                             {SLAB_ACTION_LABEL}
                         </button>
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : '図面で土間（底盤ではない地面の上の床）と確かめた時に選んでください'}
+                            aria-label={`${row.name} を${GROUND_SLAB_ACTION_LABEL}`}
+                            className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
+                            onClick={event => { event.stopPropagation(); markMembersAsGroundSlab(baseSlabTargets); }}>
+                            {GROUND_SLAB_ACTION_LABEL}
+                        </button>
                     </div>}
                     <p className={isSelected ? 'break-all text-zinc-300' : 'truncate text-zinc-400'} title={row.sourceText}>{row.sourceText}</p>
                     {isSelected && notes.map(flag => <p key={flag.message} className="text-zinc-400">{flag.message}</p>)}
@@ -560,6 +572,12 @@ function ReadingReviewScope({ projectId, identityKey }: { projectId: string; ide
                             className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
                             onClick={() => void markAsSlab(floorBaseSlabs.map(candidate => ({ floorId: candidate.floor_id, memberId: candidate.id })))}>
                             {floorBaseSlabs.length > 1 ? `${floorBaseSlabs.length} 件とも${SLAB_ACTION_LABEL}` : SLAB_ACTION_LABEL}
+                        </button>
+                        <button type="button" disabled={markingBaseSlab || approved}
+                            title={approved ? '承認（確定）済みの案件は変更できません' : undefined}
+                            className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-100 hover:bg-zinc-700 disabled:opacity-40"
+                            onClick={() => void markAsGroundSlab(floorBaseSlabs.map(candidate => ({ floorId: candidate.floor_id, memberId: candidate.id })))}>
+                            {floorBaseSlabs.length > 1 ? `${floorBaseSlabs.length} 件とも${GROUND_SLAB_ACTION_LABEL}` : GROUND_SLAB_ACTION_LABEL}
                         </button>
                     </p>
                     {baseSlabCandidates.length > floorBaseSlabs.length && <p className="pt-0.5 text-zinc-400">

@@ -148,8 +148,8 @@ def always(m, kind, o, structure, axis):
     """面積によらず引く接続か（通則(2)2) の前段）"""
     if o is None:
         return False
-    if m.type in BEAMS and kind == "side" and o.type == "SLB":
-        return True  # 梁と床板（梁がさき）
+    if m.type in BEAMS and kind == "side" and o.type == "SLB" and not o.base:
+        return True  # 梁と床板（梁がさき）。底盤は床板ではないので 1.0㎡ の判定
     if m.type == "SLB" and kind == "bottom" and (o.type in BEAMS or o.type in FOUND):
         return True  # 床板＝梁等に接する内法。梁・基礎の上は底面にならない
     if m.type == "COL" and kind == "side" and o.type in BEAMS:

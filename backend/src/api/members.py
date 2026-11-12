@@ -48,7 +48,7 @@ from src.services.formwork_classification_service import (
     FormworkClassificationService,
 )
 from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
-from src.services.calculation_constants import BASE_SLAB_POLICY, BASE_SLAB_TYPES
+from src.services.calculation_constants import BASE_SLAB_POLICY, base_slab_policy_error
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
@@ -361,10 +361,10 @@ def _validate_dimensions(
 
 
 def _reject_base_slab_on_non_slab(member_type, policy) -> None:
-    """「底盤」（'base'）は床板（SLB・SLA）だけに選べる（2026-11-12）。梁などに付くと底面を外してしまう"""
-    kind = str(getattr(member_type, "value", member_type))
-    if policy == BASE_SLAB_POLICY and kind not in BASE_SLAB_TYPES:
-        raise HTTPException(status_code=422, detail="「底盤」は床板（SLB・SLA）だけに選べます")
+    """「底盤」（'base'）は床板（SLB・SLA）だけ（判定は calculation_constants.base_slab_policy_error の 1 か所）"""
+    message = base_slab_policy_error(member_type, policy)
+    if message:
+        raise HTTPException(status_code=422, detail=message)
 
 
 class MemberCreate(BaseModel):
@@ -512,9 +512,9 @@ class MemberCreate(BaseModel):
     @model_validator(mode="after")
     def base_slab_only_for_slabs(self):
         # 種類を送った時だけ見る（部分更新で種類を送らない時は、保存の時に部材の種類で見る）
-        kind = str(getattr(self.type, "value", self.type)) if self.type is not None else None
-        if kind is not None and self.bottom_face_policy == BASE_SLAB_POLICY and kind not in BASE_SLAB_TYPES:
-            raise ValueError("「底盤」は床板（SLB・SLA）だけに選べます")
+        message = base_slab_policy_error(self.type, self.bottom_face_policy) if self.type is not None else None
+        if message:
+            raise ValueError(message)
         return self
 
 
@@ -1293,6 +1293,8 @@ async def update_member(
     if (member_in.bottom_face_policy is not None
             and member_in.bottom_face_policy != member.bottom_face_policy):
         member.bottom_face_policy = member_in.bottom_face_policy
+    # 種類だけを変えて保存済みの「底盤」が床板以外に残らないようにする（2026-11-12）
+    _reject_base_slab_on_non_slab(member.type, member.bottom_face_policy)
 
     # 面ごとの型枠の区分。明示的に送られた時だけ反映する（null＝指定なしへ戻す）
     for _class_field in ("side_class", "bottom_class"):
@@ -2159,6 +2161,7 @@ def _validate_bulk_updates(updates: dict) -> dict:
 async def bulk_update_members(
     floor_id: UUID,
     body: BulkUpdateRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     org_id: UUID = Depends(get_current_org_id),
@@ -2252,6 +2255,11 @@ async def bulk_update_members(
             old_value=before_by_id[m.id],
             new_value=member_snapshot(m),
         ), FACE_CLASS_ONLY_KEY: class_only} for m in editable])
+
+    # 床板の「底盤」は区分の順序を変え、隣の壁・梁の切り方が変わる。部分更新と同じく形の作り直しを予約する
+    # （積算準備・読取確認の「底盤として扱う」はこの経路・2026-11-12）
+    if "bottom_face_policy" in safe_updates and updated_ids:
+        schedule_geometry_refresh(background_tasks, floor.project_id, set(updated_ids))
 
     # 実際に書き換わった件数を返す（指定件数を返すと、ロック済みで
     # 除外された分まで「更新しました」と嘘をつくことになる）

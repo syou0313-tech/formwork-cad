@@ -2539,9 +2539,13 @@ LEFT JOIN LATERAL (
                        AND ABS(ST_ZMin(sf.face_geom)-ST_ZMin(sf.solid)) > 1e-6
                        AND ABS(ST_ZMax(sf.face_geom)-ST_ZMax(sf.solid)) > 1e-6))
                 THEN 'mlit_cut_face'
+            -- 大梁・小梁と底盤（底面の扱い 'base'）は「梁と床板」ではない（1.0㎡ の判定・2026-11-12）。
+            -- 基礎梁と底盤は通則(2)2)「基礎梁等と底盤」のとおり面積によらず引く
             WHEN sf.type IN ('GIR','BEM','FGB') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL
+                 AND NOT (sf.type IN ('GIR','BEM') AND m2.bottom_face_policy IS NOT DISTINCT FROM '{base_slab_policy}')
                 THEN CASE WHEN verified.verified THEN 'mlit_beam_slab_first' ELSE 'mlit_beam_slab_unverified' END
             WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM','FGB') AND verified.verified
+                 AND NOT (m2.type IN ('GIR','BEM') AND sf.bottom_face_policy IS NOT DISTINCT FROM '{base_slab_policy}')
                 THEN 'mlit_later_part'
             -- 壁式構造（案件設定 structure_type='wall'・2026-11-11）。通則(2)2)「壁式構造における壁と床板の
             -- 接続部」は面積によらず「さきの部分」（壁）で引く。床板は壁の内法（第2節 (4)1) 但し書き）なので、

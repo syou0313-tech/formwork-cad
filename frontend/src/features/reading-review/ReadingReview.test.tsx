@@ -154,6 +154,10 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         await tick();
         fireEvent.click(screen.getByRole('button', { name: '2 件とも床板として扱う（底面型枠を計上する）' }));
         expect(apply).toHaveBeenLastCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'include');
+        await tick();
+        // 土間（底盤ではない地面の上の床）は「計上しない」。順序は床板のまま（2026-11-12）
+        fireEvent.click(screen.getByRole('button', { name: '2 件とも土間として扱う（底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenLastCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'exclude');
     });
 
     it('床板と確かめた行は「床板として扱う」で include を送る。人が選んだ部材には操作を出さない', async () => {
@@ -168,7 +172,7 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }], 'include');
     });
 
-    it('「土間の底面を型枠に数える設定です」の行にも同じ操作を出す（候補に無くても）', async () => {
+    it('「土間の底面を型枠に数える設定です」の行にも同じ操作を出す（候補に無くても）。土間は「土間として扱う」で exclude', async () => {
         const doma = slab('dm1', '土間1');
         const done = slab('dm2', '土間2', { bottom_face_policy: 'exclude' });
         state('p1', 'f1', [doma, done]);
@@ -183,8 +187,14 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         expect(screen.getAllByText('土間の底面を型枠に数える設定です').length).toBeGreaterThan(0);
         // すでに「計上しない」の部材には出さない
         expect(screen.queryByRole('button', { name: '土間2 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' })).toBeNull();
+        expect(screen.queryByRole('button', { name: '土間2 を土間として扱う（底面型枠を計上しない）' })).toBeNull();
+        // 土間は底盤ではない: 「土間として扱う」で exclude（順序は床板のまま。壁式構造の壁が貫く）
+        fireEvent.click(screen.getByRole('button', { name: '土間1 を土間として扱う（底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'exclude');
+        // 底盤（耐圧盤）と確かめた時は「底盤として扱う」で base
+        await tick();
         fireEvent.click(screen.getByRole('button', { name: '土間1 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
-        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'base');
+        expect(apply).toHaveBeenLastCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'base');
     });
 
     it('ロック中・柱には出さない', async () => {

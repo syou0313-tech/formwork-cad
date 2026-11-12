@@ -136,6 +136,17 @@ BASE_SLAB_POLICY = 'base'
 BOTTOM_FACE_EXCLUDED_POLICIES = ('exclude', BASE_SLAB_POLICY)
 
 
+def base_slab_policy_error(member_type, bottom_face_policy):
+    """「底盤」（'base'）は床板（SLB・SLA）だけに選べる（2026-11-12）。違反なら利用者向けの文、なければ None。
+
+    梁などに付くと底面の型枠を外してしまう。API の部材の作成・部分更新・一括変更・旧い全体更新が、この 1 つで判定する。
+    """
+    kind = str(getattr(member_type, "value", member_type))
+    if bottom_face_policy == BASE_SLAB_POLICY and kind not in BASE_SLAB_TYPES:
+        return "「底盤」は床板（SLB・SLA）だけに選べます"
+    return None
+
+
 def member_order_kind(member_type, bottom_face_policy):
     """区分の順序に使う区分。底盤の印の床板は 'BSE'、ほかは部材の種類のまま（2026-11-12）。
 
@@ -235,12 +246,7 @@ NO_SUBTRACTION_PAIRS = frozenset({('SLA', 'COL'), ('SLB', 'COL'), ('DOM', 'COL')
 # 区分の順序の表（部材の種類と順序の区分・2026-11-12）。順序の比べ（減算・接続の先後・確定前の確認）は
 # この表を使う。部材の種類の表 PRIORITY_MAP に、順序の区分の底盤（BSE）を柱のあと・大梁の前に足したもの。
 # 基礎柱は底盤の厚みを通り（「独立基礎上面から基礎梁上面まで」）、底盤は柱を欠除しない（NO_SUBTRACTION_PAIRS）。
-ORDER_KIND_PRIORITY_MAP = {}
-for _kind, _rank in PRIORITY_MAP.items():
-    ORDER_KIND_PRIORITY_MAP[_kind] = _rank
-    if _kind == 'COL':
-        ORDER_KIND_PRIORITY_MAP[BASE_SLAB_ORDER_KIND] = 3.5
-del _kind, _rank
+ORDER_KIND_PRIORITY_MAP = {**PRIORITY_MAP, BASE_SLAB_ORDER_KIND: 3.5}
 
 # 壁式構造の区分の順序。ラーメン構造（PRIORITY_MAP）と違うのは壁・小梁・床板の並びだけ:
 # 基礎（独立基礎・基礎梁・ピット）→ 柱 → 壁（壁梁を含む: WAL・HRW）→ 小梁（GIR・BEM。

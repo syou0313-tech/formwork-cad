@@ -197,7 +197,8 @@ def _threshold_side_deductions(m, w, h, d, adjacent, skip_types=frozenset(),
             if rect is None:
                 continue
             label = f"{adj.type}({adj.name})接続({face[0]}{face[1]}面) {jis_round(rect.area, 2)} m²"
-            if adj.type in always_types:
+            # 底盤（'base'）は床板ではないので、面積によらず引く相手にしない（1.0㎡ の判定・2026-11-12）
+            if adj.type in always_types and getattr(adj, "bottom_face_policy", None) != BASE_SLAB_POLICY:
                 deducted.setdefault(face, []).append(rect)
                 reasons.append(f"{label} → {always_label}（面積閾値なし）→ 控除対象")
             elif _exceeds_connection_threshold(rect.area):

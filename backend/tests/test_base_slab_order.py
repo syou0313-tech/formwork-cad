@@ -14,6 +14,7 @@
 docs/verification/completion-condition-1/handcalc_general.py。
 """
 from itertools import product
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -31,6 +32,7 @@ from src.services.calculation_constants import (
 )
 from src.services.calculation_scope_review import project_calculation_scope
 from src.services.calculation_staleness import mark_stale
+from src.services.estimation_service import EstimationService
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
 
 RAHMEN = {}
@@ -209,6 +211,41 @@ async def test_wall_structure_wall_beside_the_edge_of_a_slab(
     assert areas[wall.id] == pytest.approx(wall_area)
 
 
+@pytest.mark.parametrize("policy,beam_area", [
+    # 大梁と底盤の接続は「梁と床板」ではない（1.0㎡ の判定）: 梁の南の面に底盤の端 4.0×0.2 = 0.80㎡ が接するが引かない。
+    #   側面 4.0×0.6×2 = 4.80 ＋ 底面 4.0×0.4 = 1.60 ＋ 空いた端 0.4×0.6×2 = 0.48 → 6.88
+    ("base", 6.88),
+    # 床板（印なし・計上しない）は「梁と床板の接続」で、梁（さきの部分）から面積によらず引く: 6.88 − 0.80 = 6.08
+    (None, 6.08),
+    ("exclude", 6.08),
+])
+async def test_rahmen_beam_beside_the_edge_of_a_slab(async_db_session, test_organization, test_user, policy, beam_area):
+    """ラーメン構造。床板 4.0×4.0×0.2（y 0〜4.0・z 0〜0.2）の北の端に、大梁 4.0×0.4×0.6（y 4.0〜4.4・z −0.4〜0.2）が接する"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, RAHMEN)
+    slab = _member(floor, "SLB", 4, 4, .2, 2, 2, .1, "S1", policy)
+    beam = _member(floor, "GIR", 4, .4, .6, 2, 4.2, -.1, "G1")
+    areas, _ = await _calculate(db, project, [slab, beam])
+    assert areas[beam.id] == pytest.approx(beam_area)
+
+
+def _box(kind, width, depth, height, x, y, z, name, policy=None):
+    return SimpleNamespace(id=uuid4(), name=name, type=kind, width=width, depth=depth, height=height,
+                           pos_x=x, pos_y=y, pos_z=z, bottom_face_policy=policy, properties=None)
+
+
+@pytest.mark.parametrize("policy,expected", [("base", 37.2), (None, 36.3), ("exclude", 36.3)])
+def test_formula_a_wall_does_not_take_a_base_slab_as_a_floor_slab(policy, expected):
+    """積算式 A の壁（壁式構造）: 床板 6.0×3.8 が北面に 6.0×0.15 = 0.9㎡ 接する。
+    底盤は床板ではないので 1.0㎡ の判定で引かない: 6.0×3.0×2 ＋ 両端 0.2×3.0×2 = 37.2。
+    床板（印なし・計上しない）は面積によらず引く: 37.2 − 0.9 = 36.3（幾何 B と同じ扱い）
+    """
+    wall = _box("WAL", 6, .2, 3, 0, 0, 1.5, "W1")
+    slab = _box("SLB", 6, 3.8, .15, 0, 2, 2.925, "S1", policy)
+    result = EstimationService._calc_wall(wall, 6, 3, .2, [], .5, [wall, slab], wall_structure=True)
+    assert result.net_area == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("policy,slab_volume,beam_volume", [
     # 底盤: 柱で切らず（(1)4)①）、梁より先。体積 4.0×4.0×0.5 = 8.000。
     #   梁は底盤との重なり 4.0×0.4×0.3 = 0.48 を除く: 4.0×0.4×0.6 − 0.48 = 0.480
@@ -313,6 +350,34 @@ async def test_base_slab_policy_only_for_slabs_through_the_api(
         "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": None}})
     assert response.status_code == 200, response.text
     assert response.json()["bottom_face_policy"] == "base"
+    # 旧い全体更新（PUT）で種類だけを梁に変えても、保存済みの「底盤」が梁に残らない
+    response = await client.put(f"/api/members/{slab_id}", cookies=auth_cookies, json={
+        "type": "GIR", "name": "S1", "width": 4, "depth": 4, "height": .2, "pos_x": 2, "pos_y": 2, "pos_z": -.1})
+    assert response.status_code == 422, response.text
     response = await client.patch(f"/api/floors/{floor_id}/members/bulk-update", cookies=auth_cookies, json={
         "member_ids": [slab_id], "updates": {"bottom_face_policy": None}})
     assert response.status_code == 200, response.text
+
+
+async def test_bulk_update_of_the_base_slab_schedules_the_shape_refresh(
+    client, auth_cookies, async_db_session, test_organization, test_user, monkeypatch,
+):
+    """積算準備・読取確認の「底盤として扱う」は一括変更を通る。隣の壁・梁の切り方が変わるので形の作り直しを予約する"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, WALL)
+    slab = _member(floor, "SLB", 4, 4, .5, 2, 2, .25, "FS1")
+    db.add(slab)
+    await db.commit()
+    slab_id, floor_id, project_id = str(slab.id), str(floor.id), project.id
+    scheduled = []
+    monkeypatch.setattr(members_api, "schedule_geometry_refresh",
+                        lambda tasks, pid, ids: scheduled.append((pid, {str(i) for i in ids})))
+    response = await client.patch(f"/api/floors/{floor_id}/members/bulk-update", cookies=auth_cookies, json={
+        "member_ids": [slab_id], "updates": {"bottom_face_policy": "base"}})
+    assert response.status_code == 200, response.text
+    assert scheduled == [(project_id, {slab_id})]
+    # 底面の扱い以外だけの一括変更では予約しない
+    response = await client.patch(f"/api/floors/{floor_id}/members/bulk-update", cookies=auth_cookies, json={
+        "member_ids": [slab_id], "updates": {"formwork_type": "EXPOSED"}})
+    assert response.status_code == 200, response.text
+    assert len(scheduled) == 1

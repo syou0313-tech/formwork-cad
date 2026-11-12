@@ -179,13 +179,26 @@ describe('積算準備のチップ', () => {
         await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('1 件はロック中などのため変更していません'));
     });
 
-    it('候補が 1 件の時は「まとめて」のボタンを出さない（その部材の 2 つの選択だけ）', async () => {
+    it('候補が 1 件の時は「まとめて」のボタンを出さない（その部材の 3 つの選択だけ）', async () => {
         mocks.readiness.mockResolvedValue(readiness({ candidates: [CANDIDATES[0]] }));
         const list = await openChips();
         expect(within(list).getAllByRole('button').map(button => button.textContent)).toEqual([
             '底盤として扱う（基礎として先に計る・底面型枠を計上しない）', '床板として扱う（底面型枠を計上する）',
+            '土間として扱う（底面型枠を計上しない）',
         ]);
         expect(within(list.parentElement!).queryByRole('button', { name: /件とも/ })).toBeNull();
+    });
+
+    it('土間と確かめた部材は「土間として扱う」で exclude を送る（底盤ではないので順序は床板のまま・2026-11-12）', async () => {
+        const list = await openChips();
+        fireEvent.click(within(list).getByRole('button', { name: '基礎 の FS3 を土間として扱う（底面型枠を計上しない）' }));
+
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(
+            '1 件を土間として扱います（底面型枠を計上しません）。次の積算から反映されます'));
+        expect(mocks.bulkUpdate).toHaveBeenCalledWith('f0', ['fs3'], { bottom_face_policy: 'exclude' });
+        fireEvent.click(within(list.parentElement!).getByRole('button', { name: '3 件とも土間として扱う（底面型枠を計上しない）' }));
+        await waitFor(() => expect(mocks.bulkUpdate).toHaveBeenCalledTimes(3));
+        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(2, 'f1', ['fs1', 'fs2'], { bottom_face_policy: 'exclude' });
     });
 
     it('床板と確かめた部材は「床板として扱う」で include を送り、候補から外す（数量は自動と同じ）', async () => {

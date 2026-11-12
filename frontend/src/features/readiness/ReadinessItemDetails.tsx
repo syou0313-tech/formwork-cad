@@ -17,12 +17,12 @@ import { useProjectStore } from '@/store/useProjectStore';
 import {
     CALCULATION_SETTINGS, choiceText, resolveCalculationSettings,
 } from '@/features/calculation-settings/calculationSettings';
-import { BASE_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from './useBaseSlabActions';
+import { BASE_SLAB_ACTION_LABEL, GROUND_SLAB_ACTION_LABEL, SLAB_ACTION_LABEL, useBaseSlabActions } from './useBaseSlabActions';
 
 const APPROVED_TITLE = '承認（確定）済みの案件は変更できません';
 
 export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCandidate[] }) {
-    const { markAsBaseSlab, markAsSlab, busy, approved } = useBaseSlabActions();
+    const { markAsBaseSlab, markAsSlab, markAsGroundSlab, busy, approved } = useBaseSlabActions();
     if (candidates.length === 0) return null;
     const disabled = busy || approved;
     const title = approved ? APPROVED_TITLE : undefined;
@@ -60,6 +60,16 @@ export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCand
                             >
                                 {SLAB_ACTION_LABEL}
                             </button>
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                title={title}
+                                aria-label={`${candidate.floor_name} の ${candidate.name} を${GROUND_SLAB_ACTION_LABEL}`}
+                                onClick={() => void markAsGroundSlab([{ floorId: candidate.floor_id, memberId: candidate.id }])}
+                                className="rounded border border-gray-600 px-2 py-0.5 text-left text-gray-100 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                {GROUND_SLAB_ACTION_LABEL}
+                            </button>
                         </div>
                     </li>
                 ))}
@@ -88,9 +98,20 @@ export function BaseSlabCandidateList({ candidates }: { candidates: BaseSlabCand
                     >
                         {candidates.length} 件とも{SLAB_ACTION_LABEL}
                     </button>
+                    <button
+                        type="button"
+                        disabled={disabled}
+                        title={title}
+                        onClick={() => void markAsGroundSlab(candidates.map(candidate => ({
+                            floorId: candidate.floor_id, memberId: candidate.id,
+                        })))}
+                        className="rounded border border-gray-600 px-2 py-1 text-left font-bold text-gray-100 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        {candidates.length} 件とも{GROUND_SLAB_ACTION_LABEL}
+                    </button>
                 </div>
             )}
-            <p className="leading-snug text-gray-400">図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。床板として数えるものは「床板として扱う」を選ぶと一覧から外れます。</p>
+            <p className="leading-snug text-gray-400">図面で地面に直接打つ床板か確かめてから選んでください。自動では変えません。耐圧盤・基礎スラブは「底盤」、土間は「土間」、床板として数えるものは「床板」を選ぶと一覧から外れます。</p>
         </div>
     );
 }

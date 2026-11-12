@@ -18,6 +18,8 @@ import { useProjectStore, type BottomFacePolicyResult, type BottomFacePolicyTarg
 
 export const BASE_SLAB_ACTION_LABEL = '底盤として扱う（基礎として先に計る・底面型枠を計上しない）';
 export const SLAB_ACTION_LABEL = '床板として扱う（底面型枠を計上する）';
+/** 土間など地面に打つ床（底盤ではない）。底面の型枠を計上せず、順序は床板のまま（壁式構造の壁が貫く）・2026-11-12 */
+export const GROUND_SLAB_ACTION_LABEL = '土間として扱う（底面型枠を計上しない）';
 
 export function useBaseSlabActions() {
     const applyBottomFacePolicy = useProjectStore(s => s.applyBottomFacePolicy);
@@ -26,7 +28,7 @@ export function useBaseSlabActions() {
     const running = useRef(false);
 
     const apply = useCallback(async (
-        targets: BottomFacePolicyTarget[], policy: 'base' | 'include',
+        targets: BottomFacePolicyTarget[], policy: 'base' | 'include' | 'exclude',
     ): Promise<BottomFacePolicyResult | null> => {
         if (running.current || targets.length === 0) return null;
         running.current = true;
@@ -36,7 +38,9 @@ export function useBaseSlabActions() {
             if (result.updated > 0) {
                 toast.success(policy === 'base'
                     ? `${result.updated} 件を底盤として扱います（基礎として先に計り、底面型枠を計上しません）。次の積算から反映されます`
-                    : `${result.updated} 件を床板として扱います（底面型枠を計上します）。底盤の候補から外しました`);
+                    : policy === 'exclude'
+                        ? `${result.updated} 件を土間として扱います（底面型枠を計上しません）。次の積算から反映されます`
+                        : `${result.updated} 件を床板として扱います（底面型枠を計上します）。底盤の候補から外しました`);
             }
             if (result.skipped > 0) {
                 toast.warning(`${result.skipped} 件はロック中などのため変更していません`);
@@ -53,6 +57,9 @@ export function useBaseSlabActions() {
     /** 床板と確かめた部材に「計上する」を付ける（底盤の候補から外す。数量は自動と同じ） */
     const markAsSlab = useCallback(
         (targets: BottomFacePolicyTarget[]) => apply(targets, 'include'), [apply]);
+    /** 土間など地面に打つ床に「計上しない」を付ける（底盤ではないので順序は床板のまま） */
+    const markAsGroundSlab = useCallback(
+        (targets: BottomFacePolicyTarget[]) => apply(targets, 'exclude'), [apply]);
 
-    return { markAsBaseSlab, markAsSlab, busy, approved };
+    return { markAsBaseSlab, markAsSlab, markAsGroundSlab, busy, approved };
 }

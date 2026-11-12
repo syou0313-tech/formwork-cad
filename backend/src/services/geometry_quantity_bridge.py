@@ -71,11 +71,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   'base' の時の理由の文を「底盤指定」にした。'include'・'exclude'・未設定の数量と理由の文は変わらない
 #   （git diff の削除行で確認）。この照合は床板に 'base' も受ける（_verify_isolated_rounding は 'include' 以外を 0 とする）。
 #   A が使うほかの値（CONNECTION_THRESHOLD・HYBRID_B_TYPES・OPENING_AWARE_TYPES・SMALL_OPENING_THRESHOLD など）は変えていない。
+#   レビューの後（同じ日）: calculation_constants に base_slab_policy_error を足し、ORDER_KIND_PRIORITY_MAP を
+#   {**PRIORITY_MAP, 'BSE': 3.5} の 1 行にした（引く値は同じ）。A の _threshold_side_deductions は、壁式構造の
+#   「壁と床板の接続」を底盤（'base'）に当てない（1.0㎡ の判定へ）。孤立した直方体の照合は隣を空で呼ぶので通らない。
 #   仕様書 formwork_calculation_explanation.md は 2.3b の底盤の 2 項だけ。孤立した直方体の照合の結果は変わらない。
 #   記録: docs/verification/completion-condition-1/README.md
 _CODE = {
-    "services/estimation_service.py": "dac3924eebc939a7531433664dab77f6b864d58d7f524f62252657ef44d0f58e",
-    "services/calculation_constants.py": "e65bc8f25b62c303f4d38313b08d43a7fc8f67ff8acbc45e866c59f64aef723f",
+    "services/estimation_service.py": "f45cfb4c24da3071361d6fccc65d0b448f530de8733bd52cb1097826645135f4",
+    "services/calculation_constants.py": "1b519367d1842ac8013960d5fe7642cdd88757acaada0cbac0164337a974ab50",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
