@@ -23,7 +23,8 @@ const [uiUrl, apiUrl, stateDir, outPath] = process.argv.slice(2);
 const ui = new URL(uiUrl), api = new URL(apiUrl);
 for (const url of [ui, api]) {
     // 手元の隔離環境だけ（手元の 127.0.0.1 か、隔離の網の中の住所）。公開中の環境のポートには送らない
-    assert(url.hostname === '127.0.0.1' || /^172\.(1[6-9]|2\d|3[01])\./.test(url.hostname), '手元の隔離環境だけ');
+    assert(url.hostname === '127.0.0.1' || /^172\.(1[6-9]|2\d|3[01])\./.test(url.hostname)
+        || /^192\.168\./.test(url.hostname), '手元の隔離環境だけ');
     assert(!['3800', '8800', '4041'].includes(url.port), '公開中の環境には送らない');
 }
 const cred = JSON.parse(fs.readFileSync(path.join(stateDir, 'credentials.json'), 'utf8'));
