@@ -452,13 +452,6 @@ def preflight(arguments):
         if shelf["mode"] == "full":
             expect(all(case["recalc"]["full_recalc_confirmed"] for case in shelf["cases"]),
                    "答えの棚の全部の再計算を確かめていない案件がある")
-            if arguments.marks_only:
-                facts["shelf"]["changed_members"] = {case["case"]: (case.get("previous") or {}).get("changed_members")
-                                                     for case in shelf["cases"]}
-                expect(all((case.get("previous") or {}).get("changed_members") == 0 for case in shelf["cases"]),
-                       "計算のコードを変えたのに、答えの棚で前回から変わった部材がある（印を足すだけの変更ではない）")
-        elif arguments.marks_only:
-            problems.append("計算のコードを変えた時は、答えの棚の全部の再計算が要る（速い流し方では確かめられない）")
         else:
             import sys
             sys.path.insert(0, str(SHELF_DIR))
@@ -471,6 +464,18 @@ def preflight(arguments):
             facts["shelf"]["changed_since_last_full"] = changed
             expect(last_full is not None and not blocked,
                    "全部の再計算の後に、速い流し方の対象の外が変わっている: " + ", ".join(blocked[:5]))
+        if arguments.marks_only:
+            # 計算のコードの変更は、全部の再計算で確かめる。最後の全部の再計算が、反映する版と同じ計算のコードで、
+            # 4 案件とも前回から変化 0 部材であること（その後の変更は速い流し方の対象だけ・下で確かめる）
+            last = fulls[-1] if fulls else None
+            same_code = last is not None and not git("diff", "--name-only", f"{last['commit']}..{facts['feature_head']}",
+                                                     "--", *CALCULATION_PATHS).splitlines()
+            facts["shelf"]["marks_proof"] = {"stamp": last["stamp"], "commit": last["commit"], "changed_members": {
+                case["case"]: (case.get("previous") or {}).get("changed_members") for case in last["cases"]}} if last else None
+            expect(same_code, "最後の全部の再計算が、反映する版と同じ計算のコードで流れていない")
+            expect(last is not None and all((case.get("previous") or {}).get("changed_members") == 0
+                                            for case in last["cases"]),
+                   "計算のコードを変えたのに、答えの棚で前回から変わった部材がある（印を足すだけの変更ではない）")
     else:
         problems.append("反映する backend と同じ版の答えの棚の記録が無い")
 
