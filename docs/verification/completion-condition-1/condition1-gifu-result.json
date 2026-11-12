@@ -1,8 +1,8 @@
 {
- "generated_at_utc": "2026-11-12T03:09:18.855063+00:00",
- "commit": "862e72b83e7edfe82e815ec10d0a8dfee151d5c4",
- "backend_tree": "be7d401721740615018439706884a78c52e32f25",
- "source_digest": "59db95e4bd83e1e2f7a1a6191ffb8bffc92f9d9f33a05baaa51e266f21730f2b",
+ "generated_at_utc": "2026-11-12T04:31:55.706186+00:00",
+ "commit": "ad72d32c6a6b9ede0fb34fa3f07a1adf83b1fda4",
+ "backend_tree": "3ea7c811d645cf292955ea7eff95980d68fb254a",
+ "source_digest": "887a7cddfec3e06da4f10eac437899cc0b99307583dad192312ab974b0a975bd",
  "dump_sha256": "1afe05bc2d0f3cd4330951e47768e7aba6aad21b63b622bc13a7fbe92cc1ee2c",
  "alembic": "20261112_reasons_member_index",
  "image_ids": {
@@ -12,7 +12,7 @@
  },
  "runs": {
   "gifu": {
-   "finished_at_utc": "2026-11-12T02:58:13.783394+00:00",
+   "finished_at_utc": "2026-11-12T04:31:50.775365+00:00",
    "projects": {
     "d90de039": {
      "members": 2093,
@@ -38,8 +38,8 @@
      "base_slab_candidates": 29,
      "forced_full_calculation": true,
      "post_status": 202,
-     "task_id": "054d0a3b-e949-40a5-9359-bece3125877a",
-     "seconds": 1976.4,
+     "task_id": "71d33da8-e019-4ef4-80ba-f54691a1f372",
+     "seconds": 2182.0,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -59,17 +59,17 @@
    "structure": "rahmen",
    "order": "ew_first",
    "n": 2093,
-   "match": 2082,
-   "mismatch": 11,
+   "match": 2093,
+   "mismatch": 0,
    "no_value": 0,
    "by_type": {
     "BEM": {
      "n": 636,
-     "match": 632
+     "match": 636
     },
     "COL": {
      "n": 261,
-     "match": 260
+     "match": 261
     },
     "FGB": {
      "n": 161,
@@ -77,7 +77,7 @@
     },
     "GIR": {
      "n": 406,
-     "match": 400
+     "match": 406
     },
     "SLB": {
      "n": 622,
@@ -88,7 +88,7 @@
      "match": 7
     }
    },
-   "product_total": "35531.04",
+   "product_total": "35526.90",
    "expected_total": "35526.90"
   }
  },
@@ -101,8 +101,6 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-12T02:58:38.346764+00:00",
-  "note": "down の出力の写し（down の後に compare で記録を作り直したため）"
- },
- "note_hand_calc": "期待値は読み 5・6 と足し戻しの二重計上の直しを入れた手計算（hc-d90de039-rahmen-ew.json・2026-11-12 12:4x）"
+  "finished_at_utc": "2026-11-12T04:32:02.826818+00:00"
+ }
 }

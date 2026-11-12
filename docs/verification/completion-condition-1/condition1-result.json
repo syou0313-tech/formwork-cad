@@ -1,8 +1,8 @@
 {
- "generated_at_utc": "2026-11-12T01:02:25.711038+00:00",
- "commit": "0faf50bd97928c85511dafe6164d19577d87c0d2",
- "backend_tree": "0ba8ab0354c1d81099ba0151c0b5270aedcd4f16",
- "source_digest": "fd7a7a7977a1ca593ec0ff4b0cafdfb6cd0b661839defa6891bd19fb3873c491",
+ "generated_at_utc": "2026-11-12T04:54:03.679157+00:00",
+ "commit": "ad72d32c6a6b9ede0fb34fa3f07a1adf83b1fda4",
+ "backend_tree": "3ea7c811d645cf292955ea7eff95980d68fb254a",
+ "source_digest": "887a7cddfec3e06da4f10eac437899cc0b99307583dad192312ab974b0a975bd",
  "dump_sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
  "alembic": "20261112_reasons_member_index",
  "image_ids": {
@@ -12,7 +12,7 @@
  },
  "runs": {
   "regression": {
-   "finished_at_utc": "2026-11-12T01:01:25.309320+00:00",
+   "finished_at_utc": "2026-11-12T04:52:55.772642+00:00",
    "projects": {
     "05cb8240": {
      "members": 157,
@@ -37,8 +37,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "dd3f4593-89e7-454f-a2db-c6330470616e",
-     "seconds": 32.2,
+     "task_id": "afb2f3ad-a16f-4208-b5ef-a63469b0f628",
+     "seconds": 38.4,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -66,8 +66,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "bdfd091d-4928-4eb1-97ab-b75c2de885b0",
-     "seconds": 126.9,
+     "task_id": "22bc46c7-0857-4590-ac10-24303432eb62",
+     "seconds": 137.2,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -95,7 +95,7 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "30d83505-d773-4182-96e1-48b5992c96f0",
+     "task_id": "b205c151-1cd8-4fa9-86fd-de57a9274c18",
      "seconds": 8.1,
      "final_status": "COMPLETED",
      "has_error": false,
@@ -124,8 +124,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "bc503467-0c44-4277-abeb-4326613846ed",
-     "seconds": 48.3,
+     "task_id": "c0097f51-68c8-4cfa-97f0-30b2d6b928ee",
+     "seconds": 46.2,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -153,8 +153,8 @@
      },
      "base_slab_candidates": 5,
      "post_status": 202,
-     "task_id": "458501b2-ad77-45de-bdef-1cfda55993d2",
-     "seconds": 66.4,
+     "task_id": "817faffc-269d-45c9-9458-c33e273cfd7b",
+     "seconds": 62.3,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -182,8 +182,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "27f38be2-8ec5-4b83-8503-78b437e77b1c",
-     "seconds": 360.0,
+     "task_id": "af21856f-ecb1-42f1-bc74-634cd0879ae1",
+     "seconds": 337.6,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -211,7 +211,7 @@
      },
      "base_slab_candidates": 1,
      "post_status": 202,
-     "task_id": "5dd353c5-3245-44e0-8a03-241663c04a29",
+     "task_id": "c7c19940-261a-428f-a3bf-b98795d1b1e1",
      "seconds": 10.1,
      "final_status": "COMPLETED",
      "has_error": false,
@@ -240,8 +240,8 @@
      },
      "base_slab_candidates": 3,
      "post_status": 202,
-     "task_id": "89456598-f6f2-4940-b8b1-6ae8431fc157",
-     "seconds": 48.3,
+     "task_id": "ccdcffd2-4284-4d19-b300-a225fb65c820",
+     "seconds": 46.2,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -269,8 +269,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "8fb8d54d-180d-4eda-9e27-34c6c428a669",
-     "seconds": 205.1,
+     "task_id": "6cf46ded-2f85-4c4c-a3e0-c89997d44145",
+     "seconds": 197.0,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -298,8 +298,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "f090818f-32c8-47bc-a1b1-f421b08fdd40",
-     "seconds": 124.8,
+     "task_id": "e453177f-4324-47ce-aa96-c9ba83b5d737",
+     "seconds": 118.6,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -327,8 +327,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "02f173db-0772-47b3-8664-093cb6f8e870",
-     "seconds": 227.6,
+     "task_id": "d21ad5fc-ec97-4c72-999a-5b9a1af51cfd",
+     "seconds": 199.0,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -342,7 +342,7 @@
    }
   },
   "default": {
-   "finished_at_utc": "2026-11-12T01:01:35.100136+00:00",
+   "finished_at_utc": "2026-11-12T04:53:05.145270+00:00",
    "projects": {
     "45e3180f": {
      "members": 157,
@@ -367,7 +367,7 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "6ad92dad-b67d-49ef-92bf-5d8bb656756d",
+     "task_id": "527d5a4e-64d6-46e6-b238-5d65befd0651",
      "seconds": 4.0,
      "final_status": "COMPLETED",
      "has_error": false,
@@ -396,7 +396,7 @@
      },
      "base_slab_candidates": 5,
      "post_status": 202,
-     "task_id": "32a36346-dfee-486a-b4a5-7545339eaa47",
+     "task_id": "8d76727a-b6fc-492e-b1ec-7de587bee1db",
      "seconds": 2.0,
      "final_status": "COMPLETED",
      "has_error": false,
@@ -411,7 +411,7 @@
    }
   },
   "wall_base": {
-   "finished_at_utc": "2026-11-12T01:02:25.260446+00:00",
+   "finished_at_utc": "2026-11-12T04:54:03.273464+00:00",
    "projects": {
     "462a2e57": {
      "members": 49,
@@ -445,8 +445,8 @@
      },
      "base_slab_candidates": 1,
      "post_status": 202,
-     "task_id": "8fc5f328-27fa-41cc-b184-a6c85cb512e5",
-     "seconds": 46.3,
+     "task_id": "70e79be3-744c-413a-a8d0-a86e8986d709",
+     "seconds": 54.5,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -550,11 +550,11 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-12T01:02:31.205197+00:00"
+  "finished_at_utc": "2026-11-12T04:54:08.226371+00:00"
  },
  "regression": {
-  "old_commit": "61a8e903243c24d3d35a52cbdd5af9a98c99b5eb",
-  "new_commit": "0faf50bd97928c85511dafe6164d19577d87c0d2",
+  "old_commit": "0faf50bd97928c85511dafe6164d19577d87c0d2",
+  "new_commit": "ad72d32c6a6b9ede0fb34fa3f07a1adf83b1fda4",
   "projects": 11,
   "members": 3332,
   "changed_members": 0,
@@ -577,12 +577,12 @@
   },
   "seconds": {
    "05cb8240": [
-    50.9,
-    32.2
+    32.2,
+    38.4
    ],
    "1b833a18": [
-    137.2,
-    126.9
+    126.9,
+    137.2
    ],
    "3fdb2949": [
     8.1,
@@ -590,35 +590,35 @@
    ],
    "45e3180f": [
     48.3,
-    48.3
+    46.2
    ],
    "462a2e57": [
-    66.6,
-    66.4
+    66.4,
+    62.3
    ],
    "675d1261": [
-    355.9,
-    360.0
+    360.0,
+    337.6
    ],
    "a356218a": [
-    8.1,
+    10.1,
     10.1
    ],
    "b4491018": [
     48.3,
-    48.3
+    46.2
    ],
    "bb491873": [
-    230.6,
-    205.1
+    205.1,
+    197.0
    ],
    "c615783c": [
-    133.2,
-    124.8
+    124.8,
+    118.6
    ],
    "cd781ad8": [
-    256.3,
-    227.6
+    227.6,
+    199.0
    ]
   }
  }
