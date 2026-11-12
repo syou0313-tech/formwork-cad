@@ -104,6 +104,8 @@ def test_fallback_marks_count_formula_members_and_assumed_levels():
     assert "G3" not in keys["fallback_formula"].evidence and "約 12.5㎡" in keys["fallback_formula"].evidence
     assert "B1" in keys["fallback_level"].evidence
     assert all(s.handling == "notify" and s.recommended == "as_is" for s in suspicions)
+    # 数え方の知らせは帳票の見積条件の文にしない（見積の範囲の条件ではない）
+    assert all(option.condition is None for s in suspicions for option in s.options)
     band = next(c for c in checks if c["watch"] == "fallback_band")
     assert band["result"] == "ok" and "1 個" in band["detail"]
 

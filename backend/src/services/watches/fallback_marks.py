@@ -6,7 +6,7 @@
   （確定前の確認の「入力の確認」が止める。ここでは数と型枠の量をまとめて見せる）
 - 床の外形の帯で測った接続: 梁と床板の接続を、床板の側に同じ面が無いので床の外形の帯で測った部材の数（計算の根拠の印）。
   正しい経路の 1 つ（計画の追記 7）なので疑いにせず、確かめた項目に数を出す
-どれも数量は変えない。知らせるだけ（答えなければ、数え方を見積条件の文にする）。
+どれも数量は変えない。知らせるだけ（数え方の知らせなので、帳票の見積条件の文にはしない。別紙「見張り」に出る）。
 """
 from __future__ import annotations
 
@@ -62,8 +62,8 @@ def fallback_marks(members: list[dict], reason_marks: dict[str, dict[str, Any]])
                                   f"積算式で数えた: {_names(formula)}",
             low_m2=None, high_m2=None, handling="notify",
             question="再計算で幾何の値が出るかを確かめてください（出ない部材は確定前の確認に出ます）",
-            options=(Option("as_is", "このまま（積算式の値で数える）", resolves=True,
-                            condition=f"幾何で測れなかった部材 {len(formula)} 個（型枠 約 {area:,.1f}㎡）は、積算式で数えた"),
+            # 数え方の知らせは見積の範囲の条件ではないので、帳票の見積条件の文にしない（別紙「見張り」に出る）
+            options=(Option("as_is", "このまま（積算式の値で数える）", resolves=True),
                      Option("recalc", "再計算して確かめる", resolves=False)),
             recommended="as_is", fingerprint=fingerprint_of(["fallback_formula", sorted(str(m["id"]) for m in formula)])))
         checks.append(dict(watch="fallback_formula", label=LABEL, target="積算式で数えた部材", result="suspect",
@@ -81,8 +81,7 @@ def fallback_marks(members: list[dict], reason_marks: dict[str, dict[str, Any]])
                                   f"まだ確かめていない部材 {len(assumed)} 個（型枠 約 {area:,.1f}㎡）: {_names(assumed)}",
             low_m2=None, high_m2=None, handling="notify",
             question="読取確認で高さを確かめてください（確定前の確認の「入力の確認」が止めます）",
-            options=(Option("as_is", "このまま（既定の高さで数える）", resolves=True,
-                            condition=f"高さを確かめていない部材 {len(assumed)} 個（型枠 約 {area:,.1f}㎡）は、既定の高さで数えた"),
+            options=(Option("as_is", "このまま（既定の高さで数える）", resolves=True),
                      Option("review", "読取確認で高さを確かめる", resolves=False)),
             recommended="as_is", fingerprint=fingerprint_of(["fallback_level", sorted(str(m["id"]) for m in assumed)])))
         checks.append(dict(watch="fallback_level", label=LABEL, target="既定の高さの部材", result="suspect",

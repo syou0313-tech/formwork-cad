@@ -70,9 +70,8 @@ def position_drift(boxes: list[Box], members: list[dict], thresholds: dict[str, 
                                f"{listed}{more}"),
         low_m2=None, high_m2=None, handling="notify",
         question="読取確認で、図面の通り芯と部材の位置を確かめてください（AI の読んだ位置が少しずれていることがあります）",
-        options=(Option("as_is", "このままでよい（図面でもすき間がある）", resolves=True,
-                        condition=f"位置の {limit * 1000:.0f}mm 以下のすき間 {len(pairs)} 組（向き合う面 約 {face:,.1f}㎡）は、"
-                                  "読取の位置のままで数えた"),
+        # 数え方の知らせは見積の範囲の条件ではないので、帳票の見積条件の文にしない（別紙「見張り」に出る）
+        options=(Option("as_is", "このままでよい（図面でもすき間がある）", resolves=True),
                  Option("fix", "読取確認で位置を直す", resolves=False)),
         recommended="as_is",
         # 組の中の順は部材の読み出しの順で変わるので、組ごとに並べてから指紋にする（答えが黙って古くならない）
