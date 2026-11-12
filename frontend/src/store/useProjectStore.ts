@@ -274,6 +274,9 @@ interface ProjectState {
     // 積算の設定の画面（2026-11-11）。ヘッダーの「その他」・積算準備・次の一手のどこからでも開く
     calculationSettingsOpen: boolean;
     setCalculationSettingsOpen: (open: boolean) => void;
+    // 見落としの疑いの画面（2026-11-12・計画の追記 9）。積算準備・次の一手から開く
+    watchOpen: boolean;
+    setWatchOpen: (open: boolean) => void;
     /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
     readinessRevision: number;
     bumpReadiness: () => void;
@@ -1024,8 +1027,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setProject: (project) => {
             if (project?.id !== get().currentProject?.id) {
                 clearHistory();
-                // 別の案件へ移ったら、前の案件の積算の設定の画面を開いたままにしない
-                set({ calculationSettingsOpen: false });
+                // 別の案件へ移ったら、前の案件の積算の設定・見落としの疑いの画面を開いたままにしない
+                set({ calculationSettingsOpen: false, watchOpen: false });
             }
             set({ currentProject: project });
             // Reset calculation state when project changes
@@ -1396,6 +1399,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
 
         calculationSettingsOpen: false,
         setCalculationSettingsOpen: (open) => set({ calculationSettingsOpen: open }),
+        watchOpen: false,
+        setWatchOpen: (open) => set({ watchOpen: open }),
         readinessRevision: 0,
         bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
 

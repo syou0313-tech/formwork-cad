@@ -258,7 +258,82 @@ export interface ReadinessItem {
     members?: BaseSlabCandidate[];
     /** floors_share_elevation の項目だけが持つ */
     floors?: SharedElevationFloor[];
+    /** watch_suspicions の項目だけが持つ（見落としの疑いの合計） */
+    totals?: WatchTotals;
 }
+
+// 見張り（見落としの疑い・2026-11-12・計画の追記 9）。判定はサーバー（AI を使わない純関数）が持つ
+export interface WatchOption {
+    value: string;
+    label: string;
+    /** この答えで不足が片付くか（別途・除外・受け入れ）。片付かない答え（床板を足す）は未確定のまま */
+    resolves: boolean;
+}
+export type WatchState = 'unanswered' | 'stale' | 'auto' | 'notified' | 'answered';
+export interface WatchSuspicion {
+    key: string;
+    kind: string;
+    title: string;
+    location: { floors?: string[]; level_m?: number; floor_id?: string };
+    evidence: string;
+    /** 不足の見込み（㎡）。null は不明 */
+    low_m2: number | null;
+    high_m2: number | null;
+    handling: 'ask' | 'notify';
+    question: string | null;
+    options: WatchOption[];
+    recommended: string | null;
+    /** 描き方の知識の番号 */
+    convention: number | null;
+    fingerprint: string;
+    state: WatchState;
+    answer: { answer: string; reason?: string; at?: string } | null;
+    chosen: string | null;
+    resolved: boolean;
+    condition: string | null;
+}
+export interface WatchCheck {
+    watch: string;
+    label: string;
+    target: string;
+    result: 'ok' | 'suspect' | 'skipped';
+    detail: string;
+}
+export interface WatchTotals {
+    count: number;
+    unresolved: number;
+    unknown: number;
+    flagged_low_m2: number;
+    flagged_high_m2: number;
+    unresolved_low_m2: number;
+    unresolved_high_m2: number;
+    unresolved_unknown: number;
+}
+export interface WatchResult {
+    version: string;
+    suspicions: WatchSuspicion[];
+    checks: WatchCheck[];
+    thresholds: Record<string, number>;
+    totals: WatchTotals;
+    conditions: string[];
+}
+export interface WatchAnswer {
+    key: string;
+    /** 選択肢の値。null は答えを外す */
+    answer: string | number | null;
+    reason?: string;
+    fingerprint?: string;
+}
+export const watchApi = {
+    get: async (projectId: string): Promise<WatchResult> => {
+        const res = await api.get(`/api/projects/${projectId}/watch`);
+        return res.data;
+    },
+    answer: async (projectId: string, answers: WatchAnswer[]): Promise<WatchResult> => {
+        const res = await api.put(`/api/projects/${projectId}/watch/answers`, { answers });
+        return res.data;
+    },
+};
 // 次の一手（U1・操作簡素化 2026-08-10）。判定はサーバ（derive_next_action）が持つ。
 // target はフロントの遷移先の語彙: import_wizard=一括取込を開く / calculate=積算実行 /
 // warnings=警告一覧をその場で見せる / export=出力できる状態（情報のみ）

@@ -5,6 +5,7 @@
  *                            床板と確かめたものは 1 件ずつ「計上する」を付けて候補から外す
  *   floors_share_elevation … 高さが同じ階。階をまたぐ判定から外したことを、階の名前で示す
  *   calculation_settings   … 積算の設定の今の扱い。既定と違うものを目立たせ、設定の画面を開く
+ *   watch_suspicions       … 見落としの疑いの見込みの合計。疑いの画面を開く（2026-11-12）
  *
  * ヘッダーのチップの詳細と、サイドバーの「次にすること」の警告一覧が同じ部品を使う
  * （同じ項目を場所ごとに違う言葉で出さない）。
@@ -168,9 +169,33 @@ export function CalculationSettingsSummary({ item, onOpen }: { item?: ReadinessI
     );
 }
 
+/** 見落としの疑い（2026-11-12）。見込みの合計を出し、疑いの画面を開く */
+export function WatchSuspicionsSummary({ item, onOpen }: { item: ReadinessItem; onOpen?: () => void }) {
+    const setWatchOpen = useProjectStore(s => s.setWatchOpen);
+    const totals = item.totals;
+    if (!totals || totals.count === 0) return null;
+    return (
+        <div className="mt-1.5" data-testid="watch-suspicions-summary">
+            <p className="text-gray-300">
+                ソフトが自分で見つけた不足の見込み 約 {Math.round(totals.flagged_low_m2).toLocaleString('ja-JP')}〜
+                {Math.round(totals.flagged_high_m2).toLocaleString('ja-JP')}㎡（{totals.count} 件）
+            </p>
+            <button
+                type="button"
+                onClick={() => { onOpen?.(); setWatchOpen(true); }}
+                className="mt-1.5 rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800"
+            >
+                見落としの疑いを開く
+            </button>
+        </div>
+    );
+}
+
 /** 一覧や操作を持つ項目だけ中身を出す。それ以外は何も出さない */
 export function ReadinessItemDetails({ item, onOpenSettings }: { item: ReadinessItem; onOpenSettings?: () => void }) {
     switch (item.key) {
+        case 'watch_suspicions':
+            return <WatchSuspicionsSummary item={item} onOpen={onOpenSettings} />;
         case 'base_slab_candidates':
             return <BaseSlabCandidateList candidates={item.members ?? []} />;
         case 'floors_share_elevation':

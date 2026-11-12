@@ -266,3 +266,28 @@ describe('次にすること（サイドバー）', () => {
         expect(useProjectStore.getState().calculationSettingsOpen).toBe(true);
     });
 });
+
+describe('見落としの疑い（2026-11-12）', () => {
+    it('見込みの合計を出し、押すと疑いの画面を開く', async () => {
+        const { ReadinessItemDetails } = await import('./ReadinessItemDetails');
+        useProjectStore.setState({ watchOpen: false } as never);
+        render(<ReadinessItemDetails item={{
+            key: 'watch_suspicions', level: 'warning', label_ja: '見落としの疑い 2 件', count: 2, hint_ja: null,
+            totals: { count: 2, unresolved: 2, unknown: 0, flagged_low_m2: 2419.4, flagged_high_m2: 3847.3,
+                      unresolved_low_m2: 2419.4, unresolved_high_m2: 3847.3, unresolved_unknown: 0 },
+        }} />);
+        expect(screen.getByTestId('watch-suspicions-summary')).toHaveTextContent('約 2,419〜3,847㎡（2 件）');
+        fireEvent.click(screen.getByRole('button', { name: '見落としの疑いを開く' }));
+        expect(useProjectStore.getState().watchOpen).toBe(true);
+    });
+
+    it('疑いが無ければ何も出さない', async () => {
+        const { ReadinessItemDetails } = await import('./ReadinessItemDetails');
+        const { container } = render(<ReadinessItemDetails item={{
+            key: 'watch_suspicions', level: 'ok', label_ja: '見落としの疑いなし', count: 0, hint_ja: null,
+            totals: { count: 0, unresolved: 0, unknown: 0, flagged_low_m2: 0, flagged_high_m2: 0,
+                      unresolved_low_m2: 0, unresolved_high_m2: 0, unresolved_unknown: 0 },
+        }} />);
+        expect(container).toBeEmptyDOMElement();
+    });
+});

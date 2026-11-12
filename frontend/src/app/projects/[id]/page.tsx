@@ -23,6 +23,7 @@ import { ImportProgressCard } from '@/components/ImportProgressCard';
 import { importTaskWatcher } from '@/services/importTaskWatcher';
 import { ReadinessChips } from '@/features/readiness/ReadinessChips';
 import { CalculationSettingsDialog } from '@/features/calculation-settings/CalculationSettingsDialog';
+import { WatchDialog } from '@/features/watch/WatchDialog';
 import { useUndoRedo, useUnsavedGuard } from '@/hooks/useUndoRedo';
 import { SaveStatusIndicator } from '@/components/SaveStatusIndicator';
 import { MemberConflictDialog } from '@/components/MemberConflictDialog';
@@ -356,6 +357,7 @@ export default function ProjectPage({ params }: ProjectPageProps) {
 
             {/* 積算の設定（ヘッダーの「その他」・積算準備・次の一手から開く。開閉はストア） */}
             {isHydrated && <CalculationSettingsDialog />}
+            {isHydrated && <WatchDialog />}
 
             {/* エラーモーダル（ストアの error state を監視） */}
             <ErrorModal />
