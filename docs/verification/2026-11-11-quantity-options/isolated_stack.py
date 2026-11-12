@@ -154,10 +154,14 @@ def env_list(state):
 
 
 def app_args(state, cpus):
+    # 図面の置き場は API と処理担当で共有する（公開環境の compose と同じ。2026-11-12 見張りの段 2: API が保管した図面を
+    # 処理担当が読む）。作業場所の中に作り、片付け（down）で作業場所ごと消す
+    uploads = Path(state["work"]) / "uploads"
+    uploads.mkdir(mode=0o700, exist_ok=True)
     args = ["--pull", "never", "--cpus", cpus, "--user", f"{os.getuid()}:{os.getgid()}", "--read-only",
             "--tmpfs", "/tmp",
             "--mount", f"type=bind,source={state['frozen']},target=/app,readonly",
-            "--tmpfs", f"/app/uploads:uid={os.getuid()},gid={os.getgid()},mode=700", "-w", "/app"]
+            "--mount", f"type=bind,source={uploads},target=/app/uploads", "-w", "/app"]
     for item in env_list(state):
         args += ["-e", item]
     return args

@@ -9,6 +9,10 @@
  *      疑いには題・見込み・根拠・質問・選択肢（推奨の印）が出る。
  *   3. 「別途」を押すと答えが保存され（PUT .../watch/answers 200）、「答えたもの」へ移る。「答えを外す」で戻る。
  *   4. page error 0・意図しない書込 0（許すのは ログイン・更新、見張りの答え）。
+ * 段 2（2026-11-12）: 合成の案件に外周の壁・階段・屋上のパラペットを足し、有るはずの物が気づかない形にする。最後に、
+ *   合成の PDF（英数字の「EV PIT」と階の高さの注記だけ）を API で保管し、処理担当が文字を読んだ後（読むだけ・AI なし）に、
+ *   5. 画面の右に「図面の文字の手がかり: 読んだ図面 1 件」が出て、EV のピット（見込み 約 15〜40㎡）と断面リストの疑いが出る。
+ *      確かめた項目に「図面のそろい」「有るはずの物」が出る。
  * 画面写真は合成の案件だけ。結果 JSON と同じ場所へ出す。
  */
 'use strict';
@@ -81,6 +85,26 @@ async function open(browser, width, projectId) {
     return { context, page };
 }
 
+/** 英数字だけの 1 頁の PDF（Helvetica）。文字の層に「EV PIT」と階の高さの注記がある。顧客の図面は使わない */
+function syntheticPdf() {
+    const text = 'BT /F1 24 Tf 60 500 Td (EV PIT) Tj 0 -40 Td (2FL=1FL+4,000) Tj ET';
+    const objects = [
+        '<< /Type /Catalog /Pages 2 0 R >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+        `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+        '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    ];
+    let body = '%PDF-1.4\n';
+    const offsets = [];
+    objects.forEach((object, index) => { offsets.push(body.length); body += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+    const xref = body.length;
+    body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+        + offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')
+        + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return Buffer.from(body, 'latin1');
+}
+
 async function watchState(projectId) {
     const data = (await call('GET', `/api/projects/${projectId}/watch`)).json;
     return data.suspicions.map(row => `${row.title}:${row.state}:${row.chosen ?? '-'}`);
@@ -129,6 +153,27 @@ async function watchState(projectId) {
             count += 1;
         }
     }
+    // 有るはずの物（段 2）: 外周の壁（柱の間・梁の下まで）・階段・屋上のパラペット。そろった建物にしておく
+    for (const [name, z, zNext] of [['1F', 0.0, 4.0], ['2F', 4.0, 8.0]]) {
+        const h = zNext - z - 0.7, length = SPAN - 0.6;
+        const bays = [];
+        for (let i = 0; i < 3; i += 1) for (const y of [0, 2 * SPAN]) bays.push([(i + 0.5) * SPAN, y, length, 0.2]);
+        for (let j = 0; j < 2; j += 1) for (const x of [0, 3 * SPAN]) bays.push([x, (j + 0.5) * SPAN, 0.2, length]);
+        for (const [x, y, w, d] of bays) {
+            const made = await call('POST', `/api/floors/${floors[name]}/members`, { type: 'WAL', name: 'W1', width: w, depth: d,
+                height: h, pos_x: x, pos_y: y, pos_z: h / 2 });
+            assert.equal(made.status, 200, JSON.stringify(made.json));
+            count += 1;
+        }
+        const stair = await call('POST', `/api/floors/${floors[name]}/members`, { type: 'STR', name: 'ST', width: 1.2, depth: 5.0,
+            height: zNext - z, pos_x: 3.0, pos_y: 3.0, pos_z: (zNext - z) / 2 });
+        assert.equal(stair.status, 200, JSON.stringify(stair.json));
+        count += 1;
+    }
+    const parapet = await call('POST', `/api/floors/${floors.RF}/members`, { type: 'PAR', name: 'PA', width: 3 * SPAN, depth: 0.15,
+        height: 0.6, pos_x: 1.5 * SPAN, pos_y: 0, pos_z: 0.3 });
+    assert.equal(parapet.status, 200, JSON.stringify(parapet.json));
+    count += 1;
     report.project = { members: count, floors: Object.keys(floors) };
     const before = await watchState(projectId);
     record('合成の案件で、見張りが 1 階の床の疑いを 1 件出す（API）', before.length === 1 && before[0].startsWith('1Fの床が足りない疑い:unanswered'), before);
@@ -195,6 +240,47 @@ async function watchState(projectId) {
             await page.keyboard.press('Escape');
             await sleep(500);
             record(`画面: Esc で閉じる（${width}）`, (await page.getByTestId('watch-dialog').count()) === 0, null);
+            await context.close();
+        }
+        // 5. 図面の文字の手がかり（段 2）: 合成の PDF を保管すると、処理担当が文字を読み（AI なし）、見張りが使う
+        const upload = new FormData();
+        upload.append('file', new Blob([syntheticPdf()], { type: 'application/pdf' }), 'synthetic-set.pdf');
+        const stored = await fetch(api.origin + `/api/projects/${projectId}/drawings`, { method: 'POST', body: upload,
+            headers: { Cookie: headers.Cookie } });
+        assert.equal(stored.status, 200, await stored.text());
+        let words = null;
+        for (let i = 0; i < 90; i += 1) {
+            words = (await call('GET', `/api/projects/${projectId}/watch`)).json.words;
+            if (words && words.read === 1) break;
+            await sleep(1000);
+        }
+        record('図面を保管すると、処理担当が文字を読む（API・AI なし）', words && words.read === 1 && words.unread === 0, words);
+        for (const width of [1366, 1920]) {
+            const { context, page } = await open(browser, width, projectId);
+            await page.getByTitle('積算準備の状態（クリックで詳細）').first().click();
+            const item = page.locator('[data-readiness-key="watch_suspicions"]').first();
+            await item.waitFor({ state: 'visible', timeout: 60000 });
+            await item.getByRole('button', { name: '見落としの疑いを開く' }).click();
+            const dialog = page.getByTestId('watch-dialog');
+            await dialog.waitFor({ state: 'visible', timeout: 30000 });
+            await dialog.getByTestId('watch-suspicion').first().waitFor({ state: 'visible', timeout: 30000 });
+            const wordsText = (await dialog.getByTestId('watch-words').textContent()) ?? '';
+            const listText = (await dialog.getByTestId('watch-suspicions').textContent()) ?? '';
+            const checksText = (await dialog.getByTestId('watch-checks').textContent()) ?? '';
+            record(`画面: 図面の文字の手がかり（読んだ図面 1 件）が出て、読むボタンは出ない（${width}）`,
+                wordsText.includes('読んだ図面 1 件') && (await dialog.getByTestId('watch-words').getByRole('button').count()) === 0,
+                wordsText.slice(0, 200));
+            record(`画面: 段 2 の疑い（EV のピット・断面リスト）と確かめた項目（図面のそろい・有るはずの物）が出る（${width}）`,
+                listText.includes('EV のピットがありません') && listText.includes('見込み 約 15〜40㎡')
+                && listText.includes('断面リスト') && listText.includes('量は不明')
+                && checksText.includes('図面のそろい') && checksText.includes('有るはずの物'),
+                { list: listText.slice(0, 300), checks: checksText.slice(0, 300) });
+            const box = await dialog.boundingBox();
+            record(`画面: 段 2 の疑いが増えても 1 画面に収まる（${width}）`,
+                box && box.y >= 0 && box.y + box.height <= 900 && box.x + box.width <= width
+                && !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), box);
+            await page.screenshot({ path: path.join(outDir, `watch-stage2-${width}.png`) });
+            report.screenshots.push(`watch-stage2-${width}.png`);
             await context.close();
         }
     } finally {
