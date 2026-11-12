@@ -21,10 +21,10 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
     from sqlalchemy.orm import sessionmaker
 
-    from src.db.models import Drawing
+    from src.db.models import Drawing, Project
     from src.services.drawing_service import DrawingService
     from src.services.task_progress import TaskProgressReporter
-    from src.services.watches.drawing_words import read_drawing, record_drawing
+    from src.services.watches.drawing_words import current_records, read_drawing, record_drawing
     from src.tasks.calculation_tasks import (
         claim_pending_background_task, complete_running_background_task, fail_active_background_task,
     )
@@ -47,6 +47,13 @@ def read_drawing_words_task(self, project_id: str, task_db_id: str, drawing_ids:
                     if drawing_ids:
                         query = query.where(Drawing.id.in_([UUID(d) for d in drawing_ids]))
                     drawings = (await db.execute(query)).scalars().all()
+                    if not drawing_ids:
+                        # 全部を読む仕事は、今の記録が無い図面（未読・中身が変わった・読めなかった）だけを読む
+                        settings = (await db.execute(select(Project.settings).where(
+                            Project.id == UUID(project_id)))).scalar_one_or_none()
+                        rows = [{"id": str(d.id), "content_sha256": d.content_sha256} for d in drawings]
+                        current, _unread, _failed = current_records(rows, settings)
+                        drawings = [d for d in drawings if str(d.id) not in current]
                     done, failed, pages = 0, 0, 0
                     for index, drawing in enumerate(drawings, 1):
                         await reporter.report("WORDS", int(index / max(len(drawings), 1) * 95),

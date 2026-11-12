@@ -661,7 +661,12 @@ async def update_project(
     stale_reason = None
     quantity_setting_change: dict | None = None
     if project_in.settings is not None:
-        before = dict(project.settings or {})
+        # 行の鍵を取ってから今の設定を読み直す（2026-11-12 見張りの段 2 のレビュー）。処理担当が書く保護するキー
+        # （取込の記録 import_discards・図面の文字の手がかり drawing_words）と、専用の入口が書く答え・区分は、読んだ後に
+        # 別の取引が書いていることがある。最初に読んだ古い写しから戻すと、それが黙って消える
+        fresh = (await db.execute(select(Project.settings).where(Project.id == project.id)
+                                  .with_for_update())).scalar_one_or_none()
+        before = dict(fresh or {})
         merged = {**before, **project_in.settings}
         # 積算の設定の null は「既定に戻す」。キーを外す（null を保存すると、計算は既定で読むのに
         # 画面には値があるように見える）。要再計算と監査は外した前後を比べる

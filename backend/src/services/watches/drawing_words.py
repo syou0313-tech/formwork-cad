@@ -20,7 +20,10 @@ WORDS_VERSION = 1
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
 MAX_LEVELS = 30
-STUCK_MINUTES = 15
+# 処理担当の仕事の時間の上限（1 時間）を超えて「実行中」の行は、止まった行（その間に進みの報告が無くても待つ）
+STUCK_MINUTES = 61
+PDFTOTEXT_TIMEOUT_SECONDS = 900
+UPLOAD_TASK_SUFFIX = "-upload"  # 図面を保管した時の、その図面だけを読む仕事（全部を読む仕事と分ける）
 
 
 @dataclass(frozen=True)
@@ -59,7 +62,9 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     if not words:
         return None
     lines = [_norm(line).replace(" ", "") for line in _lines(_tokens(words))]
-    text = "\n".join(lines)
+    # 行に戻した文字（語が分かれて入った「階」「段」をつなぐ）と、語ごとの文字（英字の「EV PIT」が行で「EVPIT」に
+    # つながって EV と見えなくなるのを防ぐ）の両方で探す
+    text = "\n".join(lines) + "\n" + "\n".join(_norm(word.get("text")) for word in words)
     cues = [cue.key for cue in CUES if cue.pattern.search(text)]
     title = page_title(words)
     levels = {label: note for label, (_lower, _offset, note) in level_notes(words).items()}
@@ -73,15 +78,66 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     return record
 
 
-def read_drawing(content: bytes, page_count: int) -> dict[str, Any]:
-    """図面の全頁を読み、記録を作る（同期・処理担当の中で呼ぶ）"""
+def document_words(content: bytes, page_count: int) -> dict[int, list[dict[str, Any]]]:
+    """PDF の全頁の文字（頁番号 → 語の一覧。語は取込と同じ形 {"text", "bbox_2d"}・座標は頁に対する割合）。
+
+    図面を 1 回だけ書き出し、pdftotext を 1 回だけ流す（頁ごとに図面全体を書き出して流すと、128 頁で数 GB を書き、
+    時間切れの頁を「文字の無い頁」と取り違える）。頁の向き（回転）は取込（_extract_pdf_text_evidence）と同じに扱う。
+    PDF でない図面（JWW・画像）は文字の層が無いので空。読めなかった時は ValueError（図面ごとの「読めなかった」）
+    """
+    import subprocess
+    import tempfile
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+
+    from src.services.drawing_preprocess_service import DrawingPreprocessService
     from src.services.import_pipeline_service import ImportPipelineService
 
+    if not DrawingPreprocessService.is_pdf(content):
+        return {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="cad-words-") as directory:
+            source, target = Path(directory) / "source.pdf", Path(directory) / "words.html"
+            source.write_bytes(content)
+            subprocess.run(["pdftotext", "-bbox-layout", "-enc", "UTF-8", str(source), str(target)], check=True,
+                           timeout=PDFTOTEXT_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            info = subprocess.run(["pdfinfo", "-f", "1", "-l", str(max(int(page_count), 1)), str(source)], check=True,
+                                  timeout=120, capture_output=True, text=True).stdout
+            document = ET.fromstring(target.read_bytes())
+    except (OSError, subprocess.SubprocessError, ET.ParseError) as exc:
+        raise ValueError(f"図面の文字を読めませんでした（{type(exc).__name__}）") from exc
+    rotations = {int(m.group(1)): int(m.group(2)) for m in re.finditer(r"^Page\s+(\d+)\s+rot:\s+(-?\d+)", info, re.MULTILINE)}
+    pages: dict[int, list[dict[str, Any]]] = {}
+    nodes = [node for node in document.iter() if node.tag.rsplit("}", 1)[-1] == "page"]
+    for number, page_node in enumerate(nodes, 1):
+        width, height = float(page_node.attrib.get("width", 0)), float(page_node.attrib.get("height", 0))
+        if width <= 0 or height <= 0:
+            pages[number] = []
+            continue
+        if rotations.get(number, 0) % 180 == 90:
+            width, height = height, width
+        words = []
+        for node in page_node.iter():
+            if node.tag.rsplit("}", 1)[-1] != "word":
+                continue
+            value = "".join(node.itertext()).strip()[:256]
+            bbox = ImportPipelineService._normalize_bbox([
+                float(node.attrib["xMin"]) / width, float(node.attrib["yMin"]) / height,
+                float(node.attrib["xMax"]) / width, float(node.attrib["yMax"]) / height,
+            ])
+            if value and bbox:
+                words.append({"text": value, "bbox_2d": bbox})
+        pages[number] = words
+    return pages
+
+
+def read_drawing(content: bytes, page_count: int) -> dict[str, Any]:
+    """図面の全頁を読み、記録を作る（同期・処理担当の中で呼ぶ）。文字の層の無い頁は「読めない頁」"""
+    words_by_page = document_words(content, page_count)
     pages: dict[str, Any] = {}
     unreadable: list[int] = []
     for page in range(1, int(page_count) + 1):
-        words = ImportPipelineService._extract_pdf_text_evidence(content, page, True)
-        record = page_record(words)
+        record = page_record(words_by_page.get(page))
         if record is None:
             unreadable.append(page)
         elif record:
@@ -164,9 +220,10 @@ async def start_reading(db, project_id, organization_id, drawing_ids: list[str] 
 
     from src.db.models import BackgroundTask, TaskStatus
 
-    name = f"{TASK_NAME_PREFIX}{project_id}"
-    # 待ち・実行中の処理があれば、それを返す（同じ図面を 2 回読まない）。処理担当が落ちて動かなくなった行（15 分
-    # 進まない）は待たない
+    # 全部の図面を読む仕事（画面の「図面の文字を読む」）と、保管した図面だけを読む仕事は名前を分ける。待ち・実行中の
+    # 「全部を読む仕事」があれば、それを返す（同じ図面を 2 回読まない）。図面だけを読む仕事は返さない（ほかの図面を
+    # 読まないので、「読みました」と見せると未読が残る）。止まった行（STUCK_MINUTES 進まない）は待たない
+    name = f"{TASK_NAME_PREFIX}{project_id}" + (UPLOAD_TASK_SUFFIX if drawing_ids else "")
     fresh = datetime.now(timezone.utc) - timedelta(minutes=STUCK_MINUTES)
     running = (await db.execute(
         select(BackgroundTask).where(BackgroundTask.name == name)

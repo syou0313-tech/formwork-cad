@@ -62,13 +62,18 @@ def watch_condition_notes(watch: dict | None) -> list[str]:
     return [f"見積条件：{condition}" for condition in (watch or {}).get("conditions") or []]
 
 
-def with_watch_conditions(notes: list[str] | None, watch: dict | None) -> list[str]:
-    """積算の扱いの注記に見積条件の文を足す。「前回の積算の後に設定が変わった」の注記は、上の扱い全部にかかるので最後に置く"""
+def append_before_stale(notes: list[str] | None, extra: list[str]) -> list[str]:
+    """積算の扱いの注記に文を足す。「前回の積算の後に設定が変わった」の注記は、上の扱い全部にかかるので最後に置く"""
     from src.services.calculation_staleness import STALE_RULE_NOTE
 
     notes = list(notes or [])
     stale = [note for note in notes if note == STALE_RULE_NOTE]
-    return [note for note in notes if note != STALE_RULE_NOTE] + watch_condition_notes(watch) + stale
+    return [note for note in notes if note != STALE_RULE_NOTE] + list(extra) + stale
+
+
+def with_watch_conditions(notes: list[str] | None, watch: dict | None) -> list[str]:
+    """積算の扱いの注記に、見張りの答えの見積条件の文を足す（要再計算の注記は最後のまま）"""
+    return append_before_stale(notes, watch_condition_notes(watch))
 
 
 def watch_report_lines(data: dict) -> list[str]:

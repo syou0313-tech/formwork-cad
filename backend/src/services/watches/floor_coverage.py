@@ -184,6 +184,12 @@ def measure_levels(members: list[dict], floors: list[dict], thresholds: dict[str
         walls = _standing_or_ending([b for b in boxes if b.type == "WAL"], level, tolerance)
         shapes = _column_cells(columns, t["grid_tolerance_m"]) + _wall_bays(walls, t["grid_tolerance_m"])
         footprint = unary_union(shapes) if shapes else None
+        # 屋根の広がり（有るはずの物の屋上・外周に使う）: 立つ柱の範囲に、その高さで終わる柱の範囲を足す（塔屋の柱が
+        # 立つ本屋根は、立つ柱だけだと塔屋の広さになる）。床の網羅の比べ方（立つ柱だけ）は変えない
+        below_band = merge if level in floor_levels else 0.0
+        ending = [c for c in columns_all if level - below_band - tolerance <= c.z1 <= level + tolerance]
+        ending_cells = _column_cells(ending, t["grid_tolerance_m"])
+        outline = unary_union(shapes + ending_cells) if (shapes or ending_cells) else None
         slabs = [b for b in boxes if slab_level.get(b.id) == level]
         area = footprint.area if footprint is not None else 0.0
         covered = (unary_union([s.plan for s in slabs]).intersection(footprint).area
@@ -209,7 +215,7 @@ def measure_levels(members: list[dict], floors: list[dict], thresholds: dict[str
                              columns=len(columns), walls=len(walls), floor_members=floor_members,
                              upper_members=upper_members,
                              ratio=(formwork_area / formwork_plan) if formwork_plan >= 1.0 else None,
-                             lowest_standing=False, footprint=footprint, slabs=slabs))
+                             lowest_standing=False, footprint=footprint, outline=outline, slabs=slabs))
     standing = [m for m in measured if m["area"] > 0]
     if standing:
         standing[0]["lowest_standing"] = True

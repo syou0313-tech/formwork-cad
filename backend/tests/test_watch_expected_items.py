@@ -170,3 +170,29 @@ def test_stair_bays_skipped_at_import_widen_the_stair_count():
     found = suspicions[0]
     assert "取込で「階段」の文字で床板にしなかった区画 2 件" in found.evidence
     assert found.high_m2 == 2 * 3 * 35.0   # 階段 2 か所 × 3 階分 × 上限
+
+
+def test_upstand_words_alone_do_not_raise_a_roof_parapet_on_a_low_building():
+    """「立上り」は基礎の立上りにも使うので、床の高さが 3 つ未満の建物では比べない。「パラペット」とあれば 2 つでも比べる"""
+    members, floors = building(levels=(("1F", 0.0), ("RF", 4.0)), parapet=False)
+    suspicions, _ = run(members, floors, cues={"upstand": [("基礎伏図.pdf", 2)]})
+    assert "expected_parapet" not in kinds(suspicions)
+    suspicions, _ = run(members, floors, cues={"parapet": [("構造図.pdf", 9)]})
+    assert "expected_parapet" in kinds(suspicions)
+
+
+def test_parapets_on_the_main_roof_count_when_a_small_penthouse_sits_above():
+    """塔屋（下の高さの半分に満たない小さな屋根）がある建物は、本屋根のパラペットで確かめる"""
+    members, floors = building()
+    floors = floors + [{"id": "PH", "name": "PH", "elevation": 15.0}]
+    for i in range(2):
+        for j in range(2):
+            members.append(dict(id=f"PC-{i}-{j}", floor_id="RF", type="COL", width=0.6, depth=0.6, height=3.0,
+                                pos_x=i * SPAN, pos_y=j * SPAN, pos_z=1.5))
+    members.append(dict(id="PS", floor_id="PH", type="SLB", width=SPAN, depth=SPAN, height=0.15, pos_x=SPAN / 2,
+                        pos_y=SPAN / 2, pos_z=-0.075, adopted=28.8))
+    members.append(dict(id="PG", floor_id="PH", type="GIR", width=SPAN, depth=0.4, height=0.7, pos_x=SPAN / 2,
+                        pos_y=0, pos_z=-0.35))
+    suspicions, checks = run(members, floors, cues={})
+    assert "expected_parapet" not in kinds(suspicions)
+    assert [c["result"] for c in checks if c["watch"] == "expected_parapet"] == ["ok"]

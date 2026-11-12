@@ -31,6 +31,12 @@ def _exterior_length(geometry) -> float:
     return sum(part.exterior.length for part in parts if hasattr(part, "exterior"))
 
 
+def _area(level: dict) -> float:
+    """屋根の広がり（立つ柱とその高さで終わる柱の範囲）の面積"""
+    shape = level.get("outline") or level.get("footprint")
+    return shape.area if shape is not None else 0.0
+
+
 def _length(box) -> float:
     return max(box.x1 - box.x0, box.y1 - box.y0)
 
@@ -121,15 +127,19 @@ def expected_items(boxes: list, measured: list[dict], members: list[dict], thres
             recommended="add", convention=14, fingerprint=fingerprint_of(["expected_stairs", n, stair_bays])))
         checks.append(dict(watch="expected_stairs", label=LABEL, target="階段", result="suspect", detail="階段の部材が 0 個"))
 
-    # 2. 屋上のパラペット・立上り
+    # 2. 屋上のパラペット・立上り。屋上は、いちばん上の床の高さ。ただし、その範囲が下の高さの半分に満たなければ
+    # 塔屋とみて、下の高さ（本屋根）にする。「立上り」の文字は基礎の立上りにも使うので、比べるかの判断には使わない
+    # （根拠の文にだけ足す）。2 つ以上の床の高さを持ち、図面に「パラペット」とある建物も比べる
     roof = frame[-1] if frame else None
-    worded = bool(words.get("parapet") or words.get("upstand"))
+    if n >= 2 and roof is not None and _area(roof) < 0.5 * _area(frame[-2]):
+        roof = frame[-2]
+    worded = bool(words.get("parapet")) and n >= 2
     if roof is None or not (n >= 3 or worded):
         checks.append(dict(watch="expected_parapet", label=LABEL, target="屋上のパラペット・立上り", result="skipped",
-                           detail="床の高さが 3 つ未満で、図面に「パラペット」「立上り」の記載も無いので比べない"))
+                           detail="床の高さが 3 つ未満で、図面に「パラペット」の記載も無いので比べない"))
     else:
         edges = [b for b in boxes if b.type in EDGE_TYPES and b.z1 >= roof["level"] - tol and b.z0 >= roof["level"] - 1.0]
-        perimeter = _exterior_length(roof["footprint"])
+        perimeter = _exterior_length(roof.get("outline") or roof["footprint"])
         if edges:
             checks.append(dict(watch="expected_parapet", label=LABEL, target="屋上のパラペット・立上り", result="ok",
                                detail=f"屋上（{'・'.join(roof['names'])}）にパラペット・手すり壁 {len(edges)} 個"))

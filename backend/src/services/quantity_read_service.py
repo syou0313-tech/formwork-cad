@@ -60,7 +60,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.exceptions import ConflictError
 from src.services.calculation_constants import HYBRID_B_TYPES
 from src.services.calculation_service import CalculationService
-from src.services.calculation_staleness import STALE_RULE_NOTE, report_rule_notes, stale_export_warning
+from src.services.calculation_staleness import report_rule_notes, stale_export_warning
 from src.services.estimation_service import build_summary
 from src.services.face_classes import load_context as load_face_context
 from src.services.formwork_result import FormworkResult
@@ -189,12 +189,11 @@ def _rule_notes_with_classes(project, summary: dict) -> list[str]:
 
     足した区分も決まりも無い案件では何も足さない（今までの帳票と同じ）。要再計算の注記は最後に置く。
     """
+    from src.services.export_notice import append_before_stale
+
     notes = report_rule_notes(project)
     face_notes = list((summary.get("face_classes") or {}).get("notes") or [])
-    if not face_notes:
-        return notes
-    stale = [note for note in notes if note == STALE_RULE_NOTE]
-    return [note for note in notes if note != STALE_RULE_NOTE] + face_notes + stale
+    return append_before_stale(notes, face_notes) if face_notes else notes
 
 
 async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict:

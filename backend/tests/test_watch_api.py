@@ -284,3 +284,21 @@ async def test_read_words_records_cues_and_project_settings_update_cannot_touch_
         assert response.status_code == 200, response.text
         await async_db_session.refresh(project)
         assert project.settings[SETTING_WORDS] == saved, sent
+
+
+async def test_read_words_does_not_reuse_a_task_that_reads_only_an_uploaded_drawing(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    """図面を保管した時の仕事（その図面だけを読む）が動いていても、「図面の文字を読む」は全部を読む仕事を新しく頼む"""
+    from src.db.models import BackgroundTask, TaskStatus
+    from src.tasks import watch_tasks
+
+    sent = []
+    monkeypatch.setattr(watch_tasks.read_drawing_words_task, "apply_async",
+                        lambda args, task_id: sent.append(args))
+    project = await _project(async_db_session, test_organization, test_user)
+    async_db_session.add(BackgroundTask(organization_id=test_organization.id, name=f"watch-words-{project.id}-upload",
+                                        status=TaskStatus.RUNNING, result={"progress": 10}))
+    await async_db_session.commit()
+    response = await client.post(_url(project, "/read-words"), cookies=auth_cookies)
+    assert response.status_code == 202 and response.json()["started"] is True
+    assert sent == [(str(project.id), response.json()["task_id"], None)]

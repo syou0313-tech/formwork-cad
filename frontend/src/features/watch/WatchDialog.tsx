@@ -21,6 +21,7 @@ import { useProjectStore } from '@/store/useProjectStore';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
+export const WORDS_STILL_READING = 'まだ図面の文字を読んでいます。しばらくしてから見落としの疑いを開き直してください';
 const POLL_MS = 2000;
 const POLL_LIMIT = 300; // 10 分（大きな図面一式でも数分で終わる）
 
@@ -92,16 +93,23 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         setError(null);
         try {
             const { task_id: taskId } = await watchApi.readWords(projectId);
+            let finished = false;
             for (let i = 0; i < POLL_LIMIT && mounted.current; i += 1) {
                 await new Promise(resolve => setTimeout(resolve, POLL_MS));
                 const task = await spatialCalcApi.getTaskStatus(taskId);
                 if (task.status === 'COMPLETED' || task.status === 'FAILED') {
                     if (task.status === 'FAILED') throw new Error(task.error || '図面の文字を読めませんでした');
+                    finished = true;
                     break;
                 }
             }
             if (!mounted.current) return;
             await load();
+            if (!finished) {
+                // 待つ時間を過ぎてもまだ読んでいる（大きな図面・処理担当の混み具合）。終わったとは言わない
+                setError(WORDS_STILL_READING);
+                return;
+            }
             bumpReadiness();
             toast.success(WORDS_READ);
         } catch (e) {

@@ -23,6 +23,8 @@ ROLE_PLAN, ROLE_SCHEDULE = "FLOOR_PLAN", "SCHEDULE"
 # 意匠図の図名（構造図の「伏図」「軸組図」「リスト」「配筋」は入れない）
 ARCHITECTURAL_TITLE = re.compile(r"平面詳細|矩計|階段詳細|立面図|展開図|建具|仕上|天井伏|配置図|(?<!伏)平面図|断面詳細|外構|求積")
 FRAME_TYPES = ("COL", "GIR", "BEM")
+# 伏図の図名の階（「2階伏図」「2F梁伏図」「RF伏図」「B1F伏図」「PH1階伏図」「基礎伏図」）
+PLAN_FLOOR = re.compile(r"(基礎|屋上|屋根|R階|RF|PH\d?F|PH\d?階|B\d{1,2}F|B\d{1,2}階|\d{1,2}F|\d{1,2}階)")
 
 
 def normalize_floor(text: Any) -> str:
@@ -75,7 +77,7 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
     titles = _titles(drawings, records)
     for _name, _page, title in titles:
         if "伏図" in title:
-            match = re.search(r"(基礎|R階|屋上|屋根|PH\d?階|B\d{1,2}階|\d{1,2}階)", unicodedata.normalize("NFKC", title))
+            match = PLAN_FLOOR.search(unicodedata.normalize("NFKC", title).upper())
             if match:
                 plan_floors.add(normalize_floor(match.group(1)))
     members_by_floor: dict[str, int] = {}
@@ -129,8 +131,16 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
                 noted.setdefault(normalize_floor(entry["floor_label"]),
                                  (str(entry["floor_elevation_note"]), str(drawing.get("filename") or ""),
                                   int(entry.get("page") or 0)))
+    reach = _noted_elevations(noted, floors)
     for label, (note, name, page) in sorted(noted.items()):
         if label in floor_names or label in plan_floors:
+            continue
+        level = reach.get(label)
+        reaching = [b for b in boxes or [] if level is not None
+                    and (abs(b.z0 - level) <= tolerance or abs(b.z1 - level) <= tolerance)]
+        if reaching:
+            checks.append(dict(watch=KIND, label=LABEL, target=f"注記の {label}", result="ok",
+                               detail=f"「{note}」の高さ（{level:.2f}m）に、ほかの階の部材 {len(reaching)} 個が届く"))
             continue
         suspicions.append(Suspicion(
             key=f"{KIND}:noted:{label}", kind=KIND, title=f"図面の注記にある {label} の階・伏図がありません",
@@ -170,6 +180,9 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
     architectural = [(name, page, title) for name, page, title in titles
                      if ARCHITECTURAL_TITLE.search(unicodedata.normalize("NFKC", title).replace(" ", ""))]
     has_plan = any(entry.get("role") == ROLE_PLAN for _name, entry in roles) or any("伏図" in t for _n, _p, t in titles)
+    # 未読の図面のうち、頁の役割の判定でも図名が分からない頁があるもの（読めば意匠図の図名が出るかもしれない）
+    untitled_unread = [d for d in unread if sum(1 for e in (d.get("page_roles") or [])
+                                                if isinstance(e, dict) and e.get("title")) < int(d.get("page_count") or 1)]
     if architectural:
         checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="ok",
                            detail=f"意匠図の頁 {len(architectural)} 頁（" + pages_text([(n, p) for n, p, _ in architectural])
@@ -177,6 +190,9 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
     elif not titles:
         checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="skipped",
                            detail="図名の分かる頁が無い（頁の種類の判定か、図面の文字を読むと確かめられる）"))
+    elif untitled_unread:
+        checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="skipped",
+                           detail=f"図名の分からない未読の図面 {len(untitled_unread)} 件がある（図面の文字を読んでから比べる）"))
     elif not has_plan:
         checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="skipped", detail="伏図が無いので比べない"))
     else:
@@ -192,7 +208,22 @@ def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], r
                             condition="壁・階段・パラペット・立上りは、構造図に描かれた分だけを数えた"),
                      Option("separate", "別途（意匠図に描かれた物は見積に含めない）", resolves=True,
                             condition="意匠図に描かれた壁・階段・パラペット・立上りは別途")),
-            recommended="add", convention=14, fingerprint=fingerprint_of([KIND, "architectural", len(titles)])))
+            recommended="add", convention=14, fingerprint=fingerprint_of([KIND, "architectural"])))
         checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="suspect",
                            detail=f"図名の分かる {len(titles)} 頁に意匠図が無い"))
     return suspicions, checks
+
+
+def _noted_elevations(noted: dict[str, tuple[str, str, int]], floors: list[dict]) -> dict[str, float]:
+    """注記（「RFL=4FL+4,200」）をたどった、注記の階の高さ（1 階の高さを起点にした絶対の高さ・m）。たどれない階は入れない"""
+    from src.services.drawing_text_reading import _LEVEL_NOTE, floor_elevations
+
+    parsed: dict[str, tuple[str, float, str]] = {}
+    for note, _name, _page in noted.values():
+        match = _LEVEL_NOTE.search(unicodedata.normalize("NFKC", note).replace(" ", "").upper())
+        if match:
+            upper, lower, sign, amount = match.groups()
+            offset = float(amount.replace(",", "")) / 1000.0 * (1 if sign == "+" else -1)
+            parsed.setdefault(normalize_floor(f"{upper}F"), (normalize_floor(f"{lower}F"), offset, note))
+    base = next((float(f.get("elevation") or 0.0) for f in floors if normalize_floor(f.get("name")) == "1F"), 0.0)
+    return {label: base + value for label, value in floor_elevations(parsed, base="1F").items()}

@@ -360,8 +360,9 @@ def preflight(arguments):
     # 画面のイメージ: 検証済みの ID・compose のラベルなし
     if arguments.frontend_image:
         try:
-            labels = json.loads(command(["docker", "image", "inspect", arguments.frontend_image,
-                                         "--format", "{{json .Config.Labels}}"])) or {}
+            # 作り方によっては .Config に Labels の鍵そのものが無い（その時 {{json .Config.Labels}} は失敗する）
+            labels = (json.loads(command(["docker", "image", "inspect", arguments.frontend_image,
+                                          "--format", "{{json .Config}}"])) or {}).get("Labels") or {}
             facts["frontend_image"] = image_id(arguments.frontend_image)
             expect("com.docker.compose.project" not in labels, "画面のイメージに compose のラベルがある")
         except subprocess.SubprocessError:

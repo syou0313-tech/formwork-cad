@@ -120,3 +120,78 @@ def test_records_are_used_only_while_the_drawing_content_is_the_same():
     current, unread, failed = current_records(drawings, settings)
     assert list(current) == ["d2"] and [d["id"] for d in unread] == ["d1"] and failed == []
     assert cue_pages(current, drawings) == {"stairs": [("b.pdf", 2)], "parapet": [("b.pdf", 2)]}
+
+
+def test_plan_titles_in_the_f_form_count_and_noted_levels_reached_by_members_are_fine():
+    """「RF伏図」「2F梁伏図」も伏図の階に数える。注記の階の高さにほかの階の部材が届けば、階が無くても疑いにしない"""
+    floors = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "4F", "name": "4F", "elevation": 12.0}]
+    members = [dict(id="c", floor_id="4F", type="COL", width=0.6, depth=0.6, height=4.2, pos_x=0, pos_y=0, pos_z=2.1),
+               dict(id="g", floor_id="1F", type="GIR", width=1, depth=1, height=1, pos_x=0, pos_y=0, pos_z=0)]
+    records = {"d1": {"version": WORDS_VERSION, "sha256": "aaa", "pages": {
+        "3": {"title": "RF伏図", "levels": {"RF": "RFL=4FL+4,200"}},
+        "4": {"levels": {"4F": "4FL=1FL+12,000", "PHF": "PHFL=RFL+3,000"}}}}}
+    drawings = [dict(STRUCTURAL[0], page_roles=STRUCTURAL[0]["page_roles"][3:])]
+    boxes, _ = measure_levels(members, floors, thresholds_from({}))
+    suspicions, checks = run(drawings, floors=floors, members=members, records=records, schedules=1, boxes=boxes)
+    keys = [s.key for s in suspicions]
+    assert "drawing_set:noted:RF" not in keys            # 「RF伏図」がある
+    assert "drawing_set:noted:PHF" in keys               # PHF の高さ（19.2m）に届く部材は無い（4F の柱は 16.2m まで）
+    assert "drawing_set:floor:4F" not in keys
+
+
+def test_noted_level_is_settled_when_members_reach_its_height():
+    floors = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "4F", "name": "4F", "elevation": 12.0}]
+    members = [dict(id="c", floor_id="4F", type="COL", width=0.6, depth=0.6, height=4.2, pos_x=0, pos_y=0, pos_z=2.1)]
+    records = {"d1": {"version": WORDS_VERSION, "sha256": "aaa", "pages": {
+        "4": {"levels": {"4F": "4FL=1FL+12,000", "RF": "RFL=4FL+4,200"}}}}}
+    drawings = [dict(STRUCTURAL[0], page_roles=[])]
+    boxes, _ = measure_levels(members, floors, thresholds_from({}))
+    suspicions, checks = run(drawings, floors=floors, members=members, records=records, schedules=1, boxes=boxes)
+    assert "drawing_set:noted:RF" not in [s.key for s in suspicions]
+    assert any(c["target"] == "注記の RF" and c["result"] == "ok" for c in checks)
+
+
+def test_architectural_check_waits_for_unread_untitled_drawings_and_its_answer_does_not_go_stale():
+    unread = [{"id": "d2", "filename": "意匠図.pdf", "page_count": 3, "content_sha256": "b", "page_roles": None}]
+    suspicions, checks = run(STRUCTURAL + unread, unread=unread)
+    assert "drawing_set:architectural" not in [s.key for s in suspicions]
+    assert {c["target"]: c["result"] for c in checks}["意匠図"] == "skipped"
+    first, _ = run()
+    more = [dict(STRUCTURAL[0], page_roles=STRUCTURAL[0]["page_roles"] + [{"page": 5, "role": "SECTION", "title": "軸組図"}])]
+    second, _ = run(more)
+    fp = {s.key: s.fingerprint for s in first}
+    assert fp["drawing_set:architectural"] == {s.key: s.fingerprint for s in second}["drawing_set:architectural"]
+
+
+def test_words_are_read_from_a_real_pdf_once_and_pages_without_text_are_unreadable(tmp_path):
+    """本物の PDF（試験の中で作る・英数字だけ）で、全頁を 1 回で読む。文字の無い頁は「読めない頁」"""
+    from reportlab.pdfgen import canvas
+
+    from src.services.watches.drawing_words import read_drawing
+
+    path = tmp_path / "set.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(842, 595))
+    pdf.drawString(60, 500, "EV PIT")
+    pdf.drawString(60, 480, "2FL=1FL+4,000")
+    pdf.showPage()
+    pdf.showPage()   # 文字の無い頁
+    pdf.save()
+    record = read_drawing(path.read_bytes(), 2)
+    assert record["pages"]["1"]["cues"] == ["elevator"]
+    assert record["pages"]["1"]["levels"] == {"2F": "2FL=1FL+4,000"}
+    assert record["unreadable"] == [2]
+
+
+def test_a_failed_text_read_is_a_drawing_error_not_unreadable_pages(monkeypatch):
+    import subprocess
+
+    from src.services.watches import drawing_words
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 1)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    import pytest
+    with pytest.raises(ValueError, match="図面の文字を読めませんでした"):
+        drawing_words.document_words(b"%PDF-1.4 fake", 3)
+    assert drawing_words.document_words(b"not a pdf", 3) == {}
