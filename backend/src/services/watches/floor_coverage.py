@@ -123,9 +123,17 @@ def _wall_bays(walls: list[Box], tolerance: float) -> list:
     return [box(b.x0, b.y0, b.x1, b.y1) for b in find_bays(segments, tolerance=tolerance)]
 
 
-def _standing_or_ending(items: list[Box], level: float, tolerance: float) -> list[Box]:
-    standing = [b for b in items if abs(b.z0 - level) <= tolerance]
-    return standing or [b for b in items if abs(b.z1 - level) <= tolerance]
+def _standing_or_ending(items: list[Box], level: float, tolerance: float, below: float = 0.0,
+                        not_standing: frozenset[str] = frozenset()) -> list[Box]:
+    """その高さに立つもの（下の端がその高さ）。無ければ、その高さで終わるもの（上の端がその高さか、below だけ下）。
+    not_standing の柱（基礎の上に立つ柱）は、下の端で「立つ」に数えない"""
+    standing = [b for b in items if abs(b.z0 - level) <= tolerance and b.id not in not_standing]
+    return standing or [b for b in items if level - below - tolerance <= b.z1 <= level + tolerance]
+
+
+def _on_footing(column: Box, footings: list[Box], tolerance: float) -> bool:
+    """柱が基礎（FND）の上に立つ（柱の下端が基礎の天端で、平面が重なる）。基礎の天端は床の高さではない"""
+    return any(abs(f.z1 - column.z0) <= tolerance and f.plan.intersects(column.plan) for f in footings)
 
 
 def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str, float],
@@ -149,10 +157,20 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         names.setdefault(level, []).append(str(f.get("name")))
         floor_ids.setdefault(level, []).append(str(f.get("id")))
     # 比べる高さ: 階の高さに、柱の上端と下端の高さを足す（床板を階の上端に持つ案件＝1 つの階に柱とその上の床板を
-    # 入れた案件でも、柱の上端の高さで比べる。基準の 157 部材の形・2026-11-12 の答えの棚で確かめた）
-    for column in (b for b in boxes if b.type == "COL"):
-        for end in (round(column.z0, 3), round(column.z1, 3)):
-            if all(abs(end - level) > tolerance for level in names):
+    # 入れた案件でも、柱の上端の高さで比べる。基準の 157 部材の形・2026-11-12 の答えの棚で確かめた）。
+    # ただし、階の高さの近く（床板を階の床とみなす幅の中）で終わる柱は、その階にまとめる（基礎の柱型の上端が 1 階の
+    # 床の少し下で終わる形を、別の床の高さにしない）。基礎（FND）の上に立つ柱の下端は、基礎の天端なので床の高さに
+    # しない（基礎だけの案件で、深さの違う基礎の天端をそれぞれ「床が足りない」としていた・2026-11-12 公開環境で確かめた）
+    merge = t["slab_level_tolerance_m"]
+    columns_all = [b for b in boxes if b.type == "COL"]
+    footings = [b for b in boxes if b.type == "FND"]
+    on_footing = frozenset(c.id for c in columns_all if _on_footing(c, footings, tolerance))
+    floor_levels = list(names)
+    for column in columns_all:
+        ends = [round(column.z1, 3)] + ([] if column.id in on_footing else [round(column.z0, 3)])
+        for end in ends:
+            if all(abs(end - level) > merge for level in floor_levels) \
+                    and all(abs(end - level) > tolerance for level in names):
                 names[end], floor_ids[end] = [], []
     levels = sorted(names)
     slab_level: dict[str, float] = {}
@@ -166,7 +184,8 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         # その高さに立つ柱・壁（下の端がその高さ）。立つものが無い高さ（最上階の屋根など）だけ、そこで終わるもの
         # （上の端がその高さ）を使う。下から上がってきて終わる柱まで足すと、低い屋根や外の庇の分まで「床があるはず」
         # になり、どの階も覆われ方が下がって比べにならない（岐阜の照合で確かめた・2026-11-12）
-        columns = _standing_or_ending([b for b in boxes if b.type == "COL"], level, tolerance)
+        columns = _standing_or_ending(columns_all, level, tolerance,
+                                      below=merge if level in floor_levels else 0.0, not_standing=on_footing)
         walls = _standing_or_ending([b for b in boxes if b.type == "WAL"], level, tolerance)
         shapes = _column_cells(columns, t["grid_tolerance_m"]) + _wall_bays(walls, t["grid_tolerance_m"])
         footprint = unary_union(shapes) if shapes else None
@@ -184,12 +203,16 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         # （1 つの階だけの模型の下端など。床の無い高さを疑いにしない＝気づきすぎの守り）
         floor_members = bool(slabs) or any(
             b.type in BEAM_TYPES and abs(b.z1 - level) <= t["slab_level_tolerance_m"] for b in boxes)
+        # 床板か、基礎梁でない梁（大梁・小梁）がある高さ。基礎梁だけの高さは、建物に比べる床が無いと判断しない
+        upper_members = bool(slabs) or any(
+            b.type in ("GIR", "BEM") and abs(b.z1 - level) <= t["slab_level_tolerance_m"] for b in boxes)
         level_names = names[level] or sorted({str(next((f.get("name") for f in floors if str(f.get("id")) == s.floor_id), ""))
                                               for s in slabs} - {""})
         measured.append(dict(level=level, names=level_names or [f"高さ {level:.2f}m"], floor_ids=floor_ids[level],
                              area=area if floor_members else 0.0, covered=covered,
                              coverage=(covered / area) if area > 0 and floor_members else None,
                              columns=len(columns), walls=len(walls), floor_members=floor_members,
+                             upper_members=upper_members,
                              ratio=(formwork_area / formwork_plan) if formwork_plan >= 1.0 else None,
                              lowest_standing=False))
     standing = [m for m in measured if m["area"] > 0]
@@ -210,6 +233,12 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         refs = sorted(min(r["coverage"], 1.0) for r in measured
                       if r is not m and r["area"] >= t["flag_min_m2"]
                       and r["coverage"] is not None and r["coverage"] >= t["reference_coverage_min"])
+        if not refs and not m["upper_members"]:
+            # 基礎だけの案件（基礎梁と柱型だけ・床板の無い建物）。床があるかは図面の範囲（見積の範囲）で決まり、
+            # 建物の中に比べる床も無いので、既定の覆われ方と比べて疑いにしない（気づきすぎの守り）
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                               detail="基礎梁だけの高さで、建物に比べる床（床板のある高さ）が無いので比べない"))
+            continue
         # 建物のふつうの覆われ方（ほかの高さの真ん中の値）。ほかの高さにも吹抜・階段・穴があるので、100% とは比べない
         typical = (refs[len(refs) // 2] if len(refs) % 2 else (refs[len(refs) // 2 - 1] + refs[len(refs) // 2]) / 2
                    ) if refs else t["coverage_low_default"]

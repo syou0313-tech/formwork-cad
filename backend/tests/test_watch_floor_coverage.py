@@ -188,6 +188,67 @@ def test_one_story_model_with_its_slab_on_top_compares_only_the_top():
     assert [s.location["level_m"] for s in suspicions] == [7.0]
 
 
+def footing_stubs(nx=3, ny=2, depths=(0.75, 2.04), top=-0.3):
+    """基礎の上に立つ柱型（下端が基礎の天端・上端は 1 階の床の少し下）と基礎（FND）。深さは升目の位置で交互に変える"""
+    members = []
+    for i in range(nx + 1):
+        for j in range(ny + 1):
+            bottom = -depths[(i + j) % len(depths)]
+            members.append(dict(id=f"K-{i}-{j}", floor_id="1F", type="COL", width=0.8, depth=0.8, height=top - bottom,
+                                pos_x=i * SPAN, pos_y=j * SPAN, pos_z=(top + bottom) / 2))
+            members.append(dict(id=f"D-{i}-{j}", floor_id="1F", type="FND", width=2.4, depth=2.4, height=1.0,
+                                pos_x=i * SPAN, pos_y=j * SPAN, pos_z=bottom - 0.5))
+    return members
+
+
+def foundation_beams(nx=3, ny=2, top=0.0, floor_id="1F"):
+    return [dict(id=f"FG-{floor_id}-{j}", floor_id=floor_id, type="FGB", width=nx * SPAN, depth=0.5, height=1.8,
+                 pos_x=nx * SPAN / 2, pos_y=j * SPAN, pos_z=top - 0.9) for j in range(ny + 1)]
+
+
+def test_foundation_only_project_raises_nothing():
+    """基礎だけの案件（柱型・基礎・基礎梁だけで床板が無い・上の階は空）。深さの違う基礎の天端や柱型の上端を
+    「床が足りない」としない（2026-11-12 公開環境の基礎だけの 2 案件で、約 8,600〜11,500㎡ の疑いを出していた）"""
+    floors = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "2F", "name": "2F", "elevation": 10.0},
+              {"id": "3F", "name": "3F", "elevation": 13.0}]
+    members = footing_stubs() + foundation_beams()
+    # 一部が深い（ピットの区画）。柱型の上端と基礎梁の天端が -1.39m
+    members += [dict(id=f"P-{i}", floor_id="1F", type="COL", width=0.8, depth=0.8, height=0.65,
+                     pos_x=(i % 2) * SPAN + 30.0, pos_y=(i // 2) * SPAN, pos_z=-1.715) for i in range(4)]
+    members += [dict(id=f"PF-{i}", floor_id="1F", type="FND", width=2.4, depth=2.4, height=1.0,
+                     pos_x=(i % 2) * SPAN + 30.0, pos_y=(i // 2) * SPAN, pos_z=-2.54) for i in range(4)]
+    members += [dict(id=f"PG-{j}", floor_id="1F", type="FGB", width=SPAN, depth=0.5, height=1.5,
+                     pos_x=33.0, pos_y=j * SPAN, pos_z=-2.14) for j in range(2)]
+    suspicions, checks = run(members, floors)
+    assert suspicions == []
+    assert any("基礎梁だけ" in (c.get("detail") or "") for c in checks)
+    # 基礎の天端（柱型の下端）は比べる高さにしない
+    assert not [c for c in checks if "-0.75m" in c["target"] or "-2.04m" in c["target"]]
+
+
+def test_small_foundation_with_a_slab_on_the_ground_raises_nothing():
+    """柱が基礎梁の天端より上まで立ち上がる小さな基礎と土間（公開環境の 1 案件の形）"""
+    floors = [{"id": "1F", "name": "1F", "elevation": 0.0}]
+    members = [dict(id=f"C{i}{j}", floor_id="1F", type="COL", width=0.6, depth=0.6, height=3.0,
+                    pos_x=i * SPAN, pos_y=j * SPAN, pos_z=0.0) for i in range(4) for j in range(2)]
+    members += foundation_beams(nx=3, ny=1, top=1.18)
+    members += [dict(id=f"S{i}", floor_id="1F", type="SLB", width=SPAN, depth=SPAN, height=0.16,
+                     pos_x=(i + 0.5) * SPAN, pos_y=0.5 * SPAN, pos_z=0.0, adopted=0.0) for i in range(3)]
+    suspicions, _ = run(members, floors)
+    assert suspicions == []
+
+
+def test_footing_stubs_under_a_complete_building_raise_nothing_and_a_missing_first_floor_is_still_found():
+    """上の階のある建物に柱型と基礎を足しても、基礎の天端・柱型の上端で気づきすぎない。1 階の床を抜けば 1 か所で気づく"""
+    members, floors = building(with_foundation=True)
+    members += footing_stubs()
+    suspicions, checks = run(members, floors)
+    assert suspicions == [] and not [c for c in checks if c["result"] == "suspect"]
+    suspicions, _ = run(without(members, "S-1F-"), floors)
+    assert [s.location["floors"] for s in suspicions] == [["1F"]]
+    assert suspicions[0].convention == 13
+
+
 def test_zero_minimum_area_override_does_not_break_the_watch():
     """人が「気づく最小の面積」を 0 にしても、柱の無い高さで止まらない"""
     members, floors = building(with_foundation=True)
