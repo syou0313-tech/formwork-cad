@@ -1,0 +1,83 @@
+{
+ "generated_at_utc": "2026-11-12T19:47:30.463880+00:00",
+ "note": "全案件の再計算の比べだけの記録（件数・合計・時間だけ）。部材ごとの値は非公開の regression-detail.json と product-regression-*.json",
+ "regression": {
+  "old_commit": "894c5b6f2c2bf1de2207d88fc126d715d985064a",
+  "new_commit": "1c7354fe59104d09ee8d5cbc45d027b63eb43699",
+  "projects": 12,
+  "members": 3399,
+  "changed_members": 0,
+  "all_completed": true,
+  "base_slab_marked_members": 0,
+  "ground_slab_marked_members": 3,
+  "worker_log": {
+   "old": {
+    "received": 12,
+    "succeeded": 12,
+    "raised": 0,
+    "tracebacks": 0
+   },
+   "new": {
+    "received": 12,
+    "succeeded": 12,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "seconds": {
+   "05cb8240": [
+    48.7,
+    32.2
+   ],
+   "1b833a18": [
+    143.6,
+    126.9
+   ],
+   "3e5a24a9": [
+    46.3,
+    46.2
+   ],
+   "3fdb2949": [
+    10.1,
+    8.1
+   ],
+   "45e3180f": [
+    50.3,
+    48.2
+   ],
+   "462a2e57": [
+    68.4,
+    66.3
+   ],
+   "675d1261": [
+    379.3,
+    351.7
+   ],
+   "a356218a": [
+    10.1,
+    10.1
+   ],
+   "b4491018": [
+    50.4,
+    46.2
+   ],
+   "bb491873": [
+    213.5,
+    203.0
+   ],
+   "c615783c": [
+    131.0,
+    116.5
+   ],
+   "cd781ad8": [
+    219.5,
+    201.1
+   ]
+  },
+  "dump_sha256_by_commit": {
+   "894c5b6": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93",
+   "1c7354f": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+  }
+ },
+ "dump_sha256": "ed8a66e96003272f4e15d8c742eed40878aa4d1c293bb7362fac925545dcdc93"
+}

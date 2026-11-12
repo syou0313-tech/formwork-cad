@@ -560,11 +560,23 @@ def regress(old_commit, new_commit):
                    worker_log={"old": old["record"]["worker_log"], "new": new["record"]["worker_log"]},
                    seconds={short: (old["record"]["projects"][short].get("seconds"),
                                     new["record"]["projects"][short].get("seconds")) for short in statuses})
+    # 2 つの流しが同じ退避を使ったこと（up の時に取った退避の指紋。down の後に state-<commit>.json へ移した状態の記録）
+    dumps = {}
+    for commit in (old_commit, new_commit):
+        path = SCRATCH / f"state-{commit[:7]}.json"
+        dumps[commit[:7]] = json.loads(path.read_text()).get("dump_sha256") if path.exists() else None
+    same_dump = len(set(dumps.values())) == 1 and None not in dumps.values()
+    summary["dump_sha256_by_commit"] = dumps
     write_private(PRIVATE / "regression-detail.json", dict(summary=summary, changed=changed, statuses=statuses))
-    if RESULT.exists():
-        result = json.loads(RESULT.read_text())
-        result["regression"] = summary
-        RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    # 比べの記録（反映の道具が読む）。compare を流していない時（全案件の比べだけの時）も作る（2026-11-13）
+    result = (json.loads(RESULT.read_text()) if RESULT.exists()
+              else dict(generated_at_utc=now(), note="全案件の再計算の比べだけの記録（件数・合計・時間だけ）。部材ごとの値は非公開の "
+                                                     "regression-detail.json と product-regression-*.json"))
+    result["regression"] = summary
+    if same_dump:
+        result.setdefault("dump_sha256", next(iter(dumps.values())))
+    assert same_dump and result.get("dump_sha256") == next(iter(dumps.values())), f"2 つの流しの退避が違う・不明: {dumps}"
+    RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 

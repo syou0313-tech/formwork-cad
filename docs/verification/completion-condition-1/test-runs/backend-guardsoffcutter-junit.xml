@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="5" time="7.312" timestamp="2026-11-12T16:57:54.661185+00:00" hostname="fd045489ec0c"><testcase classname="tests.test_reading_gap_tolerance" name="test_reading_gaps_up_to_two_millimetres_do_not_change_the_quantities" time="2.326" /><testcase classname="tests.test_reading_gap_tolerance" name="test_gaps_wider_than_the_reading_tolerance_are_not_contacts" time="2.104" /><testcase classname="tests.test_reading_gap_tolerance" name="test_beam_and_slab_one_millimetre_apart_still_deduct_the_slab_thickness" time="0.801" /><testcase classname="tests.test_reading_gap_tolerance" name="test_a_cutting_member_one_millimetre_from_the_beam_still_cuts_the_slab_band" time="0.869"><failure message="assert 15.95 == 16.0 ± 1.6e-05&#10;  &#10;  comparison failed&#10;  Obtained: 15.95&#10;  Expected: 16.0 ± 1.6e-05">tests/test_reading_gap_tolerance.py:154: in test_a_cutting_member_one_millimetre_from_the_beam_still_cuts_the_slab_band
+    assert areas[beam.id] == pytest.approx(16.0)
+E   assert 15.95 == 16.0 ± 1.6e-05
+E     
+E     comparison failed
+E     Obtained: 15.95
+E     Expected: 16.0 ± 1.6e-05</failure></testcase><testcase classname="tests.test_reading_gap_tolerance" name="test_a_slab_one_millimetre_above_a_wall_on_the_floor_below_is_supported_by_it" time="0.975" /></testsuite></testsuites>

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="11" skipped="0" tests="20" time="15.125" timestamp="2026-11-12T16:57:07.763975+00:00" hostname="c9c102ee146f"><testcase classname="tests.test_contact_probe" name="test_probe_is_half_of_the_coordinate_grid" time="0.043" /><testcase classname="tests.test_contact_probe" name="test_reading_gap_is_two_millimetres_with_half_a_grid_of_margin" time="0.012"><failure message="assert 0.0 == 0.002 ± 2.0e-09&#10;  &#10;  comparison failed&#10;  Obtained: 0.0&#10;  Expected: 0.002 ± 2.0e-09">tests/test_contact_probe.py:44: in test_reading_gap_is_two_millimetres_with_half_a_grid_of_margin
+    assert CONTACT_GAP_M == pytest.approx(0.002)
+E   assert 0.0 == 0.002 ± 2.0e-09
+E     
+E     comparison failed
+E     Obtained: 0.0
+E     Expected: 0.002 ± 2.0e-09</failure></testcase><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[overlap_half_mm]" time="0.890" /><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[touching]" time="0.756" /><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[gap_half_mm]" time="0.690"><failure message="assert 3.36 == 2.16 ± 2.2e-06&#10;  &#10;  comparison failed&#10;  Obtained: 3.36&#10;  Expected: 2.16 ± 2.2e-06">tests/test_contact_probe.py:83: in test_geometry_b_beam_face_and_wall
+    assert areas[beam.id] == pytest.approx(expected)
+E   assert 3.36 == 2.16 ± 2.2e-06
+E     
+E     comparison failed
+E     Obtained: 3.36
+E     Expected: 2.16 ± 2.2e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[gap_1mm]" time="0.895"><failure message="assert 3.36 == 2.16 ± 2.2e-06&#10;  &#10;  comparison failed&#10;  Obtained: 3.36&#10;  Expected: 2.16 ± 2.2e-06">tests/test_contact_probe.py:83: in test_geometry_b_beam_face_and_wall
+    assert areas[beam.id] == pytest.approx(expected)
+E   assert 3.36 == 2.16 ± 2.2e-06
+E     
+E     comparison failed
+E     Obtained: 3.36
+E     Expected: 2.16 ± 2.2e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[gap_1_5mm]" time="0.760"><failure message="assert 3.36 == 2.16 ± 2.2e-06&#10;  &#10;  comparison failed&#10;  Obtained: 3.36&#10;  Expected: 2.16 ± 2.2e-06">tests/test_contact_probe.py:83: in test_geometry_b_beam_face_and_wall
+    assert areas[beam.id] == pytest.approx(expected)
+E   assert 3.36 == 2.16 ± 2.2e-06
+E     
+E     comparison failed
+E     Obtained: 3.36
+E     Expected: 2.16 ± 2.2e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[gap_2mm]" time="0.722"><failure message="assert 3.36 == 2.16 ± 2.2e-06&#10;  &#10;  comparison failed&#10;  Obtained: 3.36&#10;  Expected: 2.16 ± 2.2e-06">tests/test_contact_probe.py:83: in test_geometry_b_beam_face_and_wall
+    assert areas[beam.id] == pytest.approx(expected)
+E   assert 3.36 == 2.16 ± 2.2e-06
+E     
+E     comparison failed
+E     Obtained: 3.36
+E     Expected: 2.16 ± 2.2e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_geometry_b_beam_face_and_wall[gap_2_5mm]" time="0.665" /><testcase classname="tests.test_contact_probe" name="test_fast_and_sfcgal_paths_agree[overlap_half_mm]" time="0.467" /><testcase classname="tests.test_contact_probe" name="test_fast_and_sfcgal_paths_agree[touching]" time="0.447" /><testcase classname="tests.test_contact_probe" name="test_fast_and_sfcgal_paths_agree[gap_half_mm]" time="0.490"><failure message="assert 0.0 == 1.2 ± 1.0e-06&#10;  &#10;  comparison failed&#10;  Obtained: 0.0&#10;  Expected: 1.2 ± 1.0e-06">tests/test_contact_probe.py:113: in test_fast_and_sfcgal_paths_agree
+    assert row.fast == pytest.approx(expected, abs=1e-6)
+E   assert 0.0 == 1.2 ± 1.0e-06
+E     
+E     comparison failed
+E     Obtained: 0.0
+E     Expected: 1.2 ± 1.0e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_fast_and_sfcgal_paths_agree[gap_2mm]" time="0.546"><failure message="assert 0.0 == 1.2 ± 1.0e-06&#10;  &#10;  comparison failed&#10;  Obtained: 0.0&#10;  Expected: 1.2 ± 1.0e-06">tests/test_contact_probe.py:113: in test_fast_and_sfcgal_paths_agree
+    assert row.fast == pytest.approx(expected, abs=1e-6)
+E   assert 0.0 == 1.2 ± 1.0e-06
+E     
+E     comparison failed
+E     Obtained: 0.0
+E     Expected: 1.2 ± 1.0e-06</failure></testcase><testcase classname="tests.test_contact_probe" name="test_fast_and_sfcgal_paths_agree[gap_2_5mm]" time="0.504" /><testcase classname="tests.test_contact_probe" name="test_candidate_box_widens_in_height_too" time="0.441"><failure message="assert (False is True)&#10; +  where False = (False, False, False).near">tests/test_contact_probe.py:128: in test_candidate_box_widens_in_height_too
+    assert row.near is True and row.plain is False and row.far is False
+E   assert (False is True)
+E    +  where False = (False, False, False).near</failure></testcase><testcase classname="tests.test_reading_gap_tolerance" name="test_reading_gaps_up_to_two_millimetres_do_not_change_the_quantities" time="2.057"><failure message="AssertionError: {}&#10;assert {} == {('B_M', 'G_N...S'): 0.5, ...}&#10;  &#10;  Right contains 8 more items:&#10;  {('B_M', 'G_N'): 2.0,&#10;   ('B_M', 'G_S'): 1.0,&#10;   ('B_M', 'S_W'): 1.0,&#10;   ('C0', 'G_S'): 0.5,&#10;   ('G_N', 'B_M'): 2.0,...&#10;  &#10;  ...Full output truncated (4 lines hidden), use '-vv' to show">tests/test_reading_gap_tolerance.py:96: in test_reading_gaps_up_to_two_millimetres_do_not_change_the_quantities
+    assert shifted_gaps == {
+E   AssertionError: {}
+E   assert {} == {('B_M', 'G_N...S'): 0.5, ...}
+E     
+E     Right contains 8 more items:
+E     {('B_M', 'G_N'): 2.0,
+E      ('B_M', 'G_S'): 1.0,
+E      ('B_M', 'S_W'): 1.0,
+E      ('C0', 'G_S'): 0.5,
+E      ('G_N', 'B_M'): 2.0,...
+E     
+E     ...Full output truncated (4 lines hidden), use '-vv' to show</failure></testcase><testcase classname="tests.test_reading_gap_tolerance" name="test_gaps_wider_than_the_reading_tolerance_are_not_contacts" time="2.241" /><testcase classname="tests.test_reading_gap_tolerance" name="test_beam_and_slab_one_millimetre_apart_still_deduct_the_slab_thickness" time="0.668"><failure message="assert 3.36 == 2.96 ± 3.0e-06&#10;  &#10;  comparison failed&#10;  Obtained: 3.36&#10;  Expected: 2.96 ± 3.0e-06">tests/test_reading_gap_tolerance.py:131: in test_beam_and_slab_one_millimetre_apart_still_deduct_the_slab_thickness
+    assert areas[beam.id] == pytest.approx(2.96)
+E   assert 3.36 == 2.96 ± 3.0e-06
+E     
+E     comparison failed
+E     Obtained: 3.36
+E     Expected: 2.96 ± 3.0e-06</failure></testcase><testcase classname="tests.test_reading_gap_tolerance" name="test_a_cutting_member_one_millimetre_from_the_beam_still_cuts_the_slab_band" time="0.747" /><testcase classname="tests.test_reading_gap_tolerance" name="test_a_slab_one_millimetre_above_a_wall_on_the_floor_below_is_supported_by_it" time="0.713"><failure message="assert 12.0 == 10.8 ± 1.1e-05&#10;  &#10;  comparison failed&#10;  Obtained: 12.0&#10;  Expected: 10.8 ± 1.1e-05">tests/test_reading_gap_tolerance.py:169: in test_a_slab_one_millimetre_above_a_wall_on_the_floor_below_is_supported_by_it
+    assert areas[slab.id] == pytest.approx(10.8)
+E   assert 12.0 == 10.8 ± 1.1e-05
+E     
+E     comparison failed
+E     Obtained: 12.0
+E     Expected: 10.8 ± 1.1e-05</failure></testcase></testsuite></testsuites>
