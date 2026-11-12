@@ -1,0 +1,161 @@
+"""見張り（見落としの疑い）の共通の形（計画の追記 9・2026-11-12）。
+
+見張りは、ソフトが正解を見ずに「読めていない・足りない所」を見つけ、不足の量の幅と質問を付けて示す。
+- 判定は DB の中身だけを材料にする純関数（AI を使わない・費用 0）。結果は開くたびに作り直し、保存しない。
+- 保存するのは人の答えだけ（案件の設定の保護するキー `watch_answers`・専用の入口からだけ書く）。
+- 見込みは下限〜上限の㎡。出せない時は None（画面と帳票では「不明」。0 にしない）。
+- 質問は不足の見込みの大きい順。小さいものは推奨の答えで進め、「推奨で進めたもの」としてまとめて見せる。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+import hashlib
+import json
+import math
+from typing import Any
+
+WATCH_VERSION = "1"
+SETTING_ANSWERS = "watch_answers"
+THRESHOLD_PREFIX = "threshold:"
+
+# 区切りの値の既定。案件ごとに人が理由を付けて直せる（`watch_answers` の "threshold:<名前>"）。
+# 計算の指紋に入っている calculation_constants.py には置かない（見張りは数量を変えない）
+DEFAULT_THRESHOLDS: dict[str, float] = {
+    "flag_fraction": 0.05,               # 範囲に対して、覆われていない割合がこれ以上なら気づく
+    "flag_min_m2": 20.0,                 # 覆われていない面積がこれ以上なら気づく
+    "small_share": 0.01,                 # 見込みの上限が、全部の見込みの上限の合計のこれ未満なら推奨で進める
+    "small_m2": 10.0,                    # または、見込みの上限がこれ未満なら推奨で進める
+    "coverage_low_default": 0.85,        # 比べるほかの階が無い時の、覆われ方の下限
+    "formwork_ratio_low_default": 0.75,  # 計算前・比べる階が無い時の、床板の面積に対する底面の型枠の割合（下限）
+    "formwork_ratio_high_default": 0.85, # 同じ（上限）
+    "reference_coverage_min": 0.5,       # 比べる相手にする階の覆われ方の下限（読めていない階を物差しにしない）
+    "slab_level_tolerance_m": 0.5,       # 床板の天端が階の高さからこれ以内なら、その階の床
+    "column_end_tolerance_m": 0.05,      # 柱・壁の上か下の端が階の高さからこれ以内なら、その階に届く
+    "grid_tolerance_m": 0.3,             # 柱の位置を同じ通りにまとめる幅
+    "add_recommend_min_m2": 50.0,        # 覆われていない面積がこれ以上なら「床板を足す」を推奨（未満は穴・吹抜）
+}
+# 人が直せる範囲（範囲の外は入口で断る）
+THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
+    "flag_fraction": (0.0, 1.0), "flag_min_m2": (0.0, 100000.0), "small_share": (0.0, 1.0),
+    "small_m2": (0.0, 100000.0), "coverage_low_default": (0.0, 1.0),
+    "formwork_ratio_low_default": (0.0, 2.0), "formwork_ratio_high_default": (0.0, 2.0),
+    "reference_coverage_min": (0.0, 1.0), "slab_level_tolerance_m": (0.0, 5.0),
+    "column_end_tolerance_m": (0.0, 1.0), "grid_tolerance_m": (0.0, 2.0), "add_recommend_min_m2": (0.0, 100000.0),
+}
+
+
+@dataclass(frozen=True)
+class Option:
+    """質問の選択肢。resolves は、この答えで不足が片付くか（別途・除外・受け入れ）。
+    片付かない答え（床板を足す）は、部材が足されて見張りが気づかなくなるまで未確定のまま。
+    condition は帳票の見積条件の文（別途・除外の時）"""
+    value: str
+    label: str
+    resolves: bool
+    condition: str | None = None
+
+
+@dataclass(frozen=True)
+class Suspicion:
+    """見落としの疑い 1 件"""
+    key: str                      # 見張りの種類と場所から作る、同じ所なら同じ値の鍵（答えとつなぐ）
+    kind: str                     # 見張りの種類（floor_coverage など）
+    title: str                    # 短い見出し
+    location: dict[str, Any]      # 階・高さ・頁・通り芯の範囲
+    evidence: str                 # 根拠の文
+    low_m2: float | None          # 不足の見込みの下限（None は不明）
+    high_m2: float | None         # 不足の見込みの上限（None は不明）
+    handling: str                 # "ask"（人に聞く）・"notify"（知らせるだけ）
+    question: str | None
+    options: tuple[Option, ...] = field(default_factory=tuple)
+    recommended: str | None = None
+    convention: int | None = None  # 描き方の知識の番号（drawing_conventions）
+    fingerprint: str = ""          # 元の指紋。部材・図面が変わったら答えを「古い」にする
+
+
+def fingerprint_of(data: Any) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:24]
+
+
+def thresholds_from(settings: dict | None) -> dict[str, float]:
+    """既定の区切りの値に、案件の設定で人が直した値を重ねる（範囲の外・数でない値は使わない）"""
+    values = dict(DEFAULT_THRESHOLDS)
+    answers = (settings or {}).get(SETTING_ANSWERS) or {}
+    if not isinstance(answers, dict):
+        return values
+    for key, entry in answers.items():
+        if not (isinstance(key, str) and key.startswith(THRESHOLD_PREFIX) and isinstance(entry, dict)):
+            continue
+        name = key[len(THRESHOLD_PREFIX):]
+        value = entry.get("answer")
+        bounds = THRESHOLD_BOUNDS.get(name)
+        if bounds is None or isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        if math.isfinite(float(value)) and bounds[0] <= float(value) <= bounds[1]:
+            values[name] = float(value)
+    return values
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(float(value), 1)
+
+
+def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | None,
+              thresholds: dict[str, float]) -> dict[str, Any]:
+    """疑いに人の答えを重ね、並べ、合計と見積条件の文を作る。
+
+    状態: answered（答えた）・stale（答えた後に部材や図面が変わった＝答え直し）・auto（小さいので推奨で進めた）・
+    unanswered（未回答）。resolved は不足が片付いたか（答えの選択肢の resolves）。
+    合計: flagged_* はソフトが自分で指摘した不足（答えによらない）。unresolved_* は帳票の「未確定」に出す分。
+    """
+    answers = (settings or {}).get(SETTING_ANSWERS) or {}
+    if not isinstance(answers, dict):
+        answers = {}
+    total_high = sum(s.high_m2 for s in suspicions if s.high_m2 is not None)
+    small_limit = max(thresholds["small_m2"], total_high * thresholds["small_share"])
+    rows = []
+    for item in suspicions:
+        options = {option.value: option for option in item.options}
+        saved = answers.get(item.key) if isinstance(answers.get(item.key), dict) else None
+        answer = None
+        if saved and saved.get("answer") in options:
+            state = "answered" if saved.get("fingerprint") == item.fingerprint else "stale"
+            answer = saved
+        elif item.high_m2 is not None and item.high_m2 < small_limit and item.recommended in options:
+            state = "auto"
+        else:
+            state = "unanswered"
+        chosen = (answer or {}).get("answer") if state == "answered" else (
+            item.recommended if state == "auto" else None)
+        option = options.get(chosen) if chosen else None
+        rows.append({
+            "key": item.key, "kind": item.kind, "title": item.title, "location": item.location,
+            "evidence": item.evidence, "low_m2": _round(item.low_m2), "high_m2": _round(item.high_m2),
+            "handling": item.handling, "question": item.question,
+            "options": [{"value": o.value, "label": o.label, "resolves": o.resolves} for o in item.options],
+            "recommended": item.recommended, "convention": item.convention, "fingerprint": item.fingerprint,
+            "state": state, "answer": answer, "chosen": chosen,
+            "resolved": bool(option and option.resolves),
+            "condition": option.condition if option and option.resolves else None,
+        })
+    order = {"unanswered": 0, "stale": 0, "auto": 1, "answered": 2}
+    rows.sort(key=lambda r: (order[r["state"]], -(math.inf if r["high_m2"] is None else r["high_m2"]), r["key"]))
+    unresolved = [r for r in rows if not r["resolved"]]
+    numbered = [r for r in rows if r["high_m2"] is not None]
+    return {
+        "version": WATCH_VERSION,
+        "suspicions": rows,
+        "checks": checks,
+        "thresholds": thresholds,
+        "totals": {
+            "count": len(rows),
+            "unresolved": len(unresolved),
+            "unknown": sum(1 for r in rows if r["high_m2"] is None),
+            "flagged_low_m2": _round(sum(r["low_m2"] or 0 for r in numbered)),
+            "flagged_high_m2": _round(sum(r["high_m2"] for r in numbered)),
+            "unresolved_low_m2": _round(sum(r["low_m2"] or 0 for r in unresolved if r["high_m2"] is not None)),
+            "unresolved_high_m2": _round(sum(r["high_m2"] for r in unresolved if r["high_m2"] is not None)),
+            "unresolved_unknown": sum(1 for r in unresolved if r["high_m2"] is None),
+        },
+        "conditions": [r["condition"] for r in rows if r["condition"]],
+    }
