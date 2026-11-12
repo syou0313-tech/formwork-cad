@@ -79,6 +79,16 @@ PING = ["docker", "exec", "formwork-celery-dev", "celery", "-A", "src.celery_app
         "inspect", "ping", "--timeout", "3"]
 
 
+def expected_tasks():
+    """反映する枝の処理担当が持つ仕事の名前（見張りの段 2 から、図面の文字を読む read_drawing_words が加わる。
+    ../2026-11-12-watch/deploy_watch.py と同じ見方・2026-11-13 に足した）"""
+    names = list(TASKS)
+    listed = command(["git", "-C", str(WORKTREE), "ls-tree", "--name-only", FEATURE_BRANCH, "backend/src/tasks/"])
+    if "backend/src/tasks/watch_tasks.py" in listed.splitlines():
+        names.append("read_drawing_words")
+    return sorted(names)
+
+
 def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -605,7 +615,7 @@ def postcheck(report):
     checks["health_all_200"] = all(item["status"] == 200 for item in report["health"].values())
     report["celery"] = state = celery_state()
     checks["api_reaches_worker"] = state["nodes"] == 1 and state["pong"]
-    checks["worker_queue_and_tasks"] = state["queues"] == ["celery"] and state["registered"] == sorted(TASKS)
+    checks["worker_queue_and_tasks"] = state["queues"] == ["celery"] and state["registered"] == expected_tasks()
     checks["task_roundtrip"] = state["roundtrip_state"] == "SUCCESS" and state["result_keys_left"] == 0
     report["queue_after"] = queue_state()
     checks["idle_after"] = (state["active"] == state["reserved"] == state["scheduled"] == 0
