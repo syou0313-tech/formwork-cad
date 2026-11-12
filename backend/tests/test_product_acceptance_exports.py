@@ -212,6 +212,16 @@ async def test_saved_adopted_quantities_match_actual_exports(
 
     snapshot_id = None
     if state.endswith("approved"):
+        # 合成の大梁（両端に何も無い 2m の梁）は、見張りの段 3 の「つながり」が聞く（両端が乗っていない梁）。
+        # この試験は帳票の数量の照らし合わせなので、承認の前に「図面のとおり」と答えて片付ける（数量は変わらない）
+        watch = (await client.get(f"/api/projects/{project.id}/watch", cookies=auth_cookies)).json()
+        answers = [{"key": row["key"], "answer": next(o["value"] for o in row["options"] if o["resolves"]),
+                    "reason": "合成の試験の部材（図面のとおり）", "fingerprint": row["fingerprint"]}
+                   for row in watch["suspicions"] if not row["resolved"]]
+        if answers:
+            answered = await client.put(f"/api/projects/{project.id}/watch/answers", json={"answers": answers},
+                                        cookies=auth_cookies)
+            assert answered.status_code == 200 and answered.json()["totals"]["unresolved"] == 0, answered.text
         approval = await client.post(f"/api/projects/{project.id}/approve",
                                      json={"safety_factor": 1.1, "comment": "Synthetic acceptance"},
                                      cookies=auth_cookies)
