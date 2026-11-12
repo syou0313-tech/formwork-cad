@@ -72,6 +72,10 @@ VARIANTS = {
     "regression": "ALL",
     "gifu": {"d90de039": None},  # 設定を書かない（案件の設定は既定のまま＝ラーメン構造・東西が先・柱を通す）
 }
+# 再計算の受付は、部材の形の指紋が前と同じで「要再計算」の印も無い案件の計算を省き、前の値を残す（キャッシュ）。
+# 試用の退避の案件は印が無く、値は退避を取った時の版のもの。今の版の値で照合するため、隔離環境の複製の案件に
+# 「要再計算」の印を付けてから再計算させる（公開中の要再計算の 14 案件と同じ状態。公開環境には触れない）
+FORCE_FULL = {"gifu"}
 HANDCALC = {  # (variant, 案件) → 非公開の手計算の出力
     ("default", "45e3180f"): "hc-45e3180f-rahmen-ew.json",
     ("default", "462a2e57"): "hc-462a2e57-rahmen-ew.json",
@@ -400,6 +404,10 @@ def run(variant):
         pid = P[short]
         token = tokens[auth["project_org"][pid]]
         item = record["projects"][short]
+        if variant in FORCE_FULL:
+            psql(f"UPDATE projects SET calculation_stale_at = now(), "
+                 f"calculation_stale_reason = '照合（隔離環境）: 今の版で全部を計算する' WHERE id = '{pid}'")
+            item["forced_full_calculation"] = True
         status, body = call(url, token, "POST", f"/api/projects/{pid}/calculation/recalc")
         item["post_status"] = status
         if status != 202:
@@ -407,7 +415,8 @@ def run(variant):
             return
         accepted = json.loads(body)
         started, task = time.monotonic(), {}
-        while time.monotonic() - started < 2400:
+        # 岐阜薬科大学（2,093 部材）は全部を計算すると 40 分を超える（形の作り直しだけで 16 分）。上限は 2 時間
+        while time.monotonic() - started < 7200:
             code_, body = call(url, token, "GET", f"/api/spatial-calc/tasks/{accepted['task_id']}", timeout=30)
             task = json.loads(body) if code_ == 200 else {"status": f"HTTP {code_}"}
             if str(task.get("status", "")).upper().endswith(("COMPLETED", "FAILED", "CANCELLED")):

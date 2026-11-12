@@ -37,6 +37,9 @@
       壁式構造の壁と床板の接続は、底盤には当てない（底盤は床板ではない。1.0㎡ の判定）。
     これ以外の接続は、1 か所＝測る面×相手の部材とし、相手の入力の形（箱）で測った面積が 1.0㎡ を超えたら
       その範囲を引く（部材の順序に関係なく判定）。引く範囲は和集合（重なりは一度だけ）。
+      1.0㎡ の判定は、接続の面積を 0.01㎡ に四捨五入して行う（2026-11-12 の読み 6。11-07 からの製品の決まり）。
+    床板の底面と柱の接続の面積は、梁・基礎（壁式構造では壁）と重なる範囲（常に除く範囲）を除いた底面で測る
+      （2026-11-12 の読み 5。梁の上は床板の底面の型枠ではないので、柱が欠くのは残りの底面だけ）。
     端（梁・壁の小口）: 何かに接している所は面積によらず拾わず、空いている所だけ拾う。
     階段は相手にしない（壁 (5)2)）。
   測る桁: 寸法・階の高さは 1mm、位置（部材の中心）は 0.5mm（README の判断。基準 第1編 2(6)2) と第4編第2章第2節
@@ -213,22 +216,26 @@ def measure(m, members, keyf, structure):
                 p_out[axis] = plane - inward
                 inside = [o for o in near if o.contains(p_in)] + [m]
                 owner_in = min(inside, key=keyf)
+                # 柱が無かったとしたら誰の面か（柱に切られた床板の底面を足し戻すのは、その床板の分だけ。
+                # 床板どうしが重なる所を両方に足し戻さない）
+                owner_wo_col = min((o for o in inside if o.type != "COL" or o is m), key=keyf)
                 outside = [o for o in near if o.type != "STR" and o.contains(p_out)]
                 owner_out = min(outside, key=keyf) if outside else None
                 # 床板の底面: 梁・基礎（壁式構造では壁）と重なる範囲は、相手の入力の形で常に除く（判断 3 の文）
                 slab_always = (m.type == "SLB" and kind == "bottom" and any(
                     always(m, kind, o, structure, axis) for o in inside[:-1] + outside))
                 cells.append({"area": (a1 - a0) * (b1 - b0), "own": owner_in, "out": outside, "owner_out": owner_out,
-                              "slab_always": slab_always})
+                              "slab_always": slab_always, "own_wo_col": owner_wo_col})
         gross = sum((c["area"] for c in cells), D(0))
         cut, contact, counted = {}, {}, D(0)
         # 1.0㎡ 判定の面積（相手の入力の形で測る。面積によらず引く相手は判定に入れない）
         for c in cells:
             c["col_cut"] = False
             if c["own"] is not m:
-                if m.type == "SLB" and kind == "bottom" and c["own"].type == "COL":
-                    contact[c["own"]] = contact.get(c["own"], D(0)) + c["area"]
+                if m.type == "SLB" and kind == "bottom" and c["own"].type == "COL" and c["own_wo_col"] is m:
                     c["col_cut"] = True
+                    if not c["slab_always"]:  # 読み 5: 常に除く範囲は柱の接続の面積に入れない
+                        contact[c["own"]] = contact.get(c["own"], D(0)) + c["area"]
                 continue
             if kind == "end":
                 continue
@@ -242,10 +249,12 @@ def measure(m, members, keyf, structure):
                 continue
             if c["own"] is not m:
                 if c["col_cut"]:
-                    if contact[c["own"]] <= ONE:
+                    if r2(contact.get(c["own"], D(0))) <= ONE:
                         counted += c["area"]  # 柱に切られた底面を足し戻す（判断 3）
                     continue
-                cut[c["own"].label()] = cut.get(c["own"].label(), D(0)) + c["area"]
+                # 柱の所でも、柱が無ければ先の床板などの面になる所は、その部材に切られた所として数える
+                cutter = c["own_wo_col"] if (c["own"].type == "COL" and c["own_wo_col"] is not m) else c["own"]
+                cut[cutter.label()] = cut.get(cutter.label(), D(0)) + c["area"]
                 continue
             if kind == "end":
                 if c["out"]:
@@ -257,7 +266,7 @@ def measure(m, members, keyf, structure):
             if always(m, kind, c["owner_out"], structure, axis):
                 removed_always += c["area"]
                 continue
-            if any(contact.get(o, D(0)) > ONE for o in c["out"] if not always(m, kind, o, structure, axis)):
+            if any(r2(contact.get(o, D(0))) > ONE for o in c["out"] if not always(m, kind, o, structure, axis)):
                 removed_contact += c["area"]
                 continue
             counted += c["area"]

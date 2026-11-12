@@ -1,0 +1,108 @@
+{
+ "generated_at_utc": "2026-11-12T03:09:18.855063+00:00",
+ "commit": "862e72b83e7edfe82e815ec10d0a8dfee151d5c4",
+ "backend_tree": "be7d401721740615018439706884a78c52e32f25",
+ "source_digest": "59db95e4bd83e1e2f7a1a6191ffb8bffc92f9d9f33a05baaa51e266f21730f2b",
+ "dump_sha256": "1afe05bc2d0f3cd4330951e47768e7aba6aad21b63b622bc13a7fbe92cc1ee2c",
+ "alembic": "20261112_reasons_member_index",
+ "image_ids": {
+  "formwork-cad-backend:constraints-check-20261110": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+  "postgis/postgis:17-3.5": "sha256:e3189cda3d9e7cb0f72d0c8c9ad5e8d748fdc6f1d476e74f77a58e4d71f0e409",
+  "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+ },
+ "runs": {
+  "gifu": {
+   "finished_at_utc": "2026-11-12T02:58:13.783394+00:00",
+   "projects": {
+    "d90de039": {
+     "members": 2093,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 29,
+     "forced_full_calculation": true,
+     "post_status": 202,
+     "task_id": "054d0a3b-e949-40a5-9359-bece3125877a",
+     "seconds": 1976.4,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    }
+   },
+   "worker_log": {
+    "received": 1,
+    "succeeded": 1,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  }
+ },
+ "summary": {
+  "gifu d90de039": {
+   "handcalc": "hc-d90de039-rahmen-ew.json",
+   "structure": "rahmen",
+   "order": "ew_first",
+   "n": 2093,
+   "match": 2082,
+   "mismatch": 11,
+   "no_value": 0,
+   "by_type": {
+    "BEM": {
+     "n": 636,
+     "match": 632
+    },
+    "COL": {
+     "n": 261,
+     "match": 260
+    },
+    "FGB": {
+     "n": 161,
+     "match": 161
+    },
+    "GIR": {
+     "n": 406,
+     "match": 400
+    },
+    "SLB": {
+     "n": 622,
+     "match": 622
+    },
+    "WAL": {
+     "n": 7,
+     "match": 7
+    }
+   },
+   "product_total": "35531.04",
+   "expected_total": "35526.90"
+  }
+ },
+ "private_detail": "/home/syou/backups/formwork-cad/completion-condition-1/compare-detail-condition1-gifu-result.json",
+ "note": "部材別の値・名前は顧客のデータなので非公開の private_detail にだけ置く。ここは件数・合計・時間だけ。",
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-12T02:58:38.346764+00:00",
+  "note": "down の出力の写し（down の後に compare で記録を作り直したため）"
+ },
+ "note_hand_calc": "期待値は読み 5・6 と足し戻しの二重計上の直しを入れた手計算（hc-d90de039-rahmen-ew.json・2026-11-12 12:4x）"
+}
