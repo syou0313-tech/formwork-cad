@@ -2,6 +2,8 @@
 
 構造図の描き方（設計事務所・図面ごとの癖）と、ソフトの扱いを 1 か所にまとめた一覧（計画の追記 8・2026-11-12）。今までコードのあちこちにあったもの。
 
+**番号つきの一覧の正本はコード**（`backend/src/services/drawing_conventions.py`）。見張り・質問・貯めた答えは、この番号でつながる。この文書は人が読む写しで、番号と描き方の文がずれると試験（`backend/tests/test_drawing_conventions.py`）が落ちる。新しく分かった描き方は、コードに番号を足してからここに足す。番号は使い回さない。
+
 - **新しく分かった描き方はここに足す**（`AGENTS.md` の入口）。扱いが無いものは「扱い無し」と書き、見張りの計画で見張りか質問を付ける。
 - 1 件ごとに: 描き方／見分け方（コードの場所）／既定／人に聞くか／試験／棚の案件／状態。コードの場所は関数・定数の名前で書く（行番号はずれる）。
 - 「棚の案件」は答えの棚（`docs/verification/answer-shelf/`・計画の追記 8 の b）で確かめる案件。棚ができるまでは、確かめた記録の場所を書く。
@@ -11,7 +13,7 @@
 | # | 描き方 | 見分け方（コードの場所） | 既定 | 人に聞くか | 試験 | 状態 |
 |---|---|---|---|---|---|---|
 | 1 | 頁の役割と階は図名に書かれる（「2 階伏図」「柱リスト」など） | `drawing_text_reading.py` の頁の役割（伏図・断面リスト・柱の符号の図・断面・詳細・表紙や注記・その他の 7 種類）と `title_floors` | 図名で決まらない頁は AI に分けさせる。図名に階が複数あると確かさを下げる | 取込の手順の画面で人が直せる | `test_drawing_text_reading.py` | 扱いあり |
-| 2 | 階の高さは注記に「2FL=1FL+5,000」の形で書かれる | `drawing_text_reading.py`（注記の読取）、`calculation_tasks.py`（取込の手順の初期値） | 1FL＝0 からたどる。たどれない階は空のまま | 取込の手順の画面の初期値として見せる | `test_drawing_text_reading.py` | 扱いあり |
+| 2 | 階の高さは注記に「2FL=1FL+5,000」の形で書かれる | `drawing_text_reading.py` の `level_notes`・`floor_elevations`、`calculation_tasks.py`（取込の手順の初期値） | 1FL＝0 からたどる。たどれない階は空のまま | 取込の手順の画面の初期値として見せる | `test_drawing_text_reading.py` | 扱いあり |
 | 3 | 伏図の注記に既定が書かれる（「特記なき限りスラブは S15」「壁は W18」・梁の天端） | `drawing_text_reading.py` の `plan_notes` | 同じ決まりが 2 通りに書かれていたら使わない。数でない決まりは使わない | 聞かない | `test_drawing_text_reading.py` | 扱いあり |
 | 4 | 括弧つきの梁の符号（【】・<>）は梁の天端が違うことを表す | `drawing_text_reading.py` の `beam_top_for`・`beam_top_is_special`、`label_anchored_extraction_service.py` で当てる | 数で書かれていれば当てる。数でなければ未解決（`level.special`） | 人が天端を入れる | `test_drawing_text_reading.py`・`test_label_anchored_extraction.py` | 扱いあり |
 | 5 | 柱の符号は柱芯線図（柱の符号の図）に通り芯の交点ごとに書かれる | `drawing_text_reading.py` の `read_column_key`、`batch_import_service.py` | 食い違い・割り当ての無い符号を知らせる（`W_COLUMN_KEY_PARTIAL`） | 知らせるだけ | `test_drawing_text_reading.py` | 扱いあり |

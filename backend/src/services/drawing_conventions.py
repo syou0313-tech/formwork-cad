@@ -1,0 +1,71 @@
+"""図面の描き方の知識（番号つきの一覧・計画の追記 8 の c と変更 3・2026-11-12）。
+
+設計事務所・図面ごとの描き方の癖と、ソフトの扱いを番号で持つ。見張り・質問・貯めた答えは、この番号でつながる
+（同じ描き方を同じ番号で呼ぶ）。
+
+- `docs/DRAWING_CONVENTIONS.md` はこの一覧の写し（人が読む表）。番号と描き方の文がずれると試験
+  （tests/test_drawing_conventions.py）が落ちる。
+- 新しく分かった描き方は、ここに番号を足してから文書に足す。番号は使い回さない（扱いを消しても欠番にする）。
+- `handled` は、ソフトに扱いがあるか。扱いが無いもの（False）は、見張りの計画で見張りか質問を付ける。
+- `code` は見分ける所（`モジュール.名前`、クラスの中は `モジュール.クラス.名前`。src.services の下）。試験で、名前が実在することを確かめる。
+- 顧客名・案件名・建物名は書かない（`found_in` は案件の種類だけ）。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class DrawingConvention:
+    number: int
+    title: str
+    handled: bool
+    code: tuple[str, ...]
+    tests: tuple[str, ...]
+    found_in: str | None = None
+
+
+CONVENTIONS: tuple[DrawingConvention, ...] = (
+    DrawingConvention(1, "頁の役割と階は図名に書かれる（「2 階伏図」「柱リスト」など）", True,
+                      ("drawing_text_reading.title_floors",), ("test_drawing_text_reading.py",)),
+    DrawingConvention(2, "階の高さは注記に「2FL=1FL+5,000」の形で書かれる", True,
+                      ("drawing_text_reading.level_notes", "drawing_text_reading.floor_elevations"),
+                      ("test_drawing_text_reading.py",)),
+    DrawingConvention(3, "伏図の注記に既定が書かれる（「特記なき限りスラブは S15」「壁は W18」・梁の天端）", True,
+                      ("drawing_text_reading.plan_notes",), ("test_drawing_text_reading.py",)),
+    DrawingConvention(4, "括弧つきの梁の符号（【】・<>）は梁の天端が違うことを表す", True,
+                      ("drawing_text_reading.beam_top_for", "drawing_text_reading.beam_top_is_special"),
+                      ("test_drawing_text_reading.py", "test_label_anchored_extraction.py")),
+    DrawingConvention(5, "柱の符号は柱芯線図（柱の符号の図）に通り芯の交点ごとに書かれる", True,
+                      ("drawing_text_reading.read_column_key",), ("test_drawing_text_reading.py",)),
+    DrawingConvention(6, "伏図の柱・壁の描き方が 2 通り（その階の床から上に立つ柱・壁を描く＝above／"
+                         "その階の床を支える 1 つ下の階の柱・壁を描く見下げ図＝below）", True,
+                      ("plan_vertical_members.SETTING_KEY",),
+                      ("test_plan_vertical_members.py", "test_import_batch_pages.py")),
+    DrawingConvention(7, "鉄骨の符号（S・SC など）は型枠の対象外", True,
+                      ("label_anchored_extraction_service.LabelAnchoredExtractionService.candidate_labels",), ("test_label_anchored_extraction.py",)),
+    DrawingConvention(8, "符号の一覧（断面リスト）があれば、伏図の符号から部材を作れる", True,
+                      ("label_anchored_extraction_service.LabelAnchoredExtractionService.applicable",
+                       "label_anchored_extraction_service._DEFAULT_LEVEL"),
+                      ("test_label_anchored_extraction.py",)),
+    DrawingConvention(9, "床板は梁で囲まれた区画ごとに描かれ、吹抜けは言葉で書かれる", True,
+                      ("slab_bays.find_bays", "label_anchored_extraction_service._VOID_TEXT"), ("test_slab_bays.py",)),
+    DrawingConvention(10, "符号の一覧にある符号のうち、伏図で部材にならないものがある", True,
+                      ("unplaced_labels",), ("test_unplaced_labels.py", "test_reading_review_unplaced_api.py")),
+    DrawingConvention(11, "階ごとに図面の原点がずれる", True,
+                      ("floor_origin_alignment",), ("test_floor_origin_alignment.py",)),
+    DrawingConvention(12, "型枠の区分（フェローデッキ・断熱兼用・打放）は、範囲図や特記の言葉で示される", True,
+                      ("face_classes",), ("test_face_classes.py", "test_face_classes_api.py", "test_face_class_breakdown.py")),
+    DrawingConvention(13, "1 階の床を支える梁が基礎伏図に描かれる（1 階伏図では区画が閉じない）", False,
+                      (), (), found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(14, "地上の壁・階段・パラペット・立上りは意匠図に描かれる（構造図だけでは無い）", False,
+                      (), (), found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(15, "記号 FS の床板は耐圧盤（＝底盤）（「耐圧版下部は地盤改良」などの注記）", True,
+                      ("calculation_constants.BASE_SLAB_POLICY",), ("test_base_slab_order.py",),
+                      found_in="壁の多い排水処理棟の照合"),
+    DrawingConvention(16, "AI が読んだ位置が 0.5mm ずれる（同じ線上の壁と梁、柱と梁の端）", True,
+                      ("calculation_constants.CONTACT_PROBE_M",), ("test_contact_probe.py",),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
+)
+
+BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

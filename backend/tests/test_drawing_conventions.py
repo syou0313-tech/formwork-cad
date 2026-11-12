@@ -1,0 +1,61 @@
+"""描き方の知識の一覧（コード）と文書のずれを防ぐ（計画の追記 8 の変更 3・2026-11-12）。
+
+正本は src/services/drawing_conventions.py の番号つきの一覧。docs/DRAWING_CONVENTIONS.md は人が読む写し。
+見張り・質問・貯めた答えは同じ番号でつながるので、番号と描き方の文がずれないようにする。
+"""
+import importlib
+import re
+from pathlib import Path
+
+import pytest
+
+from src.services.drawing_conventions import BY_NUMBER, CONVENTIONS
+
+# リポジトリでは backend/tests/ の 2 つ上、手元の CI と同じ手順の道具では /app/tests の 2 つ上（/docs を読み取り専用で見せる）
+DOC = Path(__file__).resolve().parents[2] / "docs" / "DRAWING_CONVENTIONS.md"
+TESTS = Path(__file__).resolve().parent
+
+
+def _document_rows() -> dict[int, str]:
+    rows = {}
+    for line in DOC.read_text(encoding="utf-8").splitlines():
+        match = re.match(r"^\| (\d+) \| ([^|]+?) \|", line)
+        if match:
+            rows[int(match.group(1))] = match.group(2).replace("**", "").strip()
+    return rows
+
+
+def test_numbers_are_unique_and_in_order():
+    numbers = [item.number for item in CONVENTIONS]
+    assert len(numbers) == len(set(numbers)) == len(BY_NUMBER)
+    assert numbers == sorted(numbers)
+
+
+@pytest.mark.skipif(not DOC.exists(), reason="docs が無い環境（公開中の dev のコンテナ）。CI と手元の CI と同じ手順では読む")
+def test_document_lists_the_same_numbers_and_titles():
+    assert _document_rows() == {item.number: item.title for item in CONVENTIONS}
+
+
+def test_code_references_exist():
+    """見分ける所（モジュール.名前）が実在する。消したり名前を変えたりしたら、一覧も直す"""
+    for item in CONVENTIONS:
+        for reference in item.code:
+            module_name, *names = reference.split(".")
+            target = importlib.import_module(f"src.services.{module_name}")
+            for name in names:  # クラスの中の名前（モジュール.クラス.名前）もたどる
+                assert hasattr(target, name), (item.number, reference)
+                target = getattr(target, name)
+
+
+def test_named_tests_exist():
+    for item in CONVENTIONS:
+        for test_file in item.tests:
+            assert (TESTS / test_file).exists(), (item.number, test_file)
+
+
+def test_unhandled_conventions_are_marked_and_have_no_code():
+    """扱いが無い描き方（見張りの計画で見張りか質問を付ける）は、見分ける所を持たない"""
+    unhandled = [item for item in CONVENTIONS if not item.handled]
+    assert unhandled, "扱い無しの描き方が 0 件になったら、この試験の前提を見直す"
+    assert all(not item.code and not item.tests for item in unhandled)
+

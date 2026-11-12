@@ -96,7 +96,10 @@ def main():
                   f"pytest tests/ -v --tb=short -x --junitxml=/proof/ci-{LABEL}-junit.xml")
         cmd = ["docker", "run", "--rm", "--pull", "never", "--name", test, "--network", network,
                "--mount", f"type=bind,source={source},target=/app",
-               "--mount", f"type=bind,source={OUT},target=/proof", "--workdir", "/app"]
+               "--mount", f"type=bind,source={OUT},target=/proof",
+               # CI はリポジトリ全体を取り出す。試験が読む文書（描き方の知識の写し）だけを同じ相対の位置に見せる
+               "--mount", f"type=bind,source={ROOT / 'docs' / 'DRAWING_CONVENTIONS.md'},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               "--workdir", "/app"]
         for value in env:
             cmd += ["-e", value]
         cmd += ["--entrypoint", "sh", IMAGE, "-c", script]

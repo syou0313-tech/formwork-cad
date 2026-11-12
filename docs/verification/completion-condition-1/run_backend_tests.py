@@ -99,7 +99,10 @@ def main():
                '--read-only', '--tmpfs', '/tmp', '--tmpfs', '/app/uploads',
                '--mount', f'type=bind,source={frozen},target=/app,readonly',
                '--mount', f'type=bind,source={repo_contract},target=/repo,readonly',
-               '--mount', f'type=bind,source={OUT},target=/proof', '--workdir', '/app']
+               '--mount', f'type=bind,source={OUT},target=/proof',
+               # 試験が読む文書（描き方の知識の写し）を、リポジトリと同じ相対の位置に見せる
+               '--mount', f"type=bind,source={ROOT / 'docs' / 'DRAWING_CONVENTIONS.md'},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               '--workdir', '/app']
         for value in (f'DATABASE_URL=postgresql+asyncpg://postgres:synthetic-only@{db_name}:5432/formwork_test_candidate',
                       'REDIS_URL=redis://127.0.0.1:6379/0', 'UPLOAD_DIR=/app/uploads', 'DEBUG=true',
                       'JWT_SECRET_KEY=synthetic-isolated-candidate-testing-only',

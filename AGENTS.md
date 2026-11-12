@@ -59,6 +59,7 @@
 - Backend: `docker compose -f docker-compose.dev.yml exec backend pytest tests/<対象>`（ホストに venv 無し）。conftest は DATABASE_URL の `formwork`→`formwork_test` を使い関数ごとに create_all/drop_all、advisory lock で同時1プロセス。中断した pytest が lock を残すと次が無言で待つ（最大30分）。全件は隔離で約 30 分（ほかの重い処理と同時なら約 50 分。直近記録 2026-11-11: 4,885 passed / 3 skipped。隔離 DB では実案件の基準比較・Redis 接続・取込の専用 DB の 3 件が skip）。
 - Frontend（`frontend/` で・Node 22）: `npm test -- --run <対象>`、型検査 `npx next typegen && npx tsc --noEmit`、`npm run lint`、`npm run build`。CI と同順。
 - 数量変更は独立期待値との部材別一致、取込・再計算は HTTP API→Celery worker 経路（`python -c` 直叩きは完了条件にしない）、帳票は Excel/PDF を実出力して確認。
+- **読取・計算・見張りを変えた時は、答えの棚を流す**（`docs/verification/answer-shelf/`・計画の追記 8）。計算の決まりを変えた時は全部の再計算（岐阜で約 36 分）、それ以外は計算後の DB の写しに見張りと比べだけを当てる速い流し方。顧客の図面は CI で流せないので、CI では顧客の図面を使わない「わざと抜く試験」（部材や頁を抜いて見張りが気づくか）で見張りを守る。
 - UI: CAD 画面 `/projects/<id>`（底受けタブ・入力確認・取込監視）と `/admin` を 1366×900 と 1920×900 で実画面確認（1440 幅の折返しは既知）。page error 0・意図しない書込要求 0。
 - 図面の読取を変えた時は、実際の AI で読ませて正解の一覧と突き合わせる（`docs/verification/2026-11-11-real-reading/` の `live_stack.py`・`read_trial.py`・`reading_key.py`・`schedule_key.py`。正解は PDF の文字から作り、製品のコードを使わない）。図面のページ画像が外部の AI へ送られ、費用が発生する（伏図 1 枚 約 3 米ドル）。送ってよいと判断された図面だけを使い、隔離環境で行う。
 - Playwright E2E（`frontend/e2e/` 5 spec）は CI 対象外で、近況の完了条件に含まれていない。
