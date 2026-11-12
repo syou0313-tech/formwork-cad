@@ -41,7 +41,10 @@ DUMP = Path(os.environ.get("FWC1_DUMP")
 PRIVATE = Path("/home/syou/backups/formwork-cad/completion-condition-1")
 SCRATCH = Path(os.environ.get("FWC1_SCRATCH") or "/home/syou/.claude/jobs/0c6cba2a/tmp/fwc1")
 STATE = SCRATCH / "state.json"
-RESULT = HERE / "condition1-result.json"
+# 岐阜薬科大学（試用の取込の退避）は別の記録へ（反映の道具が読む condition1-result.json を上書きしない）
+RESULT = Path(os.environ.get("FWC1_RESULT") or HERE / "condition1-result.json")
+DETAIL_NAME = ("compare-detail.json" if RESULT.name == "condition1-result.json"
+               else f"compare-detail-{RESULT.stem}.json")
 IMAGE = "formwork-cad-backend:constraints-check-20261110"
 DB_IMAGE = "postgis/postgis:17-3.5"
 REDIS_IMAGE = "redis:7-alpine"
@@ -54,6 +57,9 @@ PUBLIC = sorted(["formwork-db-dev", "formwork-redis-dev", "formwork-backend-dev"
 P = {
     "45e3180f": "45e3180f-0de0-46a4-9c49-8ee8b5026b5d",  # 基準の 157 部材
     "462a2e57": "462a2e57-3bba-4295-b062-b3ea33d8a704",  # 壁の多い排水処理棟（49 部材）
+    # 岐阜薬科大学の構造図一式を試用の隔離環境で読み取った結果（2,093 部材）。公開 DB には無く、
+    # 試用の退避 intake-20261111/trial-j/stack-j-db-after-answer-check-2.sql.gz にある（FWC1_DUMP で渡す）
+    "d90de039": "d90de039-d6ae-4a39-98f6-613a1f4a38f0",
 }
 OPTION_KEYS = ("structure_type", "same_type_order", "foundation_beam_column", "cross_floor_contacts")
 # 図面で耐圧盤（FS40A・FS30A・FS50）と書かれた床板。id だけを書く（名前は顧客のデータ）
@@ -64,11 +70,13 @@ VARIANTS = {
     "wall_base": {"462a2e57": {"structure_type": "wall"}},
     # 退避にある全部の案件を、それぞれの設定のまま再計算する（直す前と後の版で数量が変わらないことの確かめ）
     "regression": "ALL",
+    "gifu": {"d90de039": None},  # 設定を書かない（案件の設定は既定のまま＝ラーメン構造・東西が先・柱を通す）
 }
 HANDCALC = {  # (variant, 案件) → 非公開の手計算の出力
     ("default", "45e3180f"): "hc-45e3180f-rahmen-ew.json",
     ("default", "462a2e57"): "hc-462a2e57-rahmen-ew.json",
     ("wall_base", "462a2e57"): "hc-462a2e57-wall-base-ew.json",
+    ("gifu", "d90de039"): "hc-d90de039-rahmen-ew.json",
 }
 SNAPSHOT_SQL = """
 select coalesce(json_agg(t), '[]'::json) from (
@@ -446,7 +454,8 @@ def compare():
     detail, summary = [], {}
     for (variant, short), name in HANDCALC.items():
         product_file = PRIVATE / f"product-{variant}.json"
-        if not product_file.exists():
+        # この隔離環境で流した設定だけを比べる（別の退避で流した設定の値を混ぜない）
+        if not product_file.exists() or variant not in state.get("runs", {}):
             continue
         product = {r["id"]: r for r in json.loads(product_file.read_text())["rows"]}
         hand = json.loads((PRIVATE / name).read_text())
@@ -479,12 +488,12 @@ def compare():
     for s in summary.values():
         s["product_total"] = str(s["product_total"])
         s["expected_total"] = str(s["expected_total"])
-    write_private(PRIVATE / "compare-detail.json", dict(detail=detail, summary=summary))
+    write_private(PRIVATE / DETAIL_NAME, dict(detail=detail, summary=summary))
     result = dict(generated_at_utc=now(), commit=state.get("commit"), backend_tree=state.get("backend_tree"),
                   source_digest=state.get("source_digest"), dump_sha256=state.get("dump_sha256"),
                   alembic=state.get("alembic_after_entrypoint"), image_ids=state.get("image_ids"),
                   runs=state.get("runs"), summary=summary,
-                  private_detail=str(PRIVATE / "compare-detail.json"),
+                  private_detail=str(PRIVATE / DETAIL_NAME),
                   note="部材別の値・名前は顧客のデータなので非公開の private_detail にだけ置く。ここは件数・合計・時間だけ。")
     RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps(summary, ensure_ascii=False, indent=1))

@@ -13,11 +13,15 @@
                     基礎柱は底盤の厚みを通るので、底盤は柱のあと）
                   （第1章第2節: 壁式構造の小梁は「壁又は壁梁に接する横架材の内法部分」、
                     床板は「壁、壁梁等に接する水平材の内法部分」。壁は基礎上面からの垂直材）
+    基礎梁と柱の取り合い（案件の設定・既定は柱を通す）: 基礎柱は「独立基礎上面から基礎梁上面まで」で基礎梁の高さを
+    通り、基礎梁は「基礎間、基礎梁間又は柱間をつなぐ横架材の内法部分」（第1章第2節）なので、柱を基礎梁のさきの部分に
+    する（独立基礎のあと）。--fgb-column beam_through は基礎梁を先にする（2026-11-11 までの扱い）。
     底盤＝底面の扱いが「底盤」（'base'）の床板（基礎の区分 (1)4)）。「計上しない」（'exclude'）は底面を外すだけで
     順序は床板のまま。同じ種類どうしは東西に長いものが先
     （設定で南北が先）、次に南、西、下。空間の 1 点は、その点を含む箱のうち順序が最も早い部材のもの（内法）。
   測る面
     柱 側面 4 面／梁 側面 2 面＋底面＋空いた端／壁 側面 2 面＋空いた端／床板 底面だけ（外周の厚みは拾わない）
+    基礎梁 側面 2 面＋空いた端（(1)3)②「側面の面積」）。底面は、底面の扱いが「計上する」（'include'）の時だけ
     底盤と「計上しない」の床板 底面を拾わない（底盤は傾斜部分だけ＝箱なので 0）。上面は拾わない。
   面の格子
     面を全部材の境界で格子に切り、格子ごとに内側の点と外側の点を見る。
@@ -28,6 +32,8 @@
       （判断 3「梁・基礎と重なる範囲は常に底面から除きます」。柱の中でも梁の形の中なら除く）。
     さきの部分の面で面積によらず引く接続（梁の側面×床板、同一幅の柱と梁、基礎梁×底盤、
       壁式構造の壁の側面×床板）は、あとの部分が実際に接している所（外側の点の持ち主が相手）だけを引く。
+      基礎梁の側面×床板は、梁と床板と同じ（2026-11-07 の判断「基礎梁と床板は梁と床板と同じ扱い」）。
+      柱を通す時は、同一幅の柱と基礎梁も「同一幅の柱と梁等」として面積によらず引く。
       壁式構造の壁と床板の接続は、底盤には当てない（底盤は床板ではない。1.0㎡ の判定）。
     これ以外の接続は、1 か所＝測る面×相手の部材とし、相手の入力の形（箱）で測った面積が 1.0㎡ を超えたら
       その範囲を引く（部材の順序に関係なく判定）。引く範囲は和集合（重なりは一度だけ）。
@@ -39,7 +45,9 @@
   丸め: 部材ごとに 0.01㎡（四捨五入）。
 
 使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
+                                        [--fgb-column column_through|beam_through]
                                         [--types WAL,SLB,...] [--samefloor] [--precision mm|exact]
+削除済みの部材（is_deleted）は相手にも数える対象にもしない。
 """
 import argparse
 import json
@@ -53,6 +61,7 @@ ONE = D("1.0")
 BEAMS = ("GIR", "BEM")
 FOUND = ("FND", "FGB")
 PRECISION = "mm"  # mm＝寸法・階の高さは 1mm、位置は 0.5mm で測る（README の判断）。exact＝入力の値のまま（比較用）
+COLUMN_THROUGH = True  # 基礎梁と柱の取り合い: 柱を通す（既定）。False＝基礎梁を通す
 
 
 def q(v):
@@ -97,6 +106,7 @@ class Mem:
         self.valid = w > 0 and d > 0 and h > 0
         self.long_axis = 0 if w >= d else 1
         policy = row.get("bottom_face_policy")
+        self.policy = policy
         # 底面の型枠を計上しない床板（人の「計上しない」と「底盤」）。底盤だけが区分の順序で基礎になる
         self.bottom_excluded = self.type in ("SLB", "SLA") and policy in ("exclude", "base")
         self.base = self.type in ("SLB", "SLA") and policy == "base"
@@ -109,6 +119,8 @@ class Mem:
 
 
 def rank(m, structure):
+    if COLUMN_THROUGH and m.type == "COL":
+        return D("0.5")  # 柱を通す: 独立基礎のあと・基礎梁より先（ほかの種類との先後は変わらない）
     # 底盤は基礎の区分（(1)4)）。基礎柱は「独立基礎上面から基礎梁上面まで」で底盤の厚みを通り、底盤は柱の分を
     # 欠除しない（(1)4)①）ので柱のあと。梁・床板より先。壁式構造の壁は「基礎上面から」（第1章第2節(5)）なので壁より先
     if structure == "wall":
@@ -141,6 +153,11 @@ def faces_of(m):
         return [(ta, "lo", "side"), (ta, "hi", "side"), (la, "lo", "end"), (la, "hi", "end")]
     if m.type in ("SLB", "SLA"):
         return [] if m.bottom_excluded else [(2, "lo", "bottom")]
+    if m.type == "FGB":
+        la = m.long_axis
+        sa = 1 - la
+        bottom = [(2, "lo", "bottom")] if m.policy == "include" else []
+        return [(sa, "lo", "side"), (sa, "hi", "side")] + bottom + [(la, "lo", "end"), (la, "hi", "end")]
     raise ValueError(f"この手計算は {m.type} を扱わない")
 
 
@@ -148,11 +165,11 @@ def always(m, kind, o, structure, axis):
     """面積によらず引く接続か（通則(2)2) の前段）"""
     if o is None:
         return False
-    if m.type in BEAMS and kind == "side" and o.type == "SLB" and not o.base:
-        return True  # 梁と床板（梁がさき）。底盤は床板ではないので 1.0㎡ の判定
+    if (m.type in BEAMS or m.type == "FGB") and kind == "side" and o.type == "SLB" and not o.base:
+        return True  # 梁と床板（梁がさき）。基礎梁と床板も同じ（11-07）。底盤は床板ではないので大梁・小梁は 1.0㎡ の判定
     if m.type == "SLB" and kind == "bottom" and (o.type in BEAMS or o.type in FOUND):
         return True  # 床板＝梁等に接する内法。梁・基礎の上は底面にならない
-    if m.type == "COL" and kind == "side" and o.type in BEAMS:
+    if m.type == "COL" and kind == "side" and (o.type in BEAMS or (COLUMN_THROUGH and o.type == "FGB")):
         u = 1 - axis  # 柱の面の水平方向
         return (o.hi[u] - o.lo[u]) == (m.hi[u] - m.lo[u])  # 同一幅の柱と梁
     if m.type == "FGB" and kind == "side" and o.base:
@@ -262,7 +279,7 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
         by_project.setdefault(r.get("project_id"), []).append(r)
     out = []
     for pid, prow in by_project.items():
-        mems = [Mem(r) for r in prow]
+        mems = [Mem(r) for r in prow if not r.get("is_deleted")]
         valid = [m for m in mems if m.valid]
         keyf = lambda o: order_key(o, structure, same_type_order)  # noqa: E731
         for m in mems:
@@ -291,15 +308,17 @@ def main():
     ap.add_argument("--types", default="")
     ap.add_argument("--samefloor", action="store_true")
     ap.add_argument("--precision", default="mm", choices=("mm", "exact"))
+    ap.add_argument("--fgb-column", default="column_through", choices=("column_through", "beam_through"))
     a = ap.parse_args()
-    global PRECISION
+    global PRECISION, COLUMN_THROUGH
     PRECISION = a.precision
+    COLUMN_THROUGH = a.fgb_column == "column_through"
     rows = json.load(open(a.rows))
     types = tuple(t for t in a.types.split(",") if t) or None
     res = run(rows, a.structure, a.order, types, a.samefloor)
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
-                   "precision": a.precision, "members": res}, fh, ensure_ascii=False, indent=1)
+                   "precision": a.precision, "fgb_column": a.fgb_column, "members": res}, fh, ensure_ascii=False, indent=1)
     print(a.out, len(res))
 
 
