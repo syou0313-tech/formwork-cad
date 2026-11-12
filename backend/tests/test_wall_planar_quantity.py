@@ -252,11 +252,13 @@ async def test_cavity_normal_and_contact_are_invariant_under_floor_translation(a
                 ST_Z(outward_normal),contact) contact_area FROM calculated
         WHERE ST_XMin(face_geom)=3 AND ST_XMax(face_geom)=3
     """), {'z': elevation})).one()
-    # 右側の空洞面は-Xが外向き。柱は空洞側へ1mm押した領域にだけある。
+    # 右側の空洞面は-Xが外向き。柱は空洞側へ押した（0.25mm・2026-11-12 まで 1mm）領域にだけある。
+    # SFCGAL の 3D の交わりは三角形に分けて面積を足すので、0.25mm の押し出しで 0.199975 と 2.5e-5㎡ 小さく出る
+    # （高速の経路との差の記録 1.76e-5㎡ と同じ種類の誤差。数量は 0.01㎡ で丸める）
     assert value.nx == pytest.approx(-1)
     assert value.nz == pytest.approx(0)
     assert value.face_area == pytest.approx(.4)
-    assert value.contact_area == pytest.approx(.2)
+    assert value.contact_area == pytest.approx(.2, abs=1e-4)
 
 
 async def test_concave_ring_normal_follows_whole_exterior_orientation(async_db_session):

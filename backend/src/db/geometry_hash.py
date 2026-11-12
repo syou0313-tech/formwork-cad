@@ -12,8 +12,11 @@ from decimal import ROUND_HALF_UP, Decimal
 # v14（2026-11-11）: 区分の順序を案件の設定で決める。基礎梁と柱は既定で柱を通す（基礎梁は柱の面から
 # 面まで・同じ幅の基礎梁と柱の接続は柱で面積によらず引く）。壁式構造を選ぶと 基礎→壁→小梁→床板 の順で、
 # 壁と床板の接続部を面積によらず引く。既定が変わったので保存済みの hash をすべて外す。
+# v15（2026-11-12・計画の追記 7）: 接続を見る押し出しを 1mm から 0.25mm（座標の格子 0.5mm の半分）にし、0.5mm の
+# 重なりも接続として拾う。梁と床板の接続を床の外形の帯で測る時は、床板を切る先の部材が梁の面のすぐ外を占める所を
+# 帯から除く。導出の規則が変わったので保存済みの hash をすべて外す（公開中の案件の数量の変化の見込みは 0）。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v14-member-order-options-column-through"
+    "geometry-v15-contact-probe-quarter-mm-slab-band"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

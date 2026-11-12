@@ -162,6 +162,33 @@ async def test_slab_cut_by_another_beam_deducts_only_the_remaining_band(
                    for i in scope["issues"])
 
 
+# 2026-11-12（計画の追記 7 の確認 I・岐阜薬科大学の B1×PG1A×S18A と同じ形）: 床板の梁にかかる所が全部、直交する
+# 梁に切られていて、床板が梁の面に届いていない時は、床の外形の帯で引かない（梁どうしの接続で 1.0㎡ の判定）。
+#   大梁 B（東西）x 0..6 / y 0..0.5 / z 0..1、直交する大梁 P（南北）x -0.325..0.325 / y -5..0.25 / z 0..1、
+#   床板 S x -3..0.3 / y -3..0.25 / z 0.82..1（梁 B に 0.25 入る。梁 B にかかる x 0..0.3 は P の中）。
+#   同じ種類は東西が先: B が先で P は B に切られる。P は床板 S より先で、S の x -0.325..0.3 を切る。
+#   梁 B: 底 6×0.5=3.0、側面 6×1=6 が 2 面（-y の面の P の接続 0.325×1 と S の接続 0.3×0.18 は 1.0㎡ 以下で
+#   引かない）、西の端 0.5×1 のうち P に接する 0.25×1 は拾わず 0.25、東の端 0.5 → 15.75
+#   （直す前は床の外形の帯 0.3×0.18=0.054 を面積によらず引いて 15.70）
+async def test_slab_fully_cut_by_a_crossing_beam_does_not_use_the_outline_band(
+    async_db_session, contact_project,
+):
+    project, floor = contact_project
+    beam = _member(floor, "GIR", 6, .5, 1, 3, .25, .5)
+    crossing = _member(floor, "GIR", .65, 5.25, 1, 0, -2.375, .5)
+    slab = _member(floor, "SLB", 3.3, 3.25, .18, -1.35, -1.375, .91)
+    areas, breakdown = await _calculate(async_db_session, project, [beam, crossing, slab])
+    assert areas[beam.id] == 15.75
+    bd = breakdown[str(beam.id)]
+    assert bd["undetermined_contacts"] == 0
+    assert not any(c["other_id"] == str(slab.id) and c["deducted"]
+                   and c.get("deduction_rule") != "mlit_edge_contact" for c in bd["contacts"])
+    await Spatial.calculate_formwork_areas(async_db_session, project.id)
+    scope = await project_calculation_scope(async_db_session, project)
+    assert not any(i["member_id"] == str(beam.id) and i["code"] == "UNDETERMINED_CONTACT"
+                   for i in scope["issues"])
+
+
 async def test_internal_column_notch_deducts_only_original_beam_long_face(
     async_db_session, contact_project,
 ):

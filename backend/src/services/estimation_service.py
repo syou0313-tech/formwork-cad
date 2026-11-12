@@ -37,6 +37,7 @@ from src.services.calculation_constants import (
     BASE_SLAB_POLICY,
     BOTTOM_FACE_EXCLUDED_POLICIES,
     CONNECTION_THRESHOLD,
+    CONTACT_PROBE_M,
     FOUNDATION_BEAM_COLUMN_THROUGH,
     HYBRID_B_TYPES,
     OPENING_AWARE_TYPES,
@@ -92,7 +93,7 @@ def _exceeds_connection_threshold(area: float) -> bool:
 
 # B 式の接触の候補と同じ。階段は箱でしか形を持たないので相手にしない。特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない
 _NOT_CONNECTION_TYPES = frozenset(SPECIAL_TYPES) | {"OPN", "OTH", "STR"}
-_CONTACT_NUDGE = 0.001  # 面を法線方向へ 1mm 押し込む（B 式の fast_contact_area と同じ）
+_CONTACT_NUDGE = CONTACT_PROBE_M  # 面を法線方向へ 0.25mm 押し込む（B 式の fast_contact_area と同じ値・2026-11-12）
 _EPS = 1e-9
 
 

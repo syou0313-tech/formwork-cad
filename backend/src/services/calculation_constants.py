@@ -56,6 +56,12 @@ def opening_deduction_area(width, height, area=None) -> float:
         return float(area)
     return float(width or 0) * float(height or 0)
 CONNECTION_THRESHOLD = 1.0          # m² - 1.0m²以下の接続部は控除しない
+# 接続（接している）かを見る時に、面を外へ押し出す長さ（m）。立体の座標は 0.5mm の格子にそろえてある
+# （spatial_queries.generated_solid_sql）ので、格子の半分にすると、ぴったり接する面（0）と 0.5mm の重なり・
+# すき間を取り違えない（2026-11-12・計画の追記 7 の確認 H）。1mm だった時は、相手が面を 0.5mm 越えて重なる時に
+# 接続を拾わず、重なった相手の薄い部分の面と同じ位置の型枠を 2 回数えていた（岐阜薬科大学の照合）。
+# 積算式 A（estimation_service）と幾何 B（spatial_queries）が同じ値を使う。
+CONTACT_PROBE_M = 0.00025
 
 # 帳票に印字する小口の扱い。案件ごとの選択は廃止した（基準 第4編第2章第2節 (3)2)、(4)2)、(5)2)）。
 # 帳票は calculation_rule_notes(settings) を通して、案件の積算の設定と一緒に印字する。

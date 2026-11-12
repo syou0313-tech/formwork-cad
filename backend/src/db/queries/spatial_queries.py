@@ -51,6 +51,7 @@ from src.services.calculation_constants import (
     BASE_SLAB_TYPES,
     BOTTOM_FACE_EXCLUDED_POLICIES,
     COLUMN_THROUGH_ORDER,
+    CONTACT_PROBE_M,
     NO_SUBTRACTION_PAIRS,
     ORDER_KIND_PRIORITY_MAP,
     PRIORITY_MAP,
@@ -640,8 +641,8 @@ WALL_SLAB_RULES = ('mlit_wall_slab_first', 'mlit_wall_slab_inner')
 def member_order_kind_sql(alias: str) -> str:
     """区分の順序に使う区分の式（calculation_constants.member_order_kind と同じ規則・試験で全組を照合）。
 
-    alias は type と bottom_face_policy を持つ部材の行の別名。底盤の印の床板（SLB・SLA で底面の扱いが
-    'exclude'）は 'BSE'、ほかは部材の種類のまま（2026-11-12）。順序（減算・接続の先後・確定前の確認）は
+    alias は type と bottom_face_policy を持つ部材の行の別名。底盤の床板（SLB・SLA で底面の扱いが
+    'base'）は 'BSE'、ほかは部材の種類のまま（2026-11-12）。順序（減算・接続の先後・確定前の確認）は
     この式で比べ、面の規則は部材の種類（{alias}.type）で決める。
     """
     types = ", ".join(f"'{kind}'" for kind in BASE_SLAB_TYPES)
@@ -1714,12 +1715,14 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 """)
 
-CREATE_PLANAR_CONTACT_AREA_FUNC = text("""
+CREATE_PLANAR_CONTACT_AREA_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.safe_planar_contact_area(face geometry,nx float,ny float,nz float,other_solid geometry)
 RETURNS float AS $$
 DECLARE intersection geometry; patch geometry; area_value float; total float:=0;
 BEGIN
-    intersection:=ST_3DIntersection(ST_Translate(face,nx*.001,ny*.001,nz*.001),ST_MakeSolid(other_solid));
+    -- 面を外へ CONTACT_PROBE_M（0.25mm）押し出す（safe_contact_area・fast_contact_area と同じ・2026-11-12）
+    intersection:=ST_3DIntersection(ST_Translate(face,nx*{CONTACT_PROBE_M},ny*{CONTACT_PROBE_M},nz*{CONTACT_PROBE_M}),
+        ST_MakeSolid(other_solid));
     IF intersection IS NULL OR ST_IsEmpty(intersection) THEN RETURN 0; END IF;
     FOR patch IN SELECT d.geom FROM ST_Dump(intersection) d LOOP
         IF GeometryType(patch) IN ('POLYGON','TRIANGLE') THEN
@@ -1735,10 +1738,10 @@ $$ LANGUAGE plpgsql;
 
 # === Formwork Calculation v5.0（第2段: 積算基準補正層） ===
 # 面と隣接部材の「実接触面積」を SFCGAL で算出する。
-# 面を外向き法線方向に 1mm 押し込んでから上位部材ソリッドと 3D 交差を取ることで、
+# 面を外向き法線方向に CONTACT_PROBE_M（0.25mm・2026-11-12 まで 1mm）押し込んでから上位部材ソリッドと 3D 交差を取ることで、
 # 「面一(つらいち)接触」（体積重なりゼロ）でも接触領域が安定して得られる。
 # 失敗時は -1（判定不能マーカー）を返し、呼び出し側 Python で安全側（控除なし）に倒す。
-CREATE_CONTACT_AREA_FUNC = text("""
+CREATE_CONTACT_AREA_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.safe_contact_area(
     face_geom geometry,
     nx float, ny float, nz float,
@@ -1750,7 +1753,8 @@ DECLARE
     total float := 0;
     g geometry;
 BEGIN
-    nudged := ST_Translate(face_geom, nx * 0.001, ny * 0.001, nz * 0.001);
+    -- 面を外へ CONTACT_PROBE_M（0.25mm＝座標の格子 0.5mm の半分）押し出す（2026-11-12・計画の追記 7）
+    nudged := ST_Translate(face_geom, nx * {CONTACT_PROBE_M}, ny * {CONTACT_PROBE_M}, nz * {CONTACT_PROBE_M});
     inter := ST_3DIntersection(nudged, ST_MakeSolid(other_solid));
     IF inter IS NULL OR ST_IsEmpty(inter) THEN
         RETURN 0;
@@ -1772,7 +1776,7 @@ $$ LANGUAGE plpgsql;
 # ただし本アプリの部材ソリッドは GENERATE_POLYGONS(ST_MakeEnvelope) →
 # GENERATE_SOLIDS(ST_Extrude) で作るため **軸に平行な直方体** であり、
 # その面もまた **軸に平行な矩形** になる。この2条件が揃うとき、面を法線方向へ
-# 1mm 押し込んだ矩形と相手ソリッドの交差面積は
+# 0.25mm（CONTACT_PROBE_M・2026-11-12 まで 1mm）押し込んだ矩形と相手ソリッドの交差面積は
 #   「押し込んだ平面が相手の区間内にあるか」＋「残り2軸の区間の重なりの積」
 # で **厳密に** 決まる。3D ブーリアンを解く必要がない。
 #
@@ -2018,19 +2022,19 @@ END;
 $$ LANGUAGE plpgsql;
 """)
 
-CREATE_FAST_CONTACT_FUNC = text("""
+CREATE_FAST_CONTACT_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.fast_contact_area(
     face_geom geometry,
     nx float, ny float, nz float,
     other_solid geometry
 ) RETURNS float AS $$
 DECLARE
-    plane float;   -- 面を法線方向へ 1mm 押し込んだ位置（safe_contact_area の nudge と同値）
+    plane float;   -- 面を法線方向へ CONTACT_PROBE_M（0.25mm）押し込んだ位置（safe_contact_area の nudge と同値）
     d1 float;
     d2 float;
 BEGIN
     IF ABS(nx) > 0.999999 THEN
-        plane := ST_XMin(face_geom) + nx * 0.001;
+        plane := ST_XMin(face_geom) + nx * {CONTACT_PROBE_M};
         IF plane < ST_XMin(other_solid) OR plane > ST_XMax(other_solid) THEN
             RETURN 0;
         END IF;
@@ -2039,7 +2043,7 @@ BEGIN
         d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
             - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
     ELSIF ABS(ny) > 0.999999 THEN
-        plane := ST_YMin(face_geom) + ny * 0.001;
+        plane := ST_YMin(face_geom) + ny * {CONTACT_PROBE_M};
         IF plane < ST_YMin(other_solid) OR plane > ST_YMax(other_solid) THEN
             RETURN 0;
         END IF;
@@ -2048,7 +2052,7 @@ BEGIN
         d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
             - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
     ELSIF ABS(nz) > 0.999999 THEN
-        plane := ST_ZMin(face_geom) + nz * 0.001;
+        plane := ST_ZMin(face_geom) + nz * {CONTACT_PROBE_M};
         IF plane < ST_ZMin(other_solid) OR plane > ST_ZMax(other_solid) THEN
             RETURN 0;
         END IF;
@@ -2377,11 +2381,47 @@ mlit_shared_contacts AS MATERIALIZED (
 mlit_verified_contacts AS MATERIALIZED (
     -- 接続部は梁の面と床の帯の交わり。床が他の梁で切られていれば床の側の面で測り、床の端が梁の中へ入っていて
     -- （床を通り芯から通り芯で入力した通常の形）床の側に同じ面が無ければ、床の外形の帯で測る。
+    -- 外形の帯からは、床板を切る先の部材（減算の鎖と同じ先後 precedes_sql・案件の設定に従う）が梁の面のすぐ外
+    -- （面を CONTACT_PROBE_M 押し出した所）を占める範囲を除く。床板が直交する梁などに切られて梁の面に届いていない
+    -- 所は、梁と床板の接続ではない（読み 2・2026-11-12 計画の追記 7 の確認 I・岐阜薬科大学の照合）。
+    -- 床の側に面がある時（通常の経路）は変えない。
     -- 梁の面に開口がある時や不整形の時（supported=false）だけ判定不能にする。
-    SELECT beam_id,slab_id,axis,plane,direction,beam_solid,supported,beam_region,slab_region,slab_supported,
-        COALESCE(shared_region,beam_region) AS shared_region,
-        COALESCE(supported AND ST_Area(COALESCE(shared_region,beam_region))>0,false) AS verified
-    FROM mlit_shared_contacts
+    SELECT c.beam_id,c.slab_id,c.axis,c.plane,c.direction,c.beam_solid,c.supported,c.beam_region,c.slab_region,
+        c.slab_supported,
+        COALESCE(c.shared_region,outline.region) AS shared_region,
+        COALESCE(c.supported AND ST_Area(COALESCE(c.shared_region,outline.region))>0,false) AS verified
+    FROM mlit_shared_contacts c
+    LEFT JOIN LATERAL (
+        SELECT CASE WHEN cut.geom IS NULL THEN c.beam_region
+                    ELSE ST_CollectionExtract(ST_Difference(c.beam_region,cut.geom),3) END AS region
+        FROM (
+            SELECT ST_UnaryUnion(ST_Collect(
+                CASE WHEN c.axis='x' THEN ST_MakeEnvelope(ST_YMin(e.solid_geometry),ST_ZMin(e.solid_geometry),
+                     ST_YMax(e.solid_geometry),ST_ZMax(e.solid_geometry),ST_SRID(c.beam_solid))
+                     ELSE ST_MakeEnvelope(ST_XMin(e.solid_geometry),ST_ZMin(e.solid_geometry),
+                     ST_XMax(e.solid_geometry),ST_ZMax(e.solid_geometry),ST_SRID(c.beam_solid)) END)) AS geom
+            FROM members s
+            JOIN floors fs ON fs.id=s.floor_id
+            JOIN members e ON e.id NOT IN (c.beam_id,c.slab_id)
+                          AND COALESCE(e.is_deleted,false)=false
+                          AND e.solid_geometry IS NOT NULL
+                          AND {cutter_dimensions_valid}
+                          AND e.solid_geometry &&& c.beam_solid
+            JOIN floors fe ON fe.id=e.floor_id
+            WHERE c.shared_region IS NULL
+              AND s.id=c.slab_id
+              AND {slab_cutter_floor}
+              AND {slab_cutter_precedes}
+              AND CASE WHEN c.axis='x'
+                       THEN c.plane+c.direction*{contact_probe}
+                            BETWEEN ST_XMin(e.solid_geometry) AND ST_XMax(e.solid_geometry)
+                       ELSE c.plane+c.direction*{contact_probe}
+                            BETWEEN ST_YMin(e.solid_geometry) AND ST_YMax(e.solid_geometry) END
+        ) cut
+    ) outline ON true
+    -- 床板が梁の面に届いていない組（外形の帯が先の部材で全部除かれた組）は梁と床板の接続ではないので外す。
+    -- 残すと verified が偽になって「判定不能」に落ちる。外せば、その床板は 1.0㎡ の判定の接続として扱う
+    WHERE c.shared_region IS NOT NULL OR ST_Area(outline.region) > 0
 )
 SELECT
     sf.id AS member_id,
@@ -2617,20 +2657,20 @@ LEFT JOIN LATERAL (
                      AND sf.is_box AND m2.is_box THEN
         CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
                   AND (sf.normalize_wall_faces OR ST_XMin(sf.face_geom) IN (ST_XMin(sf.solid),ST_XMax(sf.solid)))
-                  AND ST_XMin(sf.face_geom)+ST_X(sf.outward_normal)*0.001
+                  AND ST_XMin(sf.face_geom)+ST_X(sf.outward_normal)*{contact_probe}
                       BETWEEN ST_XMin(m2.solid_geometry) AND ST_XMax(m2.solid_geometry) THEN
             ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0)),
                             ST_MakeEnvelope(ST_YMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
                                             ST_YMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
              WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
                   AND (sf.normalize_wall_faces OR ST_YMin(sf.face_geom) IN (ST_YMin(sf.solid),ST_YMax(sf.solid)))
-                  AND ST_YMin(sf.face_geom)+ST_Y(sf.outward_normal)*0.001
+                  AND ST_YMin(sf.face_geom)+ST_Y(sf.outward_normal)*{contact_probe}
                       BETWEEN ST_YMin(m2.solid_geometry) AND ST_YMax(m2.solid_geometry) THEN
             ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)),
                             ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
                                             ST_XMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
              WHEN sf.normalize_wall_faces AND ST_ZMin(sf.face_geom)=ST_ZMax(sf.face_geom)
-                  AND ST_ZMin(sf.face_geom)+ST_Z(sf.outward_normal)*0.001
+                  AND ST_ZMin(sf.face_geom)+ST_Z(sf.outward_normal)*{contact_probe}
                       BETWEEN ST_ZMin(m2.solid_geometry) AND ST_ZMax(m2.solid_geometry) THEN
             ST_Intersection(ST_Force2D(sf.face_geom),
                             ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_YMin(m2.solid_geometry),
@@ -2665,12 +2705,18 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         wall_structure=WALL_STRUCTURE_SQL,
         column_through=COLUMN_THROUGH_SQL,
         wall_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_WALL_TYPES),
-        slab_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_SLAB_TYPES))
+        slab_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_SLAB_TYPES),
+        # 接続を見る時に面を外へ押し出す長さ（fast_contact_area・safe_contact_area と同じ・2026-11-12）
+        contact_probe=CONTACT_PROBE_M,
+        # 床の外形の帯から除く「床板を切る先の部材」（減算の鎖と同じ先後・同じ案件で階の条件を満たすもの）
+        slab_cutter_floor=partner_floor_sql("fe", "fs"),
+        slab_cutter_precedes=precedes_sql("e", "s"),
+        cutter_dimensions_valid=solid_dimensions_valid_sql("e"))
 
 
 # 試験・ベンチが直接実行する時の既定値（案件設定の既定と同じ）。積算は案件の値を必ず渡す。
 _FACE_CONTACT_DEFAULTS = dict(include_mlit_contacts=True, cross_floor=True,
-                              wall_structure=False, column_through=True)
+                              wall_structure=False, column_through=True, ns_first=False)
 
 # 案件まるごと1回で引く版（単発の検証・ベンチで使う）。既定値は案件設定の既定と同じ
 # （cross_floor=true・ラーメン構造・柱を通す）。積算は下の階ごとの版に案件の値を必ず渡す。

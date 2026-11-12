@@ -863,6 +863,8 @@ class SpatialCalculationServiceV2:
                 "cross_floor": options["cross_floor"],
                 "wall_structure": options["wall_structure"],
                 "column_through": options["column_through"],
+                # 床の外形の帯から除く「床板を切る先の部材」の先後（同じ種類の位置の順・2026-11-12）
+                "ns_first": options["ns_first"],
             })).all())
             if on_floor_progress is not None:
                 try:
