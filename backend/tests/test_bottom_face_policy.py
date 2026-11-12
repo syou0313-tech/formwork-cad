@@ -65,6 +65,15 @@ class TestCalcSlabAFormula:
         assert "底面型枠不要" in joined
         assert "165" in joined  # 15.0 × 11.0 = 165.00 m²
 
+    def test_base_slab_zeroes_formwork_and_names_the_base_slab(self):
+        """'base'（底盤・2026-11-12）も底面を計上しない。理由文は「底盤指定」と基準の箇所（(1)4)②）"""
+        m, w, h, d = _slab(policy="base", w=15.0, d=11.0)
+        r = EstimationService._calc_slab(m, w, h, d, openings=[])
+        assert r.net_area == 0 and r.gross_area == 0 and r.deduction == 0
+        assert r.concrete_volume == pytest.approx(w * d * h)
+        joined = "".join(r.reasons)
+        assert "底盤指定" in joined and "(1)4)②" in joined and "165" in joined
+
     def test_unknown_policy_value_keeps_current_numbers(self):
         """未知の値は 'exclude' ではない＝現状維持（黙って数字を動かさない）"""
         m, w, h, d = _slab(policy="unknown")
@@ -86,7 +95,8 @@ class TestBFormulaSql:
         from src.db.queries import spatial_queries as sq
         src = sq.CALC_FACE_CONTACTS.text
         assert "is_excluded_bottom" in src
-        assert "bottom_face_policy = 'exclude'" in src
+        # 人の「計上しない」と「底盤」（2026-11-12）のどちらでも底面を外す
+        assert "bottom_face_policy IN ('exclude', 'base')" in src
         # 底面判定（法線が下向き）と組み合わせている＝側面には効かない
         assert "ST_Z(fp.outward_normal) < -0.9" in src
 

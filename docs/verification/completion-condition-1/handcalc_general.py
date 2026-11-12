@@ -8,15 +8,17 @@
   区分の順序（2)）
     ラーメン構造: 独立基礎 → 基礎梁 → 柱 → 底盤 → 大梁 → 小梁 → 床板 → 壁
                   （基礎柱は底盤の厚みを通る。底盤は柱の分を欠除しない (1)4)①）
-    壁式構造    : 独立基礎 → 基礎梁 → 底盤 → 柱 → 壁 → 大梁 → 小梁 → 床板
-                  （壁は「基礎上面から」。柱は壁式構造の区分に無いので、入力された時は基礎のあと・壁の前）
+    壁式構造    : 独立基礎 → 基礎梁 → 柱 → 底盤 → 壁 → 大梁 → 小梁 → 床板
+                  （壁は「基礎上面から」。柱は壁式構造の区分に無いので、入力された時は基礎のあと・壁の前。
+                    基礎柱は底盤の厚みを通るので、底盤は柱のあと）
                   （第1章第2節: 壁式構造の小梁は「壁又は壁梁に接する横架材の内法部分」、
                     床板は「壁、壁梁等に接する水平材の内法部分」。壁は基礎上面からの垂直材）
-    底盤＝底面の型枠を外す設定の床板（基礎の区分 (1)4)）。同じ種類どうしは東西に長いものが先
+    底盤＝底面の扱いが「底盤」（'base'）の床板（基礎の区分 (1)4)）。「計上しない」（'exclude'）は底面を外すだけで
+    順序は床板のまま。同じ種類どうしは東西に長いものが先
     （設定で南北が先）、次に南、西、下。空間の 1 点は、その点を含む箱のうち順序が最も早い部材のもの（内法）。
   測る面
     柱 側面 4 面／梁 側面 2 面＋底面＋空いた端／壁 側面 2 面＋空いた端／床板 底面だけ（外周の厚みは拾わない）
-    底盤 傾斜部分だけ（箱なので 0）。上面は拾わない。
+    底盤と「計上しない」の床板 底面を拾わない（底盤は傾斜部分だけ＝箱なので 0）。上面は拾わない。
   面の格子
     面を全部材の境界で格子に切り、格子ごとに内側の点と外側の点を見る。
     内側の点の持ち主が自分でない格子は拾わない（さきの部分に切られた面）。
@@ -26,6 +28,7 @@
       （判断 3「梁・基礎と重なる範囲は常に底面から除きます」。柱の中でも梁の形の中なら除く）。
     さきの部分の面で面積によらず引く接続（梁の側面×床板、同一幅の柱と梁、基礎梁×底盤、
       壁式構造の壁の側面×床板）は、あとの部分が実際に接している所（外側の点の持ち主が相手）だけを引く。
+      壁式構造の壁と床板の接続は、底盤には当てない（底盤は床板ではない。1.0㎡ の判定）。
     これ以外の接続は、1 か所＝測る面×相手の部材とし、相手の入力の形（箱）で測った面積が 1.0㎡ を超えたら
       その範囲を引く（部材の順序に関係なく判定）。引く範囲は和集合（重なりは一度だけ）。
     端（梁・壁の小口）: 何かに接している所は面積によらず拾わず、空いている所だけ拾う。
@@ -93,7 +96,10 @@ class Mem:
         self.hi = (cx + w / 2, cy + d / 2, cz + h / 2)
         self.valid = w > 0 and d > 0 and h > 0
         self.long_axis = 0 if w >= d else 1
-        self.base = self.type == "SLB" and (row.get("bottom_face_policy") == "exclude")
+        policy = row.get("bottom_face_policy")
+        # 底面の型枠を計上しない床板（人の「計上しない」と「底盤」）。底盤だけが区分の順序で基礎になる
+        self.bottom_excluded = self.type in ("SLB", "SLA") and policy in ("exclude", "base")
+        self.base = self.type in ("SLB", "SLA") and policy == "base"
 
     def contains(self, p):
         return all(self.lo[i] < p[i] < self.hi[i] for i in range(3))
@@ -103,17 +109,16 @@ class Mem:
 
 
 def rank(m, structure):
+    # 底盤は基礎の区分（(1)4)）。基礎柱は「独立基礎上面から基礎梁上面まで」で底盤の厚みを通り、底盤は柱の分を
+    # 欠除しない（(1)4)①）ので柱のあと。梁・床板より先。壁式構造の壁は「基礎上面から」（第1章第2節(5)）なので壁より先
     if structure == "wall":
-        # 壁式構造の壁は「基礎上面から」（第1章第2節(5)・第2章第2節 3)）。底盤（基礎 (1)4)）は壁より先
         if m.base:
-            return D("2")
-        table = {"FND": 0, "FGB": 1, "COL": D("2.5"), "WAL": 3, "GIR": 5, "BEM": 6, "SLB": 7}
+            return D("2.75")
+        table = {"FND": 0, "FGB": 1, "COL": D("2.5"), "WAL": 3, "GIR": 5, "BEM": 6, "SLB": 7, "SLA": 7}
     else:
-        # ラーメン構造: 基礎柱は「独立基礎上面から基礎梁上面まで」で底盤の厚みを通り、底盤は柱の分を欠除しない
-        # （(1)4)①）ので、底盤は柱のあと。底盤は基礎の区分なので梁より先
         if m.base:
             return D("3.5")
-        table = {"FND": 0, "FGB": 1, "COL": 3, "GIR": 4, "BEM": 5, "SLB": 6, "WAL": 7}
+        table = {"FND": 0, "FGB": 1, "COL": 3, "GIR": 4, "BEM": 5, "SLB": 6, "SLA": 6, "WAL": 7}
     return table.get(m.type, 99)
 
 
@@ -134,8 +139,8 @@ def faces_of(m):
         la = m.long_axis
         ta = 1 - la
         return [(ta, "lo", "side"), (ta, "hi", "side"), (la, "lo", "end"), (la, "hi", "end")]
-    if m.type == "SLB":
-        return [] if m.base else [(2, "lo", "bottom")]
+    if m.type in ("SLB", "SLA"):
+        return [] if m.bottom_excluded else [(2, "lo", "bottom")]
     raise ValueError(f"この手計算は {m.type} を扱わない")
 
 
@@ -153,9 +158,10 @@ def always(m, kind, o, structure, axis):
     if m.type == "FGB" and kind == "side" and o.base:
         return True  # 基礎梁等と底盤
     if structure == "wall":
-        if m.type == "WAL" and kind == "side" and o.type == "SLB":
+        # 底盤は床板ではないので当てない（1.0㎡ の判定）
+        if m.type == "WAL" and kind == "side" and o.type == "SLB" and not o.base:
             return True  # 壁式構造における壁と床板（壁がさき）
-        if m.type == "SLB" and kind == "bottom" and o.type == "WAL":
+        if m.type == "SLB" and kind == "bottom" and o.type == "WAL" and not m.base:
             return True  # 壁式構造の床板＝壁に接する内法
     return False
 

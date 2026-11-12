@@ -12,7 +12,7 @@
 
 variant（積算の設定）:
   default     設定を書かない（既定＝ラーメン構造・東西が先・柱を通す・別の階も判定）。基準の案件と排水処理棟
-  wall_base   排水処理棟を「壁式構造」にし、耐圧盤（図面の記号 FS）の床板 4 枚を底盤（底面の型枠を外す）にする。
+  wall_base   排水処理棟を「壁式構造」にし、耐圧盤（図面の記号 FS）の床板 4 枚を「底盤」（'base'）にする。
               図面（排水処理棟・排水処理槽の構造図）に柱が無く、FS は耐圧盤と書かれている（README）
 
 守ること: 公開中のスタック（formwork-*-dev）には触れない。網は --internal でポートを公開しない。イメージは compose の
@@ -378,7 +378,7 @@ def run(variant):
             item["base_slabs"] = []
             for mid in base_slab_ids():
                 status, body = call(url, token, "PATCH", f"/api/members/{mid}",
-                                    {"changes": {"bottom_face_policy": "exclude"}, "expected": {"bottom_face_policy": None}})
+                                    {"changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": None}})
                 item["base_slabs"].append(dict(id=mid, status=status))
                 assert status == 200, body[:400]
         status, body = call(url, token, "GET", f"/api/projects/{pid}/readiness", timeout=120)

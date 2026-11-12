@@ -61,9 +61,10 @@ export interface Member {
     // 型枠区分（檀社長社内フォーマット用・S1-G）
     formwork_type?: FormworkType;       // 普通(NORMAL) / 打放(EXPOSED)
     location_type?: LocationType;       // 基礎(FOUNDATION) / 地上(ABOVE_GROUND) / 設備基礎(EQUIPMENT_FOUNDATION)
-    // 底面型枠の指定。'exclude'=底面を計上しない（耐圧盤・土間）／'include'=計上する（基礎梁）／
+    // 底面型枠の指定。'exclude'=底面を計上しない（土間など地面に打つ床）／'include'=計上する（基礎梁）／
+    // 'base'=底盤（床板だけ。底面を計上せず、区分の順序で基礎として先に計る・2026-11-12）／
     // null・未設定=自動（基礎梁は計上しない、それ以外は計上する）
-    bottom_face_policy?: 'exclude' | 'include' | null;
+    bottom_face_policy?: BottomFacePolicy | null;
     // 面ごとの型枠の区分（2026-11-11）。案件の区分の一覧のコード。null・未設定＝指定なし
     // （側面は仕上げ・決まり・既定の順、底面は決まり・側面と同じの順で決まる）。
     // 面積は変えない。内訳のどの行へ入れるかだけを決めるので、要再計算にも入力確認の取り消しにもならない
@@ -281,9 +282,11 @@ interface ProjectState {
      * 書けた階の部材を読み直し、要再計算の印と積算準備を取り直す。失敗の理由はストアが通知する
      */
     applyBottomFacePolicy: (
-        targets: BottomFacePolicyTarget[], policy: 'exclude' | 'include' | null,
+        targets: BottomFacePolicyTarget[], policy: BottomFacePolicy | null,
     ) => Promise<BottomFacePolicyResult>;
 }
+
+export type BottomFacePolicy = 'exclude' | 'include' | 'base';
 
 export interface BottomFacePolicyTarget {
     floorId: string;

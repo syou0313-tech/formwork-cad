@@ -49,8 +49,10 @@ from src.services.calculation_constants import (
     BASE_SLAB_ORDER_KIND,
     BASE_SLAB_POLICY,
     BASE_SLAB_TYPES,
+    BOTTOM_FACE_EXCLUDED_POLICIES,
     COLUMN_THROUGH_ORDER,
     NO_SUBTRACTION_PAIRS,
+    ORDER_KIND_PRIORITY_MAP,
     PRIORITY_MAP,
     SAME_TYPE_ORDERED_TYPES,
     WALL_STRUCTURE_PRIORITY_MAP,
@@ -579,8 +581,7 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 # pg_temp.get_priority は案件の設定を受けない固定の順位（ラーメン構造）なので、数量の経路では使わない。
 # 使っていない旧版の CALC_FORMWORK_AREAS_MAIN と、ヘルパーを作るだけの試験・ベンチのために残す。
 _PRIORITY_CASE_ARMS = "\n        ".join(
-    # 底盤（BSE）は部材の種類ではなく順序の区分なので、種類を受けるこの旧い関数には入れない
-    f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items() if t != BASE_SLAB_ORDER_KIND
+    f"WHEN '{t}' THEN {p}" for t, p in PRIORITY_MAP.items()
 )
 
 CREATE_PRIORITY_FUNC = text(f"""
@@ -606,7 +607,8 @@ def build_priority_chain(settings) -> list:
     - OPN（開口）は部材間ブーリアンの対象外（openings テーブルで別処理）
     settings は案件の settings（必須。渡し忘れを既定の順序で黙って通さない）。
     """
-    types = [t for t in PRIORITY_MAP if t != 'OPN']
+    # 順序の区分（部材の種類と底盤 BSE）ごとに組む。減算の SQL は member_order_kind_sql で区分を比べる
+    types = [t for t in ORDER_KIND_PRIORITY_MAP if t != 'OPN']
     chain = []
     for target in types:
         subs = [s for s in types if member_cuts(s, target, settings)]
@@ -653,7 +655,7 @@ def member_rank_sql(type_expr: str) -> str:
     calculation_constants.member_priority_map と同じ値（試験で全種類を照合）。
     """
     arms = []
-    for kind, rahmen in PRIORITY_MAP.items():
+    for kind, rahmen in ORDER_KIND_PRIORITY_MAP.items():
         wall = WALL_STRUCTURE_PRIORITY_MAP.get(kind, rahmen)
         value = (str(rahmen) if wall == rahmen
                  else f"CASE WHEN {WALL_STRUCTURE_SQL} THEN {wall} ELSE {rahmen} END")
@@ -2245,7 +2247,7 @@ side_faces AS (
         -- 'include' を指定した部材だけ拾う。NET/DIFF は基準の補正層を使わない
         CASE
             WHEN ST_Z(fp.outward_normal) < -0.9
-                 AND (fp.bottom_face_policy = 'exclude'
+                 AND (fp.bottom_face_policy IN ({excluded_bottom_policies})
                       OR (:include_mlit_contacts AND fp.type = 'FGB'
                           AND fp.bottom_face_policy IS DISTINCT FROM 'include'))
             THEN true ELSE false
@@ -2545,9 +2547,12 @@ LEFT JOIN LATERAL (
             -- 接続部」は面積によらず「さきの部分」（壁）で引く。床板は壁の内法（第2節 (4)1) 但し書き）なので、
             -- 壁に載る床板の底面も面積によらず除く。接続の範囲は補正層で、床板（壁）を先に切った部材
             -- （小梁など）の接続を除いてから引く（相手の立体は元の形なので、切られた所を含むため）
+            -- 底盤（底面の扱い 'base'）は床板ではないので当てない（1.0㎡ の判定・2026-11-12）
             WHEN {wall_structure} AND sf.type IN ({wall_types}) AND m2.type IN ({slab_types})
+                 AND m2.bottom_face_policy IS DISTINCT FROM '{base_slab_policy}'
                 THEN 'mlit_wall_slab_first'
             WHEN {wall_structure} AND sf.type IN ({slab_types}) AND m2.type IN ({wall_types})
+                 AND sf.bottom_face_policy IS DISTINCT FROM '{base_slab_policy}'
                 THEN 'mlit_wall_slab_inner'
             -- 相手の梁が柱で切られていても（梁を柱芯まで入力）元の立体の幅で同幅を判定する
             WHEN sf.is_axis_rect AND sf.is_box AND bf.is_box
@@ -2651,6 +2656,8 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         sf_precedes_m2=type_precedes_sql(member_order_kind_sql("sf"), member_order_kind_sql("m2")),
         m2_precedes_sf=type_precedes_sql(member_order_kind_sql("m2"), member_order_kind_sql("sf")),
         other_order_kind=member_order_kind_sql("m2"),
+        excluded_bottom_policies=", ".join(f"'{policy}'" for policy in BOTTOM_FACE_EXCLUDED_POLICIES),
+        base_slab_policy=BASE_SLAB_POLICY,
         wall_structure=WALL_STRUCTURE_SQL,
         column_through=COLUMN_THROUGH_SQL,
         wall_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_WALL_TYPES),

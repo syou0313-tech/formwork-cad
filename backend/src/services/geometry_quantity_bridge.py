@@ -62,17 +62,20 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   内部のメソッド 10 個は 1 文字も変わっていない（メソッドごとのソースの sha256 を、変更前の版 4d53372 と比べて確認）。
 #   calculation_constants・bottom_formwork・formwork_result・jis_round は変えていない（sha256 が元のまま）。
 #   記録: docs/verification/2026-11-11-real-reading/README.md「全体試験で見つかったこと」
-# 2026-11-12（底盤の順序・計画の追記 5 の確認 F）calculation_constants.py と仕様書を見直して更新:
-#   calculation_constants の変更は、区分の順序の表（PRIORITY_MAP・WALL_STRUCTURE_PRIORITY_MAP に順序の区分 BSE）・
-#   NO_SUBTRACTION_PAIRS・SAME_TYPE_ORDERED_TYPES への BSE の追加と、member_order_kind・BASE_SLAB_* の追加だけ。
-#   積算式 A（estimation_service）はこのどれも import しない（import の一覧と grep で確認）。A が使う値
-#   （CONNECTION_THRESHOLD・HYBRID_B_TYPES・OPENING_AWARE_TYPES・SMALL_OPENING_THRESHOLD・
-#   opening_deduction_area・resolve_small_opening_threshold・構造の種類と基礎梁と柱の設定の関数）は変えていない。
-#   仕様書 formwork_calculation_explanation.md は 2.3b に底盤の順序の 1 項を足しただけ。孤立した直方体の照合の結果は変わらない。
+# 2026-11-12（底盤・計画の追記 6 の確認 F2）calculation_constants.py・estimation_service.py と仕様書を見直して更新:
+#   calculation_constants の変更は、順序の区分の表 ORDER_KIND_PRIORITY_MAP（部材の種類の表 PRIORITY_MAP に底盤 BSE を
+#   足したもの。PRIORITY_MAP は変えていない）・壁式構造の表への BSE・NO_SUBTRACTION_PAIRS と SAME_TYPE_ORDERED_TYPES への
+#   BSE・底盤の値（BASE_SLAB_*・'base'）・BOTTOM_FACE_EXCLUDED_POLICIES・member_order_kind の追加と、
+#   member_priority_map がラーメン構造で ORDER_KIND_PRIORITY_MAP を返すことだけ。
+#   積算式 A（estimation_service）の変更は _calc_slab の 1 か所だけ: 底面を外す判定に 'base' を足し（'exclude' と同じ値）、
+#   'base' の時の理由の文を「底盤指定」にした。'include'・'exclude'・未設定の数量と理由の文は変わらない
+#   （git diff の削除行で確認）。この照合は床板に 'base' も受ける（_verify_isolated_rounding は 'include' 以外を 0 とする）。
+#   A が使うほかの値（CONNECTION_THRESHOLD・HYBRID_B_TYPES・OPENING_AWARE_TYPES・SMALL_OPENING_THRESHOLD など）は変えていない。
+#   仕様書 formwork_calculation_explanation.md は 2.3b の底盤の 2 項だけ。孤立した直方体の照合の結果は変わらない。
 #   記録: docs/verification/completion-condition-1/README.md
 _CODE = {
-    "services/estimation_service.py": "57dad0a227e932a84c1d7304e5364921576fd2baecf0e6e5c99a27afa2c0945d",
-    "services/calculation_constants.py": "6a3cba2a47710323103f2e007aad6535cc1c2a165ceb9d09e422cff34856c9ba",
+    "services/estimation_service.py": "dac3924eebc939a7531433664dab77f6b864d58d7f524f62252657ef44d0f58e",
+    "services/calculation_constants.py": "e65bc8f25b62c303f4d38313b08d43a7fc8f67ff8acbc45e866c59f64aef723f",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -82,7 +85,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "fa3b0b567475b728abc9e435e1b0840a60758429c3b73ef0d24fa8e1cb415ed6"},
+     "sha256": "d4ece7bbc6f5705c0918f58282bb4c5c862a8deec7cad7d14c1a73fdb549e4b3"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]
@@ -435,7 +438,7 @@ def propose_geometry_quantities(
             if facts[name] != required:
                 reasons.append("unsupported_" + name)
         policy = facts["bottom_policy"]
-        allowed = (("include", "exclude") if kind in ("FGB", "SLB") else
+        allowed = (("include", "exclude", "base") if kind == "SLB" else ("include", "exclude") if kind == "FGB" else
                    ("include",) if kind in ("GIR", "BEM") else ("not_applicable",))
         if policy not in allowed:
             reasons.append("bottom_policy_missing_or_incompatible")

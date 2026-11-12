@@ -34,6 +34,8 @@ from src.services.breakdown_axes import (
 )
 from src.services.face_classes import load_context as load_face_context
 from src.services.calculation_constants import (
+    BASE_SLAB_POLICY,
+    BOTTOM_FACE_EXCLUDED_POLICIES,
     CONNECTION_THRESHOLD,
     FOUNDATION_BEAM_COLUMN_THROUGH,
     HYBRID_B_TYPES,
@@ -1681,7 +1683,7 @@ class EstimationService:
                     volume_reasons.insert(0, "開口面積が部材面積を超えるため体積控除は総体積を上限とした。開口の寸法・箇所数を要確認")
 
             # 底面型枠不要は型枠数量だけを0にする。開口の体積控除は上で完了済み。
-            if getattr(m, "bottom_face_policy", None) == "exclude":
+            if getattr(m, "bottom_face_policy", None) in BOTTOM_FACE_EXCLUDED_POLICIES:
                 return FormworkResult(
                     member_id=str(m.id), member_name=m.name, member_type='SLB',
                     gross_area=0, deduction=0, net_area=0,
@@ -1690,8 +1692,10 @@ class EstimationService:
                     bottom_formwork=bottom_formwork('formula_a', excluded=area, reason='BOTTOM_FACE_EXCLUDED'),
                     reasons=[
                         *volume_reasons,
-                        f"耐圧盤指定: 底面型枠不要（捨てコン直打ち）。"
-                        f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない",
+                        ("底盤指定: 底面型枠不要（基準 (1)4)② 型枠は傾斜部分だけ）。"
+                         if getattr(m, "bottom_face_policy", None) == BASE_SLAB_POLICY
+                         else "耐圧盤指定: 底面型枠不要（捨てコン直打ち）。")
+                        + f"底面 {w:.3f} × {d:.3f} = {jis_round(area, 2)} m² は計上しない",
                     ],
                 )
 

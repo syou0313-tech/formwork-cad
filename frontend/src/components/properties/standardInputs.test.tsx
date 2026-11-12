@@ -48,7 +48,8 @@ describe('床板の底面型枠（底盤）', () => {
         expect(select.value).toBe('auto');
         expect(select.selectedOptions[0].textContent).toBe('自動（床板として計上）');
         expect(Array.from(select.options).map(option => option.textContent)).toEqual([
-            '自動（床板として計上）', '計上する（床板として確認済み）', '計上しない（底盤など地面に打つもの）',
+            '自動（床板として計上）', '計上する（床板として確認済み）', '計上しない（土間など地面に打つ床）',
+            '底盤（基礎として先に計る・計上しない）',
         ]);
         expect(screen.queryByLabelText('基礎梁の底面型枠')).toBeNull();
     });
@@ -72,6 +73,18 @@ describe('床板の底面型枠（底盤）', () => {
         fireEvent.change(screen.getByLabelText('底面型枠'), { target: { value: 'auto' } });
         expect(updateMember).toHaveBeenLastCalledWith('m1', { bottom_face_policy: null });
         await waitFor(() => expect(bumpReadiness).toHaveBeenCalledTimes(2));
+    });
+
+    it('底盤を選ぶと base を保存し、その値のまま見せる（基礎として先に計る・2026-11-12）', async () => {
+        const { rerender } = render(<ClassificationSection member={member({ type: 'SLB' })} />);
+        fireEvent.change(screen.getByLabelText('底面型枠'), { target: { value: 'base' } });
+        expect(updateMember).toHaveBeenLastCalledWith('m1', { bottom_face_policy: 'base' });
+        await waitFor(() => expect(bumpReadiness).toHaveBeenCalledTimes(1));
+
+        rerender(<ClassificationSection member={member({ type: 'SLB', bottom_face_policy: 'base' })} />);
+        expect((screen.getByLabelText('底面型枠') as HTMLSelectElement).value).toBe('base');
+        expect((screen.getByLabelText('底面型枠') as HTMLSelectElement).selectedOptions[0].textContent)
+            .toBe('底盤（基礎として先に計る・計上しない）');
     });
 
     it('保存できなかった時は積算準備を取り直さない', async () => {

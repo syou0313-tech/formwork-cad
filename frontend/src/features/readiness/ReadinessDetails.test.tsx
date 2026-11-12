@@ -137,15 +137,15 @@ describe('積算準備のチップ', () => {
         expect(summary).not.toHaveTextContent('東西方向が先（既定と違う）');
     });
 
-    it('1 件ずつ底盤として扱える（その部材の階へ exclude を送り、積算準備を取り直す）', async () => {
+    it('1 件ずつ底盤として扱える（その部材の階へ base を送り、積算準備を取り直す）', async () => {
         const list = await openChips();
         expect(mocks.readiness).toHaveBeenCalledTimes(2);  // 読み込み時と、開いた時
-        fireEvent.click(within(list).getByRole('button', { name: '基礎 の FS3 を底盤として扱う（底面型枠を計上しない）' }));
+        fireEvent.click(within(list).getByRole('button', { name: '基礎 の FS3 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
 
         await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(
-            '1 件を底盤として扱います（底面型枠を計上しません）。次の積算から反映されます'));
+            '1 件を底盤として扱います（基礎として先に計り、底面型枠を計上しません）。次の積算から反映されます'));
         expect(mocks.bulkUpdate).toHaveBeenCalledTimes(1);
-        expect(mocks.bulkUpdate).toHaveBeenCalledWith('f0', ['fs3'], { bottom_face_policy: 'exclude' });
+        expect(mocks.bulkUpdate).toHaveBeenCalledWith('f0', ['fs3'], { bottom_face_policy: 'base' });
         // 部材を読み直し、要再計算の印を読み直し、積算準備を取り直す
         expect(mocks.list).toHaveBeenCalledWith('f0');
         expect(useProjectStore.getState().currentProject?.calculation_stale_at).toBe('2026-11-11T05:00:00Z');
@@ -154,13 +154,13 @@ describe('積算準備のチップ', () => {
 
     it('まとめて底盤として扱うと、階ごとに 1 回ずつ送る', async () => {
         const list = await openChips();
-        fireEvent.click(within(list.parentElement!).getByRole('button', { name: '3 件とも底盤として扱う（底面型枠を計上しない）' }));
+        fireEvent.click(within(list.parentElement!).getByRole('button', { name: '3 件とも底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
 
         await waitFor(() => expect(mocks.bulkUpdate).toHaveBeenCalledTimes(2));
-        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(1, 'f1', ['fs1', 'fs2'], { bottom_face_policy: 'exclude' });
-        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(2, 'f0', ['fs3'], { bottom_face_policy: 'exclude' });
+        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(1, 'f1', ['fs1', 'fs2'], { bottom_face_policy: 'base' });
+        expect(mocks.bulkUpdate).toHaveBeenNthCalledWith(2, 'f0', ['fs3'], { bottom_face_policy: 'base' });
         await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(
-            '3 件を底盤として扱います（底面型枠を計上しません）。次の積算から反映されます'));
+            '3 件を底盤として扱います（基礎として先に計り、底面型枠を計上しません）。次の積算から反映されます'));
     });
 
     it('まとめて床板として扱うと、階ごとに include を送る', async () => {
@@ -175,7 +175,7 @@ describe('積算準備のチップ', () => {
     it('ロック中で飛ばされた部材があれば、その件数を知らせる', async () => {
         mocks.bulkUpdate.mockResolvedValue({ message: '', updated_count: 1, skipped_count: 1, updated_fields: [] });
         const list = await openChips();
-        fireEvent.click(within(list).getByRole('button', { name: '1F の FS1 を底盤として扱う（底面型枠を計上しない）' }));
+        fireEvent.click(within(list).getByRole('button', { name: '1F の FS1 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
         await waitFor(() => expect(mocks.toastWarning).toHaveBeenCalledWith('1 件はロック中などのため変更していません'));
     });
 
@@ -183,7 +183,7 @@ describe('積算準備のチップ', () => {
         mocks.readiness.mockResolvedValue(readiness({ candidates: [CANDIDATES[0]] }));
         const list = await openChips();
         expect(within(list).getAllByRole('button').map(button => button.textContent)).toEqual([
-            '底盤として扱う（底面型枠を計上しない）', '床板として扱う（底面型枠を計上する）',
+            '底盤として扱う（基礎として先に計る・底面型枠を計上しない）', '床板として扱う（底面型枠を計上する）',
         ]);
         expect(within(list.parentElement!).queryByRole('button', { name: /件とも/ })).toBeNull();
     });
@@ -230,8 +230,8 @@ describe('次にすること（サイドバー）', () => {
         fireEvent.click(await screen.findByRole('button', { name: '警告を確認する（2件）' }));
         const warnings = screen.getByTestId('next-action-warnings');
         expect(within(warnings).getByTestId('shared-elevation-floors')).toHaveTextContent('高さ 0 m：1F・1F（追加）');
-        fireEvent.click(within(warnings).getByRole('button', { name: '1F の FS2 を底盤として扱う（底面型枠を計上しない）' }));
-        await waitFor(() => expect(mocks.bulkUpdate).toHaveBeenCalledWith('f1', ['fs2'], { bottom_face_policy: 'exclude' }));
+        fireEvent.click(within(warnings).getByRole('button', { name: '1F の FS2 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
+        await waitFor(() => expect(mocks.bulkUpdate).toHaveBeenCalledWith('f1', ['fs2'], { bottom_face_policy: 'base' }));
     });
 
     it('既定と違う積算の設定を名指しし、押すと設定の画面を開く', async () => {

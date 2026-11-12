@@ -29,7 +29,7 @@ const MILLIMETER_PROPERTIES = new Set(['riser', 'tread', 'side_depth', 'slope_ri
 const ENUM_LABELS: Record<string, Record<string, string>> = {
     formwork_type: { NORMAL: '普通', EXPOSED: '打放' },
     location_type: { FOUNDATION: '基礎', ABOVE_GROUND: '地上', EQUIPMENT_FOUNDATION: '設備' },
-    bottom_face_policy: { exclude: '計上しない', include: '計上する' },
+    bottom_face_policy: { exclude: '計上しない', include: '計上する', base: '底盤' },
     // 面ごとの区分のうち、最初からある 2 つ。案件で足した区分の名前は案件の一覧にしか無いので、ここでは引けない
     side_class: { NORMAL: '普通型枠', EXPOSED: '打放型枠' },
     bottom_class: { NORMAL: '普通型枠', EXPOSED: '打放型枠' },

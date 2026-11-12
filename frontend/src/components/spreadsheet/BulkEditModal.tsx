@@ -31,8 +31,10 @@ const LOCATION_TYPE_OPTIONS: { value: LocationType; label: string }[] = [
 
 // 底面型枠の指定。'auto' は「指定を解除して既定へ戻す」＝サーバへは null を送る。
 // 既定は基礎梁が計上しない、それ以外が計上する。誤操作から人が戻れる道を残す
-const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'include' | 'auto'; label: string }[] = [
+const BOTTOM_FACE_OPTIONS: { value: 'exclude' | 'include' | 'base' | 'auto'; label: string }[] = [
     { value: 'exclude', label: '不要（捨てコン直打ち・計上しない）' },
+    // 床板だけ。底面を計上せず、区分の順序で基礎として先に計る（2026-11-12）
+    { value: 'base', label: '底盤（床板だけ・基礎として先に計る・計上しない）' },
     { value: 'include', label: '計上する（基礎梁で必要な時）' },
     { value: 'auto', label: '指定を解除（既定に戻す）' },
 ];
@@ -108,7 +110,9 @@ export const BulkEditModal = ({ selectedCount, hint, projectId, onApply, onClose
         if (formworkType) updates.formwork_type = formworkType;
         if (locationType) updates.location_type = locationType;
         // 底面型枠: 'auto' は指定解除＝null を明示的に送る（undefined だと「変更しない」）
-        if (bottomFacePolicy === 'exclude' || bottomFacePolicy === 'include') updates.bottom_face_policy = bottomFacePolicy;
+        if (bottomFacePolicy === 'exclude' || bottomFacePolicy === 'include' || bottomFacePolicy === 'base') {
+            updates.bottom_face_policy = bottomFacePolicy;
+        }
         else if (bottomFacePolicy === 'auto') updates.bottom_face_policy = null;
         // 面ごとの区分: 「指定なし」は null を明示的に送る（決まり・既定に戻す）
         ([['side_class', sideClass], ['bottom_class', bottomClass]] as const).forEach(([field, value]) => {

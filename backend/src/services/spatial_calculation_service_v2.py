@@ -949,7 +949,7 @@ class SpatialCalculationServiceV2:
                 f["contacts"].append({
                     "other_type": r.other_type,
                     # 相手の順序の区分（底盤の印の床板は BSE・2026-11-12）。先に切った部材を選ぶのに使う
-                    "other_kind": getattr(r, "other_order_kind", None) or r.other_type,
+                    "other_kind": r.other_order_kind,
                     # 相手の符号を根拠に残す。種別(COL/GIR)だけでは
                     # 「どの柱に食われたのか」を人が図面で確かめられない（2026-08-03 段階3-4）
                     "other_id": str(r.other_id),

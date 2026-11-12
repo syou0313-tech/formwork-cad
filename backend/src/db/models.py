@@ -555,7 +555,8 @@ class Member(Base):
     review_source = Column(String(10), nullable=True)
 
     # 耐圧盤・土間の底面型枠ポリシー（2026-08-06 実案件投入の教訓 S3）。
-    #   'exclude' … 底面の型枠を計上しない（捨てコン直打ち・人が部材ごとに選ぶ）
+    #   'exclude' … 底面の型枠を計上しない（捨てコン直打ち・人が部材ごとに選ぶ）。順序は床板のまま
+    #   'base'    … 底盤（2026-11-12・床板だけ）。底面の型枠を計上せず、区分の順序で基礎として先に計る
     #   NULL     … 自動＝従来どおり計上する（基準は檀社長未決のため既定を変えない）
     # A式(_calc_slab)・B式(面SQL is_excluded_bottom)の両方が読む。concrete_volume は不変。
     # nullable ポリシー列。2つ目が要る時は

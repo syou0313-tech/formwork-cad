@@ -1,13 +1,14 @@
-"""底盤の印の床板を、区分の順序で基礎として扱う（2026-11-12・計画の追記 5 の確認 F）。
+"""底盤を、区分の順序で基礎として計る（2026-11-12・計画の追記 6 の確認 F2）。
 
 基準 第4編第2章第2節 2)「各部分の計測・計算は、第１章第２節の躯体の区分の順序に従い」、
 第1章第2節(1)4) 底盤（基礎スラブ）は基礎の区分。壁式構造の壁は「基礎上面から屋上床板上面までの垂直材」
-（第1章第2節(5)・第2章第2節 3)）なので、底盤は壁より先に計る。ラーメン構造では、基礎柱は
-「独立基礎上面から基礎梁上面まで」で底盤の厚みを通り、底盤は「柱との取合部分の底盤の欠除はない」
-（(1)4)①）ので柱のあと、梁より先。
+（第1章第2節(5)・第2章第2節 3)）なので、底盤は壁より先に計る。基礎柱は「独立基礎上面から基礎梁上面まで」で
+底盤の厚みを通り、底盤は「柱との取合部分の底盤の欠除はない」（(1)4)①）ので、どちらの構造でも柱のあと。
 
-製品の底盤の印は、床板（SLB・SLA）の底面の扱い bottom_face_policy='exclude'（「底盤として扱う」）。
-面の規則（床板の底面・壁式構造の壁と床板の接続など）は部材の種類のまま。
+製品の底盤は、床板（SLB・SLA）の底面の扱い bottom_face_policy='base'（積算準備の「底盤として扱う」）。
+「計上しない」（'exclude'）は底面を外すだけで、順序は床板のまま。取込は地盤の上の床（土間・耐圧盤・基礎スラブを
+区別しない）すべてに 'exclude' を付けるので、土間を基礎の順序にしない（2026-11-12 のレビューの指摘）。
+壁式構造の「壁と床板の接続」（面積によらず引く）は底盤に当てない（底盤は床板ではない。1.0㎡ の判定）。
 
 期待値は手計算（各試験の説明文に式を書く。製品のコードを使わない）。照合用の排水処理棟の独立の手計算は
 docs/verification/completion-condition-1/handcalc_general.py。
@@ -18,10 +19,10 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import text
 
+from src.api import members as members_api
 from src.db.models import Floor, Member, Project
 from src.db.queries import spatial_queries as sq
 from src.services.calculation_constants import (
-    BASE_SLAB_ORDER_KIND,
     PRIORITY_MAP,
     CalculationMode,
     member_cuts,
@@ -72,10 +73,12 @@ async def _volume(db, member_id) -> float:
 # 順序の区分と順序の表
 # ---------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("member_type,policy,expected", [
-    ("SLB", "exclude", "BSE"), ("SLA", "exclude", "BSE"),
-    ("SLB", None, "SLB"), ("SLB", "include", "SLB"), ("SLA", None, "SLA"),
-    # 土間・基礎梁などは底面の扱いを持っても種類のまま（底盤の印は床板だけ）
-    ("DOM", "exclude", "DOM"), ("FGB", "exclude", "FGB"), ("FGB", "include", "FGB"), ("WAL", None, "WAL"),
+    ("SLB", "base", "BSE"), ("SLA", "base", "BSE"),
+    # 「計上しない」は底面を外すだけで、順序は床板のまま（取込の地盤の上の床・土間）
+    ("SLB", "exclude", "SLB"), ("SLA", "exclude", "SLA"),
+    ("SLB", None, "SLB"), ("SLB", "include", "SLB"),
+    # 底盤は床板だけ（土間・基礎梁などは種類のまま）
+    ("DOM", "base", "DOM"), ("FGB", "base", "FGB"), ("FGB", "include", "FGB"), ("WAL", None, "WAL"),
 ])
 def test_member_order_kind(member_type, policy, expected):
     assert member_order_kind(member_type, policy) == expected
@@ -83,8 +86,8 @@ def test_member_order_kind(member_type, policy, expected):
 
 async def test_sql_order_kind_matches_python(async_db_session):
     """SQL の順序の区分の式（member_order_kind_sql）は Python と全組で一致する"""
-    types = [t for t in PRIORITY_MAP if t != BASE_SLAB_ORDER_KIND]
-    policies = (None, "exclude", "include")
+    types = list(PRIORITY_MAP)
+    policies = (None, "exclude", "include", "base")
     values = ", ".join(f"('{t}', {('NULL' if p is None else repr(p))}::varchar)"
                        for t, p in product(types, policies))
     rows = (await async_db_session.execute(text(f"""
@@ -96,20 +99,20 @@ async def test_sql_order_kind_matches_python(async_db_session):
         assert kind == member_order_kind(member_type, policy), (member_type, policy)
 
 
-def test_base_slab_order_follows_the_standard():
-    """壁式構造: 基礎・基礎梁 → 底盤 → 柱 → 壁。ラーメン構造: 柱 → 底盤 → 梁（底盤は柱で切らない）"""
-    # 壁式構造: 底盤は壁・柱より先、基礎・基礎梁より後
-    assert member_cuts("BSE", "WAL", WALL) and member_cuts("BSE", "HRW", WALL)
-    assert not member_precedes("WAL", "BSE", WALL)
-    assert member_cuts("BSE", "COL", WALL)
-    assert member_cuts("FND", "BSE", WALL) and member_cuts("FGB", "BSE", WALL)
-    # ラーメン構造: 柱は底盤より先だが、底盤を切らない（(1)4)①）。底盤は梁・床板・壁より先
-    assert member_precedes("COL", "BSE", RAHMEN) and not member_cuts("COL", "BSE", RAHMEN)
-    for late in ("GIR", "BEM", "SLB", "SLA", "DOM", "WAL"):
-        assert member_cuts("BSE", late, RAHMEN), late
-    assert member_cuts("FND", "BSE", RAHMEN) and member_cuts("FGB", "BSE", RAHMEN)
-    # 印の無い床板は今までどおり（壁式構造では壁のあと、ラーメン構造では梁のあと）
-    assert member_cuts("WAL", "SLB", WALL) and member_cuts("GIR", "SLB", RAHMEN)
+@pytest.mark.parametrize("settings", [RAHMEN, WALL])
+def test_base_slab_order_follows_the_standard(settings):
+    """どちらの構造でも 基礎・基礎梁 → 柱 → 底盤 → 梁・床板（・壁）。底盤は柱で切らず、柱も底盤で切らない"""
+    assert member_cuts("FND", "BSE", settings) and member_cuts("FGB", "BSE", settings)
+    assert member_precedes("COL", "BSE", settings)
+    assert not member_cuts("COL", "BSE", settings)  # 底盤は柱を欠除しない（(1)4)①）
+    assert not member_cuts("BSE", "COL", settings)  # 基礎柱は底盤の厚みを通る
+    for late in ("GIR", "BEM", "SLB", "SLA", "DOM", "WAL", "HRW"):
+        assert member_cuts("BSE", late, settings), late
+    # 「計上しない」の床板（種類 SLB のまま）は今までどおり（壁式構造では壁のあと、ラーメン構造では梁のあと）
+    if settings == WALL:
+        assert member_cuts("WAL", "SLB", settings) and not member_cuts("SLB", "WAL", settings)
+    else:
+        assert member_cuts("GIR", "SLB", settings) and member_cuts("SLB", "WAL", settings)
 
 
 @pytest.mark.parametrize("settings", [RAHMEN, WALL])
@@ -117,40 +120,53 @@ def test_priority_chain_has_the_base_slab(settings):
     """減算チェーン: 底盤を引く相手と、底盤から引かれる種類"""
     chain = dict(sq.build_priority_chain(settings))
     assert "BSE" in chain["WAL"] and "BSE" in chain["GIR"] and "BSE" in chain["SLB"]
-    assert "COL" not in chain["BSE"]  # 底盤は柱で切らない（ラーメン構造。壁式構造では柱が後）
+    assert "COL" not in chain["BSE"] and "BSE" not in chain.get("COL", [])
     assert {"FND", "FGB"} <= set(chain["BSE"])
     assert "BSE" in chain["BSE"]  # 底盤どうしは位置の順
     if settings == WALL:
-        assert "BSE" in chain["COL"] and not {"WAL", "HRW", "SLB"} & set(chain["BSE"])
+        assert not {"WAL", "HRW", "SLB"} & set(chain["BSE"])
+
+
+def test_base_slab_policy_refreshes_the_shapes_after_an_edit():
+    """底盤を選ぶと隣の壁・梁の切り方が変わるので、編集直後の形の作り直しを予約する"""
+    assert "bottom_face_policy" in members_api._SHAPE_INPUT_FIELDS
 
 
 # ---------------------------------------------------------------------------------------------
 # 形の計算（隔離 DB・本番と同じ生成・減算・面の接触）
 # ---------------------------------------------------------------------------------------------
-def _wall_on_base_slab(floor, policy="exclude"):
-    """底盤 4.0×4.0×0.5（上端 0.5）と、底盤の上端より 0.2 下から立てた壁 2.0×0.2×2.7（z 0.3〜3.0）"""
+def _wall_on_slab(floor, policy):
+    """床板 4.0×4.0×0.5（上端 0.5）と、床板の上端より 0.2 下から立てた壁 2.0×0.2×2.7（z 0.3〜3.0）"""
     return (_member(floor, "SLB", 4, 4, .5, 2, 2, .25, "FS1", policy),
             _member(floor, "WAL", 2, .2, 2.7, 2, 2, 1.65, "W1"))
 
 
-@pytest.mark.parametrize("settings", [RAHMEN, WALL])
+@pytest.mark.parametrize("settings,policy,slab_volume,wall_volume", [
+    # 底盤: 壁の箱が食い込む所は底盤のもの（壁は基礎上面から）。底盤 4.0×4.0×0.5 = 8.000、壁 2.0×0.2×2.5 = 1.000
+    (RAHMEN, "base", 8.0, 1.0),
+    (WALL, "base", 8.0, 1.0),
+    # 「計上しない」（土間など）: ラーメン構造は今までどおり床板が先（壁 1.000・床板 8.000）
+    (RAHMEN, "exclude", 8.0, 1.0),
+    # 壁式構造は今までどおり壁が先で、壁が土間を貫く: 壁 2.0×0.2×2.7 = 1.080、土間 8.0 − 2.0×0.2×0.2 = 7.920
+    (WALL, "exclude", 7.92, 1.08),
+])
 @pytest.mark.parametrize("path", ["batch", "full"])
-async def test_wall_starts_at_the_base_slab_top(async_db_session, test_organization, test_user, settings, path):
-    """壁の箱が底盤に食い込む所は底盤のもの（壁式構造の壁は「基礎上面から」）。
+async def test_wall_standing_on_a_slab(
+    async_db_session, test_organization, test_user, settings, policy, slab_volume, wall_volume, path,
+):
+    """壁の型枠はどの組でも 11.00: 床板の上の側面 2.0×2.5×2 = 10.00 と空いた端 0.2×2.5×2 = 1.00。
 
-    底盤: 体積 4.0×4.0×0.5 = 8.000（壁に切られない）。型枠 0（底面を外す・外周の厚みは拾わない）。
-    壁: 底盤の上端 0.5 から 3.0 まで。体積 2.0×0.2×2.5 = 1.000。
-        型枠 側面 2.0×2.5×2 = 10.00 ＋ 空いた端 0.2×2.5×2 = 1.00 → 11.00。
-    直す前の壁式構造は、壁が先で底盤を切っていた（壁 1.080・底盤 7.920）。
+    床板の厚みの所は、底盤なら切られた面、壁式構造の土間なら壁と床板の接続（面積によらず引く）、
+    ラーメン構造なら床板に切られた面で、どれも拾わない。床板の型枠は 0（底面を計上しない・外周の厚みは拾わない）。
     """
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, settings)
-    base, wall = _wall_on_base_slab(floor)
-    areas, _ = await _calculate(db, project, [base, wall], path=path)
-    assert await _volume(db, base.id) == pytest.approx(8.0)
-    assert await _volume(db, wall.id) == pytest.approx(1.0)
+    slab, wall = _wall_on_slab(floor, policy)
+    areas, _ = await _calculate(db, project, [slab, wall], path=path)
+    assert await _volume(db, slab.id) == pytest.approx(slab_volume)
+    assert await _volume(db, wall.id) == pytest.approx(wall_volume)
     assert areas[wall.id] == pytest.approx(11.0)
-    assert areas[base.id] == pytest.approx(0.0)
+    assert areas[slab.id] == pytest.approx(0.0)
 
 
 async def test_wall_corner_over_the_edge_of_a_base_slab(async_db_session, test_organization, test_user):
@@ -166,34 +182,55 @@ async def test_wall_corner_over_the_edge_of_a_base_slab(async_db_session, test_o
     project, floor = await _project(db, test_organization, test_user, WALL)
     a = _member(floor, "WAL", 3.7, .25, 2.0, 1.85, 2.55, -1.1, "A")
     b = _member(floor, "WAL", .25, 9.8, 2.0, 3.7, 4.9, -1.1, "B")
-    c = _member(floor, "SLB", 3.9, 9.8, .4, 5.633, 4.92, -.1, "C", "exclude")
+    c = _member(floor, "SLB", 3.9, 9.8, .4, 5.633, 4.92, -.1, "C", "base")
     areas, _ = await _calculate(db, project, [a, b, c])
     assert areas[a.id] == pytest.approx(15.2932, abs=0.005)
     # A の体積は C との重なり 0.017×0.25×0.2 を除く: 3.7×0.25×2.0 − 0.00085 = 1.84915
     assert await _volume(db, a.id) == pytest.approx(1.84915, abs=1e-6)
 
 
-@pytest.mark.parametrize("policy,base_volume,beam_volume", [
-    # 底盤の印あり: 底盤は柱で切らず（(1)4)①）、梁より先。体積 4.0×4.0×0.5 = 8.000。
+@pytest.mark.parametrize("policy,wall_area", [
+    # 底盤は床板ではないので、壁の面と底盤の端の接続 1.6×0.5 = 0.80㎡ は 1.0㎡ の判定で引かない:
+    #   側面 1.6×3.5×2 = 11.20 ＋ 空いた端 0.2×3.5×2 = 1.40 → 12.60
+    ("base", 12.6),
+    # 床板（印なし・計上しない）は「壁式構造における壁と床板の接続」で面積によらず引く: 12.60 − 0.80 = 11.80
+    ("exclude", 11.8),
+    (None, 11.8),
+])
+async def test_wall_structure_wall_beside_the_edge_of_a_slab(
+    async_db_session, test_organization, test_user, policy, wall_area,
+):
+    """壁式構造。床板 4.0×4.0×0.5（z 0〜0.5）の東の端に、壁 0.2×1.6×3.5（x 4.0〜4.2・y 1.2〜2.8・z −0.5〜3.0）が接する"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, WALL)
+    slab = _member(floor, "SLB", 4, 4, .5, 2, 2, .25, "S1", policy)
+    wall = _member(floor, "WAL", .2, 1.6, 3.5, 4.1, 2.0, 1.25, "W2")
+    areas, _ = await _calculate(db, project, [slab, wall])
+    assert areas[wall.id] == pytest.approx(wall_area)
+
+
+@pytest.mark.parametrize("policy,slab_volume,beam_volume", [
+    # 底盤: 柱で切らず（(1)4)①）、梁より先。体積 4.0×4.0×0.5 = 8.000。
     #   梁は底盤との重なり 4.0×0.4×0.3 = 0.48 を除く: 4.0×0.4×0.6 − 0.48 = 0.480
-    ("exclude", 8.0, 0.48),
-    # 印の無い床板は今までどおり梁のあと: 床板 8.0 − 0.48 = 7.520、梁 0.960
+    ("base", 8.0, 0.48),
+    # 印の無い床板と「計上しない」の床板は今までどおり梁のあと: 床板 8.0 − 0.48 = 7.520、梁 0.960
     (None, 7.52, 0.96),
+    ("exclude", 7.52, 0.96),
 ])
 async def test_rahmen_base_slab_with_a_column_and_a_beam(
-    async_db_session, test_organization, test_user, policy, base_volume, beam_volume,
+    async_db_session, test_organization, test_user, policy, slab_volume, beam_volume,
 ):
-    """ラーメン構造。柱 0.5×0.5（z −1.0〜3.0）が底盤を通り、梁 4.0×0.4×0.6（z 0.2〜0.8）が底盤の上端に 0.3 食い込む。
+    """ラーメン構造。柱 0.5×0.5（z −1.0〜3.0）が床板を通り、梁 4.0×0.4×0.6（z 0.2〜0.8）が床板の上端に 0.3 食い込む。
 
-    柱はどちらでも切られない: 0.5×0.5×4.0 = 1.000（柱が先・底盤は柱を欠除しない）。
+    柱はどれでも切られない: 0.5×0.5×4.0 = 1.000（柱が先・床板と底盤は柱を欠除しない）。
     """
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, RAHMEN)
-    base = _member(floor, "SLB", 4, 4, .5, 2, 2, .25, "FS1", policy)
+    slab = _member(floor, "SLB", 4, 4, .5, 2, 2, .25, "FS1", policy)
     column = _member(floor, "COL", .5, .5, 4.0, 1.75, 1.75, 1.0, "C1")
     beam = _member(floor, "GIR", 4, .4, .6, 2, 3.2, .5, "G1")
-    await _calculate(db, project, [base, column, beam])
-    assert await _volume(db, base.id) == pytest.approx(base_volume)
+    await _calculate(db, project, [slab, column, beam])
+    assert await _volume(db, slab.id) == pytest.approx(slab_volume)
     assert await _volume(db, column.id) == pytest.approx(1.0)
     assert await _volume(db, beam.id) == pytest.approx(beam_volume)
 
@@ -209,7 +246,7 @@ async def test_edit_time_refresh_cuts_the_wall_by_the_base_slab(async_db_session
     """
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, WALL)
-    base, wall = _wall_on_base_slab(floor)
+    base, wall = _wall_on_slab(floor, "base")
     await _calculate(db, project, [base, wall])
     await db.execute(text("UPDATE members SET height=2.8, pos_z=1.7 WHERE id=:id"), {"id": wall.id})
     await mark_stale(db, project.id, "部材の更新")
@@ -224,7 +261,7 @@ async def test_fallback_diff_cuts_the_wall_by_the_base_slab(async_db_session, te
     """バッチが失敗した時の個別の再試行（_fallback_diff_by_type）も、順序の区分で相手を選ぶ"""
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, WALL)
-    base, wall = _wall_on_base_slab(floor)
+    base, wall = _wall_on_slab(floor, "base")
     await _calculate(db, project, [base, wall])
     await db.execute(text("UPDATE members SET net_geometry = solid_geometry WHERE id = ANY(:ids)"),
                      {"ids": [base.id, wall.id]})
@@ -237,13 +274,45 @@ async def test_fallback_diff_cuts_the_wall_by_the_base_slab(async_db_session, te
 
 
 async def test_scope_review_lists_the_wall_as_cut_by_the_base_slab(async_db_session, test_organization, test_user):
-    """確定前の確認（内部重複の候補）も同じ順序で「切られた側」を載せる。直す前は底盤が載っていた"""
+    """確定前の確認（内部重複の候補）も同じ順序で「切られた側」を載せる。印の無い時は床板が載る"""
     db = async_db_session
     project, floor = await _project(db, test_organization, test_user, WALL)
-    base, wall = _wall_on_base_slab(floor)
+    base, wall = _wall_on_slab(floor, "base")
     await _calculate(db, project, [base, wall])
     await Spatial.calculate_formwork_areas(db, project.id)
     scope = await project_calculation_scope(db, project)
     cut = {i["member_id"] for i in scope["issues"] if i["code"] == "GENERAL_BOOLEAN_OVERLAP"}
     assert cut == {str(wall.id)}
     assert not any(i["code"] == "SAME_PRIORITY_OVERLAP" for i in scope["issues"])
+
+
+# ---------------------------------------------------------------------------------------------
+# API: 底盤は床板だけに選べる
+# ---------------------------------------------------------------------------------------------
+async def test_base_slab_policy_only_for_slabs_through_the_api(
+    client, auth_cookies, async_db_session, test_organization, test_user,
+):
+    """梁などに「底盤」が付くと底面を外してしまうので、床板（SLB・SLA）以外は 422（部分更新・一括変更とも）"""
+    db = async_db_session
+    project, floor = await _project(db, test_organization, test_user, RAHMEN)
+    slab = _member(floor, "SLB", 4, 4, .2, 2, 2, -.1, "S1")
+    beam = _member(floor, "GIR", 4, .4, .6, 2, 5, -.3, "G1")
+    db.add_all([slab, beam])
+    await db.commit()
+    # 要求の失敗で同じセッションが巻き戻ると、部材の値を読み直せない。id を先に控える
+    slab_id, beam_id, floor_id = str(slab.id), str(beam.id), str(floor.id)
+
+    response = await client.patch(f"/api/members/{beam_id}", cookies=auth_cookies, json={
+        "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": None}})
+    assert response.status_code == 422, response.text
+    response = await client.patch(f"/api/floors/{floor_id}/members/bulk-update", cookies=auth_cookies, json={
+        "member_ids": [slab_id, beam_id], "updates": {"bottom_face_policy": "base"}})
+    assert response.status_code == 422, response.text
+
+    response = await client.patch(f"/api/members/{slab_id}", cookies=auth_cookies, json={
+        "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": None}})
+    assert response.status_code == 200, response.text
+    assert response.json()["bottom_face_policy"] == "base"
+    response = await client.patch(f"/api/floors/{floor_id}/members/bulk-update", cookies=auth_cookies, json={
+        "member_ids": [slab_id], "updates": {"bottom_face_policy": None}})
+    assert response.status_code == 200, response.text

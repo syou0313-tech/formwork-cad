@@ -48,6 +48,7 @@ from src.services.formwork_classification_service import (
     FormworkClassificationService,
 )
 from src.services.calculation_staleness import FACE_CLASS_FIELDS, FACE_CLASS_ONLY_KEY
+from src.services.calculation_constants import BASE_SLAB_POLICY, BASE_SLAB_TYPES
 from src.services.face_classes import CODE_PATTERN, FaceClassError, class_catalog, validate_member_class
 from src.services.member_change_rules import changed_values, find_conflicts, merge_properties
 from src.services.member_evidence_review import (
@@ -359,6 +360,13 @@ def _validate_dimensions(
             )
 
 
+def _reject_base_slab_on_non_slab(member_type, policy) -> None:
+    """「底盤」（'base'）は床板（SLB・SLA）だけに選べる（2026-11-12）。梁などに付くと底面を外してしまう"""
+    kind = str(getattr(member_type, "value", member_type))
+    if policy == BASE_SLAB_POLICY and kind not in BASE_SLAB_TYPES:
+        raise HTTPException(status_code=422, detail="「底盤」は床板（SLB・SLA）だけに選べます")
+
+
 class MemberCreate(BaseModel):
     """部材作成リクエスト"""
     model_config = ConfigDict(allow_inf_nan=False)
@@ -475,7 +483,8 @@ class MemberCreate(BaseModel):
     # 未指定(None)は「今回は触っていない」＝既存値を残す（更新経路）／NULL=自動（新規作成）。
     # 'include'=底面の型枠を計上する（基礎梁は既定で拾わないので、必要な部材だけ指定する。
     # 基準 第4編第2章第2節 (1)3)②）。自動へ戻す操作は一括更新API（bottom_face_policy: null）で行う
-    bottom_face_policy: Literal['exclude', 'include'] | None = None
+    # 'base'=底盤（2026-11-12）。底面の型枠を計上せず、区分の順序で基礎として先に計る。床板（SLB・SLA）だけ
+    bottom_face_policy: Literal['exclude', 'include', 'base'] | None = None
     # 面ごとの型枠の区分（2026-11-11）。案件の区分の一覧のコード。None＝指定なし
     # （側面は今までどおり formwork_type、底面は側面と同じ）。一覧にあるかは保存の時に確かめる。
     # 面積は変えないので、入力の確認は外さず、要再計算の印も付けない
@@ -499,6 +508,14 @@ class MemberCreate(BaseModel):
                                   or value[0] >= value[2] or value[1] >= value[3]):
             raise ValueError("図面範囲は0〜1の [左,上,右,下] で指定してください")
         return value
+
+    @model_validator(mode="after")
+    def base_slab_only_for_slabs(self):
+        # 種類を送った時だけ見る（部分更新で種類を送らない時は、保存の時に部材の種類で見る）
+        kind = str(getattr(self.type, "value", self.type)) if self.type is not None else None
+        if kind is not None and self.bottom_face_policy == BASE_SLAB_POLICY and kind not in BASE_SLAB_TYPES:
+            raise ValueError("「底盤」は床板（SLB・SLA）だけに選べます")
+        return self
 
 
 class MemberChanges(MemberCreate):
@@ -1541,6 +1558,8 @@ async def update_member(
 _SHAPE_INPUT_FIELDS = frozenset({
     "type", "width", "depth", "height", "pos_x", "pos_y", "pos_z",
     "grid_id_x", "grid_id_y", "offset_x", "offset_y", "offset_z", "geometry", "is_deleted",
+    # 床板の「底盤」は区分の順序を変え、隣の壁・梁の切り方が変わる（2026-11-12）
+    "bottom_face_policy",
 })
 # 2D 輪郭に関わる入力（height は 3 寸法が揃ったかの判定に要る）
 _OUTLINE_INPUT_FIELDS = frozenset({
@@ -1737,6 +1756,8 @@ async def _apply_member_patch(
         await _verify_source(db, project_id, item.changes, member)
     await _verify_member_classes(db, project_id, effective)
     kind = str(getattr(effective.get("type", member.type), "value", effective.get("type", member.type)))
+    if {"type", "bottom_face_policy"} & effective.keys():
+        _reject_base_slab_on_non_slab(kind, effective.get("bottom_face_policy", member.bottom_face_policy))
     if "type" in effective:
         _validate_dimensions(kind, *(effective.get(name, getattr(member, name)) for name in _DIMENSION_FIELDS),
                              index=index)
@@ -2080,8 +2101,9 @@ _BULK_BOOL_FIELDS = ("is_confirmed", "confirm_input", "is_deleted", "is_locked",
 _BULK_ENUM_FIELDS: dict[str, tuple[str, ...]] = {
     "formwork_type": get_args(FormworkTypeLiteral),
     "location_type": get_args(LocationTypeLiteral),
-    # 底面型枠の指定。'exclude'=計上しない（耐圧盤・土間）、'include'=計上する（基礎梁）
-    "bottom_face_policy": ("exclude", "include"),
+    # 底面型枠の指定。'exclude'=計上しない（土間など地面に打つ床）、'include'=計上する（基礎梁）、
+    # 'base'=底盤（計上せず、区分の順序で基礎として先に計る・床板だけ・2026-11-12）
+    "bottom_face_policy": ("exclude", "include", "base"),
 }
 # NULL（=自動へ戻す）を受け付ける列。formwork_type/location_type は NOT NULL 列なので
 # None を通すと DB エラーになる＝nullable な列だけを明示的に列挙する
@@ -2190,6 +2212,9 @@ async def bulk_update_members(
     before_by_id = {m.id: member_snapshot(m) for m in before_rows}
     basis = (await db.execute(select(Project.quantity_basis).where(Project.id == floor.project_id))).scalar_one()
     editable = [m for m in before_rows if not m.is_locked and not m.is_locked_by_approval]
+    if safe_updates.get("bottom_face_policy") == BASE_SLAB_POLICY:
+        for member in editable:
+            _reject_base_slab_on_non_slab(member.type, BASE_SLAB_POLICY)
     if safe_updates.get("is_locked") is True:
         project = await db.get(Project, floor.project_id)
         for member in editable:

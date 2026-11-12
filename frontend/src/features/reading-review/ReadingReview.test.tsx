@@ -149,8 +149,8 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         expect(screen.getAllByTestId('base-slab-row-action')).toHaveLength(2);
         expect(screen.getAllByTestId('base-slab-row-action')[1]).toHaveTextContent('底盤の可能性：上に壁が立っています（W1）。案件の床板で最も低い位置にあります（下端 -0.200m）');
 
-        fireEvent.click(screen.getByRole('button', { name: '2 件とも底盤として扱う（底面型枠を計上しない）' }));
-        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'exclude');
+        fireEvent.click(screen.getByRole('button', { name: '2 件とも底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'base');
         await tick();
         fireEvent.click(screen.getByRole('button', { name: '2 件とも床板として扱う（底面型枠を計上する）' }));
         expect(apply).toHaveBeenLastCalledWith([{ floorId: 'f1', memberId: 'fs1' }, { floorId: 'f1', memberId: 'fs2' }], 'include');
@@ -182,9 +182,9 @@ describe('ReadingReview 底盤の可能性（2026-11-11）', () => {
         expect(screen.queryByRole('region', { name: '底盤の可能性がある床板' })).toBeNull();
         expect(screen.getAllByText('土間の底面を型枠に数える設定です').length).toBeGreaterThan(0);
         // すでに「計上しない」の部材には出さない
-        expect(screen.queryByRole('button', { name: '土間2 を底盤として扱う（底面型枠を計上しない）' })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: '土間1 を底盤として扱う（底面型枠を計上しない）' }));
-        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'exclude');
+        expect(screen.queryByRole('button', { name: '土間2 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' })).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: '土間1 を底盤として扱う（基礎として先に計る・底面型枠を計上しない）' }));
+        expect(apply).toHaveBeenCalledWith([{ floorId: 'f1', memberId: 'dm1' }], 'base');
     });
 
     it('ロック中・柱には出さない', async () => {

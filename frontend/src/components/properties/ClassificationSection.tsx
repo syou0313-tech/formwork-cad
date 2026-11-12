@@ -53,11 +53,12 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
     };
 
     // 床板（スラブ・土間）の底面型枠（2026-11-11）。自動＝床板として計上。
-    // 底盤・土間など地面に直接打つものは「計上しない」を選ぶ（基準 第4編第2章第2節 (1)4)②）。
+    // 土間など地面に直接打つ床は「計上しない」、底盤（耐圧盤・基礎スラブ）は「底盤」を選ぶ
+    // （基準 第4編第2章第2節 (1)4)②。底盤は区分の順序で基礎として先に計る・2026-11-12）。
     // 保存できたら積算準備の「底盤の可能性」を取り直す（選んだ部材を候補から外す）
     const handleSlabBottomChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
         const value = e.target.value;
-        const policy = value === 'exclude' ? 'exclude' : value === 'include' ? 'include' : null;
+        const policy = value === 'exclude' || value === 'include' || value === 'base' ? value : null;
         if (await updateMember(member.id, { bottom_face_policy: policy })) bumpReadiness();
     };
 
@@ -223,7 +224,9 @@ export const ClassificationSection: React.FC<ClassificationSectionProps> = ({
                             {/* 床板と確かめた部材は「計上する」を選ぶと、底盤の候補（積算準備）から外れる。
                                 数量は自動と同じ（床板の底面を数える） */}
                             <option value="include">計上する（床板として確認済み）</option>
-                            <option value="exclude">計上しない（底盤など地面に打つもの）</option>
+                            <option value="exclude">計上しない（土間など地面に打つ床）</option>
+                            {/* 底盤は基礎として先に計る（壁式構造の壁は基礎上面から）。底面型枠は計上しない */}
+                            <option value="base">底盤（基礎として先に計る・計上しない）</option>
                         </select>
                         <p className="mt-0.5 text-[10px] text-gray-500 leading-snug">
                             数量への反映は次の積算からです

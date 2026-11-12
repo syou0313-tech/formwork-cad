@@ -23,7 +23,7 @@ from sqlalchemy import text
 from src.db.models import Floor, Member, Project
 from src.db.queries import spatial_queries as sq
 from src.services.calculation_constants import (
-    PRIORITY_MAP,
+    ORDER_KIND_PRIORITY_MAP,
     WALL_STRUCTURE_PRIORITY_MAP,
     CalculationMode,
     geometry_option_params,
@@ -94,7 +94,7 @@ def test_member_order_follows_the_standard_and_the_settings():
     assert member_precedes("COL", "WAL", wall) and member_precedes("FGB", "WAL", wall)
     assert not member_precedes("WAL", "HRW", wall) and not member_precedes("HRW", "WAL", wall)
     assert member_priority_map(wall) is WALL_STRUCTURE_PRIORITY_MAP
-    assert member_priority_map(rahmen) is PRIORITY_MAP
+    assert member_priority_map(rahmen) is ORDER_KIND_PRIORITY_MAP
 
 
 @pytest.mark.parametrize("settings", COMBOS)
@@ -124,7 +124,7 @@ def test_build_priority_chain_requires_the_project_settings():
 
 async def test_sql_order_matches_the_python_order_for_every_pair(async_db_session):
     """SQL の順位・順序の式（member_rank_sql・type_precedes_sql）は Python の表と全組で一致する"""
-    kinds = list(PRIORITY_MAP)
+    kinds = list(ORDER_KIND_PRIORITY_MAP)  # 部材の種類と順序の区分（底盤 BSE・2026-11-12）
     pairs = [(a, b) for a in kinds for b in kinds]
     values = ", ".join(f"('{a}', '{b}')" for a, b in pairs)
     sql = text(f"""

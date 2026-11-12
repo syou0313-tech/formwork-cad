@@ -90,7 +90,7 @@ async def base_slab_candidates(db: AsyncSession, project_id: UUID) -> list[dict]
     「上に壁が立つ」は、上の条件で候補になった床板の理由に添えるだけ（それだけでは候補にしない）。
     上の階の壁はふつう床板の上に立つので、それだけで候補にすると 2 階より上の床板がほぼ全部並び、
     「まとめて底盤として扱う」で宙に浮いた床板の底面型枠まで外れてしまう（2026-11-11 レビュー）。
-    人が「計上する（床板として）」か「計上しない（底盤）」を選んだ床板は候補から外れる。
+    人が「計上する（床板として）」「計上しない（土間など）」「底盤」のどれかを選んだ床板は候補から外れる。
     """
     rows = (await db.execute(_SLAB_CANDIDATE_ROWS, {"pid": str(project_id)})).mappings().all()
     candidates = []
