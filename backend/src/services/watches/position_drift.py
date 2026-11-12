@@ -51,6 +51,10 @@ def position_drift(boxes: list[Box], members: list[dict], thresholds: dict[str, 
                    probe: float) -> tuple[list[Suspicion], list[dict]]:
     names = {str(m.get("id")): str(m.get("name") or m.get("type") or "") for m in members}
     limit = thresholds["drift_max_m"]
+    if limit <= probe:
+        # 人が区切りの値を計算の接続の幅以下にした時は、見つけようがない。「問題なし」と見せない
+        return [], [dict(watch=KIND, label=LABEL, target="部材の組", result="skipped",
+                         detail=f"区切りの値（{limit * 1000:.2f}mm）が計算の接続の幅（{probe * 1000:.2f}mm）以下なので比べない")]
     pairs = drifted_pairs(boxes, probe, limit)
     if not pairs:
         return [], [dict(watch=KIND, label=LABEL, target="部材の組", result="ok",
@@ -71,6 +75,7 @@ def position_drift(boxes: list[Box], members: list[dict], thresholds: dict[str, 
                                   "読取の位置のままで数えた"),
                  Option("fix", "読取確認で位置を直す", resolves=False)),
         recommended="as_is",
-        fingerprint=fingerprint_of([KIND, sorted((p["a"].id, p["b"].id) for p in pairs)]))
+        # 組の中の順は部材の読み出しの順で変わるので、組ごとに並べてから指紋にする（答えが黙って古くならない）
+        fingerprint=fingerprint_of([KIND, sorted(tuple(sorted((p["a"].id, p["b"].id))) for p in pairs)]))
     return [suspicion], [dict(watch=KIND, label=LABEL, target="部材の組", result="suspect",
                               detail=f"{len(pairs)} 組・向き合う面 約 {face:,.1f}㎡")]

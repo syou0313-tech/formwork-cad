@@ -91,7 +91,7 @@ def test_fallback_marks_count_formula_members_and_assumed_levels():
     members = [
         member("G1", "GIR", 0, 0, 0, 1, 1, 1, adopted=12.5, adopted_source="estimation_a"),
         member("G2", "GIR", 0, 0, 0, 1, 1, 1, adopted=None, adopted_source="estimation_a"),    # 計算の前
-        member("G3", "GIR", 0, 0, 0, 1, 1, 1, adopted=8.0, adopted_source="estimation_a", is_locked=True),
+        member("G3", "GIR", 0, 0, 0, 1, 1, 1, adopted=8.0, adopted_source="locked", is_locked=True),   # 人が固定
         member("G4", "GIR", 0, 0, 0, 1, 1, 1, adopted=9.0, adopted_source="geometry_b"),
         member("B1", "BEM", 0, 0, 0, 1, 1, 1, adopted=3.0, adopted_source="geometry_b",
                ai_extracted={"input_evidence": {"unresolved_fields": ["level.assumed"]}}, properties={}),
@@ -132,3 +132,36 @@ def test_short_beam_pieces_are_not_checked_for_supports():
     assert suspicions == [] and checks[0]["result"] == "skipped"
     suspicions, _ = connectivity(boxes_from([piece], FLOORS), [piece], 0.05, min_span=0.5)
     assert [s.key for s in suspicions] == ["connectivity_floating"]
+
+
+def test_a_roof_slab_resting_on_column_tops_is_not_an_upper_floor():
+    """柱の上端に載る屋根の床板（屋根そのもの）は上の階ではない。区切りの値を上げても同じ"""
+    members = [m for m in frame() if m["floor_id"] == "1F"]
+    members.append(member("R1", "SLB", 3.0, 3.0, 4.075, 6.6, 6.6, 0.15))   # 1 階の柱の上端（4.0）に載る
+    for tolerance in (0.05, 0.5):
+        suspicions, _ = connectivity(boxes_from(members, FLOORS), members, tolerance)
+        assert not [s for s in suspicions if s.key == "connectivity_columns"], tolerance
+
+
+def test_a_drift_threshold_at_or_below_the_contact_probe_is_skipped_not_passed():
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
+    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    members = [beam, column]
+    suspicions, checks = position_drift(boxes_from(members, FLOORS), members,
+                                        thresholds_from({"watch_answers": {"threshold:drift_max_m": {"answer": 0.0002}}}),
+                                        PROBE)
+    assert suspicions == [] and checks[0]["result"] == "skipped"
+
+
+def test_the_drift_fingerprint_does_not_depend_on_member_order():
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
+    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    first, _ = drift([beam, column])
+    second, _ = drift([column, beam])
+    assert first[0].fingerprint == second[0].fingerprint
+
+
+def test_all_short_beams_are_reported_as_skipped_pieces_not_as_no_beams():
+    piece = member("FB3", "FGB", 10.0, 10.0, -0.2, 0.3, 0.65, 0.66)
+    _, checks = connectivity(boxes_from([piece], FLOORS), [piece], 0.05)
+    assert "小片" in checks[0]["detail"] and "梁が無い" not in checks[0]["detail"]

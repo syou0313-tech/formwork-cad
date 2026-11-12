@@ -416,10 +416,17 @@ def preflight(arguments):
     facts["fresh_backup"] = fresh[-1].name if fresh else None
     expect(bool(fresh), "反映の 1 時間以内の DB の退避が無い")
 
-    # 計算のコードが起点から変わっていないこと（この反映は数量を変えない）
+    # 計算のコードが起点から変わっていないこと（この反映は数量を変えない）。段 3 のように、計算の根拠に印を足すだけで
+    # 数量を変えない変更は --marks-only で通す。その時は、答えの棚の全部の再計算（反映する backend と同じ版）で、
+    # 4 案件とも前回から変化 0 部材であることを前提にする（下の棚の確かめ）
     facts["calculation_code_changed"] = git("diff", "--name-only", f"{BASE_COMMIT}..{FEATURE_BRANCH}", "--",
                                             *CALCULATION_PATHS).splitlines()
-    expect(not facts["calculation_code_changed"], "計算のコードが変わっている（この手順の想定外）")
+    facts["schema_or_hash_changed"] = [name for name in facts["calculation_code_changed"]
+                                       if name.startswith("backend/alembic/") or name.endswith("geometry_hash.py")]
+    if arguments.marks_only:
+        expect(not facts["schema_or_hash_changed"], "DB の移行・形の指紋が変わっている（印を足すだけの変更ではない）")
+    else:
+        expect(not facts["calculation_code_changed"], "計算のコードが変わっている（この手順の想定外）")
     # 答えの棚（反映する backend と同じ版・試験の変更は構わない）で、4 案件の部材が全件一致すること。
     # 全部の再計算なら、全部の再計算を確かめたこと。速い流し方なら、全部の再計算を確かめた最後の版からの backend の
     # 変更が、棚の速い流し方の対象（数量を書き換えない所）だけであること（棚自身も、そうでなければ速い流し方を断る）
@@ -445,6 +452,13 @@ def preflight(arguments):
         if shelf["mode"] == "full":
             expect(all(case["recalc"]["full_recalc_confirmed"] for case in shelf["cases"]),
                    "答えの棚の全部の再計算を確かめていない案件がある")
+            if arguments.marks_only:
+                facts["shelf"]["changed_members"] = {case["case"]: (case.get("previous") or {}).get("changed_members")
+                                                     for case in shelf["cases"]}
+                expect(all((case.get("previous") or {}).get("changed_members") == 0 for case in shelf["cases"]),
+                       "計算のコードを変えたのに、答えの棚で前回から変わった部材がある（印を足すだけの変更ではない）")
+        elif arguments.marks_only:
+            problems.append("計算のコードを変えた時は、答えの棚の全部の再計算が要る（速い流し方では確かめられない）")
         else:
             import sys
             sys.path.insert(0, str(SHELF_DIR))
@@ -644,6 +658,8 @@ def main():
     parser.add_argument("--branch", default=FEATURE_BRANCH, help="早送りする作業の枝")
     parser.add_argument("--old-frontend-tag", default=OLD_FRONTEND_TAG, help="公開中の画面のイメージを指すタグ（戻し先）")
     parser.add_argument("--label", default="", help="記録のファイル名に付けるラベル（段 1 は空）")
+    parser.add_argument("--marks-only", action="store_true",
+                        help="計算のコードの変更が、根拠に印を足すだけ（数量は変えない）の時。棚の全部の再計算で変化 0 部材を求める")
     arguments = parser.parse_args()
     BASE_COMMIT, FEATURE_BRANCH, OLD_FRONTEND_TAG = arguments.base, arguments.branch, arguments.old_frontend_tag
     assert re.fullmatch(r"[0-9a-f]{7,40}", BASE_COMMIT) and re.fullmatch(r"[A-Za-z0-9._/-]+", FEATURE_BRANCH)

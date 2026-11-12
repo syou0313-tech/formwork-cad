@@ -20,8 +20,8 @@ ASSUMED_LEVEL_CODES = ("level.assumed", "level.special", "level.center")
 
 
 def _names(rows: list[dict]) -> str:
-    shown = "・".join(sorted({str(r.get("name") or r.get("type") or "") for r in rows})[:MAX_LISTED])
-    return shown + (f" ほか" if len({str(r.get("name") or "") for r in rows}) > MAX_LISTED else "")
+    labels = sorted({str(r.get("name") or r.get("type") or "") for r in rows})
+    return "・".join(labels[:MAX_LISTED]) + (" ほか" if len(labels) > MAX_LISTED else "")
 
 
 def _area(rows: list[dict]) -> float:
@@ -50,9 +50,10 @@ def fallback_marks(members: list[dict], reason_marks: dict[str, dict[str, Any]])
     suspicions: list[Suspicion] = []
     checks: list[dict] = []
 
-    # 積算式の値がある部材だけ（どちらの値も無い部材は「計算の前」。代わりの経路ではない）
+    # 積算式の値がある部材だけ（どちらの値も無い部材は「計算の前」。代わりの経路ではない）。人が固定した部材は
+    # 採用の出どころが locked なので入らない
     formula = [m for m in members if m.get("type") in HYBRID_B_TYPES and m.get("adopted_source") == "estimation_a"
-               and not m.get("is_locked") and m.get("adopted") is not None]
+               and m.get("adopted") is not None]
     if formula:
         area = _area(formula)
         suspicions.append(Suspicion(

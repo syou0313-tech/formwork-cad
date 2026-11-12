@@ -24,6 +24,7 @@ END_TOUCH_M = 0.02      # 端が支えに届いているとみなす幅（読取
 CONTINUE_TYPES = ("COL", "WAL", "GIR", "BEM")   # 柱の上端から上へ続く部材（柱の上に載る梁＝持ち替えの梁も含む）
 UPPER_REACH_M = 0.5      # 柱の上の階の部材を探す、柱の外形からの広さ
 UPPER_TYPES = ("COL", "WAL", "GIR", "BEM", "SLB", "SLA")   # 上の階の骨組み
+UPPER_GAP_M = 1.0        # 上の階の部材とみなす、柱の上端からの高さ（柱の上端に載る屋根の床板・梁は上の階ではない）
 MAX_LISTED = 10
 
 
@@ -63,10 +64,12 @@ def connectivity(boxes: list[Box], members: list[dict], tolerance: float,
     suspicions: list[Suspicion] = []
     checks: list[dict] = []
 
-    # 1. 梁の端（平面の近い部材だけを候補にする）
     from shapely import STRtree, box as shape_box
 
-    beams = [b for b in boxes if b.type in BEAM_TYPES and max(b.x1 - b.x0, b.y1 - b.y0) >= min_span]
+    # 1. 梁の端（平面の近い部材だけを候補にする）
+
+    all_beams = [b for b in boxes if b.type in BEAM_TYPES]
+    beams = [b for b in all_beams if max(b.x1 - b.x0, b.y1 - b.y0) >= min_span]
     floating, one_end = [], []
     if beams:
         tree = STRtree([shape_box(b.x0 - END_TOUCH_M, b.y0 - END_TOUCH_M, b.x1 + END_TOUCH_M, b.y1 + END_TOUCH_M)
@@ -79,7 +82,9 @@ def connectivity(boxes: list[Box], members: list[dict], tolerance: float,
             elif len(free) == 1:
                 one_end.append(beam)
     if not beams:
-        checks.append(dict(watch="connectivity_beams", label=LABEL, target="梁の端", result="skipped", detail="梁が無い"))
+        checks.append(dict(watch="connectivity_beams", label=LABEL, target="梁の端", result="skipped",
+                           detail=(f"梁 {len(all_beams)} 本はどれも {min_span:.1f}m に満たない小片なので確かめない（区切りの値）"
+                                   if all_beams else "梁が無い")))
     elif not floating and not one_end:
         checks.append(dict(watch="connectivity_beams", label=LABEL, target="梁の端", result="ok",
                            detail=f"梁 {len(beams)} 本の両端が柱・壁・梁に乗っている"))
@@ -107,28 +112,28 @@ def connectivity(boxes: list[Box], members: list[dict], tolerance: float,
                      Option("fix", "読取確認で直す", resolves=False)),
             recommended="as_is", fingerprint=fingerprint_of(["connectivity_one_end", sorted(b.id for b in one_end)])))
 
-    # 2. 柱の上下: いちばん上でない高さで終わり、その位置の上に上の階の部材（梁・床板・柱）があるのに、柱の上端から
-    # 上へ続く部材（上の階の柱・壁・柱の上に載る梁）が無い柱。上に何も無い位置（下屋・段違いの屋根）は比べない
+    # 2. 柱の上下: いちばん上でない高さで終わり、その位置の上に上の階の部材（次の階の梁・床板・柱）があるのに、柱の上端から
+    # 上へ続く部材（上の階の柱・壁・柱の上に載る梁）が無い柱。上に何も無い位置（下屋・段違いの屋根）は比べない。
+    # 柱の上端に載る床板・梁（屋根そのもの）は上の階ではない（上の階は、柱の上端より UPPER_GAP_M 以上上で始まる部材）
     columns = [b for b in boxes if b.type == "COL"]
     tops = sorted({round(c.z1, 3) for c in columns})
-    # 上の階があるかは、上の階の骨組み（柱・壁・梁・床板）で見る（屋上のパラペット・塔屋の立上りは上の階ではない）
-    frame = [b for b in boxes if b.type in UPPER_TYPES]
-    highest = max((b.z1 for b in frame), default=0.0)
+    highest = max((b.z1 for b in boxes if b.type in ("COL", "WAL")), default=0.0)
     cut: list[Box] = []
+    if columns:
+        grid = STRtree([shape_box(b.x0, b.y0, b.x1, b.y1) for b in boxes])
     for column in columns:
         if column.z1 >= highest - tolerance:
             continue   # いちばん上で終わる柱（屋上）
         top = column.z1
-
-        def over(b: Box, margin: float) -> bool:
-            return (min(column.x1 + margin, b.x1) - max(column.x0 - margin, b.x0) > 0
-                    and min(column.y1 + margin, b.y1) - max(column.y0 - margin, b.y0) > 0)
-
-        upper = [b for b in frame if b.id != column.id and b.z0 >= top - tolerance and over(b, UPPER_REACH_M)]
+        near = [boxes[i] for i in grid.query(shape_box(column.x0 - UPPER_REACH_M, column.y0 - UPPER_REACH_M,
+                                                       column.x1 + UPPER_REACH_M, column.y1 + UPPER_REACH_M)).tolist()]
+        upper = [b for b in near if b.id != column.id and b.type in UPPER_TYPES and b.z0 >= top + UPPER_GAP_M]
         if not upper:
             continue   # この位置の上に上の階が無い（屋根の一部・下屋）
-        continuing = [b for b in boxes if b.id != column.id and b.type in CONTINUE_TYPES
-                      and b.z0 <= top + tolerance and b.z1 > top + tolerance and over(b, 0.0)]
+        continuing = [b for b in near if b.id != column.id and b.type in CONTINUE_TYPES
+                      and b.z0 <= top + tolerance and b.z1 > top + tolerance
+                      and min(column.x1, b.x1) - max(column.x0, b.x0) > 0
+                      and min(column.y1, b.y1) - max(column.y0, b.y0) > 0]
         if not continuing:
             cut.append(column)
     if not columns:

@@ -26,14 +26,15 @@ _MEMBERS = text("""
            m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
            m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type,
            -- 既定の高さの疑いがある部材（取込が高さの基準を既定値で置いた印）だけ、入力の確認と同じ判定に要る記録を読む
-           CASE WHEN (m.ai_extracted -> 'input_evidence' -> 'unresolved_fields') ?| ARRAY['level.assumed', 'level.special', 'level.center']
+           -- 印は input_evidence のほか、代わりの候補・伏図の読取・符号表の根拠にも入る（入力の確認と同じく全部を見る）
+           CASE WHEN m.ai_extracted::text ~ 'level[.](assumed|special|center)'
                 THEN jsonb_build_object(
                     'input_evidence', m.ai_extracted -> 'input_evidence',
                     'input_evidence_alternatives', m.ai_extracted -> 'input_evidence_alternatives',
                     'reading_observation', m.ai_extracted -> 'reading_observation',
                     'plan_read', m.ai_extracted -> 'plan_read',
                     'schedule_evidence', m.ai_extracted -> 'schedule_evidence') END AS ai_extracted,
-           CASE WHEN (m.ai_extracted -> 'input_evidence' -> 'unresolved_fields') ?| ARRAY['level.assumed', 'level.special', 'level.center']
+           CASE WHEN m.ai_extracted::text ~ 'level[.](assumed|special|center)'
                 THEN m.properties END AS properties
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
@@ -41,7 +42,8 @@ _MEMBERS = text("""
 # 部材ごとの最新の幾何の根拠の印（代わりの経路の印・段 3）。印の版がある根拠だけが、外形の帯の印を持つ
 _REASON_MARKS = text("""
     SELECT DISTINCT ON (r.member_id) r.member_id::text AS member_id,
-           (r.input_values ? 'marks_version') AS marked,
+           -- 減算で部材ごと消えた部材の根拠（接続が無い）は、印が要らないので印ありとみる
+           ((r.input_values ? 'marks_version') OR r.rule_applied = '減算による完全消滅') AS marked,
            EXISTS (SELECT 1 FROM jsonb_array_elements(
                        CASE WHEN jsonb_typeof(r.input_values -> 'contacts') = 'array'
                             THEN r.input_values -> 'contacts' ELSE '[]'::jsonb END) c
@@ -49,7 +51,9 @@ _REASON_MARKS = text("""
     FROM calculation_reasons r
     JOIN members m ON m.id = r.member_id
     JOIN floors f ON f.id = m.floor_id
-    WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false AND r.calculation_type = 'formwork_b'
+    -- 人が数量を固定した部材の根拠は書き直されない（再計算しても印が付かない）ので、印の数えに入れない
+    WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false AND NOT COALESCE(m.is_locked, false)
+      AND r.calculation_type = 'formwork_b'
     ORDER BY r.member_id, r.created_at DESC
 """)
 _FLOORS = text("SELECT id::text AS id, name, elevation FROM floors WHERE project_id = :pid")
