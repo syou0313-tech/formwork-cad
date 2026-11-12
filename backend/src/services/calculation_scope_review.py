@@ -171,7 +171,7 @@ def _floors_sharing_elevation_list(rows: list[dict]) -> list[dict]:
     return sorted(floors.values(), key=lambda f: (round(f["elevation"], 3), str(f["name"]), f["id"]))
 
 
-def build_scope_review(project, rows: list[dict], coverage: dict | None = None) -> dict:
+def build_scope_review(project, rows: list[dict], coverage: dict | None = None, watch: dict | None = None) -> dict:
     """判定と確認指紋。指紋は問題一覧だけでなく入力・数量・計算根拠にも結び付ける。"""
     issues = []
     from src.services.member_input_review import build_input_status
@@ -190,6 +190,15 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
     if coverage and coverage["required"] and not coverage["is_confirmed"]:
         add("DRAWING_COVERAGE_REVIEW_REQUIRED", "blocker", "図面全体の拾い範囲の確認が未完了です",
             "拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください")
+    totals = (watch or {}).get("totals") or {}
+    if totals.get("unresolved"):
+        # 見落としの疑い（2026-11-12・計画の追記 9）。段 1・2 は止めない（気づきすぎの確かめが済むまで）
+        unknown = f"・量の分からない疑い {totals['unresolved_unknown']} 件" if totals.get("unresolved_unknown") else ""
+        add("WATCH_SUSPICIONS_UNRESOLVED", "review",
+            f"見落としの疑いが {totals['unresolved']} 件あります（不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜"
+            f"{totals['unresolved_high_m2']:,.0f}㎡{unknown}）",
+            "見落としの疑いの一覧で、部材を足すか、答える（別途・除外・理由を付けて受け入れる）かしてください。"
+            "別途・除外の答えは帳票の見積条件に出ます")
     shared = _floors_sharing_elevation(rows) if resolve_cross_floor(project.settings) else []
     if shared:
         add("FLOORS_SHARE_ELEVATION", "review",
@@ -322,7 +331,17 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None) 
                         "can_approve": blockers == 0, "requires_scope_review": reviews > 0},
             # 指紋の外（表示用）。FLOORS_SHARE_ELEVATION と同じ判定の階の一覧（積算準備が使う）
             "floors_share_elevation": (_floors_sharing_elevation_list(rows)
-                                       if resolve_cross_floor(project.settings) else [])}
+                                       if resolve_cross_floor(project.settings) else []),
+            # 指紋の外。見張りの合計・区切りの値・疑いごとの状態（積算準備と承認の記録が使う）
+            "watch": _watch_record(watch)}
+
+
+def _watch_record(watch: dict | None) -> dict | None:
+    if not watch:
+        return None
+    keep = ("key", "kind", "title", "low_m2", "high_m2", "state", "chosen", "resolved", "condition")
+    return {"version": watch.get("version"), "totals": watch.get("totals"), "thresholds": watch.get("thresholds"),
+            "suspicions": [{key: row.get(key) for key in keep} for row in watch.get("suspicions") or []]}
 
 
 async def project_calculation_scope(db, project) -> dict:
@@ -334,4 +353,6 @@ async def project_calculation_scope(db, project) -> dict:
     await attach_evidence_source_contexts(db, rows, project.id)
     from src.services.drawing_coverage_review import project_drawing_coverage
     coverage = await project_drawing_coverage(db, project)
-    return build_scope_review(project, rows, coverage=coverage)
+    from src.services.watches.service import run_watches
+    watch = await run_watches(db, project)
+    return build_scope_review(project, rows, coverage=coverage, watch=watch)

@@ -210,6 +210,10 @@ app.include_router(local_trial.router, prefix="/api", tags=["Local Trial"])
 from src.api import face_classes
 app.include_router(face_classes.router, prefix="/api", tags=["Face Classes"])
 
+# 見張り（見落としの疑い）と人の答え（2026-11-12・計画の追記 9）
+from src.api import watch
+app.include_router(watch.router, prefix="/api", tags=["Watch"])
+
 
 @app.get("/")
 def read_root():

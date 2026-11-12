@@ -37,6 +37,7 @@ from src.db.models import (
 from src.services.member_input_review import build_input_status
 from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY_OPTION_ERRORS
 from src.services import face_classes, plan_vertical_members, unplaced_labels
+from src.services.watches import SETTING_ANSWERS as WATCH_ANSWERS
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -671,8 +672,9 @@ async def update_project(
         # 型枠の区分の一覧と決まり（2026-11-11）は、専用の入口（PUT /projects/{id}/face-classes）からだけ書く。
         # 画面のあちこちが設定の全体を送り返すので、古い写しで一覧や決まりが黙って戻らないようにする
         # 読取確認で「対象外にする」と決めた符号（dismissed_labels）も同じ理由で、専用の入口からだけ書く
+        # 見落としの疑いへの人の答え（watch_answers・2026-11-12）も同じ（PUT /projects/{id}/watch/answers）
         for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
-                              unplaced_labels.SETTING_DISMISSED):
+                              unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
             else:
@@ -1184,6 +1186,8 @@ async def approve_project(
         "adopted_basis": scope["adopted_basis"], "issues": scope["issues"],
         "reason": request.scope_review.reason if request.scope_review else None,
         "reviewed_by": str(current_user.id), "reviewed_at": datetime.utcnow().isoformat(),
+        # 承認の時の見張りの結果と区切りの値（承認の後は答えを書けないので、帳票の未確定の文の元を残す）
+        "watch": scope.get("watch"),
     }
 
     # 0. 提出版スナップショット（2026-07-29 フェーズ3-4）:

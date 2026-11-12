@@ -453,6 +453,27 @@ async def get_readiness(
             "floors": shared_floors,
         })
 
+    # --- 見落としの疑い（2026-11-12・計画の追記 9） ---
+    # ソフトが正解を見ずに見つけた、読めていない・足りない所。止めない（確定前の確認の「確かめる項目」）。
+    # 見張りの一覧で、部材を足すか答える。合計は確定前の確認と同じ結果（同じ呼び出しの中で 1 回だけ作る）
+    totals = (scope.get("watch") or {}).get("totals") or {}
+    if totals.get("unresolved"):
+        unknown = f"・量の分からない疑い {totals['unresolved_unknown']} 件" if totals.get("unresolved_unknown") else ""
+        items.append({
+            "key": "watch_suspicions", "level": "warning", "label_ja": f"見落としの疑い {totals['unresolved']} 件",
+            "count": totals["unresolved"],
+            "hint_ja": (f"不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡"
+                        f"{unknown}。見落としの疑いの一覧で、部材を足すか答えてください"),
+            "totals": totals,
+        })
+    else:
+        items.append({
+            "key": "watch_suspicions", "level": "ok",
+            "label_ja": (f"見落としの疑い {totals['count']} 件（片付け済み）" if totals.get("count")
+                         else "見落としの疑いなし"),
+            "count": 0, "hint_ja": None, "totals": totals,
+        })
+
     if scope["issues"]:
         first = scope["issues"][0]
         add("calculation_scope", "warning",

@@ -377,6 +377,10 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
          f"/api/projects/{p}/face-classes",
          {"json": {"classes": [{"code": "FLAT_DECK", "name": "HACKED", "total": "separate"}], "rules": []}},
          DENIED),
+        # 見落としの疑いへの答え（2026-11-12）
+        ("PUT /api/projects/{project_id}/watch/answers", "PUT",
+         f"/api/projects/{p}/watch/answers",
+         {"json": {"answers": [{"key": "threshold:flag_min_m2", "answer": 1, "reason": "HACKED"}]}}, DENIED),
         # 読取確認の「対象外にする」と、その取り消し（2026-11-11）
         ("POST /api/floors/{floor_id}/reading-review/dismissed", "POST",
          f"/api/floors/{f}/reading-review/dismissed",
@@ -1702,6 +1706,8 @@ def _read_cases(v: dict, a: dict) -> list[tuple[str, str, str]]:
          f"/api/projects/{p}/face-classes", DENIED),
         ("GET /api/projects/{project_id}/face-classes/members",
          f"/api/projects/{p}/face-classes/members", DENIED),
+        ("GET /api/projects/{project_id}/watch",
+         f"/api/projects/{p}/watch", DENIED),
         ("GET /api/projects/{project_id}/auxiliary-items",
          f"/api/projects/{p}/auxiliary-items", DENIED),
         ("GET /api/projects/{project_id}/calculation",
