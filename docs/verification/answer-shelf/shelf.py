@@ -4,7 +4,8 @@
 正解のある案件を 1 つの命令で流し、報告の決まりの順に 4 つを出す:
   ① 正解に対する割合（元請の内訳がある案件。合計と区分ごと・不足の㎡）
   ② ソフトが正解を見ずに自分で指摘できた不足（見張りができるまでは「見張り無し・0㎡」）
-  ③ 部材の一致（独立の手計算 handcalc_general.py と部材別に 0.01㎡ で）
+  ③ 部材の一致（独立の手計算 handcalc_general.py と部材別に 0.01㎡ で）。計算の根拠の判定できない接続と、2mm 以下の
+     すき間を接続とみなした接続の数を添える（2026-11-13・計画の追記 10）
   ④ 前回との差（前回の棚の結果。棚の 1 回目は cases.json の baseline＝それまでの照合の値）
 
   python3 shelf.py prepare               案件の写し（読取後の DB の退避）と正解を棚へ写す（sha256 を確かめる）
@@ -90,6 +91,19 @@ UNLOCKED_SQL = "select count(*) from members m join floors f on f.id = m.floor_i
 NOT_REWRITTEN_SQL = ("select count(*) from members m join floors f on f.id = m.floor_id where " + UNLOCKED_WHERE
                      + " and not exists (select 1 from calculation_reasons r where r.member_id = m.id "
                        "and r.created_at > '{since}')")
+# 計算の根拠の接続の印の数（部材ごとの最新の幾何の根拠・2026-11-13 計画の追記 10 で棚に足した）: 判定できない接続
+# （確定前の確認の「確かめる項目」になる）・2mm 以下のすき間を接続とみなした接続・床の外形の帯で測った接続。計算の決まりを
+# 変えた時に、判定できない接続が増えていないかを毎回同じ形で見る（増えたら、帳票の前に人が確かめる項目が増える）
+CONTACT_MARKS_SQL = """
+select count(*) filter (where c->>'undetermined' = 'true'), count(*) filter (where c ? 'gap_mm'),
+       count(*) filter (where c->>'outline_band' = 'true')
+  from (select distinct on (r.member_id) r.input_values
+          from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
+         where f.project_id = '{pid}' and not coalesce(m.is_deleted, false) and r.calculation_type = 'formwork_b'
+         order by r.member_id, r.created_at desc) x
+  cross join lateral jsonb_array_elements(case when jsonb_typeof(x.input_values->'contacts') = 'array'
+                                               then x.input_values->'contacts' else '[]'::jsonb end) c
+"""
 
 
 def load_module(name, path):
@@ -648,6 +662,8 @@ def run_case(meta, case, fast, commit, stamp, note):
                                    f"{record['recalc']['not_rewritten_members']} 件）。写しは残さない")
             record["snapshot"] = save_snapshot(case, commit, state, stamp, record["dump_sha256"], digest)
         rows = product_rows(pid, auth)
+        undetermined, gaps, bands = (int(v or 0) for v in E.psql(CONTACT_MARKS_SQL.format(pid=pid)).split("|"))
+        record["contact_marks"] = dict(undetermined=undetermined, gap=gaps, outline_band=bands)
         hand, cached = handcalc(case, pid)
         record["handcalc"] = dict(cached=cached, seconds=hand.get("seconds"), sha256=HC_SHA256)
         members, detail["members"] = compare_members(rows, hand)
@@ -703,6 +719,8 @@ def public_summary(record):
                                                           "not_rewritten_members", "full_recalc_confirmed")}
     if record.get("handcalc"):
         out["handcalc_cached"] = record["handcalc"]["cached"]
+    if record.get("contact_marks"):
+        out["contact_marks"] = record["contact_marks"]
     return out
 
 
@@ -737,6 +755,9 @@ def print_table(records):
         match = f"部材 {members['match']}/{members['n']}"
         if members["not_in_handcalc"]:
             match += f"・手計算に無い {members['not_in_handcalc']}"
+        marks = r.get("contact_marks")
+        if marks:
+            match += f"（判定できない接続 {marks['undetermined']}・すき間を接続とみなした {marks['gap']}）"
         prev = (f"前回（{previous['against']}）から変化 {previous['changed_members']} 部材"
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
