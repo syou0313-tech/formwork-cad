@@ -1,19 +1,25 @@
-"""見張りの段 1（計画の追記 9: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面）を、公開中の dev スタックへ
-反映する。
+"""見張り（計画の追記 9: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面）を、公開中の dev スタックへ
+反映する。段 1 で作り（旧名 deploy_watch_stage1.py）、段 1 の直しから起点・枝・戻し先の画面を引数にした。
 
 底盤の反映の道具 ../completion-condition-1/deploy_base_slab_order.py を写したもの。違いは次のとおり。
-- 起点は公開中の版（main の今の commit `2736e82`）。作業の枝 feat/watch-stage1 へ main を早送りする
-- 画面を入れ替える（見落としの疑いの画面・積算準備の項目）。実画面で確かめたイメージ ID を --frontend-image で渡す
+- 起点は公開中の版（--base）。作業の枝（--branch）へ main を早送りする
+- 画面を入れ替える（見落としの疑いの画面・積算準備の項目）。実画面で確かめたイメージ ID を --frontend-image で渡す。
+  公開中の画面と同じイメージなら入れ替えない。戻し先は --old-frontend-tag（公開中の画面のイメージを指すタグ）
 - 前提の確認: 計算のコード（積算式・空間の計算・計算の定数・形の指紋・DB の移行）が起点から変わっていないこと（数量は
-  変わらない）。答えの棚の全部の再計算（反映する backend と同じ版）で、4 案件の部材が手計算と全件一致し、全部の再計算を
-  確かめたこと
+  変わらない）。答えの棚（反映する backend と同じ版）で、4 案件の部材が手計算と全件一致すること。全部の再計算なら、
+  全部の再計算を確かめたこと。速い流し方なら、全部の再計算を確かめた最後の版からの変更が、棚の速い流し方の対象
+  （数量を書き換えない所・shelf.FAST_SAFE）だけであること
 - 事後の確認: 動いている API と処理担当が見張りの部品を読み込み、公開中の全部の案件で見張りが失敗なく流れること（読むだけ）
 
 承認: 計画の追記 9（2026-11-12 17:44 JST 翔さん承認・plan mode）。--check は、公開中の処理担当へ空の依頼を 1 件往復させる。
 
-  deploy_watch_stage1.py --backup
-  deploy_watch_stage1.py --check --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
-  deploy_watch_stage1.py --apply --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
+  段 1（2026-11-12 20:17 JST に反映。引数は既定値）:
+  deploy_watch.py --backup
+  deploy_watch.py --check --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
+  deploy_watch.py --apply --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
+  段 1 の直し（基礎だけの案件の気づきすぎ・画面は変えない）:
+  deploy_watch.py --check --base 80dc764 --branch feat/watch-stage1 --old-frontend-tag formwork-cad-frontend:watch-0c2e445 \
+      --frontend-image <公開中の画面のイメージ ID> --frontend-commit 0c2e445 --full-label <ラベル> --label fix1
 """
 import argparse
 import datetime
@@ -33,12 +39,13 @@ DC = ["docker", "compose", "-f", str(ROOT / "docker-compose.dev.yml")]
 PROJECT_LABEL = "com.docker.compose.project=formwork-cad"
 SERVICES = ("backend", "celery", "frontend", "db", "redis", "ngrok")
 LIVE_BRANCH = "main"
+# 起点・枝・戻し先の画面は main() で引数から決める（既定値は段 1 の反映の値）
 FEATURE_BRANCH = "feat/watch-stage1"
 BASE_COMMIT = "2736e82"
 HEAD_SCHEMA = "20261112_reasons_member_index"
 BACKEND_IMAGE = "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b"
 OLD_FRONTEND_TAG = "formwork-cad-frontend:base-slab-786ceea"
-OLD_FRONTEND_ID = "sha256:cecfdd3eca281bbcedfa6827df0fd7f3a67e84580394b84a1060a29c7890b0e3"
+SHELF_DIR = HERE.parent / "answer-shelf"
 OUTPUT_LIMIT = 128000
 TEST_RUNS = HERE.parent / "completion-condition-1" / "test-runs"   # 全体試験の記録（run_ci_backend.py の出力先）
 SHELF_HISTORY = HERE.parent / "answer-shelf" / "results" / "history.jsonl"
@@ -355,7 +362,11 @@ def preflight(arguments):
         expect(not shipped, "画面のイメージを作った後に frontend が変わっている: " + ", ".join(shipped))
     else:
         problems.append("--frontend-commit（画面のイメージを作った commit）が指定されていない")
-    expect(image_id(OLD_FRONTEND_TAG) == OLD_FRONTEND_ID, "戻し先の画面のイメージのタグが想定と違う")
+    try:
+        facts["old_frontend"] = {"tag": OLD_FRONTEND_TAG, "id": image_id(OLD_FRONTEND_TAG)}
+    except subprocess.SubprocessError:
+        facts["old_frontend"] = {"tag": OLD_FRONTEND_TAG, "id": None}
+        problems.append("戻し先の画面のイメージのタグが無い")
 
     facts["project_containers"] = project_containers()
     expect(only_live_containers(), "公開の 6 つ以外のコンテナに compose のラベルが付いている")
@@ -369,7 +380,8 @@ def preflight(arguments):
     expect(before["backend"]["running"] and before["backend"]["health"] == "healthy", "API が健全ではない")
     expect(before["backend"]["image"] == BACKEND_IMAGE and before["celery"]["image"] == BACKEND_IMAGE,
            "API・処理担当のイメージが想定と違う")
-    expect(before["frontend"]["image"] == OLD_FRONTEND_ID, "画面のイメージが想定と違う")
+    expect(before["frontend"]["image"] == facts["old_frontend"]["id"],
+           "公開中の画面のイメージが、戻し先のタグ（--old-frontend-tag）と違う")
     expect(all(before[name]["running"] for name in SERVICES), "動いていないサービスがある")
     for name, url in (("api", LOCAL_API), ("proxy", LOCAL_PROXY), ("public", PUBLIC_HEALTH)):
         try:
@@ -392,23 +404,45 @@ def preflight(arguments):
     facts["calculation_code_changed"] = git("diff", "--name-only", f"{BASE_COMMIT}..{FEATURE_BRANCH}", "--",
                                             *CALCULATION_PATHS).splitlines()
     expect(not facts["calculation_code_changed"], "計算のコードが変わっている（この手順の想定外）")
-    # 答えの棚の全部の再計算（反映する backend と同じ版・試験の変更は構わない）で、4 案件の部材が全件一致し、
-    # 全部の再計算を確かめたこと
+    # 答えの棚（反映する backend と同じ版・試験の変更は構わない）で、4 案件の部材が全件一致すること。
+    # 全部の再計算なら、全部の再計算を確かめたこと。速い流し方なら、全部の再計算を確かめた最後の版からの backend の
+    # 変更が、棚の速い流し方の対象（数量を書き換えない所）だけであること（棚自身も、そうでなければ速い流し方を断る）
     runs = [json.loads(line) for line in SHELF_HISTORY.read_text(encoding="utf-8").splitlines() if line.strip()] \
         if SHELF_HISTORY.exists() else []
-    usable = [run for run in runs if run.get("mode") == "full" and not git(
-        "diff", "--name-only", f"{run['commit']}..{facts['feature_head']}", "--", "backend",
-        ":(exclude)backend/tests").splitlines()] if runs else []
+
+    def backend_changed_since(commit):
+        return git("diff", "--name-only", f"{commit}..{facts['feature_head']}", "--", "backend",
+                   ":(exclude)backend/tests").splitlines()
+
+    usable = [run for run in runs if run.get("mode") in ("full", "fast") and not backend_changed_since(run["commit"])]
+    fulls = [run for run in runs if run.get("mode") == "full" and len(run["cases"]) == 4 and all(
+        not case.get("error") and case["recalc"].get("full_recalc_confirmed") for case in run["cases"])]
     if usable:
         shelf = usable[-1]
-        facts["shelf"] = {"stamp": shelf["stamp"], "commit": shelf["commit"], "cases": [
-            {k: case.get(k) for k in ("case", "members", "recalc", "error", "self_flagged")} for case in shelf["cases"]]}
+        facts["shelf"] = {"stamp": shelf["stamp"], "commit": shelf["commit"], "mode": shelf["mode"], "cases": [
+            {k: case.get(k) for k in ("case", "members", "recalc", "error", "self_flagged", "snapshot")}
+            for case in shelf["cases"]]}
         expect(len(shelf["cases"]) == 4 and all(
             not case.get("error") and case["members"]["mismatch"] == 0 and case["members"]["no_value"] == 0
-            and case["members"]["not_in_handcalc"] == 0 and case["recalc"]["full_recalc_confirmed"]
-            for case in shelf["cases"]), "答えの棚の全部の再計算で、部材がそろっていない案件がある")
+            and case["members"]["not_in_handcalc"] == 0 for case in shelf["cases"]),
+            "答えの棚で、部材がそろっていない案件がある")
+        if shelf["mode"] == "full":
+            expect(all(case["recalc"]["full_recalc_confirmed"] for case in shelf["cases"]),
+                   "答えの棚の全部の再計算を確かめていない案件がある")
+        else:
+            import sys
+            sys.path.insert(0, str(SHELF_DIR))
+            from shelf import FAST_SAFE  # noqa: E402 — 棚と同じ「速い流し方の対象」を使う
+            last_full = fulls[-1] if fulls else None
+            changed = git("diff", "--name-only", f"{last_full['commit']}..{facts['feature_head']}", "--",
+                          "backend").splitlines() if last_full else ["(全部の再計算の記録なし)"]
+            blocked = [name for name in changed if not name.startswith(FAST_SAFE)]
+            facts["shelf"]["last_full"] = {"stamp": last_full["stamp"], "commit": last_full["commit"]} if last_full else None
+            facts["shelf"]["changed_since_last_full"] = changed
+            expect(last_full is not None and not blocked,
+                   "全部の再計算の後に、速い流し方の対象の外が変わっている: " + ", ".join(blocked[:5]))
     else:
-        problems.append("反映する backend と同じ版の答えの棚の全部の再計算の記録が無い")
+        problems.append("反映する backend と同じ版の答えの棚の記録が無い")
 
     facts["stale_projects_before"] = int(query(
         "SELECT count(*) FROM projects WHERE calculation_stale_at IS NOT NULL"))
@@ -580,6 +614,7 @@ def without_hashes(report):
 
 
 def main():
+    global BASE_COMMIT, FEATURE_BRANCH, OLD_FRONTEND_TAG
     parser = argparse.ArgumentParser()
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--backup", action="store_true")
@@ -589,7 +624,14 @@ def main():
     parser.add_argument("--frontend-commit", help="その画面のイメージを作った commit")
     parser.add_argument("--full-label", default="final-full", help="最終の全体試験の記録のラベル")
     parser.add_argument("--ignore-activity", action="store_true")
+    parser.add_argument("--base", default=BASE_COMMIT, help="公開中の版（本体の作業ツリーの今の commit）")
+    parser.add_argument("--branch", default=FEATURE_BRANCH, help="早送りする作業の枝")
+    parser.add_argument("--old-frontend-tag", default=OLD_FRONTEND_TAG, help="公開中の画面のイメージを指すタグ（戻し先）")
+    parser.add_argument("--label", default="", help="記録のファイル名に付けるラベル（段 1 は空）")
     arguments = parser.parse_args()
+    BASE_COMMIT, FEATURE_BRANCH, OLD_FRONTEND_TAG = arguments.base, arguments.branch, arguments.old_frontend_tag
+    assert re.fullmatch(r"[0-9a-f]{7,40}", BASE_COMMIT) and re.fullmatch(r"[A-Za-z0-9._/-]+", FEATURE_BRANCH)
+    assert arguments.label == "" or re.fullmatch(r"[a-z0-9-]+", arguments.label)
     if arguments.backup:
         say(backup=backup())
         return
@@ -599,7 +641,9 @@ def main():
               "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 9 の段 1"
                                "（見張り: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面。"
                                "2026-11-12 17:44 JST 翔さん承認・plan mode）"}
-    target = HERE / ("deploy-watch-preflight.json" if arguments.check else "deploy-watch-result.json")
+    suffix = f"-{arguments.label}" if arguments.label else ""
+    target = HERE / (f"deploy-watch{suffix}-preflight.json" if arguments.check else f"deploy-watch{suffix}-result.json")
+    report["base"], report["branch"] = BASE_COMMIT, FEATURE_BRANCH
     try:
         report["preflight"] = preflight(arguments)
         say(preflight_problems=report["preflight"]["problems"])
