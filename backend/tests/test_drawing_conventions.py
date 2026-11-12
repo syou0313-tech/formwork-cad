@@ -40,9 +40,17 @@ def test_code_references_exist():
     """見分ける所（モジュール.名前）が実在する。消したり名前を変えたりしたら、一覧も直す"""
     for item in CONVENTIONS:
         for reference in item.code:
-            module_name, *names = reference.split(".")
-            target = importlib.import_module(f"src.services.{module_name}")
-            for name in names:  # クラスの中の名前（モジュール.クラス.名前）もたどる
+            parts = reference.split(".")
+            # いちばん長く読み込めるモジュールの道から始め、残りを名前としてたどる（部品の中のモジュール・クラスの中の名前）
+            for size in range(len(parts), 0, -1):
+                try:
+                    target = importlib.import_module("src.services." + ".".join(parts[:size]))
+                except ModuleNotFoundError:
+                    continue
+                break
+            else:
+                raise AssertionError((item.number, reference, "モジュールが無い"))
+            for name in parts[size:]:
                 assert hasattr(target, name), (item.number, reference)
                 target = getattr(target, name)
 

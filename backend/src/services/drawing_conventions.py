@@ -7,7 +7,8 @@
   （tests/test_drawing_conventions.py）が落ちる。
 - 新しく分かった描き方は、ここに番号を足してから文書に足す。番号は使い回さない（扱いを消しても欠番にする）。
 - `handled` は、ソフトに扱いがあるか。扱いが無いもの（False）は、見張りの計画で見張りか質問を付ける。
-- `code` は見分ける所（`モジュール.名前`、クラスの中は `モジュール.クラス.名前`。src.services の下）。試験で、名前が実在することを確かめる。
+- `code` は見分ける所（`モジュール.名前`、クラスの中は `モジュール.クラス.名前`、部品の中のモジュールは
+  `部品.モジュール.名前`。src.services の下）。試験で、名前が実在することを確かめる。
 - 顧客名・案件名・建物名は書かない（`found_in` は案件の種類だけ）。
 """
 from __future__ import annotations
@@ -56,8 +57,9 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("floor_origin_alignment",), ("test_floor_origin_alignment.py",)),
     DrawingConvention(12, "型枠の区分（フェローデッキ・断熱兼用・打放）は、範囲図や特記の言葉で示される", True,
                       ("face_classes",), ("test_face_classes.py", "test_face_classes_api.py", "test_face_class_breakdown.py")),
-    DrawingConvention(13, "1 階の床を支える梁が基礎伏図に描かれる（1 階伏図では区画が閉じない）", False,
-                      (), (), found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(13, "1 階の床を支える梁が基礎伏図に描かれる（1 階伏図では区画が閉じない）", True,
+                      ("watches.floor_coverage.floor_coverage", "watches.floor_coverage.FOUNDATION_BEAM_DEPTH_M"),
+                      ("test_watch_floor_coverage.py",), found_in="実務の構造図一式（4 階建て）の照合"),
     DrawingConvention(14, "地上の壁・階段・パラペット・立上りは意匠図に描かれる（構造図だけでは無い）", False,
                       (), (), found_in="実務の構造図一式（4 階建て）の照合"),
     DrawingConvention(15, "記号 FS の床板は耐圧盤（＝底盤）（「耐圧版下部は地盤改良」などの注記）", True,
