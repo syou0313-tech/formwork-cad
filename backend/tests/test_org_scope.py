@@ -1065,11 +1065,12 @@ class TestRawSqlWritesAreScoped:
             "2026-11-11 に同一floorから、同じ階か高さの違う階へ広げた）・対象type・未削除・正寸法の主キー集合。"
             "全cut配列へ変更後もUPDATE先は同じt_id、引くsolidはこのs_idsのみ",
         "src/services/spatial_calculation_service_v2.py::"
-        "calculate_net_geometries_optimized::6ecbc93b47":
+        "calculate_net_geometries_optimized::24faba21fc":
             "UPDATE先の t_id は同じループの find_sql『JOIN floors f ... WHERE f.project_id = :project_id』"
             "で引いた部材だけ。引く solid の s は sq.partner_floor_sql（fs.project_id = ft.project_id）で"
             "同じ案件の部材に限る（2026-11-11 に s.floor_id = members.floor_id から置き換え。f-string の中なので"
-            "走査には見えない）",
+            "走査には見えない）。2026-11-12 に相手の絞り込みを s.type から順序の区分（sq.member_order_kind_sql・"
+            "底盤の床板は BSE）に変えた。案件の縛りは変えていない",
         "src/services/spatial_calculation_service_v2.py::"
         "calculate_net_geometries_optimized::d95aed89cd":
             "w_id は直前の wall_op_sql の JOIN floors f / WHERE f.project_id = :project_id "
