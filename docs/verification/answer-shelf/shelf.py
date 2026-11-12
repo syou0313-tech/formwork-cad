@@ -431,8 +431,11 @@ def compare_answer(case, url, token, pid, members_total):
                             shortfall=str(max(Decimal(0), target - value)) if target else "0"))
     # 帳票が未確定のまま（未計算・古い数字）なら、割合は確定した数字ではない（表に必ず出す）
     completion = breakdown.get("completion") or {}
+    coverage = completion.get("drawing_coverage") or {}
     report_state = dict(status=completion.get("status"), excluded=int(completion.get("excluded_count") or 0),
                         unconfirmed=int(completion.get("unconfirmed_count") or 0),
+                        pending_pages=int(coverage.get("pending_page_count") or 0),
+                        failed_pages=int(coverage.get("failed_page_count") or 0),
                         stale=breakdown.get("stale_warning") is not None,
                         report_status=breakdown.get("report_status"))
     report_state["settled"] = (report_state["status"] != "partial" and not report_state["excluded"]
@@ -604,8 +607,10 @@ def print_table(records):
             print("    区分: " + " ／ ".join(parts))
             state = answer["report_state"]
             if not state["settled"] or state["unconfirmed"]:
-                print(f"    帳票の状態: 未計算 {state['excluded']} 件・未確認 {state['unconfirmed']} 件"
-                      f"{'・古い数字' if state['stale'] else ''}（割合はこの状態の帳票の数字）")
+                print(f"    帳票の状態（{'未確定' if not state['settled'] else '確定'}）: 未計算 {state['excluded']} 件・"
+                      f"未確認の部材 {state['unconfirmed']} 件・図面の未確認 {state.get('pending_pages', 0)} 頁・"
+                      f"処理失敗 {state.get('failed_pages', 0)} 頁{'・古い数字' if state['stale'] else ''}"
+                      f"（割合はこの状態の帳票の数字）")
 
 
 def run(case_ids, fast, commit_arg, note):
