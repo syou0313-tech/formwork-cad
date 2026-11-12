@@ -1,18 +1,20 @@
-"""底盤の印の床板を区分の順序で基礎として扱う修正（計画の追記 5 の確認 F）を公開中の dev スタックへ反映する。
+"""底盤を床板の底面の扱いの選択肢にする直し（計画の追記 6 の確認 F2）を、公開中の dev スタックへ反映する。
 
-確認 E の反映の道具 ../2026-11-11-real-reading/deploy_output_limit.py（コードだけの反映）を写したもの。違いは次のとおり。
-- 起点は公開中の版 61a8e90・統合する枝は feat/base-slab-order・退避と記録の置き場
-- 画面は変えない（裏側の計算の順序だけ）。画面のイメージが今の公開のものと同じなら入れ替えない
-- 前提の確認: 退避の複製で、直す前と後の版で全部の案件を再計算した値が部材ごとに同じ（run_condition1.py の
-  regress の結果 condition1-result.json の regression）。公開 DB に底盤の印の床板が 0 件（あれば止める）
-- 事後の確認: 動いている API と処理担当が、底盤の順序の区分（BSE）を読み込んでいること
+確認 E の反映の道具 ../2026-11-11-real-reading/deploy_output_limit.py（コードだけの反映・画面のイメージの入替あり）を
+写したもの。違いは次のとおり。
+- 本体の作業ツリーは main（2026-11-12 に統合した）。起点は公開中の版（main の今の commit）で、作業の枝
+  feat/base-slab-order へ main を早送りする。退避と記録の置き場が違う
+- 画面を入れ替える（プロパティ欄・表の一括変更の「底盤」、積算準備・読取確認の「底盤として扱う」「土間として扱う」）。
+  実画面で確かめたイメージ ID を --frontend-image で渡す
+- 前提の確認: 退避の複製で、直す前と後の版で全部の案件を再計算した値が部材ごとに同じ（run_condition1.py の regress の
+  結果 condition1-result.json の regression）。公開 DB に「底盤」（'base'）の床板が 0 件（あれば止める）
+- 事後の確認: 動いている API と処理担当が、底盤の順序の区分（'base' の床板が BSE・順位 3.5）を読み込んでいること
 
-承認: 計画の追記 5 の確認 F（2026-11-12 06:1x JST 翔さん承認・plan mode）。--check は、公開中の処理担当へ空の依頼を
-1 件往復させる。
+承認: 計画の追記 6 の確認 F2（2026-11-12 承認・plan mode）。--check は、公開中の処理担当へ空の依頼を 1 件往復させる。
 
   deploy_base_slab_order.py --backup
-  deploy_base_slab_order.py --check --frontend-image <今の画面のイメージ ID> --frontend-commit c373665 --full-label bsefull
-  deploy_base_slab_order.py --apply --frontend-image <今の画面のイメージ ID> --frontend-commit c373665 --full-label bsefull
+  deploy_base_slab_order.py --check --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
+  deploy_base_slab_order.py --apply --frontend-image <実画面で確かめたイメージ ID> --frontend-commit <commit> --full-label <ラベル>
 """
 import argparse
 import datetime
@@ -31,9 +33,9 @@ PRIVATE = Path("/home/syou/backups/formwork-cad/base-slab-order-deploy")
 DC = ["docker", "compose", "-f", str(ROOT / "docker-compose.dev.yml")]
 PROJECT_LABEL = "com.docker.compose.project=formwork-cad"
 SERVICES = ("backend", "celery", "frontend", "db", "redis", "ngrok")
-LIVE_BRANCH = "codex/cad-preflight-bottom-audit"
+LIVE_BRANCH = "main"
 FEATURE_BRANCH = "feat/base-slab-order"
-BASE_COMMIT = "61a8e90"
+BASE_COMMIT = "1de5476"
 HEAD_SCHEMA = "20261112_reasons_member_index"
 BACKEND_IMAGE = "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b"
 OLD_FRONTEND_TAG = "formwork-cad-frontend:real-reading-5-c373665"
@@ -138,8 +140,9 @@ def loaded_parts(container):
             "'record_problems_listed': all(hasattr(__import__('src.services.member_evidence_review', fromlist=['x']), name) "
             "for name in ('_RECORD_PROBLEMS', 'is_record_problem', 'clear_reviewer_checks')), "
             "'output_limit': settings.ANTHROPIC_MAX_OUTPUT_TOKENS, "
-            "'base_slab_order': __import__('src.services.calculation_constants', fromlist=['x']).member_order_kind('SLB', 'exclude'), "
-            "'base_slab_rank': __import__('src.services.calculation_constants', fromlist=['x']).PRIORITY_MAP.get('BSE')}))")
+            "'base_slab_order': __import__('src.services.calculation_constants', fromlist=['x']).member_order_kind('SLB', 'base'), "
+            "'ground_slab_order': __import__('src.services.calculation_constants', fromlist=['x']).member_order_kind('SLB', 'exclude'), "
+            "'base_slab_rank': __import__('src.services.calculation_constants', fromlist=['x']).ORDER_KIND_PRIORITY_MAP.get('BSE')}))")
     return json.loads(command(["docker", "exec", container, "python", "-c", code]).splitlines()[-1])
 
 
@@ -291,19 +294,20 @@ def preflight(arguments):
     expect(not deps, "依存・起動の定義が変わっている（イメージの入替が要る。この手順の想定外）")
 
     # 検証の証跡（最終の commit の全体試験・画面の確認）
-    full = HERE / "test-runs" / f"backend-{arguments.full_label}-result.json"
+    # 全体試験は CI と同じ手順（run_ci_backend.py・空の DB への移行から pytest -x まで）の記録を読む
+    full = HERE / "test-runs" / f"ci-{arguments.full_label}-result.json"
     if full.exists():
         result = json.loads(full.read_text())
         facts["full_tests"] = {"exit_code": result.get("exit_code"), "git_head": result.get("git_head"),
-                               "test_suites": result.get("test_suites")}
-        expect(result.get("exit_code") == 0, "最終の全体試験が終了 0 ではない")
+                               "summary_line": result.get("summary_line"), "test_suites": result.get("test_suites")}
+        expect(result.get("exit_code") == 0 and result.get("alembic_ran") is True, "最終の全体試験が終了 0 ではない")
         # 試験した commit と反映する commit の間で backend が変わっていないこと（記録の commit は後から足せる）
         backend_changes = git("diff", "--name-only", f"{result.get('git_head')}..{facts['feature_head']}",
                               "--", "backend").splitlines() if result.get("git_head") else ["(git_head なし)"]
         facts["backend_changed_since_full_tests"] = backend_changes
         expect(not backend_changes, "全体試験の後に backend が変わっている")
-        expect(all(result.get(k) for k in ("frozen_unchanged", "current_matches_fixed", "owned_services_removed")),
-               "全体試験の整合の印がそろっていない")
+        expect(result.get("cleaned") is True and not result.get("git_dirty"),
+               "全体試験の整合の印がそろっていない（片付け・未コミットの backend の変更）")
     else:
         problems.append(f"最終の全体試験の記録が無い（{full.name}）")
 
@@ -375,11 +379,14 @@ def preflight(arguments):
                "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
     else:
         problems.append("直す前と後の版で全部の案件を再計算した比べの記録が無い（run_condition1.py regress）")
-    # 公開 DB に底盤の印の床板が無いこと（あれば、その案件は数量が変わり得るので止めて人が判断する）
+    # 公開 DB に「底盤」の床板が無いこと（直す前の版は 'base' を受けないので、あれば想定外。止めて人が判断する）。
+    # 「計上しない」の床板の数も記録する（直した後も順序は床板のまま＝数量は変わらない）
     facts["base_slab_marked_live"] = int(query(
+        "SELECT count(*) FROM members WHERE bottom_face_policy = 'base' AND NOT COALESCE(is_deleted, false)"))
+    facts["exclude_slabs_live"] = int(query(
         "SELECT count(*) FROM members WHERE type IN ('SLB','SLA') AND bottom_face_policy = 'exclude' "
         "AND NOT COALESCE(is_deleted, false)"))
-    expect(facts["base_slab_marked_live"] == 0, "公開 DB に底盤の印の床板がある")
+    expect(facts["base_slab_marked_live"] == 0, "公開 DB に「底盤」の床板がある")
 
     facts["stale_projects_before"] = int(query(
         "SELECT count(*) FROM projects WHERE calculation_stale_at IS NOT NULL"))
@@ -533,7 +540,8 @@ def postcheck(report):
         and item["plan_vertical_choices"] == ["above", "auto", "below"]
         and item["keeps_going_after_one_failed_member"] and item["record_problems_listed"]
         and item["output_limit"] == OUTPUT_LIMIT
-        and item["base_slab_order"] == "BSE" and item["base_slab_rank"] == 3.5 for item in parts.values())
+        and item["base_slab_order"] == "BSE" and item["ground_slab_order"] == "SLB"
+        and item["base_slab_rank"] == 3.5 for item in parts.values())
     checks["stale_marks_unchanged"] = int(query(
         "SELECT count(*) FROM projects WHERE calculation_stale_at IS NOT NULL")) == report["preflight"]["stale_projects_before"]
     report["checks"] = checks
@@ -566,8 +574,9 @@ def main():
     report = {"started_at_utc": now(), "mode": "check" if arguments.check else "apply", "steps": [],
               "order": ["stop backend", "stop celery-worker", "merge --ff-only", "start celery-worker",
                         "start backend", "frontend image"],
-              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 5 の確認 F"
-                               "（底盤の印の床板を区分の順序で基礎として扱う。2026-11-12 06:1x JST 翔さん承認・plan mode）"}
+              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 6 の確認 F2"
+                               "（底盤を床板の底面の扱いの選択肢にし、底盤だけを区分の順序で基礎として計る。"
+                               "2026-11-12 翔さん承認・plan mode）"}
     target = HERE / ("deploy-bse-preflight.json" if arguments.check else "deploy-bse-result.json")
     try:
         report["preflight"] = preflight(arguments)
