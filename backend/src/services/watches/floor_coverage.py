@@ -5,7 +5,7 @@
   同じくその高さに立つ壁の芯の線で閉じた区画（`slab_bays.find_bays`。壁式構造・水槽）の和。立つ柱・壁が無い高さ
   （最上階の屋根）は、そこで上の端が終わる柱・壁を使う。建物の外（L 字の欠け・跳ね出し）は升目にならないので入らない。
 - 覆う物: 天端がその高さの近くにある床板（SLB・SLA・DOM。底面の扱いが「計上しない」「底盤」のものも覆う側）と、
-  取込で吹抜などとして飛ばした区画（記録があれば）。
+  取込で吹抜などとして飛ばした区画の面積（取込の記録があれば。位置は残していないので面積で足す・範囲を超えない）。
 - 見込み: 覆われていない面積 ×（同じ建物のほかの高さの覆われ方の幅）×（ほかの高さの床板の面積に対する底面の型枠の
   割合の幅）。物差しは建物ごとに自分の数字で決まる（案件ごとの値を判定に書かない）。計算の前・比べる高さが無い時は既定値。
 岐阜の照合（2026-11-12・台帳 1）では 1 階の床が柱の格子 4,082㎡ のうち 30㎡ しか無く、黙って合計を出していた。
@@ -128,19 +128,24 @@ def _standing_or_ending(items: list[Box], level: float, tolerance: float) -> lis
 
 
 def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str, float],
-                   voids: list[dict] | None = None) -> tuple[list[Suspicion], list[dict]]:
+                   explained: dict[str, float] | None = None,
+                   notes: dict[str, str] | None = None) -> tuple[list[Suspicion], list[dict]]:
     """床の高さごとの疑いと、確かめた項目の一覧を返す。
 
     members: 部材の行（id・floor_id・type・width・depth・height・pos_x・pos_y・pos_z・bottom_face_policy・adopted）。
              削除済みは渡さない。
     floors:  階の行（id・name・elevation）。
-    voids:   取込で吹抜などとして飛ばした区画（level・x0・y0・x1・y1）。覆う側に数える。
+    explained: 階ごとの、取込で吹抜などとして飛ばした区画の面積（覆う側に数える）。
+    notes:   階ごとの、取込の記録の根拠の文（疑いの根拠に足す）。
     """
     t = thresholds
     boxes = boxes_from(members, floors)
     names: dict[float, list[str]] = {}
+    floor_ids: dict[float, list[str]] = {}
     for f in sorted(floors, key=lambda f: (round(_number(f.get("elevation")) or 0.0, 3), str(f.get("name")))):
-        names.setdefault(round(_number(f.get("elevation")) or 0.0, 3), []).append(str(f.get("name")))
+        level = round(_number(f.get("elevation")) or 0.0, 3)
+        names.setdefault(level, []).append(str(f.get("name")))
+        floor_ids.setdefault(level, []).append(str(f.get("id")))
     levels = sorted(names)
     slab_level: dict[str, float] = {}
     for slab in (b for b in boxes if b.type in SLAB_TYPES):
@@ -159,17 +164,16 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         shapes = _column_cells(columns, t["grid_tolerance_m"]) + _wall_bays(walls, t["grid_tolerance_m"])
         footprint = unary_union(shapes) if shapes else None
         slabs = [b for b in boxes if slab_level.get(b.id) == level]
-        cover_shapes = [s.plan for s in slabs] + [
-            box(v["x0"], v["y0"], v["x1"], v["y1"]) for v in voids or []
-            if abs(float(v.get("level", 1e9)) - level) <= t["slab_level_tolerance_m"]]
         area = footprint.area if footprint is not None else 0.0
-        covered = (unary_union(cover_shapes).intersection(footprint).area
-                   if footprint is not None and cover_shapes else 0.0)
+        covered = (unary_union([s.plan for s in slabs]).intersection(footprint).area
+                   if footprint is not None and slabs else 0.0)
+        voided = sum((explained or {}).get(fid, 0.0) for fid in floor_ids[level])
+        covered = min(area, covered + voided)
         formwork_area = sum(s.adopted for s in slabs if s.type in FORMWORK_SLAB_TYPES and s.adopted is not None
                             and s.policy not in BOTTOM_FACE_EXCLUDED_POLICIES)
         formwork_plan = sum((s.x1 - s.x0) * (s.y1 - s.y0) for s in slabs if s.type in FORMWORK_SLAB_TYPES
                             and s.adopted is not None and s.policy not in BOTTOM_FACE_EXCLUDED_POLICIES)
-        measured.append(dict(level=level, names=names[level], area=area, covered=covered,
+        measured.append(dict(level=level, names=names[level], floor_ids=floor_ids[level], area=area, covered=covered,
                              coverage=(covered / area) if area > 0 else None, columns=len(columns), walls=len(walls),
                              ratio=(formwork_area / formwork_plan) if formwork_plan >= 1.0 else None,
                              lowest_standing=False))
@@ -226,7 +230,8 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
             key=f"{KIND}:{m['level']:.3f}", kind=KIND, title=f"{name}の床が足りない疑い",
             location={"floors": m["names"], "level_m": m["level"]},
             evidence=f"{coverage_text}。床板に対する底面の型枠の割合 {r_low:.2f}〜{r_high:.2f}"
-                     f"{'（ほかの高さから）' if ratios else '（既定）'}",
+                     f"{'（ほかの高さから）' if ratios else '（既定）'}"
+                     + "".join(f"。{(notes or {})[fid]}" for fid in m["floor_ids"] if (notes or {}).get(fid)),
             low_m2=low, high_m2=high, handling="ask", question=question, options=options,
             recommended="add" if missing_high >= t["add_recommend_min_m2"] else "void",
             convention=13 if foundation else None,

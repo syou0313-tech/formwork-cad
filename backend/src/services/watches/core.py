@@ -105,7 +105,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
     """疑いに人の答えを重ね、並べ、合計と見積条件の文を作る。
 
     状態: answered（答えた）・stale（答えた後に部材や図面が変わった＝答え直し）・auto（小さいので推奨で進めた）・
-    unanswered（未回答）。resolved は不足が片付いたか（答えの選択肢の resolves）。
+    notified（知らせるだけの疑いで、推奨の答えの扱い）・unanswered（未回答）。resolved は不足が片付いたか（答えの選択肢の resolves）。
     合計: flagged_* はソフトが自分で指摘した不足（答えによらない）。unresolved_* は帳票の「未確定」に出す分。
     """
     answers = (settings or {}).get(SETTING_ANSWERS) or {}
@@ -121,12 +121,14 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
         if saved and saved.get("answer") in options:
             state = "answered" if saved.get("fingerprint") == item.fingerprint else "stale"
             answer = saved
+        elif item.handling == "notify" and item.recommended in options:
+            state = "notified"   # 知らせるだけの疑い（鉄骨として外した符号など）。答えが無ければ推奨の答えの扱い
         elif item.high_m2 is not None and item.high_m2 < small_limit and item.recommended in options:
             state = "auto"
         else:
             state = "unanswered"
         chosen = (answer or {}).get("answer") if state == "answered" else (
-            item.recommended if state == "auto" else None)
+            item.recommended if state in ("auto", "notified") else None)
         option = options.get(chosen) if chosen else None
         rows.append({
             "key": item.key, "kind": item.kind, "title": item.title, "location": item.location,
@@ -138,7 +140,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             "resolved": bool(option and option.resolves),
             "condition": option.condition if option and option.resolves else None,
         })
-    order = {"unanswered": 0, "stale": 0, "auto": 1, "answered": 2}
+    order = {"unanswered": 0, "stale": 0, "auto": 1, "notified": 1, "answered": 2}
     rows.sort(key=lambda r: (order[r["state"]], -(math.inf if r["high_m2"] is None else r["high_m2"]), r["key"]))
     unresolved = [r for r in rows if not r["resolved"]]
     numbered = [r for r in rows if r["high_m2"] is not None]

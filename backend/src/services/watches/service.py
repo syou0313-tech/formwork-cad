@@ -11,9 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import summarize, thresholds_from
 from .floor_coverage import floor_coverage
+from .import_discards import discard_findings, saved_entries
 
 _MEMBERS = text("""
-    SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.width, m.depth, m.height,
+    SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
            m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked,
            m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume
     FROM members m JOIN floors f ON f.id = m.floor_id
@@ -39,5 +40,9 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     members, floors = await load_inputs(db, project.id)
     settings = project.settings or {}
     thresholds = thresholds_from(settings)
-    suspicions, checks = floor_coverage(members, floors, thresholds)
-    return summarize(suspicions, checks, settings, thresholds)
+    from src.services.unplaced_labels import saved_dismissed
+
+    found, discard_checks, explained, notes = discard_findings(
+        saved_entries(settings), floors, members, saved_dismissed(settings))
+    coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes)
+    return summarize(coverage + found, coverage_checks + discard_checks, settings, thresholds)

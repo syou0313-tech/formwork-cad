@@ -6,7 +6,7 @@
 """
 import pytest
 
-from src.services.slab_bays import Bay, Segment, find_bays
+from src.services.slab_bays import Bay, Segment, find_bays, find_open_regions
 
 X, Y = [0.0, 8.4, 16.8], [0.0, 6.0, 12.0]
 
@@ -83,3 +83,20 @@ class TestFindBays:
         bay = Bay(0.0, 0.0, 8.4, 6.0, region=0)
         assert bay.contains(4.2, 3.0) and bay.contains(8.4, 6.0) and not bay.contains(8.5, 3.0)
         assert bay.contains(8.5, 3.0, margin=0.2) and (bay.width, bay.depth, bay.area) == (8.4, 6.0, pytest.approx(50.4))
+
+
+class TestOpenRegions:
+    """黙って捨てない（2026-11-12）: 床板の候補にしない閉じない区画の数と面積"""
+
+    def test_closed_frame_has_no_open_region(self):
+        assert find_open_regions(frame()) == {"regions": 0, "area_m2": 0.0, "grid_too_small": False}
+
+    def test_missing_outer_beam_opens_the_bay_and_reports_its_area(self):
+        segments = [s for s in frame() if not (s.direction == "Y" and s.across == 16.8)]
+        # 右の列の 2 区画（中の Y=6 の梁で仕切られている）が、どちらも外へつながる
+        assert find_open_regions(segments) == {"regions": 2, "area_m2": pytest.approx(8.4 * 12.0),
+                                               "grid_too_small": False}
+        assert len(find_bays(segments)) == 2, "閉じた左の 2 区画は今までどおり"
+
+    def test_too_few_beams_is_said_so(self):
+        assert find_open_regions([Segment("X", 0.0, 0.0, 10.0)])["grid_too_small"] is True

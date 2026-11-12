@@ -153,3 +153,14 @@ def test_human_threshold_overrides_apply_only_within_bounds():
     assert values["flag_fraction"] == DEFAULT_THRESHOLDS["flag_fraction"]
     assert values["small_m2"] == DEFAULT_THRESHOLDS["small_m2"]
     assert "unknown" not in values
+
+
+def test_areas_skipped_at_import_count_as_covered_and_are_named_in_the_evidence():
+    """取込で吹抜などとして飛ばした区画の面積は覆う側に数える（位置は残していないので面積で足す）"""
+    members, floors = building()
+    missing_one = without(members, "S-2F-1-0")
+    suspicions, _ = floor_coverage(missing_one, floors, thresholds_from({}), explained={"2F": SPAN * SPAN})
+    assert suspicions == []
+    notes = {"1F": "取込の記録: 梁で閉じない区画 2 件 約 72㎡（建物の外を含む）"}
+    suspicions, _ = floor_coverage(without(members, "S-1F-"), floors, thresholds_from({}), notes=notes)
+    assert "取込の記録" in suspicions[0].evidence

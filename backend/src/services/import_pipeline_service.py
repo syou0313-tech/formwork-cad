@@ -670,8 +670,14 @@ class ImportPipelineService:
                 count=reading["slabs_without_symbol"])
         if reading.get("bay_voids"):
             texts = reading.get("bay_void_texts") or []
-            add("W_LABEL_READING_BAY_VOIDS", "review", {"count": reading["bay_voids"], "texts": texts},
+            add("W_LABEL_READING_BAY_VOIDS", "review",
+                {"count": reading["bay_voids"], "texts": texts, "area_m2": reading.get("bay_void_area")},
                 count=reading["bay_voids"], names="・".join(texts[:10]))
+        if reading.get("bay_open_regions"):
+            # 梁で閉じない区画は床板の候補にしない（建物の外も含む）。黙って捨てない（2026-11-12・計画の追記 9）
+            add("W_LABEL_READING_BAY_OPEN", "review",
+                {"count": reading["bay_open_regions"], "area_m2": reading.get("bay_open_area")},
+                count=reading["bay_open_regions"], area=reading.get("bay_open_area") or 0)
         if reading.get("bay_voids_by_ai"):
             add("W_LABEL_READING_BAY_VOIDS_BY_AI", "review",
                 {"count": reading["bay_voids_by_ai"], "area_m2": reading.get("bay_void_area_by_ai")},
@@ -1807,6 +1813,18 @@ class ImportPipelineService:
                                                 reason="案件の設定で「下の階」を選択"),
                         "detail": vertical_move,
                     })
+
+            # 5c. 取込で捨てた・飛ばした物を案件に記録する（黙って捨てない・2026-11-12・計画の追記 9）。
+            #     見張りが読む（床の網羅の材料・部材にならない符号の疑い）。記録に失敗しても取込は止めず、知らせる
+            try:
+                from src.services.watches import import_discards
+                await import_discards.record_page(db, project_id, floor_id, drawing_id, page, mode,
+                                                  label_reading, warnings)
+            except Exception:
+                logger.exception("取込で捨てた物の記録に失敗しました")
+                await db.rollback()
+                warnings.append({"code": "W_IMPORT_DISCARDS_NOT_RECORDED", "severity": "review",
+                                 "message": user_message("W_IMPORT_DISCARDS_NOT_RECORDED"), "detail": {}})
 
             # 6. 積算実行（一括取込では最終頁の後に1回だけ実行される）
             if run_calculation:

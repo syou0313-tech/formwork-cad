@@ -74,10 +74,32 @@ def find_bays(segments: list[Segment], tolerance: float = 0.3, min_side: float =
     tolerance: この長さ以内の位置のずれは同じ位置とみなす（図から読んだ端の位置の誤差。m）
     min_side:  これより細い長方形は区画にしない（並んだ 2 本の梁の間など）
     """
+    grid = _regions(segments, tolerance)
+    if grid is None:
+        return []
+    return _closed_bays(*grid, min_side=min_side)
+
+
+def find_open_regions(segments: list[Segment], tolerance: float = 0.3) -> dict[str, float | int | bool]:
+    """外へつながった（閉じない）区画の数と面積（m²）。find_bays が床板の候補にしない所（黙って捨てない・2026-11-12）。
+
+    面積は梁の格子の升目の和で、建物の外（L 字の欠け・跳ね出し）も含む。grid_too_small は、梁が少なく
+    格子を作れなかった（区画を 1 つも求められなかった）こと。
+    """
+    grid = _regions(segments, tolerance)
+    if grid is None:
+        return {"regions": 0, "area_m2": 0.0, "grid_too_small": True}
+    xs, ys, region_of, open_regions = grid
+    area = sum((xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]) for (i, j), region in region_of.items() if region in open_regions)
+    return {"regions": len(open_regions), "area_m2": round(area, 2), "grid_too_small": False}
+
+
+def _regions(segments: list[Segment], tolerance: float):
+    """梁で仕切った格子の升目を区画にまとめる。(xs, ys, 升目→区画, 外へつながった区画) か、格子が作れなければ None"""
     usable = [Segment(s.direction, s.across, min(s.start, s.end), max(s.start, s.end))
               for s in segments if s.direction in ("X", "Y") and abs(s.end - s.start) > tolerance]
     if not usable:
-        return []
+        return None
     x_values = [(s.across, True) for s in usable if s.direction == "Y"]
     x_values += [(v, False) for s in usable if s.direction == "X" for v in (s.start, s.end)]
     y_values = [(s.across, True) for s in usable if s.direction == "X"]
@@ -85,7 +107,7 @@ def find_bays(segments: list[Segment], tolerance: float = 0.3, min_side: float =
     x_groups, y_groups = _cluster(x_values, tolerance), _cluster(y_values, tolerance)
     xs, ys = [g[0] for g in x_groups], [g[0] for g in y_groups]
     if len(xs) < 2 or len(ys) < 2:
-        return []
+        return None
 
     def snap(value: float, groups: list[tuple[float, list[float]]]) -> int:
         return min(range(len(groups)), key=lambda i: abs(groups[i][0] - value))
@@ -124,7 +146,12 @@ def find_bays(segments: list[Segment], tolerance: float = 0.3, min_side: float =
                 elif (ni, nj) not in region_of:
                     region_of[(ni, nj)] = region
                     stack.append((ni, nj))
+    return xs, ys, region_of, open_regions
 
+
+def _closed_bays(xs: list[float], ys: list[float], region_of: dict[tuple[int, int], int], open_regions: set[int],
+                 min_side: float) -> list[Bay]:
+    nx, ny = len(xs) - 1, len(ys) - 1
     # 閉じた区画を長方形に分ける: 行ごとに横へつながる並びを取り、上下で同じ幅の並びをつなぐ
     bays: list[Bay] = []
     numbering: dict[int, int] = {}

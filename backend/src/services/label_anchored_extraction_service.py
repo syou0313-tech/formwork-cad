@@ -35,7 +35,7 @@ from src.config import settings
 from src.core.error_codes import user_message
 from src.services.drawing_text_reading import beam_top_for, beam_top_is_special, column_mark
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
-from src.services.slab_bays import Bay, Segment, find_bays
+from src.services.slab_bays import Bay, Segment, find_bays, find_open_regions
 
 logger = logging.getLogger(__name__)
 
@@ -552,7 +552,9 @@ class LabelAnchoredExtractionService:
         info: dict[str, Any] = {"bays": 0, "slabs_from_bays": 0, "slabs_default_symbol": 0, "slabs_without_symbol": 0,
                                 "slab_area_from_bays": 0.0, "bay_voids": 0, "bay_void_texts": [],
                                 "bay_voids_by_ai": 0, "bay_void_area_by_ai": 0.0, "bay_ai_unknown": 0,
-                                "bay_symbol_conflicts": 0, "default_slab_symbol": None}
+                                "bay_symbol_conflicts": 0, "default_slab_symbol": None,
+                                # 黙って捨てない（2026-11-12）: 床板にしなかった区画の面積も返す
+                                "bay_void_area": 0.0, "bay_conflict_area": 0.0}
         if not bays:
             return info
         regions: dict[int, list[tuple[int, Bay]]] = {}
@@ -589,9 +591,11 @@ class LabelAnchoredExtractionService:
             symbols = {label.symbol for label, _ in found}
             if len(symbols) > 1:
                 info["bay_symbol_conflicts"] += 1
+                info["bay_conflict_area"] += sum(bay.area for _, bay in parts)
                 continue
             if region in void_texts and not found:
                 info["bay_voids"] += 1
+                info["bay_void_area"] += sum(bay.area for _, bay in parts)
                 info["bay_void_texts"].extend(sorted(void_texts[region]))
                 continue
             # 符号の文字から名前が決まった区画: AI が答えた範囲の床板と「置けなかった符号」を、区画の床板で置き換える
@@ -634,6 +638,8 @@ class LabelAnchoredExtractionService:
                 info["slabs_default_symbol" if default else "slabs_without_symbol"] += info["slabs_from_bays"] - before
         info["slab_area_from_bays"] = round(info["slab_area_from_bays"], 2)
         info["bay_void_area_by_ai"] = round(info["bay_void_area_by_ai"], 2)
+        info["bay_void_area"] = round(info["bay_void_area"], 2)
+        info["bay_conflict_area"] = round(info["bay_conflict_area"], 2)
         info["bay_void_texts"] = sorted(set(info["bay_void_texts"]))[:20]
         return info
 
@@ -951,6 +957,8 @@ class LabelAnchoredExtractionService:
         # 区画を仕切るのは梁だけ（壁は床板の下にあり、梁の無い所では床板を切らない）
         segments = [member["_segment"] for member in members if "_segment" in member and member["type"] != "WAL"]
         bays = find_bays(segments)
+        # 閉じない区画（床板の候補にしない所）の数と面積。黙って捨てない（2026-11-12・計画の追記 9）
+        open_regions = find_open_regions(segments)
         to_pixel = (lambda value: self._pixel(value, x_lines, mm_per_pixel, "X"),
                     lambda value: self._pixel(value, y_lines, mm_per_pixel, "Y"))
         bay_boxes = [self._bay_box(bay, to_pixel, image_size) for bay in bays]
@@ -980,6 +988,8 @@ class LabelAnchoredExtractionService:
         slab_info = self._slabs_from_bays(
             bays, bay_boxes, bay_kinds, slab_labels, members, unplaced, words, plan_notes,
             to_world=(world_x, world_y), size=image_size)
+        slab_info.update(bay_open_regions=open_regions["regions"], bay_open_area=open_regions["area_m2"],
+                         bay_grid_too_small=open_regions["grid_too_small"])
         mismatched = sum(1 for label in unplaced if label.index in mismatch_indexes)
 
         # --- 高さの基準: 図面から決まらなかった部材に既定を入れる（括弧つきで決まりの無い梁は除く） ---

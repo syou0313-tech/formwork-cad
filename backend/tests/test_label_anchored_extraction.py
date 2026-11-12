@@ -632,6 +632,7 @@ class TestSlabsFromBays:
         assert slabs_of(result) == [("S1", 8.4, 6.0, -12.6, 3.0, 0.6)], "床開口の文字は小さな開口（床板はある）"
         reading = result["label_reading"]
         assert (reading["bay_voids"], reading["bay_void_texts"], reading["slabs_default_symbol"]) == (1, ["階段A"], 0)
+        assert reading["bay_void_area"] == pytest.approx(50.4), "飛ばした区画の面積も返す（黙って捨てない）"
 
     async def test_two_different_symbols_in_one_bay_keep_the_answered_ranges(self):
         """間の梁（G16）が読めていないと 2 つの区画が 1 つになる。符号が 2 種類ある区画は、区画から作らない"""
@@ -644,6 +645,21 @@ class TestSlabsFromBays:
         assert all("bay" not in m["input_evidence"] for m in result["members"] if m["type"] == "SLB")
         reading = result["label_reading"]
         assert (reading["bay_symbol_conflicts"], reading["slabs_from_bays"]) == (1, 0)
+        assert reading["bay_conflict_area"] == pytest.approx(100.8), "区画から作らなかった面積も返す"
+
+    async def test_open_bay_is_counted_with_its_area_and_warned(self):
+        """黙って捨てない（2026-11-12）: 外周の梁（G17）が読めていない区画は外へつながり、床板の候補にならない。
+        捨てた区画の数と面積を返し、取込の知らせにする"""
+        from src.services.drawing_text_reading import plan_notes
+
+        words = [w for w in frame_words() if w["text"] != "G17"]
+        answers = {key: value for key, value in FRAME_ANSWERS.items() if key != "G17"}
+        reading = (await _extract(FakeAI(answers=answers), words=words, plan_notes=plan_notes(words)))["label_reading"]
+        assert (reading["bays"], reading["bay_open_regions"], reading["bay_grid_too_small"]) == (1, 1, False)
+        assert reading["bay_open_area"] == pytest.approx(50.4)
+        by_code = {w["code"]: w for w in ImportPipelineService._label_reading_warnings(reading)}
+        assert by_code["W_LABEL_READING_BAY_OPEN"]["detail"] == {"count": 1, "area_m2": pytest.approx(50.4)}
+        assert "建物の外を含む" in by_code["W_LABEL_READING_BAY_OPEN"]["message"]
 
     async def test_slab_label_outside_the_bays_keeps_the_answered_range(self):
         """片持ちの床板（外周の梁の外）は区画にならない。AI が答えた範囲のまま入れる"""
