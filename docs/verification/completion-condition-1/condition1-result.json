@@ -1,8 +1,8 @@
 {
- "generated_at_utc": "2026-11-11T21:45:52.283656+00:00",
- "commit": "ca849cdc26010f487b8e0276c3ecf874008fe6f5",
- "backend_tree": "7b3e942778d6308b78656d09e8299f9adf177be5",
- "source_digest": "b9a99da2e73b362196b51b977b950fcd711afaae97d8b1f76b14b742f7c6af6b",
+ "generated_at_utc": "2026-11-12T01:02:25.711038+00:00",
+ "commit": "0faf50bd97928c85511dafe6164d19577d87c0d2",
+ "backend_tree": "0ba8ab0354c1d81099ba0151c0b5270aedcd4f16",
+ "source_digest": "fd7a7a7977a1ca593ec0ff4b0cafdfb6cd0b661839defa6891bd19fb3873c491",
  "dump_sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
  "alembic": "20261112_reasons_member_index",
  "image_ids": {
@@ -11,9 +11,96 @@
   "redis:7-alpine": "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
  },
  "runs": {
-  "default": {
-   "finished_at_utc": "2026-11-11T21:45:01.668072+00:00",
+  "regression": {
+   "finished_at_utc": "2026-11-12T01:01:25.309320+00:00",
    "projects": {
+    "05cb8240": {
+     "members": 157,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "dd3f4593-89e7-454f-a2db-c6330470616e",
+     "seconds": 32.2,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "1b833a18": {
+     "members": 471,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "bdfd091d-4928-4eb1-97ab-b75c2de885b0",
+     "seconds": 126.9,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "3fdb2949": {
+     "members": 41,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "30d83505-d773-4182-96e1-48b5992c96f0",
+     "seconds": 8.1,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
     "45e3180f": {
      "members": 157,
      "readiness_status": 200,
@@ -37,8 +124,8 @@
      },
      "base_slab_candidates": null,
      "post_status": 202,
-     "task_id": "fd5a8f88-b7b4-44b3-a156-c2052f8676ce",
-     "seconds": 32.2,
+     "task_id": "bc503467-0c44-4277-abeb-4326613846ed",
+     "seconds": 48.3,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
@@ -66,22 +153,265 @@
      },
      "base_slab_candidates": 5,
      "post_status": 202,
-     "task_id": "a7dca823-09e9-479e-be6f-cbc36e4171b2",
+     "task_id": "458501b2-ad77-45de-bdef-1cfda55993d2",
      "seconds": 66.4,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "675d1261": {
+     "members": 364,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "27f38be2-8ec5-4b83-8503-78b437e77b1c",
+     "seconds": 360.0,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "a356218a": {
+     "members": 9,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 1,
+     "post_status": 202,
+     "task_id": "5dd353c5-3245-44e0-8a03-241663c04a29",
+     "seconds": 10.1,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "b4491018": {
+     "members": 43,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 3,
+     "post_status": 202,
+     "task_id": "89456598-f6f2-4940-b8b1-6ae8431fc157",
+     "seconds": 48.3,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "bb491873": {
+     "members": 785,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "8fb8d54d-180d-4eda-9e27-34c6c428a669",
+     "seconds": 205.1,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "c615783c": {
+     "members": 471,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "f090818f-32c8-47bc-a1b1-f421b08fdd40",
+     "seconds": 124.8,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "cd781ad8": {
+     "members": 785,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "02f173db-0772-47b3-8664-093cb6f8e870",
+     "seconds": 227.6,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
     }
    },
    "worker_log": {
-    "received": 2,
-    "succeeded": 2,
+    "received": 11,
+    "succeeded": 11,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "default": {
+   "finished_at_utc": "2026-11-12T01:01:35.100136+00:00",
+   "projects": {
+    "45e3180f": {
+     "members": 157,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": null,
+     "post_status": 202,
+     "task_id": "6ad92dad-b67d-49ef-92bf-5d8bb656756d",
+     "seconds": 4.0,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    },
+    "462a2e57": {
+     "members": 49,
+     "readiness_status": 200,
+     "calculation_settings": {
+      "structure_type": {
+       "value": "rahmen",
+       "default": "rahmen"
+      },
+      "same_type_order": {
+       "value": "ew_first",
+       "default": "ew_first"
+      },
+      "foundation_beam_column": {
+       "value": "column_through",
+       "default": "column_through"
+      },
+      "cross_floor_contacts": {
+       "value": true,
+       "default": true
+      }
+     },
+     "base_slab_candidates": 5,
+     "post_status": 202,
+     "task_id": "32a36346-dfee-486a-b4a5-7545339eaa47",
+     "seconds": 2.0,
+     "final_status": "COMPLETED",
+     "has_error": false,
+     "error": null
+    }
+   },
+   "worker_log": {
+    "received": 13,
+    "succeeded": 13,
     "raised": 0,
     "tracebacks": 0
    }
   },
   "wall_base": {
-   "finished_at_utc": "2026-11-11T21:45:51.831421+00:00",
+   "finished_at_utc": "2026-11-12T01:02:25.260446+00:00",
    "projects": {
     "462a2e57": {
      "members": 49,
@@ -115,16 +445,16 @@
      },
      "base_slab_candidates": 1,
      "post_status": 202,
-     "task_id": "d2ee9c95-5129-41e4-a6d2-b3258c999e36",
-     "seconds": 46.4,
+     "task_id": "8fc5f328-27fa-41cc-b184-a6c85cb512e5",
+     "seconds": 46.3,
      "final_status": "COMPLETED",
      "has_error": false,
      "error": null
     }
    },
    "worker_log": {
-    "received": 3,
-    "succeeded": 3,
+    "received": 14,
+    "succeeded": 14,
     "raised": 0,
     "tracebacks": 0
    }
@@ -220,6 +550,76 @@
   "public_unchanged": true,
   "image_unchanged": true,
   "source_removed": true,
-  "finished_at_utc": "2026-11-11T21:46:19.712747+00:00"
+  "finished_at_utc": "2026-11-12T01:02:31.205197+00:00"
+ },
+ "regression": {
+  "old_commit": "61a8e903243c24d3d35a52cbdd5af9a98c99b5eb",
+  "new_commit": "0faf50bd97928c85511dafe6164d19577d87c0d2",
+  "projects": 11,
+  "members": 3332,
+  "changed_members": 0,
+  "all_completed": true,
+  "base_slab_marked_members": 0,
+  "ground_slab_marked_members": 0,
+  "worker_log": {
+   "old": {
+    "received": 11,
+    "succeeded": 11,
+    "raised": 0,
+    "tracebacks": 0
+   },
+   "new": {
+    "received": 11,
+    "succeeded": 11,
+    "raised": 0,
+    "tracebacks": 0
+   }
+  },
+  "seconds": {
+   "05cb8240": [
+    50.9,
+    32.2
+   ],
+   "1b833a18": [
+    137.2,
+    126.9
+   ],
+   "3fdb2949": [
+    8.1,
+    8.1
+   ],
+   "45e3180f": [
+    48.3,
+    48.3
+   ],
+   "462a2e57": [
+    66.6,
+    66.4
+   ],
+   "675d1261": [
+    355.9,
+    360.0
+   ],
+   "a356218a": [
+    8.1,
+    10.1
+   ],
+   "b4491018": [
+    48.3,
+    48.3
+   ],
+   "bb491873": [
+    230.6,
+    205.1
+   ],
+   "c615783c": [
+    133.2,
+    124.8
+   ],
+   "cd781ad8": [
+    256.3,
+    227.6
+   ]
+  }
  }
 }

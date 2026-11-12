@@ -42,6 +42,10 @@ OLD_FRONTEND_TAG = "formwork-cad-frontend:real-reading-5-c373665"
 OLD_FRONTEND_ID = "sha256:126f3c875bba298bb14cfc4452fc373f288d3b75d1cf93aa604728476454bd6d"
 OUTPUT_LIMIT = 128000
 REGRESSION = HERE / "condition1-result.json"
+# 全案件の再計算の比べに使った退避（run_condition1.py の DUMP・確認 E の反映の直前の退避）。この後に公開環境の利用が
+# 無ければ、反映の直前の DB と同じ中身で比べたことになる（利用があれば止めて、直前の退避で比べ直す）
+REGRESSION_DUMP_UTC = "2026-11-11T19:50:19Z"
+REGRESSION_DUMP_SHA256 = "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84"
 DB_CONTAINER, DB_NAME = "formwork-db-dev", "formwork_dev"   # 退避を取る相手（公開中の DB。読むだけ）
 # 配り直しまでの時間は、取込と積算の時間の上限（どちらも 24 時間）より 1 時間長い
 CALCULATION_LIMIT_SECONDS = 86400
@@ -366,11 +370,16 @@ def preflight(arguments):
 
     # 退避の複製で、直す前（公開中の版）と後（反映する版）で全部の案件を再計算し、部材ごとに同じこと
     if REGRESSION.exists():
-        regression = json.loads(REGRESSION.read_text()).get("regression") or {}
+        recorded = json.loads(REGRESSION.read_text())
+        regression = recorded.get("regression") or {}
         facts["regression"] = {key: regression.get(key) for key in (
             "old_commit", "new_commit", "projects", "members", "changed_members", "all_completed",
-            "base_slab_marked_members")}
-        expect(regression.get("old_commit") == facts["live_head"], "比べた直す前の版が、今の公開の版ではない")
+            "base_slab_marked_members", "ground_slab_marked_members")}
+        # 直す前の版は、今の公開の版と backend が同じこと（記録だけの commit は後から足せる）
+        old = regression.get("old_commit")
+        expect(bool(old) and not git("diff", "--name-only", f"{old}..{facts['live_head']}", "--", "backend").splitlines(),
+               "比べた直す前の版と、今の公開の版の backend が違う")
+        expect(recorded.get("dump_sha256") == REGRESSION_DUMP_SHA256, "比べに使った退避が想定と違う")
         compared = regression.get("new_commit")
         expect(bool(compared) and not git("diff", "--name-only", f"{compared}..{facts['feature_head']}",
                                           "--", "backend").splitlines(),
@@ -379,6 +388,21 @@ def preflight(arguments):
                "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
     else:
         problems.append("直す前と後の版で全部の案件を再計算した比べの記録が無い（run_condition1.py regress）")
+    # 比べに使った退避の後に、公開環境の利用（health 以外の API・処理担当の依頼の記録）が無いこと。
+    # API の記録が退避の時刻から残っていること（記録は 10MB×3 で回るので、古い所が消えていたら確かめられない）
+    since = subprocess.run(["docker", "logs", "--timestamps", "--since", REGRESSION_DUMP_UTC, "formwork-backend-dev"],
+                           capture_output=True, text=True)
+    body = since.stdout + since.stderr
+    first = body.split("\n", 1)[0][:30]
+    facts["regression_dump_taken_at_utc"] = REGRESSION_DUMP_UTC
+    facts["api_log_first_line_since_dump"] = first
+    facts["api_requests_since_regression_dump"] = len(re.findall(r'"(GET|POST|PUT|PATCH|DELETE) /api/(?!health)', body))
+    facts["background_tasks_since_regression_dump"] = int(query(
+        f"SELECT count(*) FROM background_tasks WHERE created_at >= '{REGRESSION_DUMP_UTC}'"))
+    covered = bool(re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", first)) and first[:16] <= "2026-11-11T19:52"
+    expect(covered, "比べに使った退避の時刻から後の API の記録が残っていない（直前の退避で比べ直す）")
+    expect(facts["api_requests_since_regression_dump"] == 0 and facts["background_tasks_since_regression_dump"] == 0,
+           "比べに使った退避の後に公開環境の利用がある（反映の直前の退避で比べ直す）")
     # 公開 DB に「底盤」の床板が無いこと（直す前の版は 'base' を受けないので、あれば想定外。止めて人が判断する）。
     # 「計上しない」の床板の数も記録する（直した後も順序は床板のまま＝数量は変わらない）
     facts["base_slab_marked_live"] = int(query(

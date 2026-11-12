@@ -520,8 +520,10 @@ def regress(old_commit, new_commit):
     summary = dict(old_commit=old["record"].get("commit"), new_commit=new["record"].get("commit"),
                    projects=len(statuses), members=len(set(a) | set(b)), changed_members=len(changed),
                    all_completed=all(s == ("COMPLETED", "COMPLETED") for s in statuses.values()),
-                   base_slab_marked_members=sum(1 for r in new["rows"] if r.get("bottom_face_policy") == "exclude"
-                                                and r.get("type") in ("SLB", "SLA")),
+                   # 底盤（'base'・順序が基礎になる）と、計上しない（'exclude'・土間など。順序は床板のまま）の床板の数
+                   base_slab_marked_members=sum(1 for r in new["rows"] if r.get("bottom_face_policy") == "base"),
+                   ground_slab_marked_members=sum(1 for r in new["rows"] if r.get("bottom_face_policy") == "exclude"
+                                                  and r.get("type") in ("SLB", "SLA")),
                    worker_log={"old": old["record"]["worker_log"], "new": new["record"]["worker_log"]},
                    seconds={short: (old["record"]["projects"][short].get("seconds"),
                                     new["record"]["projects"][short].get("seconds")) for short in statuses})
