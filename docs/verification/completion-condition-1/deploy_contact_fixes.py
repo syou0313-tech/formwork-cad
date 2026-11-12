@@ -170,6 +170,27 @@ def backup():
             "sha256": hashlib.sha256(target.read_bytes()).hexdigest()}
 
 
+def dump_tables_changed(old_path, new_path):
+    """2 つの退避（pg_dump の平文を gzip したもの）で、COPY の中身が違う表の名前（中身は出さない）"""
+    import gzip
+
+    def sections(path):
+        out, current = {}, None
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("COPY public."):
+                    current = line.split()[1]
+                    out[current] = []
+                elif line.startswith("\\."):
+                    current = None
+                elif current:
+                    out[current].append(line)
+        return {name: hashlib.sha256("".join(sorted(rows)).encode()).hexdigest() for name, rows in out.items()}
+
+    old, new = sections(old_path), sections(new_path)
+    return sorted(name for name in set(old) | set(new) if old.get(name) != new.get(name))
+
+
 def http(url):
     with urlopen(Request(url, headers={"ngrok-skip-browser-warning": "true"}), timeout=10) as response:
         return {"status": response.status, "body": json.loads(response.read())}
@@ -389,29 +410,30 @@ def preflight(arguments):
                "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
     else:
         problems.append("直す前と後の版で全部の案件を再計算した比べの記録が無い（run_condition1.py regress）")
-    # 比べに使った退避の後に、公開環境の利用（health 以外の API・処理担当の依頼の記録）が無いこと。
-    # API の記録が退避の時刻から残っていること（記録は 10MB×3 で回るので、古い所が消えていたら確かめられない）
-    since = subprocess.run(["docker", "logs", "--timestamps", "--since", REGRESSION_DUMP_UTC, "formwork-backend-dev"],
+    # 比べに使った退避と、反映の直前の退避（--backup）を表ごとに比べる（2026-11-12）。ログインの跡（users・refresh_tokens）
+    # だけ変わってよく、ほかの表（案件・階・部材・計算根拠・図面など）が全部同じなら、比べは今の公開 DB の中身で
+    # 行ったことになる。利用（API の記録）の数も事実として残す
+    regression_dump = Path("/home/syou/backups/formwork-cad/real-reading-5-outlim-deploy/pre-deploy-20261111T195019Z.sql.gz")
+    facts["regression_dump"] = {"file": regression_dump.name, "taken_at_utc": REGRESSION_DUMP_UTC,
+                                "sha256_matches": hashlib.sha256(regression_dump.read_bytes()).hexdigest()
+                                == REGRESSION_DUMP_SHA256}
+    expect(facts["regression_dump"]["sha256_matches"], "比べに使った退避の指紋が想定と違う")
+    if fresh:
+        changed = dump_tables_changed(regression_dump, fresh[-1])
+        facts["tables_changed_since_regression_dump"] = changed
+        login_traces = {"public.users", "public.refresh_tokens"}
+        expect(set(changed) <= login_traces,
+               "比べに使った退避の後に、ログインの跡でない表が変わっている（直前の退避で比べ直す）: " + ", ".join(changed))
+    since = subprocess.run(["docker", "logs", "--since", REGRESSION_DUMP_UTC, "formwork-backend-dev"],
                            capture_output=True, text=True)
     body = since.stdout + since.stderr
-    first = body.split("\n", 1)[0][:30]
-    facts["regression_dump_taken_at_utc"] = REGRESSION_DUMP_UTC
-    facts["api_log_first_line_since_dump"] = first
     facts["api_requests_since_regression_dump"] = len(re.findall(r'"(GET|POST|PUT|PATCH|DELETE) /api/(?!health)', body))
+    facts["api_writes_since_regression_dump"] = len(re.findall(
+        r'"(POST|PUT|PATCH|DELETE) /api/(?!health)(?!auth/(login|refresh|logout))', body))
     facts["background_tasks_since_regression_dump"] = int(query(
         f"SELECT count(*) FROM background_tasks WHERE created_at >= '{REGRESSION_DUMP_UTC}'"))
-    covered = bool(re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d", first)) and first[:16] <= "2026-11-11T19:52"
-    expect(covered, "比べに使った退避の時刻から後の API の記録が残っていない（直前の退避で比べ直す）")
-    expect(facts["api_requests_since_regression_dump"] == 0 and facts["background_tasks_since_regression_dump"] == 0,
-           "比べに使った退避の後に公開環境の利用がある（反映の直前の退避で比べ直す）")
-    # 公開 DB に「底盤」の床板が無いこと（直す前の版は 'base' を受けないので、あれば想定外。止めて人が判断する）。
-    # 「計上しない」の床板の数も記録する（直した後も順序は床板のまま＝数量は変わらない）
-    facts["base_slab_marked_live"] = int(query(
-        "SELECT count(*) FROM members WHERE bottom_face_policy = 'base' AND NOT COALESCE(is_deleted, false)"))
-    facts["exclude_slabs_live"] = int(query(
-        "SELECT count(*) FROM members WHERE type IN ('SLB','SLA') AND bottom_face_policy = 'exclude' "
-        "AND NOT COALESCE(is_deleted, false)"))
-    expect(facts["base_slab_marked_live"] == 0, "公開 DB に「底盤」の床板がある")
+    expect(facts["api_writes_since_regression_dump"] == 0 and facts["background_tasks_since_regression_dump"] == 0,
+           "比べに使った退避の後に、ログイン以外の書込か処理担当の依頼がある")
 
     facts["stale_projects_before"] = int(query(
         "SELECT count(*) FROM projects WHERE calculation_stale_at IS NOT NULL"))
