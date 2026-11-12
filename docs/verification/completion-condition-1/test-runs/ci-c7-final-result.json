@@ -1,0 +1,36 @@
+{
+ "started_at_utc": "2026-11-12T04:54:33.170839+00:00",
+ "label": "c7-final",
+ "git_head": "d7f938156bc4b92338651ba509f91500b306fc80",
+ "git_branch": "feat/condition1-gifu",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "887a7cddfec3e06da4f10eac437899cc0b99307583dad192312ab974b0a975bd",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1759.0,
+ "alembic_ran": true,
+ "summary_line": "========== 5411 passed, 18 skipped, 2 warnings in 1746.99s (0:29:06) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5429",
+   "time": "1746.933",
+   "timestamp": "2026-11-12T04:54:48.273951+00:00",
+   "hostname": "142e7f755098"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-12T05:24:05.748882+00:00"
+}
