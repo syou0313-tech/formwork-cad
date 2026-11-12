@@ -18,7 +18,7 @@ from .connectivity import connectivity
 from .fallback_marks import fallback_marks
 from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
-from .position_drift import position_drift
+from .position_drift import gap_contacts_check, position_drift
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
@@ -39,15 +39,23 @@ _MEMBERS = text("""
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
-# 部材ごとの最新の幾何の根拠の印（代わりの経路の印・段 3）。印の版がある根拠だけが、外形の帯の印を持つ
+# 部材ごとの最新の幾何の根拠の印（代わりの経路の印・段 3）。印の版がある根拠だけが、外形の帯の印を持つ。
+# 印の版 2 から、2mm 以下のすき間を接続とみなした印（gap_mm）を持つ（2026-11-13 計画の追記 10）
 _REASON_MARKS = text("""
     SELECT DISTINCT ON (r.member_id) r.member_id::text AS member_id,
            -- 減算で部材ごと消えた部材の根拠（接続が無い）は、印が要らないので印ありとみる
            ((r.input_values ? 'marks_version') OR r.rule_applied = '減算による完全消滅') AS marked,
+           (COALESCE(CASE WHEN jsonb_typeof(r.input_values -> 'marks_version') = 'number'
+                          THEN (r.input_values ->> 'marks_version')::numeric END, 0) >= 2
+            OR r.rule_applied = '減算による完全消滅') AS gap_marked,
            EXISTS (SELECT 1 FROM jsonb_array_elements(
                        CASE WHEN jsonb_typeof(r.input_values -> 'contacts') = 'array'
                             THEN r.input_values -> 'contacts' ELSE '[]'::jsonb END) c
-                   WHERE c ->> 'outline_band' = 'true') AS outline_band
+                   WHERE c ->> 'outline_band' = 'true') AS outline_band,
+           (SELECT count(*) FROM jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(r.input_values -> 'contacts') = 'array'
+                            THEN r.input_values -> 'contacts' ELSE '[]'::jsonb END) c
+                   WHERE c ? 'gap_mm') AS gap_contacts
     FROM calculation_reasons r
     JOIN members m ON m.id = r.member_id
     JOIN floors f ON f.id = m.floor_id
@@ -103,11 +111,14 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         cues = cue_pages(records, drawings) if records else None
         expected, expected_checks = expected_items(boxes, measured, members, thresholds, cues, discards, settings)
         # 段 3: 位置のずれ・代わりの経路の印・つながり（知らせるだけが中心。数量は変えない）
-        from src.services.calculation_constants import CONTACT_PROBE_M
+        from src.services.calculation_constants import CONTACT_REACH_M
 
-        drift, drift_checks = position_drift(boxes, members, thresholds, CONTACT_PROBE_M)
-        marks = {row.member_id: {"marked": bool(row.marked), "outline_band": bool(row.outline_band)}
+        drift, drift_checks = position_drift(boxes, members, thresholds, CONTACT_REACH_M, floors)
+        marks = {row.member_id: {"marked": bool(row.marked), "outline_band": bool(row.outline_band),
+                                 "gap_marked": bool(row.gap_marked), "gap_contacts": int(row.gap_contacts or 0)}
                  for row in (await db.execute(_REASON_MARKS, {"pid": project.id})).fetchall()}
+        # 2mm 以下のすき間は計算が接続として数える。その数を確かめた項目に出す（2026-11-13 計画の追記 10）
+        drift_checks = drift_checks + [gap_contacts_check(marks)]
         fallback, fallback_checks = fallback_marks(members, marks)
         links, link_checks = connectivity(boxes, members, thresholds["column_end_tolerance_m"],
                                           thresholds["connectivity_min_span_m"])

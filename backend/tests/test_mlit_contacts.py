@@ -157,7 +157,7 @@ async def test_slab_cut_by_another_beam_deducts_only_the_remaining_band(
     assert areas[beam.id] == 3.16  # 底 .6＋側 2.4＋両端 .36−帯 .2
     assert breakdown[str(beam.id)]["undetermined_contacts"] == 0
     # 床板の側の面で測った接続（ふつうの経路）には、代わりの経路の印は付かない
-    assert breakdown[str(beam.id)]["marks_version"] == 1
+    assert breakdown[str(beam.id)]["marks_version"] == 2   # 印の版 2（2026-11-13: すき間の印）
     assert not any(c.get("outline_band") for c in breakdown[str(beam.id)]["contacts"])
     await Spatial.calculate_formwork_areas(async_db_session, project.id)
     scope = await project_calculation_scope(async_db_session, project)
@@ -173,7 +173,7 @@ async def test_reasons_carry_the_marks_version_and_normal_contacts_have_no_band_
     slab = _member(floor, "SLB", 3, 1, .2, 1.5, .5, .5)   # y 0..1。梁に切られて、梁の面に床板の面がある
     areas, breakdown = await _calculate(async_db_session, project, [beam, slab])
     bd = breakdown[str(beam.id)]
-    assert bd["marks_version"] == 1
+    assert bd["marks_version"] == 2   # 印の版 2（2026-11-13: すき間の印）
     slab_contacts = [c for c in bd["contacts"] if c["other_id"] == str(slab.id)]
     assert slab_contacts and slab_contacts[0]["deduction_rule"] == "mlit_beam_slab_first"
     assert not any("outline_band" in c for c in bd["contacts"])

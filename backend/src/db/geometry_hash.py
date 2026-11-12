@@ -15,8 +15,11 @@ from decimal import ROUND_HALF_UP, Decimal
 # v15（2026-11-12・計画の追記 7）: 接続を見る押し出しを 1mm から 0.25mm（座標の格子 0.5mm の半分）にし、0.5mm の
 # 重なりも接続として拾う。梁と床板の接続を床の外形の帯で測る時は、床板を切る先の部材が梁の面のすぐ外を占める所を
 # 帯から除く。導出の規則が変わったので保存済みの hash をすべて外す（公開中の案件の数量の変化の見込みは 0）。
+# v16（2026-11-13・計画の追記 10）: 面の外側 2mm 以下のすき間で向き合う相手も接している（AI が読んだ位置の誤差。
+# calculation_constants.CONTACT_GAP_M）。岐阜薬科大学で梁の端 28 部材の型枠が 7.12㎡ 多かった。接続の決まりは変えない。
+# 導出の規則が変わったので保存済みの hash をすべて外す。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v15-contact-probe-quarter-mm-slab-band"
+    "geometry-v16-contact-gap-2mm"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに

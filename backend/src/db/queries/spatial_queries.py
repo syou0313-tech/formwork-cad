@@ -52,6 +52,7 @@ from src.services.calculation_constants import (
     BOTTOM_FACE_EXCLUDED_POLICIES,
     COLUMN_THROUGH_ORDER,
     CONTACT_PROBE_M,
+    CONTACT_REACH_M,
     NO_SUBTRACTION_PAIRS,
     ORDER_KIND_PRIORITY_MAP,
     PRIORITY_MAP,
@@ -62,6 +63,34 @@ from src.services.calculation_constants import (
     member_cuts,
 )
 from src.services.special_formwork_service import SPECIAL_TYPES
+
+
+# === 接しているかの判定（幾何 B のすべての接続の所が使う唯一の式・2026-11-13 計画の追記 10） ===
+# 面（位置 plane・外向きの符号 direction）の外側 CONTACT_PROBE_M（0.25mm）〜CONTACT_REACH_M（2.25mm）の区間と、相手の
+# 法線の向きの区間 [lo, hi] が交わるか。下端は 2026-11-12 の押し出し（格子の半分）と同じなので、ぴったり接する面と
+# 0.5mm の重なりは今までどおり接続（台帳 5）。上端で、AI が読んだ位置の誤差の 2mm 以下のすき間も接続にする
+# （CONTACT_GAP_M。2.0mm は拾い 2.5mm は拾わない）。区間演算・壁の接触の帯・梁と床板・外形の帯を切る部材がこれを使う。
+def contact_reach_sql(plane: str, direction: str, lo: str, hi: str) -> str:
+    return (f"(CASE WHEN ({direction}) > 0 "
+            f"THEN ({hi}) >= ({plane}) + {CONTACT_PROBE_M} AND ({lo}) <= ({plane}) + {CONTACT_REACH_M} "
+            f"ELSE ({lo}) <= ({plane}) - {CONTACT_PROBE_M} AND ({hi}) >= ({plane}) - {CONTACT_REACH_M} END)")
+
+
+# 軸に平行な面から、相手の外接の箱の近い側までのすき間（m・法線の向き。0 以下は接する・重なる。斜めの面は NULL）。
+# SFCGAL の経路の測り直しと、根拠の印（すき間で接続とみなした接続の gap_mm）に使う
+def contact_gap_sql(face: str, nx: str, ny: str, nz: str, other: str) -> str:
+    return (f"(CASE WHEN ABS({nx}) > 0.999999 THEN CASE WHEN ({nx}) > 0 THEN ST_XMin({other}) - ST_XMax({face}) "
+            f"ELSE ST_XMin({face}) - ST_XMax({other}) END "
+            f"WHEN ABS({ny}) > 0.999999 THEN CASE WHEN ({ny}) > 0 THEN ST_YMin({other}) - ST_YMax({face}) "
+            f"ELSE ST_YMin({face}) - ST_YMax({other}) END "
+            f"WHEN ABS({nz}) > 0.999999 THEN CASE WHEN ({nz}) > 0 THEN ST_ZMin({other}) - ST_ZMax({face}) "
+            f"ELSE ST_ZMin({face}) - ST_ZMax({other}) END END)")
+
+
+# 候補の絞り込み（&&&）に使う、届く距離だけ広げた外接の箱（すき間で向き合う相手を落とさない）
+def reach_box_sql(geometry: str) -> str:
+    return f"ST_Expand({geometry}, {CONTACT_REACH_M})"
+
 
 # === Index Creation ===
 CREATE_INDEX_SOLID_GIST = text("""
@@ -1718,17 +1747,27 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 CREATE_PLANAR_CONTACT_AREA_FUNC = text(f"""
 CREATE OR REPLACE FUNCTION pg_temp.safe_planar_contact_area(face geometry,nx float,ny float,nz float,other_solid geometry)
 RETURNS float AS $$
-DECLARE intersection geometry; patch geometry; area_value float; total float:=0;
+DECLARE intersection geometry; patch geometry; area_value float; total float:=0; gap float;
+    step float:={CONTACT_PROBE_M};
 BEGIN
-    -- 面を外へ CONTACT_PROBE_M（0.25mm）押し出す（safe_contact_area・fast_contact_area と同じ・2026-11-12）
-    intersection:=ST_3DIntersection(ST_Translate(face,nx*{CONTACT_PROBE_M},ny*{CONTACT_PROBE_M},nz*{CONTACT_PROBE_M}),
-        ST_MakeSolid(other_solid));
-    IF intersection IS NULL OR ST_IsEmpty(intersection) THEN RETURN 0; END IF;
-    FOR patch IN SELECT d.geom FROM ST_Dump(intersection) d LOOP
-        IF GeometryType(patch) IN ('POLYGON','TRIANGLE') THEN
-            SELECT metrics.area INTO area_value FROM pg_temp.planar_face_metrics(patch) metrics;
-            total:=total+area_value;
+    -- 面を外へ CONTACT_PROBE_M（0.25mm）押し出す（safe_contact_area・fast_contact_area と同じ・2026-11-12）。
+    -- 接続が無く、軸に平行な面で、相手の外接の箱の近い側が面の外側 2mm 以内にある時は（読取の誤差のすき間・
+    -- 2026-11-13 計画の追記 10）、相手の近い側から 0.25mm 入った所で測り直す
+    FOR attempt IN 1..2 LOOP
+        intersection:=ST_3DIntersection(ST_Translate(face,nx*step,ny*step,nz*step),ST_MakeSolid(other_solid));
+        total:=0;
+        IF intersection IS NOT NULL AND NOT ST_IsEmpty(intersection) THEN
+            FOR patch IN SELECT d.geom FROM ST_Dump(intersection) d LOOP
+                IF GeometryType(patch) IN ('POLYGON','TRIANGLE') THEN
+                    SELECT metrics.area INTO area_value FROM pg_temp.planar_face_metrics(patch) metrics;
+                    total:=total+area_value;
+                END IF;
+            END LOOP;
         END IF;
+        IF total > 0 OR attempt = 2 THEN RETURN total; END IF;
+        gap:={contact_gap_sql("face", "nx", "ny", "nz", "other_solid")};
+        IF gap IS NULL OR gap <= {CONTACT_PROBE_M} OR gap > {CONTACT_REACH_M} THEN RETURN 0; END IF;
+        step:=gap+{CONTACT_PROBE_M};
     END LOOP;
     RETURN total;
 EXCEPTION WHEN OTHERS THEN RETURN -1;
@@ -1752,15 +1791,29 @@ DECLARE
     inter geometry;
     total float := 0;
     g geometry;
+    gap float;
+    step float := {CONTACT_PROBE_M};
 BEGIN
-    -- 面を外へ CONTACT_PROBE_M（0.25mm＝座標の格子 0.5mm の半分）押し出す（2026-11-12・計画の追記 7）
-    nudged := ST_Translate(face_geom, nx * {CONTACT_PROBE_M}, ny * {CONTACT_PROBE_M}, nz * {CONTACT_PROBE_M});
-    inter := ST_3DIntersection(nudged, ST_MakeSolid(other_solid));
-    IF inter IS NULL OR ST_IsEmpty(inter) THEN
-        RETURN 0;
-    END IF;
-    FOR g IN SELECT (ST_Dump(inter)).geom LOOP
-        total := total + pg_temp.calc_3d_polygon_area(g);
+    -- 面を外へ CONTACT_PROBE_M（0.25mm＝座標の格子 0.5mm の半分）押し出す（2026-11-12・計画の追記 7）。
+    -- 接続が無く、軸に平行な面で、相手の外接の箱の近い側が面の外側 2mm 以内にある時は（読取の誤差のすき間・
+    -- 2026-11-13 計画の追記 10）、相手の近い側から 0.25mm 入った所で測り直す（すき間の無い組は 1 回で終わる）
+    FOR attempt IN 1..2 LOOP
+        nudged := ST_Translate(face_geom, nx * step, ny * step, nz * step);
+        inter := ST_3DIntersection(nudged, ST_MakeSolid(other_solid));
+        total := 0;
+        IF inter IS NOT NULL AND NOT ST_IsEmpty(inter) THEN
+            FOR g IN SELECT (ST_Dump(inter)).geom LOOP
+                total := total + pg_temp.calc_3d_polygon_area(g);
+            END LOOP;
+        END IF;
+        IF total > 0 OR attempt = 2 THEN
+            RETURN total;
+        END IF;
+        gap := {contact_gap_sql("face_geom", "nx", "ny", "nz", "other_solid")};
+        IF gap IS NULL OR gap <= {CONTACT_PROBE_M} OR gap > {CONTACT_REACH_M} THEN
+            RETURN 0;
+        END IF;
+        step := gap + {CONTACT_PROBE_M};
     END LOOP;
     RETURN total;
 EXCEPTION WHEN OTHERS THEN
@@ -2029,13 +2082,12 @@ CREATE OR REPLACE FUNCTION pg_temp.fast_contact_area(
     other_solid geometry
 ) RETURNS float AS $$
 DECLARE
-    plane float;   -- 面を法線方向へ CONTACT_PROBE_M（0.25mm）押し込んだ位置（safe_contact_area の nudge と同値）
     d1 float;
     d2 float;
 BEGIN
+    -- 面の外側 0.25mm〜2.25mm の区間に相手がいるか（contact_reach_sql・safe_contact_area と同じ判定・2026-11-13）
     IF ABS(nx) > 0.999999 THEN
-        plane := ST_XMin(face_geom) + nx * {CONTACT_PROBE_M};
-        IF plane < ST_XMin(other_solid) OR plane > ST_XMax(other_solid) THEN
+        IF NOT {contact_reach_sql("ST_XMin(face_geom)", "nx", "ST_XMin(other_solid)", "ST_XMax(other_solid)")} THEN
             RETURN 0;
         END IF;
         d1 := LEAST(ST_YMax(face_geom), ST_YMax(other_solid))
@@ -2043,8 +2095,7 @@ BEGIN
         d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
             - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
     ELSIF ABS(ny) > 0.999999 THEN
-        plane := ST_YMin(face_geom) + ny * {CONTACT_PROBE_M};
-        IF plane < ST_YMin(other_solid) OR plane > ST_YMax(other_solid) THEN
+        IF NOT {contact_reach_sql("ST_YMin(face_geom)", "ny", "ST_YMin(other_solid)", "ST_YMax(other_solid)")} THEN
             RETURN 0;
         END IF;
         d1 := LEAST(ST_XMax(face_geom), ST_XMax(other_solid))
@@ -2052,8 +2103,7 @@ BEGIN
         d2 := LEAST(ST_ZMax(face_geom), ST_ZMax(other_solid))
             - GREATEST(ST_ZMin(face_geom), ST_ZMin(other_solid));
     ELSIF ABS(nz) > 0.999999 THEN
-        plane := ST_ZMin(face_geom) + nz * {CONTACT_PROBE_M};
-        IF plane < ST_ZMin(other_solid) OR plane > ST_ZMax(other_solid) THEN
+        IF NOT {contact_reach_sql("ST_ZMin(face_geom)", "nz", "ST_ZMin(other_solid)", "ST_ZMax(other_solid)")} THEN
             RETURN 0;
         END IF;
         d1 := LEAST(ST_XMax(face_geom), ST_XMax(other_solid))
@@ -2106,7 +2156,8 @@ scope_members AS MATERIALIZED (
           SELECT 1 FROM members o JOIN floors fo ON fo.id = o.floor_id
           WHERE ({own_filter_o}) AND fo.project_id = :project_id
             AND COALESCE(o.is_deleted, false) = false
-            AND o.solid_geometry &&& m.solid_geometry
+            -- 2mm 以下のすき間で向き合う別の階の部材も相手（読取の誤差・2026-11-13）
+            AND o.solid_geometry &&& {reach_m_solid}
             AND {floor_elevation_fo} <> {floor_elevation_f})))
 ),
 box_flags AS MATERIALIZED (
@@ -2298,7 +2349,8 @@ side_faces AS (
 mlit_side_regions AS MATERIALIZED (
     -- A column cut does not remove the beam/slab first-side rule. Measure the
     -- surviving boundary, not the original slab envelope alone. The normal and
-    -- plane key keep opposite sides and nearby, non-contacting planes separate.
+    -- plane key keep opposite sides and non-contacting planes separate（梁の面の外側 2mm を超えて
+    -- 離れた面は接していない。2mm 以下は読取の誤差のすき間として接している・2026-11-13）.
     SELECT sf.*,
         CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom) THEN 'x' ELSE 'y' END AS axis,
         CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
@@ -2340,14 +2392,11 @@ mlit_beam_contacts AS MATERIALIZED (
       -- Only an original long outside face; a notch/cut face is not certified.
       AND ((b.axis='x' AND b.plane=CASE WHEN b.direction>0 THEN ST_XMax(b.solid) ELSE ST_XMin(b.solid) END)
         OR (b.axis='y' AND b.plane=CASE WHEN b.direction>0 THEN ST_YMax(b.solid) ELSE ST_YMin(b.solid) END))
-      AND s.solid_geometry &&& b.face_geom
+      AND s.solid_geometry &&& {reach_b_face}
       -- The slab must occupy the outward side. A gap or mere line contact is
       -- neither a deduction nor an undetermined-contact warning.
-      AND CASE WHEN b.axis='x' THEN
-          CASE WHEN b.direction>0 THEN ST_XMax(s.solid_geometry)>b.plane AND ST_XMin(s.solid_geometry)<=b.plane
-               ELSE ST_XMin(s.solid_geometry)<b.plane AND ST_XMax(s.solid_geometry)>=b.plane END
-          ELSE CASE WHEN b.direction>0 THEN ST_YMax(s.solid_geometry)>b.plane AND ST_YMin(s.solid_geometry)<=b.plane
-               ELSE ST_YMin(s.solid_geometry)<b.plane AND ST_YMax(s.solid_geometry)>=b.plane END END
+      -- 2mm 以下のすき間（読取の誤差）は接している（接しているかの判定 contact_reach_sql・2026-11-13）
+      AND CASE WHEN b.axis='x' THEN {slab_reach_x} ELSE {slab_reach_y} END
       AND ST_Area(clipped.geom)>0
 ),
 mlit_beam_contact_groups AS MATERIALIZED (
@@ -2374,7 +2423,9 @@ mlit_shared_contacts AS MATERIALIZED (
                      ELSE ST_MakeEnvelope(ST_XMin(b.beam_solid),ST_ZMin(b.beam_solid),
                      ST_XMax(b.beam_solid),ST_ZMax(b.beam_solid),ST_SRID(b.beam_solid)) END),3) AS geom
         ) clipped
-        WHERE s.id=b.slab_id AND s.axis=b.axis AND s.plane=b.plane AND s.direction=-b.direction
+        -- 床板の側の面は梁の面と同じ平面か、梁の面の外側 2mm 以内（読取の誤差のすき間・2026-11-13）
+        WHERE s.id=b.slab_id AND s.axis=b.axis AND s.direction=-b.direction
+          AND (s.plane-b.plane)*b.direction BETWEEN -1e-9 AND {contact_reach}
           AND ST_Area(clipped.geom)>0
     ) slab ON true
 ),
@@ -2408,7 +2459,7 @@ mlit_verified_contacts AS MATERIALIZED (
                           AND COALESCE(e.is_deleted,false)=false
                           AND e.solid_geometry IS NOT NULL
                           AND {cutter_dimensions_valid}
-                          AND e.solid_geometry &&& c.beam_solid
+                          AND e.solid_geometry &&& {reach_c_beam}
             -- 箱の形の部材だけ（外接の箱で除くので、L 字・斜めの部材で除き過ぎない。箱でない部材は今までどおり除かない）
             JOIN box_flags eb ON eb.id=e.id AND eb.is_box
             JOIN floors fe ON fe.id=e.floor_id
@@ -2416,11 +2467,8 @@ mlit_verified_contacts AS MATERIALIZED (
               AND s.id=c.slab_id
               AND {slab_cutter_floor}
               AND {slab_cutter_precedes}
-              AND CASE WHEN c.axis='x'
-                       THEN c.plane+c.direction*{contact_probe}
-                            BETWEEN ST_XMin(e.solid_geometry) AND ST_XMax(e.solid_geometry)
-                       ELSE c.plane+c.direction*{contact_probe}
-                            BETWEEN ST_YMin(e.solid_geometry) AND ST_YMax(e.solid_geometry) END
+              -- 梁の面の外側 0.25mm〜2.25mm を占める部材（接しているかの判定 contact_reach_sql・2026-11-13）
+              AND CASE WHEN c.axis='x' THEN {cutter_reach_x} ELSE {cutter_reach_y} END
         ) cut
     ) outline ON true
     -- 床板が梁の面に届いていない組（外形の帯が先の部材で全部除かれた組）は梁と床板の接続ではないので外す。
@@ -2523,6 +2571,9 @@ SELECT
          WHEN sf.is_axis_rect AND m2.is_box THEN 'fast'
          ELSE 'sfcgal'
     END AS contact_method,
+    -- 面から相手の外接の箱の近い側までのすき間（m）。0.25mm を超えて接続になった組は、読取の誤差のすき間を
+    -- 接続とみなした印を根拠に残す（2026-11-13 計画の追記 10。数量には使わない）
+    CASE WHEN m2.id IS NOT NULL THEN {contact_gap} END AS contact_gap,
     CASE
         WHEN m2.id IS NULL THEN NULL
         WHEN m2.deduction_rule='mlit_beam_slab_unverified' THEN -1
@@ -2561,10 +2612,13 @@ LEFT JOIN LATERAL (
         WHERE ((sf.id=p.beam_id AND m2.id=p.slab_id AND EXISTS (
                     SELECT 1 FROM mlit_beam_contacts b WHERE b.beam_id=sf.id AND b.slab_id=m2.id
                         AND b.face_idx=sf.face_idx AND b.axis=p.axis AND b.plane=p.plane AND b.direction=p.direction))
+            -- 床板の側の面は梁の面と同じ平面か、梁の面の外側 2mm 以内（読取の誤差のすき間・2026-11-13）
             OR (sf.id=p.slab_id AND m2.id=p.beam_id AND
-                ((p.axis='x' AND ST_XMin(sf.face_geom)=p.plane AND ST_XMax(sf.face_geom)=p.plane
+                ((p.axis='x' AND ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
+                    AND (ST_XMin(sf.face_geom)-p.plane)*p.direction BETWEEN -1e-9 AND {contact_reach}
                     AND sign(ST_X(sf.outward_normal))=-p.direction)
-                 OR (p.axis='y' AND ST_YMin(sf.face_geom)=p.plane AND ST_YMax(sf.face_geom)=p.plane
+                 OR (p.axis='y' AND ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
+                    AND (ST_YMin(sf.face_geom)-p.plane)*p.direction BETWEEN -1e-9 AND {contact_reach}
                     AND sign(ST_Y(sf.outward_normal))=-p.direction))))
     ) verified ON true
     CROSS JOIN LATERAL (
@@ -2648,7 +2702,8 @@ LEFT JOIN LATERAL (
       AND COALESCE(m2.is_deleted, false) = false
       AND m2.solid_geometry IS NOT NULL
       AND {other_solid_dimensions_valid}
-      AND m2.solid_geometry &&& sf.face_geom
+      -- 外接の箱は届く距離（2.25mm）だけ広げて見る（2mm 以下のすき間で向き合う相手も候補・2026-11-13）
+      AND m2.solid_geometry &&& {reach_sf_face}
       -- STANDARD は通則(2)1)2) の「接続部」を部材の順序に関係なく見る。先の部材の面に後の部材が
       -- 接する行も候補にする（柱の面×梁・壁、梁の底×壁など）。1.0㎡ の判定は補正層で行う。
       -- 特殊型枠（面積や延長だけの部材）と「その他」は躯体の接続部ではない。階段は実際の形を持たず
@@ -2665,21 +2720,18 @@ LEFT JOIN LATERAL (
                      AND sf.is_box AND m2.is_box THEN
         CASE WHEN ST_XMin(sf.face_geom)=ST_XMax(sf.face_geom)
                   AND (sf.normalize_wall_faces OR ST_XMin(sf.face_geom) IN (ST_XMin(sf.solid),ST_XMax(sf.solid)))
-                  AND ST_XMin(sf.face_geom)+ST_X(sf.outward_normal)*{contact_probe}
-                      BETWEEN ST_XMin(m2.solid_geometry) AND ST_XMax(m2.solid_geometry) THEN
+                  AND {wall_reach_x} THEN
             ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0)),
                             ST_MakeEnvelope(ST_YMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
                                             ST_YMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
              WHEN ST_YMin(sf.face_geom)=ST_YMax(sf.face_geom)
                   AND (sf.normalize_wall_faces OR ST_YMin(sf.face_geom) IN (ST_YMin(sf.solid),ST_YMax(sf.solid)))
-                  AND ST_YMin(sf.face_geom)+ST_Y(sf.outward_normal)*{contact_probe}
-                      BETWEEN ST_YMin(m2.solid_geometry) AND ST_YMax(m2.solid_geometry) THEN
+                  AND {wall_reach_y} THEN
             ST_Intersection(ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)),
                             ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_ZMin(m2.solid_geometry),
                                             ST_XMax(m2.solid_geometry),ST_ZMax(m2.solid_geometry),ST_SRID(sf.solid)))
              WHEN sf.normalize_wall_faces AND ST_ZMin(sf.face_geom)=ST_ZMax(sf.face_geom)
-                  AND ST_ZMin(sf.face_geom)+ST_Z(sf.outward_normal)*{contact_probe}
-                      BETWEEN ST_ZMin(m2.solid_geometry) AND ST_ZMax(m2.solid_geometry) THEN
+                  AND {wall_reach_z} THEN
             ST_Intersection(ST_Force2D(sf.face_geom),
                             ST_MakeEnvelope(ST_XMin(m2.solid_geometry),ST_YMin(m2.solid_geometry),
                                             ST_XMax(m2.solid_geometry),ST_YMax(m2.solid_geometry),ST_SRID(sf.solid)))
@@ -2714,8 +2766,29 @@ def _calc_face_contacts_sql(own_filter: str, own_filter_o: str) -> str:
         column_through=COLUMN_THROUGH_SQL,
         wall_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_WALL_TYPES),
         slab_types=", ".join(f"'{kind}'" for kind in WALL_STRUCTURE_SLAB_TYPES),
-        # 接続を見る時に面を外へ押し出す長さ（fast_contact_area・safe_contact_area と同じ・2026-11-12）
-        contact_probe=CONTACT_PROBE_M,
+        # 接しているかの判定（contact_reach_sql・fast_contact_area・safe_contact_area と同じ・2026-11-13 計画の追記 10）。
+        # 面の外側 0.25mm〜2.25mm に相手がいれば接している（2mm 以下のすき間は読取の誤差）
+        contact_reach=CONTACT_REACH_M,
+        reach_m_solid=reach_box_sql("m.solid_geometry"),
+        reach_b_face=reach_box_sql("b.face_geom"),
+        reach_c_beam=reach_box_sql("c.beam_solid"),
+        reach_sf_face=reach_box_sql("sf.face_geom"),
+        slab_reach_x=contact_reach_sql("b.plane", "b.direction",
+                                       "ST_XMin(s.solid_geometry)", "ST_XMax(s.solid_geometry)"),
+        slab_reach_y=contact_reach_sql("b.plane", "b.direction",
+                                       "ST_YMin(s.solid_geometry)", "ST_YMax(s.solid_geometry)"),
+        cutter_reach_x=contact_reach_sql("c.plane", "c.direction",
+                                         "ST_XMin(e.solid_geometry)", "ST_XMax(e.solid_geometry)"),
+        cutter_reach_y=contact_reach_sql("c.plane", "c.direction",
+                                         "ST_YMin(e.solid_geometry)", "ST_YMax(e.solid_geometry)"),
+        wall_reach_x=contact_reach_sql("ST_XMin(sf.face_geom)", "ST_X(sf.outward_normal)",
+                                       "ST_XMin(m2.solid_geometry)", "ST_XMax(m2.solid_geometry)"),
+        wall_reach_y=contact_reach_sql("ST_YMin(sf.face_geom)", "ST_Y(sf.outward_normal)",
+                                       "ST_YMin(m2.solid_geometry)", "ST_YMax(m2.solid_geometry)"),
+        wall_reach_z=contact_reach_sql("ST_ZMin(sf.face_geom)", "ST_Z(sf.outward_normal)",
+                                       "ST_ZMin(m2.solid_geometry)", "ST_ZMax(m2.solid_geometry)"),
+        contact_gap=contact_gap_sql("sf.face_geom", "ST_X(sf.outward_normal)", "ST_Y(sf.outward_normal)",
+                                    "ST_Z(sf.outward_normal)", "m2.solid_geometry"),
         # 床の外形の帯から除く「床板を切る先の部材」（減算の鎖と同じ先後・同じ案件で階の条件を満たすもの）
         slab_cutter_floor=partner_floor_sql("fe", "fs"),
         slab_cutter_precedes=precedes_sql("e", "s"),

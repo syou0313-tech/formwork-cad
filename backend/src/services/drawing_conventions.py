@@ -67,8 +67,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     DrawingConvention(15, "記号 FS の床板は耐圧盤（＝底盤）（「耐圧版下部は地盤改良」などの注記）", True,
                       ("calculation_constants.BASE_SLAB_POLICY",), ("test_base_slab_order.py",),
                       found_in="壁の多い排水処理棟の照合"),
-    DrawingConvention(16, "AI が読んだ位置が 0.5mm ずれる（同じ線上の壁と梁、柱と梁の端）", True,
-                      ("calculation_constants.CONTACT_PROBE_M",), ("test_contact_probe.py",),
+    DrawingConvention(16, "AI が読んだ位置が 0.5〜2mm ずれる（重なる・離れる。同じ線上の壁と梁、梁の端と隣の梁・床板）", True,
+                      ("calculation_constants.CONTACT_PROBE_M", "calculation_constants.CONTACT_GAP_M",
+                       "watches.position_drift.position_drift"),
+                      ("test_contact_probe.py", "test_reading_gap_tolerance.py", "test_watch_stage3.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
 )
 

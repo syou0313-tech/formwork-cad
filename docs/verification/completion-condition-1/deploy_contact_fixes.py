@@ -12,6 +12,16 @@
   deploy_contact_fixes.py --backup
   deploy_contact_fixes.py --check --frontend-image <今の画面のイメージ ID> --frontend-commit 786ceea --full-label <ラベル>
   deploy_contact_fixes.py --apply --frontend-image <今の画面のイメージ ID> --frontend-commit 786ceea --full-label <ラベル>
+
+計画の追記 10（2026-11-13・読取の誤差のすき間 2mm 以下を接続として数える・形の計算の版 v16）から、起点・枝・比べの記録・
+期待する版を引数で渡す（既定値は追記 7 の値）。追記 10 は数量が変わる直しなので、退避の複製の再計算で変わる部材の数を
+--expect-changed で渡し、変わったのが型枠の値だけ（コンクリートの体積・固定・底面の扱いは同じ）であることを確かめる:
+  deploy_contact_fixes.py --backup --private <置き場>
+  deploy_contact_fixes.py --check --base 894c5b6 --branch fix/contact-gap --private <置き場> \
+      --regression condition1-gap-result.json --regression-dump <比べに使った退避> --expect-changed <部材の数> \
+      --expect-algorithm geometry-v16-contact-gap-2mm --expect-contact-gap 0.002 \
+      --old-frontend-tag <公開中の画面のタグ> --old-frontend-id <その ID> --frontend-image <その ID> \
+      --frontend-commit <その画面を作った commit> --full-label <ラベル> --label gap --plan "<承認の文>"
 """
 import argparse
 import datetime
@@ -43,6 +53,18 @@ REGRESSION = HERE / "condition1-result.json"
 # 無ければ、反映の直前の DB と同じ中身で比べたことになる（利用があれば止めて、直前の退避で比べ直す）
 REGRESSION_DUMP_UTC = "2026-11-11T19:50:19Z"
 REGRESSION_DUMP_SHA256 = "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84"
+REGRESSION_DUMP = Path("/home/syou/backups/formwork-cad/real-reading-5-outlim-deploy/pre-deploy-20261111T195019Z.sql.gz")
+# 反映後に動いている版が読み込んでいるべき値（追記 7 の既定。追記 10 は main() で引数から決める）
+EXPECT_ALGORITHM = "geometry-v15-contact-probe-quarter-mm-slab-band"
+EXPECT_CONTACT_GAP = None
+# 退避の複製の再計算で、直す前と後で値が変わってよい部材の数（None は 0 でなければ止める＝数量が変わらない直し）
+EXPECT_CHANGED = None
+LABEL = "contact"
+AUTHORIZATION = ("計画 docs/plans/2026-11-11-real-reading-plan.md の追記 7 の確認 H・I"
+                 "（接続を見る押し出しを 0.25mm に・床の外形の帯を床板が届いている所に限る。"
+                 "2026-11-12 12:18 JST 翔さん承認・plan mode）")
+# 再計算で変わってよい列（型枠の値だけ。形・体積・人の指定は変わらない）
+FORMWORK_FIELDS = {"adopted", "formwork_area", "formwork_area_sfcgal"}
 DB_CONTAINER, DB_NAME = "formwork-db-dev", "formwork_dev"   # 退避を取る相手（公開中の DB。読むだけ）
 # 配り直しまでの時間は、取込と積算の時間の上限（どちらも 24 時間）より 1 時間長い
 CALCULATION_LIMIT_SECONDS = 86400
@@ -145,6 +167,7 @@ def loaded_parts(container):
             "'ground_slab_order': __import__('src.services.calculation_constants', fromlist=['x']).member_order_kind('SLB', 'exclude'), "
             "'base_slab_rank': __import__('src.services.calculation_constants', fromlist=['x']).ORDER_KIND_PRIORITY_MAP.get('BSE'), "
             "'contact_probe': __import__('src.services.calculation_constants', fromlist=['x']).CONTACT_PROBE_M, "
+            "'contact_gap': getattr(__import__('src.services.calculation_constants', fromlist=['x']), 'CONTACT_GAP_M', None), "
             "'algorithm': __import__('src.db.geometry_hash', fromlist=['x']).GEOMETRY_ALGORITHM_VERSION}))")
     return json.loads(command(["docker", "exec", container, "python", "-c", code]).splitlines()[-1])
 
@@ -406,14 +429,28 @@ def preflight(arguments):
         expect(bool(compared) and not git("diff", "--name-only", f"{compared}..{facts['feature_head']}",
                                           "--", "backend", ":(exclude)backend/tests").splitlines(),
                "比べた後に backend（試験を除く）が変わっている")
-        expect(regression.get("changed_members") == 0 and regression.get("all_completed") is True,
-               "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
+        if EXPECT_CHANGED is None:
+            expect(regression.get("changed_members") == 0 and regression.get("all_completed") is True,
+                   "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
+        else:
+            # 数量が変わる直し（追記 10）: 変わる部材の数が確かめた数と同じで、変わったのが型枠の値だけ
+            expect(regression.get("changed_members") == EXPECT_CHANGED and regression.get("all_completed") is True,
+                   f"再計算で値が変わる部材が {regression.get('changed_members')} 個（確かめた数 {EXPECT_CHANGED}）"
+                   "か、計算が終わらない案件がある")
+            detail_path = Path("/home/syou/backups/formwork-cad/completion-condition-1/regression-detail.json")
+            detail = json.loads(detail_path.read_text()) if detail_path.exists() else {}
+            changed_rows = detail.get("changed") or []
+            other_fields = sorted({field for row in changed_rows for field in (row.get("diff") or {})} - FORMWORK_FIELDS)
+            missing = [row["id"] for row in changed_rows if row.get("missing_in")]
+            facts["regression_changed_fields"] = sorted({field for row in changed_rows for field in (row.get("diff") or {})})
+            expect(len(changed_rows) == EXPECT_CHANGED and not other_fields and not missing,
+                   f"再計算で型枠の値でない列が変わった・部材が欠けた（{other_fields}・{len(missing)} 個）")
     else:
         problems.append("直す前と後の版で全部の案件を再計算した比べの記録が無い（run_condition1.py regress）")
     # 比べに使った退避と、反映の直前の退避（--backup）を表ごとに比べる（2026-11-12）。ログインの跡（users・refresh_tokens）
     # だけ変わってよく、ほかの表（案件・階・部材・計算根拠・図面など）が全部同じなら、比べは今の公開 DB の中身で
     # 行ったことになる。利用（API の記録）の数も事実として残す
-    regression_dump = Path("/home/syou/backups/formwork-cad/real-reading-5-outlim-deploy/pre-deploy-20261111T195019Z.sql.gz")
+    regression_dump = REGRESSION_DUMP
     facts["regression_dump"] = {"file": regression_dump.name, "taken_at_utc": REGRESSION_DUMP_UTC,
                                 "sha256_matches": hashlib.sha256(regression_dump.read_bytes()).hexdigest()
                                 == REGRESSION_DUMP_SHA256}
@@ -590,7 +627,8 @@ def postcheck(report):
         and item["base_slab_order"] == "BSE" and item["ground_slab_order"] == "SLB"
         and item["base_slab_rank"] == 3.5
         and item["contact_probe"] == 0.00025
-        and item["algorithm"] == "geometry-v15-contact-probe-quarter-mm-slab-band" for item in parts.values())
+        and item["contact_gap"] == EXPECT_CONTACT_GAP
+        and item["algorithm"] == EXPECT_ALGORITHM for item in parts.values())
     checks["stale_marks_unchanged"] = int(query(
         "SELECT count(*) FROM projects WHERE calculation_stale_at IS NOT NULL")) == report["preflight"]["stale_projects_before"]
     report["checks"] = checks
@@ -616,17 +654,42 @@ def main():
     parser.add_argument("--frontend-commit", help="その画面のイメージを作った commit")
     parser.add_argument("--full-label", default="final-full", help="最終の全体試験の記録のラベル")
     parser.add_argument("--ignore-activity", action="store_true")
+    # 計画の追記 10 から（既定値は追記 7 の値）
+    parser.add_argument("--base", default=BASE_COMMIT, help="公開中の版（本体の作業ツリーの HEAD）")
+    parser.add_argument("--branch", default=FEATURE_BRANCH, help="反映する作業の枝")
+    parser.add_argument("--private", default=str(PRIVATE), help="退避と記録の置き場（非公開）")
+    parser.add_argument("--regression", default=REGRESSION.name, help="run_condition1.py の比べの記録（この道具と同じ場所）")
+    parser.add_argument("--regression-dump", default=str(REGRESSION_DUMP), help="比べに使った退避")
+    parser.add_argument("--expect-changed", type=int, default=None, help="再計算で値が変わってよい部材の数")
+    parser.add_argument("--expect-algorithm", default=EXPECT_ALGORITHM)
+    parser.add_argument("--expect-contact-gap", type=float, default=None)
+    parser.add_argument("--old-frontend-tag", default=OLD_FRONTEND_TAG, help="戻し先の画面（公開中の画面）のタグ")
+    parser.add_argument("--old-frontend-id", default=OLD_FRONTEND_ID)
+    parser.add_argument("--label", default=LABEL, help="記録のファイルの名前（deploy-<label>-result.json）")
+    parser.add_argument("--plan", default=AUTHORIZATION, help="承認の文（記録に残す）")
     arguments = parser.parse_args()
+    global BASE_COMMIT, FEATURE_BRANCH, PRIVATE, REGRESSION, REGRESSION_DUMP, REGRESSION_DUMP_UTC, REGRESSION_DUMP_SHA256
+    global EXPECT_ALGORITHM, EXPECT_CONTACT_GAP, EXPECT_CHANGED, OLD_FRONTEND_TAG, OLD_FRONTEND_ID, LABEL, AUTHORIZATION
+    BASE_COMMIT, FEATURE_BRANCH, PRIVATE = arguments.base, arguments.branch, Path(arguments.private)
+    REGRESSION = HERE / arguments.regression
+    REGRESSION_DUMP = Path(arguments.regression_dump)
+    stamp = re.search(r"(\d{8}T\d{6}Z)", REGRESSION_DUMP.name)
+    if REGRESSION_DUMP != Path(parser.get_default("regression_dump")):
+        assert stamp, "比べに使った退避の名前に時刻（YYYYMMDDTHHMMSSZ）が無い"
+        REGRESSION_DUMP_UTC = datetime.datetime.strptime(stamp.group(1), "%Y%m%dT%H%M%SZ").strftime("%Y-%m-%dT%H:%M:%SZ")
+        REGRESSION_DUMP_SHA256 = hashlib.sha256(REGRESSION_DUMP.read_bytes()).hexdigest()
+    EXPECT_ALGORITHM, EXPECT_CONTACT_GAP, EXPECT_CHANGED = (arguments.expect_algorithm, arguments.expect_contact_gap,
+                                                           arguments.expect_changed)
+    OLD_FRONTEND_TAG, OLD_FRONTEND_ID = arguments.old_frontend_tag, arguments.old_frontend_id
+    LABEL, AUTHORIZATION = arguments.label, arguments.plan
     if arguments.backup:
         say(backup=backup())
         return
     report = {"started_at_utc": now(), "mode": "check" if arguments.check else "apply", "steps": [],
               "order": ["stop backend", "stop celery-worker", "merge --ff-only", "start celery-worker",
                         "start backend", "frontend image"],
-              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 7 の確認 H・I"
-                               "（接続を見る押し出しを 0.25mm に・床の外形の帯を床板が届いている所に限る。"
-                               "2026-11-12 12:18 JST 翔さん承認・plan mode）"}
-    target = HERE / ("deploy-contact-preflight.json" if arguments.check else "deploy-contact-result.json")
+              "authorization": AUTHORIZATION}
+    target = HERE / (f"deploy-{LABEL}-preflight.json" if arguments.check else f"deploy-{LABEL}-result.json")
     try:
         report["preflight"] = preflight(arguments)
         say(preflight_problems=report["preflight"]["problems"])

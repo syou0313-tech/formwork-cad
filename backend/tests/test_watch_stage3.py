@@ -1,7 +1,9 @@
 """見張りの段 3（計画の追記 9）: 位置のずれ・代わりの経路の印・つながり。顧客の図面を使わない合成の部材で確かめる。
 
-- 位置のずれ: 計算の接続の押し出し（0.25mm）より広く 2mm 以下のすき間で向き合う組に気づく。接している・押し出しより
-  狭い・2mm より広い・重なる組には気づかない。向き合う面の面積を根拠に出す（知らせるだけ・見込みの幅は出さない）
+- 位置のずれ（2026-11-13 計画の追記 10 で幅を変えた）: 計算が接しているとみなす届く距離（2.25mm。2mm 以下のすき間は
+  読取の誤差）より広く 10mm 以下のすき間で向き合う組に気づく。接している・2mm 以下・10mm より広い・重なる組には気づかない。
+  箱は立体と同じ 0.5mm の格子にそろえて比べる。向き合う面の面積は根拠に出さない（台帳 10・知らせるだけ・見込みの幅は
+  出さない）。2mm 以下のすき間を接続とみなした数は、計算の根拠の印から確かめた項目に出す
 - つながり: 両端が支えに乗らない梁（聞く）・片方の端の梁（知らせる）・床板は支えに数えない・上へ続かない柱（屋上は除く）
 - 代わりの経路の印: 幾何で測れず式で数えた部材・既定の高さの部材・床の外形の帯の印（印の無い前の計算は数えない）
 """
@@ -9,9 +11,9 @@ from src.services.watches import thresholds_from
 from src.services.watches.connectivity import connectivity
 from src.services.watches.fallback_marks import fallback_marks
 from src.services.watches.floor_coverage import boxes_from
-from src.services.watches.position_drift import position_drift
+from src.services.watches.position_drift import gap_contacts_check, position_drift
 
-PROBE = 0.00025
+REACH = 0.00225   # calculation_constants.CONTACT_REACH_M（2mm のすき間＋格子の半分）
 FLOORS = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "2F", "name": "2F", "elevation": 4.0},
           {"id": "RF", "name": "RF", "elevation": 8.0}]
 
@@ -22,27 +24,51 @@ def member(mid, type_, x, y, z, w, d, h, floor="1F", **extra):
 
 
 def drift(members):
-    return position_drift(boxes_from(members, FLOORS), members, thresholds_from({}), PROBE)
+    return position_drift(boxes_from(members, FLOORS), members, thresholds_from({}), REACH)
 
 
-def test_a_small_gap_between_facing_members_is_noticed_with_the_facing_area():
-    # 梁（x 0..6）の東の端と柱の西の面の間に 0.5mm のすき間
+def test_a_gap_wider_than_the_reading_tolerance_is_noticed_without_the_facing_area():
+    # 梁（x 0..6）の東の端と柱の西の面の間に 3mm のすき間（計算は接していないとして数える）
     beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
-    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    column = member("C1", "COL", 6.303, 0.0, 2.0, 0.6, 0.6, 4.0)
     suspicions, checks = drift([beam, column])
     assert [s.kind for s in suspicions] == ["position_drift"]
     found = suspicions[0]
     assert found.handling == "notify" and found.low_m2 is None and found.high_m2 is None
-    assert "0.5mm" in found.evidence and "0.28㎡" not in found.evidence   # 向き合う面 0.4×0.7=0.28 は 0.3 と出る
-    assert "約 0.3㎡" in found.evidence
+    assert "3.0mm" in found.evidence and "G1とC1" in found.evidence
+    # 向き合う面の面積は根拠に出さない（台帳 10: 面をそのまま足すと効き目を大きく見積もる）
+    assert "㎡" not in found.evidence
     assert [c["result"] for c in checks] == ["suspect"]
 
 
-def test_touching_tiny_wide_or_overlapping_gaps_are_not_noticed():
+def test_touching_reading_tolerance_far_or_overlapping_gaps_are_not_noticed():
     beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
-    for x in (6.3, 6.3002, 6.304, 6.299):   # 接する・押し出しより狭い・2mm より広い・1mm 重なる
+    # 接する・0.2mm（格子で 0）・0.5mm・2mm（読取の誤差。計算が接しているとして数える）・11mm（10mm より広い）・1mm 重なる
+    for x in (6.3, 6.3002, 6.3005, 6.302, 6.311, 6.299):
         suspicions, checks = drift([beam, member("C1", "COL", x, 0.0, 2.0, 0.6, 0.6, 4.0)])
         assert suspicions == [] and checks[0]["result"] == "ok", x
+
+
+def test_gaps_are_measured_on_the_same_half_millimetre_grid_as_the_solids():
+    """読取の値で 2.2mm のすき間は立体では 2.0mm（計算が接しているとみなす）、2.3mm は 2.5mm（接していない）"""
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
+    near, _ = drift([beam, member("C1", "COL", 6.3022, 0.0, 2.0, 0.6, 0.6, 4.0)])
+    far, _ = drift([beam, member("C1", "COL", 6.3023, 0.0, 2.0, 0.6, 0.6, 4.0)])
+    assert near == []
+    assert [s.kind for s in far] == ["position_drift"] and "2.5mm" in far[0].evidence
+
+
+def test_gap_contacts_are_counted_from_the_calculation_marks():
+    marks = {"G1": {"gap_marked": True, "gap_contacts": 2}, "G2": {"gap_marked": True, "gap_contacts": 0},
+             "B1": {"gap_marked": True, "gap_contacts": 1}}
+    check = gap_contacts_check(marks)
+    assert check["result"] == "ok" and "3 件（2 部材）" in check["detail"]
+    assert gap_contacts_check({"G1": {"gap_marked": True, "gap_contacts": 0}})["detail"].endswith("無い")
+    # 印を付ける前の計算・計算の前は「問題なし」と見せない
+    assert gap_contacts_check({"G1": {"gap_marked": False, "gap_contacts": 0}})["result"] == "skipped"
+    assert gap_contacts_check({})["result"] == "skipped"
+    mixed = gap_contacts_check({"G1": {"gap_marked": True, "gap_contacts": 1}, "G2": {"gap_marked": False}})
+    assert mixed["result"] == "ok" and "印の無い前の計算の部材 1 個" in mixed["detail"]
 
 
 def frame(*, drop=(), slab_only_support=False):
@@ -145,19 +171,19 @@ def test_a_roof_slab_resting_on_column_tops_is_not_an_upper_floor():
         assert not [s for s in suspicions if s.key == "connectivity_columns"], tolerance
 
 
-def test_a_drift_threshold_at_or_below_the_contact_probe_is_skipped_not_passed():
+def test_a_drift_threshold_at_or_below_the_calculation_reach_is_skipped_not_passed():
     beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
-    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    column = member("C1", "COL", 6.303, 0.0, 2.0, 0.6, 0.6, 4.0)
     members = [beam, column]
     suspicions, checks = position_drift(boxes_from(members, FLOORS), members,
-                                        thresholds_from({"watch_answers": {"threshold:drift_max_m": {"answer": 0.0002}}}),
-                                        PROBE)
+                                        thresholds_from({"watch_answers": {"threshold:drift_max_m": {"answer": 0.002}}}),
+                                        REACH)
     assert suspicions == [] and checks[0]["result"] == "skipped"
 
 
 def test_the_drift_fingerprint_does_not_depend_on_member_order():
     beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
-    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    column = member("C1", "COL", 6.303, 0.0, 2.0, 0.6, 0.6, 4.0)
     first, _ = drift([beam, column])
     second, _ = drift([column, beam])
     assert first[0].fingerprint == second[0].fingerprint

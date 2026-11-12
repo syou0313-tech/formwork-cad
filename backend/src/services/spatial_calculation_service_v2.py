@@ -43,6 +43,7 @@ from src.services.calculation_constants import (
     SMALL_OPENING_THRESHOLD,
     resolve_small_opening_threshold,
     CONNECTION_THRESHOLD,
+    CONTACT_PROBE_M,
     HYBRID_B_TYPES,
     FINISH_TOLERANCE,
     NORMAL_THRESHOLD_VERTICAL,
@@ -67,8 +68,9 @@ from src.services.calculation_staleness import (
     mark_stale_if_clear,
 )
 
-# 計算の根拠に残す代わりの経路の印の版（見張りの段 3）
-REASON_MARKS_VERSION = 1
+# 計算の根拠に残す印の版（見張りの段 3）。1: 床の外形の帯で測った接続（outline_band）。
+# 2: 読取の誤差のすき間（2mm 以下）を接続とみなした接続（gap_mm・2026-11-13 計画の追記 10）
+REASON_MARKS_VERSION = 2
 
 logger = logging.getLogger(__name__)
 
@@ -968,6 +970,8 @@ class SpatialCalculationServiceV2:
                                        if mode == CalculationMode.STANDARD else None),
                     # 床の外形の帯で測った接続（代わりの経路の印・2026-11-12）。数量は変えない
                     "outline_band": bool(getattr(r, "outline_band", False)),
+                    # 面と相手の間のすき間（m）。0.25mm を超えて接続になった時だけ根拠に印を残す（2026-11-13）
+                    "gap": (float(r.contact_gap) if getattr(r, "contact_gap", None) is not None else None),
                     "rectangle": getattr(r, "contact_rectangle", None),
                     "polygon": getattr(r, "contact_polygon", None),
                 })
@@ -1117,6 +1121,9 @@ class SpatialCalculationServiceV2:
                         "excluded_earlier_parts": connection[1]} if connection is not None else {}),
                     # 代わりの経路の印（床の外形の帯で測った接続だけに付ける・見張りが数える）
                     **({"outline_band": True} if c.get("outline_band") else {}),
+                    # 読取の誤差のすき間（2mm 以下）を接続とみなした印（すき間の mm・見張りが数える・2026-11-13）
+                    **({"gap_mm": round(c["gap"] * 1000, 1)}
+                       if c.get("gap") is not None and c["gap"] > CONTACT_PROBE_M else {}),
                 })
                 if deducted and connection is not None:
                     # 範囲は面の平面の 2 次元座標。下の重なりの判定にもこの範囲を使う
@@ -1396,7 +1403,9 @@ class SpatialCalculationServiceV2:
                         mark = "壁式構造の床板は壁の内法・控除(1㎡免除の対象外)"
                     else:
                         mark = "控除" if c["deducted"] else "控除なし(≤1.0㎡)"
-                    contact_notes.append(f"{c['other_type']}接触 {c['contact_area']}㎡→{mark}")
+                    # 読取の誤差のすき間を接続とみなした接続は、すき間の幅を添える（人が図面で確かめられるように・2026-11-13）
+                    gap_note = f"（すき間 {c['gap_mm']}mm を接続とみなした）" if c.get("gap_mm") else ""
+                    contact_notes.append(f"{c['other_type']}接触 {c['contact_area']}㎡{gap_note}→{mark}")
                 note = "、".join(contact_notes) if contact_notes else "対象部材との接触なし"
                 if bd.get("overlap_removed_amount"):
                     note += f"、重複接触 {bd['overlap_removed_amount']}㎡ は一度だけ控除"

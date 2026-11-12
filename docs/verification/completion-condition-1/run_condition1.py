@@ -7,7 +7,7 @@
   python3 run_condition1.py compare         # 非公開の手計算（handcalc_general.py の出力）と部材別に照合
   python3 run_condition1.py regress <直す前の commit> <直した commit>
                                             # 2 つの版の run regression（全部の案件の再計算）を部材ごとに比べる
-  python3 run_condition1.py down            # 片付け（fwc1- で始まるものだけ）
+  python3 run_condition1.py down            # 片付け（この道具の fwc1-db・redis・api・worker と網だけ）
   （版を変えて up し直す時は、down の後に state.json を state-<commit>.json へ移す）
 
 variant（積算の設定）:
@@ -51,6 +51,10 @@ REDIS_IMAGE = "redis:7-alpine"
 PREFIX = "fwc1-"
 NET = PREFIX + "net"
 N = {k: PREFIX + k for k in ("db", "redis", "api", "worker")}
+# 自分の容器と網だけを扱う（頭の fwc1- が同じ run_backend_tests.py の fwc1-engine-* を止めない。2026-11-13 に
+# 並べて流した試験の容器を down が消した）。答えの棚（shelf.py）は N・NET を差し替えるので、呼ぶ時に作る
+def own_names():
+    return set(N.values())
 DB_NAME = "formwork_dev"
 PUBLIC = sorted(["formwork-db-dev", "formwork-redis-dev", "formwork-backend-dev", "formwork-celery-dev",
                  "formwork-frontend-dev", "formwork-ngrok-dev"])
@@ -200,9 +204,9 @@ def wait_health():
 def up(commit):
     assert not STATE.exists(), f"already set up ({STATE})"
     existing = sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines()
-    assert not [n for n in existing if n.startswith(PREFIX)], "fwc1- containers already exist"
+    assert not [n for n in existing if n in own_names()], "fwc1- containers already exist"
     assert not [n for n in sh(["docker", "network", "ls", "--format", "{{.Name}}"]).splitlines()
-                if n.startswith(PREFIX)], "fwc1- network already exists"
+                if n == NET], "fwc1- network already exists"
     SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
     full = sh(["git", "-C", str(WORKTREE), "rev-parse", f"{commit}^{{commit}}"])
     state: dict = dict(started_at_utc=now(), commit=full, public_before=public_state(), label_checks=[], image_ids={})
@@ -566,13 +570,13 @@ def regress(old_commit, new_commit):
 
 def down():
     state = load_state() if STATE.exists() else {}
-    names = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n.startswith(PREFIX)]
+    names = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n in own_names()]
     for name in names:
         subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=180)
-    for net in [n for n in sh(["docker", "network", "ls", "--format", "{{.Name}}"]).splitlines() if n.startswith(PREFIX)]:
+    for net in [n for n in sh(["docker", "network", "ls", "--format", "{{.Name}}"]).splitlines() if n == NET]:
         subprocess.run(["docker", "network", "rm", net], capture_output=True, timeout=60)
-    left = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n.startswith(PREFIX)]
-    nets = [n for n in sh(["docker", "network", "ls", "--format", "{{.Name}}"]).splitlines() if n.startswith(PREFIX)]
+    left = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n in own_names()]
+    nets = [n for n in sh(["docker", "network", "ls", "--format", "{{.Name}}"]).splitlines() if n == NET]
     src = SCRATCH / "src"
     if src.exists():
         shutil.rmtree(src)

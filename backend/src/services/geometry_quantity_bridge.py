@@ -81,9 +81,15 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   変えていない）。estimation_service（積算式 A）は変えていない（レビューの指摘で、A の押し出しは 1mm のままにした）。
 #   この照合の結果は変わらない。仕様書 formwork_calculation_explanation.md は 2.3 の 2 項（床の外形の帯の条件・接しているかの
 #   見方）を足しただけ。記録: docs/verification/completion-condition-1/README.md
+# 2026-11-13（計画の追記 10・読取の誤差のすき間）calculation_constants.py と仕様書を見直して更新:
+#   calculation_constants は CONTACT_GAP_M（0.002）と CONTACT_REACH_M（0.00225・幾何 B の接続の届く距離）とその説明を
+#   足しただけ（ほかの値・関数は変えていない。git diff の追加行だけ）。estimation_service（積算式 A）は変えていない
+#   （sha256 が元のまま。A はこの 2 つの値を使わない）。この照合の結果は変わらない。仕様書 formwork_calculation_explanation.md
+#   は 2.3 の接しているかの見方の段落に、2mm 以下のすき間の扱いを足しただけ。
+#   記録: docs/verification/completion-condition-1/README.md
 _CODE = {
     "services/estimation_service.py": "f45cfb4c24da3071361d6fccc65d0b448f530de8733bd52cb1097826645135f4",
-    "services/calculation_constants.py": "dc0d5d4bd8050a03f81cafb86e9bd76dab2e2f1de41c937aac1c1d3c8a86081d",
+    "services/calculation_constants.py": "32963f2e8a2414ad400d70cc9e24edc1c06b16d596e976bda380a349646cc1d0",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -93,7 +99,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "63b944abf1a3a4f47fac04b6dd9810d68ec8c3cc685d476d48e68c2be8937b6b"},
+     "sha256": "c86983b0a71530faeee68a8b0e8ff23315a27621b180c30a98827a32ae87d28a"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

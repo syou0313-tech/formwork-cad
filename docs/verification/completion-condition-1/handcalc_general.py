@@ -45,6 +45,9 @@
   測る桁: 寸法・階の高さは 1mm、位置（部材の中心）は 0.5mm（README の判断。基準 第1編 2(6)2) と第4編第2章第2節
     1(1)1) の「断面寸法は小数点以下第 3 位まで」。図面の寸法は mm なので、図面どおりの入力は変わらない）。
     --precision exact は入力の値のまま測る（比較用）。
+  読取の誤差のすき間（2026-11-13・計画の追記 10）: 面と相手の間が 2mm 以下なら接している（AI が読んだ位置の誤差。
+    建物で意図して空けるすき間は 20mm 以上）。外側の点は、相手の箱を面の側へ 2mm 広げた箱で見る（--gap-mm。0 で前の読み）。
+    接続の決まり（面積によらず引く・1.0㎡ の判定・端）は変えない。
   丸め: 部材ごとに 0.01㎡（四捨五入）。
 
 使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
@@ -65,6 +68,7 @@ BEAMS = ("GIR", "BEM")
 FOUND = ("FND", "FGB")
 PRECISION = "mm"  # mm＝寸法・階の高さは 1mm、位置は 0.5mm で測る（README の判断）。exact＝入力の値のまま（比較用）
 COLUMN_THROUGH = True  # 基礎梁と柱の取り合い: 柱を通す（既定）。False＝基礎梁を通す
+GAP = D("0.002")  # 接しているとみなすすき間（読取の誤差・2026-11-13）。0 で前の読み（すき間は接していない）
 
 
 def q(v):
@@ -116,6 +120,16 @@ class Mem:
 
     def contains(self, p):
         return all(self.lo[i] < p[i] < self.hi[i] for i in range(3))
+
+    def reaches(self, p, axis, outward):
+        """面の外側の点 p に届くか: この箱を、面の側（外向き outward の逆の側）へ GAP だけ広げた箱が p を含む。
+        面と 2mm 以下のすき間で向き合う相手は、接している（読取の誤差）"""
+        lo, hi = list(self.lo), list(self.hi)
+        if outward > 0:
+            lo[axis] -= GAP
+        else:
+            hi[axis] += GAP
+        return all(lo[i] < p[i] < hi[i] for i in range(3))
 
     def label(self):
         return f"{self.type}:{self.name}:{self.id[:8]}"
@@ -193,9 +207,11 @@ def measure(m, members, keyf, structure):
         u, v = [i for i in range(3) if i != axis]
         plane = m.lo[axis] if side == "lo" else m.hi[axis]
         inward = EPS if side == "lo" else -EPS
+        outward = -1 if side == "lo" else 1
+        # 面の外側 GAP 以内に届く相手も候補（読取の誤差のすき間）
         near = [o for o in members if o is not m
                 and o.lo[u] < m.hi[u] and o.hi[u] > m.lo[u] and o.lo[v] < m.hi[v] and o.hi[v] > m.lo[v]
-                and o.lo[axis] <= plane + EPS and o.hi[axis] >= plane - EPS]
+                and o.lo[axis] <= plane + EPS + GAP and o.hi[axis] >= plane - EPS - GAP]
 
         def cuts(i):
             s = {m.lo[i], m.hi[i]}
@@ -219,7 +235,7 @@ def measure(m, members, keyf, structure):
                 # 柱が無かったとしたら誰の面か（柱に切られた床板の底面を足し戻すのは、その床板の分だけ。
                 # 床板どうしが重なる所を両方に足し戻さない）
                 owner_wo_col = min((o for o in inside if o.type != "COL" or o is m), key=keyf)
-                outside = [o for o in near if o.type != "STR" and o.contains(p_out)]
+                outside = [o for o in near if o.type != "STR" and o.reaches(p_out, axis, outward)]
                 owner_out = min(outside, key=keyf) if outside else None
                 # 床板の底面: 梁・基礎（壁式構造では壁）と重なる範囲は、相手の入力の形で常に除く（判断 3 の文）
                 slab_always = (m.type == "SLB" and kind == "bottom" and any(
@@ -318,16 +334,19 @@ def main():
     ap.add_argument("--samefloor", action="store_true")
     ap.add_argument("--precision", default="mm", choices=("mm", "exact"))
     ap.add_argument("--fgb-column", default="column_through", choices=("column_through", "beam_through"))
+    ap.add_argument("--gap-mm", default="2", help="接しているとみなすすき間（mm）。0 で前の読み")
     a = ap.parse_args()
-    global PRECISION, COLUMN_THROUGH
+    global PRECISION, COLUMN_THROUGH, GAP
     PRECISION = a.precision
     COLUMN_THROUGH = a.fgb_column == "column_through"
+    GAP = D(a.gap_mm) / 1000
     rows = json.load(open(a.rows))
     types = tuple(t for t in a.types.split(",") if t) or None
     res = run(rows, a.structure, a.order, types, a.samefloor)
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
-                   "precision": a.precision, "fgb_column": a.fgb_column, "members": res}, fh, ensure_ascii=False, indent=1)
+                   "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "members": res}, fh,
+                  ensure_ascii=False, indent=1)
     print(a.out, len(res))
 
 
