@@ -67,6 +67,9 @@ from src.services.calculation_staleness import (
     mark_stale_if_clear,
 )
 
+# 計算の根拠に残す代わりの経路の印の版（見張りの段 3）
+REASON_MARKS_VERSION = 1
+
 logger = logging.getLogger(__name__)
 
 
@@ -963,6 +966,8 @@ class SpatialCalculationServiceV2:
                     "method": getattr(r, "contact_method", None),
                     "deduction_rule": (getattr(r, "deduction_rule", None)
                                        if mode == CalculationMode.STANDARD else None),
+                    # 床の外形の帯で測った接続（代わりの経路の印・2026-11-12）。数量は変えない
+                    "outline_band": bool(getattr(r, "outline_band", False)),
                     "rectangle": getattr(r, "contact_rectangle", None),
                     "polygon": getattr(r, "contact_polygon", None),
                 })
@@ -1110,6 +1115,8 @@ class SpatialCalculationServiceV2:
                     "contact_plane": f["contact_plane"],
                     **({"measured_contact_area": jis_round(measured_area, 3),
                         "excluded_earlier_parts": connection[1]} if connection is not None else {}),
+                    # 代わりの経路の印（床の外形の帯で測った接続だけに付ける・見張りが数える）
+                    **({"outline_band": True} if c.get("outline_band") else {}),
                 })
                 if deducted and connection is not None:
                     # 範囲は面の平面の 2 次元座標。下の重なりの判定にもこの範囲を使う
@@ -1267,6 +1274,9 @@ class SpatialCalculationServiceV2:
                     # この計算で使った積算の設定（構造の種類・同じ種類の順序・基礎梁と柱・別の階）。
                     # 根拠を読む人が、どの扱いで出た数量かを部材ごとに確かめられるようにする
                     "calculation_options": dict(calculation_options),
+                    # 代わりの経路の印の版（見張りの段 3・2026-11-12）。この版から、床の外形の帯で測った接続に
+                    # "outline_band" の印が付く。印の版の無い根拠は、印を付ける前の計算（見張りは数えない）
+                    "marks_version": REASON_MARKS_VERSION,
                 }
                 bottom_acc = bottom_raw.get(mid, {"gross": 0.0, "contact": 0.0, "unknown": False})
                 bottom_issue = (

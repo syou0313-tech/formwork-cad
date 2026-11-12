@@ -14,16 +14,43 @@ from .core import summarize, thresholds_from
 from .drawing_set import drawing_set
 from .drawing_words import cue_pages, current_records
 from .expected_items import expected_items
+from .connectivity import connectivity
+from .fallback_marks import fallback_marks
 from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
+from .position_drift import position_drift
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
            m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked,
            m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
-           m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type
+           m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type,
+           -- 既定の高さの疑いがある部材（取込が高さの基準を既定値で置いた印）だけ、入力の確認と同じ判定に要る記録を読む
+           CASE WHEN (m.ai_extracted -> 'input_evidence' -> 'unresolved_fields') ?| ARRAY['level.assumed', 'level.special', 'level.center']
+                THEN jsonb_build_object(
+                    'input_evidence', m.ai_extracted -> 'input_evidence',
+                    'input_evidence_alternatives', m.ai_extracted -> 'input_evidence_alternatives',
+                    'reading_observation', m.ai_extracted -> 'reading_observation',
+                    'plan_read', m.ai_extracted -> 'plan_read',
+                    'schedule_evidence', m.ai_extracted -> 'schedule_evidence') END AS ai_extracted,
+           CASE WHEN (m.ai_extracted -> 'input_evidence' -> 'unresolved_fields') ?| ARRAY['level.assumed', 'level.special', 'level.center']
+                THEN m.properties END AS properties
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
+""")
+# 部材ごとの最新の幾何の根拠の印（代わりの経路の印・段 3）。印の版がある根拠だけが、外形の帯の印を持つ
+_REASON_MARKS = text("""
+    SELECT DISTINCT ON (r.member_id) r.member_id::text AS member_id,
+           (r.input_values ? 'marks_version') AS marked,
+           EXISTS (SELECT 1 FROM jsonb_array_elements(
+                       CASE WHEN jsonb_typeof(r.input_values -> 'contacts') = 'array'
+                            THEN r.input_values -> 'contacts' ELSE '[]'::jsonb END) c
+                   WHERE c ->> 'outline_band' = 'true') AS outline_band
+    FROM calculation_reasons r
+    JOIN members m ON m.id = r.member_id
+    JOIN floors f ON f.id = m.floor_id
+    WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false AND r.calculation_type = 'formwork_b'
+    ORDER BY r.member_id, r.created_at DESC
 """)
 _FLOORS = text("SELECT id::text AS id, name, elevation FROM floors WHERE project_id = :pid")
 _DRAWINGS = text("""
@@ -40,8 +67,8 @@ async def load_inputs(db: AsyncSession, project_id) -> tuple[list[dict[str, Any]
 
     members = []
     for row in (await db.execute(_MEMBERS, {"pid": project_id})).fetchall():
-        area, _volume, _source = adopt(row)
-        members.append({**dict(row._mapping), "adopted": area})
+        area, _volume, source = adopt(row)
+        members.append({**dict(row._mapping), "adopted": area, "adopted_source": source})
     floors = [dict(row._mapping) for row in (await db.execute(_FLOORS, {"pid": project_id})).fetchall()]
     return members, floors
 
@@ -71,8 +98,18 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
         cues = cue_pages(records, drawings) if records else None
         expected, expected_checks = expected_items(boxes, measured, members, thresholds, cues, discards, settings)
-        result = summarize(coverage + found + set_found + expected,
-                           coverage_checks + discard_checks + set_checks + expected_checks + words_state["checks"],
+        # 段 3: 位置のずれ・代わりの経路の印・つながり（知らせるだけが中心。数量は変えない）
+        from src.services.calculation_constants import CONTACT_PROBE_M
+
+        drift, drift_checks = position_drift(boxes, members, thresholds, CONTACT_PROBE_M)
+        marks = {row.member_id: {"marked": bool(row.marked), "outline_band": bool(row.outline_band)}
+                 for row in (await db.execute(_REASON_MARKS, {"pid": project.id})).fetchall()}
+        fallback, fallback_checks = fallback_marks(members, marks)
+        links, link_checks = connectivity(boxes, members, thresholds["column_end_tolerance_m"],
+                                          thresholds["connectivity_min_span_m"])
+        result = summarize(coverage + found + set_found + expected + drift + fallback + links,
+                           coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
+                           + fallback_checks + link_checks + words_state["checks"],
                            settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         return result

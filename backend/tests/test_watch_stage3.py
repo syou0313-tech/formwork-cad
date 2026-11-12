@@ -1,0 +1,134 @@
+"""見張りの段 3（計画の追記 9）: 位置のずれ・代わりの経路の印・つながり。顧客の図面を使わない合成の部材で確かめる。
+
+- 位置のずれ: 計算の接続の押し出し（0.25mm）より広く 2mm 以下のすき間で向き合う組に気づく。接している・押し出しより
+  狭い・2mm より広い・重なる組には気づかない。向き合う面の面積を根拠に出す（知らせるだけ・見込みの幅は出さない）
+- つながり: 両端が支えに乗らない梁（聞く）・片方の端の梁（知らせる）・床板は支えに数えない・上へ続かない柱（屋上は除く）
+- 代わりの経路の印: 幾何で測れず式で数えた部材・既定の高さの部材・床の外形の帯の印（印の無い前の計算は数えない）
+"""
+from src.services.watches import thresholds_from
+from src.services.watches.connectivity import connectivity
+from src.services.watches.fallback_marks import fallback_marks
+from src.services.watches.floor_coverage import boxes_from
+from src.services.watches.position_drift import position_drift
+
+PROBE = 0.00025
+FLOORS = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "2F", "name": "2F", "elevation": 4.0},
+          {"id": "RF", "name": "RF", "elevation": 8.0}]
+
+
+def member(mid, type_, x, y, z, w, d, h, floor="1F", **extra):
+    return dict(id=mid, name=mid, type=type_, floor_id=floor, width=w, depth=d, height=h, pos_x=x, pos_y=y, pos_z=z,
+                **extra)
+
+
+def drift(members):
+    return position_drift(boxes_from(members, FLOORS), members, thresholds_from({}), PROBE)
+
+
+def test_a_small_gap_between_facing_members_is_noticed_with_the_facing_area():
+    # 梁（x 0..6）の東の端と柱の西の面の間に 0.5mm のすき間
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
+    column = member("C1", "COL", 6.3005, 0.0, 2.0, 0.6, 0.6, 4.0)
+    suspicions, checks = drift([beam, column])
+    assert [s.kind for s in suspicions] == ["position_drift"]
+    found = suspicions[0]
+    assert found.handling == "notify" and found.low_m2 is None and found.high_m2 is None
+    assert "0.5mm" in found.evidence and "0.28㎡" not in found.evidence   # 向き合う面 0.4×0.7=0.28 は 0.3 と出る
+    assert "約 0.3㎡" in found.evidence
+    assert [c["result"] for c in checks] == ["suspect"]
+
+
+def test_touching_tiny_wide_or_overlapping_gaps_are_not_noticed():
+    beam = member("G1", "GIR", 3.0, 0.0, 3.65, 6.0, 0.4, 0.7)
+    for x in (6.3, 6.3002, 6.304, 6.299):   # 接する・押し出しより狭い・2mm より広い・1mm 重なる
+        suspicions, checks = drift([beam, member("C1", "COL", x, 0.0, 2.0, 0.6, 0.6, 4.0)])
+        assert suspicions == [] and checks[0]["result"] == "ok", x
+
+
+def frame(*, drop=(), slab_only_support=False):
+    """1 階の柱 4 本と大梁 2 本・2 階の柱 4 本。drop の部材は入れない"""
+    members = []
+    for i, x in enumerate((0.0, 6.0)):
+        for j, y in enumerate((0.0, 6.0)):
+            members.append(member(f"C{i}{j}", "COL", x, y, 2.0, 0.6, 0.6, 4.0))
+            members.append(member(f"U{i}{j}", "COL", x, y, 2.0, 0.6, 0.6, 4.0, floor="2F"))
+    for j, y in enumerate((0.0, 6.0)):
+        members.append(member(f"G{j}", "GIR", 3.0, y, 3.65, 6.0, 0.4, 0.7))
+        members.append(member(f"H{j}", "GIR", 3.0, y, 3.65, 6.0, 0.4, 0.7, floor="2F"))   # 2 階の上（屋上）の梁
+    if slab_only_support:
+        members.append(member("S1", "SLB", 3.0, 3.0, 3.925, 6.6, 6.6, 0.15))
+    return [m for m in members if m["id"] not in drop]
+
+
+def test_beams_resting_on_columns_raise_nothing_and_a_floating_beam_is_asked():
+    suspicions, checks = connectivity(boxes_from(frame(), FLOORS), frame(), 0.05)
+    assert suspicions == []
+    assert {c["target"]: c["result"] for c in checks} == {"梁の端": "ok", "柱の上下": "ok"}
+    # 両端の柱（上下の階とも）を抜くと、梁 G0 は両端とも乗らない（床板は支えに数えない）
+    members = frame(drop=("C00", "C10", "U00", "U10"), slab_only_support=True)
+    suspicions, _ = connectivity(boxes_from(members, FLOORS), members, 0.05)
+    floating = [s for s in suspicions if s.key == "connectivity_floating"]
+    assert floating and floating[0].handling == "ask" and "G0" in floating[0].evidence
+
+
+def test_one_free_end_is_notified_as_a_possible_cantilever():
+    members = frame(drop=("C10", "U10"))
+    suspicions, _ = connectivity(boxes_from(members, FLOORS), members, 0.05)
+    one = [s for s in suspicions if s.key == "connectivity_one_end"]
+    assert one and one[0].handling == "notify" and "G0" in one[0].evidence
+
+
+def test_a_column_that_does_not_continue_upward_is_notified_but_roof_columns_are_not():
+    members = frame(drop=("U11",))
+    suspicions, checks = connectivity(boxes_from(members, FLOORS), members, 0.05)
+    cut = [s for s in suspicions if s.key == "connectivity_columns"]
+    assert cut and "C11" in cut[0].evidence and "C00" not in cut[0].evidence
+    # 2 階の柱（屋上で終わる）は数えない
+    assert "U00" not in cut[0].evidence
+
+
+def test_fallback_marks_count_formula_members_and_assumed_levels():
+    members = [
+        member("G1", "GIR", 0, 0, 0, 1, 1, 1, adopted=12.5, adopted_source="estimation_a"),
+        member("G2", "GIR", 0, 0, 0, 1, 1, 1, adopted=None, adopted_source="estimation_a"),    # 計算の前
+        member("G3", "GIR", 0, 0, 0, 1, 1, 1, adopted=8.0, adopted_source="estimation_a", is_locked=True),
+        member("G4", "GIR", 0, 0, 0, 1, 1, 1, adopted=9.0, adopted_source="geometry_b"),
+        member("B1", "BEM", 0, 0, 0, 1, 1, 1, adopted=3.0, adopted_source="geometry_b",
+               ai_extracted={"input_evidence": {"unresolved_fields": ["level.assumed"]}}, properties={}),
+    ]
+    marks = {"G4": {"marked": True, "outline_band": True}, "B1": {"marked": True, "outline_band": False}}
+    suspicions, checks = fallback_marks(members, marks)
+    keys = {s.key: s for s in suspicions}
+    assert set(keys) == {"fallback_formula", "fallback_level"}
+    assert "G1" in keys["fallback_formula"].evidence and "G2" not in keys["fallback_formula"].evidence
+    assert "G3" not in keys["fallback_formula"].evidence and "約 12.5㎡" in keys["fallback_formula"].evidence
+    assert "B1" in keys["fallback_level"].evidence
+    assert all(s.handling == "notify" and s.recommended == "as_is" for s in suspicions)
+    band = next(c for c in checks if c["watch"] == "fallback_band")
+    assert band["result"] == "ok" and "1 個" in band["detail"]
+
+
+def test_reasons_from_before_the_marks_are_not_counted():
+    members = [member("G4", "GIR", 0, 0, 0, 1, 1, 1, adopted=9.0, adopted_source="geometry_b")]
+    _, checks = fallback_marks(members, {"G4": {"marked": False, "outline_band": False}})
+    band = next(c for c in checks if c["watch"] == "fallback_band")
+    assert band["result"] == "skipped" and "印を付ける前" in band["detail"]
+    _, checks = fallback_marks(members, {})
+    assert next(c for c in checks if c["watch"] == "fallback_band")["result"] == "skipped"
+
+
+def test_a_roof_parapet_above_columns_is_not_an_upper_floor():
+    """屋上のパラペットは上の階ではない（その下で終わる柱を「上へ続かない」としない）"""
+    members = frame() + [member("P1", "PAR", 3.0, 0.0, 0.3, 6.6, 0.15, 0.6, floor="RF")]
+    floors = FLOORS
+    suspicions, _ = connectivity(boxes_from(members, floors), members, 0.05)
+    assert not [s for s in suspicions if s.key == "connectivity_columns"]
+
+
+def test_short_beam_pieces_are_not_checked_for_supports():
+    """1m に満たない梁の小片（外周の端の細部など）は端を確かめない（区切りの値で直せる）"""
+    piece = member("FB3", "FGB", 10.0, 10.0, -0.2, 0.3, 0.65, 0.66)
+    suspicions, checks = connectivity(boxes_from([piece], FLOORS), [piece], 0.05)
+    assert suspicions == [] and checks[0]["result"] == "skipped"
+    suspicions, _ = connectivity(boxes_from([piece], FLOORS), [piece], 0.05, min_span=0.5)
+    assert [s.key for s in suspicions] == ["connectivity_floating"]

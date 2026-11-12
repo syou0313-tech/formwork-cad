@@ -127,7 +127,7 @@ Rate Limit: 60 リクエスト / 分 / IP（`slowapi`）
 - `quota_service.py` — クォータ管理
 - `audit_service.py` — 監査ログ
 - `operation_log_service.py` — 操作ログ
-- `structural_validator.py` — 構造検証
+- `watches/` — 見張り（見落としの疑い・読むだけ。部材のつながりもここで見る。旧 `structural_validator.py` は 2026-11-12 に消した）
 
 ### エクスポート
 - `export_service.py` — Excel エクスポート

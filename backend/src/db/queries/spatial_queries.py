@@ -2389,7 +2389,9 @@ mlit_verified_contacts AS MATERIALIZED (
     SELECT c.beam_id,c.slab_id,c.axis,c.plane,c.direction,c.beam_solid,c.supported,c.beam_region,c.slab_region,
         c.slab_supported,
         COALESCE(c.shared_region,outline.region) AS shared_region,
-        COALESCE(c.supported AND ST_Area(COALESCE(c.shared_region,outline.region))>0,false) AS verified
+        COALESCE(c.supported AND ST_Area(COALESCE(c.shared_region,outline.region))>0,false) AS verified,
+        -- 床の外形の帯で測ったか（代わりの経路の印・見張りの段 3・2026-11-12）。数量には使わない。根拠に残すだけ
+        (c.shared_region IS NULL) AS outline_band
     FROM mlit_shared_contacts c
     LEFT JOIN LATERAL (
         SELECT CASE WHEN cut.geom IS NULL THEN c.beam_region
@@ -2491,6 +2493,7 @@ SELECT
     -- 部材種別(COL/GIR)だけでは特定できず、図面と突き合わせられない（2026-08-03 段階3-4）
     m2.name AS other_name,
     m2.deduction_rule,
+    m2.outline_band,
     -- 矩形接触は面内の2軸へ射影し、Python側で和集合を取る。
     -- 面積を単純加算すると重なる床板を同じ梁面から二重に控除してしまう。
     CASE WHEN sf.is_axis_rect AND m2.is_box THEN
@@ -2546,11 +2549,12 @@ FROM side_faces sf
 LEFT JOIN LATERAL (
     SELECT m2.id, m2.type, m2.bottom_face_policy, m2.name, m2.solid_geometry, bf.is_box,
            rules.deduction_rule,
-           CASE WHEN verified.verified THEN verified.geom END AS mlit_contact_polygon
+           CASE WHEN verified.verified THEN verified.geom END AS mlit_contact_polygon,
+           COALESCE(verified.verified AND verified.outline_band, false) AS outline_band
     FROM members m2
     JOIN box_flags bf ON bf.id = m2.id
     LEFT JOIN LATERAL (
-        SELECT p.verified, ST_CollectionExtract(ST_Intersection(p.shared_region,
+        SELECT p.verified, p.outline_band, ST_CollectionExtract(ST_Intersection(p.shared_region,
             CASE WHEN p.axis='x' THEN ST_Force2D(ST_Affine(sf.face_geom,0,1,0,0,0,1,1,0,0,0,0,0))
                  ELSE ST_Force2D(ST_Affine(sf.face_geom,1,0,0,0,0,1,0,-1,0,0,0,0)) END),3) AS geom
         FROM mlit_verified_contacts p

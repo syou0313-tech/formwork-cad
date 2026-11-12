@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any
 
-WATCH_VERSION = "2"
+WATCH_VERSION = "3"
 SETTING_ANSWERS = "watch_answers"
 THRESHOLD_PREFIX = "threshold:"
 
@@ -42,6 +42,10 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "wall_opening_high": 0.6,            # 外周の壁の開口（窓など）の割合の上限（見込みの下限に使う）
     "elevator_m2_low": 15.0,             # EV のピット 1 か所の型枠（下限）
     "elevator_m2_high": 40.0,            # 同じ（上限）
+    # 位置のずれ（段 3）。計算の接続の押し出し（0.25mm）より広く、これ以下のすき間で向き合う部材の組に気づく
+    "drift_max_m": 0.002,
+    # つながり（段 3）。端を確かめる梁の長さの下限（短い小片は外周の端の細部が多い。公開環境の基礎の案件で確かめた）
+    "connectivity_min_span_m": 1.0,
 }
 # 人が直せる範囲（範囲の外は入口で断る）
 THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
@@ -52,7 +56,8 @@ THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
     "column_end_tolerance_m": (0.0, 1.0), "grid_tolerance_m": (0.0, 2.0), "add_recommend_min_m2": (0.0, 100000.0),
     "stair_m2_low": (0.0, 1000.0), "stair_m2_high": (0.0, 1000.0), "parapet_height_low_m": (0.0, 5.0),
     "parapet_height_high_m": (0.0, 5.0), "wall_share_flag": (0.0, 1.0), "wall_opening_high": (0.0, 1.0),
-    "elevator_m2_low": (0.0, 1000.0), "elevator_m2_high": (0.0, 1000.0),
+    "elevator_m2_low": (0.0, 1000.0), "elevator_m2_high": (0.0, 1000.0), "drift_max_m": (0.0, 0.05),
+    "connectivity_min_span_m": (0.0, 20.0),
 }
 
 

@@ -1086,8 +1086,6 @@ class TestRawSqlWritesAreScoped:
         "calculate_net_geometries_batch::d95aed89cd":
             "バッチ版の wall_op_sql も JOIN floors f / WHERE f.project_id = :project_id "
             "で壁の主キーを限定し、subtract_wall_openings の UPDATE はその同じ w_id だけを更新する",
-        "src/services/structural_validator.py::validate_load_path::f33502d75e":
-            "row.id は同関数の検出 SELECT（WHERE f.project_id = :project_id）の結果",
         "src/db/migrate_snapshot.py":
             "単体実行の移行スクリプト（CREATE TABLE IF NOT EXISTS）。"
             "アプリの経路から呼ばれず、行も触らない",

@@ -156,10 +156,27 @@ async def test_slab_cut_by_another_beam_deducts_only_the_remaining_band(
     areas, breakdown = await _calculate(async_db_session, project, [beam, slab, side_beam])
     assert areas[beam.id] == 3.16  # 底 .6＋側 2.4＋両端 .36−帯 .2
     assert breakdown[str(beam.id)]["undetermined_contacts"] == 0
+    # 床板の側の面で測った接続（ふつうの経路）には、代わりの経路の印は付かない
+    assert breakdown[str(beam.id)]["marks_version"] == 1
+    assert not any(c.get("outline_band") for c in breakdown[str(beam.id)]["contacts"])
     await Spatial.calculate_formwork_areas(async_db_session, project.id)
     scope = await project_calculation_scope(async_db_session, project)
     assert not any(i["member_id"] == str(beam.id) and i["code"] == "UNDETERMINED_CONTACT"
                    for i in scope["issues"])
+
+
+# 2026-11-12（見張りの段 3・代わりの経路の印）: 計算の根拠に印の版が残り、床板の側の面で測った接続（ふつうの経路）には
+# 床の外形の帯の印 outline_band が付かない（帯の経路は、床板の側に梁の面と同じ面が無い時だけ。数量は変えない）
+async def test_reasons_carry_the_marks_version_and_normal_contacts_have_no_band_mark(async_db_session, contact_project):
+    project, floor = contact_project
+    beam = _member(floor, "GIR", 3, .3, .6, 1.5, 0, .3)
+    slab = _member(floor, "SLB", 3, 1, .2, 1.5, .5, .5)   # y 0..1。梁に切られて、梁の面に床板の面がある
+    areas, breakdown = await _calculate(async_db_session, project, [beam, slab])
+    bd = breakdown[str(beam.id)]
+    assert bd["marks_version"] == 1
+    slab_contacts = [c for c in bd["contacts"] if c["other_id"] == str(slab.id)]
+    assert slab_contacts and slab_contacts[0]["deduction_rule"] == "mlit_beam_slab_first"
+    assert not any("outline_band" in c for c in bd["contacts"])
 
 
 # 2026-11-12（計画の追記 7 の確認 I・岐阜薬科大学の B1×PG1A×S18A と同じ形）: 床板の梁にかかる所が全部、直交する
