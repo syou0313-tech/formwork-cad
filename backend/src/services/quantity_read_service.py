@@ -399,6 +399,13 @@ class QuantityReadService:
                 location_type=_enum_value(row.location_type, "ABOVE_GROUND"),
             ))
 
+        # 見張り（読むだけ・AI を使わない）。帳票に未確定の理由と確かめた項目を刷る
+        from types import SimpleNamespace
+
+        from src.services.export_notice import watch_condition_notes
+        from src.services.watches.service import run_watches
+        watch = await run_watches(db, SimpleNamespace(id=project_id, settings=project.settings or {}))
+
         # 集計は calculate_project と共有（別集計を書かない）
         summary = await build_summary(
             db=db,
@@ -444,8 +451,10 @@ class QuantityReadService:
             "stale_warning": stale_export_warning(project),
             "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
-            # 国交省様式・根拠書・内訳書がこの 1 か所から読む
-            "calculation_rule_notes": _rule_notes_with_classes(project, summary),
+            # 国交省様式・根拠書・内訳書がこの 1 か所から読む。見落としの疑いに「別途」「除外」と答えたものは見積条件の文
+            "calculation_rule_notes": _rule_notes_with_classes(project, summary) + watch_condition_notes(watch),
+            # 見張り（見落としの疑い・確かめた項目・2026-11-12）。帳票の未確定の文と別紙「見張り」の元
+            "watch": watch,
             # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
             # 「保存値」であることを示す。確定可否は completion/report_status/stale_warning に従う。
             "mode": "stored_values",

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
-from src.services.export_notice import report_notice, row_is_excluded, row_review_note
+from src.services.export_notice import report_notice, row_is_excluded, row_review_note, watch_report_lines
 from src.services.quantity_read_service import QuantityReadService
 from src.utils.jis_round import jis_round
 
@@ -359,6 +359,8 @@ class AuditReportService:
             "summary": summary,
             "completion": completion,
             "report_notice": notice,
+            # 見張りの結果（確かめた項目と見落としの疑い・2026-11-12）
+            "watch": calc_result.get("watch"),
             "members": members,
             "cover_total": cover_total,
             "detail_total": detail_total,
@@ -724,6 +726,23 @@ class AuditReportService:
                     y -= line_height
 
             y -= 3 * mm  # 部材間のスペース
+
+        # === 見張り（確かめた項目と見落としの疑い・2026-11-12・計画の追記 9） ===
+        watch_lines = watch_report_lines(data)
+        if watch_lines:
+            y = new_page()
+            c.setFont(FONT_GOTHIC, 11)
+            c.drawString(margin_left, y, watch_lines[0])
+            y -= 8 * mm
+            c.setFont(FONT_GOTHIC, 9)
+            for line in watch_lines[1:]:
+                for chunk in _wrap(line, 52):
+                    if y < 20 * mm:
+                        y = new_page()
+                        c.setFont(FONT_GOTHIC, 9)
+                    c.drawString(margin_left, y, chunk)
+                    y -= line_height
+                y -= 2 * mm
 
         # === フッター ===
         c.setFont(FONT_GOTHIC, 8)

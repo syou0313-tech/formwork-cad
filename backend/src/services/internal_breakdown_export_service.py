@@ -60,7 +60,9 @@
 
 import io
 import logging
-from src.services.export_notice import append_quantity_review_sheet, report_notice, row_is_excluded, row_review_note
+from src.services.export_notice import (
+    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
+)
 from datetime import datetime
 from uuid import UUID
 
@@ -1654,6 +1656,7 @@ class InternalBreakdownExportService:
                 excluded_ws.row_dimensions[number].height = max(30, 16 * ((len(row_review_note(member)) + 39) // 40))
 
         append_quantity_review_sheet(wb, calc_result)
+        append_watch_sheet(wb, calc_result)   # 確かめた項目と見落としの疑い（2026-11-12）
 
         # BytesIO へ保存
         output = io.BytesIO()

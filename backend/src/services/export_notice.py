@@ -22,13 +22,87 @@ def row_review_note(row: dict) -> str:
     return "／".join(parts)
 
 
+WATCH_RESULT_LABELS = {"ok": "問題なし", "suspect": "疑い", "skipped": "対象外"}
+WATCH_STATE_LABELS = {"unanswered": "未回答", "stale": "答え直し", "auto": "推奨で進めた", "notified": "知らせ",
+                      "answered": "答えた"}
+
+
+def watch_notice(data: dict) -> str | None:
+    """見張りの片付いていない疑い（2026-11-12・計画の追記 9）。帳票は未確定にするが、合計の名前は変えない"""
+    totals = (data.get("watch") or {}).get("totals") or {}
+    if not totals.get("unresolved"):
+        return None
+    parts = [f"見落としの疑い {totals['unresolved']}件"]
+    if totals.get("unresolved_high_m2"):
+        parts.append(f"不足の見込み 約{totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡")
+    if totals.get("unresolved_unknown"):
+        parts.append(f"量の分からない疑い {totals['unresolved_unknown']}件")
+    return "未確定：" + "・".join(parts) + "（別紙「見張り」）"
+
+
+def watch_condition_notes(watch: dict | None) -> list[str]:
+    """人が「別途」「除外」と答えた疑いの見積条件の文（積算の扱いに足して帳票に刷る）"""
+    return [f"見積条件：{condition}" for condition in (watch or {}).get("conditions") or []]
+
+
+def watch_report_lines(data: dict) -> list[str]:
+    """確かめた項目と見落としの疑いの行（PDF の別頁・Excel の別紙と同じ中身）。見張りの結果が無ければ空"""
+    watch = data.get("watch")
+    if not watch:
+        return []
+    lines = ["見張り（ソフトが正解を見ずに確かめた項目と、見落としの疑い）"]
+    for check in watch.get("checks") or []:
+        lines.append(f"［{WATCH_RESULT_LABELS.get(check.get('result'), check.get('result'))}］{check.get('label')}"
+                     f" — {check.get('target')}：{check.get('detail')}")
+    for row in watch.get("suspicions") or []:
+        amount = (f"見込み 約{row['low_m2'] or 0:,.0f}〜{row['high_m2']:,.0f}㎡" if row.get("high_m2") is not None
+                  else "量は不明")
+        chosen = next((o["label"] for o in row.get("options") or [] if o.get("value") == row.get("chosen")), None)
+        lines.append(f"疑い：{row.get('title')}（{amount}）{WATCH_STATE_LABELS.get(row.get('state'), row.get('state'))}"
+                     + (f"：{chosen}" if chosen else "") + f"。{row.get('evidence')}")
+    return lines
+
+
+def append_watch_sheet(workbook, data: dict) -> None:
+    """確かめた項目と見落としの疑いの別紙（2026-11-12・計画の追記 9）。見張りの結果が無ければ足さない"""
+    watch = data.get("watch")
+    if not watch:
+        return
+    from openpyxl.styles import Alignment, Font
+    sheet = workbook.create_sheet("見張り")
+    sheet.append(["区分", "見張り・見出し", "対象", "結果・状態", "見込み（㎡）", "内容"])
+    for check in watch.get("checks") or []:
+        sheet.append(["確かめた項目", check.get("label"), check.get("target"),
+                      WATCH_RESULT_LABELS.get(check.get("result"), check.get("result")), "", check.get("detail")])
+    for row in watch.get("suspicions") or []:
+        amount = (f"{row['low_m2'] or 0:,.0f}〜{row['high_m2']:,.0f}" if row.get("high_m2") is not None else "不明")
+        chosen = next((o["label"] for o in row.get("options") or [] if o.get("value") == row.get("chosen")), "")
+        state = WATCH_STATE_LABELS.get(row.get("state"), row.get("state"))
+        sheet.append(["見落としの疑い", row.get("title"), "・".join(row.get("location", {}).get("floors") or []),
+                      f"{state}{'：' + chosen if chosen else ''}", amount, row.get("evidence")])
+    for letter, width in {"A": 14, "B": 26, "C": 22, "D": 26, "E": 16, "F": 80}.items():
+        sheet.column_dimensions[letter].width = width
+    for cells in sheet.iter_rows():
+        for cell in cells:
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+    for cell in sheet[1]:
+        cell.font = Font(bold=True)
+    sheet.freeze_panes = "A2"
+    sheet.print_title_rows = "1:1"
+    sheet.sheet_properties.pageSetUpPr.fitToPage = True
+    sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.fitToWidth = 1
+    sheet.page_setup.fitToHeight = 0
+
+
 def report_notice(data: dict) -> dict:
     completion = data.get("completion") or {}
     excluded = int(completion.get("excluded_count") or 0)
     unconfirmed = int(completion.get("unconfirmed_count") or 0)
     partial = completion.get("status") == "partial" or excluded > 0
     stale = data.get("stale_warning") is not None
-    draft = data.get("report_status") != "approved" or partial or unconfirmed > 0 or stale
+    watch_text = watch_notice(data)
+    draft = data.get("report_status") != "approved" or partial or unconfirmed > 0 or stale or bool(watch_text)
     label = "未確定" if draft else "承認済み"
     if partial:
         label += "／計算済み小計"
@@ -45,6 +119,8 @@ def report_notice(data: dict) -> dict:
         notice += "".join("／" + str(reason) for reason in coverage.get("issues", []))
     if stale:
         notice += "／再計算待ち（表示数量は変更前の保存値です）"
+    if watch_text:
+        notice += "／" + watch_text
     return {
         "label": label,
         "notice": notice,

@@ -9,7 +9,9 @@ from shapely import wkt
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from src.services.calculation_constants import calculation_rule_notes
-from src.services.export_notice import report_notice, row_is_excluded, row_review_note
+from src.services.export_notice import (
+    append_watch_sheet, report_notice, row_is_excluded, row_review_note, watch_report_lines,
+)
 
 def rule_notes(result_data: dict) -> list[str]:
     """帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
@@ -66,6 +68,7 @@ class ExportService:
             }
             pd.DataFrame(summary_data).to_excel(writer, sheet_name="Summary", index=False)
             df.to_excel(writer, sheet_name="Details", index=False)
+            append_watch_sheet(writer.book, result_data)   # 確かめた項目と見落としの疑い（2026-11-12）
             for ws in writer.book.worksheets:
                 from openpyxl.styles import Alignment
                 for col in ws.columns:
@@ -146,6 +149,19 @@ class ExportService:
                     y = table_header(page_header())
                 c.drawString(60, y, line)
                 y -= 12
+        # 確かめた項目と見落としの疑い（2026-11-12・計画の追記 9）。別の頁にまとめる
+        watch_lines = watch_report_lines(result_data)
+        if watch_lines:
+            c.showPage()
+            y = page_header()
+            for line in watch_lines:
+                for chunk in wrapped(line, width - 100):
+                    if y < 50:
+                        c.showPage()
+                        y = page_header()
+                    c.drawString(50, y, chunk)
+                    y -= 12
+                y -= 4
         c.save()
         buffer.seek(0)
         return buffer

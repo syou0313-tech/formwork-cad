@@ -27,7 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.quantity_read_service import QuantityReadService
-from src.services.export_notice import append_quantity_review_sheet, report_notice, row_is_excluded, row_review_note
+from src.services.export_notice import (
+    append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
+)
 from src.services.spatial_calculation_service_v2 import jis_round
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,7 @@ async def _basis_line(db: AsyncSession, project_id: UUID) -> str:
 def _report_notice(wb, ws, report: dict, basis_cell: str, last_column: str) -> None:
     """原票の行番号を変えず、状態を本体へ刷る。対象外は理由付き別紙で残す。"""
     append_quantity_review_sheet(wb, report)
+    append_watch_sheet(wb, report)
     notice = report_notice(report)
     ws["A1"] = f"{ws['A1'].value} — {notice['label']}"
     row = ws[basis_cell].row
