@@ -1,0 +1,70 @@
+{
+ "note": "答えの棚の案件の定義（計画の追記 8 の b）。ここには番号・置き場の道・sha256・設定だけを書く。DB の写し・正解・部材の名前と値は棚（~/backups/formwork-cad/answer-shelf・権限 700）にだけ置く。案件を足す時は、読取後の DB の退避と正解（手計算の設定・元請の内訳があれば内訳）をここに足し、prepare で棚へ写す。",
+ "dumps": {
+  "live-20261112-0450": {
+   "source": "/home/syou/backups/formwork-cad/real-reading-5-outlim-deploy/pre-deploy-20261111T195019Z.sql.gz",
+   "sha256": "97380470f1e8758f7baa9a5e3b6e64338c06298db21894a39d5eeaea7f422e84",
+   "what": "公開環境の DB の退避（2026-11-12 04:50 JST）。基準の 157 部材と排水処理棟の案件を含む"
+  },
+  "trial-j-after-answer-check-2": {
+   "source": "/home/syou/backups/formwork-cad/intake-20261111/trial-j/stack-j-db-after-answer-check-2.sql.gz",
+   "sha256": "1afe05bc2d0f3cd4330951e47768e7aba6aad21b63b622bc13a7fbe92cc1ee2c",
+   "what": "4 階建ての構造図一式（岐阜薬科大学）を試用の隔離環境で読み取り、読取確認と型枠の区分の決まり・元請の実績を入れた後の退避（2026-11-11）"
+  }
+ },
+ "cases": [
+  {
+   "id": "standard-157",
+   "title": "基準の 157 部材",
+   "dump": "live-20261112-0450",
+   "project": "45e3180f-0de0-46a4-9c49-8ee8b5026b5d",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": null,
+   "baseline": {"label": "ad72d32 の照合（run_condition1・2026-11-12）", "product": "completion-condition-1/product-default.json"}
+  },
+  {
+   "id": "drainage-49",
+   "title": "壁の多い排水処理棟（49 部材・案件の設定のまま）",
+   "dump": "live-20261112-0450",
+   "project": "462a2e57-3bba-4295-b062-b3ea33d8a704",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": null,
+   "baseline": {"label": "ad72d32 の照合（run_condition1・2026-11-12）", "product": "completion-condition-1/product-default.json"}
+  },
+  {
+   "id": "drainage-49-wall-base",
+   "title": "壁の多い排水処理棟（壁式構造・耐圧盤 FS の床板 4 枚を底盤に）",
+   "dump": "live-20261112-0450",
+   "project": "462a2e57-3bba-4295-b062-b3ea33d8a704",
+   "settings": {"structure_type": "wall"},
+   "member_changes": [
+    {"id": "9bcf5ed7-a318-4c2a-8e9b-d3bc2528143b", "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": null}},
+    {"id": "24e30cf5-c8d5-482e-aaec-3ccb20b52595", "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": null}},
+    {"id": "04bc6783-9776-453a-a804-aa47d6c08f41", "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": null}},
+    {"id": "1c3e9f06-90f0-430e-b5a8-a592bcb89918", "changes": {"bottom_face_policy": "base"}, "expected": {"bottom_face_policy": null}}
+   ],
+   "handcalc": {"structure": "wall", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": null,
+   "baseline": {"label": "ad72d32 の照合（run_condition1・2026-11-12）", "product": "completion-condition-1/product-wall_base.json"}
+  },
+  {
+   "id": "structural-set-2093",
+   "title": "4 階建ての構造図一式（2,093 部材・元請の内訳あり）",
+   "dump": "trial-j-after-answer-check-2",
+   "project": "d90de039-d6ae-4a39-98f6-613a1f4a38f0",
+   "settings": null,
+   "member_changes": [],
+   "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},
+   "bill": {
+    "path": "answers/structural-set-2093/bill.json",
+    "source": "/home/syou/backups/formwork-cad/intake-20261111/answer/bill.json",
+    "sha256": "f8661fe669406c700d4883bd80ff8d90b42e60f1932fd09082bebf66fd6b2593"
+   },
+   "baseline": {"label": "ad72d32 の照合（run_condition1・2026-11-12）", "product": "completion-condition-1/product-gifu.json"}
+  }
+ ]
+}

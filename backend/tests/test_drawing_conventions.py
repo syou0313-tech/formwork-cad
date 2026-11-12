@@ -53,6 +53,12 @@ def test_named_tests_exist():
             assert (TESTS / test_file).exists(), (item.number, test_file)
 
 
+def test_handled_conventions_point_at_code_and_tests():
+    """扱いありの描き方は、見分ける所と試験を少なくとも 1 つずつ持つ（空のまま「扱いあり」にしない）"""
+    assert all(item.code and item.tests for item in CONVENTIONS if item.handled), \
+        [item.number for item in CONVENTIONS if item.handled and not (item.code and item.tests)]
+
+
 def test_unhandled_conventions_are_marked_and_have_no_code():
     """扱いが無い描き方（見張りの計画で見張りか質問を付ける）は、見分ける所を持たない"""
     unhandled = [item for item in CONVENTIONS if not item.handled]

@@ -28,7 +28,8 @@ IMAGE = 'formwork-cad-backend:constraints-check-20261110'
 DB_IMAGE = 'postgis/postgis:17-3.5'
 DIRECTORIES = ('src', 'tests', 'alembic', 'scripts')
 FILES = ('pytest.ini', 'pyproject.toml', 'alembic.ini', 'requirements.txt', 'constraints.txt', 'Dockerfile', 'entrypoint.sh')
-REPO_FILES = ('docker-compose.prod.yml', '.env.prod.example', 'docs/production-deploy.md', 'scripts/db_backup.sh')
+REPO_FILES = ('docker-compose.prod.yml', '.env.prod.example', 'docs/production-deploy.md', 'scripts/db_backup.sh',
+              'docs/DRAWING_CONVENTIONS.md')  # 最後の 1 つは描き方の知識の写し（試験が番号と文を照らす）
 LABEL = sys.argv[1] if len(sys.argv) > 1 else 'full'
 SELECTED = sys.argv[2:] or ['tests']
 assert LABEL.replace('-', '').isalnum()
@@ -100,8 +101,8 @@ def main():
                '--mount', f'type=bind,source={frozen},target=/app,readonly',
                '--mount', f'type=bind,source={repo_contract},target=/repo,readonly',
                '--mount', f'type=bind,source={OUT},target=/proof',
-               # 試験が読む文書（描き方の知識の写し）を、リポジトリと同じ相対の位置に見せる
-               '--mount', f"type=bind,source={ROOT / 'docs' / 'DRAWING_CONVENTIONS.md'},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               # 試験が読む文書（描き方の知識の写し）を、凍結して指紋を取った写しから、リポジトリと同じ相対の位置に見せる
+               '--mount', f"type=bind,source={repo_contract / 'docs' / 'DRAWING_CONVENTIONS.md'},target=/docs/DRAWING_CONVENTIONS.md,readonly",
                '--workdir', '/app']
         for value in (f'DATABASE_URL=postgresql+asyncpg://postgres:synthetic-only@{db_name}:5432/formwork_test_candidate',
                       'REDIS_URL=redis://127.0.0.1:6379/0', 'UPLOAD_DIR=/app/uploads', 'DEBUG=true',

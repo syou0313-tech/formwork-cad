@@ -215,7 +215,11 @@ def up(commit):
     state["source_digest"], state["source_files"] = source_digest(src / "backend")
     state["backend_tree"] = sh(["git", "-C", str(WORKTREE), "rev-parse", f"{full}:backend"])
     state["dump"] = str(DUMP)
-    state["dump_sha256"] = hashlib.sha256(DUMP.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    with open(DUMP, "rb") as handle:  # 大きな写しを全部メモリに読まない
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    state["dump_sha256"] = digest.hexdigest()
     save_state(state)
 
     sh(["docker", "network", "create", "--internal", NET])

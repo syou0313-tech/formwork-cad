@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""答えの棚（計画の追記 8 の b と変更 2・2026-11-12 翔さん承認）。
+
+正解のある案件を 1 つの命令で流し、報告の決まりの順に 4 つを出す:
+  ① 正解に対する割合（元請の内訳がある案件。合計と区分ごと・不足の㎡）
+  ② ソフトが正解を見ずに自分で指摘できた不足（見張りができるまでは「見張り無し・0㎡」）
+  ③ 部材の一致（独立の手計算 handcalc_general.py と部材別に 0.01㎡ で）
+  ④ 前回との差（前回の棚の結果。棚の 1 回目は cases.json の baseline＝それまでの照合の値）
+
+  python3 shelf.py prepare               案件の写し（読取後の DB の退避）と正解を棚へ写す（sha256 を確かめる）
+  python3 shelf.py run [案件…]           全部の再計算（計算の決まりを変えた時）。計算後の DB の写しを棚に残す
+  python3 shelf.py run --fast [案件…]    速い流し方: 計算後の DB の写しに比べ（と見張り）だけを当てる
+  python3 shelf.py down                  途中で止めた時の片付け（fwshelf- で始まるものと、案件ごとの作業場所）
+  （案件を省くと全部。版は HEAD で、--commit <commit> で変える。手元の未記録の変更は流れない。
+    --note <文> は記録に残す一言。守りを外した版の確かめなど）
+
+全部の再計算は、案件に「要再計算」の印を付けてから HTTP → 処理担当で計算させ、人が固定していない全部の部材で
+計算の根拠が書き直されたことを部材ごとに確かめる（形の指紋のキャッシュで前の値が返らないように。台帳 8）。
+確かめられた時だけ、計算後の DB の写しを残す。
+速い流し方は、次をすべて満たす写しだけを使う: 全部の再計算を確かめた／案件の定義（写し・設定・人の指定）が同じ／
+写しの版が今の版の祖先／その版から backend のうち計算に関わらない所（FAST_SAFE）の外が変わっていない／
+イメージが同じ。無ければ止めて、全部の再計算を求める（計算の決まりが変わったのに前の値で比べない）。
+どちらの流し方も、版の依存の固定（constraints.txt）が計算に使うイメージの中身と同じことを先に確かめる。
+
+守ること: 隔離環境は ../completion-condition-1/run_condition1.py の部品をそのまま使う（公開中のスタック
+formwork-*-dev には触れない・網は --internal・AI のキーは空・イメージは compose のラベルの無いもの）。
+案件の中身（DB の写し・正解・部材の名前と値）は棚（SHELF・権限 700）にだけ置き、リポジトリ（results/history.jsonl）
+には件数・割合・合計だけを書く。新しい照合の道具を回ごとに作らず、この棚に案件と比べ方を足す（AGENTS.md）。
+"""
+import argparse
+import collections
+import contextlib
+from decimal import Decimal
+import datetime
+import gzip
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+WORKTREE = HERE.parents[2]
+CONDITION1 = HERE.parent / "completion-condition-1"
+BACKUPS = Path.home() / "backups" / "formwork-cad"
+SHELF = Path(os.environ.get("FW_SHELF") or BACKUPS / "answer-shelf")
+SCRATCH_ROOT = (Path(os.environ["CLAUDE_JOB_DIR"]) / "tmp" / "answer-shelf" if os.environ.get("CLAUDE_JOB_DIR")
+                else Path.home() / ".cache" / "formwork-cad" / "answer-shelf")
+CASES = HERE / "cases.json"
+HISTORY = HERE / "results" / "history.jsonl"
+# 速い流し方を使ってよい変更の場所（backend の中で、保存される数量を変えない所）。backend の外（画面・文書）は数量を
+# 変えないので見ない。見張りを足す時は、見張りの置き場をここに足す（数量の列を書き換えない所に限る）
+FAST_SAFE = ("backend/tests/", "backend/src/services/drawing_conventions.py")
+CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
+               "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}
+CLASS_ORDER = list(CLASS_NAMES)
+# 手計算の入力: 部材の入力の形（製品が計算に使うのと同じ列）。製品の計算の結果は使わない
+HAND_ROWS_SQL = """
+select coalesce(json_agg(row_to_json(t) order by t.type, t.name, t.id), '[]'::json) from (
+  select m.id::text as id, m.type, m.name, m.width, m.depth, m.height, m.pos_x, m.pos_y, m.pos_z,
+         coalesce(m.is_deleted,false) as is_deleted, m.bottom_face_policy,
+         f.name as floor_name, f.elevation, f.project_id::text as project_id
+  from members m join floors f on f.id = m.floor_id
+  where f.project_id = '{pid}') t
+"""
+# 全部の再計算の確かめ: 計算を頼む前の根拠の最新の時刻と、人が固定していない部材のうち、それより後の根拠が
+# 1 件も無い部材の数（0 なら全部の部材が計算し直された）
+REASONS_MAX_SQL = "select coalesce(max(created_at)::text, '-infinity') from calculation_reasons where project_id = '{pid}'"
+UNLOCKED_WHERE = ("f.project_id = '{pid}' and not coalesce(m.is_deleted,false) and not coalesce(m.is_locked,false) "
+                  "and not coalesce(m.is_locked_by_approval,false)")
+UNLOCKED_SQL = "select count(*) from members m join floors f on f.id = m.floor_id where " + UNLOCKED_WHERE
+NOT_REWRITTEN_SQL = ("select count(*) from members m join floors f on f.id = m.floor_id where " + UNLOCKED_WHERE
+                     + " and not exists (select 1 from calculation_reasons r where r.member_id = m.id "
+                       "and r.created_at > '{since}')")
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader, path
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# 隔離環境の部品（run_condition1.py）と独立の手計算（handcalc_general.py）。どちらも条件 1 で確かめたもの
+E = load_module("shelf_engine", CONDITION1 / "run_condition1.py")
+HC = load_module("shelf_handcalc", CONDITION1 / "handcalc_general.py")
+HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
+E.PREFIX = "fwshelf-"
+E.NET = E.PREFIX + "net"
+E.N = {k: E.PREFIX + k for k in ("db", "redis", "api", "worker")}
+_SHA_CACHE: dict = {}
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def sha256(path):
+    """大きな写しを何度も読まない（同じ道・大きさ・更新時刻なら前に数えた値）"""
+    stat = os.stat(path)
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    if key not in _SHA_CACHE:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(block)
+        _SHA_CACHE[key] = digest.hexdigest()
+    return _SHA_CACHE[key]
+
+
+def private_dir(path):
+    """棚と作業場所は権限 700（途中の階層も。棚の根・作業場所の根より上は触らない）"""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for folder in (path, *path.parents):
+        if not any(folder == root or root in folder.parents for root in (SHELF, SCRATCH_ROOT)):
+            break
+        folder.chmod(0o700)
+    return path
+
+
+def write_private(path, data):
+    private_dir(path.parent)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1, default=str))
+    path.chmod(0o600)
+
+
+def git(*args):
+    return subprocess.run(["git", "-C", str(WORKTREE), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def is_ancestor(old, new):
+    return subprocess.run(["git", "-C", str(WORKTREE), "merge-base", "--is-ancestor", old, new],
+                          capture_output=True).returncode == 0
+
+
+def load_cases():
+    return json.loads(CASES.read_text(encoding="utf-8"))
+
+
+def case_digest(meta, case):
+    """計算後の DB を決める案件の定義（写し・案件・設定・人の指定）の指紋"""
+    material = {"dump": meta["dumps"][case["dump"]]["sha256"], "project": case["project"],
+                "settings": case.get("settings"), "member_changes": case.get("member_changes") or []}
+    return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def quiet(scratch, function, *args):
+    """隔離環境の部品の出力（設定の写しなど）は、画面でなく作業場所の記録へ"""
+    with open(scratch / "engine.log", "a") as log, contextlib.redirect_stdout(log):
+        return function(*args)
+
+
+def configure(case, dump, scratch):
+    E.DUMP = Path(dump)
+    E.SCRATCH = scratch
+    E.STATE = scratch / "state.json"
+    E.RESULT = scratch / "engine-result.json"  # 無い道を渡す（片付けが条件 1 の記録を書き換えない）
+    E.PRIVATE = SHELF / "engine"  # 部品の write_private は使わない（棚の中を指しておく）
+    E.P = {case["id"]: case["project"]}
+
+
+def dependency_check(commit):
+    """版の依存の固定（constraints.txt）が、計算に使うイメージに入っている版と同じこと（違えば止める）"""
+    def norm(name):
+        return re.sub(r"[-_.]+", "-", re.sub(r"\[.*\]", "", name)).strip().lower()
+
+    freeze = E.sh(["docker", "run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "pip",
+                   E.IMAGE, "freeze"], timeout=300)
+    installed = {norm(n): v.strip() for n, _, v in (line.partition("==") for line in freeze.splitlines()
+                                                     if "==" in line)}
+    pins = {}
+    for line in git("show", f"{commit}:backend/constraints.txt").splitlines():
+        line = line.split("#", 1)[0].split(";", 1)[0].strip()
+        if "==" in line:
+            name, _, version = line.partition("==")
+            pins[norm(name)] = version.strip()
+    differs = {n: (v, installed.get(n)) for n, v in pins.items() if installed.get(n) != v}
+    if not pins or differs:
+        raise SystemExit(f"イメージ {E.IMAGE} の依存が {commit[:7]} の固定と違う（{len(differs)} 件。例 "
+                         f"{dict(list(differs.items())[:5])}）。反映するイメージで棚を流す")
+    return f"固定 {len(pins)} 件がイメージと同じ"
+
+
+def prepare(meta):
+    """案件の写しと正解を棚へ写す。元の置き場の sha256 が cases.json と同じことを確かめる"""
+    copied = []
+    for key, dump in meta["dumps"].items():
+        target = SHELF / "dumps" / f"{dump['sha256']}.sql.gz"
+        private_dir(target.parent)
+        if not target.exists():
+            source = Path(dump["source"])
+            assert sha256(source) == dump["sha256"], f"{key}: 元の退避の sha256 が違う"
+            shutil.copyfile(source, target)
+            target.chmod(0o600)
+            copied.append(str(target))
+        assert sha256(target) == dump["sha256"], f"{key}: 棚の写しの sha256 が違う"
+    for case in meta["cases"]:
+        answer = case.get("bill")
+        if not answer:
+            continue
+        target = SHELF / answer["path"]
+        private_dir(target.parent)
+        if not target.exists():
+            source = Path(answer["source"])
+            assert sha256(source) == answer["sha256"], f"{case['id']}: 元の正解の sha256 が違う"
+            shutil.copyfile(source, target)
+            target.chmod(0o600)
+            copied.append(str(target))
+        assert sha256(target) == answer["sha256"], f"{case['id']}: 棚の正解の sha256 が違う"
+    print(json.dumps({"shelf": str(SHELF), "copied": copied}, ensure_ascii=False, indent=1))
+
+
+def input_dump(meta, case):
+    dump = meta["dumps"][case["dump"]]
+    path = SHELF / "dumps" / f"{dump['sha256']}.sql.gz"
+    if not path.exists():
+        raise SystemExit(f"{case['id']}: 棚に案件の写しが無い。先に prepare を流す")
+    assert sha256(path) == dump["sha256"], f"{case['id']}: 棚の写しの sha256 が違う"
+    return path
+
+
+def pick_snapshot(case, commit, digest):
+    """速い流し方に使う計算後の DB の写し。新しい順に見て、使ってよい最初の 1 つを選ぶ（無ければ止める）"""
+    image_id = E.sh(["docker", "image", "inspect", E.IMAGE, "--format", "{{.Id}}"])
+    reasons = []
+    for path in sorted((SHELF / "snapshots" / case["id"]).glob("after-calc-*.json"), reverse=True):
+        meta = json.loads(path.read_text())
+        label = f"{meta['file']}（{meta['commit'][:7]}）"
+        if not meta.get("full_recalc_confirmed"):
+            reasons.append(f"{label}: 全部の再計算を確かめていない")
+            continue
+        if meta.get("case_digest") != digest:
+            reasons.append(f"{label}: 案件の定義が違う")
+            continue
+        if not is_ancestor(meta["commit"], commit):
+            reasons.append(f"{label}: 今の版の祖先でない")
+            continue
+        changed = [p for p in git("diff", "--name-only", meta["commit"], commit, "--", "backend").splitlines() if p]
+        blocked = [p for p in changed if not p.startswith(FAST_SAFE)]
+        if blocked:
+            reasons.append(f"{label}: 計算に関わる所が変わった（{', '.join(blocked[:5])}"
+                           f"{' ほか' if len(blocked) > 5 else ''}）")
+            continue
+        if meta["image_id"] != image_id:
+            reasons.append(f"{label}: イメージが違う")
+            continue
+        dump = path.parent / meta["file"]
+        if sha256(dump) != meta["sha256"]:
+            reasons.append(f"{label}: 写しの sha256 が違う")
+            continue
+        return dict(meta, path=str(dump), changed_since=changed)
+    raise SystemExit(f"{case['id']}: 速い流し方に使える計算後の写しが無い。全部の再計算（run）を流す"
+                     f"（{'／'.join(reasons[:3]) if reasons else '写しが 1 つも無い'}）")
+
+
+def save_snapshot(case, commit, state, stamp, input_sha, digest):
+    """全部の再計算を確かめた後だけ呼ぶ"""
+    folder = private_dir(SHELF / "snapshots" / case["id"])
+    name = f"after-calc-{stamp}-{commit[:7]}"
+    path = folder / f"{name}.sql.gz"
+    with gzip.open(path, "wb", compresslevel=6) as out:
+        process = subprocess.Popen(["docker", "exec", E.N["db"], "pg_dump", "-U", "postgres", "-d", E.DB_NAME,
+                                    "--no-owner", "--no-privileges"], stdout=subprocess.PIPE)
+        assert process.stdout is not None
+        shutil.copyfileobj(process.stdout, out)
+        process.stdout.close()
+        returncode = process.wait(timeout=900)
+    path.chmod(0o600)
+    assert returncode == 0, "pg_dump failed"
+    meta = dict(case=case["id"], file=path.name, sha256=sha256(path), commit=commit, case_digest=digest,
+                full_recalc_confirmed=True, backend_tree=state.get("backend_tree"),
+                image_id=state["image_ids"][E.IMAGE], alembic=state.get("alembic_after_entrypoint"),
+                input_dump_sha256=input_sha, created_at_utc=now())
+    write_private(folder / f"{name}.json", meta)
+    return {k: meta[k] for k in ("file", "sha256", "commit", "created_at_utc")}
+
+
+def authenticate(pid):
+    code = E.TOKEN_CODE.replace("PROJECT_IDS", json.dumps([pid]))
+    auth = json.loads(E.sh(["docker", "exec", "-i", E.N["api"], "python", "-B", "-"], stdin=code).splitlines()[-1])
+    tokens = {org: item.pop("token") for org, item in auth["orgs"].items()}  # メモリにだけ置く
+    assert auth["ai_keys_empty"] and not auth["live"], auth
+    return tokens[auth["project_org"][pid]], auth
+
+
+def apply_changes(case, url, token, record):
+    """案件ごとの設定と部材の指定（人が入れる答え）を、画面と同じ API で入れる"""
+    pid = case["project"]
+    if case.get("settings") is not None:
+        payload = {key: case["settings"].get(key) for key in E.OPTION_KEYS}  # 書かないキーは null（既定に戻す）
+        status, body = E.call(url, token, "PUT", f"/api/projects/{pid}", {"settings": payload})
+        assert status == 200, body[:400]
+        record["settings_written"] = payload
+    for change in case.get("member_changes") or []:
+        status, body = E.call(url, token, "PATCH", f"/api/members/{change['id']}",
+                              {"changes": change["changes"], "expected": change["expected"]})
+        assert status == 200, body[:400]
+    record["member_changes"] = len(case.get("member_changes") or [])
+
+
+def readiness(url, token, pid):
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/readiness", timeout=300)
+    assert status == 200, body[:400]
+    items = {i.get("key"): i for i in json.loads(body).get("items", [])}
+    return {"calculation_settings": (items.get("calculation_settings") or {}).get("settings"),
+            "base_slab_candidates": (items.get("base_slab_candidates") or {}).get("count")}
+
+
+def check_settings(case, settings):
+    """手計算の設定が、製品が使う案件の設定と同じこと（違う設定で比べない）"""
+    effective = {key: (item or {}).get("value") for key, item in (settings or {}).items()}
+    options = case["handcalc"]
+    expected = {"structure_type": options["structure"], "same_type_order": options["order"],
+                "foundation_beam_column": options["fgb_column"], "cross_floor_contacts": True}
+    differs = {k: (effective.get(k), v) for k, v in expected.items() if effective.get(k) != v}
+    assert not differs, f"{case['id']}: 手計算と製品の設定が違う {differs}"
+
+
+def recalc(url, token, pid):
+    E.psql(f"UPDATE projects SET calculation_stale_at = now(), "
+           f"calculation_stale_reason = '答えの棚（隔離環境）: 今の版で全部を計算する' WHERE id = '{pid}'")
+    since = E.psql(REASONS_MAX_SQL.format(pid=pid))
+    status, body = E.call(url, token, "POST", f"/api/projects/{pid}/calculation/recalc")
+    assert status == 202, body[:400]
+    accepted = json.loads(body)
+    started, task = time.monotonic(), {}
+    while time.monotonic() - started < 7200:
+        code, body = E.call(url, token, "GET", f"/api/spatial-calc/tasks/{accepted['task_id']}", timeout=30)
+        task = json.loads(body) if code == 200 else {"status": f"HTTP {code}"}
+        if str(task.get("status", "")).upper().endswith(("COMPLETED", "FAILED", "CANCELLED")):
+            break
+        time.sleep(2)
+    unlocked = int(E.psql(UNLOCKED_SQL.format(pid=pid)) or 0)
+    missing = int(E.psql(NOT_REWRITTEN_SQL.format(pid=pid, since=since)) or 0)
+    return dict(status=str(task.get("status")), seconds=round(time.monotonic() - started, 1),
+                error=str(task.get("error"))[:400] if task.get("error") else None,
+                unlocked_members=unlocked, not_rewritten_members=missing,
+                full_recalc_confirmed=unlocked > 0 and missing == 0)
+
+
+def product_rows(pid, auth):
+    rows = json.loads(E.psql(E.SNAPSHOT_SQL.format(ids=f"'{pid}'")) or "[]")
+    b_types = set(auth["b_types"])
+    for row in rows:
+        value = E.adopted(row, b_types)
+        row["adopted"] = None if value is None else str(E.jis(value))
+    return rows
+
+
+def handcalc(case, pid):
+    """独立の手計算。入力（部材の入力の形）・手計算のコード・設定が前と同じなら、前の出力を使う"""
+    rows = json.loads(E.psql(HAND_ROWS_SQL.format(pid=pid), timeout=600) or "[]")
+    options = case["handcalc"]
+    key = hashlib.sha256(json.dumps(rows, sort_keys=True).encode() + HC_SHA256.encode()
+                         + json.dumps(options, sort_keys=True).encode()).hexdigest()
+    path = SHELF / "handcalc" / f"{case['id']}-{key[:16]}.json"
+    if path.exists():
+        return json.loads(path.read_text()), True
+    HC.PRECISION = options.get("precision", "mm")
+    HC.COLUMN_THROUGH = options["fgb_column"] == "column_through"
+    started = time.monotonic()
+    members = HC.run(rows, options["structure"], options["order"], None, False)
+    data = dict(options=options, handcalc_sha256=HC_SHA256, rows=len(rows),
+                seconds=round(time.monotonic() - started, 1), members=members)
+    write_private(path, data)
+    return data, False
+
+
+def compare_members(rows, hand):
+    product = {r["id"]: r for r in rows}
+    summary = dict(n=0, match=0, mismatch=0, no_value=0, not_in_handcalc=0, by_type={},
+                   product_total=Decimal(0), expected_total=Decimal(0))
+    detail, seen = [], set()
+    for m in hand["members"]:
+        seen.add(m["id"])
+        p = product.get(m["id"], {})
+        value, expected = p.get("adopted"), m.get("expected")
+        if expected is None or value is None:
+            verdict = "no_value"
+        else:
+            verdict = "match" if Decimal(value) == Decimal(expected) else "mismatch"
+        summary["n"] += 1
+        summary[verdict] += 1
+        by_type = summary["by_type"].setdefault(m["type"], {"n": 0, "match": 0})
+        by_type["n"] += 1
+        by_type["match"] += verdict == "match"
+        summary["expected_total"] += Decimal(expected) if expected is not None else 0
+        summary["product_total"] += Decimal(value) if value is not None else 0
+        if verdict != "match":
+            detail.append(dict(id=m["id"], type=m["type"], name=m["name"], floor=m.get("floor"),
+                               expected=expected, raw=m.get("raw"), product=value, verdict=verdict))
+    missing = [r for r in rows if r["id"] not in seen]
+    summary["not_in_handcalc"] = len(missing)
+    detail += [dict(id=r["id"], type=r["type"], name=r["name"], product=r["adopted"], verdict="not_in_handcalc")
+               for r in missing]
+    summary["product_total"] = str(summary["product_total"])
+    summary["expected_total"] = str(summary["expected_total"])
+    return summary, detail
+
+
+def compare_answer(case, url, token, pid, members_total):
+    """元請の内訳との比べ（帳票と同じ読み取り専用の経路。区分の決まりと実績は案件に入っているものをそのまま使う）"""
+    bill = json.loads((SHELF / case["bill"]["path"]).read_text(encoding="utf-8"))
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/export/internal-breakdown/rows", timeout=1800)
+    assert status == 200, f"内訳書の行の読み出しが {status}: {body[:300]}"
+    breakdown = json.loads(body)
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/accuracy-check", timeout=1800)
+    assert status == 200, f"実績照合の読み出しが {status}: {body[:300]}"
+    accuracy = json.loads(body)
+    bill_by_class = collections.defaultdict(Decimal)
+    for row in bill["rows"]:
+        if row.get("area_m2") is not None:
+            bill_by_class[row.get("class") or "UNCLASSIFIED"] += Decimal(str(row["area_m2"]))
+    bill_total = sum(bill_by_class.values(), Decimal(0))
+    assert bill_total > 0, f"{case['id']}: 元請の内訳に面積の行が無い"
+    product_by_class = {item["code"]: Decimal(str(item.get("formwork_area") or 0))
+                        for item in breakdown.get("by_class") or []}
+    report_total = Decimal(str(breakdown.get("total_formwork") or 0))
+    classes = []
+    for code in sorted(set(bill_by_class) | set(product_by_class),
+                       key=lambda c: (CLASS_ORDER.index(c) if c in CLASS_ORDER else 99, c)):
+        target, value = bill_by_class.get(code), product_by_class.get(code, Decimal(0))
+        classes.append(dict(code=code, name=CLASS_NAMES.get(code, code), bill=None if target is None else str(target),
+                            product=str(value), ratio=float(round(value / target, 4)) if target else None,
+                            shortfall=str(max(Decimal(0), target - value)) if target else "0"))
+    # 帳票が未確定のまま（未計算・古い数字）なら、割合は確定した数字ではない（表に必ず出す）
+    completion = breakdown.get("completion") or {}
+    report_state = dict(status=completion.get("status"), excluded=int(completion.get("excluded_count") or 0),
+                        unconfirmed=int(completion.get("unconfirmed_count") or 0),
+                        stale=breakdown.get("stale_warning") is not None,
+                        report_status=breakdown.get("report_status"))
+    report_state["settled"] = (report_state["status"] != "partial" and not report_state["excluded"]
+                               and not report_state["stale"])
+    return dict(bill_total=str(bill_total), product_total=str(report_total), product_total_members=str(members_total),
+                ratio=float(round(report_total / bill_total, 4)), shortfall=str(max(Decimal(0), bill_total - report_total)),
+                classes=classes, report_state=report_state, accuracy_rows=accuracy.get("rows"))
+
+
+def self_flagged(answer):
+    """ソフトが正解を見ずに出した「見落としの疑い」の合計。見張りの計画で、見張りの結果をここで読む"""
+    shortfall = Decimal(answer["shortfall"]) if answer else None
+    return dict(watches=0, flagged_m2="0", note="見張り無し",
+                share_of_shortfall=(0.0 if shortfall else None))
+
+
+def previous_run(case, stamp, commit, digest):
+    """前回: 同じ案件の棚の結果のうち、今の版の祖先の版で流したもの（枝の確かめ・守りを外した版は前回にしない）"""
+    runs = sorted(p for p in (SHELF / "runs").glob(f"*/{case['id']}.json") if p.parent.name < stamp)
+    for path in reversed(runs):
+        data = json.loads(path.read_text())
+        if data.get("error") or not data.get("summary") or not is_ancestor(data["commit"], commit):
+            continue
+        other = " ・案件の定義が違う" if data.get("case_digest") not in (None, digest) else ""
+        return f"棚 {path.parent.name}（{data['commit'][:7]}{other}）", data.get("adopted") or {}, data
+    baseline = case.get("baseline")
+    if baseline:
+        rows = json.loads((BACKUPS / baseline["product"]).read_text())["rows"]
+        adopted = {r["id"]: r.get("adopted") for r in rows if r.get("project_id") == case["project"]}
+        return baseline["label"], adopted, None
+    return None, None, None
+
+
+def compare_previous(case, stamp, commit, digest, adopted, members, answer):
+    label, before, data = previous_run(case, stamp, commit, digest)
+    if label is None:
+        return dict(against=None), []
+    changed = sorted(i for i in set(before) | set(adopted) if before.get(i) != adopted.get(i))
+    out = dict(against=label, changed_members=len(changed))
+    if data:
+        out["match_delta"] = members["match"] - data["summary"]["members"]["match"]
+        if answer and data["summary"].get("answer"):
+            out["ratio_delta"] = round(answer["ratio"] - data["summary"]["answer"]["ratio"], 4)
+    return out, [dict(id=i, before=before.get(i), after=adopted.get(i)) for i in changed]
+
+
+def run_case(meta, case, fast, commit, stamp, note):
+    pid = case["project"]
+    scratch = SCRATCH_ROOT / case["id"]
+    if (scratch / "state.json").exists():
+        raise SystemExit(f"{case['id']}: 前の作業場所が残っている（{scratch}）。down を流してから")
+    started = time.monotonic()
+    digest = case_digest(meta, case)
+    snapshot = pick_snapshot(case, commit, digest) if fast else None  # 使えない時は、ここで止める
+    dump = Path(snapshot["path"]) if fast else input_dump(meta, case)
+    private_dir(scratch)
+    configure(case, dump, scratch)
+    record = dict(case=case["id"], mode="fast" if fast else "full", commit=commit, note=note, case_digest=digest,
+                  started_at_utc=now(),
+                  dump_sha256=snapshot["sha256"] if fast else meta["dumps"][case["dump"]]["sha256"])
+    if fast:
+        record["snapshot"] = {k: snapshot[k] for k in ("file", "commit", "created_at_utc", "changed_since")}
+    detail = {}
+    try:
+        quiet(scratch, E.up, commit)
+        state = E.load_state()
+        record["engine"] = {k: state.get(k) for k in ("backend_tree", "source_digest", "image_ids",
+                                                       "alembic_after_entrypoint", "restore")}
+        token, auth = authenticate(pid)
+        url = state["api_url"]
+        if not fast:
+            apply_changes(case, url, token, record)
+        record["readiness"] = readiness(url, token, pid)
+        check_settings(case, record["readiness"]["calculation_settings"])
+        if not fast:
+            record["recalc"] = recalc(url, token, pid)
+            assert record["recalc"]["status"].upper().endswith("COMPLETED"), record["recalc"]
+            if not record["recalc"]["full_recalc_confirmed"]:
+                raise RuntimeError(f"全部の再計算を確かめられない（根拠が書き直されていない部材 "
+                                   f"{record['recalc']['not_rewritten_members']} 件）。写しは残さない")
+            record["snapshot"] = save_snapshot(case, commit, state, stamp, record["dump_sha256"], digest)
+        rows = product_rows(pid, auth)
+        hand, cached = handcalc(case, pid)
+        record["handcalc"] = dict(cached=cached, seconds=hand.get("seconds"), sha256=HC_SHA256)
+        members, detail["members"] = compare_members(rows, hand)
+        answer = compare_answer(case, url, token, pid, members["product_total"]) if case.get("bill") else None
+        flagged = self_flagged(answer)
+        adopted = {r["id"]: r["adopted"] for r in rows}
+        previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
+        record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
+        record["adopted"] = adopted
+    except Exception as exc:  # noqa: BLE001 — 案件ごとに記録して次へ進む
+        record["error"] = f"{type(exc).__name__}: {exc}"[:1500]
+    finally:
+        try:
+            quiet(scratch, E.down)
+        except Exception as exc:  # noqa: BLE001 — 片付けの失敗も記録し、元の失敗を消さない
+            record["cleanup_error"] = f"{type(exc).__name__}: {exc}"[:800]
+        if E.STATE.exists():
+            record["cleanup"] = json.loads(E.STATE.read_text()).get("down")
+        log = scratch / "engine.log"
+        if log.exists():  # 立ち上げの詳しい記録は、失敗の調べのために棚に残す（設定の写しを含むので非公開）
+            target = private_dir(SHELF / "runs" / stamp) / f"{case['id']}-engine.log"
+            shutil.copyfile(log, target)
+            target.chmod(0o600)
+        shutil.rmtree(scratch, ignore_errors=True)
+    record["seconds"] = round(time.monotonic() - started, 1)
+    record["finished_at_utc"] = now()
+    write_private(SHELF / "runs" / stamp / f"{case['id']}.json", dict(record, detail=detail))
+    return record
+
+
+def public_summary(record):
+    """リポジトリに書く分（件数・割合・合計だけ。部材の名前と値・区分ごとの元請の㎡は書かない）"""
+    out = {k: record.get(k) for k in ("case", "mode", "seconds", "error", "cleanup_error") if record.get(k) is not None}
+    summary = record.get("summary") or {}
+    answer = summary.get("answer")
+    if answer:
+        out["answer"] = dict(ratio=answer["ratio"], shortfall_m2=answer["shortfall"], bill_total_m2=answer["bill_total"],
+                             product_total_m2=answer["product_total"],
+                             product_total_members_m2=answer["product_total_members"],
+                             class_ratio={c["code"]: c["ratio"] for c in answer["classes"]},
+                             report_state=answer["report_state"])
+    if summary.get("self_flagged"):
+        out["self_flagged"] = summary["self_flagged"]
+    if summary.get("members"):
+        out["members"] = {k: summary["members"][k] for k in ("n", "match", "mismatch", "no_value", "not_in_handcalc")}
+    if summary.get("previous"):
+        out["previous"] = summary["previous"]
+    if record.get("recalc"):
+        out["recalc"] = {k: record["recalc"][k] for k in ("status", "seconds", "unlocked_members",
+                                                          "not_rewritten_members", "full_recalc_confirmed")}
+    if record.get("handcalc"):
+        out["handcalc_cached"] = record["handcalc"]["cached"]
+    return out
+
+
+def failed(record):
+    cleanup = record.get("cleanup") or {}
+    if (record.get("error") or record.get("cleanup_error") or not cleanup or cleanup.get("containers_left")
+            or cleanup.get("networks_left") or cleanup.get("public_unchanged") is False):
+        return True
+    members = record["summary"]["members"]
+    return bool(members["mismatch"] or members["no_value"] or members["not_in_handcalc"])
+
+
+def print_table(records):
+    print("\n答えの棚（正解との差 → ソフトが自分で指摘できた不足 → 部材の一致 → 前回との差）")
+    for r in records:
+        if r.get("error"):
+            print(f"- {r['case']}: 失敗 {r['error'][:300]}")
+            continue
+        s = r["summary"]
+        answer, flagged, members, previous = s["answer"], s["self_flagged"], s["members"], s["previous"]
+        gap = (f"正解の {answer['ratio'] * 100:.1f}%（不足 {Decimal(answer['shortfall']):,.1f}㎡）" if answer
+               else "正解の内訳なし（部材別だけ）")
+        mine = (f"自分で指摘 {flagged['flagged_m2']}㎡（{flagged['note']}）" if answer else f"（{flagged['note']}）")
+        match = f"部材 {members['match']}/{members['n']}"
+        if members["not_in_handcalc"]:
+            match += f"・手計算に無い {members['not_in_handcalc']}"
+        prev = (f"前回（{previous['against']}）から変化 {previous['changed_members']} 部材"
+                if previous.get("against") else "前回なし")
+        print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
+        if answer:
+            parts = []
+            for c in answer["classes"]:
+                ratio = "—" if c["ratio"] is None else f"{c['ratio'] * 100:.1f}%"
+                parts.append(f"{c['name']} {ratio}")
+            print("    区分: " + " ／ ".join(parts))
+            state = answer["report_state"]
+            if not state["settled"] or state["unconfirmed"]:
+                print(f"    帳票の状態: 未計算 {state['excluded']} 件・未確認 {state['unconfirmed']} 件"
+                      f"{'・古い数字' if state['stale'] else ''}（割合はこの状態の帳票の数字）")
+
+
+def run(case_ids, fast, commit_arg, note):
+    meta = load_cases()
+    cases = [c for c in meta["cases"] if not case_ids or c["id"] in case_ids]
+    unknown = set(case_ids) - {c["id"] for c in meta["cases"]}
+    if unknown:
+        raise SystemExit(f"知らない案件: {sorted(unknown)}")
+    commit = git("rev-parse", f"{commit_arg}^{{commit}}")
+    dirty = [line for line in git("status", "--porcelain", "--", "backend").splitlines() if line]
+    if dirty and commit_arg == "HEAD":
+        print(f"注意: backend に未記録の変更が {len(dirty)} 件ある。流れるのは記録済みの {commit[:7]} だけ", flush=True)
+    dependencies = dependency_check(commit)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    records = []
+    for case in cases:
+        print(f"{case['id']}: {'速い流し方' if fast else '全部の再計算'}を始める", flush=True)
+        record = run_case(meta, case, fast, commit, stamp, note)
+        records.append(record)
+        print(f"{case['id']}: 終わり（{record['seconds']:.0f} 秒）{' 失敗: ' + record['error'][:200] if record.get('error') else ''}",
+              flush=True)
+    HISTORY.parent.mkdir(exist_ok=True)
+    line = dict(at_utc=now(), stamp=stamp, commit=commit, mode="fast" if fast else "full", note=note,
+                dependencies=dependencies, cases=[public_summary(r) for r in records],
+                private=str(SHELF / "runs" / stamp))
+    with open(HISTORY, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(line, ensure_ascii=False) + "\n")
+    print_table(records)
+    bad = [r["case"] for r in records if failed(r)]
+    print(f"\n記録: {HISTORY.relative_to(WORKTREE)}（件数・割合・合計）／ 非公開の詳細: {SHELF / 'runs' / stamp}")
+    if bad:
+        print(f"そろっていない・失敗した案件: {bad}")
+    return 1 if bad else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="答えの棚")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("prepare")
+    runner = sub.add_parser("run")
+    runner.add_argument("cases", nargs="*")
+    runner.add_argument("--fast", action="store_true")
+    runner.add_argument("--commit", default="HEAD")
+    runner.add_argument("--note", default=None)
+    sub.add_parser("down")
+    args = parser.parse_args()
+    if args.command == "prepare":
+        prepare(load_cases())
+    elif args.command == "run":
+        sys.exit(run(args.cases, args.fast, args.commit, args.note))
+    else:
+        scratch = private_dir(SCRATCH_ROOT / "down")
+        E.SCRATCH, E.STATE, E.RESULT = scratch, scratch / "state.json", scratch / "engine-result.json"
+        E.down()
+        shutil.rmtree(SCRATCH_ROOT, ignore_errors=True)  # 止めた流しの案件ごとの作業場所も消す
+
+
+if __name__ == "__main__":
+    main()

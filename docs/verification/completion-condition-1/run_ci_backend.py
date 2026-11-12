@@ -65,15 +65,20 @@ def main():
     shutil.copytree(ROOT / "backend", source,
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".pytest_cache", "uploads", ".env*"))
     (source / "uploads").mkdir(exist_ok=True)
+    # 試験が読む文書（描き方の知識の写し）も凍結して指紋を取り、その写しを見せる（流している間の書き換えを入れない）
+    conventions = workspace / "docs" / "DRAWING_CONVENTIONS.md"
+    conventions.parent.mkdir()
+    shutil.copy2(ROOT / "docs" / "DRAWING_CONVENTIONS.md", conventions)
     prefix = "fwc1-ci-" + LABEL + "-" + uuid.uuid4().hex[:6]
     network, db, redis, test = prefix + "-net", prefix + "-db", prefix + "-redis", prefix + "-test"
     report: dict = dict(started_at_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(), label=LABEL,
                   git_head=run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]),
                   git_branch=run(["git", "-C", str(ROOT), "rev-parse", "--abbrev-ref", "HEAD"]),
-                  git_dirty=[line for line in run(["git", "-C", str(ROOT), "status", "--porcelain", "backend"])
-                             .splitlines() if line],
+                  git_dirty=[line for line in run(["git", "-C", str(ROOT), "status", "--porcelain", "backend",
+                                                   "docs/DRAWING_CONVENTIONS.md"]).splitlines() if line],
                   image_id=run(["docker", "image", "inspect", IMAGE, "--format", "{{.Id}}"]),
-                  source_tree_sha256=tree_hash(source), steps=[])
+                  source_tree_sha256=tree_hash(source),
+                  conventions_doc_sha256=hashlib.sha256(conventions.read_bytes()).hexdigest(), steps=[])
     log_path = OUT / f"ci-{LABEL}.log"
     try:
         run(["docker", "network", "create", "--internal", network])
@@ -97,8 +102,8 @@ def main():
         cmd = ["docker", "run", "--rm", "--pull", "never", "--name", test, "--network", network,
                "--mount", f"type=bind,source={source},target=/app",
                "--mount", f"type=bind,source={OUT},target=/proof",
-               # CI はリポジトリ全体を取り出す。試験が読む文書（描き方の知識の写し）だけを同じ相対の位置に見せる
-               "--mount", f"type=bind,source={ROOT / 'docs' / 'DRAWING_CONVENTIONS.md'},target=/docs/DRAWING_CONVENTIONS.md,readonly",
+               # CI はリポジトリ全体を取り出す。試験が読む文書（描き方の知識の写し・凍結した写し）だけを同じ相対の位置に見せる
+               "--mount", f"type=bind,source={conventions},target=/docs/DRAWING_CONVENTIONS.md,readonly",
                "--workdir", "/app"]
         for value in env:
             cmd += ["-e", value]
