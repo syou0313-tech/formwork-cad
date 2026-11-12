@@ -182,6 +182,12 @@ async function waitWrite(page, pattern) {
 
             // 3. 表の一括変更: 大梁を含めて「底盤」を選ぶと止まる
             await page.keyboard.press('Escape');
+            // 部材を選んでいる間、同じボタンは「選択を全て解除」になる。いったん解除してから全てを選ぶ
+            const clearAll = page.getByRole('button', { name: '選択を全て解除' });
+            if (await clearAll.count()) {
+                await clearAll.click();
+                await sleep(300);
+            }
             await page.getByRole('button', { name: '全て選択' }).click();
             await sleep(300);
             await page.getByRole('button', { name: /一括編集/ }).click();

@@ -1,0 +1,324 @@
+{
+ "started_at": "2026-11-12T02:15:31.232Z",
+ "finished_at": "2026-11-12T02:16:00.306Z",
+ "all_passed": true,
+ "checks": [
+  {
+   "name": "積算準備: FS1 に 3 つの選択（底盤・床板・土間）が出る（1366）",
+   "passed": true,
+   "detail": [
+    "底盤として扱う（基礎として先に計る・底面型枠を計上しない）",
+    "床板として扱う（底面型枠を計上する）",
+    "土間として扱う（底面型枠を計上しない）"
+   ]
+  },
+  {
+   "name": "積算準備: 「底盤として扱う」で base が保存される（1366）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "base"
+   }
+  },
+  {
+   "name": "積算準備: 「土間として扱う」で exclude が保存される（1366）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "exclude"
+   }
+  },
+  {
+   "name": "プロパティ欄: 床板の「底面型枠」に 4 つの選択肢（1366）",
+   "passed": true,
+   "detail": [
+    "自動（床板として計上）",
+    "計上する（床板として確認済み）",
+    "計上しない（土間など地面に打つ床）",
+    "底盤（基礎として先に計る・計上しない）"
+   ]
+  },
+  {
+   "name": "プロパティ欄: 「底盤」を選ぶと base が保存され、そのまま見える（1366）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "base",
+    "shown": "底盤（基礎として先に計る・計上しない）"
+   }
+  },
+  {
+   "name": "プロパティ欄: 「自動」に戻すと null（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "一括変更: 「底面型枠」に「底盤」がある（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "一括変更: 大梁を含めて「底盤」を選ぶと 422 で止まり、何も変わらない（1366）",
+   "passed": true,
+   "detail": {
+    "status": 422,
+    "after": {
+     "G1": null,
+     "FS1": null,
+     "S2": null
+    },
+    "toasts": [
+     "3件とも保存していません（理由は別の通知を確認してください）",
+     "「底盤」は床板（SLB・SLA）だけに選べます"
+    ]
+   }
+  },
+  {
+   "name": "積算準備: FS1 に 3 つの選択（底盤・床板・土間）が出る（1920）",
+   "passed": true,
+   "detail": [
+    "底盤として扱う（基礎として先に計る・底面型枠を計上しない）",
+    "床板として扱う（底面型枠を計上する）",
+    "土間として扱う（底面型枠を計上しない）"
+   ]
+  },
+  {
+   "name": "積算準備: 「底盤として扱う」で base が保存される（1920）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "base"
+   }
+  },
+  {
+   "name": "積算準備: 「土間として扱う」で exclude が保存される（1920）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "exclude"
+   }
+  },
+  {
+   "name": "プロパティ欄: 床板の「底面型枠」に 4 つの選択肢（1920）",
+   "passed": true,
+   "detail": [
+    "自動（床板として計上）",
+    "計上する（床板として確認済み）",
+    "計上しない（土間など地面に打つ床）",
+    "底盤（基礎として先に計る・計上しない）"
+   ]
+  },
+  {
+   "name": "プロパティ欄: 「底盤」を選ぶと base が保存され、そのまま見える（1920）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "saved": "base",
+    "shown": "底盤（基礎として先に計る・計上しない）"
+   }
+  },
+  {
+   "name": "プロパティ欄: 「自動」に戻すと null（1920）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "一括変更: 「底面型枠」に「底盤」がある（1920）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "一括変更: 大梁を含めて「底盤」を選ぶと 422 で止まり、何も変わらない（1920）",
+   "passed": true,
+   "detail": {
+    "status": 422,
+    "after": {
+     "G1": null,
+     "S2": null,
+     "FS1": null
+    },
+    "toasts": [
+     "3件とも保存していません（理由は別の通知を確認してください）",
+     "「底盤」は床板（SLB・SLA）だけに選べます"
+    ]
+   }
+  },
+  {
+   "name": "page error 0",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "意図しない書込 0",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "400 以上の応答は、一括変更の止まる確かめの 422 だけ（各幅 1 件）",
+   "passed": true,
+   "detail": [
+    {
+     "width": 1366,
+     "method": "PATCH",
+     "path": "/api/floors/{id}/members/batch",
+     "status": 422
+    },
+    {
+     "width": 1920,
+     "method": "PATCH",
+     "path": "/api/floors/{id}/members/batch",
+     "status": 422
+    }
+   ]
+  }
+ ],
+ "page_errors": [],
+ "unexpected_writes": [],
+ "non_get_requests": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login"
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update"
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update"
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/members/{id}"
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/members/{id}"
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/batch"
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login"
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update"
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update"
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/members/{id}"
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/members/{id}"
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/batch"
+  }
+ ],
+ "responses": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/members/{id}",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/members/{id}",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/batch",
+   "status": 422
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/bulk-update",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/members/{id}",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/members/{id}",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "PATCH",
+   "path": "/api/floors/{id}/members/batch",
+   "status": 422
+  }
+ ],
+ "screenshots": [
+  "base-slab-readiness-1366.png",
+  "base-slab-property-1366.png",
+  "base-slab-bulk-1366.png",
+  "base-slab-readiness-1920.png",
+  "base-slab-property-1920.png",
+  "base-slab-bulk-1920.png"
+ ],
+ "image": "formwork-cad-frontend:base-slab-786ceea (sha256:cecfdd3eca281bbcedfa6827df0fd7f3a67e84580394b84a1060a29c7890b0e3)",
+ "stack": "isolated_stack.py（fwqo-stack-426f46ce・786ceea の backend）・片付け済み",
+ "screenshots_private_dir": "/home/syou/backups/formwork-cad/base-slab-order-deploy/ui/"
+}
