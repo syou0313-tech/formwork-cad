@@ -192,11 +192,9 @@ def build_scope_review(project, rows: list[dict], coverage: dict | None = None, 
             "拾い漏れ・重複・対象外領域を原図全体と照合し、確認結果を記録してください")
     totals = (watch or {}).get("totals") or {}
     if totals.get("unresolved"):
-        # 見落としの疑い（2026-11-12・計画の追記 9）。段 1・2 は止めない（気づきすぎの確かめが済むまで）
-        unknown = f"・量の分からない疑い {totals['unresolved_unknown']} 件" if totals.get("unresolved_unknown") else ""
-        add("WATCH_SUSPICIONS_UNRESOLVED", "review",
-            f"見落としの疑いが {totals['unresolved']} 件あります（不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜"
-            f"{totals['unresolved_high_m2']:,.0f}㎡{unknown}）",
+        # 見落としの疑い（2026-11-12・計画の追記 9）。段 1・2 は止めない（気づきすぎの確かめが済むまで）。
+        # 文に件数や㎡を入れない（答えるたびに確認の指紋が変わらないように。数は積算準備と見張りの画面で見せる）
+        add("WATCH_SUSPICIONS_UNRESOLVED", "review", "片付いていない見落としの疑いがあります",
             "見落としの疑いの一覧で、部材を足すか、答える（別途・除外・理由を付けて受け入れる）かしてください。"
             "別途・除外の答えは帳票の見積条件に出ます")
     shared = _floors_sharing_elevation(rows) if resolve_cross_floor(project.settings) else []
@@ -341,6 +339,7 @@ def _watch_record(watch: dict | None) -> dict | None:
         return None
     keep = ("key", "kind", "title", "low_m2", "high_m2", "state", "chosen", "resolved", "condition")
     return {"version": watch.get("version"), "totals": watch.get("totals"), "thresholds": watch.get("thresholds"),
+            "error": watch.get("error"),
             "suspicions": [{key: row.get(key) for key in keep} for row in watch.get("suspicions") or []]}
 
 

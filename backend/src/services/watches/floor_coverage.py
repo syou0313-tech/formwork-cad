@@ -27,6 +27,7 @@ KIND = "floor_coverage"
 LABEL = "床の網羅"
 SLAB_TYPES = ("SLB", "SLA", "DOM")
 FORMWORK_SLAB_TYPES = ("SLB", "SLA")  # 底面が型枠になる床板（土間は型枠でない）
+BEAM_TYPES = ("GIR", "BEM", "FGB")    # 床を受ける横の部材（天端がその高さの近くにあれば「床があるはずの高さ」）
 # 1 階の床を支える梁が基礎伏図に描かれる描き方（描き方の知識 13）を疑う、基礎梁の天端の深さ（m）
 FOUNDATION_BEAM_DEPTH_M = 1.0
 
@@ -139,6 +140,7 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
     notes:   階ごとの、取込の記録の根拠の文（疑いの根拠に足す）。
     """
     t = thresholds
+    tolerance = t["column_end_tolerance_m"]
     boxes = boxes_from(members, floors)
     names: dict[float, list[str]] = {}
     floor_ids: dict[float, list[str]] = {}
@@ -146,6 +148,12 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
         level = round(_number(f.get("elevation")) or 0.0, 3)
         names.setdefault(level, []).append(str(f.get("name")))
         floor_ids.setdefault(level, []).append(str(f.get("id")))
+    # 比べる高さ: 階の高さに、柱の上端と下端の高さを足す（床板を階の上端に持つ案件＝1 つの階に柱とその上の床板を
+    # 入れた案件でも、柱の上端の高さで比べる。基準の 157 部材の形・2026-11-12 の答えの棚で確かめた）
+    for column in (b for b in boxes if b.type == "COL"):
+        for end in (round(column.z0, 3), round(column.z1, 3)):
+            if all(abs(end - level) > tolerance for level in names):
+                names[end], floor_ids[end] = [], []
     levels = sorted(names)
     slab_level: dict[str, float] = {}
     for slab in (b for b in boxes if b.type in SLAB_TYPES):
@@ -154,7 +162,6 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
             slab_level[slab.id] = min(near, key=lambda lv: abs(slab.z1 - lv))
 
     measured = []
-    tolerance = t["column_end_tolerance_m"]
     for level in levels:
         # その高さに立つ柱・壁（下の端がその高さ）。立つものが無い高さ（最上階の屋根など）だけ、そこで終わるもの
         # （上の端がその高さ）を使う。下から上がってきて終わる柱まで足すと、低い屋根や外の庇の分まで「床があるはず」
@@ -173,8 +180,16 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
                             and s.policy not in BOTTOM_FACE_EXCLUDED_POLICIES)
         formwork_plan = sum((s.x1 - s.x0) * (s.y1 - s.y0) for s in slabs if s.type in FORMWORK_SLAB_TYPES
                             and s.adopted is not None and s.policy not in BOTTOM_FACE_EXCLUDED_POLICIES)
-        measured.append(dict(level=level, names=names[level], floor_ids=floor_ids[level], area=area, covered=covered,
-                             coverage=(covered / area) if area > 0 else None, columns=len(columns), walls=len(walls),
+        # 床の部材（床板か、天端がその高さの近くにある梁・基礎梁）が 1 つも無い高さは「床があるはず」とみなさない
+        # （1 つの階だけの模型の下端など。床の無い高さを疑いにしない＝気づきすぎの守り）
+        floor_members = bool(slabs) or any(
+            b.type in BEAM_TYPES and abs(b.z1 - level) <= t["slab_level_tolerance_m"] for b in boxes)
+        level_names = names[level] or sorted({str(next((f.get("name") for f in floors if str(f.get("id")) == s.floor_id), ""))
+                                              for s in slabs} - {""})
+        measured.append(dict(level=level, names=level_names or [f"高さ {level:.2f}m"], floor_ids=floor_ids[level],
+                             area=area if floor_members else 0.0, covered=covered,
+                             coverage=(covered / area) if area > 0 and floor_members else None,
+                             columns=len(columns), walls=len(walls), floor_members=floor_members,
                              ratio=(formwork_area / formwork_plan) if formwork_plan >= 1.0 else None,
                              lowest_standing=False))
     standing = [m for m in measured if m["area"] > 0]
@@ -184,7 +199,11 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
     suspicions, checks = [], []
     for m in measured:
         target = f"{'・'.join(m['names'])}（高さ {m['level']:.2f}m）"
-        if m["area"] < t["flag_min_m2"]:
+        if not m["floor_members"]:
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                               detail="床の部材（床板・梁）が無い高さなので比べない"))
+            continue
+        if m["area"] <= 0 or m["coverage"] is None or m["area"] < t["flag_min_m2"]:
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail="柱・壁で囲まれた範囲が無いので比べない"))
             continue

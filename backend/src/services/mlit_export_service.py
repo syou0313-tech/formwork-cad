@@ -26,7 +26,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
-from src.services.quantity_read_service import QuantityReadService
+from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.services.export_notice import (
     append_quantity_review_sheet, append_watch_sheet, report_notice, row_is_excluded, row_review_note,
 )
@@ -144,7 +144,7 @@ class MLITExportService:
         ws["A3"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
         ws["A4"] = await _basis_line(db, project_id)
 
-        report = await QuantityReadService.read_project_quantities(db, project_id)
+        report = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
         grouped = {}
         for item in report["results"]:
             if row_is_excluded(item):
@@ -240,7 +240,7 @@ class MLITExportService:
         ws["A2"] = f"作成日: {datetime.now().strftime('%Y年%m月%d日')}"
         ws["A3"] = await _basis_line(db, project_id)
 
-        report = await QuantityReadService.read_project_quantities(db, project_id)
+        report = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
         rows = [SimpleNamespace(
             name=item["member_name"], type=item["member_type"], floor_name=item["floor_name"],
             width=item["width"] or 0, depth=item["depth"] or 0, height=item["height"] or 0,
@@ -302,7 +302,7 @@ class MLITExportService:
         ws["A2"] = await _basis_line(db, project_id)
         ws["A1"].font = Font(name="游ゴシック", bold=True, size=14)
 
-        report = await QuantityReadService.read_project_quantities(db, project_id)
+        report = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
         floor_rows = (await db.execute(text("""
             SELECT id, name, elevation FROM floors WHERE project_id = :project_id
             ORDER BY elevation DESC

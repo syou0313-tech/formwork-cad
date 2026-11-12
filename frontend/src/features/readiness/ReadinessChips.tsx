@@ -116,7 +116,7 @@ export const ReadinessChips: React.FC = () => {
                                 <div className="mt-1 text-gray-400 leading-relaxed">{i.hint_ja}</div>
                             )}
                             {/* 一覧や操作を持つ項目（底盤の候補・高さが同じ階・積算の設定）の中身 */}
-                            <ReadinessItemDetails item={i} onOpenSettings={() => setOpen(false)} />
+                            <ReadinessItemDetails item={i} onOpenSettings={() => setOpen(false)} onClose={() => setOpen(false)} />
                         </div>
                     ))}
                 </div>

@@ -81,7 +81,7 @@ from src.services.breakdown_axes import (
     resolve_price,
     support_height_bands_note,
 )
-from src.services.quantity_read_service import QuantityReadService
+from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -792,7 +792,7 @@ class InternalBreakdownExportService:
         # 旧実装は calculate_project を呼んでおり、内訳書を出すたびに
         # members と calculation_reasons が書き換わっていた。
         # 未計算なら 409（ProjectNotCalculatedError）＝黙って計算しない。
-        calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+        calc_result = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
         report_state = report_notice(calc_result)
         excluded_members = [r for r in calc_result.get("results", []) if row_is_excluded(r)]
 

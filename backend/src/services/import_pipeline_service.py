@@ -1816,6 +1816,7 @@ class ImportPipelineService:
 
             # 5c. 取込で捨てた・飛ばした物を案件に記録する（黙って捨てない・2026-11-12・計画の追記 9）。
             #     見張りが読む（床の網羅の材料・部材にならない符号の疑い）。記録に失敗しても取込は止めず、知らせる
+            await db.commit()   # ここまでの取込の作業を確定する（記録の失敗の巻き戻しで消さないように）
             try:
                 from src.services.watches import import_discards
                 await import_discards.record_page(db, project_id, floor_id, drawing_id, page, mode,

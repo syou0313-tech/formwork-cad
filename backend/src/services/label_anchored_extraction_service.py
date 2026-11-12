@@ -35,7 +35,7 @@ from src.config import settings
 from src.core.error_codes import user_message
 from src.services.drawing_text_reading import beam_top_for, beam_top_is_special, column_mark
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
-from src.services.slab_bays import Bay, Segment, find_bays, find_open_regions
+from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
 logger = logging.getLogger(__name__)
 
@@ -956,9 +956,8 @@ class LabelAnchoredExtractionService:
         # --- 床板: 梁で囲まれた区画から作る（符号の無い区画は注記の既定の符号） ---
         # 区画を仕切るのは梁だけ（壁は床板の下にあり、梁の無い所では床板を切らない）
         segments = [member["_segment"] for member in members if "_segment" in member and member["type"] != "WAL"]
-        bays = find_bays(segments)
-        # 閉じない区画（床板の候補にしない所）の数と面積。黙って捨てない（2026-11-12・計画の追記 9）
-        open_regions = find_open_regions(segments)
+        # 閉じた区画と、閉じない区画（床板の候補にしない所）の数と面積。黙って捨てない（2026-11-12・計画の追記 9）
+        bays, open_regions = find_bays_and_open_regions(segments)
         to_pixel = (lambda value: self._pixel(value, x_lines, mm_per_pixel, "X"),
                     lambda value: self._pixel(value, y_lines, mm_per_pixel, "Y"))
         bay_boxes = [self._bay_box(bay, to_pixel, image_size) for bay in bays]

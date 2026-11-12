@@ -54,8 +54,9 @@ SCRATCH_ROOT = (Path(os.environ["CLAUDE_JOB_DIR"]) / "tmp" / "answer-shelf" if o
 CASES = HERE / "cases.json"
 HISTORY = HERE / "results" / "history.jsonl"
 # 速い流し方を使ってよい変更の場所（backend の中で、保存される数量を変えない所）。backend の外（画面・文書）は数量を
-# 変えないので見ない。見張り・読むだけの API・帳票・取込と読取（棚の写しは取込の後なので、取込の変更は写しを変えない）は
-# 数量の列を書き換えない。計算の決まり（spatial・estimation・calculation の部品・計算の定数・形の指紋・DB の移行）は入れない
+# 変えないので見ない。見張り・読むだけの API・帳票は数量の列を書き換えない。計算の決まり（spatial・estimation・
+# calculation の部品・計算の定数・形の指紋・DB の移行）と、取込・読取（どの部材ができるかを決める。棚の写しは取込の後なので
+# どちらの流し方でも測れない＝速い流し方で「変化なし」と見せない）は入れない
 FAST_SAFE = (
     "backend/tests/", "backend/src/services/drawing_conventions.py",
     "backend/src/services/watches/", "backend/src/api/watch.py", "backend/src/api/readiness.py",
@@ -63,8 +64,6 @@ FAST_SAFE = (
     "backend/src/services/export_notice.py", "backend/src/services/export_service.py",
     "backend/src/services/mlit_export_service.py", "backend/src/services/internal_breakdown_export_service.py",
     "backend/src/services/audit_report_service.py", "backend/src/api/export.py", "backend/src/core/error_codes.py",
-    "backend/src/services/import_pipeline_service.py", "backend/src/services/label_anchored_extraction_service.py",
-    "backend/src/services/slab_bays.py",
 )
 CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
                "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}

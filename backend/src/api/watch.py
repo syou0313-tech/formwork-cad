@@ -109,6 +109,8 @@ async def put_watch_answers(
     for item in body.answers:
         if item.key.startswith(THRESHOLD_PREFIX):
             value, fingerprint = _threshold_entry(item), None
+        elif item.answer is None:
+            value, fingerprint = None, None   # 外すだけ（今の疑いに無い答えも外せる）
         else:
             row = current.get(item.key)
             if row is None:
@@ -128,6 +130,9 @@ async def put_watch_answers(
         else:
             saved[item.key] = {"answer": value, "reason": item.reason.strip(), "by": str(current_user.id),
                                "at": now, "fingerprint": fingerprint}
+    # 今の疑いに無い答え（部材を足して疑いが消えたなど）は片付ける。区切りの値の上書きは残す。消した答えも記録に残る
+    for key in [key for key in saved if not key.startswith(THRESHOLD_PREFIX) and key not in current]:
+        saved.pop(key)
     if len(saved) > MAX_SAVED_ANSWERS:
         raise HTTPException(status_code=422, detail="答えが多すぎます。不要な答えを外してから、やり直してください")
     changed = {key for key in set(before) | set(saved) if before.get(key) != saved.get(key)}

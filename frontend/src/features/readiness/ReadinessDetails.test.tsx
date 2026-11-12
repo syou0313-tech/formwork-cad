@@ -281,6 +281,21 @@ describe('見落としの疑い（2026-11-12）', () => {
         expect(useProjectStore.getState().watchOpen).toBe(true);
     });
 
+    it('次の一手（積算の設定を開く呼び出しを持つ置き場）から開いても、積算の設定の画面は開かない', async () => {
+        const { ReadinessItemDetails } = await import('./ReadinessItemDetails');
+        useProjectStore.setState({ watchOpen: false, calculationSettingsOpen: false } as never);
+        const openSettings = vi.fn(() => useProjectStore.getState().setCalculationSettingsOpen(true));
+        render(<ReadinessItemDetails onOpenSettings={openSettings} item={{
+            key: 'watch_suspicions', level: 'warning', label_ja: '見落としの疑い 1 件', count: 1, hint_ja: null,
+            totals: { count: 1, unresolved: 1, unknown: 0, flagged_low_m2: 10, flagged_high_m2: 20,
+                      unresolved_low_m2: 10, unresolved_high_m2: 20, unresolved_unknown: 0 },
+        }} />);
+        fireEvent.click(screen.getByRole('button', { name: '見落としの疑いを開く' }));
+        expect(useProjectStore.getState().watchOpen).toBe(true);
+        expect(openSettings).not.toHaveBeenCalled();
+        expect(useProjectStore.getState().calculationSettingsOpen).toBe(false);
+    });
+
     it('疑いが無ければ何も出さない', async () => {
         const { ReadinessItemDetails } = await import('./ReadinessItemDetails');
         const { container } = render(<ReadinessItemDetails item={{

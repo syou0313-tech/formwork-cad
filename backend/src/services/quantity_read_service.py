@@ -197,6 +197,33 @@ def _rule_notes_with_classes(project, summary: dict) -> list[str]:
     return [note for note in notes if note != STALE_RULE_NOTE] + face_notes + stale
 
 
+async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict:
+    """帳票を作る時だけ、見張りの結果を足す（2026-11-12・計画の追記 9）。
+
+    未確定の文と別紙・別頁「見張り」の元（report["watch"]）と、「別途」「除外」の答えの見積条件の文
+    （積算の扱いの後ろ）。実績照合・補助項目・内訳書の画面の行では流さない（使わない計算をしない）
+    """
+    if db is None:
+        # 数量の読み出しを差し替えて DB 無しで帳票の部品を確かめる試験。本番の帳票には必ず DB がある
+        return report
+    from types import SimpleNamespace
+
+    from src.services.export_notice import watch_condition_notes
+    from src.services.watches.service import run_watches
+
+    try:
+        settings = (await db.execute(text("SELECT settings FROM projects WHERE id = :pid"), {"pid": project_id})).scalar()
+        watch = await run_watches(db, SimpleNamespace(id=project_id, settings=settings or {}))
+    except Exception as exc:  # noqa: BLE001 — 見張りが読めなくても帳票は出す。読めなかったことは帳票に刷る
+        logger.exception("帳票に見張りを足せませんでした: project=%s", project_id)
+        watch = {"error": type(exc).__name__, "suspicions": [], "conditions": [], "totals": {},
+                 "checks": [{"watch": "watch", "label": "見張り", "target": "案件全体", "result": "skipped",
+                             "detail": f"見張りを流せませんでした（{type(exc).__name__}）"}]}
+    report["watch"] = watch
+    report["calculation_rule_notes"] = list(report.get("calculation_rule_notes") or []) + watch_condition_notes(watch)
+    return report
+
+
 class QuantityReadService:
     """保存値だけを読んで帳票の材料を組み立てる（DB を一切書き換えない）"""
 
@@ -399,13 +426,6 @@ class QuantityReadService:
                 location_type=_enum_value(row.location_type, "ABOVE_GROUND"),
             ))
 
-        # 見張り（読むだけ・AI を使わない）。帳票に未確定の理由と確かめた項目を刷る
-        from types import SimpleNamespace
-
-        from src.services.export_notice import watch_condition_notes
-        from src.services.watches.service import run_watches
-        watch = await run_watches(db, SimpleNamespace(id=project_id, settings=project.settings or {}))
-
         # 集計は calculate_project と共有（別集計を書かない）
         summary = await build_summary(
             db=db,
@@ -451,10 +471,8 @@ class QuantityReadService:
             "stale_warning": stale_export_warning(project),
             "report_status": "approved" if (project.settings or {}).get("status") == "approved" else "draft",
             # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）。
-            # 国交省様式・根拠書・内訳書がこの 1 か所から読む。見落としの疑いに「別途」「除外」と答えたものは見積条件の文
-            "calculation_rule_notes": _rule_notes_with_classes(project, summary) + watch_condition_notes(watch),
-            # 見張り（見落としの疑い・確かめた項目・2026-11-12）。帳票の未確定の文と別紙「見張り」の元
-            "watch": watch,
+            # 国交省様式・根拠書・内訳書がこの 1 か所から読む
+            "calculation_rule_notes": _rule_notes_with_classes(project, summary),
             # 数字の出所を戻り値の中でも明示する。「出力のたびに計算し直した値」ではなく
             # 「保存値」であることを示す。確定可否は completion/report_status/stale_warning に従う。
             "mode": "stored_values",

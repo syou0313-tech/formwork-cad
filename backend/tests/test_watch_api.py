@@ -42,6 +42,10 @@ async def _project(db, organization, user, *, first_floor_slabs=False, settings=
                 members.append(Member(id=uuid4(), floor_id=floors[name].id, name="S1", type="SLB", width=SPAN,
                                       depth=SPAN, height=0.15, pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN,
                                       pos_z=-0.075))
+    for name, _ in LEVELS:   # 床を受ける大梁（天端が階の高さ）。梁も床板も無い高さは比べないため
+        for j in range(3):
+            members.append(Member(id=uuid4(), floor_id=floors[name].id, name="G1", type="GIR", width=3 * SPAN,
+                                  depth=0.4, height=0.7, pos_x=1.5 * SPAN, pos_y=j * SPAN, pos_z=-0.35))
     db.add_all(members)
     await db.commit()
     return project
@@ -164,3 +168,49 @@ async def test_readiness_and_scope_review_show_unresolved_suspicions_without_blo
     issues = {i["code"]: i for i in data["calculation_scope"]["issues"]}
     assert issues["WATCH_SUSPICIONS_UNRESOLVED"]["level"] == "review"
     assert data["calculation_scope"]["watch"]["totals"]["unresolved"] == 1
+
+
+async def test_watch_failure_is_reported_without_breaking_readiness(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    from src.services.watches import service
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("壊れた見張り")
+
+    monkeypatch.setattr(service, "floor_coverage", broken)
+    project = await _project(async_db_session, test_organization, test_user)
+    response = await client.get(f"/api/projects/{project.id}/readiness", cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    item = next(i for i in response.json()["items"] if i["key"] == "watch_suspicions")
+    assert item["level"] == "warning" and item["label_ja"] == "見落としの疑いを確かめられませんでした"
+    data = await _first(client, project, auth_cookies)
+    assert data["error"] == "RuntimeError" and "見張りを流せませんでした" in data["checks"][0]["detail"]
+
+
+async def test_answers_of_vanished_suspicions_can_be_removed_and_are_tidied(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project = await _project(async_db_session, test_organization, test_user)
+    row = (await _first(client, project, auth_cookies))["suspicions"][0]
+    await client.put(_url(project, "/answers"), cookies=auth_cookies, json={"answers": [
+        {"key": row["key"], "answer": "add", "fingerprint": row["fingerprint"]}]})
+    # 1 階の床板を足すと、疑いは消える。前の答えは外せる
+    floor = (await async_db_session.execute(select(Floor).where(
+        Floor.project_id == project.id, Floor.name == "1F"))).scalar_one()
+    async_db_session.add_all([Member(id=uuid4(), floor_id=floor.id, name="S1", type="SLB", width=SPAN, depth=SPAN,
+                                     height=0.15, pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN, pos_z=-0.075)
+                              for i in range(3) for j in range(2)])
+    await async_db_session.commit()
+    assert (await _first(client, project, auth_cookies))["suspicions"] == []
+    response = await client.put(_url(project, "/answers"), cookies=auth_cookies,
+                                json={"answers": [{"key": row["key"], "answer": None}]})
+    assert response.status_code == 200, response.text
+    await async_db_session.refresh(project)
+    assert not (project.settings or {}).get(SETTING_ANSWERS)
+    # 今の疑いに無い答えは、ほかの答えを保存した時に片付く（区切りの値の上書きは残る）
+    project.settings = {**(project.settings or {}), SETTING_ANSWERS: {"floor_coverage:9.000": {"answer": "void"}}}
+    await async_db_session.commit()
+    response = await client.put(_url(project, "/answers"), cookies=auth_cookies, json={"answers": [
+        {"key": "threshold:small_m2", "answer": 5, "reason": "小さな穴も聞く"}]})
+    assert response.status_code == 200, response.text
+    await async_db_session.refresh(project)
+    assert list(project.settings[SETTING_ANSWERS]) == ["threshold:small_m2"]

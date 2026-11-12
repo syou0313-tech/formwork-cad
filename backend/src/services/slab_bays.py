@@ -80,6 +80,15 @@ def find_bays(segments: list[Segment], tolerance: float = 0.3, min_side: float =
     return _closed_bays(*grid, min_side=min_side)
 
 
+def find_bays_and_open_regions(segments: list[Segment], tolerance: float = 0.3,
+                               min_side: float = 0.5) -> tuple[list[Bay], dict[str, float | int | bool]]:
+    """find_bays と find_open_regions を 1 回の格子で求める（読取が両方を使う）"""
+    grid = _regions(segments, tolerance)
+    if grid is None:
+        return [], {"regions": 0, "area_m2": 0.0, "grid_too_small": True}
+    return _closed_bays(*grid, min_side=min_side), _open_summary(*grid)
+
+
 def find_open_regions(segments: list[Segment], tolerance: float = 0.3) -> dict[str, float | int | bool]:
     """外へつながった（閉じない）区画の数と面積（m²）。find_bays が床板の候補にしない所（黙って捨てない・2026-11-12）。
 
@@ -89,7 +98,10 @@ def find_open_regions(segments: list[Segment], tolerance: float = 0.3) -> dict[s
     grid = _regions(segments, tolerance)
     if grid is None:
         return {"regions": 0, "area_m2": 0.0, "grid_too_small": True}
-    xs, ys, region_of, open_regions = grid
+    return _open_summary(*grid)
+
+
+def _open_summary(xs, ys, region_of, open_regions) -> dict[str, float | int | bool]:
     area = sum((xs[i + 1] - xs[i]) * (ys[j + 1] - ys[j]) for (i, j), region in region_of.items() if region in open_regions)
     return {"regions": len(open_regions), "area_m2": round(area, 2), "grid_too_small": False}
 

@@ -26,6 +26,9 @@ def building(nx=3, ny=2, levels=(("1F", 0.0), ("2F", 4.0), ("RF", 8.0)), skip_ce
             members.append(dict(id=f"S-{name}-{i}-{j}", floor_id=name, type="SLB", width=SPAN, depth=SPAN,
                                 height=0.15, pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN, pos_z=-0.075,
                                 adopted=SPAN * SPAN * RATIO if calculated else None))
+        for j in range(ny + 1):   # 床を受ける大梁（天端が階の高さ）
+            members.append(dict(id=f"G-{name}-{j}", floor_id=name, type="GIR", width=nx * SPAN, depth=0.4, height=0.7,
+                                pos_x=nx * SPAN / 2, pos_y=j * SPAN, pos_z=-0.35))
     if with_foundation:
         floors.append({"id": "基礎", "name": "基礎", "elevation": -1.5})
         for j in range(ny + 1):
@@ -164,3 +167,31 @@ def test_areas_skipped_at_import_count_as_covered_and_are_named_in_the_evidence(
     notes = {"1F": "取込の記録: 梁で閉じない区画 2 件 約 72㎡（建物の外を含む）"}
     suspicions, _ = floor_coverage(without(members, "S-1F-"), floors, thresholds_from({}), notes=notes)
     assert "取込の記録" in suspicions[0].evidence
+
+
+def test_one_story_model_with_its_slab_on_top_compares_only_the_top():
+    """1 つの階に柱とその上の床板を入れた模型（基準の 157 部材の形）。柱の下端の高さには床の部材が無いので比べない"""
+    floors = [{"id": "2F", "name": "2F", "elevation": 3.5}]
+    members = [dict(id=f"C{i}{j}", floor_id="2F", type="COL", width=0.6, depth=0.6, height=3.5,
+                    pos_x=i * SPAN, pos_y=j * SPAN, pos_z=1.75) for i in range(4) for j in range(3)]
+    members += [dict(id=f"S{i}{j}", floor_id="2F", type="SLB", width=SPAN, depth=SPAN, height=0.18,
+                     pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN, pos_z=3.41, adopted=28.8)
+                for i in range(3) for j in range(2)]
+    members += [dict(id=f"G{j}", floor_id="2F", type="GIR", width=3 * SPAN, depth=0.4, height=0.8,
+                     pos_x=1.5 * SPAN, pos_y=j * SPAN, pos_z=3.1) for j in range(3)]
+    suspicions, checks = run(members, floors)
+    assert suspicions == []
+    results = {c["target"]: c["result"] for c in checks}
+    assert results == {"2F（高さ 3.50m）": "skipped", "2F（高さ 7.00m）": "ok"}
+    # 上の床板を抜けば、柱の上端の高さで気づく
+    suspicions, _ = run([m for m in members if not m["id"].startswith("S")], floors)
+    assert [s.location["level_m"] for s in suspicions] == [7.0]
+
+
+def test_zero_minimum_area_override_does_not_break_the_watch():
+    """人が「気づく最小の面積」を 0 にしても、柱の無い高さで止まらない"""
+    members, floors = building(with_foundation=True)
+    suspicions, checks = floor_coverage(without(members, "S-1F-"), floors,
+                                        thresholds_from({"watch_answers": {"threshold:flag_min_m2": {"answer": 0}}}))
+    assert [s.location["floors"] for s in suspicions] == [["1F"]]
+    assert any(c["result"] == "skipped" for c in checks)

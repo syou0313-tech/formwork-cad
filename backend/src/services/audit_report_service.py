@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.services.calculation_constants import calculation_rule_notes, quantity_basis_label
 from src.services.calculation_staleness import stale_export_warning
 from src.services.export_notice import report_notice, row_is_excluded, row_review_note, watch_report_lines
-from src.services.quantity_read_service import QuantityReadService
+from src.services.quantity_read_service import QuantityReadService, attach_watch
 from src.utils.jis_round import jis_round
 
 logger = logging.getLogger(__name__)
@@ -155,7 +155,7 @@ class AuditReportService:
         # PDF を出すたびに calculation_reasons が消えて作り直され、members も
         # 書き換わっていた（＝提出した数量の証跡が出力のたびに変わる）。
         # 未計算なら QuantityReadService が 409 を上げる（黙って計算しない）。
-        calc_result = await QuantityReadService.read_project_quantities(db, project_id)
+        calc_result = await attach_watch(db, project_id, await QuantityReadService.read_project_quantities(db, project_id))
         results = calc_result.get("results", []) or []
         summary = calc_result.get("summary", {}) or {}
 

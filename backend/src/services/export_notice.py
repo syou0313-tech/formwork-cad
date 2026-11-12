@@ -27,8 +27,25 @@ WATCH_STATE_LABELS = {"unanswered": "未回答", "stale": "答え直し", "auto"
                       "answered": "答えた"}
 
 
+def watch_amount(row: dict) -> str:
+    """疑いの見込みの書き方（画面・帳票の別紙と別頁で同じ）"""
+    if row.get("high_m2") is None:
+        return "量は不明"
+    return f"見込み 約{row.get('low_m2') or 0:,.0f}〜{row['high_m2']:,.0f}㎡"
+
+
+def watch_chosen_label(row: dict) -> str | None:
+    return next((o["label"] for o in row.get("options") or [] if o.get("value") == row.get("chosen")), None)
+
+
 def watch_notice(data: dict) -> str | None:
-    """見張りの片付いていない疑い（2026-11-12・計画の追記 9）。帳票は未確定にするが、合計の名前は変えない"""
+    """見張りの片付いていない疑い（2026-11-12・計画の追記 9）。帳票は未確定にするが、合計の名前は変えない。
+    承認（確定）済みの帳票には出さない（承認の後は答えを書けず、未確定から戻れなくなるため。承認の時の見張りの
+    結果は承認の記録に残っている）"""
+    if data.get("report_status") == "approved":
+        return None
+    if (data.get("watch") or {}).get("error"):
+        return "未確定：見落としの疑いを確かめられませんでした（別紙「見張り」）"
     totals = (data.get("watch") or {}).get("totals") or {}
     if not totals.get("unresolved"):
         return None
@@ -55,10 +72,9 @@ def watch_report_lines(data: dict) -> list[str]:
         lines.append(f"［{WATCH_RESULT_LABELS.get(check.get('result'), check.get('result'))}］{check.get('label')}"
                      f" — {check.get('target')}：{check.get('detail')}")
     for row in watch.get("suspicions") or []:
-        amount = (f"見込み 約{row['low_m2'] or 0:,.0f}〜{row['high_m2']:,.0f}㎡" if row.get("high_m2") is not None
-                  else "量は不明")
-        chosen = next((o["label"] for o in row.get("options") or [] if o.get("value") == row.get("chosen")), None)
-        lines.append(f"疑い：{row.get('title')}（{amount}）{WATCH_STATE_LABELS.get(row.get('state'), row.get('state'))}"
+        chosen = watch_chosen_label(row)
+        lines.append(f"疑い：{row.get('title')}（{watch_amount(row)}）"
+                     f"{WATCH_STATE_LABELS.get(row.get('state'), row.get('state'))}"
                      + (f"：{chosen}" if chosen else "") + f"。{row.get('evidence')}")
     return lines
 
@@ -76,7 +92,7 @@ def append_watch_sheet(workbook, data: dict) -> None:
                       WATCH_RESULT_LABELS.get(check.get("result"), check.get("result")), "", check.get("detail")])
     for row in watch.get("suspicions") or []:
         amount = (f"{row['low_m2'] or 0:,.0f}〜{row['high_m2']:,.0f}" if row.get("high_m2") is not None else "不明")
-        chosen = next((o["label"] for o in row.get("options") or [] if o.get("value") == row.get("chosen")), "")
+        chosen = watch_chosen_label(row) or ""
         state = WATCH_STATE_LABELS.get(row.get("state"), row.get("state"))
         sheet.append(["見落としの疑い", row.get("title"), "・".join(row.get("location", {}).get("floors") or []),
                       f"{state}{'：' + chosen if chosen else ''}", amount, row.get("evidence")])

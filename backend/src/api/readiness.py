@@ -456,14 +456,24 @@ async def get_readiness(
     # --- 見落としの疑い（2026-11-12・計画の追記 9） ---
     # ソフトが正解を見ずに見つけた、読めていない・足りない所。止めない（確定前の確認の「確かめる項目」）。
     # 見張りの一覧で、部材を足すか答える。合計は確定前の確認と同じ結果（同じ呼び出しの中で 1 回だけ作る）
-    totals = (scope.get("watch") or {}).get("totals") or {}
-    if totals.get("unresolved"):
-        unknown = f"・量の分からない疑い {totals['unresolved_unknown']} 件" if totals.get("unresolved_unknown") else ""
+    watch = scope.get("watch") or {}
+    totals = watch.get("totals") or {}
+    if watch.get("error"):
+        items.append({
+            "key": "watch_suspicions", "level": "warning", "label_ja": "見落としの疑いを確かめられませんでした",
+            "count": None, "hint_ja": "見張りの処理に失敗しました。数量は変わりません。開発に知らせてください",
+            "totals": totals,
+        })
+    elif totals.get("unresolved"):
+        parts = []
+        if totals.get("unresolved_high_m2"):
+            parts.append(f"不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡")
+        if totals.get("unresolved_unknown"):
+            parts.append(f"量の分からない疑い {totals['unresolved_unknown']} 件")
         items.append({
             "key": "watch_suspicions", "level": "warning", "label_ja": f"見落としの疑い {totals['unresolved']} 件",
             "count": totals["unresolved"],
-            "hint_ja": (f"不足の見込み 約 {totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡"
-                        f"{unknown}。見落としの疑いの一覧で、部材を足すか答えてください"),
+            "hint_ja": "・".join(parts) + "。見落としの疑いの一覧で、部材を足すか答えてください",
             "totals": totals,
         })
     else:
@@ -475,7 +485,8 @@ async def get_readiness(
         })
 
     if scope["issues"]:
-        first = scope["issues"][0]
+        # 見落としの疑いは上の項目で出しているので、ほかの確認があれば先頭にはそちらを出す
+        first = next((i for i in scope["issues"] if i["code"] != "WATCH_SUSPICIONS_UNRESOLVED"), scope["issues"][0])
         add("calculation_scope", "warning",
             f"確定前の確認 {len(scope['issues'])} 件（未解決 {scope['summary']['blockers']} 件）",
             len(scope["issues"]), f"{first['message_ja']}。{first['hint_ja']}。承認画面で対象を確認してください")

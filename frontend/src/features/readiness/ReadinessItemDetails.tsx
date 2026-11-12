@@ -170,7 +170,7 @@ export function CalculationSettingsSummary({ item, onOpen }: { item?: ReadinessI
 }
 
 /** 見落としの疑い（2026-11-12）。見込みの合計を出し、疑いの画面を開く */
-export function WatchSuspicionsSummary({ item, onOpen }: { item: ReadinessItem; onOpen?: () => void }) {
+export function WatchSuspicionsSummary({ item, onClose }: { item: ReadinessItem; onClose?: () => void }) {
     const setWatchOpen = useProjectStore(s => s.setWatchOpen);
     const totals = item.totals;
     if (!totals || totals.count === 0) return null;
@@ -182,7 +182,7 @@ export function WatchSuspicionsSummary({ item, onOpen }: { item: ReadinessItem; 
             </p>
             <button
                 type="button"
-                onClick={() => { onOpen?.(); setWatchOpen(true); }}
+                onClick={() => { onClose?.(); setWatchOpen(true); }}
                 className="mt-1.5 rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800"
             >
                 見落としの疑いを開く
@@ -191,11 +191,17 @@ export function WatchSuspicionsSummary({ item, onOpen }: { item: ReadinessItem; 
     );
 }
 
-/** 一覧や操作を持つ項目だけ中身を出す。それ以外は何も出さない */
-export function ReadinessItemDetails({ item, onOpenSettings }: { item: ReadinessItem; onOpenSettings?: () => void }) {
+/**
+ * 一覧や操作を持つ項目だけ中身を出す。それ以外は何も出さない。
+ * onOpenSettings は「積算の設定を開く」を押した時、onClose は別の画面（見落としの疑い）を開く前に、
+ * 置き場（チップの詳細）を閉じる時に呼ぶ。次の一手は閉じる物が無いので onClose を渡さない
+ */
+export function ReadinessItemDetails({ item, onOpenSettings, onClose }: {
+    item: ReadinessItem; onOpenSettings?: () => void; onClose?: () => void;
+}) {
     switch (item.key) {
         case 'watch_suspicions':
-            return <WatchSuspicionsSummary item={item} onOpen={onOpenSettings} />;
+            return <WatchSuspicionsSummary item={item} onClose={onClose} />;
         case 'base_slab_candidates':
             return <BaseSlabCandidateList candidates={item.members ?? []} />;
         case 'floors_share_elevation':

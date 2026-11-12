@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy import text
@@ -21,6 +22,7 @@ _MEMBERS = text("""
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
 _FLOORS = text("SELECT id::text AS id, name, elevation FROM floors WHERE project_id = :pid")
+logger = logging.getLogger(__name__)
 
 
 async def load_inputs(db: AsyncSession, project_id) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -36,13 +38,24 @@ async def load_inputs(db: AsyncSession, project_id) -> tuple[list[dict[str, Any]
 
 
 async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
-    """案件の見張りの結果（疑い・確かめた項目・合計・見積条件の文）"""
-    members, floors = await load_inputs(db, project.id)
+    """案件の見張りの結果（疑い・確かめた項目・合計・見積条件の文）。
+
+    見張りが失敗しても、積算準備・承認・帳票は止めない。失敗は error と確かめた項目に残す（黙って捨てない）
+    """
     settings = project.settings or {}
     thresholds = thresholds_from(settings)
-    from src.services.unplaced_labels import saved_dismissed
+    members, floors = await load_inputs(db, project.id)
+    try:
+        from src.services.unplaced_labels import saved_dismissed
 
-    found, discard_checks, explained, notes = discard_findings(
-        saved_entries(settings), floors, members, saved_dismissed(settings))
-    coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes)
-    return summarize(coverage + found, coverage_checks + discard_checks, settings, thresholds)
+        found, discard_checks, explained, notes = discard_findings(
+            saved_entries(settings), floors, members, saved_dismissed(settings))
+        coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes)
+        return summarize(coverage + found, coverage_checks + discard_checks, settings, thresholds)
+    except Exception as exc:  # noqa: BLE001 — 見張りの不具合で業務の画面と帳票を止めない
+        logger.exception("見張りを流せませんでした: project=%s", project.id)
+        result = summarize([], [dict(watch="watch", label="見張り", target="案件全体", result="skipped",
+                                     detail=f"見張りを流せませんでした（{type(exc).__name__}）。開発に知らせてください")],
+                           settings, thresholds)
+        result["error"] = type(exc).__name__
+        return result

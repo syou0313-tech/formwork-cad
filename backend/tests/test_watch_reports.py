@@ -35,14 +35,19 @@ def _watch(unresolved=1, conditions=()):
 
 
 def test_unresolved_suspicions_make_the_report_a_draft_without_renaming_the_total():
-    data = {"completion": {"status": "complete"}, "report_status": "approved", "watch": _watch()}
+    data = {"completion": {"status": "complete"}, "report_status": "draft", "watch": _watch()}
     notice = report_notice(data)
     assert notice["is_draft"] and notice["label"] == "未確定" and not notice["is_partial"]
     assert notice["quantity_label"] == "合計"
     assert "見落としの疑い 1件" in notice["notice"] and "約150〜173㎡" in notice["notice"]
-    settled = report_notice({**data, "watch": _watch(unresolved=0)})
-    assert not settled["is_draft"] and "見落とし" not in settled["notice"]
-    assert not report_notice({**data, "watch": None})["is_draft"]
+    assert "見落とし" not in report_notice({**data, "watch": _watch(unresolved=0)})["notice"]
+    # 承認（確定）済みの帳票は、見張りを未確定の理由にしない（承認の後は答えられず、戻れなくなるため）
+    approved = report_notice({**data, "report_status": "approved"})
+    assert not approved["is_draft"] and approved["label"] == "承認済み" and "見落とし" not in approved["notice"]
+    unknown_only = _watch()
+    unknown_only["totals"].update(unresolved_low_m2=0, unresolved_high_m2=0, unresolved_unknown=1)
+    text = report_notice({**data, "watch": unknown_only})["notice"]
+    assert "量の分からない疑い 1件" in text and "0〜0" not in text
 
 
 def test_conditions_lines_and_sheet():
@@ -79,6 +84,11 @@ async def _project(db, organization, user):
                                       depth=SPAN, height=0.15, pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN,
                                       pos_z=-0.075, formwork_area=28.8, formwork_area_sfcgal=28.8,
                                       concrete_volume=5.4))
+    for name, _ in LEVELS:   # 床を受ける大梁（天端が階の高さ）。梁も床板も無い高さは比べないため
+        for j in range(3):
+            members.append(Member(id=uuid4(), floor_id=floors[name].id, name="G1", type="GIR", width=3 * SPAN,
+                                  depth=0.4, height=0.7, pos_x=1.5 * SPAN, pos_y=j * SPAN, pos_z=-0.35, formwork_area=20.0, formwork_area_sfcgal=20.0,
+                                  concrete_volume=5.04))
     db.add_all(members)
     await db.commit()
     return project
