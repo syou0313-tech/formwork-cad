@@ -76,16 +76,14 @@ _KIND = {"COL": "column", "GIR": "beam", "BEM": "beam", "WAL": "wall",
 #   「壁と床板の接続」を底盤（'base'）に当てない（1.0㎡ の判定へ）。孤立した直方体の照合は隣を空で呼ぶので通らない。
 #   仕様書 formwork_calculation_explanation.md は 2.3b の底盤の 2 項だけ。孤立した直方体の照合の結果は変わらない。
 #   記録: docs/verification/completion-condition-1/README.md
-# 2026-11-12（計画の追記 7 の確認 H・接続を見る押し出し）calculation_constants.py・estimation_service.py と仕様書を見直して更新:
-#   calculation_constants は CONTACT_PROBE_M（0.00025）を足しただけ（ほかの値・関数は変えていない）。
-#   estimation_service は _CONTACT_NUDGE を 0.001 から CONTACT_PROBE_M にした 1 か所と import の 1 行だけ。A の
-#   _side_contacts・_bottom_contact が、相手の箱を面の外 0.25mm で見る（B の fast_contact_area と同じ値）。積算式の関数
-#   （_calc_*）は 1 文字も変わっていない。この照合は孤立した直方体（隣を空で呼ぶ）なので結果は変わらない。
-#   仕様書 formwork_calculation_explanation.md は 2.3 の 2 項（床の外形の帯の条件・接しているかの見方）を足しただけ。
-#   記録: docs/verification/completion-condition-1/README.md
+# 2026-11-12（計画の追記 7 の確認 H・接続を見る押し出し）calculation_constants.py と仕様書を見直して更新:
+#   calculation_constants は CONTACT_PROBE_M（0.00025・幾何 B の接続の押し出し）とその説明を足しただけ（ほかの値・関数は
+#   変えていない）。estimation_service（積算式 A）は変えていない（レビューの指摘で、A の押し出しは 1mm のままにした）。
+#   この照合の結果は変わらない。仕様書 formwork_calculation_explanation.md は 2.3 の 2 項（床の外形の帯の条件・接しているかの
+#   見方）を足しただけ。記録: docs/verification/completion-condition-1/README.md
 _CODE = {
-    "services/estimation_service.py": "810ed3d08707b97219433397c47152ee451c73a3458bc643820ecb6d9ffece46",
-    "services/calculation_constants.py": "0c449f0e1acb5b753b4faecaab1a71395d6965e34d9f23d815180a2ee9d46729",
+    "services/estimation_service.py": "f45cfb4c24da3071361d6fccc65d0b448f530de8733bd52cb1097826645135f4",
+    "services/calculation_constants.py": "dc0d5d4bd8050a03f81cafb86e9bd76dab2e2f1de41c937aac1c1d3c8a86081d",
     "services/bottom_formwork.py": "20202b15aeb4597685e5cb45276a451493f7dd262d85494d36fb48aa289b8788",
     "services/formwork_result.py": "52832dbfd1ea9c20b6ef6e6f1aac0c90bd455add5db5a94290f569909eb1d883",
     "utils/jis_round.py": "8a433068c393a28bfcb98a00cfd4fe77d4d0aef9c12a135e35cf958a4047537c",
@@ -95,7 +93,7 @@ RULE_DOCUMENTS = [
      "sha256": "66950ebff78f31ffacb4f22e37460a35eb4c4fd33cf764f36bb0e1eb12456f4b",
      "url": "https://www.mlit.go.jp/common/001178206.pdf"},
     {"path": "docs/formwork_calculation_explanation.md",
-     "sha256": "3ea7f3c4aa6c7dfd25983baa94008a4889809404952553c58f0364d4236adcea"},
+     "sha256": "63b944abf1a3a4f47fac04b6dd9810d68ec8c3cc685d476d48e68c2be8937b6b"},
     {"path": "docs/bottom-formwork-area.md",
      "sha256": "19749546fc9e0145c2aa73dff7b13e63470b7097051a36d745f7b05fd862f71d"},
 ]

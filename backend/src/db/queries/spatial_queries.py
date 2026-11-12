@@ -2407,6 +2407,8 @@ mlit_verified_contacts AS MATERIALIZED (
                           AND e.solid_geometry IS NOT NULL
                           AND {cutter_dimensions_valid}
                           AND e.solid_geometry &&& c.beam_solid
+            -- 箱の形の部材だけ（外接の箱で除くので、L 字・斜めの部材で除き過ぎない。箱でない部材は今までどおり除かない）
+            JOIN box_flags eb ON eb.id=e.id AND eb.is_box
             JOIN floors fe ON fe.id=e.floor_id
             WHERE c.shared_region IS NULL
               AND s.id=c.slab_id
@@ -2420,8 +2422,10 @@ mlit_verified_contacts AS MATERIALIZED (
         ) cut
     ) outline ON true
     -- 床板が梁の面に届いていない組（外形の帯が先の部材で全部除かれた組）は梁と床板の接続ではないので外す。
-    -- 残すと verified が偽になって「判定不能」に落ちる。外せば、その床板は 1.0㎡ の判定の接続として扱う
-    WHERE c.shared_region IS NOT NULL OR ST_Area(outline.region) > 0
+    -- 残すと verified が偽になって「判定不能」に落ちる。外せば、その床板は 1.0㎡ の判定の接続として扱う。
+    -- 梁の面に開口がある・不整形の組（supported が偽）は、帯を信用できないので今までどおり残す（判定不能の知らせ）。
+    -- 浮動小数点の極小の残り（1e-9㎡ 以下）は 0 とみる
+    WHERE c.shared_region IS NOT NULL OR NOT c.supported OR ST_Area(outline.region) > 1e-9
 )
 SELECT
     sf.id AS member_id,

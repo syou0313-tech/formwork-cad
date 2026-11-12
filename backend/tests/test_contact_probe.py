@@ -6,8 +6,8 @@
   0.5mm の重なり・すき間を取り違えない
 - 相手が面を 0.5mm 越えて重なる時も接続。2026-11-12 まで押し出しが 1mm で、0.5mm の重なりを接続として拾わず、
   重なった相手の薄い部分の面と同じ位置の型枠を 2 回数えていた（岐阜薬科大学の照合で 5 部材）
-- 積算式 A（estimation_service._side_contacts・_bottom_contact）と幾何 B（fast_contact_area・safe_contact_area・
-  壁の接触の帯）が同じ値を使う
+- 幾何 B の接続の判定（fast_contact_area・safe_contact_area・safe_planar_contact_area・壁の接触の帯）が同じ値を使う。
+  積算式 A は座標を格子にそろえずに見る比べるための値なので 1mm のまま（第 2 版の一覧・計画の追記 7 のレビューの指摘）
 
 期待値は矩形の独立の手計算（製品のコードを使わない）:
   梁 GIR 2.0(x)×0.3(y)×0.6(z)、中心 (1, 0, 0.3) → x 0..2 / y -0.15..0.15 / z 0..0.6
@@ -26,35 +26,11 @@ from src.db.models import Floor, Member, Project
 from src.db.queries import spatial_queries as sq
 from src.services.calculation_constants import CONTACT_PROBE_M
 from src.services.calculation_constants import CalculationMode
-from src.services.estimation_service import _bottom_contact, _side_contacts
 from src.services.spatial_calculation_service_v2 import SpatialCalculationServiceV2 as Spatial
-
-BEAM = (0.0, 2.0, -0.15, 0.15, 0.0, 0.6)
-OVERLAP = (0.0, 2.0, -0.1495, 0.1505, 0.0, 0.6)
-TOUCHING = (0.0, 2.0, 0.15, 0.45, 0.0, 0.6)
-GAP = (0.0, 2.0, 0.1505, 0.4505, 0.0, 0.6)
-
 
 def test_probe_is_half_of_the_coordinate_grid():
     """押し出しは座標の格子 0.5mm の半分。0 と 0.5mm の間にあるので、どちらとも取り違えない"""
     assert CONTACT_PROBE_M == pytest.approx(0.0005 / 2)
-
-
-class TestFormulaA:
-    def test_side_contact_sees_half_millimetre_overlap(self):
-        assert ("Y", "+") in _side_contacts(BEAM, OVERLAP)
-
-    def test_side_contact_sees_touching_face(self):
-        assert ("Y", "+") in _side_contacts(BEAM, TOUCHING)
-
-    def test_side_contact_ignores_half_millimetre_gap(self):
-        assert ("Y", "+") not in _side_contacts(BEAM, GAP)
-
-    def test_bottom_contact_sees_overlap_and_ignores_gap(self):
-        below_overlap = (0.0, 2.0, -0.15, 0.15, -1.0, 0.0005)   # 下の部材が底を 0.5mm 越えて重なる
-        below_gap = (0.0, 2.0, -0.15, 0.15, -1.0, -0.0005)      # 0.5mm のすき間
-        assert _bottom_contact(BEAM, below_overlap) is not None
-        assert _bottom_contact(BEAM, below_gap) is None
 
 
 @pytest.fixture
