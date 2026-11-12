@@ -1,0 +1,36 @@
+{
+ "started_at_utc": "2026-11-12T01:03:25.372492+00:00",
+ "label": "f2-final",
+ "git_head": "b1b7442091822789366375d874831373427b4a09",
+ "git_branch": "feat/base-slab-order",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "fd7a7a7977a1ca593ec0ff4b0cafdfb6cd0b661839defa6891bd19fb3873c491",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 1,
+ "seconds": 157.0,
+ "alembic_ran": true,
+ "summary_line": "====== 1 failed, 435 passed, 17 skipped, 2 warnings in 147.82s (0:02:27) =======",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "1",
+   "skipped": "17",
+   "tests": "453",
+   "time": "147.812",
+   "timestamp": "2026-11-12T01:03:41.442912+00:00",
+   "hostname": "9bb24a2ac239"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-12T01:06:13.784747+00:00"
+}

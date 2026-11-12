@@ -65,7 +65,7 @@ async def _from_rows(rows, mode=CalculationMode.STANDARD):
 
 def _row(mid, other, index, area, contact, plane="y:max", kind="WAL"):
     return SimpleNamespace(member_id=mid, member_type=kind, face_idx=index, face_kind="side",
-                           face_area=area, other_id=other, other_type="COL", contact_area=contact,
+                           face_area=area, other_id=other, other_type="COL", other_order_kind="COL", contact_area=contact,
                            contact_method="sfcgal", contact_plane=plane)
 
 

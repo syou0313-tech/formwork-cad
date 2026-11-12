@@ -381,9 +381,10 @@ def preflight(arguments):
                "比べた直す前の版と、今の公開の版の backend が違う")
         expect(recorded.get("dump_sha256") == REGRESSION_DUMP_SHA256, "比べに使った退避が想定と違う")
         compared = regression.get("new_commit")
+        # 比べた後の変更は試験だけなら構わない（数量を出すコードは同じ）
         expect(bool(compared) and not git("diff", "--name-only", f"{compared}..{facts['feature_head']}",
-                                          "--", "backend").splitlines(),
-               "比べた後に backend が変わっている")
+                                          "--", "backend", ":(exclude)backend/tests").splitlines(),
+               "比べた後に backend（試験を除く）が変わっている")
         expect(regression.get("changed_members") == 0 and regression.get("all_completed") is True,
                "直す前と後で再計算の値が変わる部材がある（または計算が終わらない案件がある）")
     else:

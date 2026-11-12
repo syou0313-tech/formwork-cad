@@ -107,7 +107,8 @@ def test_invalid_saved_bottom_is_rejected():
 async def test_geometry_bottom_contact_threshold_and_opening_clamp(contact, opening, expected, total):
     mid = uuid4()
     face = SimpleNamespace(member_id=mid, member_type='SLB', face_idx=1, face_kind='bottom',
-                           face_area=10, other_id=uuid4(), other_type='COL', contact_area=contact)
+                           face_area=10, other_id=uuid4(), other_type='COL', other_order_kind='COL',
+                           contact_area=contact)
     side = SimpleNamespace(member_id=mid, member_type='SLB', face_idx=2, face_kind='side',
                            face_area=5, other_id=None)
     db = MagicMock()

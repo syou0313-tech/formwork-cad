@@ -16,7 +16,8 @@ from src.services.spatial_calculation_service_v2 import SpatialCalculationServic
 async def test_general_contact_display_boundary(area, deducted, mode):
     mid = uuid4()
     face = SimpleNamespace(member_id=mid, member_type="WAL", face_idx=1, face_kind="side",
-                           face_area=5, other_id=uuid4(), other_type="COL", contact_area=area)
+                           face_area=5, other_id=uuid4(), other_type="COL", other_order_kind="COL",
+                           contact_area=area)
     db = MagicMock()
     db.commit = AsyncMock()
 
