@@ -16,10 +16,13 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
-import { watchApi, type WatchCheck, type WatchResult, type WatchSuspicion } from '@/services/api';
+import { spatialCalcApi, watchApi, type WatchCheck, type WatchResult, type WatchSuspicion } from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
+export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
+const POLL_MS = 2000;
+const POLL_LIMIT = 300; // 10 分（大きな図面一式でも数分で終わる）
 
 const STATE_LABELS: Record<WatchSuspicion['state'], string> = {
     unanswered: '未回答', stale: '答え直し（部材や図面が変わりました）', auto: '推奨で進めた', notified: '知らせ',
@@ -80,6 +83,33 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
     const approved = raw?.status === 'approved';
     const readOnly = approved || refused;
+    const [reading, setReading] = useState(false);
+
+    // 図面の文字を読む（AI を使わない・費用 0）。処理担当が読み終えたら、見張りを読み直す
+    const readWords = async () => {
+        if (readOnly || reading) return;
+        setReading(true);
+        setError(null);
+        try {
+            const { task_id: taskId } = await watchApi.readWords(projectId);
+            for (let i = 0; i < POLL_LIMIT && mounted.current; i += 1) {
+                await new Promise(resolve => setTimeout(resolve, POLL_MS));
+                const task = await spatialCalcApi.getTaskStatus(taskId);
+                if (task.status === 'COMPLETED' || task.status === 'FAILED') {
+                    if (task.status === 'FAILED') throw new Error(task.error || '図面の文字を読めませんでした');
+                    break;
+                }
+            }
+            if (!mounted.current) return;
+            await load();
+            bumpReadiness();
+            toast.success(WORDS_READ);
+        } catch (e) {
+            if (mounted.current) setError(formatApiError(e, '図面の文字を読めませんでした'));
+        } finally {
+            if (mounted.current) setReading(false);
+        }
+    };
 
     const answer = async (row: WatchSuspicion, value: string | null) => {
         if (readOnly || busyKey) return;
@@ -178,6 +208,23 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                     {totals.unresolved ? `・約 ${Math.round(totals.unresolved_low_m2).toLocaleString('ja-JP')}〜${Math.round(totals.unresolved_high_m2).toLocaleString('ja-JP')}㎡` : ''}
                                     （帳票は {totals.unresolved ? '未確定' : '見張りの分は確定'}）
                                 </p>
+                            </div>
+                        )}
+                        {data?.words && data.words.drawings > 0 && (
+                            <div className="mb-3 flex items-center gap-2 rounded border border-gray-700 bg-black/20 p-2 text-xs"
+                                data-testid="watch-words">
+                                <p className="min-w-0 flex-1 leading-snug">
+                                    図面の文字の手がかり: 読んだ図面 {data.words.read} 件
+                                    {data.words.unread ? `・未読 ${data.words.unread} 件` : ''}
+                                    {data.words.failed ? `・読めなかった図面 ${data.words.failed} 件` : ''}
+                                    {data.words.unreadable_pages ? `・文字の無い頁 ${data.words.unreadable_pages} 頁` : ''}
+                                </p>
+                                {(data.words.unread > 0 || data.words.failed > 0) && (
+                                    <button type="button" onClick={() => void readWords()} disabled={readOnly || reading || busyKey !== null}
+                                        className="shrink-0 rounded border border-sky-700 bg-sky-950/50 px-2 py-1 text-sky-100 hover:bg-sky-900 disabled:opacity-50">
+                                        {reading ? '読んでいます…' : '図面の文字を読む（AI は使いません）'}
+                                    </button>
+                                )}
                             </div>
                         )}
                         <h3 className="mb-2 text-sm font-bold">確かめた項目</h3>

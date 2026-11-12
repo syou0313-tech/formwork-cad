@@ -68,8 +68,10 @@ def test_handled_conventions_point_at_code_and_tests():
 
 
 def test_unhandled_conventions_are_marked_and_have_no_code():
-    """扱いが無い描き方（見張りの計画で見張りか質問を付ける）は、見分ける所を持たない"""
+    """扱いが無い描き方（見張りか質問をまだ付けていない）は、見分ける所を持たない。
+
+    2026-11-12 の見張りの段 2 で 14 を扱いありにして、扱い無しは 0 件になった（それでよい）。
+    新しく分かった描き方は、扱いが付くまで扱い無し（見分ける所も試験も空）で足す"""
     unhandled = [item for item in CONVENTIONS if not item.handled]
-    assert unhandled, "扱い無しの描き方が 0 件になったら、この試験の前提を見直す"
     assert all(not item.code and not item.tests for item in unhandled)
 

@@ -64,6 +64,8 @@ FAST_SAFE = (
     "backend/src/services/export_notice.py", "backend/src/services/export_service.py",
     "backend/src/services/mlit_export_service.py", "backend/src/services/internal_breakdown_export_service.py",
     "backend/src/services/audit_report_service.py", "backend/src/api/export.py", "backend/src/core/error_codes.py",
+    # 図面の文字の手がかりを読む処理（段 2）。案件の設定 drawing_words だけを書き、数量の列は書き換えない
+    "backend/src/tasks/watch_tasks.py",
 )
 CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
                "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}
@@ -222,7 +224,101 @@ def prepare(meta):
             target.chmod(0o600)
             copied.append(str(target))
         assert sha256(target) == answer["sha256"], f"{case['id']}: 棚の正解の sha256 が違う"
+    for case in meta["cases"]:
+        if case.get("drawings"):
+            copied += prepare_drawings(meta, case)
     print(json.dumps({"shelf": str(SHELF), "copied": copied}, ensure_ascii=False, indent=1))
+
+
+def dump_drawings(dump_path, project):
+    """案件の写し（pg_dump）の drawings の行のうち、その案件のもの: [(id, 置き場の道, 中身の指紋)]"""
+    rows, columns, inside = [], None, False
+    with gzip.open(dump_path, "rt", encoding="utf-8") as handle:
+        for line in handle:
+            if line.startswith("COPY public.drawings "):
+                columns = [c.strip() for c in line[line.index("(") + 1:line.index(")")].split(",")]
+                inside = True
+                continue
+            if inside:
+                if line.startswith("\\."):
+                    break
+                values = dict(zip(columns, line.rstrip("\n").split("\t")))
+                if values.get("project_id") == project:
+                    sha = values.get("content_sha256")
+                    rows.append((values["id"], values["path"], None if sha in (None, "\\N") else sha))
+    return rows
+
+
+def prepare_drawings(meta, case):
+    """案件の図面の写しを棚へ（非公開）。置き場の中の道（/app/uploads の下）を保って置き、指紋の一覧を残す。
+
+    match が "path" なら元の置き場の同じ道から、"sha256" なら元の置き場の中の、中身の指紋が同じファイルから写す
+    """
+    spec = case["drawings"]
+    folder = private_dir(SHELF / "drawings" / case["id"])
+    manifest_path = folder / "manifest.json"
+    if manifest_path.exists():
+        return []
+    source = Path(spec["source"])
+    by_sha = {}
+    if spec["match"] == "sha256":
+        by_sha = {sha256(path): path for path in source.rglob("*") if path.is_file()}
+    manifest, copied = {}, []
+    for drawing_id, path, sha in dump_drawings(input_dump(meta, case), case["project"]):
+        relative = Path(path).relative_to("/app/uploads")
+        origin = by_sha.get(sha) if spec["match"] == "sha256" else source / relative
+        if origin is None or not origin.exists():
+            manifest[str(relative)] = None   # 元が無い図面は「読めなかった図面」になる（棚で確かめる）
+            continue
+        target = folder / "files" / relative
+        private_dir(target.parent)
+        shutil.copyfile(origin, target)
+        target.chmod(0o600)
+        manifest[str(relative)] = sha256(target)
+        copied.append(str(target))
+    write_private(manifest_path, manifest)
+    return copied
+
+
+def stage_drawings(case, scratch):
+    """棚の図面の写しを、この流しの作業場所へ写して渡す（処理担当が書き換えても棚の写しは変わらない）"""
+    if not case.get("drawings"):
+        return None
+    folder = SHELF / "drawings" / case["id"]
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.exists():
+        raise SystemExit(f"{case['id']}: 棚に図面の写しが無い。先に prepare を流す")
+    manifest = json.loads(manifest_path.read_text())
+    uploads = private_dir(scratch / "uploads")
+    for relative, digest in manifest.items():
+        if digest is None:
+            continue
+        origin = folder / "files" / relative
+        assert sha256(origin) == digest, f"{case['id']}: 棚の図面の写しの sha256 が違う（{relative}）"
+        target = uploads / relative
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        shutil.copyfile(origin, target)
+    return uploads
+
+
+def read_words(url, token, pid):
+    """製品の流れ（HTTP → 処理担当）で図面の文字の手がかりを読ませ、終わるまで待つ（AI を使わない）"""
+    status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/read-words", timeout=60)
+    if status == 404:
+        return dict(note="図面の文字を読む入口が無い版")
+    assert status == 202, f"図面の文字を読む処理を頼めない: {status} {body[:300]}"
+    task_id = json.loads(body)["task_id"]
+    started = time.monotonic()
+    while time.monotonic() - started < 1800:
+        status, body = E.call(url, token, "GET", f"/api/spatial-calc/tasks/{task_id}", timeout=60)
+        task = json.loads(body)
+        if task["status"] in ("COMPLETED", "FAILED"):
+            result = task.get("result") or {}
+            return dict(status=task["status"], seconds=round(time.monotonic() - started, 1),
+                        drawings=result.get("drawings"), failed=result.get("failed"), pages=result.get("pages"),
+                        message=result.get("message"))
+        time.sleep(2)
+    raise RuntimeError("図面の文字を読む処理が 30 分で終わらない")
 
 
 def input_dump(meta, case):
@@ -524,6 +620,7 @@ def run_case(meta, case, fast, commit, stamp, note):
     dump = Path(snapshot["path"]) if fast else input_dump(meta, case)
     private_dir(scratch)
     configure(case, dump, scratch)
+    E.UPLOADS = stage_drawings(case, scratch)
     record = dict(case=case["id"], mode="fast" if fast else "full", commit=commit, note=note, case_digest=digest,
                   started_at_utc=now(),
                   dump_sha256=snapshot["sha256"] if fast else meta["dumps"][case["dump"]]["sha256"])
@@ -553,6 +650,8 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["handcalc"] = dict(cached=cached, seconds=hand.get("seconds"), sha256=HC_SHA256)
         members, detail["members"] = compare_members(rows, hand)
         answer = compare_answer(case, url, token, pid, members["product_total"]) if case.get("bill") else None
+        if case.get("drawings"):
+            record["words"] = read_words(url, token, pid)
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -573,6 +672,7 @@ def run_case(meta, case, fast, commit, stamp, note):
             shutil.copyfile(log, target)
             target.chmod(0o600)
         shutil.rmtree(scratch, ignore_errors=True)
+        E.UPLOADS = None
     record["seconds"] = round(time.monotonic() - started, 1)
     record["finished_at_utc"] = now()
     write_private(SHELF / "runs" / stamp / f"{case['id']}.json", dict(record, detail=detail))

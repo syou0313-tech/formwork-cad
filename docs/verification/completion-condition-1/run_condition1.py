@@ -158,11 +158,18 @@ def source_digest(folder):
     return digest.hexdigest(), len(paths)
 
 
+# 図面の写しの置き場（答えの棚が図面の文字を読ませる時だけ、作業場所の中の写しを渡す・2026-11-12 見張りの段 2）。
+# None なら、これまでどおり空の tmpfs
+UPLOADS = None
+
+
 def base(cpus):
+    uploads = (["--mount", f"type=bind,source={UPLOADS},target=/app/uploads"] if UPLOADS
+               else ["--tmpfs", f"/app/uploads:uid={os.getuid()},gid={os.getgid()},mode=700"])
     args = ["docker", "run", "--pull", "never", "--network", NET, "--cpus", cpus,
             "--user", f"{os.getuid()}:{os.getgid()}", "--read-only", "--tmpfs", "/tmp",
             "--mount", f"type=bind,source={SCRATCH / 'src' / 'backend'},target=/app,readonly",
-            "--tmpfs", f"/app/uploads:uid={os.getuid()},gid={os.getgid()},mode=700", "-w", "/app"]
+            *uploads, "-w", "/app"]
     for item in [f"DATABASE_URL=postgresql://postgres:synthetic-only@{N['db']}:5432/{DB_NAME}",
                  f"REDIS_URL=redis://{N['redis']}:6379/0", "DEBUG=true", "CORS_ORIGINS=http://localhost:3800",
                  "JWT_SECRET_KEY=synthetic-c1-only-not-a-secret", "ACCESS_TOKEN_EXPIRE_MINUTES=600",

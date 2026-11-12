@@ -46,6 +46,17 @@ async def _project(db, organization, user, *, first_floor_slabs=False, settings=
         for j in range(3):
             members.append(Member(id=uuid4(), floor_id=floors[name].id, name="G1", type="GIR", width=3 * SPAN,
                                   depth=0.4, height=0.7, pos_x=1.5 * SPAN, pos_y=j * SPAN, pos_z=-0.35))
+    # 有るはずの物（段 2）: 外周の壁（柱の間・梁の下まで）・階段・屋上のパラペット。そろった建物にしておく
+    for (name, z), (_, z_next) in zip(LEVELS, LEVELS[1:]):
+        h = z_next - z - 0.7
+        bays = [((i + 0.5) * SPAN, y, SPAN - 0.6, 0.2) for i in range(3) for y in (0, 2 * SPAN)]
+        bays += [(x, (j + 0.5) * SPAN, 0.2, SPAN - 0.6) for j in range(2) for x in (0, 3 * SPAN)]
+        members += [Member(id=uuid4(), floor_id=floors[name].id, name="W1", type="WAL", width=w, depth=d, height=h,
+                           pos_x=x, pos_y=y, pos_z=h / 2) for x, y, w, d in bays]
+        members.append(Member(id=uuid4(), floor_id=floors[name].id, name="ST", type="STR", width=1.2, depth=5.0,
+                              height=z_next - z, pos_x=3.0, pos_y=3.0, pos_z=(z_next - z) / 2))
+    members.append(Member(id=uuid4(), floor_id=floors["RF"].id, name="PA", type="PAR", width=3 * SPAN, depth=0.15,
+                          height=0.6, pos_x=1.5 * SPAN, pos_y=0.0, pos_z=0.3))
     db.add_all(members)
     await db.commit()
     return project
@@ -70,8 +81,9 @@ async def test_get_lists_the_missing_first_floor_and_changes_nothing(
     assert row["state"] == "unanswered" and row["fingerprint"] and row["recommended"] == "add"
     assert {o["value"] for o in row["options"]} == {"add", "void", "ground", "separate"}
     assert 0 < row["low_m2"] <= row["high_m2"]
-    assert {c["result"] for c in data["checks"]} == {"suspect", "ok"}
+    assert {c["result"] for c in data["checks"] if c["watch"] == "floor_coverage"} == {"suspect", "ok"}
     assert data["totals"]["unresolved"] == 1
+    assert data["words"] == {"drawings": 0, "read": 0, "unread": 0, "failed": 0, "unreadable_pages": 0}
     await async_db_session.refresh(project)
     assert not (project.settings or {}).get(SETTING_ANSWERS)
 
@@ -214,3 +226,61 @@ async def test_answers_of_vanished_suspicions_can_be_removed_and_are_tidied(
     assert response.status_code == 200, response.text
     await async_db_session.refresh(project)
     assert list(project.settings[SETTING_ANSWERS]) == ["threshold:small_m2"]
+
+
+async def test_read_words_dispatches_once_and_reuses_a_running_task(
+        client, async_db_session, test_organization, test_user, auth_cookies, monkeypatch):
+    """図面の文字を読む処理を頼む（AI を使わない）。待ち・実行中なら同じ処理を返す。頼めなければ 503 で行は失敗にする"""
+    from src.db.models import BackgroundTask, TaskStatus
+    from src.tasks import watch_tasks
+
+    sent = []
+    monkeypatch.setattr(watch_tasks.read_drawing_words_task, "apply_async",
+                        lambda args, task_id: sent.append((args, task_id)))
+    project = await _project(async_db_session, test_organization, test_user)
+    first = await client.post(_url(project, "/read-words"), cookies=auth_cookies)
+    assert first.status_code == 202, first.text
+    assert first.json()["started"] is True and len(sent) == 1 and sent[0][0][0] == str(project.id)
+    again = await client.post(_url(project, "/read-words"), cookies=auth_cookies)
+    assert again.status_code == 202 and again.json()["started"] is False
+    assert again.json()["task_id"] == first.json()["task_id"] and len(sent) == 1
+
+    def refuse(args, task_id):
+        raise RuntimeError("broker unavailable")
+
+    task = await async_db_session.get(BackgroundTask, __import__("uuid").UUID(first.json()["task_id"]))
+    task.status = TaskStatus.COMPLETED
+    await async_db_session.commit()
+    monkeypatch.setattr(watch_tasks.read_drawing_words_task, "apply_async", refuse)
+    failed = await client.post(_url(project, "/read-words"), cookies=auth_cookies)
+    assert failed.status_code == 503, failed.text
+    rows = (await async_db_session.execute(select(BackgroundTask).where(
+        BackgroundTask.name == f"watch-words-{project.id}").order_by(BackgroundTask.created_at))).scalars().all()
+    assert rows[-1].status == TaskStatus.FAILED
+
+
+async def test_read_words_records_cues_and_project_settings_update_cannot_touch_them(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """読んだ手がかりは案件の設定の保護するキーに残る（画面の古い写しで消えない）。見張りは手がかりで比べる"""
+    from src.db.models import Drawing
+    from src.services.watches.drawing_words import SETTING_WORDS, record_drawing
+
+    project = await _project(async_db_session, test_organization, test_user, first_floor_slabs=True)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=2, path="/nonexistent", content_sha256="abc",
+                      page_roles=[{"page": 1, "role": "FLOOR_PLAN", "title": "1階伏図", "floor_label": "1F"}])
+    async_db_session.add(drawing)
+    await async_db_session.commit()
+    await record_drawing(async_db_session, project.id, drawing.id, "abc",
+                         {"pages": {"2": {"cues": ["elevator"], "title": "2階伏図"}}, "unreadable": [1]})
+    await async_db_session.commit()
+    data = await _first(client, project, auth_cookies)
+    assert data["words"]["read"] == 1 and data["words"]["unreadable_pages"] == 1
+    assert "expected_elevator" in {row["kind"] for row in data["suspicions"]}
+    await async_db_session.refresh(project)
+    saved = project.settings[SETTING_WORDS]
+    for sent in ({SETTING_WORDS: {}}, {"safety_factor": 1.1}):
+        response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies, json={"settings": sent})
+        assert response.status_code == 200, response.text
+        await async_db_session.refresh(project)
+        assert project.settings[SETTING_WORDS] == saved, sent

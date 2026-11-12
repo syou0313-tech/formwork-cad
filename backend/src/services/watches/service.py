@@ -11,17 +11,26 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .core import summarize, thresholds_from
-from .floor_coverage import floor_coverage
+from .drawing_set import drawing_set
+from .drawing_words import cue_pages, current_records
+from .expected_items import expected_items
+from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
            m.pos_x, m.pos_y, m.pos_z, m.bottom_face_policy, m.is_locked,
-           m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume
+           m.formwork_area, m.formwork_area_sfcgal, m.concrete_volume,
+           m.location_type::text AS location_type, m.side_class, m.bottom_class, m.formwork_type::text AS formwork_type
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
 _FLOORS = text("SELECT id::text AS id, name, elevation FROM floors WHERE project_id = :pid")
+_DRAWINGS = text("""
+    SELECT id::text AS id, filename, page_count, content_sha256, page_roles
+    FROM drawings WHERE project_id = :pid ORDER BY created_at, id
+""")
+_SCHEDULES = text("SELECT count(*) FROM member_schedules WHERE project_id = :pid")
 logger = logging.getLogger(__name__)
 
 
@@ -48,10 +57,25 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
     try:
         from src.services.unplaced_labels import saved_dismissed
 
-        found, discard_checks, explained, notes = discard_findings(
-            saved_entries(settings), floors, members, saved_dismissed(settings))
-        coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes)
-        return summarize(coverage + found, coverage_checks + discard_checks, settings, thresholds)
+        drawings = [dict(row._mapping) for row in (await db.execute(_DRAWINGS, {"pid": project.id})).fetchall()]
+        schedules = int((await db.execute(_SCHEDULES, {"pid": project.id})).scalar() or 0)
+
+        discards = saved_entries(settings)
+        found, discard_checks, explained, notes = discard_findings(discards, floors, members, saved_dismissed(settings))
+        boxes, measured = measure_levels(members, floors, thresholds, explained)
+        coverage, coverage_checks = floor_coverage(members, floors, thresholds, explained, notes, (boxes, measured))
+        records, unread, failed = current_records(drawings, settings)
+        words_state = _words_state(drawings, records, unread, failed)
+        set_found, set_checks = drawing_set(drawings, floors, members, records, unread, schedules, boxes,
+                                            thresholds["slab_level_tolerance_m"])
+        # 図面の文字で比べる物は、図面を 1 件でも読んでいれば、読んだ分で比べる（全部未読なら比べない）
+        cues = cue_pages(records, drawings) if records else None
+        expected, expected_checks = expected_items(boxes, measured, members, thresholds, cues, discards, settings)
+        result = summarize(coverage + found + set_found + expected,
+                           coverage_checks + discard_checks + set_checks + expected_checks + words_state["checks"],
+                           settings, thresholds)
+        result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
+        return result
     except Exception as exc:  # noqa: BLE001 — 見張りの不具合で業務の画面と帳票を止めない
         logger.exception("見張りを流せませんでした: project=%s", project.id)
         result = summarize([], [dict(watch="watch", label="見張り", target="案件全体", result="skipped",
@@ -59,3 +83,22 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                            settings, thresholds)
         result["error"] = type(exc).__name__
         return result
+
+
+def _words_state(drawings: list[dict], records: dict, unread: list[dict], failed: list[dict]) -> dict[str, Any]:
+    """図面の文字の手がかりの読み具合（画面の「図面の文字を読む」の材料）"""
+    unreadable = sum(len(r.get("unreadable") or []) for r in records.values())
+    if not drawings:
+        checks: list[dict] = []
+    elif unread or failed:
+        checks = [dict(watch="drawing_words", label="図面の文字の手がかり", target=f"図面 {len(drawings)} 件",
+                       result="skipped",
+                       detail="、".join(x for x in (
+                           f"読んだ図面 {len(records)} 件" if records else "",
+                           f"未読の図面 {len(unread)} 件（「図面の文字を読む」で読めます。AI は使いません）" if unread else "",
+                           f"読めなかった図面 {len(failed)} 件（{failed[0]['error']}）" if failed else "") if x))]
+    else:
+        checks = [dict(watch="drawing_words", label="図面の文字の手がかり", target=f"図面 {len(drawings)} 件", result="ok",
+                       detail=f"全部読んだ" + (f"（文字の無い頁 {unreadable} 頁は手がかりを探せない）" if unreadable else ""))]
+    return {"drawings": len(drawings), "read": len(records), "unread": len(unread), "failed": len(failed),
+            "unreadable_pages": unreadable, "checks": checks}

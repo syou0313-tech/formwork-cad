@@ -73,7 +73,16 @@ async def upload_drawing(
         row = await DrawingService.save_upload(db, project_id, file.filename or "", content)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"message": f"図面「{row.filename}」を保管しました（全{row.page_count}頁）", **_row(row)}
+    response = {"message": f"図面「{row.filename}」を保管しました（全{row.page_count}頁）", **_row(row)}
+    # 図面の文字の手がかり（見張りの材料・AI を使わない）を読む処理を頼む。頼めなくても保管は成功のまま
+    # （見落としの疑いの画面に「未読の図面」と出て、そこから読み直せる）
+    try:
+        from src.services.watches.drawing_words import start_reading
+
+        await start_reading(db, project_id, org_id, [str(response["id"])])
+    except Exception:  # noqa: BLE001
+        logger.warning("図面の文字を読む処理を頼めませんでした: project=%s drawing=%s", project_id, response["id"])
+    return response
 
 
 @router.get("/projects/{project_id}/drawings")

@@ -136,16 +136,11 @@ def _on_footing(column: Box, footings: list[Box], tolerance: float) -> bool:
     return any(abs(f.z1 - column.z0) <= tolerance and f.plan.intersects(column.plan) for f in footings)
 
 
-def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str, float],
-                   explained: dict[str, float] | None = None,
-                   notes: dict[str, str] | None = None) -> tuple[list[Suspicion], list[dict]]:
-    """床の高さごとの疑いと、確かめた項目の一覧を返す。
+def measure_levels(members: list[dict], floors: list[dict], thresholds: dict[str, float],
+                   explained: dict[str, float] | None = None) -> tuple[list[Box], list[dict]]:
+    """床の高さごとの「床があるはずの範囲」（footprint・shapely の形）と、床板の覆い方。
 
-    members: 部材の行（id・floor_id・type・width・depth・height・pos_x・pos_y・pos_z・bottom_face_policy・adopted）。
-             削除済みは渡さない。
-    floors:  階の行（id・name・elevation）。
-    explained: 階ごとの、取込で吹抜などとして飛ばした区画の面積（覆う側に数える）。
-    notes:   階ごとの、取込の記録の根拠の文（疑いの根拠に足す）。
+    床の網羅と、有るはずの物（外周の長さ・屋上）が同じ範囲を使う。
     """
     t = thresholds
     tolerance = t["column_end_tolerance_m"]
@@ -214,10 +209,28 @@ def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str
                              columns=len(columns), walls=len(walls), floor_members=floor_members,
                              upper_members=upper_members,
                              ratio=(formwork_area / formwork_plan) if formwork_plan >= 1.0 else None,
-                             lowest_standing=False))
+                             lowest_standing=False, footprint=footprint, slabs=slabs))
     standing = [m for m in measured if m["area"] > 0]
     if standing:
         standing[0]["lowest_standing"] = True
+    return boxes, measured
+
+
+def floor_coverage(members: list[dict], floors: list[dict], thresholds: dict[str, float],
+                   explained: dict[str, float] | None = None,
+                   notes: dict[str, str] | None = None,
+                   measured_levels: tuple[list[Box], list[dict]] | None = None) -> tuple[list[Suspicion], list[dict]]:
+    """床の高さごとの疑いと、確かめた項目の一覧を返す。
+
+    members: 部材の行（id・floor_id・type・width・depth・height・pos_x・pos_y・pos_z・bottom_face_policy・adopted）。
+             削除済みは渡さない。
+    floors:  階の行（id・name・elevation）。
+    explained: 階ごとの、取込で吹抜などとして飛ばした区画の面積（覆う側に数える）。
+    notes:   階ごとの、取込の記録の根拠の文（疑いの根拠に足す）。
+    measured_levels: measure_levels の結果（同じ入力で先に測ってあれば渡す。有るはずの物と同じ範囲を使う）。
+    """
+    t = thresholds
+    boxes, measured = measured_levels or measure_levels(members, floors, thresholds, explained)
 
     suspicions, checks = [], []
     for m in measured:

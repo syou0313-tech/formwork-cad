@@ -309,6 +309,14 @@ export interface WatchTotals {
     unresolved_high_m2: number;
     unresolved_unknown: number;
 }
+/** 図面の文字の手がかり（見張りの材料・AI を使わない）の読み具合 */
+export interface WatchWords {
+    drawings: number;
+    read: number;
+    unread: number;
+    failed: number;
+    unreadable_pages: number;
+}
 export interface WatchResult {
     version: string;
     suspicions: WatchSuspicion[];
@@ -316,6 +324,8 @@ export interface WatchResult {
     thresholds: Record<string, number>;
     totals: WatchTotals;
     conditions: string[];
+    /** 見張りが失敗した時は無い */
+    words?: WatchWords;
 }
 export interface WatchAnswer {
     key: string;
@@ -331,6 +341,11 @@ export const watchApi = {
     },
     answer: async (projectId: string, answers: WatchAnswer[]): Promise<WatchResult> => {
         const res = await api.put(`/api/projects/${projectId}/watch/answers`, { answers });
+        return res.data;
+    },
+    /** 図面の文字を読む処理を頼む（202・処理の番号）。待ち・実行中なら同じ番号が返る */
+    readWords: async (projectId: string): Promise<{ task_id: string; started: boolean; message: string }> => {
+        const res = await api.post(`/api/projects/${projectId}/watch/read-words`);
         return res.data;
     },
 };

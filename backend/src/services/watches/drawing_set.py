@@ -1,0 +1,198 @@
+"""図面のそろいの見張り（計画の追記 9 の段 2・2026-11-12）。
+
+取り込んだ図面だけでは、取り込まれていない図面はソフトから見えない（台帳 2: 岐阜は意匠図 約 128 頁を取り込まず、
+地上の壁・階段・パラペット・立上りが無いまま合計を出した）。頁の役割（page_roles）・図名・図面の文字の手がかり
+（drawing_words の図名と階の高さの注記）から、建物に要る図面がそろっているかを確かめる。量は出せないので「不明」。
+- 階ごと: 部材も伏図も無い階／図面の注記（「RFL=4FL+4,200」）にあるのに、階も伏図も無い階
+- 断面リスト: 柱・梁があるのに、断面リストの頁も読んだ符号の表も無い
+- 意匠図: 図名に意匠図（平面詳細図・矩計図・階段詳細図・立面図・展開図・建具・仕上など）が 1 頁も無い（描き方 14）
+図面を 1 件も取り込んでいない案件（手で入れた部材）は比べない。
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any
+
+from .core import Option, Suspicion, fingerprint_of
+from .drawing_words import pages_text
+
+KIND = "drawing_set"
+LABEL = "図面のそろい"
+ROLE_PLAN, ROLE_SCHEDULE = "FLOOR_PLAN", "SCHEDULE"
+# 意匠図の図名（構造図の「伏図」「軸組図」「リスト」「配筋」は入れない）
+ARCHITECTURAL_TITLE = re.compile(r"平面詳細|矩計|階段詳細|立面図|展開図|建具|仕上|天井伏|配置図|(?<!伏)平面図|断面詳細|外構|求積")
+FRAME_TYPES = ("COL", "GIR", "BEM")
+
+
+def normalize_floor(text: Any) -> str:
+    """階の名前・図名の階の表記をそろえる（"2階"・"2F"・"２Ｆ" → "2F"、"R階"・"屋上"・"RF" → "RF"）"""
+    value = unicodedata.normalize("NFKC", str(text or "")).strip().upper().replace(" ", "")
+    if value in ("屋上", "屋上階", "屋根", "R", "R階", "RFL"):
+        return "RF"
+    value = value.replace("階", "F").replace("FL", "F")
+    return value[:-1] if value.endswith("FF") else value
+
+
+def _titles(drawings: list[dict], records: dict[str, dict]) -> list[tuple[str, int, str]]:
+    """(図面の名前, 頁, 図名)。頁の役割の判定の図名と、図面の文字の手がかりの図名の両方"""
+    found: dict[tuple[str, int], str] = {}
+    for drawing in drawings:
+        name = str(drawing.get("filename") or "")
+        for entry in drawing.get("page_roles") or []:
+            if isinstance(entry, dict) and entry.get("title"):
+                found[(name, int(entry.get("page") or 0))] = str(entry["title"])
+        record = records.get(str(drawing["id"])) or {}
+        for page, entry in (record.get("pages") or {}).items():
+            if entry.get("title"):
+                found.setdefault((name, int(page)), str(entry["title"]))
+    return [(name, page, title) for (name, page), title in sorted(found.items())]
+
+
+def drawing_set(drawings: list[dict], floors: list[dict], members: list[dict], records: dict[str, dict],
+                unread: list[dict], schedules: int, boxes: list | None = None,
+                tolerance: float = 0.5) -> tuple[list[Suspicion], list[dict]]:
+    """図面のそろいの疑いと、確かめた項目の一覧。
+
+    boxes: 部材の箱（床の網羅の measure_levels の結果）。部材が 0 個の階でも、ほかの階の部材がその高さで立つ・終わる
+    （下の階の柱の上端と、その上の床板を下の階に入れた案件）なら、その階は部材で表されているとみなす。
+    """
+    checks: list[dict] = []
+    suspicions: list[Suspicion] = []
+    if not drawings:
+        checks.append(dict(watch=KIND, label=LABEL, target="図面", result="skipped",
+                           detail="図面を取り込んでいない案件（手で入れた部材）なので比べない"))
+        return suspicions, checks
+
+    roles = [(str(d.get("filename") or ""), entry) for d in drawings for entry in (d.get("page_roles") or [])
+             if isinstance(entry, dict)]
+    plan_floors = set()
+    for _name, entry in roles:
+        if entry.get("role") == ROLE_PLAN:
+            for label in [entry.get("floor_label"), *(entry.get("floor_labels") or [])]:
+                if label:
+                    plan_floors.add(normalize_floor(label))
+    titles = _titles(drawings, records)
+    for _name, _page, title in titles:
+        if "伏図" in title:
+            match = re.search(r"(基礎|R階|屋上|屋根|PH\d?階|B\d{1,2}階|\d{1,2}階)", unicodedata.normalize("NFKC", title))
+            if match:
+                plan_floors.add(normalize_floor(match.group(1)))
+    members_by_floor: dict[str, int] = {}
+    for m in members:
+        members_by_floor[str(m.get("floor_id"))] = members_by_floor.get(str(m.get("floor_id")), 0) + 1
+
+    # 1. 階ごと: 部材も伏図も無い階
+    floor_names = {normalize_floor(f.get("name")): f for f in floors}
+    for f in sorted(floors, key=lambda f: float(f.get("elevation") or 0.0)):
+        label = normalize_floor(f.get("name"))
+        target = f"{f.get('name')}"
+        if members_by_floor.get(str(f.get("id"))):
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="ok",
+                               detail=f"部材 {members_by_floor[str(f.get('id'))]} 個"
+                                      + ("・伏図あり" if label in plan_floors else "")))
+            continue
+        if label in plan_floors:
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="ok", detail="伏図あり（部材はまだ無い）"))
+            continue
+        level = float(f.get("elevation") or 0.0)
+        reaching = [b for b in boxes or [] if abs(b.z0 - level) <= tolerance or abs(b.z1 - level) <= tolerance]
+        if reaching:
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="ok",
+                               detail=f"この階の部材は 0 個だが、ほかの階の部材 {len(reaching)} 個がこの高さに届く"))
+            continue
+        suspicions.append(Suspicion(
+            key=f"{KIND}:floor:{label}", kind=KIND, title=f"{f.get('name')}の部材も伏図もありません",
+            location={"floors": [str(f.get("name"))]},
+            evidence=f"{f.get('name')}（高さ {float(f.get('elevation') or 0.0):.2f}m）に部材が 0 個で、取り込んだ図面に"
+                     f"{f.get('name')}の伏図が見つかりません",
+            low_m2=None, high_m2=None, handling="ask",
+            question=f"{f.get('name')}の伏図を取り込みますか。この階に型枠が無い（鉄骨の階など）なら、そう答えてください",
+            options=(Option("add", "伏図を取り込む・部材を足す", resolves=False),
+                     Option("none", "この階に型枠は無い（鉄骨の階など）", resolves=True,
+                            condition=f"{f.get('name')}は型枠の対象外（鉄骨の階など）"),
+                     Option("separate", "別途（この見積に含めない）", resolves=True,
+                            condition=f"{f.get('name')}の型枠は別途")),
+            recommended="add", fingerprint=fingerprint_of([KIND, "floor", label])))
+        checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect", detail="部材も伏図も無い"))
+
+    # 1b. 図面の注記にある階（「RFL=4FL+4,200」）で、階も伏図も無いもの
+    noted: dict[str, tuple[str, str, int]] = {}
+    for drawing in drawings:
+        record = records.get(str(drawing["id"])) or {}
+        for page, entry in (record.get("pages") or {}).items():
+            for label, note in (entry.get("levels") or {}).items():
+                noted.setdefault(normalize_floor(label), (note, str(drawing.get("filename") or ""), int(page)))
+    for drawing in drawings:
+        for entry in drawing.get("page_roles") or []:
+            if isinstance(entry, dict) and entry.get("floor_elevation_note") and entry.get("floor_label"):
+                noted.setdefault(normalize_floor(entry["floor_label"]),
+                                 (str(entry["floor_elevation_note"]), str(drawing.get("filename") or ""),
+                                  int(entry.get("page") or 0)))
+    for label, (note, name, page) in sorted(noted.items()):
+        if label in floor_names or label in plan_floors:
+            continue
+        suspicions.append(Suspicion(
+            key=f"{KIND}:noted:{label}", kind=KIND, title=f"図面の注記にある {label} の階・伏図がありません",
+            location={"floors": [label], "drawing": name, "page": page},
+            evidence=f"{name} の {page} 頁の注記「{note}」に {label} があるのに、案件に {label} の階も伏図もありません",
+            low_m2=None, high_m2=None, handling="ask",
+            question=f"{label} の伏図を取り込みますか（屋上・塔屋の床・梁・パラペットが描かれていることがあります）",
+            options=(Option("add", "伏図を取り込む", resolves=False),
+                     Option("none", "型枠は無い", resolves=True, condition=f"{label}は型枠の対象外"),
+                     Option("separate", "別途（この見積に含めない）", resolves=True, condition=f"{label}の型枠は別途")),
+            recommended="add", fingerprint=fingerprint_of([KIND, "noted", label, note])))
+        checks.append(dict(watch=KIND, label=LABEL, target=f"注記の {label}", result="suspect",
+                           detail=f"「{note}」（{name} の {page} 頁）"))
+
+    # 2. 断面リスト
+    frame = sum(1 for m in members if m.get("type") in FRAME_TYPES)
+    schedule_pages = [(name, int(entry.get("page") or 0)) for name, entry in roles if entry.get("role") == ROLE_SCHEDULE]
+    if not frame:
+        checks.append(dict(watch=KIND, label=LABEL, target="断面リスト", result="skipped", detail="柱・梁が無いので比べない"))
+    elif schedule_pages or schedules:
+        checks.append(dict(watch=KIND, label=LABEL, target="断面リスト", result="ok",
+                           detail=(f"断面リストの頁 {len(schedule_pages)} 頁" if schedule_pages else "")
+                                  + ("・" if schedule_pages and schedules else "")
+                                  + (f"読んだ符号の表 {schedules} 行" if schedules else "")))
+    else:
+        suspicions.append(Suspicion(
+            key=f"{KIND}:schedule", kind=KIND, title="断面リスト（部材の寸法の表）が取り込まれていません",
+            location={}, evidence=f"柱・梁 {frame} 個があるのに、断面リストの頁も、読んだ符号の表もありません",
+            low_m2=None, high_m2=None, handling="ask",
+            question="柱・梁の寸法は断面リストに描かれていることが多いです。断面リストを取り込みますか",
+            options=(Option("add", "断面リストを取り込む", resolves=False),
+                     Option("none", "断面リストは無い（寸法は伏図に描かれている）", resolves=True)),
+            recommended="add", fingerprint=fingerprint_of([KIND, "schedule", frame])))
+        checks.append(dict(watch=KIND, label=LABEL, target="断面リスト", result="suspect", detail="頁も符号の表も無い"))
+
+    # 3. 意匠図
+    architectural = [(name, page, title) for name, page, title in titles
+                     if ARCHITECTURAL_TITLE.search(unicodedata.normalize("NFKC", title).replace(" ", ""))]
+    has_plan = any(entry.get("role") == ROLE_PLAN for _name, entry in roles) or any("伏図" in t for _n, _p, t in titles)
+    if architectural:
+        checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="ok",
+                           detail=f"意匠図の頁 {len(architectural)} 頁（" + pages_text([(n, p) for n, p, _ in architectural])
+                                  + "）"))
+    elif not titles:
+        checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="skipped",
+                           detail="図名の分かる頁が無い（頁の種類の判定か、図面の文字を読むと確かめられる）"))
+    elif not has_plan:
+        checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="skipped", detail="伏図が無いので比べない"))
+    else:
+        suspicions.append(Suspicion(
+            key=f"{KIND}:architectural", kind=KIND, title="意匠図が取り込まれていません",
+            location={}, evidence=f"図名の分かる {len(titles)} 頁に、意匠図（平面詳細図・矩計図・階段詳細図・立面図など）が"
+                                  "ありません" + (f"。未読の図面 {len(unread)} 件" if unread else ""),
+            low_m2=None, high_m2=None, handling="ask",
+            question="地上の壁・階段・パラペット・立上りは、構造図ではなく意匠図に描かれることが多いです（描き方 14）。"
+                     "意匠図を取り込みますか",
+            options=(Option("add", "意匠図を取り込む", resolves=False),
+                     Option("none", "意匠図は無い（構造図に全部描かれている）", resolves=True,
+                            condition="壁・階段・パラペット・立上りは、構造図に描かれた分だけを数えた"),
+                     Option("separate", "別途（意匠図に描かれた物は見積に含めない）", resolves=True,
+                            condition="意匠図に描かれた壁・階段・パラペット・立上りは別途")),
+            recommended="add", convention=14, fingerprint=fingerprint_of([KIND, "architectural", len(titles)])))
+        checks.append(dict(watch=KIND, label=LABEL, target="意匠図", result="suspect",
+                           detail=f"図名の分かる {len(titles)} 頁に意匠図が無い"))
+    return suspicions, checks

@@ -381,6 +381,9 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         ("PUT /api/projects/{project_id}/watch/answers", "PUT",
          f"/api/projects/{p}/watch/answers",
          {"json": {"answers": [{"key": "threshold:flag_min_m2", "answer": 1, "reason": "HACKED"}]}}, DENIED),
+        # 図面の文字を読む処理を頼む（2026-11-12・見張りの段 2）
+        ("POST /api/projects/{project_id}/watch/read-words", "POST",
+         f"/api/projects/{p}/watch/read-words", {}, DENIED),
         # 読取確認の「対象外にする」と、その取り消し（2026-11-11）
         ("POST /api/floors/{floor_id}/reading-review/dismissed", "POST",
          f"/api/floors/{f}/reading-review/dismissed",

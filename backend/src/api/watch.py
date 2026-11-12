@@ -87,6 +87,34 @@ def _threshold_entry(item: WatchAnswer) -> Any:
     return float(item.answer)
 
 
+@router.post("/projects/{project_id}/watch/read-words")
+async def read_words(
+    project_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+):
+    """保管した図面の文字の手がかりを読む処理を頼む（AI を使わない・費用 0・202 と処理の番号）。
+
+    読んだ手がかり（階段・パラペット・設備基礎・EV・デッキなど・図名・階の高さの注記）は、見張りの材料になる。
+    同じ案件の処理が待ち・実行中なら、その番号を返す（2 回読まない）
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="図面の文字を読む権限がありません")
+    await _project(db, project_id, org_id)
+    from src.services.watches.drawing_words import start_reading
+
+    try:
+        task, started = await start_reading(db, project_id, org_id)
+    except Exception as exc:  # noqa: BLE001 — 処理担当へ頼めない時は 503 で知らせる
+        raise HTTPException(status_code=503, detail="図面の文字を読む処理を頼めませんでした。時間を置いて押し直してください") from exc
+    return JSONResponse(status_code=202, content={
+        "task_id": str(task.id), "status": task.status.value if hasattr(task.status, "value") else str(task.status),
+        "started": started,
+        "message": "図面の文字を読んでいます" if started else "図面の文字を読む処理は、すでに動いています"})
+
+
 @router.put("/projects/{project_id}/watch/answers")
 async def put_watch_answers(
     project_id: UUID,

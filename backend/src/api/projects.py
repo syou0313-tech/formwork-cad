@@ -39,6 +39,7 @@ from src.services.calculation_constants import QUANTITY_OPTION_CHOICES, QUANTITY
 from src.services import face_classes, plan_vertical_members, unplaced_labels
 from src.services.watches import SETTING_ANSWERS as WATCH_ANSWERS
 from src.services.watches.import_discards import SETTING_DISCARDS as IMPORT_DISCARDS
+from src.services.watches.drawing_words import SETTING_WORDS as DRAWING_WORDS
 from src.services.calculation_staleness import (
     QUANTITY_SETTING_KEYS,
     mark_stale,
@@ -674,9 +675,10 @@ async def update_project(
         # 画面のあちこちが設定の全体を送り返すので、古い写しで一覧や決まりが黙って戻らないようにする
         # 読取確認で「対象外にする」と決めた符号（dismissed_labels）も同じ理由で、専用の入口からだけ書く
         # 見落としの疑いへの人の答え（watch_answers・2026-11-12）も同じ（PUT /projects/{id}/watch/answers）。
-        # 取込で捨てた物の記録（import_discards）は取込だけが書く
+        # 取込で捨てた物の記録（import_discards）は取込だけが書く。図面の文字の手がかり（drawing_words）は
+        # 図面の文字を読む処理だけが書く
         for protected_key in (decided_key, face_classes.SETTING_CLASSES, face_classes.SETTING_RULES,
-                              unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS):
+                              unplaced_labels.SETTING_DISMISSED, WATCH_ANSWERS, IMPORT_DISCARDS, DRAWING_WORDS):
             if protected_key in before:
                 merged[protected_key] = before[protected_key]
             else:

@@ -23,7 +23,7 @@ celery_app = Celery(
     "formwork_cad",
     broker=REDIS_URL,
     backend=REDIS_URL,
-    include=["src.tasks.calculation_tasks", "src.tasks.local_trial_tasks"]
+    include=["src.tasks.calculation_tasks", "src.tasks.local_trial_tasks", "src.tasks.watch_tasks"]
 )
 
 # 処理の受領の確認（ack）を待つ時間（秒）。Redis では、この時間内に ack が無い処理は別の枠へ配り直される

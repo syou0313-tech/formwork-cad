@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
     get: vi.fn(),
     answer: vi.fn(),
+    readWords: vi.fn(),
+    taskStatus: vi.fn(),
     toastSuccess: vi.fn(),
 }));
 
@@ -20,12 +22,13 @@ vi.mock('sonner', () => ({
     toast: { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 vi.mock('@/services/api', () => ({
-    watchApi: { get: mocks.get, answer: mocks.answer },
+    watchApi: { get: mocks.get, answer: mocks.answer, readWords: mocks.readWords },
+    spatialCalcApi: { getTaskStatus: mocks.taskStatus },
     projectsApi: {}, readinessApi: {}, calculationApi: {}, membersApi: {},
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, WatchDialog } from './WatchDialog';
+import { ANSWER_SAVED, WORDS_READ, WatchDialog } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -64,6 +67,8 @@ describe('見落としの疑いの画面', () => {
     beforeEach(() => {
         mocks.get.mockReset();
         mocks.answer.mockReset();
+        mocks.readWords.mockReset();
+        mocks.taskStatus.mockReset();
         mocks.toastSuccess.mockReset();
     });
     afterEach(() => {
@@ -122,5 +127,30 @@ describe('見落としの疑いの画面', () => {
         const card = (await screen.findAllByTestId('watch-suspicion'))[0];
         expect(within(card).getByRole('button', { name: /別途/ }).hasAttribute('disabled')).toBe(true);
         expect(screen.getByRole('note').textContent).toContain('承認');
+    });
+
+    it('未読の図面があれば「図面の文字を読む」を出し、読み終えたら読み直す', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            const unread = { ...result([]), words: { drawings: 2, read: 1, unread: 1, failed: 0, unreadable_pages: 3 } };
+            const done = { ...result([]), words: { drawings: 2, read: 2, unread: 0, failed: 0, unreadable_pages: 3 } };
+            mocks.get.mockResolvedValueOnce(unread).mockResolvedValueOnce(done);
+            mocks.readWords.mockResolvedValue({ task_id: 't1', started: true, message: '' });
+            mocks.taskStatus.mockResolvedValueOnce({ status: 'RUNNING' }).mockResolvedValueOnce({ status: 'COMPLETED' });
+            openFor();
+            render(<WatchDialog />);
+            const words = await screen.findByTestId('watch-words');
+            expect(words.textContent).toContain('未読 1 件');
+            fireEvent.click(within(words).getByRole('button', { name: /図面の文字を読む/ }));
+            await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+            await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(WORDS_READ));
+            expect(mocks.readWords).toHaveBeenCalledWith('p1');
+            expect(mocks.taskStatus).toHaveBeenCalledWith('t1');
+            expect(mocks.get).toHaveBeenCalledTimes(2);
+            expect(within(screen.getByTestId('watch-words')).queryByRole('button')).toBeNull();
+            expect(useProjectStore.getState().readinessRevision).toBe(1);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

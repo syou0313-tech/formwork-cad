@@ -341,10 +341,10 @@ async def export_calculation(
         result["stale_warning"] = stale_export_warning(project)
         result["report_status"] = "approved" if (project.settings or {}).get("status") == "approved" else "draft"
         # 帳票に印字する積算の扱い（案件の積算の設定と小口の扱い・2026-11-11）と、見落としの疑いの見積条件の文
-        from src.services.export_notice import watch_condition_notes
+        from src.services.export_notice import with_watch_conditions
         from src.services.watches.service import run_watches
         result["watch"] = await run_watches(db, project)
-        result["calculation_rule_notes"] = report_rule_notes(project) + watch_condition_notes(result["watch"])
+        result["calculation_rule_notes"] = with_watch_conditions(report_rule_notes(project), result["watch"])
     except AppError:
         raise
     except Exception:

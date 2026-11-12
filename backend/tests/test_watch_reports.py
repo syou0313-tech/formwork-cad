@@ -89,6 +89,21 @@ async def _project(db, organization, user):
             members.append(Member(id=uuid4(), floor_id=floors[name].id, name="G1", type="GIR", width=3 * SPAN,
                                   depth=0.4, height=0.7, pos_x=1.5 * SPAN, pos_y=j * SPAN, pos_z=-0.35, formwork_area=20.0, formwork_area_sfcgal=20.0,
                                   concrete_volume=5.04))
+    # 有るはずの物（段 2）: 外周の壁（柱の間・梁の下まで）・階段・屋上のパラペット。そろった建物にしておく
+    for (name, z), (_, z_next) in zip(LEVELS, LEVELS[1:]):
+        h, length = z_next - z - 0.7, SPAN - 0.6
+        bays = [((i + 0.5) * SPAN, y, length, 0.2) for i in range(3) for y in (0, 2 * SPAN)]
+        bays += [(x, (j + 0.5) * SPAN, 0.2, length) for j in range(2) for x in (0, 3 * SPAN)]
+        members += [Member(id=uuid4(), floor_id=floors[name].id, name="W1", type="WAL", width=w, depth=d, height=h,
+                           pos_x=x, pos_y=y, pos_z=h / 2, formwork_area=round(length * h * 2, 2),
+                           formwork_area_sfcgal=round(length * h * 2, 2), concrete_volume=round(length * h * 0.2, 3))
+                    for x, y, w, d in bays]
+        members.append(Member(id=uuid4(), floor_id=floors[name].id, name="ST", type="STR", width=1.2, depth=5.0,
+                              height=z_next - z, pos_x=3.0, pos_y=3.0, pos_z=(z_next - z) / 2, formwork_area=20.0,
+                              formwork_area_sfcgal=20.0, concrete_volume=2.0))
+    members.append(Member(id=uuid4(), floor_id=floors["RF"].id, name="PA", type="PAR", width=3 * SPAN, depth=0.15,
+                          height=0.6, pos_x=1.5 * SPAN, pos_y=0.0, pos_z=0.3, formwork_area=21.6,
+                          formwork_area_sfcgal=21.6, concrete_volume=1.62))
     db.add_all(members)
     await db.commit()
     return project

@@ -70,6 +70,21 @@ PING = ["docker", "exec", "formwork-celery-dev", "celery", "-A", "src.celery_app
         "inspect", "ping", "--timeout", "3"]
 
 
+def expected_watch_version():
+    """反映する枝の見張りの版（core.py の WATCH_VERSION）。動いている版が読み込んだ値と比べる"""
+    text = command(["git", "-C", str(WORKTREE), "show", f"{FEATURE_BRANCH}:backend/src/services/watches/core.py"])
+    return re.search(r'^WATCH_VERSION = "([^"]+)"', text, re.MULTILINE).group(1)
+
+
+def expected_tasks():
+    """反映する枝の処理担当が持つ仕事の名前（段 2 から、図面の文字を読む read_drawing_words が加わる）"""
+    names = list(TASKS)
+    listed = command(["git", "-C", str(WORKTREE), "ls-tree", "--name-only", FEATURE_BRANCH, "backend/src/tasks/"])
+    if "backend/src/tasks/watch_tasks.py" in listed.splitlines():
+        names.append("read_drawing_words")
+    return sorted(names)
+
+
 def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -573,7 +588,7 @@ def postcheck(report):
     checks["health_all_200"] = all(item["status"] == 200 for item in report["health"].values())
     report["celery"] = state = celery_state()
     checks["api_reaches_worker"] = state["nodes"] == 1 and state["pong"]
-    checks["worker_queue_and_tasks"] = state["queues"] == ["celery"] and state["registered"] == sorted(TASKS)
+    checks["worker_queue_and_tasks"] = state["queues"] == ["celery"] and state["registered"] == expected_tasks()
     checks["task_roundtrip"] = state["roundtrip_state"] == "SUCCESS" and state["result_keys_left"] == 0
     report["queue_after"] = queue_state()
     checks["idle_after"] = (state["active"] == state["reserved"] == state["scheduled"] == 0
@@ -593,7 +608,7 @@ def postcheck(report):
     checks["new_parts_loaded"] = all(
         item["calculation_limit"] == CALCULATION_LIMIT_SECONDS
         and item["broker_visibility"] == item["result_visibility"] == VISIBILITY_TIMEOUT_SECONDS
-        and item["output_limit"] == OUTPUT_LIMIT and item["watch_version"] == "1"
+        and item["output_limit"] == OUTPUT_LIMIT and item["watch_version"] == expected_watch_version()
         and {"/projects/{project_id}/watch", "/projects/{project_id}/watch/answers"} <= set(item["watch_routes"])
         for item in parts.values())
     report["watch_all_projects"] = watch_all = watch_all_projects()

@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any
 
-WATCH_VERSION = "1"
+WATCH_VERSION = "2"
 SETTING_ANSWERS = "watch_answers"
 THRESHOLD_PREFIX = "threshold:"
 
@@ -33,6 +33,15 @@ DEFAULT_THRESHOLDS: dict[str, float] = {
     "column_end_tolerance_m": 0.05,      # 柱・壁の上か下の端が階の高さからこれ以内なら、その階に届く
     "grid_tolerance_m": 0.3,             # 柱の位置を同じ通りにまとめる幅
     "add_recommend_min_m2": 50.0,        # 覆われていない面積がこれ以上なら「床板を足す」を推奨（未満は穴・吹抜）
+    # 有るはずの物（段 2）。見込みの物差しの既定（建物の数字に掛ける）
+    "stair_m2_low": 12.0,                # 階段 1 か所 1 階あたりの型枠（下限。幅 1.2m・階高 3m 程度の折返し階段の裏・段・側）
+    "stair_m2_high": 35.0,               # 同じ（上限。幅の広い階段・高い階高）
+    "parapet_height_low_m": 0.3,         # 屋上の立上りの高さ（下限）
+    "parapet_height_high_m": 1.2,        # パラペットの高さ（上限）
+    "wall_share_flag": 0.3,              # 壁の長さが外周のこの割合未満なら「地上の壁が少ない」
+    "wall_opening_high": 0.6,            # 外周の壁の開口（窓など）の割合の上限（見込みの下限に使う）
+    "elevator_m2_low": 15.0,             # EV のピット 1 か所の型枠（下限）
+    "elevator_m2_high": 40.0,            # 同じ（上限）
 }
 # 人が直せる範囲（範囲の外は入口で断る）
 THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
@@ -41,6 +50,9 @@ THRESHOLD_BOUNDS: dict[str, tuple[float, float]] = {
     "formwork_ratio_low_default": (0.0, 2.0), "formwork_ratio_high_default": (0.0, 2.0),
     "reference_coverage_min": (0.0, 1.0), "slab_level_tolerance_m": (0.0, 5.0),
     "column_end_tolerance_m": (0.0, 1.0), "grid_tolerance_m": (0.0, 2.0), "add_recommend_min_m2": (0.0, 100000.0),
+    "stair_m2_low": (0.0, 1000.0), "stair_m2_high": (0.0, 1000.0), "parapet_height_low_m": (0.0, 5.0),
+    "parapet_height_high_m": (0.0, 5.0), "wall_share_flag": (0.0, 1.0), "wall_opening_high": (0.0, 1.0),
+    "elevator_m2_low": (0.0, 1000.0), "elevator_m2_high": (0.0, 1000.0),
 }
 
 
@@ -123,7 +135,9 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             answer = saved
         elif item.handling == "notify" and item.recommended in options:
             state = "notified"   # 知らせるだけの疑い（鉄骨として外した符号など）。答えが無ければ推奨の答えの扱い
-        elif item.high_m2 is not None and item.high_m2 < small_limit and item.recommended in options:
+        elif item.high_m2 is not None and item.high_m2 < small_limit and item.recommended in options \
+                and options[item.recommended].resolves:
+            # 小さいものは推奨の答えで進める。推奨が「部材を足す」（片付かない答え）なら、小さくても聞く
             state = "auto"
         else:
             state = "unanswered"

@@ -208,7 +208,7 @@ async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict
         return report
     from types import SimpleNamespace
 
-    from src.services.export_notice import watch_condition_notes
+    from src.services.export_notice import with_watch_conditions
     from src.services.watches.service import run_watches
 
     try:
@@ -220,7 +220,7 @@ async def attach_watch(db: AsyncSession, project_id: UUID, report: dict) -> dict
                  "checks": [{"watch": "watch", "label": "見張り", "target": "案件全体", "result": "skipped",
                              "detail": f"見張りを流せませんでした（{type(exc).__name__}）"}]}
     report["watch"] = watch
-    report["calculation_rule_notes"] = list(report.get("calculation_rule_notes") or []) + watch_condition_notes(watch)
+    report["calculation_rule_notes"] = with_watch_conditions(report.get("calculation_rule_notes"), watch)
     return report
 
 

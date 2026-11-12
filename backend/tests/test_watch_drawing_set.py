@@ -1,0 +1,122 @@
+"""図面のそろいの見張りと図面の文字の手がかり（計画の追記 9 の段 2）。顧客の図面を使わない合成の頁で確かめる。
+
+- 意匠図が 1 頁も無い（構造図だけ）→ 疑い（描き方 14）。意匠図の図名があれば問題なし。図名が分からなければ比べない
+- 部材も伏図も無い階 → 疑い。ほかの階の部材がその高さに届く階は疑いにしない
+- 注記（「RFL=4FL+4,200」）にあるのに階も伏図も無い階 → 疑い
+- 柱・梁があるのに断面リストの頁も符号の表も無い → 疑い
+- 図面の文字の手がかり: 言葉の見分け（ELEVATION は EV でない・全角の ＥＶ は EV）・図名・注記。記録は中身の指紋が同じ間だけ使う
+"""
+from src.services.watches import thresholds_from
+from src.services.watches.drawing_set import drawing_set, normalize_floor
+from src.services.watches.drawing_words import CUES, WORDS_VERSION, current_records, cue_pages, page_record
+from src.services.watches.floor_coverage import measure_levels
+
+
+def words(*lines, title=None):
+    """1 行ごとに 1 語の合成の頁（座標は頁に対する割合）。title は図枠の「図名」の欄"""
+    out = [{"text": text, "bbox_2d": [0.05, 0.05 + i * 0.03, 0.4, 0.07 + i * 0.03]} for i, text in enumerate(lines)]
+    if title:
+        out += [{"text": "図名", "bbox_2d": [0.80, 0.95, 0.84, 0.97]}, {"text": title, "bbox_2d": [0.85, 0.95, 0.98, 0.97]}]
+    return out
+
+
+def roles(*entries):
+    return [dict(page=i + 1, **entry) for i, entry in enumerate(entries)]
+
+
+FLOORS = [{"id": "1F", "name": "1F", "elevation": 0.0}, {"id": "2F", "name": "2F", "elevation": 4.0},
+          {"id": "RF", "name": "RF", "elevation": 8.0}]
+MEMBERS = [dict(id=f"{f}-{t}", floor_id=f, type=t, width=1, depth=1, height=1, pos_x=0, pos_y=0, pos_z=0)
+           for f in ("1F", "2F", "RF") for t in ("COL", "GIR")]
+STRUCTURAL = [{"id": "d1", "filename": "構造図.pdf", "page_count": 4, "content_sha256": "aaa", "page_roles": roles(
+    {"role": "FLOOR_PLAN", "title": "1階伏図", "floor_label": "1F"},
+    {"role": "FLOOR_PLAN", "title": "2階伏図", "floor_label": "2F"},
+    {"role": "FLOOR_PLAN", "title": "R階伏図", "floor_label": "RF"},
+    {"role": "SCHEDULE", "title": "大梁リスト"})}]
+
+
+def run(drawings=STRUCTURAL, floors=FLOORS, members=MEMBERS, records=None, unread=(), schedules=0, boxes=None):
+    return drawing_set(drawings, floors, members, records or {}, list(unread), schedules, boxes)
+
+
+def test_structural_drawings_only_raise_the_architectural_question():
+    suspicions, checks = run()
+    assert [s.key for s in suspicions] == ["drawing_set:architectural"]
+    found = suspicions[0]
+    assert found.convention == 14 and found.high_m2 is None and found.recommended == "add"
+    assert {o.value for o in found.options} == {"add", "none", "separate"}
+    assert {c["target"]: c["result"] for c in checks}["断面リスト"] == "ok"
+
+
+def test_an_architectural_title_settles_it_and_unknown_titles_are_skipped():
+    drawings = [dict(STRUCTURAL[0]), {"id": "d2", "filename": "意匠図.pdf", "page_count": 1, "content_sha256": "bbb",
+                                      "page_roles": roles({"role": "DETAIL", "title": "3階平面詳細図"})}]
+    suspicions, checks = run(drawings)
+    assert suspicions == [] and {c["target"]: c["result"] for c in checks}["意匠図"] == "ok"
+    untitled = [{"id": "d1", "filename": "x.pdf", "page_count": 2, "content_sha256": "a", "page_roles": None}]
+    suspicions, checks = run(untitled, members=[])
+    assert {c["target"]: c["result"] for c in checks}["意匠図"] == "skipped"
+
+
+def test_no_drawings_means_nothing_to_compare():
+    suspicions, checks = run(drawings=[])
+    assert suspicions == [] and [c["result"] for c in checks] == ["skipped"]
+
+
+def test_an_empty_floor_without_a_plan_is_found_unless_other_members_reach_it():
+    floors = FLOORS + [{"id": "3F", "name": "3F", "elevation": 12.0}]
+    suspicions, _ = run(floors=floors)
+    assert "drawing_set:floor:3F" in [s.key for s in suspicions]
+    # 下の階の柱の上端がその高さに届く（上の床板を下の階に入れた案件）なら、疑いにしない
+    members = [dict(id="c", floor_id="RF", type="COL", width=0.6, depth=0.6, height=4.0, pos_x=0, pos_y=0, pos_z=2.0)]
+    boxes, _ = measure_levels(members, floors, thresholds_from({}))
+    suspicions, checks = run(floors=floors, boxes=boxes)
+    assert "drawing_set:floor:3F" not in [s.key for s in suspicions]
+    assert {c["target"]: c["result"] for c in checks}["3F"] == "ok"
+
+
+def test_a_level_in_the_notes_without_floor_or_plan_is_found():
+    records = {"d1": {"version": WORDS_VERSION, "sha256": "aaa", "pages": {
+        "3": {"levels": {"2F": "2FL=1FL+4,000", "PHF": "PHFL=RFL+3,500"}}}}}
+    suspicions, _ = run(records=records)
+    noted = [s for s in suspicions if s.key.startswith("drawing_set:noted:")]
+    assert [s.key for s in noted] == ["drawing_set:noted:PHF"] and "PHFL=RFL+3,500" in noted[0].evidence
+
+
+def test_frames_without_schedule_pages_or_read_symbols_are_found():
+    drawings = [dict(STRUCTURAL[0], page_roles=STRUCTURAL[0]["page_roles"][:3])]
+    suspicions, _ = run(drawings)
+    assert "drawing_set:schedule" in [s.key for s in suspicions]
+    suspicions, _ = run(drawings, schedules=12)
+    assert "drawing_set:schedule" not in [s.key for s in suspicions]
+
+
+def test_floor_names_are_normalized():
+    assert {normalize_floor(v) for v in ("2階", "2F", "２Ｆ", "2FL")} == {"2F"}
+    assert {normalize_floor(v) for v in ("R階", "屋上", "RF", "RFL")} == {"RF"}
+    assert normalize_floor("基礎") == "基礎"
+
+
+def test_cue_words_titles_and_level_notes_are_read_from_the_page_text():
+    record = page_record(words("階段・EVホール", "パラペット H=600", "設備基礎（別紙）", "ELEVATION", "2FL=1FL+4,000",
+                               "フラットデッキ", "ピットワーク", "化粧打放し", "箱抜き", "構造スリット", title="2階伏図"))
+    assert set(record["cues"]) == {"stairs", "elevator", "parapet", "equipment_base", "deck", "insulation_form",
+                                   "decorative", "box_out", "slit"}
+    assert record["title"] == "2階伏図" and record["levels"] == {"2F": "2FL=1FL+4,000"}
+    assert page_record(words("ELEVATION")) == {}            # 英字に挟まれた EV は見ない
+    assert page_record(words("ＥＶ　ピット"))["cues"] == ["elevator"]   # 全角は NFKC でそろえる
+    assert page_record(words("打放し"))["cues"] == ["exposed"]
+    assert page_record([]) is None                          # 文字の層の無い頁
+    assert {cue.key for cue in CUES} >= {"stairs", "parapet", "upstand", "elevator", "equipment_base"}
+
+
+def test_records_are_used_only_while_the_drawing_content_is_the_same():
+    drawings = [{"id": "d1", "filename": "a.pdf", "content_sha256": "new"}, {"id": "d2", "filename": "b.pdf",
+                                                                              "content_sha256": "b"}]
+    settings = {"drawing_words": {
+        "d1": {"version": WORDS_VERSION, "sha256": "old", "pages": {"1": {"cues": ["stairs"]}}},
+        "d2": {"version": WORDS_VERSION, "sha256": "b", "pages": {"2": {"cues": ["stairs", "parapet"]}}},
+        "gone": {"version": WORDS_VERSION, "sha256": "x", "pages": {}}}}
+    current, unread, failed = current_records(drawings, settings)
+    assert list(current) == ["d2"] and [d["id"] for d in unread] == ["d1"] and failed == []
+    assert cue_pages(current, drawings) == {"stairs": [("b.pdf", 2)], "parapet": [("b.pdf", 2)]}
