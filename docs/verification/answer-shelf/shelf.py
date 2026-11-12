@@ -54,8 +54,18 @@ SCRATCH_ROOT = (Path(os.environ["CLAUDE_JOB_DIR"]) / "tmp" / "answer-shelf" if o
 CASES = HERE / "cases.json"
 HISTORY = HERE / "results" / "history.jsonl"
 # 速い流し方を使ってよい変更の場所（backend の中で、保存される数量を変えない所）。backend の外（画面・文書）は数量を
-# 変えないので見ない。見張りを足す時は、見張りの置き場をここに足す（数量の列を書き換えない所に限る）
-FAST_SAFE = ("backend/tests/", "backend/src/services/drawing_conventions.py")
+# 変えないので見ない。見張り・読むだけの API・帳票・取込と読取（棚の写しは取込の後なので、取込の変更は写しを変えない）は
+# 数量の列を書き換えない。計算の決まり（spatial・estimation・calculation の部品・計算の定数・形の指紋・DB の移行）は入れない
+FAST_SAFE = (
+    "backend/tests/", "backend/src/services/drawing_conventions.py",
+    "backend/src/services/watches/", "backend/src/api/watch.py", "backend/src/api/readiness.py",
+    "backend/src/services/calculation_scope_review.py", "backend/src/services/quantity_read_service.py",
+    "backend/src/services/export_notice.py", "backend/src/services/export_service.py",
+    "backend/src/services/mlit_export_service.py", "backend/src/services/internal_breakdown_export_service.py",
+    "backend/src/services/audit_report_service.py", "backend/src/api/export.py", "backend/src/core/error_codes.py",
+    "backend/src/services/import_pipeline_service.py", "backend/src/services/label_anchored_extraction_service.py",
+    "backend/src/services/slab_bays.py",
+)
 CLASS_NAMES = {"NORMAL": "普通型枠", "EXPOSED": "打放型枠", "DECORATIVE": "化粧打放型枠", "CURVED": "曲面型枠",
                "FERRO_DECK": "フェローデッキ", "FLAT_DECK": "フラットデッキ", "INSULATION_FORM": "断熱兼用型枠"}
 CLASS_ORDER = list(CLASS_NAMES)
@@ -445,11 +455,33 @@ def compare_answer(case, url, token, pid, members_total):
                 classes=classes, report_state=report_state, accuracy_rows=accuracy.get("rows"))
 
 
-def self_flagged(answer):
-    """ソフトが正解を見ずに出した「見落としの疑い」の合計。見張りの計画で、見張りの結果をここで読む"""
-    shortfall = Decimal(answer["shortfall"]) if answer else None
-    return dict(watches=0, flagged_m2="0", note="見張り無し",
-                share_of_shortfall=(0.0 if shortfall else None))
+def self_flagged(url, token, pid, answer):
+    """ソフトが正解を見ずに出した「見落としの疑い」の見込みの合計（見張りの API・計画の追記 9）。
+
+    見張りの API が無い版（見張りより前の版を流す時）は「見張り無し・0㎡」。元請の内訳がある案件は、元請の不足に
+    対する割合と、見込みの幅が不足を含むかも出す
+    """
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
+    shortfall = float(answer["shortfall"]) if answer else None
+    if status == 404:
+        return dict(watches=0, flagged_low_m2=0.0, flagged_high_m2=0.0, unknown=0, unresolved=0, note="見張り無し",
+                    share_low=(0.0 if shortfall else None), share_high=(0.0 if shortfall else None),
+                    contains_shortfall=(False if shortfall else None), kinds={}, detail=[])
+    assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
+    watch = json.loads(body)
+    totals = watch["totals"]
+    low, high = float(totals["flagged_low_m2"] or 0), float(totals["flagged_high_m2"] or 0)
+    kinds = collections.Counter(row["kind"] for row in watch["suspicions"])
+    return dict(watches=totals["count"], flagged_low_m2=low, flagged_high_m2=high, unknown=totals["unknown"],
+                unresolved=totals["unresolved"], note=f"見張り {watch.get('version')}",
+                share_low=(round(low / shortfall, 4) if shortfall else None),
+                share_high=(round(high / shortfall, 4) if shortfall else None),
+                contains_shortfall=(low <= shortfall <= high if shortfall else None), kinds=dict(kinds),
+                checks={result: sum(1 for c in watch["checks"] if c["result"] == result)
+                        for result in ("ok", "suspect", "skipped")},
+                # 部材の名前を含まない要約（題・見込み・状態）。非公開の詳細にだけ置く
+                detail=[{k: row.get(k) for k in ("kind", "title", "low_m2", "high_m2", "state", "convention")}
+                        for row in watch["suspicions"]])
 
 
 def previous_run(case, stamp, commit, digest):
@@ -522,7 +554,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         record["handcalc"] = dict(cached=cached, seconds=hand.get("seconds"), sha256=HC_SHA256)
         members, detail["members"] = compare_members(rows, hand)
         answer = compare_answer(case, url, token, pid, members["product_total"]) if case.get("bill") else None
-        flagged = self_flagged(answer)
+        flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
         record["summary"] = dict(answer=answer, self_flagged=flagged, members=members, previous=previous)
@@ -560,7 +592,7 @@ def public_summary(record):
                              class_ratio={c["code"]: c["ratio"] for c in answer["classes"]},
                              report_state=answer["report_state"])
     if summary.get("self_flagged"):
-        out["self_flagged"] = summary["self_flagged"]
+        out["self_flagged"] = {k: v for k, v in summary["self_flagged"].items() if k != "detail"}
     if summary.get("members"):
         out["members"] = {k: summary["members"][k] for k in ("n", "match", "mismatch", "no_value", "not_in_handcalc")}
     if summary.get("previous"):
@@ -592,7 +624,15 @@ def print_table(records):
         answer, flagged, members, previous = s["answer"], s["self_flagged"], s["members"], s["previous"]
         gap = (f"正解の {answer['ratio'] * 100:.1f}%（不足 {Decimal(answer['shortfall']):,.1f}㎡）" if answer
                else "正解の内訳なし（部材別だけ）")
-        mine = (f"自分で指摘 {flagged['flagged_m2']}㎡（{flagged['note']}）" if answer else f"（{flagged['note']}）")
+        if flagged["watches"] == 0:
+            mine = f"自分で指摘 0㎡（{flagged['note']}）" if flagged["note"] == "見張り無し" else "見落としの疑い 0 件"
+        else:
+            unknown = f"・量の分からない疑い {flagged['unknown']} 件" if flagged["unknown"] else ""
+            mine = (f"自分で指摘 約 {flagged['flagged_low_m2']:,.0f}〜{flagged['flagged_high_m2']:,.0f}㎡"
+                    f"（{flagged['watches']} 件{unknown}"
+                    + (f"・不足の {flagged['share_low'] * 100:.0f}〜{flagged['share_high'] * 100:.0f}%"
+                       f"・幅が不足を{'含む' if flagged['contains_shortfall'] else '含まない'}" if answer else "")
+                    + "）")
         match = f"部材 {members['match']}/{members['n']}"
         if members["not_in_handcalc"]:
             match += f"・手計算に無い {members['not_in_handcalc']}"
