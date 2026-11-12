@@ -1,0 +1,333 @@
+{
+  "started_at_utc": "2026-11-12T12:56:43.467157+00:00",
+  "mode": "check",
+  "steps": [],
+  "order": [
+    "stop backend",
+    "stop celery-worker",
+    "merge --ff-only",
+    "start celery-worker",
+    "start backend",
+    "frontend image"
+  ],
+  "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 9 の段 1（見張り: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面。2026-11-12 17:44 JST 翔さん承認・plan mode）",
+  "base": "bb369c1",
+  "branch": "feat/watch-stage2",
+  "preflight": {
+    "live_branch": "main",
+    "live_head": "bb369c16b5d3b9fe14b95b49fb2b1ee04c2aa0ca",
+    "feature_head": "6cc30d30d87a4fd9ec3078ab6fdabf9729df9f0a",
+    "live_dirty": [],
+    "changed_files": 32,
+    "schema_files_changed": [],
+    "dependency_files_changed": [],
+    "full_tests": {
+      "exit_code": 0,
+      "git_head": "2be7b4ab4d5448e97f95bc52d94dbf96f1384bdd",
+      "summary_line": "========== 5488 passed, 18 skipped, 2 warnings in 1795.86s (0:29:55) ===========",
+      "test_suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "18",
+          "tests": "5506",
+          "time": "1795.767",
+          "timestamp": "2026-11-12T12:16:04.075630+00:00",
+          "hostname": "06a0b305c070"
+        }
+      ]
+    },
+    "backend_changed_since_full_tests": [],
+    "frontend_image": "sha256:447aba2a9fb560ed9d5e73aa77aeb6a9541a29cb196e2665433e20d497816f9b",
+    "frontend_changed_since_image_build": [],
+    "old_frontend": {
+      "tag": "formwork-cad-frontend:watch-0c2e445",
+      "id": "sha256:393498adeab102d54b097c662992fd1c266a3d140b28ab8b26abd882a6fbb41f"
+    },
+    "project_containers": {
+      "9f24c7590f72c0319a143644eed03278b66b5e2cb82a49d58f4d0c3c51235978": "formwork-frontend-dev",
+      "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5": "formwork-backend-dev",
+      "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452": "formwork-celery-dev",
+      "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7": "formwork-db-dev",
+      "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c": "formwork-redis-dev",
+      "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a": "formwork-ngrok-dev"
+    },
+    "schema": "20261112_reasons_member_index",
+    "queue": {
+      "list_keys": {},
+      "queued": 0,
+      "unacked": 0,
+      "db_tasks": 0
+    },
+    "before": {
+      "backend": {
+        "id": "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-12T12:01:26.003381476Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "celery": {
+        "id": "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-12T12:01:31.702400476Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "frontend": {
+        "id": "9f24c7590f72c0319a143644eed03278b66b5e2cb82a49d58f4d0c3c51235978",
+        "image": "sha256:393498adeab102d54b097c662992fd1c266a3d140b28ab8b26abd882a6fbb41f",
+        "started_at": "2026-11-12T11:16:59.238297149Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "db": {
+        "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+        "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+        "started_at": "2026-11-04T15:34:43.204241397Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "redis": {
+        "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+        "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+        "started_at": "2026-11-04T15:34:42.784743459Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "ngrok": {
+        "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+        "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+        "started_at": "2026-11-04T15:34:43.175125409Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      }
+    },
+    "credential_hashes": {
+      "compared_settings": [
+        "AI_PROVIDER",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_API_KEY_EXPIRES_AT",
+        "DATABASE_URL",
+        "GEMINI_API_KEY",
+        "JWT_SECRET_KEY",
+        "REDIS_URL"
+      ],
+      "values": "メモリの中で比べた（値は書かない）"
+    },
+    "runtime_settings_before": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    },
+    "celery_before": {
+      "nodes": 1,
+      "pong": true,
+      "queues": [
+        "celery"
+      ],
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute"
+      ],
+      "active": 0,
+      "reserved": 0,
+      "scheduled": 0,
+      "roundtrip_state": "SUCCESS",
+      "roundtrip_seconds": 0.13,
+      "result_keys_left": 0
+    },
+    "fresh_backup": "pre-deploy-20261112T125641Z.sql.gz",
+    "calculation_code_changed": [],
+    "shelf": {
+      "stamp": "20261112T121539Z",
+      "commit": "2be7b4ab4d5448e97f95bc52d94dbf96f1384bdd",
+      "mode": "full",
+      "cases": [
+        {
+          "case": "standard-157",
+          "members": {
+            "n": 157,
+            "match": 157,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": {
+            "status": "COMPLETED",
+            "seconds": 39.1,
+            "unlocked_members": 157,
+            "not_rewritten_members": 0,
+            "full_recalc_confirmed": true
+          },
+          "error": null,
+          "self_flagged": {
+            "watches": 5,
+            "flagged_low_m2": 15.0,
+            "flagged_high_m2": 40.0,
+            "unknown": 4,
+            "unresolved": 4,
+            "note": "見張り 2",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 3,
+              "expected_elevator": 1,
+              "expected_kind": 1
+            },
+            "checks": {
+              "ok": 4,
+              "suspect": 5,
+              "skipped": 5
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "drainage-49",
+          "members": {
+            "n": 49,
+            "match": 49,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": {
+            "status": "COMPLETED",
+            "seconds": 43.3,
+            "unlocked_members": 49,
+            "not_rewritten_members": 0,
+            "full_recalc_confirmed": true
+          },
+          "error": null,
+          "self_flagged": {
+            "watches": 1,
+            "flagged_low_m2": 0.0,
+            "flagged_high_m2": 0.0,
+            "unknown": 1,
+            "unresolved": 1,
+            "note": "見張り 2",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 1
+            },
+            "checks": {
+              "ok": 7,
+              "suspect": 1,
+              "skipped": 6
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "drainage-49-wall-base",
+          "members": {
+            "n": 49,
+            "match": 49,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": {
+            "status": "COMPLETED",
+            "seconds": 27.4,
+            "unlocked_members": 49,
+            "not_rewritten_members": 0,
+            "full_recalc_confirmed": true
+          },
+          "error": null,
+          "self_flagged": {
+            "watches": 1,
+            "flagged_low_m2": 0.0,
+            "flagged_high_m2": 0.0,
+            "unknown": 1,
+            "unresolved": 1,
+            "note": "見張り 2",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 1
+            },
+            "checks": {
+              "ok": 7,
+              "suspect": 1,
+              "skipped": 6
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "structural-set-2093",
+          "members": {
+            "n": 2093,
+            "match": 2093,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": {
+            "status": "COMPLETED",
+            "seconds": 2076.6,
+            "unlocked_members": 2093,
+            "not_rewritten_members": 0,
+            "full_recalc_confirmed": true
+          },
+          "error": null,
+          "self_flagged": {
+            "watches": 11,
+            "flagged_low_m2": 5104.1,
+            "flagged_high_m2": 11525.4,
+            "unknown": 5,
+            "unresolved": 8,
+            "note": "見張り 2",
+            "share_low": 0.6018,
+            "share_high": 1.3589,
+            "contains_shortfall": true,
+            "kinds": {
+              "drawing_set": 1,
+              "expected_equipment": 1,
+              "expected_walls": 1,
+              "floor_coverage": 2,
+              "expected_parapet": 1,
+              "expected_stairs": 1,
+              "expected_elevator": 1,
+              "expected_kind": 3
+            },
+            "checks": {
+              "ok": 13,
+              "suspect": 11,
+              "skipped": 1
+            }
+          },
+          "snapshot": null
+        }
+      ]
+    },
+    "stale_projects_before": 15,
+    "api_requests_last_10_minutes": 0,
+    "problems": []
+  },
+  "exit_code": 0,
+  "finished_at_utc": "2026-11-12T12:57:23.349862+00:00"
+}

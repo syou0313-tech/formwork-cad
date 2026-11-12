@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-12T12:15:44.031623+00:00",
+ "label": "watch2-final",
+ "git_head": "2be7b4ab4d5448e97f95bc52d94dbf96f1384bdd",
+ "git_branch": "feat/watch-stage2",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "4e7c2a3c7a830f20229d097a917de872ddde637d8d149c41c968b745f6ffacc5",
+ "conventions_doc_sha256": "07d5a33c96e9a4f590686273b4485bf3c726e210a018aa9738590f3ddad2184c",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1812.7,
+ "alembic_ran": true,
+ "summary_line": "========== 5488 passed, 18 skipped, 2 warnings in 1795.86s (0:29:55) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5506",
+   "time": "1795.767",
+   "timestamp": "2026-11-12T12:16:04.075630+00:00",
+   "hostname": "06a0b305c070"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-12T12:46:11.813882+00:00"
+}
