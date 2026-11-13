@@ -1878,10 +1878,14 @@ async def _save_member_patches(
     actor_id: UUID,
     items: list[tuple[UUID, _MemberPatchFields, int | None]],
     floor_id: UUID | None = None,
+    before_commit: Callable[[list[_AppliedPatch]], Awaitable[list[dict]]] | None = None,
 ) -> tuple[list[MemberResponse], int]:
     """部材の部分更新の本体。全部か無か。(応答, 実際に変えた件数) を返す。
 
     記録は N 行、要再計算の印は 1 回、確定も 1 回。単体も 1 件の一括として同じ処理を通す。
+    before_commit: 部材を変えた後、記録と確定の前に、同じ取引の中で呼ぶ（変えた部材の一覧を渡す）。返した記録の行は
+    部材の記録と一緒に確定する。見張りの「直す」が、直した記録（案件の設定）を部材の変更と同じ取引に入れるのに使う。
+    何も変わらなかった時は呼ばない
     """
     prepared = {member_id: (item, _requested_changes(item), index) for member_id, item, index in items}
     # ID 順に書く。2 つの一括が互いを待ち合う並びを作らない
@@ -1939,7 +1943,8 @@ async def _save_member_patches(
             await db.execute(UPDATE_MEMBER_FOOTPRINT_FROM_PARAMS, {"ids": outline_ids})
         # 輪郭 SQL と DB 側の変更を読み直す（1 文にまとめ、部材ごとに refresh しない）
         members = await load_members()
-        await log_operations(db, [{**build_entry(
+        extra = await before_commit(applied) if before_commit is not None else []
+        await log_operations(db, list(extra) + [{**build_entry(
             user_id=actor_id,
             project_id=project_id,
             action_type=ACTION_UPDATE,

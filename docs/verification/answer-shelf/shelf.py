@@ -117,6 +117,8 @@ def load_module(name, path):
 # 隔離環境の部品（run_condition1.py）と独立の手計算（handcalc_general.py）。どちらも条件 1 で確かめたもの
 E = load_module("shelf_engine", CONDITION1 / "run_condition1.py")
 HC = load_module("shelf_handcalc", CONDITION1 / "handcalc_general.py")
+# 括弧つきの梁の符号を製品のコードを使わずに数える（2026-11-13・括弧つきの梁）
+BC = load_module("shelf_brackets", HERE / "bracket_check.py")
 HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
 E.PREFIX = "fwshelf-"
 E.NET = E.PREFIX + "net"
@@ -174,6 +176,8 @@ def case_digest(meta, case):
     """計算後の DB を決める案件の定義（写し・案件・設定・人の指定）の指紋"""
     material = {"dump": meta["dumps"][case["dump"]]["sha256"], "project": case["project"],
                 "settings": case.get("settings"), "member_changes": case.get("member_changes") or []}
+    if case.get("watch_fixes"):   # 見張りの「直す」の答え（2026-11-13）。答えを変えたら前の計算後の写しを使わない
+        material["watch_fixes"] = case["watch_fixes"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -425,6 +429,61 @@ def apply_changes(case, url, token, record):
     record["member_changes"] = len(case.get("member_changes") or [])
 
 
+def apply_watch_fixes(case, url, token, pid):
+    """見張りの「直す」の答え（cases.json の watch_fixes: 疑いの鍵の一覧）を、画面と同じ API で入れる（計算の前）。
+
+    疑いの指紋は、その場で見張りを読んで取る（画面が見ていた指紋を送るのと同じ）。答える疑いが出ていなければ止める
+    （図面の文字の読み・見張りが変わって、答えの前提が崩れた）
+    """
+    status, body = E.call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
+    assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
+    rows = {row["key"]: row for row in json.loads(body)["suspicions"]}
+    done = []
+    for key in case["watch_fixes"]:
+        row = rows.get(key)
+        assert row is not None and row.get("fix"), f"{case['id']}: 答える疑い {key} が出ていない"
+        status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes",
+                              {"key": key, "fingerprint": row["fingerprint"]}, timeout=900)
+        assert status == 200, f"見張りの「直す」が {status}: {body[:400]}"
+        fixed = json.loads(body)["fixed"]
+        assert fixed["count"] == row["fix"]["count"], (key, fixed, row["fix"]["count"])
+        done.append(dict(key=key, count=fixed["count"], details=row.get("details")))
+    return done
+
+
+def bracket_compare(case, pid):
+    """製品が読んだ図面の文字の手がかり（括弧つきの梁の符号）と、製品のコードを使わない数え方（bracket_check）を
+    頁ごとに比べる。図面の文字を読んだ後に呼ぶ"""
+    words = json.loads(E.psql(f"select coalesce(settings->'drawing_words', '{{}}'::jsonb)::text from projects "
+                              f"where id = '{pid}'") or "{}")
+    manifest = json.loads((SHELF / "drawings" / case["id"] / "manifest.json").read_text())
+    pages = checked = 0
+    differs, unbalanced = {}, {}
+    for relative in manifest:
+        drawing_id = Path(relative).stem
+        record = words.get(drawing_id)
+        if not record or not E.UPLOADS:
+            continue
+        independent = BC.check(str(Path(E.UPLOADS) / relative))
+        checked += 1
+        pages += len(independent)
+        found = BC.compare(independent, record.get("pages") or {})
+        if found:
+            differs[drawing_id] = found
+        for page, entry in independent.items():
+            labels = collections.Counter()
+            for key, count in entry["labels"].items():
+                labels[key[:2]] += count
+            loose = {kind: [glyphs, labels.get(kind, 0)] for kind, glyphs in entry["closing_glyphs"].items()
+                     if glyphs != labels.get(kind, 0)}
+            if loose:
+                unbalanced.setdefault(drawing_id, {})[page] = loose
+    return dict(drawings=checked, pages_with_brackets=pages, differs=differs,
+                pages_differ=sum(len(v) for v in differs.values()),
+                # 閉じ括弧の字が対にできた数より多い頁（梁でない符号の括弧・注記の文の括弧のことが多い。数だけ出す）
+                pages_unbalanced=sum(len(v) for v in unbalanced.values()), unbalanced=unbalanced)
+
+
 def readiness(url, token, pid):
     status, body = E.call(url, token, "GET", f"/api/projects/{pid}/readiness", timeout=300)
     assert status == 200, body[:400]
@@ -652,6 +711,10 @@ def run_case(meta, case, fast, commit, stamp, note):
         url = state["api_url"]
         if not fast:
             apply_changes(case, url, token, record)
+            if case.get("watch_fixes"):
+                # 見張りの「直す」は図面の文字の手がかりで決まるので、先に読ませてから答える（計算の前）
+                record["words"] = read_words(url, token, pid)
+                record["watch_fixes"] = apply_watch_fixes(case, url, token, pid)
         record["readiness"] = readiness(url, token, pid)
         check_settings(case, record["readiness"]["calculation_settings"])
         if not fast:
@@ -669,7 +732,9 @@ def run_case(meta, case, fast, commit, stamp, note):
         members, detail["members"] = compare_members(rows, hand)
         answer = compare_answer(case, url, token, pid, members["product_total"]) if case.get("bill") else None
         if case.get("drawings"):
-            record["words"] = read_words(url, token, pid)
+            if "words" not in record:
+                record["words"] = read_words(url, token, pid)
+            record["brackets"] = bracket_compare(case, pid)
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -721,6 +786,12 @@ def public_summary(record):
         out["handcalc_cached"] = record["handcalc"]["cached"]
     if record.get("contact_marks"):
         out["contact_marks"] = record["contact_marks"]
+    if record.get("watch_fixes"):
+        out["watch_fixes"] = [{"key": f["key"].split(":")[0] + ":" + f["key"].split(":")[1] + ":頁" + f["key"].split(":")[-1],
+                               "count": f["count"]} for f in record["watch_fixes"]]
+    if record.get("brackets"):
+        out["brackets"] = {k: record["brackets"][k] for k in ("drawings", "pages_with_brackets", "pages_differ",
+                                                              "pages_unbalanced")}
     return out
 
 
@@ -730,6 +801,9 @@ def failed(record):
             or cleanup.get("networks_left") or cleanup.get("public_unchanged") is False):
         return True
     members = record["summary"]["members"]
+    # 製品と製品のコードを使わない数え方で、括弧つきの梁の符号の数が違う頁がある（2026-11-13）
+    if (record.get("brackets") or {}).get("pages_differ"):
+        return True
     return bool(members["mismatch"] or members["no_value"] or members["not_in_handcalc"])
 
 
@@ -761,6 +835,13 @@ def print_table(records):
         prev = (f"前回（{previous['against']}）から変化 {previous['changed_members']} 部材"
                 if previous.get("against") else "前回なし")
         print(f"- {r['case']}（{r['mode']}・{r['seconds']:.0f} 秒）: {gap} ／ {mine} ／ {match} ／ {prev}")
+        if r.get("watch_fixes"):
+            print("    見張りの「直す」の答え: " + "・".join(f"{f['key'].split(':')[-1]} 頁 {f['count']} 本"
+                                              for f in r["watch_fixes"]))
+        if r.get("brackets"):
+            b = r["brackets"]
+            print(f"    括弧つきの梁の符号（製品と別の数え方）: 図面 {b['drawings']} 件・括弧のある頁 {b['pages_with_brackets']}・"
+                  f"数の違う頁 {b['pages_differ']}・閉じ括弧の字が余る頁 {b['pages_unbalanced']}")
         if answer:
             parts = []
             for c in answer["classes"]:

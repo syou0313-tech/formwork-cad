@@ -202,8 +202,16 @@ _FL_OFFSET = r"([0-9A-Z]{1,3})FL([+\-±]\d[\d,]*)?"
 # 「3.大梁および小梁天端は、2FL-10とする。」。鉄骨梁の天端は RC の梁の決まりではないので読まない
 _BEAM_TOP = re.compile(r"(?<!鉄骨)(?<!骨)(大梁および小梁|大梁・小梁|大梁及び小梁|大梁|小梁|梁)天端は、?" + _FL_OFFSET + r"とする")
 # 「】付き符号の梁天端は、2FL-500とする。」「>付き符号の梁天端は、水勾配による。」（括弧の開く側は別の文字に分かれて入る）
-_BRACKET_TOP = re.compile(r"([】〉>\])）])付き符号の(?:大梁|小梁|梁)?天端は、?(?:" + _FL_OFFSET + r"とする|([^。]{1,30}?)(?:とする|による))")
-_BRACKET_KEYS = {"】": "】", "〉": ">", ">": ">", "]": "]", ")": ")", "）": ")"}
+_BRACKET_TOP = re.compile(r"([】〉>\])）≫》〕])付き符号の(?:大梁|小梁|梁)?天端は、?(?:" + _FL_OFFSET + r"とする|([^。]{1,30}?)(?:とする|による))")
+# 「≫」「》」「〕」は 2026-11-13 に足した（岐阜の基礎伏図の ≪FG1B≫。足す前は括弧として数えず、既定の天端を入れていた）
+_BRACKET_KEYS = {"】": "】", "〉": ">", ">": ">", "]": "]", ")": ")", "）": ")", "≫": "≫", "》": "≫", "〕": "〕"}
+# 注記の数値の前の「-」の書き方の揺れ（岐阜の基礎梁スリーブ図は「SGL‐250」と U+2010 で書かれている）。NFKC では「-」にならない
+_DASHES = str.maketrans({"‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-", "−": "-"})
+
+
+def _note_text(line: str) -> str:
+    """注記の行を読む形にそろえる（空白を除き、「-」の揺れを「-」に）"""
+    return line.replace(" ", "").translate(_DASHES)
 
 
 def _offset_m(sign_and_digits: str | None) -> float:
@@ -230,7 +238,7 @@ def plan_notes(words: list[dict[str, Any]]) -> dict[str, Any]:
     tops: dict[tuple[str, float], str] = {}
     brackets: dict[str, dict[tuple[str | None, float | None], str]] = {}
     for line in _lines(_tokens(words)):
-        text = line.replace(" ", "")
+        text = _note_text(line)
         for match in _DEFAULT_SLAB.finditer(text):
             slabs.setdefault(match.group(1), match.group(0))
         for match in _DEFAULT_WALL.finditer(text):
@@ -296,6 +304,279 @@ def beam_top_is_special(notes: dict[str, Any] | None, label_text: str) -> bool:
         return False
     rule = (((notes or {}).get("beam_top") or {}).get("by_bracket") or {}).get(closing)
     return not rule or rule.get("value_m") is None
+
+
+# ---------------------------------------------------------------------------- 括弧つきの梁の符号と、基準つきの天端の注記
+# 2026-11-13（括弧つきの梁）: 岐阜薬科大学の構造図で、括弧つきの梁（天端がほかと違う印）の天端が既定の高さで入っていた。
+#  - 縦書きの符号（この図面は下から上へ読む向き）では、括弧が符号の上下に別の語として入り、取込は括弧を落としていた
+#    （基礎伏図の 57 か所・2 階伏図の【 】32 か所ほか）。縦に並んだ 2 つの符号の間では「><」が 1 語にまとまって入る
+#  - 基礎伏図の注記は地盤（SGL）を基準に書かれ（「【 】付き符号の梁天端は、SGL-500とする」「1FL = SGL+150」）、
+#    「◯FL±数値」だけを読む plan_notes では読めなかった
+# ここには、括弧の拾い方（取込の candidate_labels と見張りの記録が同じ部品を使う）と、天端の注記を基準つきで読む部品を置く。
+# 読めなかった天端の注記は文を残す（黙って既定の高さにしない。見張り watches/beam_tops.py が疑いにする）
+BRACKET_OPEN_TO_CLOSE = {"<": ">", "≪": "≫", "【": "】", "[": "]", "(": ")", "〔": "〕"}
+# 見た目の同じ括弧は同じ種類に数える（取込の _BRACKET_KEYS と同じ: 〈〉は＜＞、《》は≪≫）。＜＞［］（）は NFKC で <>[]() になる
+_SAME_BRACKET = str.maketrans({"〈": "<", "〉": ">", "《": "≪", "》": "≫"})
+BRACKET_KIND_BY_CLOSING = {close: opening + close for opening, close in BRACKET_OPEN_TO_CLOSE.items()}
+_BRACKET_CHARS = frozenset(BRACKET_OPEN_TO_CLOSE) | frozenset(BRACKET_OPEN_TO_CLOSE.values()) | frozenset("〈〉《》")
+_LABEL_WORD = re.compile(r"^([<≪【\[(〔]*)([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})([>≫】\])〕]*)$")
+# 括弧と符号の語の間のすき間の上限（頁に対する割合。A1 で紙の上の約 3mm。岐阜の実測は 0〜1.7‰）
+BRACKET_GAP = 0.004
+# 梁の形の符号（大梁 G・小梁 b・基礎梁 FG・FB・Fb・小梁 sb・片持ち梁 CG・壁梁 WG など）。床板 S・壁 W・柱 C・基礎 F は入れない
+BEAM_LIKE_SYMBOL = re.compile(r"^(?:c?F[GBb]|[A-Za-z]{0,2}[GBb])\d{1,3}[A-Za-z]{0,2}$")
+
+
+def _same(text: str) -> str:
+    return text.translate(_SAME_BRACKET)
+
+
+def bracket_glyph_words(words: list[dict[str, Any]] | None) -> list[tuple[frozenset[str], tuple[float, float, float, float]]]:
+    """括弧の字だけでできた語（「【」「】」「><」「】【」）の、括弧の字（同じ見た目の括弧はそろえる）と位置"""
+    found = []
+    for word in words or []:
+        text = _norm(word.get("text")).replace(" ", "")
+        box = word.get("bbox_2d")
+        if text and set(text) <= _BRACKET_CHARS and isinstance(box, (list, tuple)) and len(box) == 4:
+            found.append((frozenset(_same(text)), tuple(float(v) for v in box)))
+    return found
+
+
+def label_brackets(text: str, box, glyphs: list[tuple[frozenset[str], tuple[float, float, float, float]]]) -> str | None:
+    """符号の語に付く括弧の種類（"【】"・"<>"・"≪≫" など）。無ければ None。
+
+    語に付いた括弧と、すぐ左右（横書き）・すぐ上下（縦書き）の括弧だけの語を見る。縦書きは上から読む図面と下から読む
+    図面がある（岐阜は下から上で、開き括弧が符号の下）ので、開きと閉じはどちらの側でもよい。開きと閉じが符号を挟んで
+    向かい合う時だけ返す（片方だけ・離れた括弧・種類が 1 つに決まらない並びは None。推測しない）
+    """
+    match = _LABEL_WORD.match(_same(_norm(text).replace(" ", "")))
+    if not match:
+        return None
+    lead, _symbol, tail = match.groups()
+    if lead and tail:
+        return lead[-1] + tail[0] if BRACKET_OPEN_TO_CLOSE.get(lead[-1]) == tail[0] else None
+    x0, y0, x1, y1 = (float(v) for v in box)
+    attached = set(lead) | set(tail)   # 語に付いた片方の括弧は、どちらの側にもあるとみる（向きは文字だけでは分からない）
+    for horizontal in (True, False):
+        before, after = set(attached), set(attached)
+        for chars, (bx0, by0, bx1, by1) in glyphs:
+            if horizontal:
+                if abs((by0 + by1) - (y0 + y1)) / 2 > max(y1 - y0, by1 - by0) * 0.6:
+                    continue
+                gap_before, gap_after = x0 - bx1, bx0 - x1
+            else:
+                if abs((bx0 + bx1) - (x0 + x1)) / 2 > max(x1 - x0, bx1 - bx0) * 0.6:
+                    continue
+                gap_before, gap_after = y0 - by1, by0 - y1
+            if -0.001 <= gap_before <= BRACKET_GAP:
+                before |= chars
+            if -0.001 <= gap_after <= BRACKET_GAP:
+                after |= chars
+        kinds = {opening + close for opening, close in BRACKET_OPEN_TO_CLOSE.items()
+                 if (opening in before and close in after) or (opening in after and close in before)}
+        if len(kinds) == 1:
+            return kinds.pop()
+    return None
+
+
+def bracketed_labels(words: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """頁の括弧つきの梁の符号: [{"k": 括弧の種類, "s": 符号, "x": 中心 x, "y": 中心 y}]（位置は頁に対する割合）。
+
+    位置は符号の語の中心。取込が部材の記録に残す符号の文字の位置（input_evidence.label）と同じなので、見張りは部材と
+    1 本ずつ突き合わせられる（同じ符号が括弧つきと括弧なしの両方で使われる図面がある。岐阜の 2 階の b70）
+    """
+    glyphs = bracket_glyph_words(words)
+    found: list[dict[str, Any]] = []
+    for word in words or []:
+        text = _norm(word.get("text")).replace(" ", "")
+        box = word.get("bbox_2d")
+        if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
+            continue
+        match = _LABEL_WORD.match(_same(text))
+        if not match or not BEAM_LIKE_SYMBOL.match(match.group(2)):
+            continue
+        if not glyphs and not (match.group(1) or match.group(3)):
+            continue
+        kind = label_brackets(text, box, glyphs)
+        if kind:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            found.append({"k": kind, "s": match.group(2), "x": round((x0 + x1) / 2, 4), "y": round((y0 + y1) / 2, 4)})
+    return found
+
+
+def bracketed_symbols(words: list[dict[str, Any]] | None) -> dict[str, dict[str, int]]:
+    """頁の括弧つきの梁の符号の数 {"【】": {"FG4B": 10}, "<>": {"FG3A": 6}}"""
+    counts: dict[str, dict[str, int]] = {}
+    for label in bracketed_labels(words):
+        bucket = counts.setdefault(label["k"], {})
+        bucket[label["s"]] = bucket.get(label["s"], 0) + 1
+    return counts
+
+
+# 基準: 「2FL」「RFL」「B1FL」「FL」（その階）・「SGL」「GL」・「2SL」「SL」（スラブの高さ。FL との関係の注記で解く）
+_DATUM = r"((?:B?\d{1,2}|[A-Z]{1,3})?FL|SGL|GL|(?:B?\d{1,2}|[A-Z]{1,3})?SL)"
+_SIGNED = r"([+\-±])(\d[\d,]*)"
+_TOP_SUBJECT = r"(基礎梁|地中梁|大梁および小梁|大梁・小梁|大梁及び小梁|大梁|小梁|梁)"
+_BRACKET_MARK = r"([>≫】\])〕〉》])(?:付き|付|内の|印の)?(?:符号|記号)?の?"
+_TOP_IS = r"(?:の)?天端(?:は、?|=)"
+_TOP_DEFAULT_RULE = re.compile(r"(?<!鉄骨)(?<!骨)" + _TOP_SUBJECT + _TOP_IS + _DATUM + r"(?:" + _SIGNED + r")?(?![A-Za-z\d])")
+_TOP_BRACKET_RULE = re.compile(_BRACKET_MARK + _TOP_SUBJECT + r"?" + _TOP_IS + _DATUM + r"(?:" + _SIGNED + r")?(?![A-Za-z\d])")
+# 符号を名指しした天端（「梁天端はcb150a:2SL-450」）。公開環境の基準の案件の図面の大庇伏図の書き方（2026-11-13）
+# 2 行目からは「梁天端は」を省いて「cb150b:2SL-280(元端)」とだけ書かれる
+_TOP_SYMBOL_RULE = re.compile(_TOP_SUBJECT + r"?(?:" + _TOP_IS + r")?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[:]" + _DATUM
+                              + r"(?:" + _SIGNED + r")?(?![A-Za-z\d])")
+_TOP_SLAB_RULE = re.compile(r"(?:" + _BRACKET_MARK + r")?" + _TOP_SUBJECT + r"?" + _TOP_IS + r"スラブ(下端|天端)")
+# 括弧の天端に触れているが、上の形に読めない注記（「>付き符号の梁天端は、水勾配による」）
+_BRACKET_TOP_MENTION = re.compile(_BRACKET_MARK + r"[^。]{0,12}?天端[^。]{0,30}")
+_DATUM_RELATION = re.compile(_DATUM + r"=" + _DATUM + _SIGNED)
+# 梁の天端に触れた文（「…梁天端は、水勾配による」「梁は天端…」）。断面図の高さの名前（「基礎梁天端」だけ）は数えない。
+# 鉄骨梁の天端（型枠の対象外）は数えない
+# 「天端深さ」「天端高さ」「天端レベル」（凡例で符号ごとの深さを書く図面がある。「FG2 h-200／設計GLからの地中梁天端深さ」）も数える
+_TOP_MENTION = re.compile(r"(?<!鉄骨)(?<!骨)梁.{0,10}天端(?:は|=|深さ|高さ|レベル)|(?<!鉄骨)(?<!骨)梁は.{0,4}天端")
+MAX_TOP_NOTE_TEXT = 80
+MAX_UNPARSED_TOP_NOTES = 10
+# 決まりの主語 → 部材の種類
+SUBJECT_TYPES = {"基礎梁": ("FGB",), "地中梁": ("FGB",), "大梁": ("GIR",), "小梁": ("BEM",),
+                 "大梁および小梁": ("GIR", "BEM"), "大梁・小梁": ("GIR", "BEM"), "大梁及び小梁": ("GIR", "BEM"),
+                 "梁": ("GIR", "BEM", "FGB")}
+
+
+def _signed_m(sign: str | None, digits: str | None) -> float:
+    if not digits:
+        return 0.0
+    value = float(digits.replace(",", "")) / 1000.0
+    return -value if sign == "-" else value
+
+
+def _kind_of(closing: str) -> str | None:
+    return BRACKET_KIND_BY_CLOSING.get(_same(closing))
+
+
+def beam_top_notes(words: list[dict[str, Any]] | None) -> dict[str, Any]:
+    """頁の注記の、梁の天端の決まりを基準つきで読む（基準の高さへの換算は datum_elevation）。
+
+    戻り値（読めた物だけ・空の項目は省く）:
+      {"default": [{"subject": "基礎梁", "datum": "SGL", "offset_m": -0.25, "text": ...}],
+       "brackets": {"【】": {"datum": "SGL", "offset_m": -0.5, "text": ...}},
+       "bracket_texts": {"<>": "<>付き符号の梁天端は、水勾配による"},       ← 数値に読めなかった括弧の決まり
+       "symbols": [{"symbol": "cb150a", "datum": "2SL", "offset_m": -0.45, "text": ...}],
+       "slab": [{"subject": "小梁", "bracket": None, "ref": "下端", "text": "小梁天端=スラブ下端とする"}],
+       "relations": [{"left": "1FL", "right": "SGL", "offset_m": 0.15, "text": "1FL=SGL+150"}],
+       "unparsed": ["大梁および小梁天端は、水勾配による。"]}
+    同じ括弧・同じ符号に別々の決まりが書かれている時は、どちらとも決めず読めなかった物に回す
+    """
+    defaults: list[dict[str, Any]] = []
+    brackets: dict[str, list[dict[str, Any]]] = {}
+    bracket_texts: dict[str, str] = {}
+    symbols: dict[str, list[dict[str, Any]]] = {}
+    slabs: list[dict[str, Any]] = []
+    relations: list[dict[str, Any]] = []
+    unparsed: list[str] = []
+    for line in _lines(_tokens(words or [])):
+        text = _note_text(line)
+        used = False
+        for match in _TOP_BRACKET_RULE.finditer(text):
+            closing, _subject, datum, sign, digits = match.groups()
+            kind = _kind_of(closing)
+            if kind:
+                brackets.setdefault(kind, []).append({"datum": datum, "offset_m": _signed_m(sign, digits),
+                                                      "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+                used = True
+        rest = _TOP_BRACKET_RULE.sub("", text)
+        for match in _TOP_SYMBOL_RULE.finditer(rest):
+            _subject, symbol, datum, sign, digits = match.groups()
+            symbols.setdefault(symbol, []).append({"symbol": symbol, "datum": datum, "offset_m": _signed_m(sign, digits),
+                                                   "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+            used = True
+        rest = _TOP_SYMBOL_RULE.sub("", rest)
+        for match in _TOP_DEFAULT_RULE.finditer(rest):
+            subject, datum, sign, digits = match.groups()
+            defaults.append({"subject": subject, "datum": datum, "offset_m": _signed_m(sign, digits),
+                             "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+            used = True
+        for match in _TOP_SLAB_RULE.finditer(text):
+            closing, subject, ref = match.groups()
+            slabs.append({"subject": subject or "梁", "bracket": _kind_of(closing) if closing else None,
+                          "ref": ref, "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+            used = True
+        for match in _BRACKET_TOP_MENTION.finditer(text):
+            kind = _kind_of(match.group(1))
+            if kind and kind not in brackets and not any(s["bracket"] == kind for s in slabs):
+                bracket_texts.setdefault(kind, match.group(0)[:MAX_TOP_NOTE_TEXT])
+                used = True
+        for match in _DATUM_RELATION.finditer(text):
+            left, right, sign, digits = match.groups()
+            if left != right:
+                relations.append({"left": left, "right": right, "offset_m": _signed_m(sign, digits),
+                                  "text": match.group(0)[:MAX_TOP_NOTE_TEXT]})
+        if not used and _TOP_MENTION.search(text) and len(unparsed) < MAX_UNPARSED_TOP_NOTES:
+            unparsed.append(text[:MAX_TOP_NOTE_TEXT])
+    result: dict[str, Any] = {}
+    single: dict[str, dict[str, Any]] = {}
+    for kind, rules in brackets.items():
+        if len({(rule["datum"], rule["offset_m"]) for rule in rules}) == 1:
+            single[kind] = rules[0]
+        else:
+            bracket_texts[kind] = f"{kind} の天端の決まりが {len(rules)} 通り書かれている"
+    named: list[dict[str, Any]] = []
+    for symbol, rules in symbols.items():
+        if len({(rule["datum"], rule["offset_m"]) for rule in rules}) == 1:
+            named.append(rules[0])
+        elif len(unparsed) < MAX_UNPARSED_TOP_NOTES:
+            unparsed.append(f"{symbol} の天端の決まりが {len(rules)} 通り書かれている")
+    for key, value in (("default", defaults), ("brackets", single), ("bracket_texts", bracket_texts), ("symbols", named),
+                       ("slab", slabs), ("relations", relations), ("unparsed", unparsed)):
+        if value:
+            result[key] = value
+    return result
+
+
+_FL_DATUM = re.compile(r"(B?\d{1,2}|[A-Z]{1,3})?FL")
+_SL_DATUM = re.compile(r"(B?\d{1,2}|[A-Z]{1,3})?SL")
+
+
+def _floor_of(match: re.Match | None) -> str | None:
+    """「2FL」「2SL」→「2F」・「RFL」→「RF」・番号の無い「FL」「SL」→ "" （その階）。形が違えば None"""
+    if match is None:
+        return None
+    return f"{match.group(1)}F" if match.group(1) else ""
+
+
+def datum_elevation(datum: str, relations: list[dict[str, Any]] | None, floors: dict[str, float],
+                    own: float | None = None) -> float | None:
+    """基準（「2FL」「SGL」「RFL」「FL」「2SL」）の絶対の高さ（m）。解けなければ None（推測しない）。
+
+    floors は階の名前（"1F"・"RF"・"基礎"）→ 階の高さ。own はその頁の階の高さ（番号の無い「FL」「SL」に使う）。
+    FL の基準はその階の高さ。ほかの基準は注記の関係を 1 段だけたどる: 「1FL = SGL+150」→ SGL = 1FL−0.15、
+    「SL=FL-25」（番号の無い関係）→ 2SL = 2FL−0.025
+    """
+    fl = _FL_DATUM.fullmatch(datum)
+    if fl:
+        label = _floor_of(fl)
+        return own if label == "" else floors.get(label)
+    sl = _SL_DATUM.fullmatch(datum)
+    for relation in relations or []:
+        left, right, offset = str(relation.get("left") or ""), str(relation.get("right") or ""), relation.get("offset_m")
+        if offset is None:
+            continue
+        # left = right + offset。両方の向きで「this = other + value」として見る
+        for this, other, value in ((left, right, float(offset)), (right, left, -float(offset))):
+            generic_sl = bool(sl) and this != datum and _SL_DATUM.fullmatch(this) is not None \
+                and _floor_of(_SL_DATUM.fullmatch(this)) == ""
+            if this != datum and not generic_sl:
+                continue
+            base = _FL_DATUM.fullmatch(other)
+            if base is None:
+                continue
+            label = _floor_of(base)
+            if label == "":
+                # 番号の無い FL との関係。番号の無い SL の関係（SL=FL-25）は、求める基準の階（2SL → 2F）に当てはめる
+                label = _floor_of(sl) if generic_sl else ""
+            elif generic_sl:
+                continue     # 「SL=2FL-25」のように階を名指しした関係は、ほかの階の SL に当てはめない
+            height = own if label == "" else floors.get(label)
+            if height is not None:
+                return round(height + value, 4)
+    return None
 
 
 # ---------------------------------------------------------------------------- 柱の符号の図

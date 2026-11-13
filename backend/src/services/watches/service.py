@@ -10,12 +10,14 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .beam_tops import beam_tops
 from .core import summarize, thresholds_from
 from .drawing_set import drawing_set
 from .drawing_words import cue_pages, current_records
 from .expected_items import expected_items
 from .connectivity import connectivity
 from .fallback_marks import fallback_marks
+from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
@@ -39,7 +41,18 @@ _MEMBERS = text("""
            -- 計算が作った立体の外接の箱（位置のずれは計算と同じすき間で比べる・2026-11-13 計画の追記 10）
            ST_XMin(m.solid_geometry) AS solid_x0, ST_XMax(m.solid_geometry) AS solid_x1,
            ST_YMin(m.solid_geometry) AS solid_y0, ST_YMax(m.solid_geometry) AS solid_y1,
-           ST_ZMin(m.solid_geometry) AS solid_z0, ST_ZMax(m.solid_geometry) AS solid_z1
+           ST_ZMin(m.solid_geometry) AS solid_z0, ST_ZMax(m.solid_geometry) AS solid_z1,
+           -- 梁の天端の見張り（2026-11-13・括弧つきの梁）: 図面の頁と、取込が残した符号の文字の位置・読んだ高さ・人の確認
+           m.source_drawing_id::text AS source_drawing_id, m.source_page,
+           CASE WHEN m.type::text IN ('GIR', 'BEM', 'FGB') AND m.source_drawing_id IS NOT NULL THEN jsonb_build_object(
+               'label', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,label}',
+                                 m.ai_extracted #> '{input_evidence,raw_input_evidence,label}',
+                                 m.ai_extracted #> '{input_evidence,label}'),
+               'level', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,level}',
+                                 m.ai_extracted #> '{input_evidence,raw_input_evidence,level}'),
+               'unresolved', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,unresolved_fields}',
+                                      m.ai_extracted #> '{input_evidence,raw_input_evidence,unresolved_fields}'),
+               'review', m.properties -> 'input_review') END AS beam_reading
     FROM members m JOIN floors f ON f.id = m.floor_id
     WHERE f.project_id = :pid AND COALESCE(m.is_deleted, false) = false
 """)
@@ -126,11 +139,14 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         fallback, fallback_checks = fallback_marks(members, marks)
         links, link_checks = connectivity(boxes, members, thresholds["column_end_tolerance_m"],
                                           thresholds["connectivity_min_span_m"])
-        result = summarize(coverage + found + set_found + expected + drift + fallback + links,
+        # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）
+        tops, top_checks = beam_tops(drawings, records, members, floors, unread)
+        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops,
                            coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                           + fallback_checks + link_checks + words_state["checks"],
+                           + fallback_checks + link_checks + top_checks + words_state["checks"],
                            settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
+        result["fixes"] = fix_summaries(settings)
         return result
     except Exception as exc:  # noqa: BLE001 — 見張りの不具合で業務の画面と帳票を止めない
         logger.exception("見張りを流せませんでした: project=%s", project.id)
@@ -138,6 +154,7 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
                                      detail=f"見張りを流せませんでした（{type(exc).__name__}）。開発に知らせてください")],
                            settings, thresholds)
         result["error"] = type(exc).__name__
+        result["fixes"] = fix_summaries(settings)
         return result
 
 

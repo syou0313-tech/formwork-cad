@@ -60,6 +60,8 @@
    "dump": "trial-j-after-answer-check-2",
    "drawings": {"source": "/home/syou/backups/formwork-cad/intake-20261111/src", "match": "sha256", "what": "受領資料の原本（中身の指紋が同じファイルを写す・非公開）"},
    "project": "d90de039-d6ae-4a39-98f6-613a1f4a38f0",
+   "watch_fixes": ["beam_tops:fix:70803507-544b-46ef-a510-7f0a02b04f8c:37", "beam_tops:fix:70803507-544b-46ef-a510-7f0a02b04f8c:39"],
+   "watch_fixes_note": "2026-11-13 括弧つきの梁: 見張りの「直す」の答え。数値で決まる括弧（基礎伏図の【 】＜ ＞≪ ≫と 2 階伏図の【 】）を直す。水勾配・スラブ基準・数の合わない符号は答えない。屋上は触らない（壁打ちの承認）",
    "settings": null,
    "member_changes": [],
    "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},

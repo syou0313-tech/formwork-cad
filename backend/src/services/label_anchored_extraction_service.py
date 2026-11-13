@@ -33,15 +33,20 @@ from uuid import UUID
 
 from src.config import settings
 from src.core.error_codes import user_message
-from src.services.drawing_text_reading import beam_top_for, beam_top_is_special, column_mark
+from src.services.drawing_text_reading import (
+    beam_top_for, beam_top_is_special, bracket_glyph_words, column_mark, label_brackets,
+)
 from src.services.member_schedule_service import STEEL_TYPE, normalize_symbol
 from src.services.slab_bays import Bay, Segment, find_bays_and_open_regions
 
 logger = logging.getLogger(__name__)
 
 # 符号だけで 1 語になっている文字（B1・b70B・【b70】・<b80>・PG1A・FS65A）。文の中の符号は 1 語にならないので入らない
-SYMBOL_PATTERN = re.compile(r"^[\[<【(〔〈]?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[\]>】)〕〉]?$")
-_BRACKETS = re.compile(r"^[\[<【(〔〈]|[\]>】)〕〉]$")
+SYMBOL_PATTERN = re.compile(r"^[\[<【(〔〈≪《]?([A-Za-z]{1,4}\d{1,3}[A-Za-z]{0,2})[\]>】)〕〉≫》]?$")
+_BRACKETS = re.compile(r"^[\[<【(〔〈≪《]|[\]>】)〕〉≫》]$")
+# 括弧が符号と別の語に分かれて入る図面がある（縦書きの符号の上下の「【」「】」、縦に並んだ符号の間の「><」）。
+# 括弧の拾い方は見張りと同じ部品（drawing_text_reading.label_brackets）を使い、符号の文字に括弧をつなぐ
+# （2026-11-13: 岐阜の基礎伏図の 57 か所・2 階伏図の【 】32 か所などで括弧が落ち、括弧つきの梁にも既定の天端が入った）
 # 寸法の文字（8,400・100,800・6000）。通り芯の間隔に使う
 DIMENSION_PATTERN = re.compile(r"^(?:\d{1,3}(?:,\d{3})+|\d{3,6})$")
 
@@ -146,12 +151,18 @@ class LabelAnchoredExtractionService:
         """
         found: list[tuple[float, float, str, str, bool, str | None]] = []
         steel: list[str] = []
+        glyphs = bracket_glyph_words(words)
         for word in words or []:
             text = unicodedata.normalize("NFKC", str(word.get("text") or "")).strip()
             box = word.get("bbox_2d")
             if not text or not isinstance(box, (list, tuple)) or len(box) != 4:
                 continue
             match = SYMBOL_PATTERN.match(text)
+            kind = label_brackets(text, box, glyphs) if match else None
+            if kind is not None:
+                # 括弧が別の語に分かれていても、符号の文字に括弧をつなぐ（天端の注記の決まりを括弧で引く。beam_top_for）
+                text = f"{kind[0]}{match.group(1)}{kind[1]}"
+                match = SYMBOL_PATTERN.match(text)
             bare = match.group(1) if match else _BRACKETS.sub("", _BRACKETS.sub("", text))
             types = schedule_types.get(normalize_symbol(bare))
             if types is None and not match:

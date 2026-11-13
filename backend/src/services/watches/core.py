@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any
 
-WATCH_VERSION = "3"
+WATCH_VERSION = "4"
 SETTING_ANSWERS = "watch_answers"
 THRESHOLD_PREFIX = "threshold:"
 
@@ -89,6 +89,9 @@ class Suspicion:
     recommended: str | None = None
     convention: int | None = None  # 描き方の知識の番号（drawing_conventions）
     fingerprint: str = ""          # 元の指紋。部材・図面が変わったら答えを「古い」にする
+    details: tuple[str, ...] = ()  # 根拠の内訳（括弧の種類ごとの「どの符号を何本、どの高さからどの高さへ」など）
+    # 見張りの「直す」で部材をどう直すか（watches/fixes.py が読む）。直せる疑いだけが持つ。{"count": 本数, "members": [...]}
+    fix: dict[str, Any] | None = None
 
 
 def fingerprint_of(data: Any) -> str:
@@ -156,6 +159,7 @@ def summarize(suspicions: list[Suspicion], checks: list[dict], settings: dict | 
             "handling": item.handling, "question": item.question,
             "options": [{"value": o.value, "label": o.label, "resolves": o.resolves} for o in item.options],
             "recommended": item.recommended, "convention": item.convention, "fingerprint": item.fingerprint,
+            "details": list(item.details), "fix": item.fix,
             "state": state, "answer": answer, "chosen": chosen,
             "resolved": bool(option and option.resolves),
             "condition": option.condition if option and option.resolves else None,

@@ -5,7 +5,11 @@
 手がかりの言葉の有無・図名・階の高さの注記だけを、案件の設定の保護するキー drawing_words に残す（小さく保つ）。
 - AI を使わない（PDF の文字の層だけ・費用 0）。文字の層の無い頁（画像の図面）は「読めない頁」として残す
 - 図面ごとに中身の指紋（sha256）を持つ。図面が差し替わったら古い記録は使わない（見張りは「未読」として扱う）
-- 全文・座標は残さない。残すのは、手がかりの種類の名前・図名（図枠の欄）・「2FL=1FL+5,000」の注記
+- 全文は残さない。残すのは、手がかりの種類の名前・図名（図枠の欄）・「2FL=1FL+5,000」の注記と、下の版 2 の物
+- 版 2（2026-11-13・括弧つきの梁）: 括弧つきの梁の符号（brackets。[括弧の種類, 符号, 中心 x, 中心 y]・頁に対する割合）と、
+  梁の天端の注記（top_notes。基準つきの決まり・名指しの符号・スラブ基準・「1FL = SGL+150」の関係・読めなかった文）を
+  足した。位置は、取込が部材に残す符号の文字の位置と同じで、見張り（beam_tops）が部材と 1 本ずつ突き合わせるのに使う。
+  版 1 の記録は「未読」として読み直す
 """
 from __future__ import annotations
 
@@ -16,10 +20,11 @@ import unicodedata
 from typing import Any
 
 SETTING_WORDS = "drawing_words"
-WORDS_VERSION = 1
+WORDS_VERSION = 2
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
 MAX_LEVELS = 30
+MAX_BRACKET_LABELS = 400  # 頁ごとに残す括弧つきの符号の数の上限（設定を小さく保つ。超えた数は brackets_omitted に残す）
 # 処理担当の仕事の時間の上限（1 時間）を超えて「実行中」の行は、止まった行（その間に進みの報告が無くても待つ）
 STUCK_MINUTES = 61
 PDFTOTEXT_TIMEOUT_SECONDS = 900
@@ -57,7 +62,7 @@ def _norm(text: Any) -> str:
 
 def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     """1 頁の手がかり。文字の層が無い頁は None（読めない頁）"""
-    from src.services.drawing_text_reading import _lines, _tokens, level_notes, page_title
+    from src.services.drawing_text_reading import _lines, _tokens, beam_top_notes, bracketed_labels, level_notes, page_title
 
     if not words:
         return None
@@ -75,6 +80,14 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
         record["title"] = _norm(title)[:MAX_TITLE]
     if levels:
         record["levels"] = dict(list(levels.items())[:MAX_LEVELS])
+    labels = bracketed_labels(words)
+    if labels:
+        record["brackets"] = [[label["k"], label["s"], label["x"], label["y"]] for label in labels[:MAX_BRACKET_LABELS]]
+        if len(labels) > MAX_BRACKET_LABELS:
+            record["brackets_omitted"] = len(labels) - MAX_BRACKET_LABELS   # 黙って捨てない（見張りが聞く側に回す）
+    notes = beam_top_notes(words)
+    if notes:
+        record["top_notes"] = notes
     return record
 
 

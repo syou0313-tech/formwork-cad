@@ -1,0 +1,182 @@
+"""見張りの「直す」と「取り消す」の API（2026-11-13・括弧つきの梁）。わざと作った小さな図で、
+見つける → 質問に答える（直す）→ 直る → 取り消せる、を通す（顧客の図面は使わない）。
+
+  POST /api/projects/{id}/watch/fixes             … 疑いの直し方で部材を直す（部材の更新の決まった道）
+  POST /api/projects/{id}/watch/fixes/{fix}/undo  … 直した記録から取り消す
+
+守りたいこと:
+- 直すと、部材の天端（採用の高さと中心の高さ）が注記の値になり、確認の印が外れ（読取確認で確かめ直す）、要再計算になる。
+  操作の記録と直した記録（watch_fixes）が同じ取引で残り、疑いは消える
+- 取り消すと元の値に戻る。2 回目の取り消し・直した後に人が部材を変えた後の取り消しは、何も変えずに断る
+- 古い画面（疑いの指紋が違う）からは直せない。案件の設定の更新からは直した記録を書けない・消せない。承認済みは直せない
+"""
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from src.db.models import Drawing, Floor, Member, OperationLog, Project
+from src.services.watches.drawing_words import page_record, record_drawing
+from src.services.watches.fixes import SETTING_FIXES
+
+
+def word(text, x0, y0, x1, y1):
+    return {"text": text, "bbox_2d": [x0, y0, x1, y1]}
+
+
+def vertical_label(symbol, x, y, kind=None):
+    words = [word(symbol, x, y, x + 0.0046, y + 0.0131)]
+    if kind:
+        words += [word(kind[1], x, y - 0.0066, x + 0.0046, y), word(kind[0], x, y + 0.0131, x + 0.0046, y + 0.0197)]
+    return words, {"x": round(x + 0.0023, 5), "y": round(y + 0.00655, 5), "text": symbol}
+
+
+def note_words(*lines):
+    return [word(text, 0.70, 0.05 + i * 0.02, 0.70 + 0.006 * len(text), 0.056 + i * 0.02) for i, text in enumerate(lines)]
+
+
+async def _project(db, organization, user, *, settings=None):
+    """基礎伏図 1 頁: 【FG4B】（SGL-500）と、括弧の無い FG1（SGL-250）。どちらも取込の既定（基礎の床）で入り、人が確認済み"""
+    project = Project(id=uuid4(), name="梁の天端", organization_id=organization.id, created_by=user.id, settings=settings)
+    base = Floor(id=uuid4(), project_id=project.id, name="基礎", elevation=-0.4)
+    first = Floor(id=uuid4(), project_id=project.id, name="1F", elevation=0.0)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=1, path="/nonexistent", content_sha256="abc",
+                      page_roles=[{"page": 1, "role": "FLOOR_PLAN", "title": "基礎伏図", "floor_label": "基礎"}])
+    db.add(project)
+    await db.commit()
+    db.add_all([base, first, drawing])
+    await db.commit()
+    bracketed, at1 = vertical_label("FG4B", 0.50, 0.50, "【】")
+    plain, at2 = vertical_label("FG1", 0.60, 0.50)
+    members = []
+    for name, at, x in (("FG4B", at1, 2.0), ("FG1", at2, 8.0)):
+        members.append(Member(
+            id=uuid4(), floor_id=base.id, name=name, type="FGB", width=0.5, depth=6.0, height=1.0,
+            pos_x=x, pos_y=3.0, pos_z=-0.5, offset_z=-0.5, source_drawing_id=drawing.id, source_page=1, is_confirmed=True,
+            ai_extracted={"plan_read": {"input_evidence": {
+                "label": at, "level": {"datum": "floor", "value_m": 0.0, "reference": "top",
+                                       "source_text": "既定: 梁の天端は、階の床の高さ"},
+                "unresolved_fields": ["level.assumed"]}}},
+            properties={"input_review": {"basis": "design", "note": f"読取確認: {name}", "level_datum": "floor",
+                                         "level_value_m": 0.0, "level_reference": "top",
+                                         "dimensions_checked": True, "position_checked": True}}))
+    db.add_all(members)
+    await db.commit()
+    words = bracketed + plain + note_words("1FL = SGL+150", "基礎梁天端は、SGL-250とする。",
+                                           "【 】付き符号の梁天端は、SGL-500とする。")
+    await record_drawing(db, project.id, drawing.id, "abc", {"pages": {"1": page_record(words)}, "unreadable": []})
+    await db.commit()
+    return project, {m.name: m.id for m in members}
+
+
+def _url(project, tail=""):
+    return f"/api/projects/{project.id}/watch{tail}"
+
+
+async def _watch(client, project, cookies):
+    response = await client.get(_url(project), cookies=cookies)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _fix_row(data):
+    rows = [row for row in data["suspicions"] if row["key"].startswith("beam_tops:fix:")]
+    assert len(rows) == 1, data["suspicions"]
+    return rows[0]
+
+
+async def _member(db, member_id):
+    return (await db.execute(select(Member).where(Member.id == member_id)
+                             .execution_options(populate_existing=True))).scalar_one()
+
+
+async def test_find_answer_fix_and_undo(client, async_db_session, test_organization, test_user, auth_cookies):
+    project, ids = await _project(async_db_session, test_organization, test_user)
+    row = _fix_row(await _watch(client, project, auth_cookies))
+    assert row["fix"]["count"] == 1 and [m["name"] for m in row["fix"]["members"]] == ["FG4B"]
+    assert row["recommended"] == "fix" and any("SGL-500" in line for line in row["details"])
+
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["fixed"]["count"] == 1 and data["fixed"]["floor_ids"]
+    assert not [r for r in data["suspicions"] if r["key"].startswith("beam_tops:")]
+    assert data["fixes"][0]["count"] == 1 and data["fixes"][0]["undone_at"] is None
+
+    fixed = await _member(async_db_session, ids["FG4B"])
+    review = fixed.properties["input_review"]
+    assert review["level_value_m"] == -0.25 and "見張りで直した" in review["note"] and review["dimensions_checked"]
+    assert fixed.pos_z == -0.75 and fixed.is_confirmed is False          # 天端 −0.25・高さ 1.0
+    untouched = await _member(async_db_session, ids["FG1"])
+    assert untouched.pos_z == -0.5 and untouched.is_confirmed is True
+    await async_db_session.refresh(project)
+    assert project.calculation_stale_at is not None
+    (record,) = project.settings[SETTING_FIXES]
+    assert record["members"][0]["before"]["level_value_m"] == 0.0 and record["members"][0]["after"]["level_value_m"] == -0.25
+    logs = (await async_db_session.execute(select(OperationLog).where(OperationLog.project_id == project.id))).scalars().all()
+    assert any(log.target_table == "members" and log.target_id == ids["FG4B"] for log in logs)
+    assert any(log.action_type == "SETTINGS_UPDATE" and SETTING_FIXES in (log.new_value or {}) for log in logs)
+
+    # 案件の設定の更新からは、直した記録を書けない・消せない（取り消せなくならない）
+    for sent in ({SETTING_FIXES: []}, {"safety_factor": 1.1}):
+        response = await client.put(f"/api/projects/{project.id}", cookies=auth_cookies, json={"settings": sent})
+        assert response.status_code == 200, response.text
+        await async_db_session.refresh(project)
+        assert len(project.settings[SETTING_FIXES]) == 1
+
+    # 取り消す → 元の値に戻り、疑いがまた出る
+    response = await client.post(_url(project, f"/fixes/{record['id']}/undo"), cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    assert response.json()["undone"]["count"] == 1
+    restored = await _member(async_db_session, ids["FG4B"])
+    assert restored.properties["input_review"]["level_value_m"] == 0.0 and restored.pos_z == -0.5
+    assert _fix_row(response.json())["fix"]["count"] == 1
+    await async_db_session.refresh(project)
+    assert project.settings[SETTING_FIXES][0]["undone_at"]
+    again = await client.post(_url(project, f"/fixes/{record['id']}/undo"), cookies=auth_cookies)
+    assert again.status_code == 409 and again.json()["error"]["code"] == "WATCH_CHANGED"
+
+
+async def test_undo_is_refused_when_a_person_changed_the_member_after_the_fix(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project, ids = await _project(async_db_session, test_organization, test_user)
+    row = _fix_row(await _watch(client, project, auth_cookies))
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    fix_id = response.json()["fixes"][0]["id"]
+    member = await _member(async_db_session, ids["FG4B"])
+    review = dict(member.properties["input_review"])
+    patched = await client.patch(f"/api/members/{member.id}", cookies=auth_cookies, json={
+        "changes": {"properties": {"input_review": {**review, "level_value_m": -0.3}}},
+        "expected": {"properties": {"input_review": review}}})
+    assert patched.status_code == 200, patched.text
+    refused = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert refused.status_code == 409 and refused.json()["error"]["code"] == "WATCH_CHANGED"
+    after = await _member(async_db_session, ids["FG4B"])
+    assert after.properties["input_review"]["level_value_m"] == -0.3       # 何も変えていない
+    await async_db_session.refresh(project)
+    assert project.settings[SETTING_FIXES][0]["undone_at"] is None
+
+
+async def test_stale_or_unknown_suspicions_and_approved_projects_are_refused(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    project, ids = await _project(async_db_session, test_organization, test_user)
+    row = _fix_row(await _watch(client, project, auth_cookies))
+    stale = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                              json={"key": row["key"], "fingerprint": "0" * 24})
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "WATCH_CHANGED"
+    unknown = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                json={"key": "beam_tops:fix:nothing:1", "fingerprint": row["fingerprint"]})
+    assert unknown.status_code == 409
+    missing = await client.post(_url(project, f"/fixes/{uuid4()}/undo"), cookies=auth_cookies)
+    assert missing.status_code == 404
+    member = await _member(async_db_session, ids["FG4B"])
+    assert member.properties["input_review"]["level_value_m"] == 0.0
+
+    approved, _ = await _project(async_db_session, test_organization, test_user, settings={"status": "approved"})
+    row = _fix_row(await _watch(client, approved, auth_cookies))
+    refused = await client.post(_url(approved, "/fixes"), cookies=auth_cookies,
+                                json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert refused.status_code in (403, 409), refused.text

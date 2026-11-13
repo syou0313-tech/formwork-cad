@@ -1,0 +1,67 @@
+"""見張りの「直す」と「取り消す」（2026-11-13・括弧つきの梁）。
+
+見張りは数量の列を書き換えない。直すのは人の答え（画面の「直す」）で、部材の更新の決まった道
+（api/members.py の _save_member_patches: 期待値の照合・操作の記録・要再計算の印・立体の作り直し）を通す。
+直した記録は案件の設定の保護するキー watch_fixes に残し、そこから取り消せる（取り消しも同じ道を通る。
+直した後に部材が変わっていたら、何も変えずに断る）。直した部材は、読取確認で確かめ直す（確認の印が外れる）。
+
+ここには記録の形と、直す前後の値の作り方だけを置く（純関数）。DB と取引は api/watch.py が持つ。
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+import uuid
+
+SETTING_FIXES = "watch_fixes"
+MAX_FIXES = 100            # 残す記録の数の上限（超えたら、取り消し済みの古い物から外す。取り消していない物は外さない）
+MAX_NOTE = 1000
+
+
+def saved_fixes(settings: dict | None) -> list[dict[str, Any]]:
+    raw = (settings or {}).get(SETTING_FIXES)
+    return [entry for entry in raw if isinstance(entry, dict) and entry.get("id")] if isinstance(raw, list) else []
+
+
+def fixed_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
+    """直した後の input_review。天端を注記の値にし、根拠の文に注記と「見張りで直した」を足す（照合の印はそのまま。
+    入力の指紋が変わるので、確認の印は保存の処理が外す＝読取確認で確かめ直す）"""
+    before = dict(review or {})
+    note = str(before.get("note") or "").strip()
+    addition = f"天端は注記「{item.get('rule')}」による（{when[:10]} 見張りで直した）"
+    after = {**before, "level_datum": "floor", "level_reference": "top", "level_value_m": float(item["to_m"]),
+             "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
+    return after
+
+
+def new_record(row: dict[str, Any], entries: list[dict[str, Any]], user_id: Any, now: datetime | None = None) -> dict[str, Any]:
+    """直した記録 1 件。entries は [{"id", "name", "before", "after", "from_m", "to_m"}]"""
+    at = (now or datetime.now(timezone.utc)).isoformat()
+    return {"id": str(uuid.uuid4()), "key": row["key"], "kind": row.get("kind"), "title": row.get("title"),
+            "details": list(row.get("details") or [])[:20], "at": at, "by": str(user_id), "members": entries,
+            "undone_at": None, "undone_by": None}
+
+
+def with_record(settings: dict | None, record: dict[str, Any]) -> list[dict[str, Any]]:
+    """記録を足した後の一覧（上限を超えたら、取り消し済みの古い物から外す）"""
+    records = saved_fixes(settings) + [record]
+    while len(records) > MAX_FIXES:
+        index = next((i for i, entry in enumerate(records) if entry.get("undone_at")), None)
+        if index is None:
+            break        # 取り消していない記録は外さない（取り消せなくなるので）
+        records.pop(index)
+    return records
+
+
+def with_undone(settings: dict | None, fix_id: str, user_id: Any, now: datetime | None = None) -> list[dict[str, Any]]:
+    at = (now or datetime.now(timezone.utc)).isoformat()
+    return [{**entry, "undone_at": at, "undone_by": str(user_id)} if entry.get("id") == fix_id else entry
+            for entry in saved_fixes(settings)]
+
+
+def summaries(settings: dict | None) -> list[dict[str, Any]]:
+    """画面に出す、直した記録の一覧（新しい順・部材の前後の値は出さない）"""
+    return [{"id": entry["id"], "key": entry.get("key"), "title": entry.get("title"), "details": entry.get("details") or [],
+             "at": entry.get("at"), "count": len(entry.get("members") or []),
+             "undone_at": entry.get("undone_at")}
+            for entry in reversed(saved_fixes(settings))]

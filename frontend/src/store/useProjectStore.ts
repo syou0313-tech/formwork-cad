@@ -280,6 +280,8 @@ interface ProjectState {
     /** 積算準備を取り直す合図。値の変化だけに意味がある（チップと次の一手の両方が取り直す） */
     readinessRevision: number;
     bumpReadiness: () => void;
+    /** サーバーが部材を変えた後（見張りの「直す」など）に、その階の部材と案件の状態を読み直す */
+    reloadFloorMembers: (floorIds: string[]) => Promise<void>;
     /**
      * 底面型枠の扱いを、階ごとに 1 回の一括変更で書く（底盤の提案の 1 クリック）。
      * 書けた階の部材を読み直し、要再計算の印と積算準備を取り直す。失敗の理由はストアが通知する
@@ -1403,6 +1405,22 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
         setWatchOpen: (open) => set({ watchOpen: open }),
         readinessRevision: 0,
         bumpReadiness: () => set(s => ({ readinessRevision: s.readinessRevision + 1 })),
+        reloadFloorMembers: async (floorIds) => {
+            const projectId = get().currentProject?.id;
+            for (const floorId of [...new Set(floorIds)]) {
+                try {
+                    const res = await membersApi.list(floorId);
+                    if (get().currentProject?.id !== projectId) return;
+                    if (get().currentProject?.floors.some(floor => floor.id === floorId)) {
+                        get().setFloorMembers(floorId, res.data.members);
+                    }
+                } catch {
+                    // 読み直しの失敗は変更そのものを失敗にしない（次の読み込みで揃う）
+                }
+            }
+            if (projectId && get().currentProject?.id === projectId) await get().refreshProjectStatus();
+            get().bumpReadiness();
+        },
 
         applyBottomFacePolicy: async (targets, policy) => {
             const result: BottomFacePolicyResult = { updated: 0, skipped: 0, failed: 0 };

@@ -5,6 +5,8 @@
  *   - 答えが要る疑い（不足の見込みの大きい順）→ 推奨で進めたもの・知らせ → 答えたもの、の順に出す。右に確かめた項目
  *   - 選択肢を押すと、疑いの鍵・答え・理由・画面が見ていた指紋を送る。保存できたら積算準備を取り直す
  *   - 疑いの中身が変わっていた（409 WATCH_CHANGED）時は読み直す。承認済みは押せない
+ *   - 直し方を持つ疑い（2026-11-13・梁の天端）は「直す」で部材をサーバーが直す（鍵と指紋を送る）。根拠の内訳を出し、
+ *     直した記録を右に出して取り消せる。直した・取り消した後は、変わった階の部材と案件の状態を読み直す
  * ストアは実物を使い、API だけをモックする。
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -16,19 +18,23 @@ const mocks = vi.hoisted(() => ({
     readWords: vi.fn(),
     taskStatus: vi.fn(),
     toastSuccess: vi.fn(),
+    fix: vi.fn(),
+    undoFix: vi.fn(),
+    listMembers: vi.fn(),
+    getProject: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
     toast: { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }));
 vi.mock('@/services/api', () => ({
-    watchApi: { get: mocks.get, answer: mocks.answer, readWords: mocks.readWords },
+    watchApi: { get: mocks.get, answer: mocks.answer, readWords: mocks.readWords, fix: mocks.fix, undoFix: mocks.undoFix },
     spatialCalcApi: { getTaskStatus: mocks.taskStatus },
-    projectsApi: {}, readinessApi: {}, calculationApi: {}, membersApi: {},
+    projectsApi: { get: mocks.getProject }, readinessApi: {}, calculationApi: {}, membersApi: { list: mocks.listMembers },
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, WORDS_READ, WORDS_STILL_READING, WatchDialog } from './WatchDialog';
+import { ANSWER_SAVED, FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -70,6 +76,10 @@ describe('見落としの疑いの画面', () => {
         mocks.readWords.mockReset();
         mocks.taskStatus.mockReset();
         mocks.toastSuccess.mockReset();
+        mocks.fix.mockReset();
+        mocks.undoFix.mockReset();
+        mocks.listMembers.mockReset();
+        mocks.getProject.mockReset();
     });
     afterEach(() => {
         act(() => { useProjectStore.setState({ watchOpen: false } as never); });
@@ -172,5 +182,56 @@ describe('見落としの疑いの画面', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('直し方を持つ疑いは「直す」で直し、直した記録から取り消せる', async () => {
+        const details = ['【】付き（注記「】付き符号の梁天端は、SGL-500」）: 天端 SGL-250 → SGL-500: FG4B 2 本'];
+        const fixRow = suspicion('beam_tops:fix:d1:37', {
+            kind: 'beam_tops', title: '注記と違う梁の天端 2 本（構造図.pdf の 37 頁）', low_m2: null, high_m2: null,
+            options: [{ value: 'fix', label: '直す（注記の天端にする）', resolves: false },
+                      { value: 'as_is', label: 'このまま（今の天端で数える）', resolves: true }],
+            recommended: 'fix', fix: { count: 2 }, fingerprint: 'fp-fix', details,
+        });
+        const record = { id: 'x1', key: fixRow.key, title: fixRow.title, details, at: '2026-11-13T09:00:00',
+                         count: 2, undone_at: null };
+        mocks.get.mockResolvedValue(result([fixRow]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [record], fixed: { id: 'x1', count: 2, floor_ids: ['f1'] } });
+        mocks.undoFix.mockResolvedValue({ ...result([fixRow]), fixes: [{ ...record, undone_at: '2026-11-13T09:05:00' }],
+                                          undone: { id: 'x1', count: 2, floor_ids: ['f1'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: '2026-11-13T09:00:00' } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        expect(within(card).getByTestId('watch-details').textContent).toContain('FG4B 2 本');
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'beam_tops:fix:d1:37', 'fp-fix'));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(FIXED(2)));
+        expect(mocks.answer).not.toHaveBeenCalled();
+        expect(mocks.listMembers).toHaveBeenCalledWith('f1');
+        expect(useProjectStore.getState().currentProject?.calculation_stale_at).toBe('2026-11-13T09:00:00');
+        expect(useProjectStore.getState().readinessRevision).toBe(1);
+        const fixes = await screen.findByTestId('watch-fixes');
+        fireEvent.click(within(fixes).getByRole('button', { name: /取り消す/ }));
+        await waitFor(() => expect(mocks.undoFix).toHaveBeenCalledWith('p1', 'x1'));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(UNDONE(2)));
+        expect(await within(screen.getByTestId('watch-fixes')).findByText('取り消し済み')).toBeTruthy();
+    });
+
+    it('直す前に部材が変わっていたら（409）読み直し、直したとは言わない', async () => {
+        const fixRow = suspicion('beam_tops:fix:d1:37', {
+            kind: 'beam_tops', options: [{ value: 'fix', label: '直す（注記の天端にする）', resolves: false }],
+            recommended: 'fix', fix: { count: 1 }, details: [],
+        });
+        mocks.get.mockResolvedValue(result([fixRow]));
+        mocks.fix.mockRejectedValue({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED', message: '変わりました' } } } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.listMembers).not.toHaveBeenCalled();
     });
 });

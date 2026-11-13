@@ -6,6 +6,8 @@
  * - 右: 確かめた項目の一覧（見張りごとに「問題なし／疑い／対象外」）と、見込みの合計
  * - 答えは面積を変えない（要再計算の印は立たない）。「別途」「除外」の答えは帳票の見積条件に刷られる
  * - 部材や図面が変わって疑いの中身が変わっていたら、サーバーが 409 で断る。読み直して答え直す
+ * - 「直す」（2026-11-13・梁の天端）: 直し方を持つ疑いは、部材をサーバーが直す（部材の更新の決まった道・要再計算になる）。
+ *   直した記録は右の列に出し、そこから取り消せる。直した部材は読取確認で確かめ直す
  * - 承認（確定）済みの案件は見るだけ
  *
  * 開くのは積算準備のチップと次の一手（見落としの疑いの項目）。開閉はストアが持つ。
@@ -16,10 +18,14 @@ import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { formatApiError } from '@/constants/errorMessages';
 import { useEscapeToClose } from '@/hooks/useEscapeToClose';
-import { spatialCalcApi, watchApi, type WatchCheck, type WatchResult, type WatchSuspicion } from '@/services/api';
+import {
+    spatialCalcApi, watchApi, type WatchCheck, type WatchFixRecord, type WatchResult, type WatchSuspicion,
+} from '@/services/api';
 import { useProjectStore } from '@/store/useProjectStore';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
+export const FIXED = (count: number) => `${count} 本を直しました。要再計算です。直した部材は読取確認で確かめ直してください`;
+export const UNDONE = (count: number) => `直した ${count} 本を元に戻しました。要再計算です`;
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
 export const WORDS_STILL_READING = 'まだ図面の文字を読んでいます。しばらくしてから見落としの疑いを開き直してください';
 const POLL_MS = 2000;
@@ -57,6 +63,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     const raw = useProjectStore(s => s.currentProject?.settings) as Record<string, unknown> | undefined;
     const setOpen = useProjectStore(s => s.setWatchOpen);
     const bumpReadiness = useProjectStore(s => s.bumpReadiness);
+    const reloadFloorMembers = useProjectStore(s => s.reloadFloorMembers);
     const [data, setData] = useState<WatchResult | null>(null);
     const [loading, setLoading] = useState(true);
     const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -146,6 +153,35 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
 
+    // 「直す」「取り消す」: サーバーが部材を変える（要再計算になる）。終わったら変わった階の部材を読み直す
+    const change = async (busy: string, run: () => Promise<WatchResult>, done: (result: WatchResult) => string,
+                          fallback: string) => {
+        if (readOnly || busyKey) return;
+        setBusyKey(busy);
+        setError(null);
+        try {
+            const result = await run();
+            if (!mounted.current) return;
+            setData(result);
+            await reloadFloorMembers((result.fixed ?? result.undone)?.floor_ids ?? []);
+            if (mounted.current) toast.success(done(result));
+        } catch (e) {
+            if (!mounted.current) return;
+            const message = formatApiError(e, fallback);
+            if (statusOf(e) === 409) {
+                if (codeOf(e) !== 'WATCH_CHANGED') setRefused(true);
+                await load();
+            }
+            if (mounted.current) setError(message);
+        } finally {
+            if (mounted.current) setBusyKey(null);
+        }
+    };
+    const fix = (row: WatchSuspicion) => void change(row.key, () => watchApi.fix(projectId, row.key, row.fingerprint),
+        result => FIXED(result.fixed?.count ?? 0), '直せませんでした');
+    const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
+        result => UNDONE(result.undone?.count ?? 0), '取り消せませんでした');
+
     const titleId = useId();
     const rows = data?.suspicions ?? [];
     const asking = rows.filter(r => r.state === 'unanswered' || r.state === 'stale');
@@ -190,19 +226,19 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         {asking.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} />
+                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
                         ))}
                         {proceeded.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">推奨で進めたもの・知らせ（あとで直せます）</h3>}
                         {proceeded.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} />
+                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
                         ))}
                         {answered.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">答えたもの</h3>}
                         {answered.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} />
+                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
                         ))}
                     </section>
                     <section aria-label="確かめた項目" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-checks">
@@ -234,6 +270,34 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                     </button>
                                 )}
                             </div>
+                        )}
+                        {(data?.fixes ?? []).length > 0 && (
+                            <section aria-label="直した記録" className="mb-3" data-testid="watch-fixes">
+                                <h3 className="mb-2 text-sm font-bold">見張りで直した記録（取り消せます）</h3>
+                                <ul className="space-y-1.5">
+                                    {(data?.fixes ?? []).map(record => (
+                                        <li key={record.id} className="rounded border border-gray-800 p-2 text-xs"
+                                            data-testid="watch-fix" data-fix-id={record.id}>
+                                            <div className="flex flex-wrap items-baseline gap-x-2">
+                                                <span className="min-w-0 flex-1 font-bold">{record.title}</span>
+                                                <span className="text-gray-400">{(record.at ?? '').slice(0, 16).replace('T', ' ')}</span>
+                                                {record.undone_at ? (
+                                                    <span className="text-gray-400">取り消し済み</span>
+                                                ) : (
+                                                    <button type="button" onClick={() => undo(record)}
+                                                        disabled={readOnly || busyKey !== null}
+                                                        className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
+                                                        {busyKey === `undo:${record.id}` ? '戻しています…' : `取り消す（${record.count} 本を元に戻す）`}
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {record.details.slice(0, 4).map(line => (
+                                                <p key={line} className="mt-0.5 leading-snug text-gray-300">{line}</p>
+                                            ))}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
                         )}
                         <h3 className="mb-2 text-sm font-bold">確かめた項目</h3>
                         <ul className="space-y-1.5">
@@ -267,9 +331,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     );
 }
 
-function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer }: {
+function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
     row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
-    onReason: (text: string) => void; onAnswer: (value: string | null) => void;
+    onReason: (text: string) => void; onAnswer: (value: string | null) => void; onFix: () => void;
 }) {
     const disabled = readOnly || busy;
     return (
@@ -282,12 +346,21 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer }: {
                 {row.convention !== null && <span className="text-gray-400">描き方 {row.convention}</span>}
             </div>
             <p className="mt-1 leading-snug text-gray-300">{row.evidence}</p>
+            {(row.details ?? []).length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-snug text-gray-200" data-testid="watch-details">
+                    {(row.details ?? []).map(line => <li key={line}>{line}</li>)}
+                </ul>
+            )}
             {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {row.options.map(option => {
                     const chosen = row.chosen === option.value;
+                    // 「直す」は答えの保存でなく、部材をサーバーが直す（直し方を持つ疑いだけ）
+                    const fixes = option.value === 'fix' && Boolean(row.fix);
                     return (
-                        <button key={option.value} type="button" disabled={disabled} onClick={() => onAnswer(option.value)}
+                        <button key={option.value} type="button" disabled={disabled}
+                            onClick={() => (fixes ? onFix() : onAnswer(option.value))}
+                            data-testid={fixes ? 'watch-fix-button' : undefined}
                             aria-pressed={chosen}
                             className={`rounded border px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-50
                                 ${chosen ? 'border-amber-400 bg-amber-400/15 text-gray-50' : 'border-gray-600 text-gray-100 hover:bg-gray-800'}`}>

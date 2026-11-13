@@ -291,6 +291,20 @@ export interface WatchSuspicion {
     chosen: string | null;
     resolved: boolean;
     condition: string | null;
+    /** 根拠の内訳（括弧の種類ごとの「どの符号を何本、どの高さからどの高さへ」など）。無い見張りは空 */
+    details?: string[];
+    /** 「直す」で直せる疑いだけが持つ（2026-11-13・梁の天端）。直す部材の本数 */
+    fix?: { count: number } | null;
+}
+/** 見張りで直した記録（取り消せる）。新しい順 */
+export interface WatchFixRecord {
+    id: string;
+    key: string | null;
+    title: string | null;
+    details: string[];
+    at: string | null;
+    count: number;
+    undone_at: string | null;
 }
 export interface WatchCheck {
     watch: string;
@@ -326,6 +340,12 @@ export interface WatchResult {
     conditions: string[];
     /** 見張りが失敗した時は無い */
     words?: WatchWords;
+    /** 見張りで直した記録（新しい順） */
+    fixes?: WatchFixRecord[];
+    /** 「直す」の結果（直した部材の本数と階。画面は階の部材を読み直す） */
+    fixed?: { id: string | null; count: number; floor_ids: string[] };
+    /** 「取り消す」の結果 */
+    undone?: { id: string; count: number; floor_ids: string[] };
 }
 export interface WatchAnswer {
     key: string;
@@ -341,6 +361,16 @@ export const watchApi = {
     },
     answer: async (projectId: string, answers: WatchAnswer[]): Promise<WatchResult> => {
         const res = await api.put(`/api/projects/${projectId}/watch/answers`, { answers });
+        return res.data;
+    },
+    /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409） */
+    fix: async (projectId: string, key: string, fingerprint: string): Promise<WatchResult> => {
+        const res = await api.post(`/api/projects/${projectId}/watch/fixes`, { key, fingerprint });
+        return res.data;
+    },
+    /** 見張りで直した記録から取り消す（直した後に部材が変わっていたら 409） */
+    undoFix: async (projectId: string, fixId: string): Promise<WatchResult> => {
+        const res = await api.post(`/api/projects/${projectId}/watch/fixes/${encodeURIComponent(fixId)}/undo`);
         return res.data;
     },
     /** 図面の文字を読む処理を頼む（202・処理の番号）。待ち・実行中なら同じ番号が返る */

@@ -5,16 +5,23 @@
     PUT /api/projects/{project_id}/watch/answers
         疑いへの答え（選択肢の値・理由）と、区切りの値の人の上書き（"threshold:<名前>"・理由が要る）。null は答えを外す
 
+    POST /api/projects/{project_id}/watch/fixes
+        見張りの「直す」（2026-11-13・括弧つきの梁）。疑いが持つ直し方（部材の天端など）で部材を直す。部材の更新の
+        決まった道（members._save_member_patches）を通すので、期待値の照合・操作の記録・要再計算の印が付く
+    POST /api/projects/{project_id}/watch/fixes/{fix_id}/undo
+        直した記録から取り消す（同じ道。直した後に部材が変わっていたら何も変えずに 409）
+
 答えは案件の設定 watch_answers に持つが、案件の設定の更新（PUT /api/projects/{id}）からは書けない
 （画面のあちこちが設定の全体を送り返すので、古い写しで答えが黙って戻るのを防ぐ）。書く入口はここ 1 つ。
 答えは面積を変えないので要再計算の印は付けず、誰が・いつ・何を答えたかを操作の記録に残す。
+直した記録（watch_fixes）も同じく保護するキーで、書く入口はここの 2 つだけ（部材の変更と同じ取引で書く）。
 """
 from datetime import datetime, timezone
 import math
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -24,9 +31,12 @@ from sqlalchemy.orm.attributes import flag_modified
 from src.api.deps import get_current_org_id, get_current_user, get_db, require_project_editable
 from src.api.reading_review import _project_for_update
 from src.core.permissions import Role, has_permission
-from src.db.models import Project, User
+from src.db.models import Member, Project, User
 from src.services.operation_log_service import build_entry, log_operations
 from src.services.watches import SETTING_ANSWERS, THRESHOLD_BOUNDS, THRESHOLD_PREFIX
+from src.services.watches.fixes import (
+    SETTING_FIXES, fixed_review, new_record, saved_fixes, with_record, with_undone,
+)
 from src.services.watches.service import run_watches
 
 router = APIRouter()
@@ -181,3 +191,142 @@ async def put_watch_answers(
             new_value={SETTING_ANSWERS: {key: saved.get(key) for key in sorted(changed)}},
         )])
     return await run_watches(db, project)
+
+
+class WatchFixBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(min_length=1, max_length=200)
+    # 直す時に画面が持っていた疑いの指紋。今の指紋と違えば断る（部材が変わった後の古い画面で直さない）
+    fingerprint: str = Field(min_length=1, max_length=64)
+
+
+def _changed(message: str) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"error": {"code": CODE_CHANGED, "message": message}})
+
+
+async def _remember(db: AsyncSession, project_id: UUID, actor_id: UUID, change, summary: dict) -> list[dict]:
+    """直した記録（watch_fixes）を、部材の変更と同じ取引で書き、操作の記録の行を返す（_save_member_patches の before_commit）"""
+    project = await _project_for_update(db, project_id)
+    settings = dict(project.settings or {})
+    before = len(saved_fixes(settings))
+    settings[SETTING_FIXES] = change(settings)
+    project.settings = settings
+    flag_modified(project, "settings")
+    await db.flush()
+    return [build_entry(user_id=actor_id, project_id=project_id, action_type="SETTINGS_UPDATE", target_table="projects",
+                        target_id=project_id, target_name=project.name,
+                        old_value={SETTING_FIXES: {"records": before}}, new_value={SETTING_FIXES: summary})]
+
+
+@router.post("/projects/{project_id}/watch/fixes")
+async def post_watch_fix(
+    project_id: UUID,
+    body: WatchFixBody,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+):
+    """見張りの「直す」。疑いの直し方（fix）で部材を直し、直した記録を残す（全部か無か）。
+
+    直した部材は入力が変わるので、確認の印が外れ（読取確認で確かめ直す）、要再計算になる。取り消しは /undo
+    """
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="部材を直す権限がありません")
+    from src.api.members import MemberChangeConflict, MemberChanges, MemberPatchRequest, _save_member_patches
+
+    actor_id = current_user.id
+    project = await _project(db, project_id, org_id)
+    row = {item["key"]: item for item in (await run_watches(db, project))["suspicions"]}.get(body.key)
+    if row is None:
+        return _changed("この疑いは今の部材では出ていません。見落としの疑いを開き直してください")
+    if row["fingerprint"] != body.fingerprint:
+        return _changed("部材や図面が変わり、この疑いの中身が変わりました。開き直してから直してください")
+    plan = (row.get("fix") or {}).get("members") or []
+    if not plan:
+        raise HTTPException(status_code=422, detail="この疑いは「直す」で直せません。答えを選んでください")
+    members = {str(member.id): member for member in (await db.execute(
+        select(Member).where(Member.id.in_([UUID(item["id"]) for item in plan])))).scalars().all()}
+    if len(members) != len(plan):
+        return _changed("直す部材の一部が見つかりません。見落としの疑いを開き直してください")
+    now = datetime.now(timezone.utc)
+    entries, items = [], []
+    for item in plan:
+        review = (members[item["id"]].properties or {}).get("input_review")
+        before = dict(review) if isinstance(review, dict) else None
+        after = fixed_review(before, item, now.isoformat())
+        entries.append({"id": item["id"], "name": item.get("name"), "floor_id": item.get("floor_id"),
+                        "before": before, "after": after, "from_m": item.get("from_m"), "to_m": item.get("to_m")})
+        items.append((UUID(item["id"]), MemberPatchRequest(
+            changes=MemberChanges(properties={"input_review": after}),
+            expected={"properties": {"input_review": before}}), None))
+    record = new_record(row, entries, actor_id, now)
+
+    async def remember(_applied) -> list[dict]:
+        return await _remember(db, project_id, actor_id, lambda settings: with_record(settings, record),
+                               {"added": record["id"], "key": record["key"], "members": len(entries)})
+
+    try:
+        _responses, updated = await _save_member_patches(
+            db, background_tasks, project_id=project_id, org_id=org_id, actor_id=actor_id, items=items,
+            before_commit=remember)
+    except MemberChangeConflict:
+        return _changed("直す前に部材が変わりました。見落としの疑いを開き直してください")
+    result = await run_watches(db, await _project(db, project_id, org_id))
+    result["fixed"] = {"id": record["id"] if updated else None, "count": updated,
+                       "floor_ids": sorted({str(entry["floor_id"]) for entry in entries if entry.get("floor_id")})}
+    return result
+
+
+@router.post("/projects/{project_id}/watch/fixes/{fix_id}/undo")
+async def undo_watch_fix(
+    project_id: UUID,
+    fix_id: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    org_id: UUID = Depends(get_current_org_id),
+    _editable=Depends(require_project_editable),
+):
+    """直した記録から取り消す。直す前の値に戻す（直した後に部材が変わっていたら、何も変えずに 409）"""
+    if not has_permission(current_user.role, Role.MEMBER):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="部材を直す権限がありません")
+    from src.api.members import MemberChangeConflict, MemberChanges, MemberPatchRequest, _save_member_patches
+
+    actor_id = current_user.id
+    project = await _project(db, project_id, org_id)
+    record = next((entry for entry in saved_fixes(project.settings) if entry.get("id") == fix_id[:64]), None)
+    if record is None:
+        raise HTTPException(status_code=404, detail="直した記録が見つかりません")
+    if record.get("undone_at"):
+        return _changed("この直しは、もう取り消してあります")
+    items = [(UUID(entry["id"]), MemberPatchRequest(
+        changes=MemberChanges(properties={"input_review": entry.get("before")}),
+        expected={"properties": {"input_review": entry.get("after")}}), None) for entry in record.get("members") or []]
+    summary = {"undone": record["id"], "key": record.get("key"), "members": len(items)}
+
+    async def remember(_applied) -> list[dict]:
+        return await _remember(db, project_id, actor_id, lambda settings: with_undone(settings, record["id"], actor_id),
+                               summary)
+
+    try:
+        _responses, updated = await _save_member_patches(
+            db, background_tasks, project_id=project_id, org_id=org_id, actor_id=actor_id, items=items,
+            before_commit=remember)
+    except MemberChangeConflict:
+        return _changed("直した後に部材の高さが変わったため、取り消せません。読取確認で高さを直してください")
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return _changed("直した部材の一部が消されたため、取り消せません。読取確認で高さを直してください")
+        raise
+    if updated == 0:
+        # 部材はもう直す前の値（人が戻した）。記録だけ取り消し済みにする（部材の変更が無いので、ここで確定する）
+        await log_operations(db, await _remember(
+            db, project_id, actor_id, lambda settings: with_undone(settings, record["id"], actor_id), summary))
+    result = await run_watches(db, await _project(db, project_id, org_id))
+    result["undone"] = {"id": record["id"], "count": updated,
+                        "floor_ids": sorted({str(entry["floor_id"]) for entry in record.get("members") or []
+                                             if entry.get("floor_id")})}
+    return result
