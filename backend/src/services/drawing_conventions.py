@@ -72,6 +72,11 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                        "watches.position_drift.position_drift"),
                       ("test_contact_probe.py", "test_reading_gap_tolerance.py", "test_watch_stage3.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(17, "括弧つきの符号の括弧は符号と別の語に入ることがあり（縦書きの符号の上下・縦に並んだ符号の間の「><」）、梁の天端の注記の基準は FL のほか地盤（SGL・GL）・スラブ（SL）・符号の名指しがある", True,
+                      ("drawing_text_reading.label_brackets", "drawing_text_reading.beam_top_notes",
+                       "drawing_text_reading.datum_elevation", "watches.beam_tops.beam_tops", "watches.fixes.fixed_review"),
+                      ("test_beam_top_notes.py", "test_watch_beam_tops.py", "test_watch_fixes_api.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

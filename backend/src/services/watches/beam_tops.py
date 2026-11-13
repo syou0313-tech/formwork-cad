@@ -24,6 +24,7 @@ from .core import Option, Suspicion, fingerprint_of
 from .drawing_set import normalize_floor
 
 KIND = "beam_tops"
+CONVENTION = 17   # 描き方の知識の番号（括弧が別の語に入る・天端の注記の基準が FL 以外）
 LABEL = "梁の天端"
 BEAM_TYPES = ("GIR", "BEM", "FGB")
 TYPE_LABELS = {"GIR": "大梁", "BEM": "小梁", "FGB": "基礎梁"}
@@ -329,7 +330,7 @@ def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict]) -
         options=(Option("fix", "直す（注記の天端にする）", resolves=False),
                  Option("as_is", "このまま（今の天端で数える）", resolves=True),
                  Option("review", "読取確認で 1 本ずつ確かめる", resolves=False)),
-        recommended="fix", details=details,
+        recommended="fix", details=details, convention=CONVENTION,
         fix={"count": len(plan), "members": plan},
         fingerprint=fingerprint_of([KIND, "fix", [(p["id"], p["from_m"], p["to_m"]) for p in plan]]))
 
@@ -346,6 +347,6 @@ def _ask_suspicion(drawing_id: str, page: int, target: str, asks: list[dict]) ->
         question="読取確認で天端を入れてください。今の高さでよければ「このまま」を選んでください",
         options=(Option("review", "読取確認で天端を入れる", resolves=False),
                  Option("as_is", "このまま（今の天端で数える）", resolves=True)),
-        recommended="review", details=details,
+        recommended="review", details=details, convention=CONVENTION,
         fingerprint=fingerprint_of([KIND, "ask", ids, [item["reason"] for item in asks],
                                     [item["top_rel"] for item in sorted(asks, key=lambda it: str(it["member"]["id"]))]]))
