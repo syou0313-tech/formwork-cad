@@ -252,3 +252,42 @@ def test_remaining_candidates_stay_after_most_bays_were_made():
                                         None, [])
     left = keyed(found)["floor_fill:0.000"]
     assert filled == {"made-0"} and len(left.fix["create"]) == 1 and left.recommended is None
+
+
+def test_rectangles_join_full_width_first_and_split_only_where_the_shape_changes():
+    """増打ちの形の分け方（2026-11-14・反省の台帳 15）: 北半分と南半分が同じ長さの所は全幅の 1 つ。床板の継ぎ目の
+    位置だけでは分けない。形が変わる所でだけ分け、分けた長方形どうしは端の面でだけ接する"""
+    from shapely.geometry import box
+
+    from src.services.watches.floor_fill import _rectangles
+
+    north = [box(0, 0, 6, 0.3), box(6, 0, 12, 0.3)]          # 継ぎ目 x=6 の 2 枚の床板の下
+    assert _rectangles(north, along_x=True) == [(0.0, 0.0, 12.0, 0.3)]
+    both = north + [box(0, -0.3, 6, 0)]                       # 南半分は x 0〜6 だけ
+    assert _rectangles(both, along_x=True) == [(0.0, -0.3, 6.0, 0.3), (6.0, 0.0, 12.0, 0.3)]
+    vertical = [box(-0.3, 0, 0, 6), box(0, 0, 0.3, 6)]        # 縦の基礎梁の東西の半分
+    assert _rectangles(vertical, along_x=False) == [(-0.3, 0.0, 0.3, 6.0)]
+
+
+def test_upstands_have_no_inner_faces_between_the_two_halves():
+    """両側の床板の下端が違う基礎梁の上は、低い方の高さまで全幅＋高い方の側だけ残りの高さ。同じ高さの帯で
+    側面どうしが向かい合う 2 つの増打ちを作らない（実物は 1 つのコンクリート・中の面は型枠にならない）"""
+    rows = made_slabs(building())
+    for row in rows:
+        if row["id"] == "made-1":
+            row["pos_z"] = -0.135                                  # 天端 −0.06・下端 −0.21（made-0 は下端 −0.16）
+    found, _checks, _filled = run(rows)
+    create = keyed(found)["floor_fill:relation:0.000"].fix["create"]
+    middle = [p for p in create if p["of"] == "FY-1"]             # 真ん中の基礎梁（x=6・幅 0.6）の上（高さは基礎の階から）
+    assert sorted((round(p["bottom_m"], 3), round(p["top_m"], 3), round(p["x1"] - p["x0"], 2)) for p in middle) == [
+        (0.0, 0.19, 0.6), (0.19, 0.24, 0.3)]
+    for a in create:
+        for b in create:
+            if a is b:
+                continue
+            side_by_side = (a["y0"] < b["y1"] - 1e-6 and b["y0"] < a["y1"] - 1e-6
+                            and (abs(a["x1"] - b["x0"]) < 1e-6 or abs(b["x1"] - a["x0"]) < 1e-6)) or \
+                           (a["x0"] < b["x1"] - 1e-6 and b["x0"] < a["x1"] - 1e-6
+                            and (abs(a["y1"] - b["y0"]) < 1e-6 or abs(b["y1"] - a["y0"]) < 1e-6))
+            same_band = a["bottom_m"] < b["top_m"] - 1e-6 and b["bottom_m"] < a["top_m"] - 1e-6
+            assert not (side_by_side and same_band and a["of"] == b["of"]), (a, b)

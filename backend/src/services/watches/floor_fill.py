@@ -92,6 +92,48 @@ def _segments(lines: list[Box], columns: list[Box]):
 MIN_PIECE_M = 0.05          # 長方形に分けた時、これより細い切れ端は作らない
 
 
+def _rectangles(shapes: list, along_x: bool) -> list[tuple[float, float, float, float]]:
+    """長方形の集まり（軸に平行）を合わせた形を、長方形に分ける。梁の幅の向きを先に全幅でつなぎ（北半分と南半分が
+    両方ある所は全幅の 1 つ）、幅の向きの形が同じ所を長さの向きにつなぐ（形が変わる所だけで分ける。床板の継ぎ目の
+    位置だけでは分けない）。分けた長方形どうしは端の面でだけ接し、側面どうしは向かい合わない"""
+    from shapely.geometry import Point
+    from shapely.ops import unary_union
+
+    if not shapes:
+        return []
+    union = unary_union(shapes)
+    xs = sorted({round(v, 4) for s in shapes for v in (s.bounds[0], s.bounds[2])})
+    ys = sorted({round(v, 4) for s in shapes for v in (s.bounds[1], s.bounds[3])})
+    longs, crosses = (xs, ys) if along_x else (ys, xs)
+
+    def covered(i: int, j: int) -> bool:      # i は長さの向き・j は幅の向きの区間
+        cx, cy = ((longs[i] + longs[i + 1]) / 2, (crosses[j] + crosses[j + 1]) / 2) if along_x else \
+            ((crosses[j] + crosses[j + 1]) / 2, (longs[i] + longs[i + 1]) / 2)
+        return union.covers(Point(cx, cy))
+
+    out: list[tuple[float, float, float, float]] = []
+    open_runs: dict[tuple[float, float], float] = {}   # 幅の向きの帯 → 長さの向きの始まり
+    for i in range(len(longs) - 1):
+        bands, j = [], 0
+        while j < len(crosses) - 1:
+            if covered(i, j):
+                k = j
+                while k + 1 < len(crosses) - 1 and covered(i, k + 1):
+                    k += 1
+                bands.append((crosses[j], crosses[k + 1]))
+                j = k + 1
+            else:
+                j += 1
+        for band in [b for b in open_runs if b not in bands]:
+            start = open_runs.pop(band)
+            out.append((start, band[0], longs[i], band[1]) if along_x else (band[0], start, band[1], longs[i]))
+        for band in bands:
+            open_runs.setdefault(band, longs[i])
+    for band, start in open_runs.items():
+        out.append((start, band[0], longs[-1], band[1]) if along_x else (band[0], start, band[1], longs[-1]))
+    return sorted(out)
+
+
 def _subtract(base: tuple[float, float, float, float], cuts: list[tuple[float, float, float, float]]
               ) -> list[tuple[float, float, float, float]]:
     """長方形から長方形の集まりを抜いた残りを、重ならない長方形の並びで返す（細い切れ端は捨てる）"""
@@ -423,7 +465,7 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
     pieces = []
     for beam in foundation:
         beam_shape = rect(beam.x0, beam.y0, beam.x1, beam.y1)
-        by_bottom: dict[float, list] = {}
+        tops: list[tuple[Any, float]] = []      # (基礎梁の上の重なり, 天端＝その床板の下端)
         for slab in made:
             gap = round(slab.z0 - beam.z1, 3)
             if gap <= GAP_TOLERANCE_M:
@@ -431,19 +473,22 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
             shape = beam_shape.intersection(rect(slab.x0, slab.y0, slab.x1, slab.y1))
             if shape.is_empty or shape.area <= 0:
                 continue
-            by_bottom.setdefault(round(slab.z0, 4), []).append(shape)
-        for bottom, shapes in by_bottom.items():
-            from shapely.ops import unary_union
-
-            merged = unary_union(shapes)
-            for part in (getattr(merged, "geoms", None) or [merged]):
-                x0, y0, x1, y1 = part.bounds
-                if x1 - x0 < MIN_UPSTAND_M or y1 - y0 < MIN_UPSTAND_M:
+            tops.append((shape, round(slab.z0, 4)))
+        # 高さの層に分けて全幅でまとめる（2026-11-14・反省の台帳 15）: 床板ごとに分けると、1 本の基礎梁の上に北半分と
+        # 南半分が並び、中で接する側面（実物は 1 つのコンクリート）を型枠に数えていた。下の層から、その高さ以上の床板の
+        # 重なりを合わせた形を長方形に分ける（両側の下端が同じ所は全幅の 1 本・違う所は低い方まで全幅＋高い方の側だけ
+        # 残りの高さ。長さの向きは高さが変わる所だけで分ける）
+        low = beam.z1
+        for top_z in sorted({top for _shape, top in tops}):
+            footprint = [shape for shape, top in tops if top >= top_z - 1e-9]
+            for x0, y0, x1, y1 in _rectangles(footprint, along_x=(beam.x1 - beam.x0) >= (beam.y1 - beam.y0)):
+                if x1 - x0 < MIN_UPSTAND_M or y1 - y0 < MIN_UPSTAND_M or top_z - low <= GAP_TOLERANCE_M / 4:
                     continue
                 if any(abs(u.x0 - x0) < 0.01 and abs(u.y0 - y0) < 0.01 and abs(u.x1 - x1) < 0.01 and abs(u.y1 - y1) < 0.01
-                       for u in upstands):
-                    continue   # 増打ちはもう作ってある（同じ外形）
-                pieces.append({"beam": beam, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z0": beam.z1, "z1": bottom})
+                       and abs(u.z0 - low) < 0.005 and abs(u.z1 - top_z) < 0.005 for u in upstands):
+                    continue   # 増打ちはもう作ってある（同じ外形と高さ）
+                pieces.append({"beam": beam, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z0": low, "z1": top_z})
+            low = top_z
     if not pieces:
         return None
     gaps = sorted({round(p["z1"] - p["z0"], 3) for p in pieces})
@@ -470,10 +515,10 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
     details.append("「つながる」は、増打ちの幅は基礎梁と同じ・高さは床板の下端まで、の前提で足す（幅が違う・一部の通りだけの時は"
                    "読取確認で直す）")
     plan = []
-    for p in sorted(pieces, key=lambda p: (p["beam"].id, p["x0"], p["y0"])):
+    for p in sorted(pieces, key=lambda p: (p["beam"].id, p["z1"], p["x0"], p["y0"])):
         beam = p["beam"]
         floor = floor_by_id.get(beam.floor_id) or {}
-        plan.append({"key": f"{beam.id}:{p['x0']:.2f}:{p['y0']:.2f}", "part": "upstand", "floor_id": beam.floor_id,
+        plan.append({"key": f"{beam.id}:{p['x0']:.2f}:{p['y0']:.2f}:{p['z1']:.3f}", "part": "upstand", "floor_id": beam.floor_id,
                      "type": "FGB", "name": "増打ち", "of": beam.id,
                      "x0": round(p["x0"], 4), "y0": round(p["y0"], 4), "x1": round(p["x1"], 4), "y1": round(p["y1"], 4),
                      "bottom_m": round(p["z0"] - float(floor.get("elevation") or 0.0), 4),
