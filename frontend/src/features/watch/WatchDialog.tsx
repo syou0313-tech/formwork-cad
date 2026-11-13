@@ -45,6 +45,16 @@ function amountText(row: { low_m2: number | null; high_m2: number | null }): str
     return `見込み 約 ${format(row.low_m2 ?? 0)}〜${format(row.high_m2)}㎡`;
 }
 
+/** サーバーの時刻（世界標準時の ISO 文字列）を、画面の時刻（日本の時刻）で出す */
+export function localTime(value: string | null | undefined): string {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return value.slice(0, 16);
+    return date.toLocaleString('ja-JP', {
+        timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    });
+}
+
 function statusOf(error: unknown): number | undefined {
     return (error as { response?: { status?: number } } | null | undefined)?.response?.status;
 }
@@ -288,7 +298,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                             data-testid="watch-fix" data-fix-id={record.id}>
                                             <div className="flex flex-wrap items-baseline gap-x-2">
                                                 <span className="min-w-0 flex-1 font-bold">{record.title}</span>
-                                                <span className="text-gray-400">{(record.at ?? '').slice(0, 16).replace('T', ' ')}</span>
+                                                <span className="text-gray-400">{localTime(record.at)}</span>
                                                 {record.undone_at ? (
                                                     <span className="text-gray-400">取り消し済み</span>
                                                 ) : (

@@ -35,7 +35,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog } from './WatchDialog';
+import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -252,5 +252,10 @@ describe('見落としの疑いの画面', () => {
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(mocks.listMembers).not.toHaveBeenCalled();
         expect(useProjectStore.getState().readinessRevision).toBe(0);
+    });
+
+    it('直した記録の時刻は日本の時刻で出す（サーバーは世界標準時で残す）', () => {
+        expect(localTime('2026-11-13T04:00:30+00:00')).toBe('2026/11/13 13:00');
+        expect(localTime(null)).toBe('');
     });
 });
