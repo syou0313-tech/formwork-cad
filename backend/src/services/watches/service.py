@@ -21,6 +21,7 @@ from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
+from .slab_tops import slab_tops
 
 _MEMBERS = text("""
     SELECT m.id::text AS id, m.floor_id::text AS floor_id, m.type, m.name, m.width, m.depth, m.height,
@@ -139,11 +140,14 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         fallback, fallback_checks = fallback_marks(members, marks)
         links, link_checks = connectivity(boxes, members, thresholds["column_end_tolerance_m"],
                                           thresholds["connectivity_min_span_m"])
-        # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）
-        tops, top_checks = beam_tops(drawings, records, members, floors, unread)
-        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops,
+        # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）。
+        # 直すと床板を受けなくなる梁があれば、その数を出して推奨を外す（反省の台帳 12）
+        tops, top_checks = beam_tops(drawings, records, members, floors, unread, boxes)
+        # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す
+        slab_found, slab_checks = slab_tops(boxes, members, floors)
+        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops + slab_found,
                            coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                           + fallback_checks + link_checks + top_checks + words_state["checks"],
+                           + fallback_checks + link_checks + top_checks + slab_checks + words_state["checks"],
                            settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         result["fixes"] = fix_summaries(settings)

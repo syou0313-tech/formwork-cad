@@ -649,8 +649,9 @@ def self_flagged(url, token, pid, answer):
                 contains_shortfall=(low <= shortfall <= high if shortfall else None), kinds=dict(kinds),
                 checks={result: sum(1 for c in watch["checks"] if c["result"] == result)
                         for result in ("ok", "suspect", "skipped")},
-                # 部材の名前を含まない要約（題・見込み・状態）。非公開の詳細にだけ置く
-                detail=[{k: row.get(k) for k in ("kind", "title", "low_m2", "high_m2", "state", "convention")}
+                # 部材の名前を含まない要約（鍵・題・見込み・状態）。非公開の詳細にだけ置く。鍵は棚の答え（watch_fixes）を
+                # 足す時に使う（2026-11-13・床板の天端の質問）
+                detail=[{k: row.get(k) for k in ("key", "kind", "title", "low_m2", "high_m2", "state", "convention")}
                         for row in watch["suspicions"]])
 
 

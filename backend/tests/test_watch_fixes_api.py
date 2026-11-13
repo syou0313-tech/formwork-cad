@@ -230,3 +230,90 @@ async def test_undone_members_are_confirmed_again_in_the_reading_review(
     status = build_input_status(back, "design")
     assert back.is_confirmed is False and not status["is_confirmed"] and status["can_confirm"], status["issues"]
     assert back.properties["input_review"]["level_value_m"] == 0.0 and back.pos_z == -0.5
+
+
+async def _slab_project(db, organization, user):
+    """2 階: 床板 S15A（天端 2FL-10・厚さ 0.15）の 4 辺の梁がすべて 2FL-500（梁だけを直した後の岐阜の 2 階の形）。
+    図面は無い（梁と床板の上下は部材の高さだけで見る）"""
+    project = Project(id=uuid4(), name="床板の天端", organization_id=organization.id, created_by=user.id)
+    second = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
+    db.add(project)
+    await db.commit()
+    db.add(second)
+    await db.commit()
+    review = {"basis": "design", "note": "読取確認", "level_datum": "floor", "level_reference": "top",
+              "dimensions_checked": True, "position_checked": True}
+    slab = Member(id=uuid4(), floor_id=second.id, name="S15A", type="SLB", width=6.0, depth=6.0, height=0.15,
+                  pos_x=3.0, pos_y=3.0, offset_x=3.0, offset_y=3.0, pos_z=-0.085, offset_z=-0.085,
+                  properties={"input_review": {**review, "level_value_m": -0.01}})
+    beams = [Member(id=uuid4(), floor_id=second.id, name=name, type="GIR", width=w, depth=d, height=0.7,
+                    pos_x=x, pos_y=y, offset_x=x, offset_y=y, pos_z=-0.85, offset_z=-0.85,
+                    properties={"input_review": {**review, "level_value_m": -0.5}})
+             for name, x, y, w, d in (("G1", 3.0, 0.0, 6.0, 0.4), ("G1", 3.0, 6.0, 6.0, 0.4),
+                                      ("G2", 0.0, 3.0, 0.4, 6.0), ("G2", 6.0, 3.0, 0.4, 6.0))]
+    db.add_all([slab, *beams])
+    await db.commit()
+    return project, slab.id
+
+
+def _slab_row(data):
+    rows = [row for row in data["suspicions"] if row["key"].startswith("slab_tops:fix:")]
+    assert len(rows) <= 1, data["suspicions"]
+    return rows[0] if rows else None
+
+
+async def test_slab_question_lower_undo_and_other_value(client, async_db_session, test_organization, test_user,
+                                                        auth_cookies):
+    """床板の質問（2026-11-13・反省の台帳 12）: 見つける → 推奨なしで聞く → 「梁の天端に合わせて下げる」→ 床板が下がり
+    疑いが消える → 取り消す → 疑いが戻る → 「その他の値」で直す（入れた値が記録に残る）"""
+    project, slab_id = await _slab_project(async_db_session, test_organization, test_user)
+    row = _slab_row(await _watch(client, project, auth_cookies))
+    assert row is not None and row["recommended"] is None and row["state"] == "unanswered"
+    assert [o["value"] for o in row["options"]] == ["fix", "fix_value", "as_is"] and row["fix"]["value"] is True
+    assert row["options"][0]["label"] == "梁の天端に合わせて下げる（2FL-500 1 枚）"
+
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["fixed"]["count"] == 1 and _slab_row(response.json()) is None
+    lowered = await _member(async_db_session, slab_id)
+    assert lowered.properties["input_review"]["level_value_m"] == -0.5 and lowered.pos_z == -0.575
+    assert "床板の天端の質問の答え「梁の天端に合わせて下げる」（2FL-500）" in lowered.properties["input_review"]["note"]
+    fix_id = response.json()["fixes"][0]["id"]
+
+    response = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    back = await _member(async_db_session, slab_id)
+    assert back.properties["input_review"]["level_value_m"] == -0.01 and abs(back.pos_z - -0.085) < 1e-9
+    row = _slab_row(response.json())
+    assert row is not None
+
+    # 「その他の値」: 2FL-450（梁の天端 2FL-500 が床板の厚みの中に入るので、疑いは消える）
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"], "value_m": -0.45})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["fixed"]["count"] == 1 and _slab_row(data) is None
+    valued = await _member(async_db_session, slab_id)
+    assert valued.properties["input_review"]["level_value_m"] == -0.45 and abs(valued.pos_z - -0.525) < 1e-9
+    assert data["fixes"][0]["details"][0] == "床板の天端の質問の答え「その他の値」（階の床から -450）"
+    await async_db_session.refresh(project)
+    assert project.calculation_stale_at is not None
+
+
+async def test_other_value_is_refused_where_the_question_has_no_value_and_out_of_range(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """値を入れて直せるのは床板の質問だけ（梁の天端の「直す」は注記の値で直す）。範囲の外の値は断る（何も変えない）"""
+    project, ids = await _project(async_db_session, test_organization, test_user)
+    row = _fix_row(await _watch(client, project, auth_cookies))
+    refused = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                json={"key": row["key"], "fingerprint": row["fingerprint"], "value_m": -0.3})
+    assert refused.status_code == 422, refused.text
+    slab_project, slab_id = await _slab_project(async_db_session, test_organization, test_user)
+    slab_row = _slab_row(await _watch(client, slab_project, auth_cookies))
+    assert slab_row is not None
+    far = await client.post(_url(slab_project, "/fixes"), cookies=auth_cookies,
+                            json={"key": slab_row["key"], "fingerprint": slab_row["fingerprint"], "value_m": 25.0})
+    assert far.status_code == 422, far.text
+    assert (await _member(async_db_session, ids["FG4B"])).properties["input_review"]["level_value_m"] == 0.0
+    assert (await _member(async_db_session, slab_id)).properties["input_review"]["level_value_m"] == -0.01

@@ -254,6 +254,38 @@ describe('見落としの疑いの画面', () => {
         expect(useProjectStore.getState().readinessRevision).toBe(0);
     });
 
+    it('床板の天端の質問: 推奨を付けず、「その他の値」は mm で入れて直す（2026-11-13・反省の台帳 12）', async () => {
+        const slabRow = suspicion('slab_tops:fix:f2:s10', {
+            kind: 'slab_tops', title: '梁と床板が上下に離れた区画（2F・床板 1 枚）', low_m2: null, high_m2: null,
+            options: [{ value: 'fix', label: '梁の天端に合わせて下げる（2FL-500 1 枚）', resolves: false },
+                      { value: 'fix_value', label: 'その他の値（天端を入れて直す）', resolves: false },
+                      { value: 'as_is', label: 'このまま（床板は下がらない）', resolves: true }],
+            recommended: null, fix: { count: 1, value: true }, fingerprint: 'fp-slab', details: ['区画の境の床板 3 枚'],
+        });
+        const record = { id: 'y1', key: slabRow.key, title: slabRow.title, details: [], at: '2026-11-13T09:00:00',
+                         count: 1, undone_at: null };
+        mocks.get.mockResolvedValue(result([slabRow]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [record], fixed: { id: 'y1', count: 1, floor_ids: ['f2'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: '2026-11-13T09:00:00' } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        expect(within(card).queryByText('推奨')).toBeNull();
+        const button = within(card).getByTestId('watch-fix-value-button') as HTMLButtonElement;
+        expect(button.disabled).toBe(true);                      // 値を入れるまで押せない
+        fireEvent.change(within(card).getByTestId('watch-fix-value-input'), { target: { value: '20000' } });
+        expect(button.disabled).toBe(true);                      // 範囲の外（±10m）は押せない
+        fireEvent.change(within(card).getByTestId('watch-fix-value-input'), { target: { value: '-450' } });
+        expect(button.disabled).toBe(false);
+        fireEvent.click(button);
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'slab_tops:fix:f2:s10', 'fp-slab', -0.45));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(FIXED(1, '枚')));
+        expect(mocks.answer).not.toHaveBeenCalled();
+        expect(within(await screen.findByTestId('watch-fixes')).getByRole('button', { name: '取り消す（1 枚を元に戻す）' }))
+            .toBeTruthy();
+    });
+
     it('直した記録の時刻は日本の時刻で出す（サーバーは世界標準時で残す）', () => {
         expect(localTime('2026-11-13T04:00:30+00:00')).toBe('2026/11/13 13:00');
         expect(localTime(null)).toBe('');

@@ -88,6 +88,34 @@ def test_same_symbol_with_and_without_brackets_is_matched_one_by_one():
     assert [(m["id"], m["to_m"]) for m in row.fix["members"]] == [("m-b70-0", -0.5)]
 
 
+def test_fix_that_floats_a_slab_loses_the_recommendation_and_says_the_slab_question_follows():
+    """梁だけを直すと上の床板（2FL-10）が浮く時は、推奨を外し、床板の質問が続くと出す（反省の台帳 12・2026-11-13）。
+    床板が浮かない直し（床板の無い所の梁）は今までどおり推奨"""
+    from src.services.watches.floor_coverage import boxes_from
+
+    w1, at1 = label("b70", 0.40, 0.40, "【】")
+    w2, at2 = label("b70", 0.55, 0.40, "【】")
+    under = beam("b70", at1, floor="f-2", top=-0.01, kind="BEM", default=False)
+    under.update(pos_x=3.0, pos_y=0.0, width=6.0, depth=0.4)       # 床板の縁の下を通る
+    alone = beam("b70", at2, floor="f-2", top=-0.01, kind="BEM", default=False, number=1)
+    alone.update(pos_x=30.0, pos_y=0.0, width=6.0, depth=0.4)      # 床板の無い所
+    slab = {"id": "s1", "type": "SLB", "name": "S15", "floor_id": "f-2", "pos_x": 3.0, "pos_y": 3.0,
+            "width": 6.0, "depth": 6.0, "height": 0.15, "pos_z": -0.085}
+    words = w1 + w2 + notes("大梁および小梁天端は、2FL-10とする。", "【 】付き符号の梁天端は、2FL-500とする。")
+    records = {"d1": {"pages": {"1": page_record(words)}, "unreadable": []}}
+    members = [under, alone, slab]
+    (row,), _ = beam_tops(DRAWINGS, records, members, FLOORS, None, boxes_from(members, FLOORS))
+    assert row.recommended is None
+    assert row.details[-1].startswith("直すと床板を受けなくなる梁 1 本・梁がすべて下に離れる床板 1 枚。"
+                                      "直した後に「梁と床板が上下に離れた区画」の質問が続きます")
+    assert "床板の天端も図面で確かめてから" in row.question
+    # 床板の無い所の梁だけなら推奨のまま（指紋は推奨の有無で変わらない）
+    (alone_row,), _ = beam_tops(DRAWINGS, records, [alone, slab], FLOORS, None, boxes_from([alone, slab], FLOORS))
+    assert alone_row.recommended == "fix" and not any("床板を受けなくなる" in line for line in alone_row.details)
+    (plain,), _ = beam_tops(DRAWINGS, records, members, FLOORS)
+    assert plain.recommended == "fix" and plain.fingerprint == row.fingerprint
+
+
 def test_water_slope_brackets_are_asked_unless_a_person_set_the_top():
     w1, at1 = label("B1A", 0.40, 0.40, "<>")
     w2, at2 = label("B1A", 0.55, 0.40, "<>")

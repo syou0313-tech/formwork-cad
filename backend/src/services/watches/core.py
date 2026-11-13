@@ -14,7 +14,7 @@ import json
 import math
 from typing import Any
 
-WATCH_VERSION = "4"
+WATCH_VERSION = "5"
 SETTING_ANSWERS = "watch_answers"
 THRESHOLD_PREFIX = "threshold:"
 

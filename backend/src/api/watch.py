@@ -193,12 +193,17 @@ async def put_watch_answers(
     return await run_watches(db, project)
 
 
+VALUE_LIMIT_M = 10.0   # 「その他の値」の天端の範囲（階の床から ±10m）
+
+
 class WatchFixBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     key: str = Field(min_length=1, max_length=200)
     # 直す時に画面が持っていた疑いの指紋。今の指紋と違えば断る（部材が変わった後の古い画面で直さない）
     fingerprint: str = Field(min_length=1, max_length=64)
+    # 「その他の値」: 階の床からの天端（m）。値を入れて直せる疑い（fix.value）だけが受ける（床板の天端の質問・2026-11-13）
+    value_m: float | None = Field(default=None, ge=-VALUE_LIMIT_M, le=VALUE_LIMIT_M, allow_inf_nan=False)
 
 
 def _changed(message: str) -> JSONResponse:
@@ -247,6 +252,13 @@ async def post_watch_fix(
     plan = (row.get("fix") or {}).get("members") or []
     if not plan:
         raise HTTPException(status_code=422, detail="この疑いは「直す」で直せません。答えを選んでください")
+    if body.value_m is not None:
+        if (row.get("fix") or {}).get("value") is not True:
+            raise HTTPException(status_code=422, detail="この疑いは値を入れて直せません。「直す」か答えを選んでください")
+        value = round(float(body.value_m), 4)
+        mm = round(value * 1000)
+        because = f"床板の天端の質問の答え「その他の値」（階の床から {'+' if mm > 0 else '-' if mm < 0 else '±'}{abs(mm):,}）"
+        plan = [{**item, "to_m": value, "because": because} for item in plan]
     members = {str(member.id): member for member in (await db.execute(
         select(Member).where(Member.id.in_([UUID(item["id"]) for item in plan])))).scalars().all()}
     if len(members) != len(plan):
@@ -266,6 +278,9 @@ async def post_watch_fix(
             changes=MemberChanges(properties={"input_review": after}),
             expected={"properties": {"input_review": before}}), None))
     record = new_record(row, entries, actor_id, now)
+    if body.value_m is not None:
+        # 「その他の値」で直した時は、入れた値を記録の内訳の先頭に残す（取り消しの画面で何を入れたか分かるように）
+        record["details"] = [plan[0]["because"]] + list(record.get("details") or [])[:19]
 
     async def remember(applied) -> list[dict]:
         saved = {str(entry.member.id): entry.member for entry in applied}

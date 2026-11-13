@@ -293,8 +293,9 @@ export interface WatchSuspicion {
     condition: string | null;
     /** 根拠の内訳（括弧の種類ごとの「どの符号を何本、どの高さからどの高さへ」など）。無い見張りは空 */
     details?: string[];
-    /** 「直す」で直せる疑いだけが持つ（2026-11-13・梁の天端）。直す部材の本数 */
-    fix?: { count: number } | null;
+    /** 「直す」で直せる疑いだけが持つ（2026-11-13・梁の天端）。直す部材の本数。
+     *  value が true の疑い（床板の天端の質問）は「その他の値」で天端を入れて直せる */
+    fix?: { count: number; value?: boolean } | null;
 }
 /** 見張りで直した記録（取り消せる）。新しい順 */
 export interface WatchFixRecord {
@@ -363,9 +364,11 @@ export const watchApi = {
         const res = await api.put(`/api/projects/${projectId}/watch/answers`, { answers });
         return res.data;
     },
-    /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409） */
-    fix: async (projectId: string, key: string, fingerprint: string): Promise<WatchResult> => {
-        const res = await api.post(`/api/projects/${projectId}/watch/fixes`, { key, fingerprint });
+    /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409）。
+     *  valueM は「その他の値」（階の床からの天端・m）。値を入れて直せる疑いだけが受ける */
+    fix: async (projectId: string, key: string, fingerprint: string, valueM?: number): Promise<WatchResult> => {
+        const body = valueM === undefined ? { key, fingerprint } : { key, fingerprint, value_m: valueM };
+        const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },
     /** 見張りで直した記録から取り消す（直した後に部材が変わっていたら 409） */

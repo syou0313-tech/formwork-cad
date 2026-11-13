@@ -155,8 +155,12 @@ def _rule_for(member_type: str, symbol: str, kind: str | None, notes: dict) -> t
 
 
 def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict], floors: list[dict],
-              unread: list[dict] | None = None) -> tuple[list[Suspicion], list[dict]]:
-    """梁の天端の疑い（直す・聞く）と、確かめた項目の一覧"""
+              unread: list[dict] | None = None, boxes: list | None = None) -> tuple[list[Suspicion], list[dict]]:
+    """梁の天端の疑い（直す・聞く）と、確かめた項目の一覧。
+
+    boxes（部材の外接の箱）を渡すと、「直す」で床板を受けなくなる梁があるかを見て、その数を出し推奨を外す
+    （床板も下がる図面では、梁だけを直すと床板の底と梁の側面を数えすぎる。反省の台帳 12・壁打ちの決め 2026-11-13）
+    """
     from src.services.drawing_text_reading import datum_elevation
 
     suspicions: list[Suspicion] = []
@@ -281,7 +285,14 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
             detail_tail.append(f"人が入れた天端が注記と違う梁 {kept} 本（直す候補にしない）")
 
         if fixes:
-            suspicions.append(_fix_suspicion(drawing_id, page, target, fixes))
+            effect = None
+            if boxes is not None:
+                from .slab_tops import after_moves
+
+                moves = {str(item["member"]["id"]): round(round(float(item["floor"].get("elevation") or 0.0), 3)
+                                                          + item["to_rel"], 4) for item in fixes}
+                effect = after_moves(boxes, moves)
+            suspicions.append(_fix_suspicion(drawing_id, page, target, fixes, effect))
         if asks:
             suspicions.append(_ask_suspicion(drawing_id, page, target, asks))
         if notes.get("unparsed"):
@@ -305,7 +316,7 @@ def _group_lines(items: list[dict], describe) -> list[str]:
     return [f"{key}: {_symbols_text(counts)}" for key, counts in sorted(groups.items())]
 
 
-def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict]) -> Suspicion:
+def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict], effect: dict | None = None) -> Suspicion:
     def describe(item: dict) -> str:
         rule, datum_abs = item["rule"], item["datum_abs"]
         floor_name = item["floor"].get("name") or "階"
@@ -319,18 +330,28 @@ def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict]) -
              "floor_id": str(item["member"].get("floor_id")), "from_m": item["from_rel"], "to_m": item["to_rel"],
              "rule": str(item["rule"].get("text") or ""), "group": item["group"]}
             for item in sorted(fixes, key=lambda it: str(it["member"]["id"]))]
+    question = ("注記の天端に直しますか。直すと部材の高さが変わり、要再計算になります（読取確認で確かめ直す印が付きます。"
+                "直した記録から取り消せます）")
+    recommended: str | None = "fix"
+    floating = int((effect or {}).get("floating_slabs") or 0)
+    if floating:
+        # 梁だけを直すと床板が浮く。床板も下がる図面では数えすぎるので、推奨を外し、続く質問を知らせる
+        details = details + (f"直すと床板を受けなくなる梁 {int((effect or {}).get('separated_beams') or 0)} 本・梁がすべて下に離れる"
+                             f"床板 {floating} 枚。直した後に「梁と床板が上下に離れた区画」の質問が続きます"
+                             "（床板も下がるかを、図面の床板の天端の凡例で確かめてください）",)
+        question += "。直すと床板と上下に離れる梁があります。床板の天端も図面で確かめてから答えてください"
+        recommended = None
     return Suspicion(
         key=f"{KIND}:fix:{drawing_id}:{page}", kind=KIND, title=f"注記と違う梁の天端 {len(fixes)} 本（{target}）",
         location={"drawing_id": drawing_id, "page": page},
         evidence=f"伏図の注記の天端の決まりと、部材の天端が違う梁 {len(fixes)} 本。" + " ／ ".join(details[:3])
                  + (" ほか" if len(details) > 3 else ""),
         low_m2=None, high_m2=None, handling="ask",
-        question="注記の天端に直しますか。直すと部材の高さが変わり、要再計算になります（読取確認で確かめ直す印が付きます。"
-                 "直した記録から取り消せます）",
+        question=question,
         options=(Option("fix", "直す（注記の天端にする）", resolves=False),
                  Option("as_is", "このまま（今の天端で数える）", resolves=True),
                  Option("review", "読取確認で 1 本ずつ確かめる", resolves=False)),
-        recommended="fix", details=details, convention=CONVENTION,
+        recommended=recommended, details=details, convention=CONVENTION,
         fix={"count": len(plan), "members": plan},
         fingerprint=fingerprint_of([KIND, "fix", [(p["id"], p["from_m"], p["to_m"]) for p in plan]]))
 

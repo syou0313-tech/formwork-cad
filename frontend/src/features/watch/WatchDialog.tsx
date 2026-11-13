@@ -8,6 +8,8 @@
  * - 部材や図面が変わって疑いの中身が変わっていたら、サーバーが 409 で断る。読み直して答え直す
  * - 「直す」（2026-11-13・梁の天端）: 直し方を持つ疑いは、部材をサーバーが直す（部材の更新の決まった道・要再計算になる）。
  *   直した記録は右の列に出し、そこから取り消せる。直した部材は読取確認で確かめ直す
+ * - 床板の天端の質問（2026-11-13・反省の台帳 12）: 推奨は付かない。「梁の天端に合わせて下げる」は「直す」と同じ。
+ *   「その他の値」は階の床からの天端を mm で入れて直す（±10m の中だけ）。数え方は床板が「枚」・梁が「本」
  * - 承認（確定）済みの案件は見るだけ
  *
  * 開くのは積算準備のチップと次の一手（見落としの疑いの項目）。開閉はストアが持つ。
@@ -24,8 +26,15 @@ import {
 import { useProjectStore } from '@/store/useProjectStore';
 
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
-export const FIXED = (count: number) => `${count} 本を直しました。要再計算です。直した部材は読取確認で確かめ直してください`;
-export const UNDONE = (count: number) => `直した ${count} 本を元に戻しました。要再計算です`;
+export const FIXED = (count: number, unit = '本') =>
+    `${count} ${unit}を直しました。要再計算です。直した部材は読取確認で確かめ直してください`;
+export const UNDONE = (count: number, unit = '本') => `直した ${count} ${unit}を元に戻しました。要再計算です`;
+/** 「その他の値」で入れられる天端（階の床から mm・サーバーの範囲と同じ ±10m） */
+export const VALUE_LIMIT_MM = 10000;
+/** 直す部材の数え方（床板の天端の質問は「枚」・梁は「本」） */
+export function unitOf(key: string | null | undefined): string {
+    return key?.startsWith('slab_tops:') ? '枚' : '本';
+}
 export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
 export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
@@ -195,10 +204,12 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             if (mounted.current) setBusyKey(null);
         }
     };
-    const fix = (row: WatchSuspicion) => void change(row.key, () => watchApi.fix(projectId, row.key, row.fingerprint),
-        result => FIXED(result.fixed?.count ?? 0), NOTHING_FIXED, '直せませんでした');
+    const fix = (row: WatchSuspicion, valueM?: number) => void change(row.key,
+        () => (valueM === undefined ? watchApi.fix(projectId, row.key, row.fingerprint)
+            : watchApi.fix(projectId, row.key, row.fingerprint, valueM)),
+        result => FIXED(result.fixed?.count ?? 0, unitOf(row.key)), NOTHING_FIXED, '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
-        result => UNDONE(result.undone?.count ?? 0), NOTHING_UNDONE, '取り消せませんでした');
+        result => UNDONE(result.undone?.count ?? 0, unitOf(record.key)), NOTHING_UNDONE, '取り消せませんでした');
 
     const titleId = useId();
     const rows = data?.suspicions ?? [];
@@ -244,19 +255,19 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         {asking.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
+                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
                         ))}
                         {proceeded.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">推奨で進めたもの・知らせ（あとで直せます）</h3>}
                         {proceeded.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
+                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
                         ))}
                         {answered.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">答えたもの</h3>}
                         {answered.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={() => fix(row)} />
+                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
                         ))}
                     </section>
                     <section aria-label="確かめた項目" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-checks">
@@ -305,7 +316,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                                     <button type="button" onClick={() => undo(record)}
                                                         disabled={readOnly || busyKey !== null}
                                                         className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
-                                                        {busyKey === `undo:${record.id}` ? '戻しています…' : `取り消す（${record.count} 本を元に戻す）`}
+                                                        {busyKey === `undo:${record.id}` ? '戻しています…' : `取り消す（${record.count} ${unitOf(record.key)}を元に戻す）`}
                                                     </button>
                                                 )}
                                             </div>
@@ -351,9 +362,13 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
 function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
     row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
-    onReason: (text: string) => void; onAnswer: (value: string | null) => void; onFix: () => void;
+    onReason: (text: string) => void; onAnswer: (value: string | null) => void; onFix: (valueM?: number) => void;
 }) {
     const disabled = readOnly || busy;
+    // 「その他の値」（床板の天端の質問）: 階の床からの天端を mm で入れて直す
+    const [valueMm, setValueMm] = useState('');
+    const parsedMm = valueMm.trim() === '' ? NaN : Number(valueMm);
+    const validValue = Number.isFinite(parsedMm) && Math.abs(parsedMm) <= VALUE_LIMIT_MM;
     return (
         <article className={`mb-3 rounded border p-3 text-xs ${row.resolved ? 'border-gray-700' : 'border-amber-800/60 bg-amber-950/20'}`}
             data-testid="watch-suspicion" data-key={row.key}>
@@ -375,6 +390,27 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                     const chosen = row.chosen === option.value;
                     // 「直す」は答えの保存でなく、部材をサーバーが直す（直し方を持つ疑いだけ）
                     const fixes = option.value === 'fix' && Boolean(row.fix);
+                    if (option.value === 'fix_value' && row.fix?.value) {
+                        return (
+                            <span key={option.value} className="flex items-center gap-1 rounded border border-gray-600 px-2 py-0.5"
+                                data-testid="watch-fix-value">
+                                <label className="flex items-center gap-1">
+                                    <span>その他の値: 天端は階の床から</span>
+                                    <input type="number" inputMode="numeric" step={1} value={valueMm} disabled={disabled}
+                                        min={-VALUE_LIMIT_MM} max={VALUE_LIMIT_MM} placeholder="-450"
+                                        aria-label="天端（階の床から mm）" data-testid="watch-fix-value-input"
+                                        onChange={event => setValueMm(event.target.value)}
+                                        className="w-20 rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100" />
+                                    <span>mm</span>
+                                </label>
+                                <button type="button" disabled={disabled || !validValue}
+                                    onClick={() => onFix(parsedMm / 1000)} data-testid="watch-fix-value-button"
+                                    className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50">
+                                    この値で直す
+                                </button>
+                            </span>
+                        );
+                    }
                     return (
                         <button key={option.value} type="button" disabled={disabled}
                             onClick={() => (fixes ? onFix() : onAnswer(option.value))}

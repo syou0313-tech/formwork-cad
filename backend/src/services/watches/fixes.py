@@ -26,11 +26,12 @@ def saved_fixes(settings: dict | None) -> list[dict[str, Any]]:
 
 
 def fixed_review(review: dict | None, item: dict[str, Any], when: str) -> dict[str, Any]:
-    """直した後の input_review。天端を注記の値にし、根拠の文に注記と「見張りで直した」を足す（照合の印はそのまま。
-    入力の指紋が変わるので、確認の印は保存の処理が外す＝読取確認で確かめ直す）"""
+    """直した後の input_review。天端を注記の値（床板は質問の答えの値）にし、根拠の文に根拠と「見張りで直した」を足す
+    （照合の印はそのまま。入力の指紋が変わるので、確認の印は保存の処理が外す＝読取確認で確かめ直す）"""
     before = dict(review or {})
     note = str(before.get("note") or "").strip()
-    addition = f"天端は注記「{item.get('rule')}」による（{when[:10]} 見張りで直した）"
+    because = str(item.get("because") or "").strip() or f"注記「{item.get('rule')}」"
+    addition = f"天端は{because}による（{when[:10]} 見張りで直した）"
     after = {**before, "level_datum": "floor", "level_reference": "top", "level_value_m": float(item["to_m"]),
              "note": (f"{note} ／ {addition}" if note else addition)[:MAX_NOTE]}
     return after
