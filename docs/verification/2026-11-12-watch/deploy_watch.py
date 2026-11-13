@@ -76,6 +76,15 @@ def expected_watch_version():
     return re.search(r'^WATCH_VERSION = "([^"]+)"', text, re.MULTILINE).group(1)
 
 
+def expected_routes():
+    """反映する枝の見張りの API の入口（括弧つきの梁の段から「直す」「取り消す」が加わる）"""
+    routes = {"/projects/{project_id}/watch", "/projects/{project_id}/watch/answers"}
+    text = command(["git", "-C", str(WORKTREE), "show", f"{FEATURE_BRANCH}:backend/src/api/watch.py"])
+    if '"/projects/{project_id}/watch/fixes"' in text:
+        routes |= {"/projects/{project_id}/watch/fixes", "/projects/{project_id}/watch/fixes/{fix_id}/undo"}
+    return routes
+
+
 def expected_tasks():
     """反映する枝の処理担当が持つ仕事の名前（段 2 から、図面の文字を読む read_drawing_words が加わる）"""
     names = list(TASKS)
@@ -629,7 +638,7 @@ def postcheck(report):
         item["calculation_limit"] == CALCULATION_LIMIT_SECONDS
         and item["broker_visibility"] == item["result_visibility"] == VISIBILITY_TIMEOUT_SECONDS
         and item["output_limit"] == OUTPUT_LIMIT and item["watch_version"] == expected_watch_version()
-        and {"/projects/{project_id}/watch", "/projects/{project_id}/watch/answers"} <= set(item["watch_routes"])
+        and expected_routes() <= set(item["watch_routes"])
         for item in parts.values())
     report["watch_all_projects"] = watch_all = watch_all_projects()
     checks["watch_runs_on_every_project"] = watch_all["projects"] > 0 and watch_all["errors"] == 0
@@ -665,6 +674,9 @@ def main():
     parser.add_argument("--label", default="", help="記録のファイル名に付けるラベル（段 1 は空）")
     parser.add_argument("--marks-only", action="store_true",
                         help="計算のコードの変更が、根拠に印を足すだけ（数量は変えない）の時。棚の全部の再計算で変化 0 部材を求める")
+    parser.add_argument("--authorization", default="計画 docs/plans/2026-11-11-real-reading-plan.md の追記 9 の段 1"
+                        "（見張り: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面。2026-11-12 17:44 JST 翔さん承認・plan mode）",
+                        help="この反映の承認（計画と承認の日時）。記録に残す")
     arguments = parser.parse_args()
     BASE_COMMIT, FEATURE_BRANCH, OLD_FRONTEND_TAG = arguments.base, arguments.branch, arguments.old_frontend_tag
     assert re.fullmatch(r"[0-9a-f]{7,40}", BASE_COMMIT) and re.fullmatch(r"[A-Za-z0-9._/-]+", FEATURE_BRANCH)
@@ -675,9 +687,7 @@ def main():
     report = {"started_at_utc": now(), "mode": "check" if arguments.check else "apply", "steps": [],
               "order": ["stop backend", "stop celery-worker", "merge --ff-only", "start celery-worker",
                         "start backend", "frontend image"],
-              "authorization": "計画 docs/plans/2026-11-11-real-reading-plan.md の追記 9 の段 1"
-                               "（見張り: 見落としの疑い・床の網羅・黙って捨てない・帳票の未確定の文・画面。"
-                               "2026-11-12 17:44 JST 翔さん承認・plan mode）"}
+              "authorization": arguments.authorization}
     suffix = f"-{arguments.label}" if arguments.label else ""
     target = HERE / (f"deploy-watch{suffix}-preflight.json" if arguments.check else f"deploy-watch{suffix}-result.json")
     report["base"], report["branch"] = BASE_COMMIT, FEATURE_BRANCH

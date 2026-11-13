@@ -384,6 +384,11 @@ def _cases(v: dict, a: dict) -> list[tuple[str, str, str, dict, str]]:
         # 図面の文字を読む処理を頼む（2026-11-12・見張りの段 2）
         ("POST /api/projects/{project_id}/watch/read-words", "POST",
          f"/api/projects/{p}/watch/read-words", {}, DENIED),
+        # 見張りの「直す」と「取り消す」（2026-11-13・括弧つきの梁）。他社の案件の疑いを直せない・記録を取り消せない
+        ("POST /api/projects/{project_id}/watch/fixes", "POST",
+         f"/api/projects/{p}/watch/fixes", {"json": {"key": "beam_tops:fix:x:1", "fingerprint": "f" * 24}}, DENIED),
+        ("POST /api/projects/{project_id}/watch/fixes/{fix_id}/undo", "POST",
+         f"/api/projects/{p}/watch/fixes/{'a' * 8}-0000-0000-0000-{'b' * 12}/undo", {}, DENIED),
         # 読取確認の「対象外にする」と、その取り消し（2026-11-11）
         ("POST /api/floors/{floor_id}/reading-review/dismissed", "POST",
          f"/api/floors/{f}/reading-review/dismissed",
