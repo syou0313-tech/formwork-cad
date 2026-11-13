@@ -621,8 +621,9 @@ select json_build_object(
 
 def inner_faces(pid):
     """中の面の物差し（2026-11-14・反省の台帳 15）: 同じ種類の部材 A・B の組で、A の面の接触を引かずに型枠に数えた
-    もの（1.0㎡ 以下の判定で残った所）。B の A への接触が B の端の面（製品の決まり mlit_edge_contact）なら「端が側面に
-    取り付く（受ける側の面を数える＝正しい）」、B も端でない面なら「側面と側面（中の面・両方とも数えた）」。端か側面かは
+    もの（1.0㎡ 以下の判定で残った所）。B の A への接触が B の端の面（mlit_edge_contact）か先の部材に切られた端
+    （mlit_cut_face）なら「端が側面に取り付く（受ける側の面を数える＝正しい）」、B も側面なら「側面と側面（中の面・
+    両方とも数えた）」（岐阜の見本 12 組で、切られた端を側面と取り違えない事を確かめた・2026-11-14）。端か側面かは
     製品の分け方（平面の長い向き）に従う（軸で決める直しの時に合わせて直す）。製品と手計算が同じ読みで数えると部材別の
     一致では出ないので、毎回この数を残す"""
     data = json.loads(E.psql(INNER_FACES_SQL.format(pid=pid)) or "{}")
@@ -636,12 +637,13 @@ def inner_faces(pid):
     for (a, b), rows in by.items():
         if members[a]["type"] != members[b]["type"]:
             continue
-        counted = [c for c in rows if c.get("deduction_rule") != "mlit_edge_contact" and not c.get("deducted")]
+        attach_rules = ("mlit_edge_contact", "mlit_cut_face")   # 端の面・先の部材に切られた端（取り付く側）
+        counted = [c for c in rows if c.get("deduction_rule") not in attach_rules and not c.get("deducted")]
         if not counted:
             continue
         back = by.get((b, a), [])
-        b_end = any(c.get("deduction_rule") == "mlit_edge_contact" for c in back)
-        b_side = any(c.get("deduction_rule") != "mlit_edge_contact" for c in back)
+        b_end = any(c.get("deduction_rule") in attach_rules for c in back)
+        b_side = any(c.get("deduction_rule") not in attach_rules for c in back)
         key = f"{members[a]['type']}:{members[a]['floor']}"
         area = sum(float(c.get("contact_area") or 0) for c in counted)
         target = side_side if (b_side and not b_end) else end_side
