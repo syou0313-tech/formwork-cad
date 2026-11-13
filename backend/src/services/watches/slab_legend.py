@@ -246,7 +246,7 @@ def _legend_text(rows: list[dict]) -> str:
 def slab_legend(drawings: list[dict], records: dict[str, dict], members: list[dict], floors: list[dict],
                 boxes: list[Box]) -> tuple[list[Suspicion], list[dict], set[str]]:
     """凡例の値と違う床板の質問・確かめた項目と、凡例が答えを持つ床板（はっきりした床板）の番号"""
-    from src.services.drawing_text_reading import SUBJECT_TYPES, datum_elevation
+    from src.services.drawing_text_reading import SUBJECT_TYPES, datum_elevation, title_floors
     from src.services.slab_legend import NAMES, cell_codes
 
     from .drawing_set import normalize_floor
@@ -289,6 +289,13 @@ def slab_legend(drawings: list[dict], records: dict[str, dict], members: list[di
                            key=lambda fid: sum(1 for m in beams if str(m.get("floor_id")) == fid))
             floor = floor_by_id.get(floor_id) or {}
             own = float(floor.get("elevation") or 0.0)
+            # 図名の階と、位置を合わせた梁の階が違う頁（取込が違う階の梁を付けた・別の階の頁）は比べない
+            named = [normalize_floor(name) for name in title_floors(entry.get("title"))]
+            if named and normalize_floor(floor.get("name")) not in named:
+                checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                                   detail=f"取れない範囲: 頁の図名の階（{'・'.join(title_floors(entry.get('title')))}）と、"
+                                          f"位置を合わせた梁の階（{floor.get('name') or '不明'}）が違う（床板の天端は凡例と比べていない）"))
+                continue
             notes = entry.get("top_notes") or {}
             relations = list(notes.get("relations") or [])
             by_pattern = {row.get("pattern"): row for row in rows}

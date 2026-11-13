@@ -222,3 +222,12 @@ def test_slabs_already_at_the_legend_value_are_not_asked():
     found, checks, answered = run(record(), rows)
     assert found == [] and checks[0]["result"] == "ok" and "凡例どおり 4 枚" in checks[0]["detail"]
     assert answered == {"in-1", "in-2", "white-1", "white-ok"}
+
+
+def test_page_of_another_floor_is_an_unreadable_range():
+    """図名の階（3 階伏図）と、位置を合わせた梁の階（2F）が違う頁は比べない（取れない範囲・2026-11-13 壁打ちの指摘）"""
+    recs = record()
+    recs["d1"]["pages"]["1"]["title"] = "3階伏図"
+    found, checks, answered = run(recs, members())
+    assert found == [] and answered == set()
+    assert checks[0]["result"] == "skipped" and "図名の階（3F）" in checks[0]["detail"] and "梁の階（2F）" in checks[0]["detail"]
