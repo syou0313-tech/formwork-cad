@@ -744,6 +744,9 @@ def self_flagged(url, token, pid, answer):
                 contains_shortfall=(low <= shortfall <= high if shortfall else None), kinds=dict(kinds),
                 checks={result: sum(1 for c in watch["checks"] if c["result"] == result)
                         for result in ("ok", "suspect", "skipped")},
+                # 天端の見張りの確かめた項目の文（非公開の詳細だけ。頁ごとの読めた数・取れない範囲の理由を照らす）
+                check_lines=[{k: c.get(k) for k in ("watch", "target", "result", "detail")} for c in watch["checks"]
+                             if c.get("watch") in ("slab_legend", "slab_tops", "beam_tops")],
                 # 部材の名前を含まない要約（鍵・題・見込み・状態）。非公開の詳細にだけ置く。鍵は棚の答え（watch_fixes）を
                 # 足す時に使う（2026-11-13・床板の天端の質問）
                 detail=[{**{k: row.get(k) for k in ("key", "kind", "title", "low_m2", "high_m2", "state", "convention")},
@@ -874,7 +877,7 @@ def public_summary(record):
                              class_ratio={c["code"]: c["ratio"] for c in answer["classes"]},
                              report_state=answer["report_state"])
     if summary.get("self_flagged"):
-        out["self_flagged"] = {k: v for k, v in summary["self_flagged"].items() if k != "detail"}
+        out["self_flagged"] = {k: v for k, v in summary["self_flagged"].items() if k not in ("detail", "check_lines")}
     if summary.get("members"):
         out["members"] = {k: summary["members"][k] for k in ("n", "match", "mismatch", "no_value", "not_in_handcalc")}
     if summary.get("previous"):
