@@ -160,8 +160,16 @@ async function main() {
     const project = await call('POST', '/api/projects', { name: '床の候補の確かめ（合成）' });
     assert.equal(project.status, 200, JSON.stringify(project.json));
     const projectId = project.json.id;
+    // 案件を作ると既定の階「1F」（0m）が作られる（api/projects.py）。ある階は使い、無い階だけ作る（2026-11-14 の初回の流しで
+    // 「階「1F」は既に存在します」で止まった）
     const floors = {};
+    for (const floor of project.json.floors || []) floors[floor.name] = floor.id;
     for (const [name, elevation] of [['基礎', -0.4], ['1F', 0.0], ['2F', 3.5], ['RF', 7.0]]) {
+        const existing = (project.json.floors || []).find(floor => floor.name === name);
+        if (existing) {
+            assert.equal(Number(existing.elevation), elevation, `既定の階 ${name} の高さが想定と違う`);
+            continue;
+        }
         const created = await call('POST', `/api/projects/${projectId}/floors`, { name, elevation });
         assert.equal(created.status, 200, JSON.stringify(created.json));
         floors[name] = created.json.id;

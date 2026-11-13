@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-13T18:37:33.280821+00:00",
+ "label": "abclose",
+ "git_head": "602aff66ec2c79b31cd47887011f1b8c8e2d20c4",
+ "git_branch": "feat/slab-legend",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "a5c5bd368121bc06e3cf0968d4297a87302c7925c6eab0906a375343d3fe9fcf",
+ "conventions_doc_sha256": "9680cba09bf247a5669e5cde7de90f04f64fcb78e48b2f472d0abdbf69161092",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1612.4,
+ "alembic_ran": true,
+ "summary_line": "========== 5627 passed, 18 skipped, 2 warnings in 1637.30s (0:27:17) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5645",
+   "time": "1637.246",
+   "timestamp": "2026-11-13T18:37:48.234426+00:00",
+   "hostname": "12078851db09"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-13T19:05:15.920234+00:00"
+}
