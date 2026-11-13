@@ -255,9 +255,12 @@ async def post_watch_fix(
     if body.value_m is not None:
         if (row.get("fix") or {}).get("value") is not True:
             raise HTTPException(status_code=422, detail="この疑いは値を入れて直せません。「直す」か答えを選んでください")
+        from src.services.watches.slab_tops import level_text
+
         value = round(float(body.value_m), 4)
-        mm = round(value * 1000)
-        because = f"床板の天端の質問の答え「その他の値」（階の床から {'+' if mm > 0 else '-' if mm < 0 else '±'}{abs(mm):,}）"
+        # 書き方は質問の選択肢と同じ（「2FL-450」。階の名前が分からなければ「階の床から -450」）
+        because = (f"床板の天端の質問の答え「その他の値」"
+                   f"（{level_text({'name': (row.get('fix') or {}).get('floor')}, value)}）")
         plan = [{**item, "to_m": value, "because": because} for item in plan]
     members = {str(member.id): member for member in (await db.execute(
         select(Member).where(Member.id.in_([UUID(item["id"]) for item in plan])))).scalars().all()}

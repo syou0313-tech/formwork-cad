@@ -149,14 +149,15 @@ def pattern(segs, x0, y0, x1, y1, thin):
     return "solid" if max(lengths) >= LONG_PT else "dashed"
 
 
-def legend(pdf, page):
+def legend(pdf, page, segs=None):
     """凡例 {"heading": 文, "rows": [{"value": "2FL-500", "datum": "2FL", "offset_m": -0.5, "pattern": "solid"}], "thin": 太さ}
     無ければ None。箱は値の文字の左にある長方形（細い線の縁）"""
     found = lines(pdf, page)
     heading = next((ln for ln in found if "スラブ天端" in ln[0] and "下記" in ln[0]), None)
     if heading is None:
         return None
-    segs, _size = segments(pdf, page)
+    if segs is None:
+        segs, _size = segments(pdf, page)
     rows = []
     _text, head_x0, _head_y0, _head_x1, head_y1 = heading
     for text, x0, y0, x1, y1 in found:
@@ -184,8 +185,8 @@ class Page:
     """頁の網掛けを読んで、点の柄と天端の値を答える"""
 
     def __init__(self, pdf, page):
-        self.legend = legend(pdf, page)
-        self.segs, self.size = segments(pdf, page)
+        self.segs, self.size = segments(pdf, page)          # 頁の線の変換（pdftocairo）は 1 回だけ
+        self.legend = legend(pdf, page, self.segs)
         self.thin = (self.legend or {}).get("thin", THIN)
         self.diagonals = [(seg, length) for seg in self.segs if (length := _diagonal(seg, self.thin)) is not None]
 

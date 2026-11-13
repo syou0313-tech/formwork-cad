@@ -541,8 +541,13 @@ def slab_hatch_compare(case, pid):
             if not beams:
                 continue
             floor_id = collections.Counter(b["floor"] for b in beams).most_common(1)[0][0]
-            coef, residual = SH.fit_affine([((b["x"], b["y"]), (b["label"]["x"], b["label"]["y"])) for b in beams])
-            page = SH.Page(str(path), number)
+            try:   # 照合の補助なので、変換が解けない（梁が 1 列）・頁が読めない時は、その頁を飛ばした記録にして先へ進む
+                coef, residual = SH.fit_affine([((b["x"], b["y"]), (b["label"]["x"], b["label"]["y"])) for b in beams])
+                page = SH.Page(str(path), number)
+            except (ValueError, subprocess.SubprocessError, OSError) as exc:
+                pages_out.append(dict(drawing=drawing_id[:8], page=number, floor=floors.get(floor_id), beams=len(beams),
+                                      skipped=f"{type(exc).__name__}: {str(exc)[:200]}"))
+                continue
             entry = dict(drawing=drawing_id[:8], page=number, floor=floors.get(floor_id), beams=len(beams),
                          residual=residual, legend=[(r["value"], r["pattern"]) for r in (page.legend or {}).get("rows") or []])
             if coef is None or not (page.legend or {}).get("usable"):
@@ -551,6 +556,9 @@ def slab_hatch_compare(case, pid):
                 continue
             by_value, mismatch, outside = collections.Counter(), collections.Counter(), 0
             for slab in (s for s in data.get("slabs") or [] if s["floor"] == floor_id):
+                if slab.get("top") is None or slab.get("x") is None or slab.get("y") is None:
+                    outside += 1        # 高さか位置の無い床板（見張りも使わない）は比べない
+                    continue
                 fx, fy = SH.to_page(coef, slab["x"], slab["y"])
                 if not (0 <= fx <= 1 and 0 <= fy <= 1):
                     outside += 1

@@ -24,13 +24,13 @@ import unicodedata
 from typing import Any
 
 from .core import Option, Suspicion, fingerprint_of
-from .floor_coverage import Box
+from .expected_items import WALL_TYPES
+from .floor_coverage import BEAM_TYPES, FORMWORK_SLAB_TYPES, Box
 
 KIND = "slab_tops"
 CONVENTION = 18   # 描き方の知識の番号（床板の天端は網掛けの凡例で描かれ、文字で読めない）
 LABEL = "梁と床板の上下"
-SLAB_TYPES = ("SLB", "SLA")          # 底面が型枠になる床板（土間は地面が受けるので見ない）
-BEAM_TYPES = ("GIR", "BEM", "FGB")
+SLAB_TYPES = FORMWORK_SLAB_TYPES     # 底面が型枠になる床板（土間は地面が受けるので見ない）
 TYPE_LABELS = {"GIR": "大梁", "BEM": "小梁", "FGB": "基礎梁", "SLB": "床板", "SLA": "床板"}
 GAP_TOLERANCE_M = 0.01     # 梁の天端が床板の下端からこれより下なら、上下に離れている
 MAX_DROP_M = 1.5           # 床板の下端からこれより下の梁は、ほかの階の梁とみなす
@@ -101,10 +101,25 @@ def relations(slabs: list[Box], beams: list[Box]) -> tuple[dict[str, list[tuple[
     return by_slab, by_beam
 
 
-def _split(by_slab: dict[str, list[tuple[Box, str]]]) -> tuple[set[str], set[str]]:
-    """(下に離れた梁に載る床板, そのうち梁がすべて下の床板)"""
+def wall_supported(slabs: list[Box], walls: list[Box]) -> set[str]:
+    """壁が受けている床板（壁の上端が床板の下端に届く）。壁の構造では、梁が 1 本下にあっても床板は浮いていない"""
+    supported: set[str] = set()
+    if not walls:
+        return supported
+    _by_slab, by_wall = relations(slabs, walls)
+    wall_box = {w.id: w for w in walls}
+    for wid, items in by_wall.items():
+        # 下から届く壁だけ（上端が床板の天端より上へ出ない。上の階の床板の上に立つ壁は、床板を下から受けない）
+        supported.update(slab.id for slab, relation in items
+                         if relation == "contact" and wall_box[wid].z1 <= slab.z1 + GAP_TOLERANCE_M)
+    return supported
+
+
+def _split(by_slab: dict[str, list[tuple[Box, str]]], supported: set[str]) -> tuple[set[str], set[str]]:
+    """(下に離れた梁に載る床板, そのうち梁がすべて下で壁も受けていない床板)"""
     touched = {sid for sid, items in by_slab.items() if any(relation == "below" for _b, relation in items)}
-    floating = {sid for sid in touched if all(relation == "below" for _b, relation in by_slab[sid])}
+    floating = {sid for sid in touched if sid not in supported
+                and all(relation == "below" for _b, relation in by_slab[sid])}
     return touched, floating
 
 
@@ -113,6 +128,7 @@ def after_moves(boxes: list[Box], moves: dict[str, float]) -> dict[str, int]:
     新しく離れた梁に載る床板・梁がすべて下になる床板の数"""
     slabs = [b for b in boxes if b.type in SLAB_TYPES]
     beams = [b for b in boxes if b.type in BEAM_TYPES]
+    supported = wall_supported(slabs, [b for b in boxes if b.type in WALL_TYPES])
     moved = []
     for beam in beams:
         top = moves.get(beam.id)
@@ -124,8 +140,8 @@ def after_moves(boxes: list[Box], moves: dict[str, float]) -> dict[str, int]:
                          y1=beam.y1, z0=top - depth, z1=top, policy=beam.policy, adopted=beam.adopted))
     before_slab, before_beam = relations(slabs, beams)
     after_slab, after_beam = relations(slabs, moved)
-    touched_before, floating_before = _split(before_slab)
-    touched_after, floating_after = _split(after_slab)
+    touched_before, floating_before = _split(before_slab, supported)
+    touched_after, floating_after = _split(after_slab, supported)
     separated = {bid for bid in moves
                  if {s.id for s, r in after_beam.get(bid) or [] if r == "below"}
                  - {s.id for s, r in before_beam.get(bid) or [] if r == "below"}}
@@ -157,7 +173,7 @@ def slab_tops(boxes: list[Box], members: list[dict], floors: list[dict]) -> tupl
                            detail="床板か梁が無い（梁と床板の上下を比べられない）"))
         return suspicions, checks
     by_slab, _by_beam = relations(slabs, beams)
-    touched, floating = _split(by_slab)
+    touched, floating = _split(by_slab, wall_supported(slabs, [b for b in boxes if b.type in WALL_TYPES]))
     slab_box = {s.id: s for s in slabs}
 
     # 区画: 下に離れた梁に載る床板を、その梁と、接し合う下に離れた梁のつながりでまとめる
@@ -190,9 +206,10 @@ def slab_tops(boxes: list[Box], members: list[dict], floors: list[dict]) -> tupl
                     and min(a.y1, b.y1) - max(a.y0, b.y0) >= -EDGE_TOLERANCE_M \
                     and min(a.z1, b.z1) - max(a.z0, b.z0) >= -EDGE_TOLERANCE_M:
                 union("b:" + a.id, "b:" + b.id)
-    regions: dict[str, list[str]] = {}
+    # 区画は床板の階ごと（同じ高さに別の階の記録の床板があっても、階の高さの基準を混ぜない）
+    regions: dict[tuple[str, str], list[str]] = {}
     for sid in sorted(touched):
-        regions.setdefault(find("s:" + sid), []).append(sid)
+        regions.setdefault((find("s:" + sid), slab_box[sid].floor_id), []).append(sid)
     for _root, ids in sorted(regions.items()):
         suspicions.append(_region_suspicion(ids, by_slab, floating, slab_box, by_id, floor_by_id, elevation))
 
@@ -256,7 +273,8 @@ def _region_suspicion(ids: list[str], by_slab, floating: set[str], slab_box: dic
     details.append(f"下に離れた梁 {len(below_beams)} 本（{_symbols([by_id.get(bid) or {'type': 'GIR'} for bid in sorted(below_beams)])}）"
                    f"・離れ {min(gaps):.2f}〜{max(gaps):.2f}m")
     if mixed:
-        details.append(f"まわりの梁の天端が 2 通り以上ある床板 {len(mixed)} 枚（いちばん高い梁に合わせる。違えば「その他の値」）")
+        details.append(f"まわりの梁の天端が 2 通り以上ある床板 {len(mixed)} 枚（いちばん高い梁に合わせる。低い梁とは離れたままなので、"
+                       "直した後も「一部の梁だけ下」として残る。違えば「その他の値」か読取確認で）")
     location = {"floor_id": floor_id, "floor": floor.get("name"),
                 "x": [round(min(slab_box[s].x0 for s in ids), 3), round(max(slab_box[s].x1 for s in ids), 3)],
                 "y": [round(min(slab_box[s].y0 for s in ids), 3), round(max(slab_box[s].y1 for s in ids), 3)]}
@@ -269,18 +287,20 @@ def _region_suspicion(ids: list[str], by_slab, floating: set[str], slab_box: dic
                   fingerprint=fingerprint_of([KIND, [(p["id"], p["from_m"], p["to_m"]) for p in plan],
                                               [(sid, round(slab_box[sid].z1 - own, 4)) for sid in some],
                                               sorted((bid, round(beam.z1 - own, 4)) for bid, beam in below_beams.items())]))
+    # 鍵は下に離れた梁で決める（一部の梁だけ下の床板を 1 枚ずつ直しても、残る梁が同じなら同じ鍵＝答えが「古い」になる）
+    key = f"{KIND}:region:{floor_id}:{min(below_beams)}"
     if full:
         return Suspicion(
-            key=f"{KIND}:fix:{floor_id}:{ids[0]}",
+            key=key,
             question="この区画の床板も下がりますか。図面の床板の天端（網掛けの凡例・「スラブ天端」の注記）を見て選んでください。"
-                     "「下げる」は梁がすべて下の床板だけを直します。一部の梁だけ下の床板は、読取確認で 1 枚ずつ直してください"
-                     "（直した床板は疑いから外れます。直した記録から取り消せます）",
+                     "「下げる」は梁がすべて下の床板だけを直します（読取確認で入れた天端も書き換えます。直した記録から"
+                     "取り消せます）。一部の梁だけ下の床板は、読取確認で 1 枚ずつ直してください（直した床板は疑いから外れます）",
             options=(Option("fix", f"梁がすべて下の床板だけ、梁の天端に合わせて下げる（{target_text}）", resolves=False),
                      Option("fix_value", f"その他の値（梁がすべて下の床板 {len(full)} 枚の天端を入れて直す）", resolves=False),
                      Option("as_is", "このまま（床板は下がらない）", resolves=True)),
-            fix={"count": len(plan), "members": plan, "value": True}, **common)
+            fix={"count": len(plan), "members": plan, "value": True, "floor": floor.get("name")}, **common)
     return Suspicion(
-        key=f"{KIND}:ask:{floor_id}:{ids[0]}",
+        key=key,
         question="一部の梁だけが下に離れた床板です。図面の床板の天端を見て、下がる床板は読取確認で 1 枚ずつ直してください"
                  "（直した床板は疑いから外れます）。図面どおりなら「このまま」を選んでください",
         options=(Option("review", "読取確認で 1 枚ずつ直す", resolves=False),

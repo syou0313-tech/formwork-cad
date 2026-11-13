@@ -19,6 +19,12 @@
  *   6. 見張りに「注記と違う梁の天端 1 本」が出て、根拠の内訳（【】付き・2FL-500・b9 1 本）が出る。「直す」で直り
  *      （POST .../watch/fixes 200・b9 の天端が -0.5）、右に「見張りで直した記録」が出る。「取り消す」で元に戻る
  *      （POST .../undo 200・天端 0）。1 画面に収まる。
+ * 床板の天端（2026-11-13・反省の台帳 12）:
+ *   6 の続き. b9 を直すと上の床板と上下に離れるので、梁の「直す」に推奨が付かず、「床板と上下に離れる梁 1 本」が出る。
+ *      直した後に「梁と床板が上下に離れた区画」の質問（一部の梁だけ下の床板 3 枚・聞くだけ）が続く。取り消すと消える。
+ *   7. 屋上の外に、4 辺の梁がすべて 2FL-500 相当（屋上の床から -0.5）の床板 S2 を API で作る。質問が推奨なしで出て、
+ *      「梁がすべて下の床板だけ下げる」で S2 の天端が -0.5 になり疑いが消える。取り消すと戻る。「その他の値」に -450 を
+ *      入れて直すと -0.45 になる。1366 と 1920 の両方で、質問・直した後の写真を残す（壁打ちが見る）。
  * 画面写真は合成の案件だけ。結果 JSON と同じ場所へ出す。
  */
 'use strict';
@@ -367,6 +373,9 @@ async function watchState(projectId) {
             record(`画面: 「注記と違う梁の天端 1 本」と根拠の内訳（【】付き・2FL-500・b9 1 本）が出る（${width}）`,
                 cardText.includes('注記と違う梁の天端 1 本') && cardText.includes('【】付き') && cardText.includes('2FL-500')
                 && cardText.includes('b9 1 本') && !cardText.includes('b8'), cardText.slice(0, 400));
+            record(`画面: 直すと床板と離れるので推奨が付かず、「床板と上下に離れる梁 1 本」と続く質問が出る（${width}）`,
+                cardText.includes('直すと床板と上下に離れる梁 1 本') && cardText.includes('質問が続きます')
+                && (await card.getByText('推奨', { exact: true }).count()) === 0, cardText.slice(0, 600));
             const box = await dialog.boundingBox();
             record(`画面: 梁の天端の疑いが増えても 1 画面に収まる（${width}）`,
                 box && box.y >= 0 && box.y + box.height <= 900 && box.x + box.width <= width
@@ -388,6 +397,13 @@ async function watchState(projectId) {
                 record('直す: 右に「見張りで直した記録」と「取り消す」が出て、直した疑いは消える（1366）',
                     (await fixes.getByRole('button', { name: /取り消す/ }).count()) === 1
                     && (await dialog.locator('[data-key^="beam_tops:fix:"]').count()) === 0, null);
+                const follow = dialog.locator('[data-testid="watch-suspicion"][data-key^="slab_tops:"]').first();
+                await follow.waitFor({ state: 'visible', timeout: 30000 });
+                const followText = (await follow.textContent()) ?? '';
+                record('直した後: 「梁と床板が上下に離れた区画」の質問が続き、一部の梁だけ下の床板 3 枚を聞く（直す釦は無い・1366）',
+                    followText.includes('梁と床板が上下に離れた区画') && followText.includes('一部の梁だけ下の床板 3 枚')
+                    && (await follow.getByTestId('watch-fix-button').count()) === 0
+                    && (await follow.getByText('推奨', { exact: true }).count()) === 0, followText.slice(0, 500));
                 await page.screenshot({ path: path.join(outDir, `watch-beam-tops-fixed-1366.png`) });
                 report.screenshots.push('watch-beam-tops-fixed-1366.png');
                 wrote = page.waitForResponse(r => r.request().method() === 'POST' && /\/undo$/.test(new URL(r.url()).pathname), { timeout: 60000 });
@@ -398,6 +414,90 @@ async function watchState(projectId) {
                 record('取り消す: 「取り消す」で b9 の天端が 0 に戻り、疑いがまた出て、記録は取り消し済みになる（1366）',
                     undoStatus === 200 && undoneTop === 0 && (await fixes.getByText('取り消し済み').count()) === 1,
                     { status: undoStatus, undoneTop });
+                record('取り消す: 続いていた床板の質問も消える（1366）',
+                    (await dialog.locator('[data-key^="slab_tops:"]').count()) === 0, null);
+            }
+            await context.close();
+        }
+        // 7. 床板の天端（2026-11-13）: 4 辺の梁がすべて下の床板 S2 を屋上の外に作り、質問 → 下げる → 取り消す → その他の値
+        for (const [name, type, x, y, w, d, h, top] of [
+            ['S2', 'SLB', 23.0, 3.0, 6.0, 6.0, 0.15, 0.0],
+            ['G9', 'GIR', 23.0, 0.0, 6.0, 0.4, 0.7, -0.5], ['G9', 'GIR', 23.0, 6.0, 6.0, 0.4, 0.7, -0.5],
+            ['G9', 'GIR', 20.0, 3.0, 0.4, 6.0, 0.7, -0.5], ['G9', 'GIR', 26.0, 3.0, 0.4, 6.0, 0.7, -0.5]]) {
+            const made = await call('POST', `/api/floors/${floors.RF}/members`, { type, name, width: w, depth: d, height: h,
+                pos_x: x, pos_y: y, pos_z: top - h / 2 });
+            assert.equal(made.status, 200, JSON.stringify(made.json));
+        }
+        const slabTop = async () => {
+            const list = (await call('GET', `/api/floors/${floors.RF}/members`)).json.members;
+            const slab = list.find(m => m.name === 'S2' && m.type === 'SLB');
+            return slab ? Math.round((slab.pos_z + slab.height / 2) * 1000) / 1000 : null;
+        };
+        for (const width of [1366, 1920]) {
+            const { context, page } = await open(browser, width, projectId);
+            await page.getByTitle('積算準備の状態（クリックで詳細）').first().click();
+            const item = page.locator('[data-readiness-key="watch_suspicions"]').first();
+            await item.waitFor({ state: 'visible', timeout: 60000 });
+            await item.getByRole('button', { name: '見落としの疑いを開く' }).click();
+            const dialog = page.getByTestId('watch-dialog');
+            await dialog.waitFor({ state: 'visible', timeout: 30000 });
+            // 床板の質問（区画の鍵は slab_tops:region:…）のうち、「下げる」を持つ物
+            const slabCards = dialog.locator('[data-testid="watch-suspicion"][data-key^="slab_tops:region:"]')
+                .filter({ has: page.getByTestId('watch-fix-button') });
+            const card = slabCards.first();
+            await card.waitFor({ state: 'visible', timeout: 30000 });
+            const cardText = (await card.textContent()) ?? '';
+            record(`床板の質問: 「梁と床板が上下に離れた区画」と内訳（梁がすべて下の床板 1 枚）・3 つの答えが推奨なしで出る（${width}）`,
+                cardText.includes('梁と床板が上下に離れた区画') && cardText.includes('梁がすべて下の床板 1 枚')
+                && cardText.includes('梁がすべて下の床板だけ、梁の天端に合わせて下げる') && cardText.includes('その他の値')
+                && cardText.includes('このまま') && (await card.getByText('推奨', { exact: true }).count()) === 0,
+                cardText.slice(0, 600));
+            const box = await dialog.boundingBox();
+            record(`床板の質問: 1 画面に収まる（${width}）`,
+                box && box.y >= 0 && box.y + box.height <= 900 && box.x + box.width <= width
+                && !(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)), box);
+            await card.scrollIntoViewIfNeeded();
+            await page.screenshot({ path: path.join(outDir, `watch-slab-tops-question-${width}.png`) });
+            report.screenshots.push(`watch-slab-tops-question-${width}.png`);
+            let wrote = page.waitForResponse(r => r.request().method() === 'POST' && /\/watch\/fixes$/.test(new URL(r.url()).pathname), { timeout: 60000 });
+            await card.getByTestId('watch-fix-button').click();
+            const fixStatus = (await wrote).status();
+            const fixes = dialog.getByTestId('watch-fixes');
+            await fixes.waitFor({ state: 'visible', timeout: 30000 });
+            await sleep(800);
+            const lowered = await slabTop();
+            record(`床板の質問: 「下げる」で S2 の天端が -0.5 になり、質問が消え、直した記録に「取り消す（1 枚を元に戻す）」が出る（${width}）`,
+                fixStatus === 200 && lowered === -0.5 && (await dialog.locator('[data-key^="slab_tops:"]').count()) === 0
+                && (await fixes.getByRole('button', { name: '取り消す（1 枚を元に戻す）' }).count()) === 1,
+                { status: fixStatus, lowered });
+            await page.screenshot({ path: path.join(outDir, `watch-slab-tops-fixed-${width}.png`) });
+            report.screenshots.push(`watch-slab-tops-fixed-${width}.png`);
+            wrote = page.waitForResponse(r => r.request().method() === 'POST' && /\/undo$/.test(new URL(r.url()).pathname), { timeout: 60000 });
+            await fixes.getByRole('button', { name: '取り消す（1 枚を元に戻す）' }).click();
+            const undoStatus = (await wrote).status();
+            const again = slabCards.first();
+            await again.waitFor({ state: 'visible', timeout: 30000 });
+            const restored = await slabTop();
+            record(`床板の質問: 「取り消す」で天端が 0 に戻り、質問がまた出る（${width}）`,
+                undoStatus === 200 && restored === 0, { status: undoStatus, restored });
+            if (width === 1366) {
+                await again.getByTestId('watch-fix-value-input').fill('-450');
+                wrote = page.waitForResponse(r => r.request().method() === 'POST' && /\/watch\/fixes$/.test(new URL(r.url()).pathname), { timeout: 60000 });
+                await again.getByTestId('watch-fix-value-button').click();
+                const valueStatus = (await wrote).status();
+                await sleep(800);
+                const valued = await slabTop();
+                record('床板の質問: 「その他の値」に -450 を入れて直すと、天端が -0.45 になり、記録に入れた値が残る（1366）',
+                    valueStatus === 200 && valued === -0.45
+                    && ((await dialog.getByTestId('watch-fixes').textContent()) ?? '').includes('その他の値'),
+                    { status: valueStatus, valued });
+                await page.screenshot({ path: path.join(outDir, 'watch-slab-tops-value-1366.png') });
+                report.screenshots.push('watch-slab-tops-value-1366.png');
+                const latest = dialog.getByTestId('watch-fix').first();
+                wrote = page.waitForResponse(r => r.request().method() === 'POST' && /\/undo$/.test(new URL(r.url()).pathname), { timeout: 60000 });
+                await latest.getByRole('button', { name: /取り消す/ }).click();
+                await wrote;
+                await slabCards.first().waitFor({ state: 'visible', timeout: 30000 });
             }
             await context.close();
         }

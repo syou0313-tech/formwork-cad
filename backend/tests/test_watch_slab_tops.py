@@ -57,12 +57,12 @@ def run(members):
 def test_region_lists_every_slab_over_lowered_beams_and_fixes_only_the_floating_ones():
     found, checks = run(grid(MIDDLE) + slabs())
     (row,) = found
-    assert row.key == "slab_tops:fix:f-2:s00" and row.recommended is None and row.handling == "ask"
+    assert row.key == "slab_tops:region:f-2:gx10" and row.recommended is None and row.handling == "ask"
     assert row.title == "梁と床板が上下に離れた区画（2F・床板 4 枚）"
     assert [o.value for o in row.options] == ["fix", "fix_value", "as_is"]
     assert row.options[0].label == "梁がすべて下の床板だけ、梁の天端に合わせて下げる（2FL-500 1 枚）"
     # 直すのは梁がすべて下の s10 だけ（左・右・上の升目は一部の梁だけ下＝まとめて直さない）
-    assert row.fix == {"count": 1, "value": True, "members": [
+    assert row.fix == {"count": 1, "value": True, "floor": "2F", "members": [
         {"id": "s10", "name": "S15A", "floor_id": "f-2", "from_m": TOP, "to_m": DOWN, "rule": "2FL-500",
          "because": "床板の天端の質問の答え「梁の天端に合わせて下げる」（2FL-500）"}]}
     assert row.details[0] == "梁がすべて下の床板 1 枚（S15A 1）: 天端 2FL-10 → 梁の天端 2FL-500 1 枚"
@@ -88,12 +88,14 @@ def test_partial_slabs_stay_until_each_is_fixed_or_answered():
     1 枚を読取確認で下げると、その床板は疑いから外れる"""
     found, _checks = run(grid(MIDDLE) + slabs({"s10": DOWN}))
     (row,) = found
-    assert row.key == "slab_tops:ask:f-2:s00" and row.fix is None and row.recommended is None
+    assert row.key == "slab_tops:region:f-2:gx11" and row.fix is None and row.recommended is None
     assert [o.value for o in row.options] == ["review", "as_is"]
     assert row.title.endswith("床板 3 枚）") and row.details[0].startswith("一部の梁だけ下の床板 3 枚")
+    first = row
     found, _checks = run(grid(MIDDLE) + slabs({"s10": DOWN, "s00": DOWN}))
     (row,) = found
-    assert row.key == "slab_tops:ask:f-2:s11" and row.title.endswith("床板 2 枚）")
+    # 1 枚を直しても、残る梁が同じなら同じ鍵（答えは「古い」になって聞き直す。答えが宙に浮かない）
+    assert row.key == first.key and row.fingerprint != first.fingerprint and row.title.endswith("床板 2 枚）")
     # 全部を答えどおりに直すと、疑いは消える
     found, _checks = run(grid(MIDDLE) + slabs({"s10": DOWN, "s00": DOWN, "s20": DOWN, "s11": DOWN}))
     assert found == []
@@ -104,7 +106,7 @@ def test_beam_under_a_supported_slab_is_asked_without_fix():
     members = grid() + slabs() + [member("b-low", "BEM", "b70", 0.0, 6.0, 2.8, 3.2, DOWN, 0.5)]
     found, _checks = run(members)
     (row,) = found
-    assert row.key == "slab_tops:ask:f-2:s00" and row.fix is None and row.recommended is None
+    assert row.key == "slab_tops:region:f-2:b-low" and row.fix is None and row.recommended is None
     assert row.details == ("一部の梁だけ下の床板 1 枚（S15A 1）: 下がるかは図面の床板の天端で決まる。"
                            "読取確認で 1 枚ずつ直すか、図面どおりなら「このまま」",
                            "下に離れた梁 1 本（b70 1）・離れ 0.34〜0.34m")
@@ -114,7 +116,7 @@ def test_slabs_stopping_at_beam_faces_are_found_too():
     """床板が梁の面で止まる描き方（重ならずに接する）でも、梁がすべて下の床板を直す候補にする"""
     found, _checks = run(grid(MIDDLE) + slabs(inset=0.2))
     (row,) = found
-    assert row.key.startswith("slab_tops:fix:f-2:") and [m["id"] for m in row.fix["members"]] == ["s10"]
+    assert row.key.startswith("slab_tops:region:f-2:") and [m["id"] for m in row.fix["members"]] == ["s10"]
 
 
 def test_regions_are_split_by_floor_and_joined_by_shared_beams():
@@ -123,9 +125,22 @@ def test_regions_are_split_by_floor_and_joined_by_shared_beams():
     members = (grid(both) + slabs() + grid(tuple("one-" + mid for mid in MIDDLE), floor="f-1", prefix="one-")
                + slabs(floor="f-1", prefix="one-"))
     found, _checks = run(members)
-    assert sorted(row.key for row in found) == ["slab_tops:fix:f-1:one-s00", "slab_tops:fix:f-2:s00"]
-    second = next(row for row in found if row.key == "slab_tops:fix:f-2:s00")
+    assert sorted(row.key for row in found) == ["slab_tops:region:f-1:one-gx10", "slab_tops:region:f-2:gx00"]
+    second = next(row for row in found if row.key == "slab_tops:region:f-2:gx00")
     assert [m["id"] for m in second.fix["members"]] == ["s00", "s10"]
+
+
+def test_slab_held_by_walls_is_not_offered_the_one_click_lowering():
+    """壁の構造: 下の階の壁が床板を受け、梁は 1 本だけ 2FL-500 で床板の下を通る。梁がすべて下でも、壁が受けているので
+    「下げる」は出さず、聞くだけにする（下の階の壁の上端が床板に届く。上の階の床板の上に立つ壁は受けとみなさない）"""
+    slab = member("w-s", "SLB", "S15", 0.0, 6.0, 0.0, 6.0, TOP, 0.15)
+    beam = member("w-b", "BEM", "b70", 0.0, 6.0, 2.8, 3.2, DOWN, 0.5)
+    lower_wall = member("w-w", "WAL", "W18", 0.0, 0.2, 0.0, 6.0, -0.16, 3.0)      # 下の階の壁（上端が床板の下端）
+    upper_wall = member("u-w", "WAL", "W18", 5.8, 6.0, 0.0, 6.0, 3.0, 3.0)        # 床板の上に立つ壁
+    (row,), _ = run([slab, beam, lower_wall])
+    assert row.fix is None and [o.value for o in row.options] == ["review", "as_is"]
+    (row,), _ = run([slab, beam, upper_wall])
+    assert row.fix is not None and [m["id"] for m in row.fix["members"]] == ["w-s"]
 
 
 def test_fingerprint_changes_when_heights_change():

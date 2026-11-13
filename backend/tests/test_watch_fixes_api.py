@@ -257,7 +257,7 @@ async def _slab_project(db, organization, user):
 
 
 def _slab_row(data):
-    rows = [row for row in data["suspicions"] if row["key"].startswith("slab_tops:fix:")]
+    rows = [row for row in data["suspicions"] if row["key"].startswith("slab_tops:") and row.get("fix")]
     assert len(rows) <= 1, data["suspicions"]
     return rows[0] if rows else None
 
@@ -296,7 +296,7 @@ async def test_slab_question_lower_undo_and_other_value(client, async_db_session
     assert data["fixed"]["count"] == 1 and _slab_row(data) is None
     valued = await _member(async_db_session, slab_id)
     assert valued.properties["input_review"]["level_value_m"] == -0.45 and abs(valued.pos_z - -0.525) < 1e-9
-    assert data["fixes"][0]["details"][0] == "床板の天端の質問の答え「その他の値」（階の床から -450）"
+    assert data["fixes"][0]["details"][0] == "床板の天端の質問の答え「その他の値」（2FL-450）"
     await async_db_session.refresh(project)
     assert project.calculation_stale_at is not None
 
