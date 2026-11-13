@@ -42,18 +42,27 @@ def watch_notice(data: dict) -> str | None:
     """見張りの片付いていない疑い（2026-11-12・計画の追記 9）。帳票は未確定にするが、合計の名前は変えない。
     承認（確定）済みの帳票には出さない（承認の後は答えを書けず、未確定から戻れなくなるため。承認の時の見張りの
     結果は承認の記録に残っている）"""
+    from src.services.watches.overcount import overcount_sentence
+
     if data.get("report_status") == "approved":
         return None
-    if (data.get("watch") or {}).get("error"):
+    watch = data.get("watch") or {}
+    if watch.get("error"):
         return "未確定：見落としの疑いを確かめられませんでした（別紙「見張り」）"
-    totals = (data.get("watch") or {}).get("totals") or {}
-    if not totals.get("unresolved"):
+    totals = watch.get("totals") or {}
+    # 数えすぎの恐れの側（2026-11-14・決め 2）は、不足の見込みと別の句にする（1 つの数に足し引きしない）
+    over = overcount_sentence(watch.get("overcount"))
+    if not totals.get("unresolved") and not over:
         return None
-    parts = [f"見落としの疑い {totals['unresolved']}件"]
-    if totals.get("unresolved_high_m2"):
-        parts.append(f"不足の見込み 約{totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡")
-    if totals.get("unresolved_unknown"):
-        parts.append(f"量の分からない疑い {totals['unresolved_unknown']}件")
+    parts = []
+    if totals.get("unresolved"):
+        parts.append(f"見落としの疑い {totals['unresolved']}件")
+        if totals.get("unresolved_high_m2"):
+            parts.append(f"不足の見込み 約{totals['unresolved_low_m2']:,.0f}〜{totals['unresolved_high_m2']:,.0f}㎡")
+        if totals.get("unresolved_unknown"):
+            parts.append(f"量の分からない疑い {totals['unresolved_unknown']}件")
+    if over:
+        parts.append(over)
     return "未確定：" + "・".join(parts) + "（別紙「見張り」）"
 
 
@@ -71,9 +80,13 @@ def append_before_stale(notes: list[str] | None, extra: list[str]) -> list[str]:
     return [note for note in notes if note != STALE_RULE_NOTE] + list(extra) + stale
 
 
-def with_watch_conditions(notes: list[str] | None, watch: dict | None) -> list[str]:
-    """積算の扱いの注記に、見張りの答えの見積条件の文を足す（要再計算の注記は最後のまま）"""
-    return append_before_stale(notes, watch_condition_notes(watch))
+def with_watch_conditions(notes: list[str] | None, watch: dict | None, *, approved: bool = False) -> list[str]:
+    """積算の扱いの注記に、見張りの答えの見積条件の文と、未回答の前提（数えすぎの恐れの側・2026-11-14 決め 2）を足す
+    （要再計算の注記は最後のまま）。承認済みの帳票には未回答の前提を足さない（未確定の文と同じ・承認の時の記録が残る）"""
+    from src.services.watches.overcount import overcount_premises
+
+    premises = [] if approved else overcount_premises((watch or {}).get("overcount"))
+    return append_before_stale(notes, watch_condition_notes(watch) + premises)
 
 
 def watch_report_lines(data: dict) -> list[str]:
@@ -90,7 +103,26 @@ def watch_report_lines(data: dict) -> list[str]:
         lines.append(f"疑い：{row.get('title')}（{watch_amount(row)}）"
                      f"{WATCH_STATE_LABELS.get(row.get('state'), row.get('state'))}"
                      + (f"：{chosen}" if chosen else "") + f"。{row.get('evidence')}")
+    # 数えすぎの恐れの側（2026-11-14・決め 2）。不足の見込みと別の行にする
+    for item in overcount_rows(watch):
+        lines.append(f"数えすぎの恐れ：{item['title']}（{item['amount']}）未回答。{item['detail']}")
     return lines
+
+
+def overcount_rows(watch: dict | None) -> list[dict]:
+    """数えすぎの恐れの側の行（別紙・別頁の材料）。量は「約 low〜high」か「不明」、要再計算なら最後の計算の値と添える"""
+    overcount = (watch or {}).get("overcount") or {}
+    rows = []
+    for item in overcount.get("items") or []:
+        if item.get("over_high_m2") is None:
+            amount = "量は不明"
+        else:
+            amount = f"約{item.get('over_low_m2') or 0:,.0f}〜{item['over_high_m2']:,.0f}㎡"
+        if overcount.get("stale"):
+            amount += "・最後の計算の値"
+        rows.append({"title": item.get("title"), "amount": amount, "detail": item.get("detail"),
+                     "low": item.get("over_low_m2"), "high": item.get("over_high_m2")})
+    return rows
 
 
 def append_watch_sheet(workbook, data: dict) -> None:
@@ -110,6 +142,9 @@ def append_watch_sheet(workbook, data: dict) -> None:
         state = WATCH_STATE_LABELS.get(row.get("state"), row.get("state"))
         sheet.append(["見落としの疑い", row.get("title"), "・".join(row.get("location", {}).get("floors") or []),
                       f"{state}{'：' + chosen if chosen else ''}", amount, row.get("evidence")])
+    for item in overcount_rows(watch):
+        amount = (f"{item['low'] or 0:,.0f}〜{item['high']:,.0f}" if item["high"] is not None else "不明")
+        sheet.append(["数えすぎの恐れの側", item["title"], "", "未回答", amount, item["detail"]])
     for letter, width in {"A": 14, "B": 26, "C": 22, "D": 26, "E": 16, "F": 80}.items():
         sheet.column_dimensions[letter].width = width
     for cells in sheet.iter_rows():

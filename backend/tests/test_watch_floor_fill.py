@@ -337,6 +337,12 @@ def test_relation_question_counts_crossings_and_stacked_layers_once():
     # 横 2 本（12m × 0.3）＋ 縦 3 本（端 0.3・中 0.6 × 6m）＝ 14.4㎡ から、交差の四角 6 か所（0.09 × 4・0.18 × 2）を 1 回に
     assert "重なる平面 13.7㎡" in relation.details[0], relation.details[0]
     assert "コンクリート 約 3.3m³" in relation.details[2], relation.details[2]
+    # 数えすぎの恐れの側（2026-11-14・決め 2）: 答えるまで数える基礎梁の上の床板の底（重なる平面）が上限、増打ちの側面の
+    # 上限を引いた分が下限（0 で止める）。コンクリートは同じ答えで足りない恐れの量
+    assert relation.over_high_m2 is not None and abs(relation.over_high_m2 - 13.68) < 0.05, relation.over_high_m2
+    assert relation.over_low_m2 is not None and 0.0 <= relation.over_low_m2 <= relation.over_high_m2
+    assert relation.concrete_under_m3 is not None and abs(relation.concrete_under_m3 - 3.3) < 0.05
+    assert relation.over_note == "基礎梁の上の床板の底"
     rows = made_slabs(building())
     for row in rows:
         if row["id"] == "made-1":

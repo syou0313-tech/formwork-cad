@@ -560,6 +560,11 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
                  + (f"確かめる頁: {'・'.join(str(p) for p in check_pages[:6])} 頁（軸組図・断面）。" if check_pages
                     else "確かめる頁: 軸組図か断面の頁（文字の手がかりは無い）。"),
         low_m2=None, high_m2=None, handling="ask",
+        # 数えすぎの恐れの側（2026-11-14・決め 2）: 答えるまでは注記どおり（離れたまま）で、基礎梁の上の床板の底 under㎡ を
+        # 型枠に数える。「つながる」が正しければ、その底は型枠でなくなり、増打ちの側面（多くて sides㎡・接する所を含む上限）が
+        # 増える。なので多く数えている恐れは under − sides 〜 under（下限は 0 で止める）。コンクリートは volume m³ 足りない恐れ
+        over_low_m2=max(0.0, under - sides), over_high_m2=under, over_note="基礎梁の上の床板の底",
+        concrete_under_m3=volume,
         question=("基礎梁と床板の間をどう扱いますか。「つながる」は基礎梁の天端（注記の値）を変えずに、基礎梁の上に増打ちの部材を"
                   "足します（まとめて取り消せます）。答えるまでは注記どおり（離れたまま）で数えます"),
         options=(Option("fix", f"つながる（基礎梁の上に増打ちを足す・{len(plan)} 本）", resolves=True),
