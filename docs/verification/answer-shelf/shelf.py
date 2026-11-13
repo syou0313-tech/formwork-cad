@@ -527,7 +527,7 @@ def apply_watch_fixes(case, url, token, pid):
             hits = [c["key"] for c in row["fix"].get("create") or []
                     if _inside(answer["at"], c["x0"], c["y0"], c["x1"], c["y1"])]
             assert len(hits) == 1, f"{key}: 作らない区画の点 {answer['at']} に当たる区画が {len(hits)}"
-            skip += hits
+            skip += [hit for hit in hits if hit not in skip]   # 同じ区画の点が 2 つでも 1 回（API も 1 回に数える）
         if skip:
             payload["skip"] = skip
         status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes", payload, timeout=900)
@@ -612,10 +612,11 @@ select json_build_object(
   'members', coalesce((select json_agg(json_build_object('id', m.id::text, 'type', m.type::text, 'name', m.name,
       'floor', f.name)) from members m join floors f on f.id = m.floor_id
       where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false), '[]'::json),
-  'contacts', coalesce((select json_agg(json_build_object('id', r.member_id::text, 'contacts', r.input_values -> 'contacts'))
-      from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
-      where f.project_id = '{pid}' and r.calculation_type = 'formwork_b' and coalesce(m.is_deleted, false) = false),
-      '[]'::json))
+  'contacts', coalesce((select json_agg(json_build_object('id', x.member_id::text, 'contacts', x.input_values -> 'contacts'))
+      from (select distinct on (r.member_id) r.member_id, r.input_values
+              from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
+             where f.project_id = '{pid}' and r.calculation_type = 'formwork_b' and coalesce(m.is_deleted, false) = false
+             order by r.member_id, r.created_at desc) x), '[]'::json))
 """
 
 
@@ -634,16 +635,20 @@ def inner_faces(pid):
             if c.get("other_id") in members and row["id"] in members and not c.get("undetermined"):
                 by[(row["id"], c["other_id"])].append(c)
     side_side, end_side, examples = {}, {}, {}
+    side_side_deducted = 0.0   # 同じ組の側面と側面で、引いた接触（型枠に入っていない。数えすぎの量に足さない）
     for (a, b), rows in by.items():
         if members[a]["type"] != members[b]["type"]:
             continue
         attach_rules = ("mlit_edge_contact", "mlit_cut_face")   # 端の面・先の部材に切られた端（取り付く側）
-        counted = [c for c in rows if c.get("deduction_rule") not in attach_rules and not c.get("deducted")]
-        if not counted:
-            continue
+        sides = [c for c in rows if c.get("deduction_rule") not in attach_rules]
+        counted = [c for c in sides if not c.get("deducted")]
         back = by.get((b, a), [])
         b_end = any(c.get("deduction_rule") in attach_rules for c in back)
         b_side = any(c.get("deduction_rule") not in attach_rules for c in back)
+        if b_side and not b_end:
+            side_side_deducted += sum(float(c.get("contact_area") or 0) for c in sides if c.get("deducted"))
+        if not counted:
+            continue
         key = f"{members[a]['type']}:{members[a]['floor']}"
         area = sum(float(c.get("contact_area") or 0) for c in counted)
         target = side_side if (b_side and not b_end) else end_side
@@ -654,13 +659,31 @@ def inner_faces(pid):
     pack = lambda d: {k: {"faces": n, "m2": round(m2, 2)} for k, (n, m2) in sorted(d.items(), key=lambda kv: -kv[1][1])}
     return dict(side_side=pack(side_side), end_side=pack(end_side),
                 side_side_m2=round(sum(m2 for _n, m2 in side_side.values()), 2),
+                side_side_deducted_m2=round(side_side_deducted, 2),
                 detail={k: v[:10] for k, v in examples.items()})
 
 
-def upstand_sides_estimate(members, floors, step=0.05):
-    """増打ちの側面の独立の見込み（2026-11-14）: 作った増打ちを高さの層ごとに升目（step m）に塗り、塗った形の外周の長さ ×
-    層の高さを足す。部材の分け方に左右されない（中の面は数えない）。ほかの部材に接する所も数えるので、製品の型枠より
-    少し多めの上限になる"""
+def plan_union_area(rects):
+    """長方形（x0, y0, x1, y1）の和の広さ。重なる所を 1 回だけ数える（x で区切った帯ごとに y の区間をまとめる）。
+    高さの層に分けた増打ちは同じ平面に層が重なるので、層の平面を足すと二重に数える（2026-11-14・777.6 → 635.5㎡）"""
+    xs = sorted({r[0] for r in rects} | {r[2] for r in rects})
+    total = 0.0
+    for left, right in zip(xs, xs[1:]):
+        spans = sorted((r[1], r[3]) for r in rects if r[0] <= left and r[2] >= right)
+        covered, end = 0.0, None
+        for low, high in spans:
+            if end is None or low > end:
+                covered += high - low
+                end = high
+            elif high > end:
+                covered += high - end
+                end = high
+        total += covered * (right - left)
+    return total
+
+
+def upstand_boxes(members, floors):
+    """作った増打ちの箱（x0, y0, x1, y1, z0, z1・高さは階の高さを足した絶対値）"""
     elevation = {f["id"]: float(f["elevation"] or 0) for f in floors}
     boxes = []
     for m in members:
@@ -670,6 +693,22 @@ def upstand_sides_estimate(members, floors, step=0.05):
         x, y = float(m["pos_x"]), float(m["pos_y"])
         z = elevation.get(m["floor_id"], 0.0) + float(m["pos_z"])
         boxes.append((x - w / 2, y - d / 2, x + w / 2, y + d / 2, round(z - h / 2, 4), round(z + h / 2, 4)))
+    return boxes
+
+
+def box_union_volume(boxes):
+    """箱の和の体積。重なる所（交差する基礎梁の上の増打ちの四角など）を 1 回だけ数える（高さの区間ごとに平面の和 × 高さ・
+    2026-11-14 のレビュー: 箱の体積を足していて、交差の四角を二重に数えていた）"""
+    cuts = sorted({b[4] for b in boxes} | {b[5] for b in boxes})
+    return sum(plan_union_area([b[:4] for b in boxes if b[4] <= low + 1e-6 and b[5] >= high - 1e-6]) * (high - low)
+               for low, high in zip(cuts, cuts[1:]))
+
+
+def upstand_sides_estimate(members, floors, step=0.05):
+    """増打ちの側面の独立の見込み（2026-11-14）: 作った増打ちを高さの層ごとに升目（step m）に塗り、塗った形の外周の長さ ×
+    層の高さを足す。部材の分け方に左右されない（中の面は数えない）。ほかの部材に接する所も数えるので、製品の型枠より
+    少し多めの上限になる"""
+    boxes = upstand_boxes(members, floors)
     levels = sorted({b[4] for b in boxes} | {b[5] for b in boxes})
     total = 0.0
     for low, high in zip(levels, levels[1:]):
@@ -713,10 +752,11 @@ def floor_bays_compare(case, pid):
         if share < 0.5:
             holes.append(dict(area=region["area"], bbox=region["bbox"], share=round(share, 3)))
     made = [m for m in slabs if m.get("made") == "slab"]
-    # 増打ち（基礎梁と床板の間の答え「つながる」で作った部材）: 平面の広さ＝床板の底が増打ちに接して型枠から外れる広さ、
-    # 型枠（側面）・体積。答え「注記どおり（離れたまま）」との差の見込みは、平面の広さ − 型枠（体積は増打ちの分だけ減る）
+    # 増打ち（基礎梁と床板の間の答え「つながる」で作った部材）: 平面の広さ＝床板の底が増打ちに接して型枠から外れる広さ
+    # （高さの層が重なる所は 1 回）、型枠（側面）・体積。答え「注記どおり（離れたまま）」との差の見込みは、型枠が
+    # 平面の広さ − 増打ちの型枠、コンクリートが − 増打ちの体積
     upstands = [m for m in members if m.get("made") == "upstand"]
-    upstand_plan = sum(float(m["width"] or 0) * float(m["depth"] or 0) for m in upstands)
+    upstand_plan = plan_union_area([rect(m) for m in upstands if m.get("width") and m.get("depth")])
     upstand_adopted = sum(float(m["adopted"] or 0) for m in upstands)
     return dict(floor=floor_name, step_m=result["step_m"], regions=len(result["regions"]), expected_m2=result["total"],
                 covered_m2=round(covered_total, 2), holes=len(holes), hole_m2=round(sum(h["area"] for h in holes), 2),
@@ -725,8 +765,7 @@ def floor_bays_compare(case, pid):
                 made_adopted_m2=round(sum(float(m["adopted"] or 0) for m in made), 2),
                 upstands=len(upstands), upstand_plan_m2=round(upstand_plan, 2),
                 upstand_adopted_m2=round(upstand_adopted, 2),
-                upstand_volume_m3=round(sum(float(m["width"] or 0) * float(m["depth"] or 0) * float(m["height"] or 0)
-                                            for m in upstands), 3),
+                upstand_volume_m3=round(box_union_volume(upstand_boxes(members, floors)), 3),
                 apart_minus_joined_m2=round(upstand_plan - upstand_adopted, 2),
                 upstand_sides_estimate_m2=upstand_sides_estimate(members, floors) if upstands else 0.0,
                 detail=sorted(holes, key=lambda h: -h["area"])[:200])
@@ -928,8 +967,20 @@ def compare_answer(case, url, token, pid, members_total):
                 aligned=aligned_classes(bill, accuracy.get("rows") or []))
 
 
+def module_literal(path, name):
+    """製品のモジュールの定数（文字の辞書など）を import せずに読む（製品の依存が無い手元の Python で読むため。
+    名前を写して持つと、製品で足した・変えた名前に追いつかない）"""
+    import ast
+    for node in ast.parse(Path(path).read_text(encoding="utf-8")).body:
+        targets = [node.target] if isinstance(node, ast.AnnAssign) else getattr(node, "targets", [])
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets) and node.value is not None:
+            return ast.literal_eval(node.value)
+    raise KeyError(f"{path}: {name}")
+
+
 CONVENTIONAL = ("NORMAL", "EXPOSED", "DECORATIVE", "CURVED")
-LOCATION_NAMES = {"FOUNDATION": "基礎部", "ABOVE_GROUND": "地上部", "EQUIPMENT_FOUNDATION": "設備基礎"}
+# 部位の名前は、内訳の行の名前を作る製品の定数から読む（breakdown_axes.classification_label が使う）
+LOCATION_NAMES = module_literal(WORKTREE / "backend" / "src" / "services" / "breakdown_axes.py", "LOCATION_TYPE_LABELS")
 
 
 def aligned_classes(bill, accuracy_rows):
@@ -948,9 +999,16 @@ def aligned_classes(bill, accuracy_rows):
         if row.get("area_m2") is not None:
             bill_groups[group(row.get("class"), row.get("location"))] += Decimal(str(row["area_m2"]))
     for row in accuracy_rows:
-        name, _sep, location_name = str(row.get("label") or "").partition(" ")
+        label = str(row.get("label") or "")
+        if row.get("system") is None or label == "合計":
+            continue
+        name, _sep, location_name = label.partition(" ")
         code = by_name.get(name)
-        if code is None or row.get("system") is None:
+        if code is None:
+            # 名前で区分が決まらない行（案件で付けた区分の名前・特殊な型枠）は捨てずに、行の名前のまま別の群にする
+            # （黙って 0 にすると、その群が不足に見える・2026-11-14 のレビュー）
+            if Decimal(str(row["system"])) != 0:
+                product_groups[f"（製品の行の名前のまま）{label}"] += Decimal(str(row["system"]))
             continue
         location = next((k for k, v in LOCATION_NAMES.items() if v == location_name), location_name)
         product_groups[group(code, location if code in CONVENTIONAL else None)] += Decimal(str(row["system"]))
@@ -1206,15 +1264,17 @@ def print_table(records):
                   f"製品の床板が覆う {fb['covered_m2']:,.1f}㎡・覆われていない区画 {fb['holes']}（{fb['hole_m2']:,.1f}㎡）・"
                   f"見張りで作った床板 {fb['made_slabs']} 枚（芯から芯 {fb['made_plan_m2']:,.1f}㎡・採用 {fb['made_adopted_m2']:,.1f}㎡）・"
                   f"増打ち {fb['upstands']} 本"
-                  + (f"（平面 {fb['upstand_plan_m2']:,.1f}㎡・型枠 {fb['upstand_adopted_m2']:,.1f}㎡・体積 {fb['upstand_volume_m3']:,.1f}m³。"
-                     f"「離れたまま」との差の見込み {fb['apart_minus_joined_m2']:+,.1f}㎡。側面の独立の見込み（升目の外周×高さ）"
+                  + (f"（平面（重なる層は 1 回）{fb['upstand_plan_m2']:,.1f}㎡・型枠 {fb['upstand_adopted_m2']:,.1f}㎡・"
+                     f"コンクリート {fb['upstand_volume_m3']:,.1f}m³。「離れたまま」なら 型枠 {fb['apart_minus_joined_m2']:+,.1f}㎡・"
+                     f"コンクリート {-fb['upstand_volume_m3']:+,.1f}m³ の見込み。側面の独立の見込み（升目の外周×高さ）"
                      f"{fb.get('upstand_sides_estimate_m2', 0):,.1f}㎡）" if fb.get("upstands") else ""))
         if r.get("inner_faces"):
             inner = r["inner_faces"]
             parts = [f"{k} {v['faces']}・{v['m2']:,.2f}㎡" for k, v in list(inner["side_side"].items())[:6]]
-            print(f"    中の面（同じ種類どうしの側面と側面・引かずに数えた）: {inner['side_side_m2']:,.2f}㎡"
+            print(f"    中の面（同じ種類どうしの側面と側面）: 引かずに型枠に数えた {inner['side_side_m2']:,.2f}㎡"
                   + (f"（{' ／ '.join(parts)}）" if parts else "")
-                  + f"・端が側面に取り付く（正しい）{sum(v['m2'] for v in inner['end_side'].values()):,.2f}㎡")
+                  + f"＝数えすぎの量。引いた接触 {inner.get('side_side_deducted_m2', 0):,.2f}㎡ は型枠に入っていない"
+                  + f"（足さない）・端が側面に取り付く（正しい）{sum(v['m2'] for v in inner['end_side'].values()):,.2f}㎡")
         if answer:
             parts = []
             for c in answer["classes"]:
