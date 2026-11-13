@@ -7,6 +7,9 @@
 直した部材・取り消した部材は、読取確認で確かめ直す（確認の印は戻さない。製品の決まり: 値を元に戻しただけでは、
 古い確認の証明を戻さない＝member_evidence_review.invalidate_evidence_resolutions と同じ考え）。
 
+部材を作る「直す」（2026-11-13・1 階の床の段・床の候補）: 記録の created に、作った部材の番号と作った時の値
+（取り消しで消す前に、人が変えていないかを比べる）を残す。取り消しは作った部材を消す（人が変えた部材があれば断る）。
+
 ここには記録の形と、直す前後の値の作り方だけを置く（純関数）。DB と取引は api/watch.py が持つ。
 """
 from __future__ import annotations
@@ -37,12 +40,17 @@ def fixed_review(review: dict | None, item: dict[str, Any], when: str) -> dict[s
     return after
 
 
-def new_record(row: dict[str, Any], entries: list[dict[str, Any]], user_id: Any, now: datetime | None = None) -> dict[str, Any]:
-    """直した記録 1 件。entries は [{"id", "name", "before", "after", "from_m", "to_m"}]"""
+def new_record(row: dict[str, Any], entries: list[dict[str, Any]], user_id: Any, now: datetime | None = None,
+               created: list[dict[str, Any]] | None = None, record_id: str | None = None) -> dict[str, Any]:
+    """直した記録 1 件。entries は [{"id", "name", "before", "after", "from_m", "to_m"}]。
+    created は作った部材 [{"id", "name", "floor_id", "part", "key", "snapshot"}]（部材を作る「直す」だけ）"""
     at = (now or datetime.now(timezone.utc)).isoformat()
-    return {"id": str(uuid.uuid4()), "key": row["key"], "kind": row.get("kind"), "title": row.get("title"),
-            "details": list(row.get("details") or [])[:20], "at": at, "by": str(user_id), "members": entries,
-            "undone_at": None, "undone_by": None}
+    record = {"id": record_id or str(uuid.uuid4()), "key": row["key"], "kind": row.get("kind"), "title": row.get("title"),
+              "details": list(row.get("details") or [])[:20], "at": at, "by": str(user_id), "members": entries,
+              "undone_at": None, "undone_by": None}
+    if created:
+        record["created"] = created
+    return record
 
 
 def with_record(settings: dict | None, record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -65,6 +73,6 @@ def with_undone(settings: dict | None, fix_id: str, user_id: Any, now: datetime 
 def summaries(settings: dict | None) -> list[dict[str, Any]]:
     """画面に出す、直した記録の一覧（新しい順・部材の前後の値は出さない）"""
     return [{"id": entry["id"], "key": entry.get("key"), "title": entry.get("title"), "details": entry.get("details") or [],
-             "at": entry.get("at"), "count": len(entry.get("members") or []),
-             "undone_at": entry.get("undone_at")}
+             "at": entry.get("at"), "count": len(entry.get("members") or []) + len(entry.get("created") or []),
+             "created": len(entry.get("created") or []), "undone_at": entry.get("undone_at")}
             for entry in reversed(saved_fixes(settings))]

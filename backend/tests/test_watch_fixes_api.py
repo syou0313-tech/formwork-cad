@@ -399,3 +399,159 @@ async def test_slab_legend_fix_and_undo(client, async_db_session, test_organizat
     back = await _member(async_db_session, slab_id)
     assert back.properties["input_review"]["level_value_m"] == 0.0 and abs(back.pos_z - -0.075) < 1e-9
     assert [r for r in response.json()["suspicions"] if r["key"] == key]
+
+
+async def _fill_project(db, organization, user, *, schedule=True):
+    """床の候補（2026-11-13・1 階の床の段）: 1 階に床板が無く、基礎梁（天端 1FL-400）で閉じた 2 区画。1 階の小梁 6 本に
+    符号の文字の位置（頁を合わせる）、2 階・屋上は床板と大梁（比べる階）。伏図の注記の既定 S15 と符号表の厚さ 150"""
+    from src.db.models import MemberSchedule
+
+    project = Project(id=uuid4(), name="床の候補", organization_id=organization.id, created_by=user.id)
+    floors = {name: Floor(id=uuid4(), project_id=project.id, name=name, elevation=z)
+              for name, z in (("基礎", -0.4), ("1F", 0.0), ("2F", 3.5), ("RF", 7.0))}
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=1, path="/nonexistent", content_sha256="abc")
+    db.add(project)
+    await db.commit()
+    db.add_all([*floors.values(), drawing])
+    if schedule:
+        db.add(MemberSchedule(project_id=project.id, floor_scope="共通", symbol="S15", member_type="SLB", width=0.15))
+    await db.commit()
+
+    def page_of(x, y):
+        return 0.1 + x / 100.0, 0.9 - y / 100.0
+
+    rows = []
+    for name, z0, z1 in (("1F", 0.0, 3.5), ("2F", 3.5, 7.0)):
+        for i in range(3):
+            for j in range(2):
+                rows.append(Member(id=uuid4(), floor_id=floors[name].id, name="C1", type="COL", width=0.8, depth=0.8,
+                                   height=z1 - z0, pos_x=i * 6.0, pos_y=j * 6.0, pos_z=(z1 - z0) / 2))
+    for name in ("2F", "RF"):
+        for i in range(2):
+            rows.append(Member(id=uuid4(), floor_id=floors[name].id, name="S15", type="SLB", width=6.0, depth=6.0,
+                               height=0.15, pos_x=3.0 + 6.0 * i, pos_y=3.0, pos_z=-0.085))
+        for j in range(2):
+            rows.append(Member(id=uuid4(), floor_id=floors[name].id, name="G1", type="GIR", width=12.0, depth=0.4,
+                               height=0.7, pos_x=6.0, pos_y=6.0 * j, pos_z=-0.36))
+    for j in range(2):
+        rows.append(Member(id=uuid4(), floor_id=floors["基礎"].id, name="FG1", type="FGB", width=12.0, depth=0.6,
+                           height=2.0, pos_x=6.0, pos_y=6.0 * j, pos_z=-1.0))
+    for i in range(3):
+        rows.append(Member(id=uuid4(), floor_id=floors["基礎"].id, name="FG2", type="FGB", width=0.6, depth=6.0,
+                           height=2.0, pos_x=6.0 * i, pos_y=3.0, pos_z=-1.0))
+    for x, y, along in [(3, 0, "x"), (9, 0, "x"), (3, 6, "x"), (9, 6, "x"), (0, 3, "y"), (12, 3, "y")]:
+        px, py = page_of(x, y)
+        width, depth = (6.0, 0.35) if along == "x" else (0.35, 6.0)
+        rows.append(Member(id=uuid4(), floor_id=floors["1F"].id, name="b70", type="BEM", width=width, depth=depth,
+                           height=0.7, pos_x=x, pos_y=y, pos_z=-0.51, source_drawing_id=drawing.id, source_page=1,
+                           ai_extracted={"plan_read": {"input_evidence": {
+                               "label": {"x": px + 0.003, "y": py - 0.002, "text": "b70"}}}}))
+    db.add_all(rows)
+    await db.commit()
+    await record_drawing(db, project.id, drawing.id, "abc", {"pages": {
+        "1": {"title": "1階伏図", "slab_default": {"symbol": "S15", "text": "スラブは、S15とする。"}},
+        "5": {"title": "軸組図（1）", "upstand_notes": ["4.印は、増打ちを示す。"]}}, "unreadable": []})
+    await db.commit()
+    # 階の行は番号だけ返す（部材の更新の道は取引を巻き戻すので、行の値は失効する）
+    return project, {name: floor.id for name, floor in floors.items()}
+
+
+async def _slabs_on(db, floor_id):
+    return list((await db.execute(select(Member).where(Member.floor_id == floor_id, Member.type == "SLB")
+                                  .execution_options(populate_existing=True))).scalars().all())
+
+
+def _row(data, key):
+    found = [row for row in data["suspicions"] if row["key"] == key]
+    return found[0] if found else None
+
+
+async def test_floor_fill_create_choose_no_double_relation_and_undo(client, async_db_session, test_organization,
+                                                                   test_user, auth_cookies):
+    """床の候補: 区画を 1 つ外して作る → 同じ答えの 2 回目は 409 で増えない → 基礎梁と床板の間（軸組図の根拠で
+    「つながる」が推奨）→ 増打ちを足す → 増打ちを取り消す → 床板を取り消すと候補が戻る"""
+    project, floors = await _fill_project(async_db_session, test_organization, test_user)
+    row = _row(await _watch(client, project, auth_cookies), "floor_fill:0.000")
+    assert row is not None and row["recommended"] == "fix" and row["fix"]["choose"] and len(row["fix"]["create"]) == 2
+    keep, skip = row["fix"]["create"]
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"], "skip": [skip["key"]]})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["fixed"]["count"] == 1 and data["fixes"][0]["created"] == 1
+    (made,) = await _slabs_on(async_db_session, floors["1F"])
+    assert made.name == "S15" and abs(made.height - 0.15) < 1e-9 and made.is_confirmed is False
+    assert made.properties["watch_fill"]["part"] == "slab" and made.properties["watch_fill"]["key"] == keep["key"]
+    assert abs((made.pos_x or 0) - (keep["x0"] + keep["x1"]) / 2) < 1e-6
+    logs = (await async_db_session.execute(select(OperationLog).where(OperationLog.project_id == project.id))).scalars().all()
+    assert any(log.action_type == "INSERT" and log.target_id == made.id for log in logs)
+    await async_db_session.refresh(project)
+    assert project.calculation_stale_at is not None
+
+    again = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                              json={"key": row["key"], "fingerprint": row["fingerprint"], "skip": [skip["key"]]})
+    assert again.status_code == 409, again.text
+    assert len(await _slabs_on(async_db_session, floors["1F"])) == 1          # 二重に作らない
+    left = _row(await _watch(client, project, auth_cookies), "floor_fill:0.000")
+    assert left is not None and [c["key"] for c in left["fix"]["create"]] == [skip["key"]]
+
+    data = await _watch(client, project, auth_cookies)
+    relation = _row(data, "floor_fill:relation:0.000")
+    assert relation is not None and relation["recommended"] == "fix" and "確かめる頁: 5 頁" in relation["evidence"]
+    assert not [r for r in data["suspicions"] if r["key"].startswith("slab_tops:")]   # 作った床板は上下の質問に出ない
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": relation["key"], "fingerprint": relation["fingerprint"]})
+    assert response.status_code == 200, response.text
+    upstands = list((await async_db_session.execute(select(Member).where(Member.floor_id == floors["基礎"],
+                                                                         Member.name == "増打ち"))).scalars().all())
+    # 凡例が無い頁なので床板の天端は階の床（下端 -0.15）。増打ちは基礎梁の天端 -0.4 から床板の下端まで 0.25m
+    assert len(upstands) == 4 and all(u.type == "FGB" and abs(u.height - 0.25) < 1e-6 for u in upstands)
+    assert all(u.properties["watch_fill"]["part"] == "upstand" for u in upstands)
+    assert _row(response.json(), "floor_fill:relation:0.000") is None
+
+    fixes = response.json()["fixes"]
+    undone = await client.post(_url(project, f"/fixes/{fixes[0]['id']}/undo"), cookies=auth_cookies)
+    assert undone.status_code == 200, undone.text
+    assert not (await async_db_session.execute(select(Member).where(Member.name == "増打ち",
+                                                                     Member.floor_id == floors["基礎"]))).scalars().all()
+    undone = await client.post(_url(project, f"/fixes/{fixes[1]['id']}/undo"), cookies=auth_cookies)
+    assert undone.status_code == 200, undone.text
+    assert await _slabs_on(async_db_session, floors["1F"]) == []
+    back = _row(undone.json(), "floor_fill:0.000")
+    assert back is not None and len(back["fix"]["create"]) == 2
+
+
+async def test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_is_asked(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """作った後に人が変えた床板があれば取り消さない（何も消さずに 409）。厚さが読めない時は入れないと作らない"""
+    from types import SimpleNamespace
+
+    # 部材の更新の道は取引を巻き戻すので、試験の用意した行の値が失効する。番号を先に控える
+    organization, user = SimpleNamespace(id=test_organization.id), SimpleNamespace(id=test_user.id)
+    project, floors = await _fill_project(async_db_session, organization, user)
+    project = SimpleNamespace(id=project.id)
+    row = _row(await _watch(client, project, auth_cookies), "floor_fill:0.000")
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    fix_id = response.json()["fixes"][0]["id"]
+    slab = (await _slabs_on(async_db_session, floors["1F"]))[0]
+    patched = await client.patch(f"/api/members/{slab.id}", cookies=auth_cookies,
+                                 json={"changes": {"name": "S18"}, "expected": {"name": "S15"}})
+    assert patched.status_code == 200, patched.text
+    refused = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert refused.status_code == 409, refused.text
+    assert len(await _slabs_on(async_db_session, floors["1F"])) == 2
+
+    other, other_floors = await _fill_project(async_db_session, organization, user, schedule=False)
+    other = SimpleNamespace(id=other.id)
+    row = _row(await _watch(client, other, auth_cookies), "floor_fill:0.000")
+    assert row["recommended"] is None and row["fix"]["thickness_required"] is True
+    missing = await client.post(_url(other, "/fixes"), cookies=auth_cookies,
+                                json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert missing.status_code == 422, missing.text
+    response = await client.post(_url(other, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"], "thickness_m": 0.2})
+    assert response.status_code == 200, response.text
+    assert all(abs(s.height - 0.2) < 1e-9 for s in await _slabs_on(async_db_session, other_floors["1F"]))

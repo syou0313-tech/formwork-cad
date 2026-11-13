@@ -294,8 +294,23 @@ export interface WatchSuspicion {
     /** 根拠の内訳（括弧の種類ごとの「どの符号を何本、どの高さからどの高さへ」など）。無い見張りは空 */
     details?: string[];
     /** 「直す」で直せる疑いだけが持つ（2026-11-13・梁の天端）。直す部材の本数。
-     *  value が true の疑い（床板の天端の質問）は「その他の値」で天端を入れて直せる */
-    fix?: { count: number; value?: boolean } | null;
+     *  value が true の疑い（床板の天端の質問）は「その他の値」で天端を入れて直せる。
+     *  create は部材を作る「直す」（床の候補・2026-11-13）。choose が true なら作る区画を選べ（外した区画は skip で送る）、
+     *  thickness_required が true なら厚さを入れて作る */
+    fix?: {
+        count: number; value?: boolean; choose?: boolean; thickness_required?: boolean;
+        create?: WatchCreateItem[];
+    } | null;
+}
+/** 見張りの「直す」で作る部材 1 つ（床の候補の区画・増打ち） */
+export interface WatchCreateItem {
+    key: string;
+    part?: string;
+    name: string;
+    area?: number;
+    top_m: number;
+    thickness?: number | null;
+    cues?: string[];
 }
 /** 見張りで直した記録（取り消せる）。新しい順 */
 export interface WatchFixRecord {
@@ -305,6 +320,8 @@ export interface WatchFixRecord {
     details: string[];
     at: string | null;
     count: number;
+    /** 作った部材の数（床の候補の「直す」。取り消すと消える） */
+    created?: number;
     undone_at: string | null;
 }
 export interface WatchCheck {
@@ -366,8 +383,12 @@ export const watchApi = {
     },
     /** 見張りの「直す」。画面が見ていた疑いの指紋を付ける（中身が変わっていたら 409）。
      *  valueM は「その他の値」（階の床からの天端・m）。値を入れて直せる疑いだけが受ける */
-    fix: async (projectId: string, key: string, fingerprint: string, valueM?: number): Promise<WatchResult> => {
-        const body = valueM === undefined ? { key, fingerprint } : { key, fingerprint, value_m: valueM };
+    fix: async (projectId: string, key: string, fingerprint: string, valueM?: number,
+        extra?: { skip?: string[]; thicknessM?: number }): Promise<WatchResult> => {
+        const body: Record<string, unknown> = { key, fingerprint };
+        if (valueM !== undefined) body.value_m = valueM;
+        if (extra?.skip && extra.skip.length > 0) body.skip = extra.skip;
+        if (extra?.thicknessM !== undefined) body.thickness_m = extra.thicknessM;
         const res = await api.post(`/api/projects/${projectId}/watch/fixes`, body);
         return res.data;
     },

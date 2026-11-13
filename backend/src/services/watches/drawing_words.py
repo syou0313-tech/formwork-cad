@@ -20,8 +20,25 @@ import unicodedata
 from typing import Any
 
 SETTING_WORDS = "drawing_words"
-WORDS_VERSION = 4   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）。
+WORDS_VERSION = 5   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）。
                     # 版 4（同日）: 升目をその升目の中の線だけで決める・凡例のほかの天端の注記（notes）・見出しの位置
+                    # 版 5（同日・1 階の床の段）: 床の無い所の手がかりの位置（floor_cues）と、伏図の床板の既定の符号
+                    # （slab_default）。床の候補の見張り（floor_fill）が区画ごとに使う
+MAX_FLOOR_CUES = 300  # 頁ごとに残す手がかりの位置の数の上限（超えた数は floor_cues_omitted に残す）
+MAX_UPSTAND_NOTES = 6
+UPSTAND_WORDS = re.compile(r"増打|増し打|打増|ふかし|フカシ|立上り|立ち上り|立上がり")
+# 床の無い所の手がかり（区画の中か近くにあれば、床板を足す推奨を付けずに聞く・壁打ちの決め 2026-11-13）。
+# 注記の文（「…を示す」「…とする」）と長い語は拾わない（注記の欄の文で区画を疑わない）
+FLOOR_CUES: tuple[tuple[str, str, re.Pattern], ...] = (
+    ("stairs", "階段", re.compile(r"階段")),
+    ("elevator", "EV", re.compile(r"(?<![A-Za-z])E\.?V(?![A-Za-z])|エレベータ|昇降機")),
+    ("void", "吹抜", re.compile(r"吹き?抜")),
+    ("pit", "ピット・釜場", re.compile(r"ピット|釜場")),
+    ("opening", "開口", re.compile(r"開口")),
+    ("dirt", "土間", re.compile(r"土間")),
+    ("shaft", "シャフト", re.compile(r"(?<![A-Za-z])E?[DP]S(?![A-Za-z])")),
+)
+FLOOR_CUE_LABELS = {key: label for key, label, _pattern in FLOOR_CUES}
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
 MAX_LEVELS = 30
@@ -63,7 +80,9 @@ def _norm(text: Any) -> str:
 
 def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     """1 頁の手がかり。文字の層が無い頁は None（読めない頁）"""
-    from src.services.drawing_text_reading import _lines, _tokens, beam_top_notes, bracketed_labels, level_notes, page_title
+    from src.services.drawing_text_reading import (
+        _lines, _tokens, beam_top_notes, bracketed_labels, level_notes, page_title, plan_notes,
+    )
 
     if not words:
         return None
@@ -89,7 +108,36 @@ def page_record(words: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     notes = beam_top_notes(words)
     if notes:
         record["top_notes"] = notes
+    default_slab = plan_notes(words).get("default_slab")
+    if default_slab:
+        record["slab_default"] = {"symbol": default_slab["symbol"], "text": _norm(default_slab["source_text"])[:40]}
+    # 増打ちの文（基礎梁と床板の間の質問の根拠・確かめる頁を名指しする）。頁ごとに最大 MAX_UPSTAND_NOTES 行
+    upstand = [line[:60] for line in lines if UPSTAND_WORDS.search(line)]
+    if upstand:
+        record["upstand_notes"] = upstand[:MAX_UPSTAND_NOTES]
+    marks = floor_cue_marks(words)
+    if marks:
+        record["floor_cues"] = marks[:MAX_FLOOR_CUES]
+        if len(marks) > MAX_FLOOR_CUES:
+            record["floor_cues_omitted"] = len(marks) - MAX_FLOOR_CUES   # 黙って捨てない（見張りが聞く側に回す）
     return record
+
+
+def floor_cue_marks(words: list[dict[str, Any]]) -> list[list[Any]]:
+    """床の無い所の手がかりの語の位置 [種類, 中心 x, 中心 y]（頁に対する割合）。注記の文（「…を示す」「…とする」）と
+    13 字を超える語は拾わない（注記の欄の文や長い説明で区画を疑わない）"""
+    out = []
+    for word in words:
+        box = word.get("bbox_2d")
+        text = _norm(word.get("text")).strip()
+        if not (isinstance(box, (list, tuple)) and len(box) == 4) or not text or len(text) > 13 \
+                or "示す" in text or "とする" in text:
+            continue
+        for key, _label, pattern in FLOOR_CUES:
+            if pattern.search(text):
+                out.append([key, round((box[0] + box[2]) / 2, 5), round((box[1] + box[3]) / 2, 5)])
+                break
+    return out
 
 
 def document_words(content: bytes, page_count: int) -> dict[int, list[dict[str, Any]]]:

@@ -244,3 +244,31 @@ def test_named_rule_applies_to_a_member_without_a_label_position():
                    [beam("cb150a", None, floor="f-2", kind="GIR")])
     (row,) = found
     assert row.key.startswith("beam_tops:fix:") and row.fix["members"][0]["to_m"] == pytest.approx(-0.475)
+
+
+def test_small_beams_follow_the_slab_bottom_rule_when_slabs_are_above():
+    """「小梁天端 = スラブ下端とする」（岐阜の 1 階伏図・2026-11-13）: 上に床板がある小梁は、その床板の下端に直す候補。
+    まわりの床板の下端が 2 通りなら聞く。上に床板が無ければ聞く（床板を足すと決まる）"""
+    from src.services.watches.floor_coverage import Box
+
+    w1, at1 = label("b70", 0.40, 0.40)
+    w2, at2 = label("b70", 0.50, 0.40)
+    w3, at3 = label("b70", 0.60, 0.40)
+    rows = [beam("b70", at1, floor="f-1", kind="BEM", number=0), beam("b70", at2, floor="f-1", kind="BEM", number=1),
+            beam("b70", at3, floor="f-1", kind="BEM", number=2)]
+
+    def box(mid, kind, x0, x1, z0, z1):
+        return Box(id=mid, type=kind, floor_id="f-1", x0=x0, x1=x1, y0=0.0, y1=6.0, z0=z0, z1=z1, policy=None, adopted=None)
+
+    boxes = [box("m-b70-0", "BEM", 5.8, 6.2, -0.7, 0.0), box("m-b70-1", "BEM", 11.8, 12.2, -0.7, 0.0),
+             box("m-b70-2", "BEM", 30.0, 30.4, -0.7, 0.0),
+             box("s1", "SLB", 0.0, 6.0, -0.16, -0.01), box("s2", "SLB", 6.0, 12.0, -0.16, -0.01),   # 0 番は下端 -0.16 で 1 通り
+             box("s3", "SLB", 12.0, 18.0, -0.20, -0.05)]                                          # 1 番は -0.16 と -0.20
+    record = page_record(w1 + w2 + w3 + notes("3.小梁天端 = スラブ下端とする。"))
+    records = {"d1": {"pages": {"1": record}, "unreadable": []}}
+    found, _checks = beam_tops(DRAWINGS, records, rows, FLOORS, boxes=boxes)
+    rows_ = kinds(found)
+    assert [(m["id"], m["to_m"]) for m in rows_["fix"].fix["members"]] == [("m-b70-0", -0.16)]
+    assert "上の床板の高さに合わせる" in rows_["fix"].details[0]
+    asks = " ".join(rows_["ask"].details)
+    assert "下端が 2 通り" in asks and "上に床板が無い" in asks

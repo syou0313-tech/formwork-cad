@@ -135,7 +135,7 @@ def _rule_for(member_type: str, symbol: str, kind: str | None, notes: dict) -> t
             return f"{kind}付き", rule, None
         for slab in notes.get("slab") or []:
             if slab.get("bracket") == kind:
-                return f"{kind}付き", None, f"スラブの{slab.get('ref')}による（{slab.get('text')}）"
+                return f"{kind}付き", {"slab_ref": slab.get("ref"), "text": slab.get("text")}, None
         text = (notes.get("bracket_texts") or {}).get(kind)
         if text:
             return f"{kind}付き", None, f"数値で書かれていない（{text}）"
@@ -150,8 +150,33 @@ def _rule_for(member_type: str, symbol: str, kind: str | None, notes: dict) -> t
         return "既定", None, "同じ種類の梁に天端の決まりが 2 通り以上ある（" + "／".join(r.get("text", "") for r in matches[:2]) + "）"
     for slab in notes.get("slab") or []:
         if slab.get("bracket") is None and member_type in SUBJECT_TYPES.get(slab.get("subject"), ()):
-            return "既定", None, f"スラブの{slab.get('ref')}による（{slab.get('text')}）"
+            return "既定", {"slab_ref": slab.get("ref"), "text": slab.get("text")}, None
     return "既定", None, None
+
+
+SLAB_TYPES = ("SLB", "SLA", "DOM")
+
+
+def _slab_level(member: dict, ref: str | None, boxes: list | None) -> tuple[float | None, str | None]:
+    """「小梁天端 = スラブ下端」のスラブ基準の決まり（2026-11-13・1 階の床の段）: 梁の平面に重なる同じ階の床板の
+    下端（ref が「下端」）か天端の絶対の高さ。1 通りに決まらない時は (None, 聞く理由)"""
+    if boxes is None:
+        return None, f"スラブの{ref}による（床板の高さと比べられない）"
+    beam = next((b for b in boxes if b.id == str(member.get("id"))), None)
+    if beam is None:
+        return None, f"スラブの{ref}による（梁の外形が無い）"
+    values = set()
+    for slab in boxes:
+        if slab.type not in SLAB_TYPES or slab.floor_id != beam.floor_id:
+            continue
+        overlap = max(0.0, min(beam.x1, slab.x1) - max(beam.x0, slab.x0)) * max(0.0, min(beam.y1, slab.y1) - max(beam.y0, slab.y0))
+        if overlap > 0.01:
+            values.add(round(slab.z0 if ref == "下端" else slab.z1, 3))
+    if not values:
+        return None, f"スラブの{ref}による（上に床板が無い。床板を足すと決まる）"
+    if len(values) > 1:
+        return None, f"スラブの{ref}による（まわりの床板の{ref}が {len(values)} 通り）"
+    return next(iter(values)), None
 
 
 def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict], floors: list[dict],
@@ -244,6 +269,19 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
             group, rule, reason = _rule_for(str(member.get("type")), symbol, kind, notes)
             # 括弧つき・名指しの梁は、注記がその梁だけの天端を決めている（決まらなければ聞く）
             explicit = kind is not None or group.startswith("名指し")
+            if rule is not None and "slab_ref" in rule:
+                expected_abs, reason = _slab_level(member, rule.get("slab_ref"), boxes)
+                rule = None
+                if expected_abs is not None:
+                    if abs(round(own + top_rel, 4) - expected_abs) > TOP_TOLERANCE_M:
+                        if _human_set(member):
+                            kept += 1
+                        else:
+                            fixes.append({"member": member, "group": group, "datum_abs": None, "floor": floor,
+                                          "rule": {"text": _slab_rule_text(notes, kind, str(member.get("type"))),
+                                                   "slab_ref": True},
+                                          "from_rel": top_rel, "to_rel": round(expected_abs - own, 4)})
+                    continue
             if rule is not None:
                 datum_abs = datum_elevation(str(rule.get("datum")), relations, elevations, own)
                 if datum_abs is not None:
@@ -306,6 +344,16 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
     return suspicions, checks
 
 
+def _slab_rule_text(notes: dict, kind: str | None, member_type: str) -> str:
+    from src.services.drawing_text_reading import SUBJECT_TYPES
+
+    for slab in notes.get("slab") or []:
+        if (kind is not None and slab.get("bracket") == kind) or (
+                kind is None and slab.get("bracket") is None and member_type in SUBJECT_TYPES.get(slab.get("subject"), ())):
+            return str(slab.get("text") or "")
+    return ""
+
+
 def _group_lines(items: list[dict], describe) -> list[str]:
     groups: dict[str, dict[str, int]] = {}
     for item in items:
@@ -320,6 +368,9 @@ def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict], e
     def describe(item: dict) -> str:
         rule, datum_abs = item["rule"], item["datum_abs"]
         floor_name = item["floor"].get("name") or "階"
+        if rule.get("slab_ref"):
+            return (f"{item['group']}（注記「{rule.get('text')}」）: 天端を上の床板の高さに合わせる"
+                    f"（{floor_name}の床から {item['from_rel']:+.3f} → {item['to_rel']:+.3f}m）")
         before = _datum_text(rule["datum"], round(item["floor"]["elevation"] + item["from_rel"] - datum_abs, 4)) \
             if datum_abs is not None else f"{item['from_rel']:+.3f}m"
         return (f"{item['group']}（注記「{rule.get('text')}」）: 天端 {before} → {_datum_text(rule['datum'], rule['offset_m'])}"

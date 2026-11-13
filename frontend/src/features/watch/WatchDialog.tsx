@@ -31,10 +31,18 @@ export const FIXED = (count: number, unit = '本') =>
 export const UNDONE = (count: number, unit = '本') => `直した ${count} ${unit}を元に戻しました。要再計算です`;
 /** 「その他の値」で入れられる天端（階の床から mm・サーバーの範囲と同じ ±10m） */
 export const VALUE_LIMIT_MM = 10000;
-/** 直す部材の数え方（床板の質問＝梁と床板の上下・床板の天端の凡例は「枚」・梁は「本」） */
+/** 直す部材の数え方（床板の質問＝梁と床板の上下・床板の天端の凡例・床の候補は「枚」・梁と増打ちは「本」） */
 export function unitOf(key: string | null | undefined): string {
-    return key?.startsWith('slab_tops:') || key?.startsWith('slab_legend:') ? '枚' : '本';
+    if (key?.startsWith('floor_fill:relation:')) return '本';
+    return key?.startsWith('slab_tops:') || key?.startsWith('slab_legend:') || key?.startsWith('floor_fill:') ? '枚' : '本';
 }
+/** 部材を作る「直す」（床の候補）の知らせ */
+export const CREATED = (count: number, unit = '枚') =>
+    `${count} ${unit}を作りました。要再計算です。作った部材は未確認なので、読取確認で確かめてください`;
+export const UNDONE_CREATED = (count: number, unit = '枚') => `作った ${count} ${unit}を消しました。要再計算です`;
+/** 厚さを入れて作る時の範囲（mm・サーバーの範囲と同じ 30〜1500mm） */
+export const THICKNESS_MIN_MM = 30;
+export const THICKNESS_MAX_MM = 1500;
 export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
 export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
@@ -204,12 +212,14 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             if (mounted.current) setBusyKey(null);
         }
     };
-    const fix = (row: WatchSuspicion, valueM?: number) => void change(row.key,
-        () => (valueM === undefined ? watchApi.fix(projectId, row.key, row.fingerprint)
-            : watchApi.fix(projectId, row.key, row.fingerprint, valueM)),
-        result => FIXED(result.fixed?.count ?? 0, unitOf(row.key)), NOTHING_FIXED, '直せませんでした');
+    const fix = (row: WatchSuspicion, valueM?: number, extra?: FixExtra) => void change(row.key,
+        () => (valueM === undefined && extra === undefined ? watchApi.fix(projectId, row.key, row.fingerprint)
+            : watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)),
+        result => (row.fix?.create ? CREATED : FIXED)(result.fixed?.count ?? 0, unitOf(row.key)), NOTHING_FIXED,
+        '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
-        result => UNDONE(result.undone?.count ?? 0, unitOf(record.key)), NOTHING_UNDONE, '取り消せませんでした');
+        result => (record.created ? UNDONE_CREATED : UNDONE)(result.undone?.count ?? 0, unitOf(record.key)),
+        NOTHING_UNDONE, '取り消せませんでした');
 
     const titleId = useId();
     const rows = data?.suspicions ?? [];
@@ -255,19 +265,19 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                         {asking.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
+                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
                         ))}
                         {proceeded.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">推奨で進めたもの・知らせ（あとで直せます）</h3>}
                         {proceeded.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
+                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
                         ))}
                         {answered.length > 0 && <h3 className="mb-2 mt-4 text-sm font-bold">答えたもの</h3>}
                         {answered.map(row => (
                             <SuspicionCard key={row.key} row={row} reason={reasons[row.key] ?? ''} readOnly={readOnly}
                                 busy={busyKey !== null} onReason={text => setReasons(cur => ({ ...cur, [row.key]: text }))}
-                                onAnswer={value => void answer(row, value)} onFix={valueM => fix(row, valueM)} />
+                                onAnswer={value => void answer(row, value)} onFix={(valueM, extra) => fix(row, valueM, extra)} />
                         ))}
                     </section>
                     <section aria-label="確かめた項目" className="min-h-0 overflow-y-auto px-5 py-3" data-testid="watch-checks">
@@ -316,7 +326,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
                                                     <button type="button" onClick={() => undo(record)}
                                                         disabled={readOnly || busyKey !== null}
                                                         className="rounded border border-gray-600 px-2 py-0.5 text-gray-100 hover:bg-gray-800 disabled:opacity-50">
-                                                        {busyKey === `undo:${record.id}` ? '戻しています…' : `取り消す（${record.count} ${unitOf(record.key)}を元に戻す）`}
+                                                        {busyKey === `undo:${record.id}` ? '戻しています…' : record.created
+                                                            ? `取り消す（作った ${record.created} ${unitOf(record.key)}を消す）`
+                                                            : `取り消す（${record.count} ${unitOf(record.key)}を元に戻す）`}
                                                     </button>
                                                 )}
                                             </div>
@@ -360,15 +372,31 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
     );
 }
 
+type FixExtra = { skip?: string[]; thicknessM?: number };
+
 function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix }: {
     row: WatchSuspicion; reason: string; readOnly: boolean; busy: boolean;
-    onReason: (text: string) => void; onAnswer: (value: string | null) => void; onFix: (valueM?: number) => void;
+    onReason: (text: string) => void; onAnswer: (value: string | null) => void;
+    onFix: (valueM?: number, extra?: FixExtra) => void;
 }) {
     const disabled = readOnly || busy;
     // 「その他の値」（床板の天端の質問）: 階の床からの天端を mm で入れて直す
     const [valueMm, setValueMm] = useState('');
     const parsedMm = valueMm.trim() === '' ? NaN : Number(valueMm);
     const validValue = Number.isFinite(parsedMm) && Math.abs(parsedMm) <= VALUE_LIMIT_MM;
+    // 部材を作る「直す」（床の候補）: 外す区画と、厚さが読めない時の厚さ（mm）
+    const creates = row.fix?.create ?? [];
+    const [skipped, setSkipped] = useState<string[]>([]);
+    const [thicknessMm, setThicknessMm] = useState('');
+    const parsedThickness = thicknessMm.trim() === '' ? NaN : Number(thicknessMm);
+    const needsThickness = Boolean(row.fix?.thickness_required);
+    const validThickness = !needsThickness
+        || (Number.isFinite(parsedThickness) && parsedThickness >= THICKNESS_MIN_MM && parsedThickness <= THICKNESS_MAX_MM);
+    const chosenCount = creates.length - skipped.length;
+    const createExtra = (): FixExtra => ({
+        ...(skipped.length > 0 ? { skip: skipped } : {}),
+        ...(needsThickness ? { thicknessM: parsedThickness / 1000 } : {}),
+    });
     return (
         <article className={`mb-3 rounded border p-3 text-xs ${row.resolved ? 'border-gray-700' : 'border-amber-800/60 bg-amber-950/20'}`}
             data-testid="watch-suspicion" data-key={row.key}>
@@ -385,6 +413,39 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                 </ul>
             )}
             {row.question && <p className="mt-1 leading-snug text-gray-100">{row.question}</p>}
+            {row.fix?.choose && creates.length > 0 && (
+                <details className="mt-1 rounded border border-gray-700 px-2 py-1" data-testid="watch-create-choose">
+                    <summary className="cursor-pointer text-gray-200">
+                        作る区画を選ぶ（{chosenCount} / {creates.length} 区画。外した区画は作りません）
+                    </summary>
+                    <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto pr-1">
+                        {creates.map((item, index) => (
+                            <li key={item.key}>
+                                <label className="flex items-center gap-1.5">
+                                    <input type="checkbox" checked={!skipped.includes(item.key)} disabled={disabled}
+                                        data-testid="watch-create-item"
+                                        onChange={event => setSkipped(cur => (event.target.checked
+                                            ? cur.filter(key => key !== item.key) : [...cur, item.key]))} />
+                                    <span>
+                                        区画 {index + 1}（{item.area?.toLocaleString('ja-JP')}㎡・天端 {Math.round(item.top_m * 1000)}mm）
+                                        {(item.cues ?? []).length > 0 && <span className="text-amber-300">・手がかり {item.cues?.join('・')}</span>}
+                                    </span>
+                                </label>
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+            {needsThickness && (
+                <label className="mt-1 flex items-center gap-1" data-testid="watch-create-thickness">
+                    <span>厚さが図面から読めません。作る床板の厚さ</span>
+                    <input type="number" inputMode="numeric" step={1} value={thicknessMm} disabled={disabled}
+                        min={THICKNESS_MIN_MM} max={THICKNESS_MAX_MM} placeholder="150" aria-label="厚さ（mm）"
+                        onChange={event => setThicknessMm(event.target.value)}
+                        className="w-20 rounded border border-gray-700 bg-black/30 px-1 py-0.5 text-gray-100" />
+                    <span>mm</span>
+                </label>
+            )}
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {row.options.map(option => {
                     const chosen = row.chosen === option.value;
@@ -411,9 +472,11 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
                             </span>
                         );
                     }
+                    const createBlocked = fixes && creates.length > 0 && (chosenCount <= 0 || !validThickness);
                     return (
-                        <button key={option.value} type="button" disabled={disabled}
-                            onClick={() => (fixes ? onFix() : onAnswer(option.value))}
+                        <button key={option.value} type="button" disabled={disabled || createBlocked}
+                            onClick={() => (fixes ? (creates.length > 0 ? onFix(undefined, createExtra()) : onFix())
+                                : onAnswer(option.value))}
                             data-testid={fixes ? 'watch-fix-button' : undefined}
                             aria-pressed={chosen}
                             className={`rounded border px-2 py-1 text-left disabled:cursor-not-allowed disabled:opacity-50

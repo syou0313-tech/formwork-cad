@@ -1,0 +1,189 @@
+"""床の候補の見張り（2026-11-13・1 階の床の段）。顧客の図面を使わない合成の建物で確かめる。
+
+守りたいこと（壁打ちの決め・08:50 の 5 点・2026-11-13 の判断と条件）:
+- 1 階の床が足りない高さで、基礎梁・1 階の梁・柱の芯で閉じた区画に床板の候補を出す（芯から芯）。梁の端が柱の面で
+  止まっても、柱を線として足すので区画が閉じる（岐阜の北の縁の 11 区画の取りこぼし）
+- 今ある床板（その階）の外形は抜いて作る。ほぼ埋まる区画は作らない。基礎の階の耐圧スラブは 1 階の床板と数えない
+- 床の無い所の手がかり（階段・EV・吹抜 など）の近くの区画は、推奨なしの別の質問にする
+- 厚さは伏図の注記の既定の符号と符号表から。読めない時は推奨なしで厚さを聞く（既定値を黙って置かない）
+- 見張りで作った床板が基礎梁の天端より上に離れる時は、階で 1 つ「基礎梁と床板の間」を聞く。推奨の「つながる」は、
+  軸組図・断面の頁の増打ちの文字か、基礎梁と増打ちを結び付ける伏図の文がある時だけ（伏図の決まり文句だけなら
+  「注記どおり」）。確かめる頁を名指しする。作った床板は「梁と床板の上下」から外す
+- 床の網羅の質問に「吹抜・土間・別途」と答えた高さには候補を出さない
+"""
+from src.services.watches import thresholds_from
+from src.services.watches.floor_coverage import boxes_from, measure_levels
+from src.services.watches.floor_fill import WATCH_FILL, floor_fill
+from src.services.watches.slab_tops import slab_tops
+
+SPAN = 6.0
+FLOORS = [{"id": "基礎", "name": "基礎", "elevation": -0.4}, {"id": "1F", "name": "1F", "elevation": 0.0},
+          {"id": "2F", "name": "2F", "elevation": 3.5}, {"id": "RF", "name": "RF", "elevation": 7.0}]
+DRAWINGS = [{"id": "d1", "filename": "構造図.pdf"}]
+SCHEDULES = [{"symbol": "S15", "member_type": "SLB", "width": 0.15, "height": None, "depth": None, "floor_scope": "共通"}]
+
+
+def page_of(x, y):
+    """平面（m）→ 頁の割合（合成の図の縮尺: 1m ＝ 頁の幅の 1%）"""
+    return 0.1 + x / 100.0, 0.9 - y / 100.0
+
+
+def building(nx=2, ny=1, short_edge=False):
+    """柱の格子（1F〜2F・2F〜RF）、2 階の床板と大梁（比べる階）、基礎梁（天端 1FL-400）、1 階の小梁（符号の文字つき・
+    基礎梁の上の線）。short_edge は、上の縁の基礎梁に向かう縦の基礎梁が、縁の梁の芯より 0.38m 手前で止まる形"""
+    members = []
+    for name, z0, z1 in (("1F", 0.0, 3.5), ("2F", 3.5, 7.0)):
+        for i in range(nx + 1):
+            for j in range(ny + 1):
+                members.append(dict(id=f"C-{name}-{i}-{j}", floor_id=name, type="COL", width=0.8, depth=0.8,
+                                    height=z1 - z0, pos_x=i * SPAN, pos_y=j * SPAN, pos_z=(z1 - z0) / 2))
+    for name in ("2F", "RF"):
+        for i in range(nx):
+            for j in range(ny):
+                members.append(dict(id=f"S-{name}-{i}-{j}", floor_id=name, type="SLB", width=SPAN, depth=SPAN,
+                                    height=0.15, pos_x=(i + 0.5) * SPAN, pos_y=(j + 0.5) * SPAN, pos_z=-0.085,
+                                    adopted=SPAN * SPAN * 0.8))
+        for j in range(ny + 1):
+            members.append(dict(id=f"G-{name}-{j}", floor_id=name, type="GIR", width=nx * SPAN, depth=0.4, height=0.7,
+                                pos_x=nx * SPAN / 2, pos_y=j * SPAN, pos_z=-0.36))
+    for j in range(ny + 1):         # 基礎梁（X 方向）。天端は 1FL-400（基礎の階の床 −0.4 の高さ）
+        members.append(dict(id=f"FX-{j}", floor_id="基礎", type="FGB", name="FG1", width=nx * SPAN, depth=0.6,
+                            height=2.0, pos_x=nx * SPAN / 2, pos_y=j * SPAN, pos_z=-1.0))
+    for i in range(nx + 1):         # 基礎梁（Y 方向）
+        y0, y1 = 0.0, ny * SPAN - (0.38 if short_edge else 0.0)
+        members.append(dict(id=f"FY-{i}", floor_id="基礎", type="FGB", name="FG2", width=0.6, depth=y1 - y0,
+                            height=2.0, pos_x=i * SPAN, pos_y=(y0 + y1) / 2, pos_z=-1.0))
+    for k, (x, y, along) in enumerate([(3, 0, "x"), (9, 0, "x"), (3, 6, "x"), (9, 6, "x"), (0, 3, "y"), (12, 3, "y")]):
+        px, py = page_of(x, y)      # 1 階の小梁（基礎梁の上の線・符号の文字つき）: 頁を合わせる梁
+        width, depth = (SPAN, 0.35) if along == "x" else (0.35, SPAN)
+        members.append(dict(id=f"B-{k}", floor_id="1F", type="BEM", name="b70", width=width, depth=depth, height=0.7,
+                            pos_x=x, pos_y=y, pos_z=-0.51, source_drawing_id="d1", source_page=1,
+                            beam_reading={"label": {"x": px + 0.003, "y": py - 0.002, "text": "b70"}}))
+    return members
+
+
+def records(cues=(), default="S15", elevation_notes=(), plan_notes=()):
+    page = {"title": "1階伏図", "floor_cues": [[key, *page_of(x, y)] for key, x, y in cues]}
+    if default:
+        page["slab_default"] = {"symbol": default, "text": f"スラブは、{default}とする。"}
+    if plan_notes:
+        page["upstand_notes"] = list(plan_notes)
+    pages = {"1": page}
+    if elevation_notes:
+        pages["5"] = {"title": "軸組図（1）", "upstand_notes": list(elevation_notes)}
+    return {"d1": {"pages": pages, "unreadable": []}}
+
+
+def run(members, recs=None, settings=None, schedules=SCHEDULES):
+    thresholds = thresholds_from(settings)
+    boxes, measured = measure_levels(members, FLOORS, thresholds)
+    return floor_fill(members, FLOORS, boxes, measured, DRAWINGS, recs if recs is not None else records(), schedules,
+                      thresholds, settings)
+
+
+def keyed(found):
+    return {row.key: row for row in found}
+
+
+def test_bays_closed_by_foundation_beams_become_slab_candidates():
+    found, checks, filled = run(building())
+    plain = keyed(found)["floor_fill:0.000"]
+    assert plain.recommended == "fix" and plain.convention == 13 and filled == set()
+    create = plain.fix["create"]
+    assert len(create) == 2 and plain.fix["choose"] and not plain.fix["thickness_required"]
+    assert {(c["x0"], c["y0"], c["x1"], c["y1"]) for c in create} == {(0.0, 0.0, 6.0, 6.0), (6.0, 0.0, 12.0, 6.0)}
+    assert all(c["type"] == "SLB" and c["name"] == "S15" and c["thickness"] == 0.15 and c["top_m"] == 0.0 for c in create)
+    assert "厚さ: S15 150mm" in plain.details[1]
+    assert checks[0]["result"] == "suspect" and "区画 2（72.0㎡" in checks[0]["detail"]
+
+
+def test_columns_close_bays_when_beams_stop_at_the_column_face():
+    """縦の基礎梁が縁の梁の芯より 0.38m 手前で止まっても、柱を線として足すので区画が閉じる"""
+    found, _checks, _filled = run(building(short_edge=True))
+    assert len(keyed(found)["floor_fill:0.000"].fix["create"]) == 2
+
+
+def test_existing_slabs_are_cut_out_and_mostly_covered_bays_are_skipped():
+    """今ある床板（ピットの S30）の外形は抜いて作る。ほぼ埋まる区画は作らない。基礎の階の耐圧スラブは数えない"""
+    rows = building(nx=3) + [
+        dict(id="pit", floor_id="1F", type="SLB", name="S30", width=2.0, depth=2.0, height=0.3, pos_x=3.0, pos_y=3.0,
+             pos_z=-0.15),
+        dict(id="full", floor_id="1F", type="SLB", name="S30", width=5.9, depth=5.9, height=0.3, pos_x=9.0, pos_y=3.0,
+             pos_z=-0.15),
+        dict(id="fs", floor_id="基礎", type="SLB", name="FS65", width=18.0, depth=6.0, height=0.65, pos_x=9.0, pos_y=3.0,
+             pos_z=-0.325)]
+    found, checks, _filled = run(rows)
+    items = {item["x0"]: item for item in keyed(found)["floor_fill:0.000"].fix["create"]}
+    assert set(items) == {0.0, 12.0}                                     # 6〜12 はほぼ埋まる・耐圧スラブは数えない
+    assert abs(items[0.0]["area"] - 32.0) < 1e-6 and items[0.0]["outline"].startswith("POLYGON")   # 穴のある輪郭
+    assert items[12.0]["outline"] is None and items[12.0]["area"] == 36.0
+    assert "ほぼ埋まる区画 1" in checks[0]["detail"] and "外形を抜いて作る区画 1" in checks[0]["detail"]
+
+
+def test_bays_near_floor_void_cues_are_asked_without_recommendation():
+    found, checks, _filled = run(building(), records(cues=[("stairs", 9.0, 3.0)]))
+    rows = keyed(found)
+    assert len(rows["floor_fill:0.000"].fix["create"]) == 1
+    cue = rows["floor_fill:cue:0.000"]
+    assert cue.recommended is None and cue.fix["create"][0]["cues"] == ["階段"]
+    assert any("階段 1 区画" in line for line in cue.details)
+    assert "手がかりの近くの区画 1" in checks[0]["detail"]
+
+
+def test_unknown_thickness_is_asked_not_defaulted():
+    found, _checks, _filled = run(building(), records(default=None))
+    plain = keyed(found)["floor_fill:0.000"]
+    assert plain.recommended is None and plain.fix["thickness_required"] is True
+    assert all(c["thickness"] is None for c in plain.fix["create"])
+    found, _checks, _filled = run(building(), schedules=[])
+    assert keyed(found)["floor_fill:0.000"].fix["thickness_required"] is True
+
+
+def test_floor_answered_as_void_has_no_candidates():
+    settings = {"watch_answers": {"floor_coverage:0.000": {"answer": "ground", "reason": "土間"}}}
+    found, checks, _filled = run(building(), settings=settings)
+    assert not [r for r in found if r.key.startswith("floor_fill:0")] and checks[0]["result"] == "skipped"
+
+
+def made_slabs(members):
+    """見張りの答えで作った床板（天端 1FL-10・厚さ 150）を足した形"""
+    out = list(members)
+    for i, x in enumerate((3.0, 9.0)):
+        out.append(dict(id=f"made-{i}", floor_id="1F", type="SLB", name="S15", width=SPAN, depth=SPAN, height=0.15,
+                        pos_x=x, pos_y=3.0, pos_z=-0.085, **{WATCH_FILL: {"part": "slab", "key": f"k{i}"}}))
+    return out
+
+
+def test_relation_question_recommends_connection_only_with_elevation_evidence():
+    rows = made_slabs(building())
+    found, _checks, filled = run(rows)
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    assert filled == {"made-0", "made-1"}
+    assert relation.recommended == "as_is" and "0.24m" in relation.title
+    assert relation.fix["create"] and all(p["type"] == "FGB" and p["part"] == "upstand" for p in relation.fix["create"])
+    assert all(abs(p["top_m"] - p["bottom_m"] - 0.24) < 1e-6 for p in relation.fix["create"])
+    assert any(line.startswith("注記どおり（離れたまま）") for line in relation.details)
+    assert any("幅は基礎梁と同じ" in line for line in relation.details)
+    # 伏図の決まり文句だけ: 参考にして推奨は「注記どおり」
+    found, _checks, _filled = run(rows, records(plan_notes=["14.印は、増打ちを示す。"]))
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    assert relation.recommended == "as_is" and any(line.startswith("参考") for line in relation.details)
+    # 軸組図の頁に増打ちの文字: 「つながる」を推奨し、確かめる頁を名指しする
+    found, _checks, _filled = run(rows, records(elevation_notes=["4.印は、増打ちを示す。"]))
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    assert relation.recommended == "fix" and "確かめる頁: 5 頁" in relation.evidence
+    # 伏図の文が基礎梁と増打ちを結び付けている時も根拠になる
+    found, _checks, _filled = run(rows, records(plan_notes=["基礎梁天端はスラブ下端まで増打ちとする。"]))
+    assert keyed(found)["floor_fill:relation:0.000"].recommended == "fix"
+
+
+def test_made_slabs_are_not_asked_again_by_slab_tops():
+    """作った床板（基礎梁より上に離れる）は「梁と床板の上下」に出さない（基礎梁と床板の間の質問にまとめる）"""
+    rows = made_slabs(building())
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(rows, FLOORS, thresholds)
+    _found, _checks, filled = floor_fill(rows, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds)
+    found, _ = slab_tops(boxes_from(rows, FLOORS), rows, FLOORS, filled)
+    assert not [r for r in found if "made" in str(r.fix)]
+    found_all, _ = slab_tops(boxes_from(rows, FLOORS), rows, FLOORS, set())
+    assert found_all     # 外さなければ出る（守りが効いている）

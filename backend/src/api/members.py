@@ -1028,6 +1028,53 @@ async def create_member(
     return _member_to_response(member, floor.project.quantity_basis)
 
 
+async def build_created_member(db: AsyncSession, floor_id: UUID, project_id: UUID, m_in: MemberCreate, actor_id: UUID,
+                               index: int | None = None) -> Member:
+    """部材を作る時の検証と組み立て（一括追加と、見張りの床の候補の「直す」で同じ道・2026-11-13）。
+    保存（add・flush）・操作の記録・形状の予約は呼び出し側"""
+    _validate_dimensions(m_in.type, m_in.width, m_in.depth, m_in.height, index=index)
+    await verify_grid_refs(db, floor_id, m_in.grid_id_x, m_in.grid_id_y)
+    await _verify_source(db, project_id, m_in)
+    await _verify_member_classes(db, project_id, {"side_class": m_in.side_class, "bottom_class": m_in.bottom_class})
+    width, depth, height = (m_in.width or 0.0, m_in.depth or 0.0, m_in.height or 0.0)
+    new_member = Member(
+        floor_id=floor_id,
+        type=m_in.type,
+        name=m_in.name,
+        width=width,
+        height=height,
+        depth=depth,
+        grid_id_x=m_in.grid_id_x,
+        grid_id_y=m_in.grid_id_y,
+        offset_x=m_in.offset_x,
+        offset_y=m_in.offset_y,
+        offset_z=m_in.offset_z,
+        pos_x=m_in.pos_x,
+        pos_y=m_in.pos_y,
+        pos_z=m_in.pos_z,
+        is_confirmed=False,
+        is_locked=m_in.is_locked,
+        is_deleted=m_in.is_deleted,
+        formwork_type=_resolved_formwork_type(m_in.formwork_type),
+        location_type=_resolved_location_type(m_in.type, m_in.location_type),
+        properties=human_properties(m_in.properties),
+        bottom_face_policy=m_in.bottom_face_policy,
+        side_class=m_in.side_class or None,
+        bottom_class=m_in.bottom_class or None,
+        source_drawing_id=m_in.source_drawing_id,
+        source_page=m_in.source_page,
+        source_bbox=m_in.source_bbox,
+    )
+    if not m_in.grid_id_x and not m_in.grid_id_y:
+        new_member.geometry = WKTElement(box(
+            m_in.pos_x - width / 2, m_in.pos_y - depth / 2,
+            m_in.pos_x + width / 2, m_in.pos_y + depth / 2,
+        ).wkt, srid=0)
+    await _finish_input_edit(db, new_member, m_in, actor_id, project_id)
+    await _apply_created_outline(db, new_member, m_in)
+    return new_member
+
+
 @router.post("/floors/{floor_id}/members/bulk", response_model=list[MemberResponse])
 async def bulk_create_members(
     floor_id: UUID,
@@ -1051,51 +1098,7 @@ async def bulk_create_members(
     for i, m_in in enumerate(members_in):
         # 何件目が範囲外かを本文に出す（まとめて拒否する以上、直す場所が分からないと
         # 呼び出し側は全件を捨てるしかなくなる）
-        _validate_dimensions(
-            m_in.type, m_in.width, m_in.depth, m_in.height, index=i
-        )
-        await verify_grid_refs(db, floor_id, m_in.grid_id_x, m_in.grid_id_y)
-        await _verify_source(db, floor.project_id, m_in)
-        await _verify_member_classes(db, floor.project_id, {
-            "side_class": m_in.side_class, "bottom_class": m_in.bottom_class})
-        width, depth, height = (m_in.width or 0.0, m_in.depth or 0.0, m_in.height or 0.0)
-
-        new_member = Member(
-            floor_id=floor_id,
-            type=m_in.type,
-            name=m_in.name,
-            width=width,
-            height=height,
-            depth=depth,
-            grid_id_x=m_in.grid_id_x,
-            grid_id_y=m_in.grid_id_y,
-            offset_x=m_in.offset_x,
-            offset_y=m_in.offset_y,
-            offset_z=m_in.offset_z,
-            pos_x=m_in.pos_x,
-            pos_y=m_in.pos_y,
-            pos_z=m_in.pos_z,
-            is_confirmed=False,
-            is_locked=m_in.is_locked,
-            is_deleted=m_in.is_deleted,
-            formwork_type=_resolved_formwork_type(m_in.formwork_type),
-            location_type=_resolved_location_type(m_in.type, m_in.location_type),
-            properties=human_properties(m_in.properties),
-            bottom_face_policy=m_in.bottom_face_policy,
-            side_class=m_in.side_class or None,
-            bottom_class=m_in.bottom_class or None,
-            source_drawing_id=m_in.source_drawing_id,
-            source_page=m_in.source_page,
-            source_bbox=m_in.source_bbox,
-        )
-        if not m_in.grid_id_x and not m_in.grid_id_y:
-            new_member.geometry = WKTElement(box(
-                m_in.pos_x - width / 2, m_in.pos_y - depth / 2,
-                m_in.pos_x + width / 2, m_in.pos_y + depth / 2,
-            ).wkt, srid=0)
-        await _finish_input_edit(db, new_member, m_in, current_user.id, floor.project_id)
-        await _apply_created_outline(db, new_member, m_in)
-        new_members_db.append(new_member)
+        new_members_db.append(await build_created_member(db, floor_id, floor.project_id, m_in, current_user.id, index=i))
 
     # 手入力された寸法の向きは変更しない。
 

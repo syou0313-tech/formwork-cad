@@ -19,6 +19,7 @@ from .connectivity import connectivity
 from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
+from .floor_fill import floor_fill
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -46,6 +47,8 @@ _MEMBERS = text("""
            ST_ZMin(m.solid_geometry) AS solid_z0, ST_ZMax(m.solid_geometry) AS solid_z1,
            -- 梁の天端の見張り（2026-11-13・括弧つきの梁）: 図面の頁と、取込が残した符号の文字の位置・読んだ高さ・人の確認
            m.source_drawing_id::text AS source_drawing_id, m.source_page,
+           -- 見張りの床の候補で作った部材の印（2026-11-13・1 階の床の段）。作った床板を「梁と床板の上下」に重ねない
+           m.properties -> 'watch_fill' AS watch_fill,
            CASE WHEN m.type::text IN ('GIR', 'BEM', 'FGB') AND m.source_drawing_id IS NOT NULL THEN jsonb_build_object(
                'label', COALESCE(m.ai_extracted #> '{plan_read,input_evidence,label}',
                                  m.ai_extracted #> '{input_evidence,raw_input_evidence,label}',
@@ -89,6 +92,11 @@ _DRAWINGS = text("""
     FROM drawings WHERE project_id = :pid ORDER BY created_at, id
 """)
 _SCHEDULES = text("SELECT count(*) FROM member_schedules WHERE project_id = :pid")
+# 床板の符号の厚さ（床の候補の見張りが、伏図の注記の既定の符号から厚さを引く）
+_SLAB_SCHEDULES = text("""
+    SELECT symbol, member_type, width, height, depth, floor_scope
+    FROM member_schedules WHERE project_id = :pid AND member_type = 'SLB'
+""")
 logger = logging.getLogger(__name__)
 
 
@@ -147,12 +155,18 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         # 床板の天端の凡例（2026-11-13・案 B）: 凡例の値と違う床板を「頁 × 凡例の値」で聞く。凡例が答えを持つ床板は
         # 次の「梁と床板の上下」から外す（二重に聞かない）
         legend_found, legend_checks, legend_slabs = slab_legend(drawings, records, members, floors, boxes)
-        # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す
-        slab_found, slab_checks = slab_tops(boxes, members, floors, legend_slabs)
+        # 床の候補（2026-11-13・1 階の床の段）: 基礎梁で閉じた区画に床板を足す質問と、基礎梁と床板の間の質問
+        slab_rows = [dict(row._mapping) for row in (await db.execute(_SLAB_SCHEDULES, {"pid": project.id})).fetchall()]
+        flagged_levels = {float(s.location["level_m"]) for s in coverage if s.location.get("level_m") is not None}
+        fill_found, fill_checks, filled_slabs = floor_fill(members, floors, boxes, measured, drawings, records, slab_rows,
+                                                           thresholds, settings, flagged_levels)
+        # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す。凡例が答えを持つ
+        # 床板と、床の候補で作った床板（基礎梁と床板の間の質問にまとめる）は外す
+        slab_found, slab_checks = slab_tops(boxes, members, floors, legend_slabs | filled_slabs)
         result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops + legend_found
-                           + slab_found,
+                           + fill_found + slab_found,
                            coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                           + fallback_checks + link_checks + top_checks + legend_checks + slab_checks
+                           + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
                            + words_state["checks"],
                            settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
