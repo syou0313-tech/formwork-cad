@@ -1,0 +1,566 @@
+{
+  "started_at_utc": "2026-11-13T04:12:45.048044+00:00",
+  "mode": "apply",
+  "steps": [
+    {
+      "step": "stop-backend",
+      "command": "docker compose stop backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-13T04:16:32.179106+00:00",
+      "output_tail": "time=\"2026-11-13T13:16:29+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-backend-dev Stopping \n Container formwork-backend-dev Stopped \n"
+    },
+    {
+      "step": "stop-worker",
+      "command": "docker compose stop celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-13T04:16:42.898093+00:00",
+      "output_tail": "time=\"2026-11-13T13:16:36+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-celery-dev Stopping \n Container formwork-celery-dev Stopped \n"
+    },
+    {
+      "step": "start-worker",
+      "command": "docker compose start celery-worker",
+      "exit_code": 0,
+      "at_utc": "2026-11-13T04:17:01.583919+00:00",
+      "output_tail": "on\"\n Container formwork-db-dev Waiting \n Container formwork-redis-dev Waiting \n Container formwork-db-dev Healthy \n Container formwork-redis-dev Healthy \n Container formwork-backend-dev Starting \n Container formwork-backend-dev Started \n Container formwork-backend-dev Waiting \n Container formwork-backend-dev Healthy \n Container formwork-celery-dev Starting \n Container formwork-celery-dev Started \n"
+    },
+    {
+      "step": "start-backend",
+      "command": "docker compose start backend",
+      "exit_code": 0,
+      "at_utc": "2026-11-13T04:17:13.283458+00:00",
+      "output_tail": "time=\"2026-11-13T13:17:13+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-redis-dev Waiting \n Container formwork-db-dev Waiting \n Container formwork-redis-dev Healthy \n Container formwork-db-dev Healthy \n"
+    },
+    {
+      "step": "replace-frontend",
+      "command": "docker compose up -d --no-deps --no-build frontend",
+      "exit_code": 0,
+      "at_utc": "2026-11-13T04:17:29.998339+00:00",
+      "output_tail": "time=\"2026-11-13T13:17:27+09:00\" level=warning msg=\"/home/syou/Projects/formwork-cad/docker-compose.dev.yml: the attribute `version` is obsolete, it will be ignored, please remove it to avoid potential confusion\"\n Container formwork-frontend-dev Recreate \n Container formwork-frontend-dev Recreated \n Container formwork-frontend-dev Starting \n Container formwork-frontend-dev Started \n"
+    }
+  ],
+  "order": [
+    "stop backend",
+    "stop celery-worker",
+    "merge --ff-only",
+    "start celery-worker",
+    "start backend",
+    "frontend image"
+  ],
+  "authorization": "計画の追記 11（括弧つきの梁の天端・2026-11-13 翔さん承認・plan mode）",
+  "base": "442fbba",
+  "branch": "fix/bracket-tops",
+  "preflight": {
+    "live_branch": "main",
+    "live_head": "442fbbaaba4a882812d2fe03299ed415baea4f3d",
+    "feature_head": "584b3da4909bd2dd2105a58cfcf3edba403cf68c",
+    "live_dirty": [],
+    "changed_files": 40,
+    "schema_files_changed": [],
+    "dependency_files_changed": [],
+    "full_tests": {
+      "exit_code": 0,
+      "git_head": "069eb7b6872120984e62bf8e5741152b0f405818",
+      "summary_line": "========== 5570 passed, 18 skipped, 2 warnings in 2955.81s (0:49:15) ===========",
+      "test_suites": [
+        {
+          "name": "pytest",
+          "errors": "0",
+          "failures": "0",
+          "skipped": "18",
+          "tests": "5588",
+          "time": "2955.679",
+          "timestamp": "2026-11-13T03:03:30.874852+00:00",
+          "hostname": "3ebf09f3945e"
+        }
+      ]
+    },
+    "backend_changed_since_full_tests": [],
+    "frontend_image": "sha256:0b5a1c054b5dad143327b68e3bff5cf5002ae625f4fdce3a4db0cfa9a997c0a0",
+    "frontend_changed_since_image_build": [],
+    "old_frontend": {
+      "tag": "formwork-cad-frontend:watch2-2be7b4a",
+      "id": "sha256:447aba2a9fb560ed9d5e73aa77aeb6a9541a29cb196e2665433e20d497816f9b"
+    },
+    "project_containers": {
+      "15ec56f70c9197e5dfd4dfc7b27b1f6cb5dc32cf48c69934a801f614c7971443": "formwork-frontend-dev",
+      "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5": "formwork-backend-dev",
+      "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452": "formwork-celery-dev",
+      "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7": "formwork-db-dev",
+      "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c": "formwork-redis-dev",
+      "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a": "formwork-ngrok-dev"
+    },
+    "schema": "20261112_reasons_member_index",
+    "queue": {
+      "list_keys": {},
+      "queued": 0,
+      "unacked": 0,
+      "db_tasks": 0
+    },
+    "before": {
+      "backend": {
+        "id": "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-12T19:50:42.915186685Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "celery": {
+        "id": "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452",
+        "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+        "started_at": "2026-11-12T19:50:53.711250222Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "frontend": {
+        "id": "15ec56f70c9197e5dfd4dfc7b27b1f6cb5dc32cf48c69934a801f614c7971443",
+        "image": "sha256:447aba2a9fb560ed9d5e73aa77aeb6a9541a29cb196e2665433e20d497816f9b",
+        "started_at": "2026-11-12T13:02:00.117819628Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      },
+      "db": {
+        "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+        "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+        "started_at": "2026-11-04T15:34:43.204241397Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "redis": {
+        "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+        "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+        "started_at": "2026-11-04T15:34:42.784743459Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": "healthy"
+      },
+      "ngrok": {
+        "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+        "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+        "started_at": "2026-11-04T15:34:43.175125409Z",
+        "running": true,
+        "restarting": false,
+        "restart_count": 0,
+        "health": null
+      }
+    },
+    "credential_hashes": {
+      "compared_settings": [
+        "AI_PROVIDER",
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_API_KEY_EXPIRES_AT",
+        "DATABASE_URL",
+        "GEMINI_API_KEY",
+        "JWT_SECRET_KEY",
+        "REDIS_URL"
+      ],
+      "values": "メモリの中で比べた（値は書かない）"
+    },
+    "runtime_settings_before": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    },
+    "celery_before": {
+      "nodes": 1,
+      "pong": true,
+      "queues": [
+        "celery"
+      ],
+      "registered": [
+        "calculate_project_geometries",
+        "classify_drawing_pages",
+        "export_project_excel",
+        "import_ai_batch",
+        "import_ai_layout",
+        "local_trial.execute",
+        "read_drawing_words"
+      ],
+      "active": 0,
+      "reserved": 0,
+      "scheduled": 0,
+      "roundtrip_state": "SUCCESS",
+      "roundtrip_seconds": 0.09,
+      "result_keys_left": 0
+    },
+    "fresh_backup": "pre-deploy-20261113T041037Z.sql.gz",
+    "calculation_code_changed": [],
+    "schema_or_hash_changed": [],
+    "shelf": {
+      "stamp": "20261113T022022Z",
+      "commit": "c5f5cf40c905f749f2ed7abc75d44c30765712fd",
+      "mode": "fast",
+      "cases": [
+        {
+          "case": "standard-157",
+          "members": {
+            "n": 157,
+            "match": 157,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": null,
+          "error": null,
+          "self_flagged": {
+            "watches": 5,
+            "flagged_low_m2": 15.0,
+            "flagged_high_m2": 40.0,
+            "unknown": 4,
+            "unresolved": 4,
+            "note": "見張り 4",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 3,
+              "expected_elevator": 1,
+              "expected_kind": 1
+            },
+            "checks": {
+              "ok": 11,
+              "suspect": 5,
+              "skipped": 6
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "drainage-49",
+          "members": {
+            "n": 49,
+            "match": 49,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": null,
+          "error": null,
+          "self_flagged": {
+            "watches": 2,
+            "flagged_low_m2": 0.0,
+            "flagged_high_m2": 0.0,
+            "unknown": 2,
+            "unresolved": 1,
+            "note": "見張り 4",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 1,
+              "connectivity": 1
+            },
+            "checks": {
+              "ok": 12,
+              "suspect": 2,
+              "skipped": 8
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "drainage-49-wall-base",
+          "members": {
+            "n": 49,
+            "match": 49,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": null,
+          "error": null,
+          "self_flagged": {
+            "watches": 2,
+            "flagged_low_m2": 0.0,
+            "flagged_high_m2": 0.0,
+            "unknown": 2,
+            "unresolved": 1,
+            "note": "見張り 4",
+            "share_low": null,
+            "share_high": null,
+            "contains_shortfall": null,
+            "kinds": {
+              "drawing_set": 1,
+              "connectivity": 1
+            },
+            "checks": {
+              "ok": 12,
+              "suspect": 2,
+              "skipped": 8
+            }
+          },
+          "snapshot": null
+        },
+        {
+          "case": "structural-set-2093",
+          "members": {
+            "n": 2093,
+            "match": 2093,
+            "mismatch": 0,
+            "no_value": 0,
+            "not_in_handcalc": 0
+          },
+          "recalc": null,
+          "error": null,
+          "self_flagged": {
+            "watches": 20,
+            "flagged_low_m2": 5107.4,
+            "flagged_high_m2": 11576.8,
+            "unknown": 14,
+            "unresolved": 14,
+            "note": "見張り 4",
+            "share_low": 0.6155,
+            "share_high": 1.3951,
+            "contains_shortfall": true,
+            "kinds": {
+              "beam_tops": 5,
+              "connectivity": 3,
+              "drawing_set": 1,
+              "expected_equipment": 1,
+              "expected_walls": 1,
+              "floor_coverage": 2,
+              "expected_parapet": 1,
+              "expected_stairs": 1,
+              "expected_elevator": 1,
+              "expected_kind": 3,
+              "position_drift": 1
+            },
+            "checks": {
+              "ok": 18,
+              "suspect": 19,
+              "skipped": 1
+            }
+          },
+          "snapshot": null
+        }
+      ],
+      "last_full": {
+        "stamp": "20261113T005117Z",
+        "commit": "9426a799bd668d7f0bb3a86747eac70a41a68834"
+      },
+      "changed_since_last_full": [
+        "backend/src/api/watch.py",
+        "backend/src/services/drawing_conventions.py",
+        "backend/src/services/watches/beam_tops.py",
+        "backend/src/services/watches/fixes.py",
+        "backend/src/services/watches/import_discards.py",
+        "backend/tests/test_org_scope.py",
+        "backend/tests/test_watch_beam_tops.py",
+        "backend/tests/test_watch_fixes_api.py",
+        "backend/tests/test_watch_import_discards.py"
+      ]
+    },
+    "stale_projects_before": 15,
+    "api_requests_last_10_minutes": 0,
+    "problems": []
+  },
+  "saved_logs": [
+    "/home/syou/backups/formwork-cad/watch-stage1-deploy/backend-before-deploy.log",
+    "/home/syou/backups/formwork-cad/watch-stage1-deploy/worker-before-deploy.log"
+  ],
+  "queue_after_api_stop": {
+    "list_keys": {},
+    "queued": 0,
+    "unacked": 0,
+    "db_tasks": 0
+  },
+  "live_head_after": "584b3da4909bd2dd2105a58cfcf3edba403cf68c",
+  "api_down_seconds": 45.2,
+  "after": {
+    "backend": {
+      "id": "1459c0671a9e951e82f1a8b8278d4a6d7423509d557f60960ad2efda42a0cbf5",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "started_at": "2026-11-13T04:16:44.618444824Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "celery": {
+      "id": "9327d6b8fd6b82c112d25ddcece7d57566ac91a94d617f92ac8ab0ab4e6a3452",
+      "image": "sha256:e56384681c74acd3b384e06201471cb471d88ff547b14c3d013e01cbd015901b",
+      "started_at": "2026-11-13T04:17:01.227069655Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "frontend": {
+      "id": "a4427583d7a2532f910c3ee68a6b1427e1532722e912017e0848d523a333488f",
+      "image": "sha256:0b5a1c054b5dad143327b68e3bff5cf5002ae625f4fdce3a4db0cfa9a997c0a0",
+      "started_at": "2026-11-13T04:17:29.314595181Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    },
+    "db": {
+      "id": "0cd124ea1335689709e6bf613e8a20607de4d5692691c6d1245b8e7fa7c12ec7",
+      "image": "sha256:be7e427b54f816d0518396548247c6684099dd7dad0c332aa99d7807a6b8729e",
+      "started_at": "2026-11-04T15:34:43.204241397Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "redis": {
+      "id": "d5f4caca8fdbb3db3497118e956a61fdbc8fe647e8a6ea0738f189b501cd8a2c",
+      "image": "sha256:9dccfc7e65655bfb12e68dc20fdd0176853677e2fe4fdf556b2e2258154be565",
+      "started_at": "2026-11-04T15:34:42.784743459Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": "healthy"
+    },
+    "ngrok": {
+      "id": "8e5df85f86e4a2a046639ec13e60d80db55b13b4a3c5a5dc5f4e30edbaf9898a",
+      "image": "sha256:d3f25c17a05e53b6cf1411f5f6513dfb8b141cb7c9b22d4523f738479457290c",
+      "started_at": "2026-11-04T15:34:43.175125409Z",
+      "running": true,
+      "restarting": false,
+      "restart_count": 0,
+      "health": null
+    }
+  },
+  "runtime_settings": {
+    "backend": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    },
+    "celery": {
+      "enabled": false,
+      "organization_id": "",
+      "ai_provider": "anthropic"
+    }
+  },
+  "health": {
+    "backend": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "frontend_proxy": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    },
+    "public": {
+      "status": 200,
+      "body": {
+        "status": "healthy",
+        "db": "connected"
+      }
+    }
+  },
+  "celery": {
+    "nodes": 1,
+    "pong": true,
+    "queues": [
+      "celery"
+    ],
+    "registered": [
+      "calculate_project_geometries",
+      "classify_drawing_pages",
+      "export_project_excel",
+      "import_ai_batch",
+      "import_ai_layout",
+      "local_trial.execute",
+      "read_drawing_words"
+    ],
+    "active": 0,
+    "reserved": 0,
+    "scheduled": 0,
+    "roundtrip_state": "SUCCESS",
+    "roundtrip_seconds": 0.04,
+    "result_keys_left": 0
+  },
+  "queue_after": {
+    "list_keys": {},
+    "queued": 0,
+    "unacked": 0,
+    "db_tasks": 0
+  },
+  "log_scan_since_start": {
+    "backend": {
+      "tracebacks": 0,
+      "errors": 0
+    },
+    "celery": {
+      "tracebacks": 0,
+      "errors": 0,
+      "ready": true
+    }
+  },
+  "loaded_parts": {
+    "backend": {
+      "calculation_limit": 86400,
+      "broker_visibility": 90000,
+      "result_visibility": 90000,
+      "output_limit": 128000,
+      "watch_version": "4",
+      "watch_routes": [
+        "/projects/{project_id}/watch",
+        "/projects/{project_id}/watch/answers",
+        "/projects/{project_id}/watch/fixes",
+        "/projects/{project_id}/watch/fixes/{fix_id}/undo",
+        "/projects/{project_id}/watch/read-words"
+      ]
+    },
+    "celery": {
+      "calculation_limit": 86400,
+      "broker_visibility": 90000,
+      "result_visibility": 90000,
+      "output_limit": 128000,
+      "watch_version": "4",
+      "watch_routes": [
+        "/projects/{project_id}/watch",
+        "/projects/{project_id}/watch/answers",
+        "/projects/{project_id}/watch/fixes",
+        "/projects/{project_id}/watch/fixes/{fix_id}/undo",
+        "/projects/{project_id}/watch/read-words"
+      ]
+    }
+  },
+  "watch_all_projects": {
+    "projects": 15,
+    "errors": 0,
+    "with_suspicions": 12,
+    "suspicions": 26,
+    "unresolved": 19
+  },
+  "checks": {
+    "schema_unchanged": true,
+    "db_redis_ngrok_unchanged": true,
+    "api_and_worker_same_container_and_image": true,
+    "frontend_on_verified_image": true,
+    "no_restart_loops": true,
+    "only_live_containers": true,
+    "credentials_and_endpoints_unchanged": true,
+    "runtime_settings_unchanged": true,
+    "running_source_is_feature_branch": true,
+    "health_all_200": true,
+    "api_reaches_worker": true,
+    "worker_queue_and_tasks": true,
+    "task_roundtrip": true,
+    "idle_after": true,
+    "logs_clean_since_start": true,
+    "new_parts_loaded": true,
+    "watch_runs_on_every_project": true,
+    "stale_marks_unchanged": true
+  },
+  "exit_code": 0,
+  "finished_at_utc": "2026-11-13T04:18:39.986011+00:00"
+}
