@@ -317,6 +317,31 @@ describe('見落としの疑いの画面', () => {
             .toBeTruthy();
     });
 
+    it('床の候補: 読み直して区画の鍵が変わったら、前に外した鍵は数えず送らない（レビューの指摘 2026-11-13）', async () => {
+        const make = (keys: string[], fingerprint: string) => suspicion('floor_fill:0.000', {
+            kind: 'floor_fill', title: `1Fの床板の候補（${keys.length} 区画）`, low_m2: null, high_m2: null,
+            options: [{ value: 'fix', label: '床板を足す', resolves: false }], recommended: 'fix', fingerprint,
+            fix: { count: keys.length, choose: true, thickness_required: false,
+                   create: keys.map(key => ({ key, part: 'slab', name: 'S15', area: 36, top_m: 0, thickness: 0.15 })) },
+        });
+        mocks.get.mockResolvedValueOnce(result([make(['a', 'b', 'c'], 'fp-1')]))
+            .mockResolvedValue(result([make(['a:0', 'a:1'], 'fp-2')]));
+        mocks.fix.mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'WATCH_CHANGED', message: '変わりました' } } } })
+            .mockResolvedValue({ ...result([]), fixes: [], fixed: { id: 'z3', count: 2, floor_ids: ['f1'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: null } });
+        openFor();
+        render(<WatchDialog />);
+        let card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        fireEvent.click((within(card).getAllByTestId('watch-create-item') as HTMLInputElement[])[1]);   // b を外す
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));                // 409 で読み直す
+        card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        await waitFor(() => expect(within(card).getByText(/作る区画を選ぶ（2 \/ 2 区画/)).toBeTruthy());
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.fix).toHaveBeenLastCalledWith('p1', 'floor_fill:0.000', 'fp-2', undefined, {}));
+    });
+
     it('床の候補: 厚さが読めない時は、厚さを入れるまで作れない（mm で入れて m で送る）', async () => {
         const fillRow = suspicion('floor_fill:0.000', {
             kind: 'floor_fill', title: '1Fの床板の候補（1 区画・36㎡）', low_m2: null, high_m2: null,

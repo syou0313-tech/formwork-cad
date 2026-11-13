@@ -471,7 +471,11 @@ async def test_floor_fill_create_choose_no_double_relation_and_undo(client, asyn
                                                                    test_user, auth_cookies):
     """床の候補: 区画を 1 つ外して作る → 同じ答えの 2 回目は 409 で増えない → 基礎梁と床板の間（軸組図の根拠で
     「つながる」が推奨）→ 増打ちを足す → 増打ちを取り消す → 床板を取り消すと候補が戻る"""
+    from types import SimpleNamespace
+
+    # 部材を作る道は、409 で断る時も取引を巻き戻す（試験と API が同じ取引を使うので、行の値が失効する）。番号を先に控える
     project, floors = await _fill_project(async_db_session, test_organization, test_user)
+    project = SimpleNamespace(id=project.id)
     row = _row(await _watch(client, project, auth_cookies), "floor_fill:0.000")
     assert row is not None and row["recommended"] == "fix" and row["fix"]["choose"] and len(row["fix"]["create"]) == 2
     keep, skip = row["fix"]["create"]
@@ -486,8 +490,8 @@ async def test_floor_fill_create_choose_no_double_relation_and_undo(client, asyn
     assert abs((made.pos_x or 0) - (keep["x0"] + keep["x1"]) / 2) < 1e-6
     logs = (await async_db_session.execute(select(OperationLog).where(OperationLog.project_id == project.id))).scalars().all()
     assert any(log.action_type == "INSERT" and log.target_id == made.id for log in logs)
-    await async_db_session.refresh(project)
-    assert project.calculation_stale_at is not None
+    assert (await async_db_session.execute(select(Project.calculation_stale_at).where(Project.id == project.id))
+            ).scalar_one() is not None
 
     again = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
                               json={"key": row["key"], "fingerprint": row["fingerprint"], "skip": [skip["key"]]})
@@ -555,3 +559,48 @@ async def test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_i
                                  json={"key": row["key"], "fingerprint": row["fingerprint"], "thickness_m": 0.2})
     assert response.status_code == 200, response.text
     assert all(abs(s.height - 0.2) < 1e-9 for s in await _slabs_on(async_db_session, other_floors["1F"]))
+
+
+async def test_floor_fill_mark_is_server_only_and_undo_refused_after_a_person_reclassified_it(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """作った印は画面から消せない・付けられない。寸法と位置が同じでも、作った後に人が区分（底の扱い）を変えた床板が
+    あれば取り消さない（人の判断を黙って消さない・レビューの指摘 2026-11-13）。床の候補の鍵で、もう出ていない疑いは
+    409（その理由の文）、値を入れて直す答えは 422"""
+    from types import SimpleNamespace
+
+    organization, user = SimpleNamespace(id=test_organization.id), SimpleNamespace(id=test_user.id)
+    project, floors = await _fill_project(async_db_session, organization, user)
+    project = SimpleNamespace(id=project.id)
+    row = _row(await _watch(client, project, auth_cookies), "floor_fill:0.000")
+    valued = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                               json={"key": row["key"], "fingerprint": row["fingerprint"], "value_m": 0.1})
+    assert valued.status_code == 422, valued.text
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    fix_id = response.json()["fixes"][0]["id"]
+    gone = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                             json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert gone.status_code == 409 and "出ていません" in gone.json()["error"]["message"], gone.text
+
+    slab = (await _slabs_on(async_db_session, floors["1F"]))[0]
+    mark = slab.properties["watch_fill"]
+    stripped = await client.patch(f"/api/members/{slab.id}", cookies=auth_cookies, json={
+        "changes": {"properties": {"watch_fill": None}}, "expected": {"properties": {"watch_fill": mark}}})
+    assert stripped.status_code == 200, stripped.text
+    assert all(s.properties.get("watch_fill") for s in await _slabs_on(async_db_session, floors["1F"]))
+    forged = await client.post(f"/api/floors/{floors['2F']}/members", cookies=auth_cookies, json={
+        "type": "SLB", "name": "S15", "width": 1.0, "depth": 1.0, "height": 0.15, "pos_x": 20.0, "pos_y": 20.0,
+        "pos_z": -0.075, "properties": {"watch_fill": {"part": "slab", "key": "偽"}}})
+    assert forged.status_code == 200, forged.text
+    made = (await async_db_session.execute(select(Member).where(Member.id == forged.json()["id"])
+                                           .execution_options(populate_existing=True))).scalar_one()
+    assert "watch_fill" not in (made.properties or {})
+
+    # 底の扱いだけを変える（寸法・位置・名前は同じ）→ 取り消しは何も消さずに断る
+    reclassified = await client.patch(f"/api/members/{slab.id}", cookies=auth_cookies, json={
+        "changes": {"bottom_face_policy": "include"}, "expected": {"bottom_face_policy": None}})
+    assert reclassified.status_code == 200, reclassified.text
+    refused = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert refused.status_code == 409 and "確かめられた" in refused.json()["error"]["message"], refused.text
+    assert len(await _slabs_on(async_db_session, floors["1F"])) == 2

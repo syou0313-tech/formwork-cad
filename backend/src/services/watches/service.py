@@ -19,7 +19,7 @@ from .connectivity import connectivity
 from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
-from .floor_fill import floor_fill
+from .floor_fill import closed_by_coverage, floor_fill
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -157,18 +157,21 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         legend_found, legend_checks, legend_slabs = slab_legend(drawings, records, members, floors, boxes)
         # 床の候補（2026-11-13・1 階の床の段）: 基礎梁で閉じた区画に床板を足す質問と、基礎梁と床板の間の質問
         slab_rows = [dict(row._mapping) for row in (await db.execute(_SLAB_SCHEDULES, {"pid": project.id})).fetchall()]
-        flagged_levels = {float(s.location["level_m"]) for s in coverage if s.location.get("level_m") is not None}
         fill_found, fill_checks, filled_slabs = floor_fill(members, floors, boxes, measured, drawings, records, slab_rows,
-                                                           thresholds, settings, flagged_levels)
+                                                           thresholds, settings, coverage)
         # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す。凡例が答えを持つ
         # 床板と、床の候補で作った床板（基礎梁と床板の間の質問にまとめる）は外す
         slab_found, slab_checks = slab_tops(boxes, members, floors, legend_slabs | filled_slabs)
-        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops + legend_found
-                           + fill_found + slab_found,
-                           coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                           + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
-                           + words_state["checks"],
-                           settings, thresholds)
+        others = coverage + found + set_found + expected + drift + fallback + links + tops + legend_found
+        all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
+                      + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
+                      + words_state["checks"])
+        result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)
+        # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さには床の候補を出さない（状態はまとめた後にしか分からない
+        # ので、外した時だけまとめ直す・2026-11-13 レビューの指摘）
+        kept, closed_checks = closed_by_coverage(fill_found, result["suspicions"])
+        if closed_checks:
+            result = summarize(others + kept + slab_found, all_checks + closed_checks, settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         result["fixes"] = fix_summaries(settings)
         return result

@@ -157,20 +157,42 @@ def _rule_for(member_type: str, symbol: str, kind: str | None, notes: dict) -> t
 SLAB_TYPES = ("SLB", "SLA", "DOM")
 
 
-def _slab_level(member: dict, ref: str | None, boxes: list | None) -> tuple[float | None, str | None]:
-    """「小梁天端 = スラブ下端」のスラブ基準の決まり（2026-11-13・1 階の床の段）: 梁の平面に重なる同じ階の床板の
-    下端（ref が「下端」）か天端の絶対の高さ。1 通りに決まらない時は (None, 聞く理由)"""
-    if boxes is None:
+class _SlabIndex:
+    """部材の番号 → 外形と、階ごとの床板の升目（梁ごとに全部の部材をなめない）"""
+
+    def __init__(self, boxes: list):
+        from .slab_tops import _cells
+
+        self.cells = _cells
+        self.by_id = {b.id: b for b in boxes}
+        self.grid: dict[tuple[str, tuple[int, int]], list] = {}
+        for box in boxes:
+            if box.type in SLAB_TYPES:
+                for cell in _cells(box):
+                    self.grid.setdefault((box.floor_id, cell), []).append(box)
+
+    def near(self, beam) -> list:
+        seen: dict[str, Any] = {}
+        for cell in self.cells(beam):
+            for slab in self.grid.get((beam.floor_id, cell), ()):
+                seen.setdefault(slab.id, slab)
+        return list(seen.values())
+
+
+def _slab_level(member: dict, ref: str | None, index: _SlabIndex | None) -> tuple[float | None, str | None]:
+    """「小梁天端 = スラブ下端」のスラブ基準の決まり（2026-11-13・1 階の床の段）: 梁の上に重なるか、梁の面で接する
+    同じ階の床板の下端（ref が「下端」）か天端の絶対の高さ。1 通りに決まらない時は (None, 聞く理由)。
+    接し方は「梁と床板の上下」・凡例と同じ（梁の長い向きに 0.1m 以上・平面で 2mm の中）"""
+    from .slab_legend import _plan_near
+
+    if index is None:
         return None, f"スラブの{ref}による（床板の高さと比べられない）"
-    beam = next((b for b in boxes if b.id == str(member.get("id"))), None)
+    beam = index.by_id.get(str(member.get("id")))
     if beam is None:
         return None, f"スラブの{ref}による（梁の外形が無い）"
     values = set()
-    for slab in boxes:
-        if slab.type not in SLAB_TYPES or slab.floor_id != beam.floor_id:
-            continue
-        overlap = max(0.0, min(beam.x1, slab.x1) - max(beam.x0, slab.x0)) * max(0.0, min(beam.y1, slab.y1) - max(beam.y0, slab.y0))
-        if overlap > 0.01:
+    for slab in index.near(beam):
+        if _plan_near(slab, beam):
             values.add(round(slab.z0 if ref == "下端" else slab.z1, 3))
     if not values:
         return None, f"スラブの{ref}による（上に床板が無い。床板を足すと決まる）"
@@ -203,6 +225,7 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                            detail="図面の頁の記録がある梁が無い（手で入れた梁は注記と比べない）"))
         return suspicions, checks
 
+    slab_index: _SlabIndex | None = None   # スラブ基準の決まりがある時だけ作る
     unread_ids = {str(d["id"]) for d in unread or []}
     unchecked_pages = sorted({key for key in by_page if key[0] in unread_ids or key[0] not in records})
     for drawing_id in sorted({key[0] for key in unchecked_pages}):
@@ -270,7 +293,9 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
             # 括弧つき・名指しの梁は、注記がその梁だけの天端を決めている（決まらなければ聞く）
             explicit = kind is not None or group.startswith("名指し")
             if rule is not None and "slab_ref" in rule:
-                expected_abs, reason = _slab_level(member, rule.get("slab_ref"), boxes)
+                if slab_index is None and boxes is not None:
+                    slab_index = _SlabIndex(boxes)
+                expected_abs, reason = _slab_level(member, rule.get("slab_ref"), slab_index)
                 rule = None
                 if expected_abs is not None:
                     if abs(round(own + top_rel, 4) - expected_abs) > TOP_TOLERANCE_M:

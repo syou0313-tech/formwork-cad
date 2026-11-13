@@ -17,6 +17,8 @@
 直した記録（watch_fixes）も同じく保護するキーで、書く入口はここの 2 つだけ（部材の変更と同じ取引で書く）。
 """
 from datetime import datetime, timezone
+import hashlib
+import json
 import math
 from typing import Any
 from uuid import UUID
@@ -37,6 +39,7 @@ from src.services.watches import SETTING_ANSWERS, THRESHOLD_BOUNDS, THRESHOLD_PR
 from src.services.watches.fixes import (
     SETTING_FIXES, fixed_review, new_record, saved_fixes, with_record, with_undone,
 )
+from src.services.watches.floor_fill import KIND as FILL_KIND
 from src.services.watches.service import run_watches
 
 router = APIRouter()
@@ -247,14 +250,15 @@ async def post_watch_fix(
 
     actor_id = current_user.id
     project = await _project(db, project_id, org_id)
+    if body.key.startswith(f"{FILL_KIND}:"):
+        # 部材を作る「直す」（床の候補）。案件の行の鍵を取ってから見張りを読み直し、二重に作らない（鍵の前には読まない。
+        # 大きな案件で見張りを 3 回流さないように）
+        return await _create_fix(db, background_tasks, project_id, org_id, actor_id, body)
     row = {item["key"]: item for item in (await run_watches(db, project))["suspicions"]}.get(body.key)
     if row is None:
-        return _changed("この疑いは今の部材では出ていません。見落としの疑いを開き直してください")
+        return _changed(GONE_MESSAGE)
     if row["fingerprint"] != body.fingerprint:
-        return _changed("部材や図面が変わり、この疑いの中身が変わりました。開き直してから直してください")
-    if (row.get("fix") or {}).get("create"):
-        # 部材を作る「直す」（床の候補）。案件の行の鍵を取ってから見張りを読み直し、二重に作らない
-        return await _create_fix(db, background_tasks, project_id, org_id, actor_id, body)
+        return _changed(CHANGED_MESSAGE)
     if body.skip or body.thickness_m is not None:
         raise HTTPException(status_code=422, detail="この疑いは区画や厚さを選んで直せません")
     plan = (row.get("fix") or {}).get("members") or []
@@ -314,8 +318,16 @@ async def post_watch_fix(
     return result
 
 
+GONE_MESSAGE = "この疑いは今の部材では出ていません。見落としの疑いを開き直してください"
+CHANGED_MESSAGE = "部材や図面が変わり、この疑いの中身が変わりました。開き直してから直してください"
+
+
 class _Changed(Exception):
-    """取引の中で、疑いの中身が変わっていた（409 にする）"""
+    """取引の中で、疑いの中身が変わっていた・無くなっていた（409 にする。理由の文を持つ）"""
+
+    def __init__(self, message: str = CHANGED_MESSAGE):
+        super().__init__(message)
+        self.message = message
 
 
 async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, project_id: UUID, org_id: UUID, actor_id: UUID,
@@ -334,10 +346,16 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
     async def work():
         project = await _project_for_update(db, project_id)
         row = {item["key"]: item for item in (await run_watches(db, project))["suspicions"]}.get(body.key)
-        if row is None or row["fingerprint"] != body.fingerprint:
+        if row is None:
+            raise _Changed(GONE_MESSAGE)
+        if row["fingerprint"] != body.fingerprint:
             raise _Changed()
         fix = row.get("fix") or {}
         plan = fix.get("create") or []
+        if not plan:
+            raise HTTPException(status_code=422, detail="この疑いは「直す」で直せません。答えを選んでください")
+        if body.value_m is not None:
+            raise HTTPException(status_code=422, detail="この疑いは値を入れて直せません。「直す」か答えを選んでください")
         skip = set(body.skip)
         if skip and not fix.get("choose"):
             raise HTTPException(status_code=422, detail="この質問は区画を選べません")
@@ -371,12 +389,17 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
                 pos_x=round((x0 + x1) / 2, 4), pos_y=round((y0 + y1) / 2, 4), pos_z=round(top - height / 2, 4),
                 properties={"input_review": {"basis": "design", "note": note[:MAX_NOTE_LENGTH], "level_datum": "floor",
                                              "level_value_m": top, "level_reference": "top",
-                                             "dimensions_checked": False, "position_checked": False},
-                            WATCH_FILL: {"fix": record_id, "key": item["key"], "part": item.get("part"),
-                                         "question": row["key"], "of": item.get("of")}})
-            made.append((await build_created_member(db, floor.id, project_id, m_in, actor_id), item))
+                                             "dimensions_checked": False, "position_checked": False}})
+            member = await build_created_member(db, floor.id, project_id, m_in, actor_id)
+            # 作った部材の印は画面から書けない鍵なので、作った後にサーバーが付ける（human_properties は受け付けない）
+            member.properties = {**(member.properties or {}), WATCH_FILL: {
+                "fix": record_id, "key": item["key"], "part": item.get("part"), "question": row["key"], "of": item.get("of")}}
+            made.append((member, item))
         db.add_all([member for member, _item in made])
         await db.flush()
+        # 取り消しの前に比べる値は、DB に入った値で取る（DB の既定値・トリガの値も含め、取り消しの読み直しと同じ形）
+        (await db.execute(select(Member).where(Member.id.in_([member.id for member, _item in made]))
+                          .execution_options(populate_existing=True))).scalars().all()
         created = [{"id": str(member.id), "name": member.name, "floor_id": str(member.floor_id), "part": item.get("part"),
                     "key": item["key"], "snapshot": _created_snapshot(member)} for member, item in made]
         record = new_record(row, [], actor_id, datetime.now(timezone.utc), created=created, record_id=record_id)
@@ -392,8 +415,8 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
     try:
         async with _project_write_lock(project_id):
             record, ids = await _run_member_write(db, work)
-    except _Changed:
-        return _changed("部材や図面が変わり、この疑いの中身が変わりました。開き直してから直してください")
+    except _Changed as changed:
+        return _changed(changed.message)
     schedule_geometry_refresh(background_tasks, project_id, ids)
     result = await run_watches(db, await _project(db, project_id, org_id))
     result["fixed"] = {"id": record["id"], "count": len(record["created"]),
@@ -403,16 +426,25 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
 
 MAX_NOTE_LENGTH = 1000
 _CREATED_FIELDS = ("type", "name", "width", "depth", "height", "pos_x", "pos_y", "pos_z", "is_locked")
+# 人が変えられる、ほかの列（確認の印・区分・底の扱い・注記と答えの記録・図面の出どころ）。値が大きいので指紋で残す。
+# 裏の処理が書く列（要確認の印と理由・数量・形）は入れない（再計算だけで取り消せなくならないように）
+_CREATED_DIGEST_FIELDS = ("formwork_type", "location_type", "is_confirmed", "properties", "bottom_face_policy",
+                          "side_class", "bottom_class", "source_drawing_id", "source_page", "source_bbox")
 
 
 def _created_snapshot(member) -> dict:
-    """作った部材の値（取り消しの前に、人が変えていないかを比べる）"""
-    return {key: (round(float(getattr(member, key)), 4) if isinstance(getattr(member, key), float) else getattr(member, key))
-            for key in _CREATED_FIELDS}
+    """作った部材の値（取り消しの前に、人が変えていないか・確かめていないかを比べる）"""
+    from src.services.operation_log_service import member_snapshot
+
+    values = {key: (round(float(getattr(member, key)), 4) if isinstance(getattr(member, key), float) else getattr(member, key))
+              for key in _CREATED_FIELDS}
+    rest = json.dumps(member_snapshot(member, _CREATED_DIGEST_FIELDS), sort_keys=True, ensure_ascii=False, default=str)
+    values["rest"] = hashlib.sha256(rest.encode("utf-8")).hexdigest()[:16]
+    return values
 
 
 async def _undo_created(db: AsyncSession, project_id: UUID, org_id: UUID, actor_id: UUID, record: dict):
-    """作った部材を消す取り消し（全部か無か）。人が変えた部材・もう無い部材があれば、何も消さずに断る"""
+    """作った部材を消す取り消し（全部か無か）。人が変えた・確かめた部材、もう無い部材があれば、何も消さずに断る"""
     from src.api.members import _project_write_lock, _run_member_write
     from src.services.operation_log_service import member_snapshot
 
@@ -442,7 +474,7 @@ async def _undo_created(db: AsyncSession, project_id: UUID, org_id: UUID, actor_
         async with _project_write_lock(project_id):
             count = await _run_member_write(db, work)
     except _Changed:
-        return _changed("作った後に部材が変わった・消されたため、取り消せません。読取確認で直してください")
+        return _changed("作った後に部材が変わった・確かめられた・消されたため、取り消せません。読取確認で直すか消してください")
     result = await run_watches(db, await _project(db, project_id, org_id))
     result["undone"] = {"id": record["id"], "count": count,
                         "floor_ids": sorted({entry["floor_id"] for entry in record.get("created") or []})}

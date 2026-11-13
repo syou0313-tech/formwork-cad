@@ -18,6 +18,9 @@ INPUT_FIELDS = (
     "source_drawing_id", "source_page", "source_bbox",
 )
 _NUMERIC_FIELDS = {"width", "depth", "height", "pos_x", "pos_y", "pos_z", "offset_x", "offset_y", "offset_z"}
+# 見張りの答え（床の候補）で作った部材の印。何の答えで作ったかを残し、「梁と床板の上下」の見張りが作った床板を
+# 二重に聞かないために使う。サーバーだけが付ける（画面からは書けない・消せない。複製した部材にも引き継がない）
+WATCH_FILL_KEY = "watch_fill"
 
 
 # DXF は高さも標高も持たない。底面を階基準に置く取込の規約を、高さが入った時に中心へ換算する印
@@ -178,7 +181,7 @@ def human_properties(incoming, saved=None) -> dict:
     """確認印はクライアントから作成・改ざんできない。編集保護とは別の情報。"""
     reject_evidence_property_write(incoming, saved)
     result = dict(_dict(incoming))
-    for key in (RESOLUTIONS_KEY, REVISION_KEY):
+    for key in (RESOLUTIONS_KEY, REVISION_KEY, WATCH_FILL_KEY):
         result.pop(key, None)
         if key in _dict(saved):
             result[key] = saved[key]

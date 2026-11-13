@@ -387,7 +387,10 @@ function SuspicionCard({ row, reason, readOnly, busy, onReason, onAnswer, onFix 
     const validValue = Number.isFinite(parsedMm) && Math.abs(parsedMm) <= VALUE_LIMIT_MM;
     // 部材を作る「直す」（床の候補）: 外す区画と、厚さが読めない時の厚さ（mm）
     const creates = row.fix?.create ?? [];
-    const [skipped, setSkipped] = useState<string[]>([]);
+    const [skippedKeys, setSkipped] = useState<string[]>([]);
+    // 外した区画は、今の候補にある区画だけを数えて送る（直した後や開き直しで候補の鍵が変わると、古い鍵が残って
+    // 数を間違え、送ると「中身が変わった」と断られるため）
+    const skipped = skippedKeys.filter(key => creates.some(item => item.key === key));
     const [thicknessMm, setThicknessMm] = useState('');
     const parsedThickness = thicknessMm.trim() === '' ? NaN : Number(thicknessMm);
     const needsThickness = Boolean(row.fix?.thickness_required);

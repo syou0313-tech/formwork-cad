@@ -21,8 +21,9 @@ from shapely.errors import ShapelyError
 _NUMERIC_TOLERANCE = 1e-9
 # 裏の再計算の丸め 0.001 m とスナップ 0.0005 m で、輪郭の照合が誤検知しない幅
 _OUTLINE_TOLERANCE_M = 0.001
-# 確認印と人の編集の印は画面から書けない（member_input_review.human_properties）
-_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified"})
+# 確認印と人の編集の印・見張りで作った部材の印（member_input_review.WATCH_FILL_KEY）は画面から書けない
+# （member_input_review.human_properties）
+_SERVER_PROPERTY_KEYS = frozenset({"input_confirmation", "human_modified", "watch_fill"})
 
 
 def plain(value: Any) -> Any:

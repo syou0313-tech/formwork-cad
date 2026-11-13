@@ -226,7 +226,7 @@ def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:
     import time
     from pathlib import Path
 
-    from src.services.slab_legend import read_page_hatch
+    from src.services.slab_legend import _public, read_page_hatch
 
     out: dict[int, dict] = {}
     with tempfile.TemporaryDirectory(prefix="cad-hatch-src-") as directory:
@@ -237,7 +237,9 @@ def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:
             try:
                 hatch = read_page_hatch(source, page, legend)
             except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（取れない範囲に残す）
-                hatch = {"heading": legend.get("heading"), "rows": legend.get("rows") or [],
+                # 形はほかの失敗（read_page_hatch の error）と同じにする（箱の範囲は残さない）
+                hatch = {"heading": legend.get("heading"), "heading_box": legend.get("heading_box"),
+                         "notes": legend.get("notes") or [], "rows": _public(legend.get("rows") or []),
                          "error": f"網掛けを読めない（{type(exc).__name__}）"}
             hatch["seconds"] = round(time.monotonic() - started, 2)
             out[page] = hatch

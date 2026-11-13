@@ -188,3 +188,73 @@ def test_made_slabs_are_not_asked_again_by_slab_tops():
     assert not [r for r in found if "made" in str(r.fix)]
     found_all, _ = slab_tops(boxes_from(rows, FLOORS), rows, FLOORS, set())
     assert found_all     # 外さなければ出る（守りが効いている）
+
+
+def _coverage_item(level, recommended, fingerprint="fp-1"):
+    """床の網羅の見張りの疑い（高さ・推奨・指紋だけを使う）"""
+    from src.services.watches.core import Suspicion
+
+    return Suspicion(key=f"floor_coverage:{level:.3f}", kind="floor_coverage", title="床が足りない疑い",
+                     location={"level_m": level}, evidence="", low_m2=None, high_m2=None, handling="ask",
+                     question=None, recommended=recommended, fingerprint=fingerprint)
+
+
+def test_candidates_follow_the_floor_coverage_question_and_its_current_answer():
+    """床の網羅の質問に従う（2 つの見張りを食い違わせない・レビューの指摘 2026-11-13）: 推奨が「吹抜・穴」（覆われていない
+    範囲が小さい）なら候補は出すが推奨を付けない（人が外した区画が残った時もこの形）。「床板を足す」と答えると推奨が付く。
+    答えた後に部材が変わった古い「床は無い」は止めない（床の網羅が聞き直す）。今の中身への「床は無い」は止める。床の網羅が
+    別の高さだけを疑う時は、1 階に候補を出さない"""
+    from src.services.watches.core import SETTING_ANSWERS
+
+    members = building()
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(members, FLOORS, thresholds)
+
+    def fill(item, answers=None):
+        settings = {SETTING_ANSWERS: answers} if answers else None
+        return floor_fill(members, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds, settings, [item])
+
+    found, checks, _ = fill(_coverage_item(0.0, "void"))
+    small = keyed(found)["floor_fill:0.000"]
+    assert small.recommended is None and any("吹抜・穴" in line for line in small.details)
+    found, _, _ = fill(_coverage_item(0.0, "void"), {"floor_coverage:0.000": {"answer": "add", "fingerprint": "fp-1"}})
+    assert keyed(found)["floor_fill:0.000"].recommended == "fix"
+    found, _, _ = fill(_coverage_item(0.0, "add"), {"floor_coverage:0.000": {"answer": "void", "fingerprint": "old"}})
+    assert "floor_fill:0.000" in keyed(found)
+    found, checks, _ = fill(_coverage_item(0.0, "add"), {"floor_coverage:0.000": {"answer": "void", "fingerprint": "fp-1"}})
+    assert "floor_fill:0.000" not in keyed(found) and any("答えてある" in c["detail"] for c in checks)
+    found, _, _ = fill(_coverage_item(3.5, "add"))
+    assert "floor_fill:0.000" not in keyed(found)
+
+
+def test_a_level_without_a_floor_gives_no_candidates_but_says_why():
+    """柱の端だけで決まった高さ（階が無い）では、作れない候補（直すと必ず 409）を出さず、理由を確かめた項目に残す"""
+    members = building()
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(members, FLOORS, thresholds)
+    for m in measured:
+        if m["level"] == 0.0:
+            m["floor_ids"] = []
+    found, checks, _ = floor_fill(members, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds)
+    assert "floor_fill:0.000" not in keyed(found)
+    assert any("階が無い" in c["detail"] for c in checks)
+
+
+def test_candidates_are_closed_where_the_floor_coverage_question_went_ahead_with_its_recommendation():
+    """床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さ（まとめた後の状態 auto）の候補は外し、理由を残す。答えて
+    「床板を足す」にした高さ・ほかの高さ・基礎梁と床板の間の質問は外さない"""
+    from src.services.watches.floor_fill import closed_by_coverage
+
+    found, _checks, _ = run(building())
+    from dataclasses import replace
+
+    relation = replace(_coverage_item(0.0, "void"), key="floor_fill:relation:0.000", kind="floor_fill")
+    found = found + [relation]
+    rows = [{"kind": "floor_coverage", "state": "auto", "chosen": "void", "location": {"level_m": 0.0}}]
+    kept, checks = closed_by_coverage(found, rows)
+    assert [s.key for s in kept] == ["floor_fill:relation:0.000"] and any("推奨（吹抜・穴）で進めた" in c["detail"] for c in checks)
+    for other in ({"kind": "floor_coverage", "state": "answered", "chosen": "add", "location": {"level_m": 0.0}},
+                  {"kind": "floor_coverage", "state": "auto", "chosen": "void", "location": {"level_m": 3.5}},
+                  {"kind": "floor_coverage", "state": "unanswered", "chosen": None, "location": {"level_m": 0.0}}):
+        kept, checks = closed_by_coverage(found, [other])
+        assert len(kept) == len(found) and not checks

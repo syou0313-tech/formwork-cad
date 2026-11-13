@@ -32,6 +32,8 @@ import re
 import unicodedata
 from typing import Any
 
+from src.services.member_input_review import WATCH_FILL_KEY
+
 from .core import Option, Suspicion, fingerprint_of
 from .floor_coverage import FOUNDATION_BEAM_DEPTH_M, Box
 
@@ -45,9 +47,11 @@ OVERLAP_SKIP = 0.1          # 今ある床板の外形を抜いた残りが、�
 MIN_BAY_M2 = 1.0            # これ未満の区画は候補にしない（梁の間の細いすき間）
 CUE_REACH_M = 1.0           # 手がかりの語が区画の外形からこの距離の中なら「手がかりの近く」
 GAP_TOLERANCE_M = 0.02      # 床板の下端と基礎梁の天端の差がこれ以下なら「接する」
-MIN_PIECE_M = 0.05          # 増打ちの外形の幅・長さの下限（これより細い重なりは作らない）
+MIN_UPSTAND_M = 0.05        # 増打ちの外形の幅・長さの下限（これより細い重なりは作らない）
 UPSTAND_WORDS = re.compile(r"増打|増し打|打増|ふかし|フカシ|立上り|立ち上り|立上がり")
-WATCH_FILL = "watch_fill"   # 作った部材の印（properties の鍵）
+# 作った部材の印（properties の鍵）。画面からは書けない・消せない（member_input_review・member_change_rules が守る）
+WATCH_FILL = WATCH_FILL_KEY
+COVERAGE_KIND = "floor_coverage"
 
 
 def _norm(text: Any) -> str:
@@ -172,10 +176,15 @@ def _fill_marked(members: list[dict]) -> dict[str, dict]:
 
 def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measured: list[dict], drawings: list[dict],
                records: dict[str, dict], schedules: list[dict], thresholds: dict[str, float],
-               settings: dict | None = None, flagged_levels: set[float] | None = None
+               settings: dict | None = None, coverage: list[Suspicion] | None = None
                ) -> tuple[list[Suspicion], list[dict], set[str]]:
     """床の候補の質問・確かめた項目と、見張りで作った床板の番号（「梁と床板の上下」から外す）。
-    flagged_levels: 床の網羅の見張りが「床が足りない」とした高さ（無ければ、覆われ方が比べる下限より少ない高さ）"""
+
+    coverage: 床の網羅の見張りの疑い（「床が足りない」とした高さ）。その答えと推奨に従う（2 つの見張りを食い違わせない）:
+    今の中身への答えが「床は無い・土間・別途」なら作らない（答えた後に部材が変わった古い答えは使わない。床の網羅が
+    聞き直す）。推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、「床板を足す」と答えるまで推奨を付けない
+    （人が外した区画が残った時もこの形）。床の網羅が推奨で進めた高さの候補は、まとめた後に closed_by_coverage が外す。
+    渡さない時（試験）は、覆われ方が比べる下限より少ない高さを対象にし、保存された答えをそのまま使う"""
     from src.services.drawing_text_reading import datum_elevation
     from src.services.slab_bays import find_bays
     from src.services.slab_legend import NAMES, cell_codes
@@ -195,6 +204,8 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
     filled_slabs = {mid for mid, mark in marked.items() if mark.get("part") == "slab"}
     box_by_id = {b.id: b for b in boxes}
     evidence = upstand_evidence(records, drawings)
+    by_level = ({round(float(s.location["level_m"]), 3): s for s in coverage if s.location.get("level_m") is not None}
+                if coverage is not None else None)
     for m in measured:
         level = m["level"]
         floor_ids = set(m.get("floor_ids") or [])
@@ -207,14 +218,25 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
             relation = _relation_suspicion(level, names, target, made, foundation, boxes, marked, evidence, floor_by_id)
             if relation is not None:
                 suspicions.append(relation)
-        short = (round(level, 3) in {round(v, 3) for v in flagged_levels}) if flagged_levels is not None else (
+        item = by_level.get(round(level, 3)) if by_level is not None else None
+        short = (item is not None) if by_level is not None else (
             m.get("coverage") is not None and m["coverage"] < t["reference_coverage_min"])
         if not (m.get("lowest_standing") and m.get("area", 0) > 0 and short) or not foundation:
             continue
-        answered = answers.get(f"floor_coverage:{level:.3f}")
-        if isinstance(answered, dict) and answered.get("answer") in ("void", "ground", "separate"):
+        saved_answer = answers.get(f"{COVERAGE_KIND}:{level:.3f}")
+        answered = saved_answer if isinstance(saved_answer, dict) else {}
+        # 今の中身への答えだけを使う（答えた後に部材が変わった答えは、床の網羅が聞き直すので使わない）
+        fresh = bool(answered) and (item is None or answered.get("fingerprint") == item.fingerprint)
+        if fresh and answered.get("answer") in ("void", "ground", "separate"):
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail=f"床の網羅の質問に「{answered.get('answer')}」と答えてあるので、床の候補を作らない"))
+            continue
+        # 床の網羅の推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、候補を出すが推奨を付けない（推奨を食い違わせない。
+        # 床の網羅が推奨で進めた高さの候補は、まとめた後に closed_by_coverage が外す）
+        coverage_small = item is not None and item.recommended != "add" and not (fresh and answered.get("answer") == "add")
+        if not floor_ids:
+            checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
+                               detail="この高さに階が無い（柱の端の高さ）ので、床の候補を作れない（階を足すと候補が出る）"))
             continue
         lines = foundation + [b for b in boxes if b.type in LINE_TYPES and b.floor_id in floor_ids and b.id not in marked]
         columns = [b for b in boxes if b.type == "COL" and abs(b.z0 - level) <= t["column_end_tolerance_m"]]
@@ -329,14 +351,35 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
         for group, cue in ((plain, False), (cued, True)):
             if group:
                 suspicions.append(_bay_suspicion(level, floor_id, floor_name, target, group, cue, symbol, thickness,
-                                                 bool(cue_unplaced), m))
+                                                 bool(cue_unplaced), m, coverage_small))
         checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",
                            detail=detail + f"・手がかりの近くの区画 {len(cued)}"))
     return suspicions, checks, filled_slabs
 
 
+def closed_by_coverage(found: list[Suspicion], rows: list[dict]) -> tuple[list[Suspicion], list[dict]]:
+    """床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さの、床の候補の質問（区画・手がかりの近く）を外す（2 つの
+    見張りを食い違わせない・レビューの指摘 2026-11-13）。rows は summarize の行（状態つき）。基礎梁と床板の間の質問は
+    作った床板の話なので外さない。外した高さは確かめた項目に理由を残す"""
+    auto = {round(float(r["location"]["level_m"]), 3) for r in rows
+            if r.get("kind") == COVERAGE_KIND and r.get("state") == "auto" and r.get("chosen") != "add"
+            and (r.get("location") or {}).get("level_m") is not None}
+    kept: list[Suspicion] = []
+    checks: list[dict] = []
+    for item in found:
+        level = item.location.get("level_m")
+        if item.key.startswith(f"{KIND}:relation:") or level is None or round(float(level), 3) not in auto:
+            kept.append(item)
+            continue
+        checks.append(dict(watch=KIND, label=LABEL, target=item.title, result="skipped",
+                           detail="床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さなので、床の候補を出さない"
+                                  "（床の網羅の質問に「床板を足す」と答えると候補が出る）"))
+    return kept, checks
+
+
 def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: str, group: list[dict], cue: bool,
-                   symbol: str | None, thickness: float | None, cue_unplaced: bool, measured: dict) -> Suspicion:
+                   symbol: str | None, thickness: float | None, cue_unplaced: bool, measured: dict,
+                   coverage_small: bool = False) -> Suspicion:
     from .drawing_words import FLOOR_CUE_LABELS
 
     area = round(sum(c["area"] for c in group), 2)
@@ -357,8 +400,10 @@ def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: 
                        + "・".join(f"{FLOOR_CUE_LABELS.get(k, k)} {n} 区画" for k, n in sorted(counts.items())))
     elif cue_unplaced:
         details.append("床の無い所の手がかり（階段・EV など）が頁にあるが、位置を取れない（推奨は付けない）")
+    if coverage_small:
+        details.append("床の網羅の推奨は「吹抜・穴」（覆われていない範囲が小さい）。足すかは区画ごとに確かめる（推奨は付けない）")
     details.append("作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く")
-    recommended = "fix" if (not cue and thickness is not None and not cue_unplaced) else None
+    recommended = "fix" if (not cue and thickness is not None and not cue_unplaced and not coverage_small) else None
     plan = [{"key": c["key"], "part": "slab", "floor_id": floor_id, "type": "SLB", "name": symbol or "床板",
              "x0": c["x0"], "y0": c["y0"], "x1": c["x1"], "y1": c["y1"], "area": c["area"], "top_m": c["top_m"],
 
@@ -409,7 +454,7 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
             merged = unary_union(shapes)
             for part in (getattr(merged, "geoms", None) or [merged]):
                 x0, y0, x1, y1 = part.bounds
-                if x1 - x0 < MIN_PIECE_M or y1 - y0 < MIN_PIECE_M:
+                if x1 - x0 < MIN_UPSTAND_M or y1 - y0 < MIN_UPSTAND_M:
                     continue
                 if any(abs(u.x0 - x0) < 0.01 and abs(u.y0 - y0) < 0.01 and abs(u.x1 - x1) < 0.01 and abs(u.y1 - y1) < 0.01
                        for u in upstands):

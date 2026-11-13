@@ -272,3 +272,23 @@ def test_small_beams_follow_the_slab_bottom_rule_when_slabs_are_above():
     assert "上の床板の高さに合わせる" in rows_["fix"].details[0]
     asks = " ".join(rows_["ask"].details)
     assert "下端が 2 通り" in asks and "上に床板が無い" in asks
+
+
+def test_slab_bottom_rule_uses_slabs_that_stop_at_the_beam_faces():
+    """床板が梁の芯でなく面で止まる描き方でも、接する床板の下端で決める（レビューの指摘 2026-11-13。「梁と床板の上下」・
+    凡例と同じ接し方: 梁の長い向きに 0.1m 以上・平面で 2mm の中）。梁の端に角だけ触れる床板は数えない"""
+    from src.services.watches.floor_coverage import Box
+
+    w1, at1 = label("b70", 0.40, 0.40)
+    rows = [beam("b70", at1, floor="f-1", kind="BEM", number=0)]
+
+    def box(mid, kind, x0, x1, y0, y1, z0, z1):
+        return Box(id=mid, type=kind, floor_id="f-1", x0=x0, x1=x1, y0=y0, y1=y1, z0=z0, z1=z1, policy=None, adopted=None)
+
+    boxes = [box("m-b70-0", "BEM", 5.8, 6.2, 0.0, 6.0, -0.7, 0.0),
+             box("s1", "SLB", 0.0, 5.8, 0.0, 6.0, -0.16, -0.01), box("s2", "SLB", 6.2, 12.0, 0.0, 6.0, -0.16, -0.01),
+             box("s3", "SLB", 5.8, 6.2, 6.0, 9.0, -0.30, -0.15)]
+    record = page_record(w1 + notes("3.小梁天端 = スラブ下端とする。"))
+    records = {"d1": {"pages": {"1": record}, "unreadable": []}}
+    found, _checks = beam_tops(DRAWINGS, records, rows, FLOORS, boxes=boxes)
+    assert [(m["id"], m["to_m"]) for m in kinds(found)["fix"].fix["members"]] == [("m-b70-0", -0.16)]

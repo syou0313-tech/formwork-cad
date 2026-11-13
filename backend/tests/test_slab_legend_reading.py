@@ -267,3 +267,20 @@ def test_five_patterns_with_a_non_numeric_row_are_told_apart(tmp_path):
     assert "error" not in result, result
     assert [r["pattern"] for r in result["rows"]] == ["blank", "45-solid", "135-dashed", "135-mixed", "135-solid"]
     assert code_at(result, 350, 350) == SL.CODES["135-mixed"]
+
+
+def test_unexpected_failure_keeps_the_same_record_shape(tmp_path, monkeypatch):
+    """思わぬ失敗（例: 壊れた数字で ValueError）でも、その頁は取れない範囲にし、記録の形はほかの失敗と同じ
+    （箱の範囲を残さない・見出しの位置と注記を持つ。レビューの指摘 2026-11-13）"""
+    from src.services.watches import drawing_words
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("could not convert string to float")
+
+    monkeypatch.setattr(SL, "read_page_hatch", broken)
+    legend = legend_rows(legend_words())
+    assert any("box" in row for row in legend["rows"])
+    out = drawing_words.read_hatches(b"%PDF-1.4", {1: legend})
+    hatch = out[1]
+    assert "ValueError" in hatch["error"] and "heading_box" in hatch and "notes" in hatch
+    assert hatch["rows"] and not any("box" in row for row in hatch["rows"])
