@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-13T06:09:26.552348+00:00",
+ "label": "slabtops",
+ "git_head": "3446eed8186d16e6b6b69aabc55b9c421250dd7d",
+ "git_branch": "fix/slab-tops",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "62dfc9d7f9299dcb6e459539f395d1cc3bab0d44e9e56f0226b4898ad155dc66",
+ "conventions_doc_sha256": "c8c5e1b8e9696dc2ce87d914ba59672b9bafdf3ce099a5e287079c450b5eae83",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 1674.9,
+ "alembic_ran": true,
+ "summary_line": "========== 5583 passed, 18 skipped, 2 warnings in 1695.14s (0:28:15) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5601",
+   "time": "1695.067",
+   "timestamp": "2026-11-13T06:09:44.911923+00:00",
+   "hostname": "4f545681d80f"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-13T06:38:11.724512+00:00"
+}
