@@ -26,6 +26,8 @@ import { useProjectStore } from '@/store/useProjectStore';
 export const ANSWER_SAVED = '答えを保存しました（面積は変わりません）';
 export const FIXED = (count: number) => `${count} 本を直しました。要再計算です。直した部材は読取確認で確かめ直してください`;
 export const UNDONE = (count: number) => `直した ${count} 本を元に戻しました。要再計算です`;
+export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
+export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';
 export const WORDS_READ = '図面の文字を読みました（見落としの疑いを読み直しました）';
 export const WORDS_STILL_READING = 'まだ図面の文字を読んでいます。しばらくしてから見落としの疑いを開き直してください';
 const POLL_MS = 2000;
@@ -155,7 +157,7 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
 
     // 「直す」「取り消す」: サーバーが部材を変える（要再計算になる）。終わったら変わった階の部材を読み直す
     const change = async (busy: string, run: () => Promise<WatchResult>, done: (result: WatchResult) => string,
-                          fallback: string) => {
+                          nothing: string, fallback: string) => {
         if (readOnly || busyKey) return;
         setBusyKey(busy);
         setError(null);
@@ -163,7 +165,13 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
             const result = await run();
             if (!mounted.current) return;
             setData(result);
-            await reloadFloorMembers((result.fixed ?? result.undone)?.floor_ids ?? []);
+            const outcome = result.fixed ?? result.undone;
+            if (!outcome?.count) {
+                // サーバーは部材を変えていない（要再計算にもしていない）。直したとは言わない
+                toast.info(nothing);
+                return;
+            }
+            await reloadFloorMembers(outcome.floor_ids ?? []);
             if (mounted.current) toast.success(done(result));
         } catch (e) {
             if (!mounted.current) return;
@@ -178,9 +186,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
     const fix = (row: WatchSuspicion) => void change(row.key, () => watchApi.fix(projectId, row.key, row.fingerprint),
-        result => FIXED(result.fixed?.count ?? 0), '直せませんでした');
+        result => FIXED(result.fixed?.count ?? 0), NOTHING_FIXED, '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
-        result => UNDONE(result.undone?.count ?? 0), '取り消せませんでした');
+        result => UNDONE(result.undone?.count ?? 0), NOTHING_UNDONE, '取り消せませんでした');
 
     const titleId = useId();
     const rows = data?.suspicions ?? [];

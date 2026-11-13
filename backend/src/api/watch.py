@@ -254,17 +254,25 @@ async def post_watch_fix(
     now = datetime.now(timezone.utc)
     entries, items = [], []
     for item in plan:
-        review = (members[item["id"]].properties or {}).get("input_review")
+        member = members[item["id"]]
+        review = (member.properties or {}).get("input_review")
         before = dict(review) if isinstance(review, dict) else None
         after = fixed_review(before, item, now.isoformat())
+        # 取り消しで元に戻すための、直す前の中心の高さ（直した後の値は、保存の後に remember が足す）
         entries.append({"id": item["id"], "name": item.get("name"), "floor_id": item.get("floor_id"),
-                        "before": before, "after": after, "from_m": item.get("from_m"), "to_m": item.get("to_m")})
+                        "before": before, "after": after, "from_m": item.get("from_m"), "to_m": item.get("to_m"),
+                        "before_z": {"pos_z": member.pos_z, "offset_z": member.offset_z}})
         items.append((UUID(item["id"]), MemberPatchRequest(
             changes=MemberChanges(properties={"input_review": after}),
             expected={"properties": {"input_review": before}}), None))
     record = new_record(row, entries, actor_id, now)
 
-    async def remember(_applied) -> list[dict]:
+    async def remember(applied) -> list[dict]:
+        saved = {str(entry.member.id): entry.member for entry in applied}
+        for entry in entries:
+            member = saved.get(entry["id"])
+            if member is not None:
+                entry["after_z"] = {"pos_z": member.pos_z, "offset_z": member.offset_z}
         return await _remember(db, project_id, actor_id, lambda settings: with_record(settings, record),
                                {"added": record["id"], "key": record["key"], "members": len(entries)})
 
@@ -302,12 +310,19 @@ async def undo_watch_fix(
         raise HTTPException(status_code=404, detail="直した記録が見つかりません")
     if record.get("undone_at"):
         return _changed("この直しは、もう取り消してあります")
-    items = [(UUID(entry["id"]), MemberPatchRequest(
-        changes=MemberChanges(properties={"input_review": entry.get("before")}),
-        expected={"properties": {"input_review": entry.get("after")}}), None) for entry in record.get("members") or []]
+    items = []
+    for entry in record.get("members") or []:
+        changes: dict[str, Any] = {"properties": {"input_review": entry.get("before")}}
+        expected: dict[str, Any] = {"properties": {"input_review": entry.get("after")}}
+        if entry.get("before_z") and entry.get("after_z"):
+            # 直す前に採用の高さの記録が無かった部材は、input_review を外しても中心の高さが戻らないので、高さも戻す
+            changes.update(entry["before_z"])
+            expected.update(entry["after_z"])
+        items.append((UUID(entry["id"]), MemberPatchRequest(changes=MemberChanges(**changes), expected=expected), None))
     summary = {"undone": record["id"], "key": record.get("key"), "members": len(items)}
 
     async def remember(_applied) -> list[dict]:
+        # 確認の印は戻さない（製品の決まり: 値を元に戻しただけでは、古い確認の証明を戻さない。読取確認で確かめ直す）
         return await _remember(db, project_id, actor_id, lambda settings: with_undone(settings, record["id"], actor_id),
                                summary)
 

@@ -177,3 +177,42 @@ def test_fingerprint_changes_when_the_member_or_the_rule_changes():
     assert run(base, [beam("FG4B", at1, top=0.1, default=False)])[0][0].fingerprint != first
     assert run(w1 + notes("1FL = SGL+150", "【 】付き符号の梁天端は、SGL-600とする。"),
                [beam("FG4B", at1)])[0][0].fingerprint != first
+
+
+def test_a_top_set_by_a_person_is_not_proposed_for_fixing():
+    """人が読取確認で入れた天端（取込の読んだ値と違う）は、注記と違っても「直す」の候補にしない（確かめた項目に数だけ出す）"""
+    w1, at1 = label("FG4B", 0.50, 0.50, "【】")
+    member = beam("FG4B", at1, top=-0.2, review_top=-0.2)       # 取込は既定（0.0）を読み、人が -0.2 を入れた
+    found, checks = run(w1 + notes("1FL = SGL+150", "【 】付き符号の梁天端は、SGL-500とする。"), [member])
+    assert found == [] and "人が入れた天端が注記と違う梁 1 本" in checks[0]["detail"]
+
+
+def test_bracket_read_by_the_import_is_used_when_the_page_record_has_no_match():
+    """取込が括弧つきとして読んだ符号（部材の記録の符号の文字「【FG4B】」）は、頁の記録に結び付く括弧が無くても括弧つき。
+    括弧の無い既定の決まりで直さない"""
+    w1, at1 = label("FG4B", 0.50, 0.50)                        # 頁の記録には括弧が無い（記録しきれなかった など）
+    member = beam("FG4B", at1)
+    member["beam_reading"]["label"]["text"] = "【FG4B】"
+    found, _ = run(w1 + notes("1FL = SGL+150", "基礎梁天端は、SGL-250とする。", "【 】付き符号の梁天端は、SGL-500とする。"),
+                   [member])
+    (row,) = found
+    assert row.fix["members"][0]["to_m"] == pytest.approx(-0.25)
+
+
+def test_pages_whose_bracket_record_was_cut_ask_instead_of_applying_the_default():
+    w1, at1 = label("FG7", 0.50, 0.50)
+    record = page_record(w1 + notes("1FL = SGL+150", "基礎梁天端は、SGL-250とする。"))
+    record["brackets_omitted"] = 3
+    member = beam("FG7", at1, top=0.3, default=False)          # 既定の決まり（SGL-250）と違う
+    found, checks = beam_tops(DRAWINGS, {"d1": {"pages": {"1": record}, "unreadable": []}}, [member], FLOORS)
+    (row,) = found
+    assert row.key.startswith("beam_tops:ask:") and "記録の上限" in " ".join(row.details)
+    assert "記録しきれなかった括弧つきの符号 3 か所" in checks[0]["detail"]
+
+
+def test_named_rule_applies_to_a_member_without_a_label_position():
+    w1, _ = label("cb150a", 0.50, 0.50, "【】")                  # 同じ符号の括弧つきの文字が頁にある
+    found, _ = run(w1 + notes("・梁天端はcb150a:2SL-450", "・SL=FL-25とする。"),
+                   [beam("cb150a", None, floor="f-2", kind="GIR")])
+    (row,) = found
+    assert row.key.startswith("beam_tops:fix:") and row.fix["members"][0]["to_m"] == pytest.approx(-0.475)

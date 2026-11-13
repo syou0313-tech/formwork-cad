@@ -7,6 +7,8 @@
   python3 run_condition1.py compare         # 非公開の手計算（handcalc_general.py の出力）と部材別に照合
   python3 run_condition1.py regress <直す前の commit> <直した commit>
                                             # 2 つの版の run regression（全部の案件の再計算）を部材ごとに比べる
+  python3 run_condition1.py watch           # 退避の全部の案件で、図面の文字を読ませてから見張りを読む（数量は
+                                            # 変えない・2026-11-13）。図面の写しは FWC1_UPLOADS（作業場所の写し）で渡す
   python3 run_condition1.py down            # 片付け（この道具の fwc1-db・redis・api・worker と網だけ）
   （版を変えて up し直す時は、down の後に state.json を state-<commit>.json へ移す）
 
@@ -163,8 +165,8 @@ def source_digest(folder):
 
 
 # 図面の写しの置き場（答えの棚が図面の文字を読ませる時だけ、作業場所の中の写しを渡す・2026-11-12 見張りの段 2）。
-# None なら、これまでどおり空の tmpfs
-UPLOADS = None
+# None なら、これまでどおり空の tmpfs。watch は FWC1_UPLOADS（公開環境の図面の作業場所の写し・公開中の置き場は渡さない）
+UPLOADS = os.environ.get("FWC1_UPLOADS") or None
 
 
 def base(cpus):
@@ -580,6 +582,68 @@ def regress(old_commit, new_commit):
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 
+def watch():
+    """退避の全部の案件（組織のある案件）で、図面の文字を読ませ（製品の流れ: HTTP → 処理担当・AI を使わない）、
+    見張りを読む。案件ごとの疑いの数（見張りの種類ごと）と、梁の天端の疑い・確かめた項目を残す（数量は変えない）。
+    反映の前に「新しい見張りが公開中の案件に何を出すか」を数える（2026-11-13・括弧つきの梁）"""
+    state = load_state()
+    guard()
+    assert UPLOADS, "FWC1_UPLOADS（図面の写し）が無い"
+    pids = psql("select id::text from projects where organization_id is not null order by 1").splitlines()
+    code = TOKEN_CODE.replace("PROJECT_IDS", json.dumps(pids))
+    auth = json.loads(sh(["docker", "exec", "-i", N["api"], "python", "-B", "-"], stdin=code).splitlines()[-1])
+    tokens = {org: item.pop("token") for org, item in auth["orgs"].items()}  # メモリにだけ置く
+    assert auth["ai_keys_empty"] and not auth["live"], auth
+    url = state["api_url"]
+    record: dict = dict(started_at_utc=now(), commit=state["commit"], projects={})
+    for pid in pids:
+        token = tokens[auth["project_org"][pid]]
+        item = record["projects"].setdefault(pid[:8], {})
+        drawings = int(psql(f"select count(*) from drawings where project_id = '{pid}'") or 0)
+        item["drawings"] = drawings
+        if drawings:
+            status, body = call(url, token, "POST", f"/api/projects/{pid}/watch/read-words", timeout=60)
+            assert status == 202, body[:300]
+            task_id = json.loads(body)["task_id"]
+            started = time.monotonic()
+            while time.monotonic() - started < 1800:
+                code_, body = call(url, token, "GET", f"/api/spatial-calc/tasks/{task_id}", timeout=60)
+                task = json.loads(body) if code_ == 200 else {}
+                if task.get("status") in ("COMPLETED", "FAILED"):
+                    item["words"] = dict(status=task["status"], seconds=round(time.monotonic() - started, 1))
+                    break
+                time.sleep(2)
+        status, body = call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
+        assert status == 200, body[:300]
+        data = json.loads(body)
+        item["error"] = data.get("error")
+        item["words_state"] = data.get("words")
+        item["suspicions"] = len(data["suspicions"])
+        item["unresolved"] = data["totals"]["unresolved"]
+        item["by_kind"] = {}
+        for row in data["suspicions"]:
+            item["by_kind"][row["kind"]] = item["by_kind"].get(row["kind"], 0) + 1
+        tops = [row for row in data["suspicions"] if row["kind"] == "beam_tops"]
+        item["beam_tops"] = [dict(key=row["key"].split(":")[1], title=row["title"], details=row.get("details"),
+                                  count=(row.get("fix") or {}).get("count")) for row in tops]
+        item["beam_top_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
+                                   if c["watch"] == "beam_tops"]
+        print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), flush=True)
+    record["finished_at_utc"] = now()
+    write_private(PRIVATE / f"watch-{state['commit'][:7]}.json", record)
+    summary = dict(commit=state["commit"], projects=len(record["projects"]),
+                   with_drawings=sum(1 for i in record["projects"].values() if i["drawings"]),
+                   errors=sum(1 for i in record["projects"].values() if i["error"]),
+                   suspicions=sum(i["suspicions"] for i in record["projects"].values()),
+                   beam_tops=sum(len(i["beam_tops"]) for i in record["projects"].values()),
+                   beam_tops_by_project={k: [b["key"] for b in i["beam_tops"]] for k, i in record["projects"].items()
+                                         if i["beam_tops"]})
+    result = json.loads(RESULT.read_text()) if RESULT.exists() else dict(generated_at_utc=now())
+    result["watch"] = summary
+    RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    print(json.dumps(summary, ensure_ascii=False, indent=1))
+
+
 def down():
     state = load_state() if STATE.exists() else {}
     names = [n for n in sh(["docker", "ps", "-a", "--format", "{{.Names}}"]).splitlines() if n in own_names()]
@@ -617,6 +681,8 @@ if __name__ == "__main__":
         compare()
     elif command == "regress" and len(sys.argv) == 4:
         regress(sys.argv[2], sys.argv[3])
+    elif command == "watch":
+        watch()
     elif command == "down":
         down()
     else:

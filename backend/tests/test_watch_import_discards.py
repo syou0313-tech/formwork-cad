@@ -53,6 +53,18 @@ def test_findings_ask_about_unplaced_symbols_and_notify_steel_and_removed_column
     assert row["state"] == "unanswered" and summary["totals"]["unresolved_unknown"] == 1
 
 
+def test_bracketed_symbols_are_matched_without_their_brackets():
+    """取込は括弧つきの符号を「【G2】」「≪B3≫」の文字のまま残す。部材と対象外の印は括弧の無い符号なので、括弧を外して比べる
+    （2026-11-13・括弧つきの梁。外さないと、部材がある符号・対象外にした符号がまた疑いに出る）"""
+    reading = {**READING, "unplaced_symbols": ["【G2】", "≪B3≫", "<b9>"]}
+    entries = [entry_from("f1", "d1", 3, reading, [], "now")]
+    members = [{"id": "m1", "floor_id": "f1", "name": "B3", "type": "BEM"}]
+    dismissed = [{"id": "x", "floor_id": "f1", "symbol": "G2", "scope": "symbol"}]
+    suspicions, _, _, _ = discard_findings(entries, _floors(), members, dismissed)
+    (symbols,) = [s for s in suspicions if s.kind == "discard_symbols"]
+    assert "<b9>" in symbols.evidence and "G2" not in symbols.evidence and "B3" not in symbols.evidence
+
+
 async def _project(db, organization, user):
     project = Project(id=uuid4(), name="取込の記録", organization_id=organization.id, created_by=user.id)
     floor = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=4.0)

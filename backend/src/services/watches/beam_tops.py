@@ -63,6 +63,15 @@ def _reading(member: dict) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _text_kind(member: dict) -> str | None:
+    """取込が括弧つきとして読んだ符号（1 語の「<b80>」・つないだ「【FG4B】」）の括弧の種類。頁の記録に無くても使う"""
+    from src.services.drawing_text_reading import label_brackets
+
+    label = _reading(member).get("label")
+    text = label.get("text") if isinstance(label, dict) else None
+    return label_brackets(str(text), (0.0, 0.0, 0.0, 0.0), []) if text else None
+
+
 def _label_at(member: dict) -> tuple[float, float] | None:
     label = _reading(member).get("label")
     if not isinstance(label, dict):
@@ -192,6 +201,10 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
         used = [False] * len(labels)
         fixes: list[dict] = []
         asks: list[dict] = []
+        kept = 0                      # 人が入れた天端が注記と違う梁（直す候補にしない）
+        omitted = int(entry.get("brackets_omitted") or 0)
+        bracketed = {label_symbol for _k, label_symbol, _x, _y in labels}
+        named = {str(rule.get("symbol")) for rule in notes.get("symbols") or []}
         for member in sorted(page_members, key=lambda m: str(m.get("id"))):
             top_rel = _top_rel(member)
             floor = floor_by_id.get(str(member.get("floor_id")))
@@ -200,7 +213,7 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
             symbol = _norm(member.get("name"))
             own = float(floor.get("elevation") or 0.0)
             at = _label_at(member)
-            kind = None
+            kind = _text_kind(member)
             if at is not None:
                 best = None
                 for index, (label_kind, label_symbol, x, y) in enumerate(labels):
@@ -212,11 +225,17 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                 if best is not None:
                     kind = best[2]
                     used[best[1]] = True
-            elif any(label_symbol == symbol for _k, label_symbol, _x, _y in labels):
-                if not _human_set(member):
-                    asks.append({"member": member, "group": "位置の無い部材", "top_rel": top_rel, "reason":
-                                 "部材に符号の文字の位置が無い（従来の読み方）ので、括弧つきかを決められない"})
-                continue
+            if kind is None and symbol not in named:
+                # 括弧つきかを決められない梁は、括弧の無い既定の決まりで直さない（聞く）
+                unknown = None
+                if at is None and symbol in bracketed:
+                    unknown = ("位置の無い部材", "部材に符号の文字の位置が無い（従来の読み方）ので、括弧つきかを決められない")
+                elif omitted:
+                    unknown = ("記録の上限", "括弧つきの符号が多く、頁の記録に入りきらなかった")
+                if unknown is not None:
+                    if not _human_set(member):
+                        asks.append({"member": member, "group": unknown[0], "reason": unknown[1], "top_rel": top_rel})
+                    continue
             group, rule, reason = _rule_for(str(member.get("type")), symbol, kind, notes)
             # 括弧つき・名指しの梁は、注記がその梁だけの天端を決めている（決まらなければ聞く）
             explicit = kind is not None or group.startswith("名指し")
@@ -225,8 +244,11 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                 if datum_abs is not None:
                     expected_abs = round(datum_abs + float(rule.get("offset_m") or 0.0), 4)
                     if abs(round(own + top_rel, 4) - expected_abs) > TOP_TOLERANCE_M:
-                        fixes.append({"member": member, "group": group, "rule": rule, "datum_abs": datum_abs,
-                                      "from_rel": top_rel, "to_rel": round(expected_abs - own, 4), "floor": floor})
+                        if _human_set(member):
+                            kept += 1     # 人が読取確認で入れた天端は、直す候補にしない（確かめた項目に数を出す）
+                        else:
+                            fixes.append({"member": member, "group": group, "rule": rule, "datum_abs": datum_abs,
+                                          "from_rel": top_rel, "to_rel": round(expected_abs - own, 4), "floor": floor})
                     continue
                 reason = f"基準 {rule.get('datum')} の高さが図面の注記から決まらない（{rule.get('text')}）"
             if reason is None:
@@ -252,16 +274,10 @@ def beam_tops(drawings: list[dict], records: dict[str, dict], members: list[dict
                 counts[name] = counts.get(name, 0) + 1
             detail_tail.append(f"部材の無い括弧つきの符号 {len(loose)} か所（{_symbols_text(counts)}。"
                                "部材になっていない符号の側で扱う）")
-        if entry.get("brackets_omitted"):
-            # 記録しきれなかった括弧つきの符号がある頁は、括弧が見つからなかった梁も括弧つきかもしれない（黙って決めない）
-            detail_tail.append(f"記録しきれなかった括弧つきの符号 {entry['brackets_omitted']} か所")
-            listed = {str(item["member"]["id"]) for item in fixes + asks}
-            for member in page_members:
-                top_rel = _top_rel(member)
-                if (top_rel is not None and str(member["id"]) not in listed and not _human_set(member)
-                        and not any(used[i] and labels[i][1] == _norm(member.get("name")) for i in range(len(labels)))):
-                    asks.append({"member": member, "group": "記録の上限", "top_rel": top_rel,
-                                 "reason": "括弧つきの符号が多く、記録しきれなかった"})
+        if omitted:
+            detail_tail.append(f"記録しきれなかった括弧つきの符号 {omitted} か所（括弧の決まらない梁は聞く）")
+        if kept:
+            detail_tail.append(f"人が入れた天端が注記と違う梁 {kept} 本（直す候補にしない）")
 
         if fixes:
             suspicions.append(_fix_suspicion(drawing_id, page, target, fixes))

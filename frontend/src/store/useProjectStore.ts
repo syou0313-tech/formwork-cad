@@ -1410,7 +1410,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
             for (const floorId of [...new Set(floorIds)]) {
                 try {
                     const res = await membersApi.list(floorId);
-                    if (get().currentProject?.id !== projectId) return;
+                    if (get().currentProject?.id !== projectId) break;
                     if (get().currentProject?.floors.some(floor => floor.id === floorId)) {
                         get().setFloorMembers(floorId, res.data.members);
                     }
@@ -1418,7 +1418,7 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                     // 読み直しの失敗は変更そのものを失敗にしない（次の読み込みで揃う）
                 }
             }
-            if (projectId && get().currentProject?.id === projectId) await get().refreshProjectStatus();
+            if (floorIds.length > 0 && projectId && get().currentProject?.id === projectId) await get().refreshProjectStatus();
             get().bumpReadiness();
         },
 
@@ -1446,19 +1446,8 @@ export const useProjectStore = create<ProjectState>()((set, get) => {
                 }
             }
             // 書けた階の部材を読み直す（画面の表と読取確認の警告を、サーバーの値へ揃える）
-            for (const floorId of written) {
-                try {
-                    const res = await membersApi.list(floorId);
-                    if (get().currentProject?.id !== projectId) break;
-                    if (get().currentProject?.floors.some(floor => floor.id === floorId)) {
-                        get().setFloorMembers(floorId, res.data.members);
-                    }
-                } catch {
-                    // 読み直しの失敗は変更そのものを失敗にしない（次の読み込みで揃う）
-                }
-            }
-            if (written.length > 0 && get().currentProject?.id === projectId) await get().refreshProjectStatus();
-            get().bumpReadiness();
+            if (get().currentProject?.id === projectId) await get().reloadFloorMembers(written);
+            else get().bumpReadiness();
             return result;
         },
         bulkConfirmMembers: async (memberIds) => {

@@ -22,10 +22,11 @@ const mocks = vi.hoisted(() => ({
     undoFix: vi.fn(),
     listMembers: vi.fn(),
     getProject: vi.fn(),
+    toastInfo: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
-    toast: { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+    toast: { success: mocks.toastSuccess, error: vi.fn(), warning: vi.fn(), info: mocks.toastInfo },
 }));
 vi.mock('@/services/api', () => ({
     watchApi: { get: mocks.get, answer: mocks.answer, readWords: mocks.readWords, fix: mocks.fix, undoFix: mocks.undoFix },
@@ -34,7 +35,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog } from './WatchDialog';
+import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -80,6 +81,7 @@ describe('見落としの疑いの画面', () => {
         mocks.undoFix.mockReset();
         mocks.listMembers.mockReset();
         mocks.getProject.mockReset();
+        mocks.toastInfo.mockReset();
     });
     afterEach(() => {
         act(() => { useProjectStore.setState({ watchOpen: false } as never); });
@@ -233,5 +235,22 @@ describe('見落としの疑いの画面', () => {
         expect(await screen.findByRole('alert')).toBeTruthy();
         expect(mocks.toastSuccess).not.toHaveBeenCalled();
         expect(mocks.listMembers).not.toHaveBeenCalled();
+    });
+
+    it('サーバーが何も変えなかった時は、直したとは言わない', async () => {
+        const fixRow = suspicion('beam_tops:fix:d1:37', {
+            kind: 'beam_tops', options: [{ value: 'fix', label: '直す（注記の天端にする）', resolves: false }],
+            recommended: 'fix', fix: { count: 1 }, details: [],
+        });
+        mocks.get.mockResolvedValue(result([fixRow]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [], fixed: { id: null, count: 0, floor_ids: [] } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith(NOTHING_FIXED));
+        expect(mocks.toastSuccess).not.toHaveBeenCalled();
+        expect(mocks.listMembers).not.toHaveBeenCalled();
+        expect(useProjectStore.getState().readinessRevision).toBe(0);
     });
 });

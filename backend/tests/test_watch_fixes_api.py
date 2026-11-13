@@ -180,3 +180,53 @@ async def test_stale_or_unknown_suspicions_and_approved_projects_are_refused(
     refused = await client.post(_url(approved, "/fixes"), cookies=auth_cookies,
                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
     assert refused.status_code in (403, 409), refused.text
+
+
+async def test_undo_restores_the_height_of_a_member_that_had_no_adopted_height(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """取り消しは、直す前の状態に戻す: 採用の高さの記録（input_review）が無かった部材は、中心の高さも戻す"""
+    project, ids = await _project(async_db_session, test_organization, test_user)
+    bare = await _member(async_db_session, ids["FG4B"])
+    # 読取確認の前の部材（採用の高さの記録が無い）にする
+    bare.properties = None
+    bare.is_confirmed = False
+    await async_db_session.commit()
+    row = _fix_row(await _watch(client, project, auth_cookies))
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    fixed = await _member(async_db_session, ids["FG4B"])
+    assert fixed.pos_z == -0.75 and fixed.properties["input_review"]["level_value_m"] == -0.25
+    fix_id = response.json()["fixes"][0]["id"]
+    response = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    restored = await _member(async_db_session, ids["FG4B"])
+    assert restored.pos_z == -0.5 and restored.offset_z == -0.5
+    # 採用の高さの記録は直す前と同じく無い。直す・取り消すは人の操作なので「人が変えた」印は残る（取込で上書きしない）
+    assert "input_review" not in (restored.properties or {}) and restored.properties.get("human_modified") is True
+
+
+async def test_undone_members_are_confirmed_again_in_the_reading_review(
+        client, async_db_session, test_organization, test_user, auth_cookies):
+    """確認済みの部材: 直すと確認が外れる。取り消しても確認の印は戻さない（製品の決まり: 値を元に戻しただけでは古い確認の
+    証明を戻さない）。取り消した後は、読取確認でそのまま確認できる（確かめる項目が残っていない）"""
+    from src.services.member_input_review import build_input_status, confirm_input
+
+    other, other_ids = await _project(async_db_session, test_organization, test_user)
+    member = await _member(async_db_session, other_ids["FG4B"])
+    confirm_input(member, test_user.id, "design")
+    await async_db_session.commit()
+    member = await _member(async_db_session, other_ids["FG4B"])
+    assert build_input_status(member, "design")["is_confirmed"]
+    row = _fix_row(await _watch(client, other, auth_cookies))
+    response = await client.post(_url(other, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    assert (await _member(async_db_session, other_ids["FG4B"])).is_confirmed is False
+    fix_id = response.json()["fixes"][0]["id"]
+    response = await client.post(_url(other, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    back = await _member(async_db_session, other_ids["FG4B"])
+    status = build_input_status(back, "design")
+    assert back.is_confirmed is False and not status["is_confirmed"] and status["can_confirm"], status["issues"]
+    assert back.properties["input_review"]["level_value_m"] == 0.0 and back.pos_z == -0.5

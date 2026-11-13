@@ -11,6 +11,9 @@
 """
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from typing import Any
 
 from .core import Option, Suspicion, fingerprint_of
@@ -97,9 +100,14 @@ async def record_page(db, project_id, floor_id, drawing_id, page, mode: str, rea
     return entry
 
 
+# 符号の前後の括弧（取込は括弧つきの符号を「【FG1】」「≪FG1B≫」の文字のまま残す）。部材・対象外の印は括弧の無い符号なので、
+# 外してから比べる（2026-11-13・括弧つきの梁。外さないと、部材がある符号・対象外にした符号がまた疑いに出る）
+_EDGE_BRACKETS = re.compile(r"^[\[<【(〔〈≪《]+|[\]>】)〕〉≫》]+$")
+
+
 def _key(symbol: str) -> str:
     from src.services.unplaced_labels import symbol_key
-    return symbol_key(symbol)
+    return symbol_key(_EDGE_BRACKETS.sub("", unicodedata.normalize("NFKC", str(symbol or "")).strip()))
 
 
 def discard_findings(entries: list[dict], floors: list[dict], members: list[dict],
