@@ -119,6 +119,7 @@ E = load_module("shelf_engine", CONDITION1 / "run_condition1.py")
 HC = load_module("shelf_handcalc", CONDITION1 / "handcalc_general.py")
 # 括弧つきの梁の符号を製品のコードを使わずに数える（2026-11-13・括弧つきの梁）
 BC = load_module("shelf_brackets", HERE / "bracket_check.py")
+SH = load_module("shelf_slab_hatch", HERE / "slab_hatch_check.py")
 HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
 E.PREFIX = "fwshelf-"
 E.NET = E.PREFIX + "net"
@@ -484,6 +485,72 @@ def bracket_compare(case, pid):
                 pages_unbalanced=sum(len(v) for v in unbalanced.values()), unbalanced=unbalanced)
 
 
+SLAB_HATCH_SQL = """
+select json_build_object(
+  'beams', coalesce((select json_agg(json_build_object(
+      'drawing', m.source_drawing_id::text, 'page', m.source_page, 'floor', m.floor_id::text, 'x', m.pos_x, 'y', m.pos_y,
+      'label', coalesce(m.ai_extracted #> '{{plan_read,input_evidence,label}}',
+                        m.ai_extracted #> '{{input_evidence,raw_input_evidence,label}}',
+                        m.ai_extracted #> '{{input_evidence,label}}')))
+    from members m join floors f on f.id = m.floor_id
+    where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false
+      and m.type::text in ('GIR', 'BEM', 'FGB') and m.source_drawing_id is not null), '[]'::json),
+  'slabs', coalesce((select json_agg(json_build_object(
+      'id', m.id::text, 'floor', m.floor_id::text, 'name', m.name, 'x', m.pos_x, 'y', m.pos_y,
+      'top', m.pos_z + m.height / 2))
+    from members m join floors f on f.id = m.floor_id
+    where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false and m.type::text in ('SLB', 'SLA')), '[]'::json),
+  'floors', coalesce((select json_agg(json_build_object('id', id::text, 'name', name))
+    from floors where project_id = '{pid}'), '[]'::json))
+"""
+
+
+def slab_hatch_compare(case, pid):
+    """床板の天端: 伏図の凡例の網掛け（製品のコードを使わない読み・slab_hatch_check）と、製品の床板の天端を床板ごとに比べる
+    （2026-11-13・反省の台帳 12）。床板の中心を、同じ頁の梁の符号の文字の位置と梁の中心から求めた 1 次の変換で頁に写す"""
+    data = json.loads(E.psql(SLAB_HATCH_SQL.format(pid=pid)) or "{}")
+    floors = {f["id"]: f["name"] for f in data.get("floors") or []}
+    manifest = json.loads((SHELF / "drawings" / case["id"] / "manifest.json").read_text())
+    pages_out, private = [], []
+    for relative in manifest:
+        drawing_id = Path(relative).stem
+        path = Path(E.UPLOADS or "") / relative
+        if not E.UPLOADS or path.suffix.lower() != ".pdf":
+            continue
+        for number in SH.legend_pages(str(path)):
+            beams = [b for b in data.get("beams") or [] if b["drawing"] == drawing_id and b["page"] == number
+                     and isinstance(b.get("label"), dict) and b["label"].get("x") is not None]
+            if not beams:
+                continue
+            floor_id = collections.Counter(b["floor"] for b in beams).most_common(1)[0][0]
+            coef, residual = SH.fit_affine([((b["x"], b["y"]), (b["label"]["x"], b["label"]["y"])) for b in beams])
+            page = SH.Page(str(path), number)
+            entry = dict(drawing=drawing_id[:8], page=number, floor=floors.get(floor_id), beams=len(beams),
+                         residual=residual, legend=[(r["value"], r["pattern"]) for r in (page.legend or {}).get("rows") or []])
+            if coef is None or not (page.legend or {}).get("usable"):
+                entry["skipped"] = "変換か凡例が使えない"
+                pages_out.append(entry)
+                continue
+            by_value, mismatch, outside = collections.Counter(), collections.Counter(), 0
+            for slab in (s for s in data.get("slabs") or [] if s["floor"] == floor_id):
+                fx, fy = SH.to_page(coef, slab["x"], slab["y"])
+                if not (0 <= fx <= 1 and 0 <= fy <= 1):
+                    outside += 1
+                    continue
+                row = page.value_at(fx, fy)
+                if row is None:
+                    continue
+                by_value[row["value"]] += 1
+                if abs(float(slab["top"]) - row["offset_m"]) > 0.005:
+                    mismatch[row["value"]] += 1
+                    private.append(dict(page=number, id=slab["id"], name=slab["name"], top=round(float(slab["top"]), 4),
+                                        expected=row["value"], at=[round(fx, 4), round(fy, 4)]))
+            entry.update(slabs=sum(by_value.values()), by_value=dict(by_value), mismatch=dict(mismatch),
+                         mismatches=sum(mismatch.values()), outside=outside)
+            pages_out.append(entry)
+    return dict(pages=pages_out, mismatches=sum(p.get("mismatches", 0) for p in pages_out), detail=private)
+
+
 def readiness(url, token, pid):
     status, body = E.call(url, token, "GET", f"/api/projects/{pid}/readiness", timeout=300)
     assert status == 200, body[:400]
@@ -651,7 +718,10 @@ def self_flagged(url, token, pid, answer):
                         for result in ("ok", "suspect", "skipped")},
                 # 部材の名前を含まない要約（鍵・題・見込み・状態）。非公開の詳細にだけ置く。鍵は棚の答え（watch_fixes）を
                 # 足す時に使う（2026-11-13・床板の天端の質問）
-                detail=[{k: row.get(k) for k in ("key", "kind", "title", "low_m2", "high_m2", "state", "convention")}
+                detail=[{**{k: row.get(k) for k in ("key", "kind", "title", "low_m2", "high_m2", "state", "convention")},
+                         # 直せる疑いは、直す部材の番号と内訳も（非公開。床板の網掛けの読みと床板ごとに照らす）
+                         **({"fix_ids": [m["id"] for m in (row.get("fix") or {}).get("members") or []],
+                             "details": row.get("details")} if row.get("fix") else {})}
                         for row in watch["suspicions"]])
 
 
@@ -736,6 +806,7 @@ def run_case(meta, case, fast, commit, stamp, note):
             if "words" not in record:
                 record["words"] = read_words(url, token, pid)
             record["brackets"] = bracket_compare(case, pid)
+            record["slab_hatch"] = slab_hatch_compare(case, pid)
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -788,11 +859,17 @@ def public_summary(record):
     if record.get("contact_marks"):
         out["contact_marks"] = record["contact_marks"]
     if record.get("watch_fixes"):
-        out["watch_fixes"] = [{"key": f["key"].split(":")[0] + ":" + f["key"].split(":")[1] + ":頁" + f["key"].split(":")[-1],
+        # 梁の天端は頁、床板の天端は数だけ（鍵の部材の番号は書かない）
+        out["watch_fixes"] = [{"key": ":".join(f["key"].split(":")[:2])
+                               + (":頁" + f["key"].split(":")[-1] if f["key"].startswith("beam_tops:") else ""),
                                "count": f["count"]} for f in record["watch_fixes"]]
     if record.get("brackets"):
         out["brackets"] = {k: record["brackets"][k] for k in ("drawings", "pages_with_brackets", "pages_differ",
                                                               "pages_unbalanced")}
+    if record.get("slab_hatch"):
+        out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
+                             "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
+                                                              "skipped")} for p in record["slab_hatch"]["pages"]]}
     return out
 
 
