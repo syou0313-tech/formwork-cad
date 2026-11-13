@@ -58,8 +58,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
     DrawingConvention(12, "型枠の区分（フェローデッキ・断熱兼用・打放）は、範囲図や特記の言葉で示される", True,
                       ("face_classes",), ("test_face_classes.py", "test_face_classes_api.py", "test_face_class_breakdown.py")),
     DrawingConvention(13, "1 階の床を支える梁が基礎伏図に描かれる（1 階伏図では区画が閉じない）", True,
-                      ("watches.floor_coverage.floor_coverage", "watches.floor_coverage.FOUNDATION_BEAM_DEPTH_M"),
-                      ("test_watch_floor_coverage.py",), found_in="実務の構造図一式（4 階建て）の照合"),
+                      ("watches.floor_coverage.floor_coverage", "watches.floor_coverage.FOUNDATION_BEAM_DEPTH_M",
+                       "watches.floor_fill.floor_fill", "watches.floor_fill._segments", "watches.floor_fill._subtract"),
+                      ("test_watch_floor_coverage.py", "test_watch_floor_fill.py", "test_watch_fixes_api.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
     DrawingConvention(14, "地上の壁・階段・パラペット・立上りは意匠図に描かれる（構造図だけでは無い）", True,
                       ("watches.drawing_set.ARCHITECTURAL_TITLE", "watches.expected_items.expected_items"),
                       ("test_watch_drawing_set.py", "test_watch_expected_items.py"),
@@ -90,6 +92,14 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("slab_legend.slab_top_notes", "watches.slab_legend._in_block", "watches.slab_legend.NOTE_NEAREST"),
                       ("test_slab_legend_reading.py", "test_watch_slab_legend.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(20, "基礎梁と 1 階の床板の間（基礎梁の天端 1FL-400 と床板の下端 1FL-160 の 0.24m）は、軸組図の凡例の☒（増打ち）の帯で"
+                          "描かれ、伏図の注記（基礎梁天端は SGL-250）だけでは床板と離れて見える", True,
+                      ("watches.floor_fill._relation_suspicion", "watches.floor_fill.upstand_evidence",
+                       "watches.drawing_words.UPSTAND_WORDS"),
+                      ("test_watch_floor_fill.py", "test_watch_fixes_api.py"), found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(21, "小梁の天端は床板の下端で書かれる（「小梁天端 = スラブ下端とする」）", True,
+                      ("watches.beam_tops._slab_level", "drawing_text_reading.beam_top_notes"),
+                      ("test_watch_beam_tops.py",), found_in="実務の構造図一式（4 階建て）の照合"),
 )
 
 BY_NUMBER: dict[int, DrawingConvention] = {item.number: item for item in CONVENTIONS}

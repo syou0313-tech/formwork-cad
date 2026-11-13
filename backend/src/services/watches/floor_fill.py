@@ -38,6 +38,7 @@ from .floor_coverage import FOUNDATION_BEAM_DEPTH_M, Box
 KIND = "floor_fill"
 LABEL = "床の候補（基礎梁で閉じた区画）"
 CONVENTION = 13
+RELATION_CONVENTION = 20     # 基礎梁と床板の間の増打ち（軸組図の☒の帯）
 SLAB_TYPES = ("SLB", "SLA", "DOM")
 LINE_TYPES = ("GIR", "BEM", "WAL")
 OVERLAP_SKIP = 0.1          # 今ある床板の外形を抜いた残りが、区画のこの割合未満なら作らない（ほぼ埋まっている）
@@ -462,6 +463,6 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
                   "足します（まとめて取り消せます）。答えるまでは注記どおり（離れたまま）で数えます"),
         options=(Option("fix", f"つながる（基礎梁の上に増打ちを足す・{len(plan)} 本）", resolves=True),
                  Option("as_is", "注記どおり（離れたまま）", resolves=True)),
-        recommended="fix" if strong else "as_is", details=tuple(details), convention=CONVENTION,
+        recommended="fix" if strong else "as_is", details=tuple(details), convention=RELATION_CONVENTION,
         fix={"count": len(plan), "members": [], "create": plan},
         fingerprint=fingerprint_of([KIND, key, [(p["key"], p["bottom_m"], p["top_m"]) for p in plan]]))
