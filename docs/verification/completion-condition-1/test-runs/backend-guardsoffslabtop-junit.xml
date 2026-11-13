@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="1" skipped="0" tests="1" time="1.284" timestamp="2026-11-13T15:23:16.556565+00:00" hostname="4bedf2b0f0c7"><testcase classname="tests.test_slab_on_beam_top" name="test_slab_bottom_on_a_beam_or_foundation_beam_top_is_deducted_regardless_of_area" time="1.134"><failure message="assert 8.0 == 7.3 ± 7.3e-06&#10;  &#10;  comparison failed&#10;  Obtained: 8.0&#10;  Expected: 7.3 ± 7.3e-06">tests/test_slab_on_beam_top.py:75: in test_slab_bottom_on_a_beam_or_foundation_beam_top_is_deducted_regardless_of_area
+    assert areas[s1.id] == pytest.approx(7.3)
+E   assert 8.0 == 7.3 ± 7.3e-06
+E     
+E     comparison failed
+E     Obtained: 8.0
+E     Expected: 7.3 ± 7.3e-06</failure></testcase></testsuite></testsuites>

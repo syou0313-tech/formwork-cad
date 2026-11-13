@@ -185,6 +185,8 @@ def case_digest(meta, case):
         material["member_changes_file"] = case["member_changes_file"]["sha256"]
     if case.get("watch_fixes"):   # 見張りの「直す」の答え（2026-11-13）。答えを変えたら前の計算後の写しを使わない
         material["watch_fixes"] = case["watch_fixes"]
+    if case.get("watch_answers_file"):   # 図面を読んだ人の答え（作らない区画・作った床板の天端。2026-11-14）
+        material["watch_answers_file"] = case["watch_answers_file"]["sha256"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -449,26 +451,91 @@ def apply_changes(case, url, token, record):
     record["member_changes"] = len(changes)
 
 
+def watch_answers(case):
+    """図面を読んだ人の答え（非公開の棚のファイル watch_answers_file。中身の sha256 を確かめる・2026-11-14）:
+    skip_at（部材を作る「直す」で作らない区画を、区画の中の点で指す）・made_tops_at（見張りで作った床板の天端を、
+    床板の中の点で指す）。作った部材は流しごとに番号が変わるので、点（平面の m）で当てる"""
+    ref = case.get("watch_answers_file")
+    if not ref:
+        return {}
+    path = SHELF / ref["path"]
+    assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の図面の答えの sha256 が違う（{ref['path']}）"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _inside(point, x0, y0, x1, y1):
+    return x0 - 1e-6 <= point[0] <= x1 + 1e-6 and y0 - 1e-6 <= point[1] <= y1 + 1e-6
+
+
+MADE_SLABS_SQL = """
+select coalesce(json_agg(json_build_object('id', m.id::text, 'width', m.width, 'depth', m.depth, 'pos_x', m.pos_x,
+    'pos_y', m.pos_y, 'review', m.properties -> 'input_review')), '[]'::json)
+from members m join floors f on f.id = m.floor_id
+where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false and m.properties -> 'watch_fill' ->> 'part' = 'slab'
+"""
+
+
+def apply_made_tops(url, token, pid, answers):
+    """見張りで作った床板の天端を、図面を読んだ人の答えで直す（画面の読取確認と同じ API・入力の高さを変える）"""
+    slabs = json.loads(E.psql(MADE_SLABS_SQL.format(pid=pid)) or "[]")
+    count = 0
+    for answer in answers:
+        point = answer["at"]
+        hits = [m for m in slabs if _inside(point, float(m["pos_x"]) - float(m["width"]) / 2,
+                                            float(m["pos_y"]) - float(m["depth"]) / 2,
+                                            float(m["pos_x"]) + float(m["width"]) / 2,
+                                            float(m["pos_y"]) + float(m["depth"]) / 2)]
+        assert len(hits) == 1, f"天端の答えの点 {point} に当たる作った床板が {len(hits)} 枚"
+        before = hits[0]["review"] or {}
+        note = str(before.get("note") or "").strip()
+        addition = f"天端は人の答え（{answer['because']}）による"
+        after = {**before, "level_datum": "floor", "level_reference": "top", "level_value_m": float(answer["top_m"]),
+                 "note": (f"{note} ／ {addition}" if note else addition)[:1000]}
+        status, body = E.call(url, token, "PATCH", f"/api/members/{hits[0]['id']}",
+                              {"changes": {"properties": {"input_review": after}},
+                               "expected": {"properties": {"input_review": hits[0]["review"]}}})
+        assert status == 200, f"作った床板の天端の答えが {status}: {body[:400]}"
+        count += 1
+    return count
+
+
 def apply_watch_fixes(case, url, token, pid):
     """見張りの「直す」の答え（cases.json の watch_fixes: 疑いの鍵の一覧）を、画面と同じ API で入れる（計算の前）。
 
     疑いの指紋は、その場で見張りを読んで取る（画面が見ていた指紋を送るのと同じ）。答える疑いが出ていなければ止める
-    （図面の文字の読み・見張りが変わって、答えの前提が崩れた）
+    （図面の文字の読み・見張りが変わって、答えの前提が崩れた）。部材を作る「直す」は、図面の答えの skip_at の点を含む
+    区画を外して送る。「@made_tops」の所で、作った床板の天端の答え（made_tops_at）を入れる（2026-11-14）
     """
+    answers = watch_answers(case)
     status, body = E.call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
     assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
     rows = {row["key"]: row for row in json.loads(body)["suspicions"]}
     done = []
     for key in case["watch_fixes"]:
+        if key == "@made_tops":
+            count = apply_made_tops(url, token, pid, answers.get("made_tops_at") or [])
+            done.append(dict(key=key, count=count, details=[a["because"] for a in answers.get("made_tops_at") or []]))
+            status, body = E.call(url, token, "GET", f"/api/projects/{pid}/watch", timeout=900)
+            assert status == 200, f"見張りの読み出しが {status}: {body[:300]}"
+            rows = {row["key"]: row for row in json.loads(body)["suspicions"]}
+            continue
         row = rows.get(key)
         assert row is not None and row.get("fix"), f"{case['id']}: 答える疑い {key} が出ていない"
-        status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes",
-                              {"key": key, "fingerprint": row["fingerprint"]}, timeout=900)
+        payload = {"key": key, "fingerprint": row["fingerprint"]}
+        skip = []
+        for answer in (answers.get("skip_at") or {}).get(key) or []:
+            hits = [c["key"] for c in row["fix"].get("create") or []
+                    if _inside(answer["at"], c["x0"], c["y0"], c["x1"], c["y1"])]
+            assert len(hits) == 1, f"{key}: 作らない区画の点 {answer['at']} に当たる区画が {len(hits)}"
+            skip += hits
+        if skip:
+            payload["skip"] = skip
+        status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes", payload, timeout=900)
         assert status == 200, f"見張りの「直す」が {status}: {body[:400]}"
         result = json.loads(body)
         fixed = result["fixed"]
-        assert fixed["count"] == row["fix"]["count"], (key, fixed, row["fix"]["count"])
-        done.append(dict(key=key, count=fixed["count"], details=row.get("details")))
+        assert fixed["count"] == row["fix"]["count"] - len(skip), (key, fixed, row["fix"]["count"], len(skip))
+        done.append(dict(key=key, count=fixed["count"], details=row.get("details"), skipped=len(skip)))
         # 次の答えは、直した後の見張りで指紋を取る（直すと別の疑いの中身が変わることがある）
         rows = {item["key"]: item for item in result["suspicions"]}
     return done
