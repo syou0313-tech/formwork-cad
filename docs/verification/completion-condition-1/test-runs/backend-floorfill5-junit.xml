@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="10" time="11.994" timestamp="2026-11-13T08:51:10.839473+00:00" hostname="a9c6ecad0563"><testcase classname="tests.test_watch_fixes_api" name="test_find_answer_fix_and_undo" time="1.552" /><testcase classname="tests.test_watch_fixes_api" name="test_undo_is_refused_when_a_person_changed_the_member_after_the_fix" time="1.169" /><testcase classname="tests.test_watch_fixes_api" name="test_stale_or_unknown_suspicions_and_approved_projects_are_refused" time="0.676" /><testcase classname="tests.test_watch_fixes_api" name="test_undo_restores_the_height_of_a_member_that_had_no_adopted_height" time="1.144" /><testcase classname="tests.test_watch_fixes_api" name="test_undone_members_are_confirmed_again_in_the_reading_review" time="1.085" /><testcase classname="tests.test_watch_fixes_api" name="test_slab_question_lower_undo_and_other_value" time="1.482" /><testcase classname="tests.test_watch_fixes_api" name="test_other_value_is_refused_where_the_question_has_no_value_and_out_of_range" time="0.676" /><testcase classname="tests.test_watch_fixes_api" name="test_slab_legend_fix_and_undo" time="1.266" /><testcase classname="tests.test_watch_fixes_api" name="test_floor_fill_create_choose_no_double_relation_and_undo" time="0.605"><failure message="sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389215... ('Floor' object has no attribute 'bytes')&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_app ... 21633 characters truncated ... 419::FLOAT, $1420::BOOLEAN, $1421::FLOAT, $1422::FLOAT, $1423::INTEGER, $1424::UUID, $1425::INTEGER)]&#10;[parameters: (UUID('b39a8a84-ffa5-4e9d-8158-0d530ded8204'), UUID('a0b1f836-ec66-453c-a709-f7ae37b0a8ed'), None, None, 0.0, 0.0, 0.0, 0.0, 0.0, 1.75, 'COL', 'C1', 0.8, 3.5, 0.8, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None ... 1325 parameters truncated ... 12.0, 3.0, -1.0, 'FGB', 'FG2', 0.6, 2.0, 6.0, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None)]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)">asyncpg/protocol/prepared_stmt.pyx:175: in asyncpg.protocol.protocol.PreparedStatementState._encode_bind_msg
+    ???
+asyncpg/protocol/codecs/base.pyx:227: in asyncpg.protocol.protocol.Codec.encode
+    ???
+asyncpg/protocol/codecs/base.pyx:129: in asyncpg.protocol.protocol.Codec.encode_scalar
+    ???
+asyncpg/pgproto/./codecs/uuid.pyx:20: in asyncpg.pgproto.pgproto.uuid_encode
+    ???
+E   AttributeError: 'Floor' object has no attribute 'bytes'
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:186: in bind_execute
+    ???
+asyncpg/protocol/prepared_stmt.pyx:204: in asyncpg.protocol.protocol.PreparedStatementState._encode_bind_msg
+    ???
+E   asyncpg.exceptions.DataError: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389215... ('Floor' object has no attribute 'bytes')
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2113: in _exec_insertmany_context
+    dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389215... ('Floor' object has no attribute 'bytes')
+
+The above exception was the direct cause of the following exception:
+tests/test_watch_fixes_api.py:474: in test_floor_fill_create_choose_no_double_relation_and_undo
+    project, floors = await _fill_project(async_db_session, test_organization, test_user)
+tests/test_watch_fixes_api.py:451: in _fill_project
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1137: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1843: in _execute_context
+    return self._exec_insertmany_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2121: in _exec_insertmany_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2113: in _exec_insertmany_context
+    dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389215... ('Floor' object has no attribute 'bytes')
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_app ... 21633 characters truncated ... 419::FLOAT, $1420::BOOLEAN, $1421::FLOAT, $1422::FLOAT, $1423::INTEGER, $1424::UUID, $1425::INTEGER)]
+E   [parameters: (UUID('b39a8a84-ffa5-4e9d-8158-0d530ded8204'), UUID('a0b1f836-ec66-453c-a709-f7ae37b0a8ed'), None, None, 0.0, 0.0, 0.0, 0.0, 0.0, 1.75, 'COL', 'C1', 0.8, 3.5, 0.8, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None ... 1325 parameters truncated ... 12.0, 3.0, -1.0, 'FGB', 'FG2', 0.6, 2.0, 6.0, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None)]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_is_asked" time="0.757"><failure message="sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389230... ('Floor' object has no attribute 'bytes')&#10;[SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_app ... 21633 characters truncated ... 419::FLOAT, $1420::BOOLEAN, $1421::FLOAT, $1422::FLOAT, $1423::INTEGER, $1424::UUID, $1425::INTEGER)]&#10;[parameters: (UUID('de10012e-9379-4fed-831a-eec2235c0cb2'), UUID('9edff90c-9bd8-4ccf-ad1f-ffcff770994e'), None, None, 0.0, 0.0, 0.0, 0.0, 0.0, 1.75, 'COL', 'C1', 0.8, 3.5, 0.8, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None ... 1325 parameters truncated ... 12.0, 3.0, -1.0, 'FGB', 'FG2', 0.6, 2.0, 6.0, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None)]&#10;(Background on this error at: https://sqlalche.me/e/20/dbapi)">asyncpg/protocol/prepared_stmt.pyx:175: in asyncpg.protocol.protocol.PreparedStatementState._encode_bind_msg
+    ???
+asyncpg/protocol/codecs/base.pyx:227: in asyncpg.protocol.protocol.Codec.encode
+    ???
+asyncpg/protocol/codecs/base.pyx:129: in asyncpg.protocol.protocol.Codec.encode_scalar
+    ???
+asyncpg/pgproto/./codecs/uuid.pyx:20: in asyncpg.pgproto.pgproto.uuid_encode
+    ???
+E   AttributeError: 'Floor' object has no attribute 'bytes'
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:546: in _prepare_and_execute
+    self._rows = await prepared_stmt.fetch(*parameters)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:176: in fetch
+    data = await self.__bind_execute(args, 0, timeout)
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:241: in __bind_execute
+    data, status, _ = await self.__do_execute(
+/usr/local/lib/python3.11/site-packages/asyncpg/prepared_stmt.py:230: in __do_execute
+    return await executor(protocol)
+asyncpg/protocol/protocol.pyx:186: in bind_execute
+    ???
+asyncpg/protocol/prepared_stmt.pyx:204: in asyncpg.protocol.protocol.PreparedStatementState._encode_bind_msg
+    ???
+E   asyncpg.exceptions.DataError: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389230... ('Floor' object has no attribute 'bytes')
+
+The above exception was the direct cause of the following exception:
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2113: in _exec_insertmany_context
+    dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.dialects.postgresql.asyncpg.AsyncAdapt_asyncpg_dbapi.Error: &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389230... ('Floor' object has no attribute 'bytes')
+
+The above exception was the direct cause of the following exception:
+tests/test_watch_fixes_api.py:532: in test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_is_asked
+    project, floors = await _fill_project(async_db_session, organization, user)
+tests/test_watch_fixes_api.py:451: in _fill_project
+    await db.commit()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/ext/asyncio/session.py:1011: in commit
+    await greenlet_spawn(self.sync_session.commit)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:202: in greenlet_spawn
+    result = context.switch(value)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1969: in commit
+    trans.commit(_to_root=True)
+&lt;string&gt;:2: in commit
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1256: in commit
+    self._prepare_impl()
+&lt;string&gt;:2: in _prepare_impl
+    ???
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state_changes.py:139: in _go
+    ret_value = fn(self, *arg, **kw)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:1231: in _prepare_impl
+    self.session.flush()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4312: in flush
+    self._flush(objects)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4447: in _flush
+    with util.safe_reraise():
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/langhelpers.py:146: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:4408: in _flush
+    flush_context.execute()
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:466: in execute
+    rec.execute(self)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/unitofwork.py:642: in execute
+    util.preloaded.orm_persistence.save_obj(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:93: in save_obj
+    _emit_insert_statements(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/persistence.py:1137: in _emit_insert_statements
+    result = connection.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1843: in _execute_context
+    return self._exec_insertmany_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2121: in _exec_insertmany_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2344: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2113: in _exec_insertmany_context
+    dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:130: in await_only
+    return current.driver.switch(awaitable)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:195: in greenlet_spawn
+    value = await result
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:558: in _prepare_and_execute
+    self._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:509: in _handle_exception
+    self._adapt_connection._handle_exception(error)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:797: in _handle_exception
+    raise translated_error from error
+E   sqlalchemy.exc.DBAPIError: (sqlalchemy.dialects.postgresql.asyncpg.Error) &lt;class 'asyncpg.exceptions.DataError'&gt;: invalid input for query argument $1142: &lt;src.db.models.Floor object at 0x7389230... ('Floor' object has no attribute 'bytes')
+E   [SQL: INSERT INTO members (id, floor_id, grid_id_x, grid_id_y, offset_x, offset_y, offset_z, pos_x, pos_y, pos_z, type, name, width, height, depth, column_role, bottom_elevation, top_elevation, elevation_reference, is_confirmed, is_locked, is_locked_by_app ... 21633 characters truncated ... 419::FLOAT, $1420::BOOLEAN, $1421::FLOAT, $1422::FLOAT, $1423::INTEGER, $1424::UUID, $1425::INTEGER)]
+E   [parameters: (UUID('de10012e-9379-4fed-831a-eec2235c0cb2'), UUID('9edff90c-9bd8-4ccf-ad1f-ffcff770994e'), None, None, 0.0, 0.0, 0.0, 0.0, 0.0, 1.75, 'COL', 'C1', 0.8, 3.5, 0.8, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None ... 1325 parameters truncated ... 12.0, 3.0, -1.0, 'FGB', 'FG2', 0.6, 2.0, 6.0, None, None, None, None, False, False, False, False, False, 1.0, None, None, 'VALID', None, 'D10', 'NORMAL', 'ABOVE_GROUND', None, None, None, None, None, None, None, None, None, None, None, None, False, None, None, None, None, None, None, False, None, None, None, None, None)]
+E   (Background on this error at: https://sqlalche.me/e/20/dbapi)</failure></testcase></testsuite></testsuites>

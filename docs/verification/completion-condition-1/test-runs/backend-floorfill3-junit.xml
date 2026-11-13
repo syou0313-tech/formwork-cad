@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="10" time="12.849" timestamp="2026-11-13T08:49:31.826487+00:00" hostname="0893f3835ed5"><testcase classname="tests.test_watch_fixes_api" name="test_find_answer_fix_and_undo" time="1.376" /><testcase classname="tests.test_watch_fixes_api" name="test_undo_is_refused_when_a_person_changed_the_member_after_the_fix" time="1.163" /><testcase classname="tests.test_watch_fixes_api" name="test_stale_or_unknown_suspicions_and_approved_projects_are_refused" time="0.706" /><testcase classname="tests.test_watch_fixes_api" name="test_undo_restores_the_height_of_a_member_that_had_no_adopted_height" time="1.199" /><testcase classname="tests.test_watch_fixes_api" name="test_undone_members_are_confirmed_again_in_the_reading_review" time="1.156" /><testcase classname="tests.test_watch_fixes_api" name="test_slab_question_lower_undo_and_other_value" time="1.405" /><testcase classname="tests.test_watch_fixes_api" name="test_other_value_is_refused_where_the_question_has_no_value_and_out_of_range" time="0.639" /><testcase classname="tests.test_watch_fixes_api" name="test_slab_legend_fix_and_undo" time="1.224" /><testcase classname="tests.test_watch_fixes_api" name="test_floor_fill_create_choose_no_double_relation_and_undo" time="1.971"><failure message="assert ([&lt;src.db.models.Member object at 0x7e9cd377ae90&gt;, &lt;src.db.models.Member object at 0x7e9cd3778810&gt;, &lt;src.db.models.Member object at 0x7e9cd379c9d0&gt;, &lt;src.db.models.Member object at 0x7e9cd379ee10&gt;] and False)&#10; +  where False = all(&lt;generator object test_floor_fill_create_choose_no_double_relation_and_undo.&lt;locals&gt;.&lt;genexpr&gt; at 0x7e9cd887dc40&gt;)">tests/test_watch_fixes_api.py:508: in test_floor_fill_create_choose_no_double_relation_and_undo
+    assert upstands and all(u.type == "FGB" and abs(u.height - 0.24) &lt; 1e-6 for u in upstands)
+E   assert ([&lt;src.db.models.Member object at 0x7e9cd377ae90&gt;, &lt;src.db.models.Member object at 0x7e9cd3778810&gt;, &lt;src.db.models.Member object at 0x7e9cd379c9d0&gt;, &lt;src.db.models.Member object at 0x7e9cd379ee10&gt;] and False)
+E    +  where False = all(&lt;generator object test_floor_fill_create_choose_no_double_relation_and_undo.&lt;locals&gt;.&lt;genexpr&gt; at 0x7e9cd887dc40&gt;)</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_is_asked" time="1.092"><failure message="sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)">tests/test_watch_fixes_api.py:539: in test_floor_fill_undo_refused_after_a_person_changed_it_and_thickness_is_asked
+    assert len(await _slabs_on(async_db_session, floors["1F"])) == 2
+tests/test_watch_fixes_api.py:460: in _slabs_on
+    return list((await db.execute(select(Member).where(Member.floor_id == floor.id, Member.type == "SLB")
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:566: in __get__
+    return self.impl.get(state, dict_)  # type: ignore[no-any-return]
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1086: in get
+    value = self._fire_loader_callables(state, key, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/attributes.py:1116: in _fire_loader_callables
+    return state._load_expired(state, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/state.py:798: in _load_expired
+    self.manager.expired_attribute_loader(self, toload, passive)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:1651: in load_scalar_attributes
+    result = load_on_ident(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:507: in load_on_ident
+    return load_on_pk_identity(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/loading.py:692: in load_on_pk_identity
+    session.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2308: in execute
+    return self._execute_internal(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/session.py:2190: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/orm/context.py:293: in orm_execute_statement
+    result = conn.execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1416: in execute
+    return meth(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/sql/elements.py:517: in _execute_on_connection
+    return connection._execute_clauseelement(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1639: in _execute_clauseelement
+    ret = self._execute_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:2347: in _handle_dbapi_exception
+    raise exc_info[1].with_traceback(exc_info[2])
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/engine/default.py:922: in do_execute
+    cursor.execute(statement, parameters)
+/usr/local/lib/python3.11/site-packages/sqlalchemy/dialects/postgresql/asyncpg.py:580: in execute
+    self._adapt_connection.await_(
+/usr/local/lib/python3.11/site-packages/sqlalchemy/util/_concurrency_py3k.py:121: in await_only
+    raise exc.MissingGreenlet(
+E   sqlalchemy.exc.MissingGreenlet: greenlet_spawn has not been called; can't call await_only() here. Was IO attempted in an unexpected place? (Background on this error at: https://sqlalche.me/e/20/xd2s)</failure></testcase></testsuite></testsuites>

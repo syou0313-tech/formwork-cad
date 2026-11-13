@@ -569,12 +569,21 @@ def floor_bays_compare(case, pid):
         if share < 0.5:
             holes.append(dict(area=region["area"], bbox=region["bbox"], share=round(share, 3)))
     made = [m for m in slabs if m.get("made") == "slab"]
+    # 増打ち（基礎梁と床板の間の答え「つながる」で作った部材）: 平面の広さ＝床板の底が増打ちに接して型枠から外れる広さ、
+    # 型枠（側面）・体積。答え「注記どおり（離れたまま）」との差の見込みは、平面の広さ − 型枠（体積は増打ちの分だけ減る）
+    upstands = [m for m in members if m.get("made") == "upstand"]
+    upstand_plan = sum(float(m["width"] or 0) * float(m["depth"] or 0) for m in upstands)
+    upstand_adopted = sum(float(m["adopted"] or 0) for m in upstands)
     return dict(floor=floor_name, step_m=result["step_m"], regions=len(result["regions"]), expected_m2=result["total"],
                 covered_m2=round(covered_total, 2), holes=len(holes), hole_m2=round(sum(h["area"] for h in holes), 2),
                 product_slabs=len(slabs), made_slabs=len(made),
                 made_plan_m2=round(sum(float(m["width"]) * float(m["depth"]) for m in made), 2),
                 made_adopted_m2=round(sum(float(m["adopted"] or 0) for m in made), 2),
-                upstands=sum(1 for m in members if m.get("made") == "upstand"),
+                upstands=len(upstands), upstand_plan_m2=round(upstand_plan, 2),
+                upstand_adopted_m2=round(upstand_adopted, 2),
+                upstand_volume_m3=round(sum(float(m["width"] or 0) * float(m["depth"] or 0) * float(m["height"] or 0)
+                                            for m in upstands), 3),
+                apart_minus_joined_m2=round(upstand_plan - upstand_adopted, 2),
                 detail=sorted(holes, key=lambda h: -h["area"])[:200])
 
 
@@ -1013,7 +1022,9 @@ def print_table(records):
             print(f"    {fb['floor']} の床の区画（製品と別の数え方）: 区画 {fb['regions']}・広さ {fb['expected_m2']:,.1f}㎡（梁の面から面）・"
                   f"製品の床板が覆う {fb['covered_m2']:,.1f}㎡・覆われていない区画 {fb['holes']}（{fb['hole_m2']:,.1f}㎡）・"
                   f"見張りで作った床板 {fb['made_slabs']} 枚（芯から芯 {fb['made_plan_m2']:,.1f}㎡・採用 {fb['made_adopted_m2']:,.1f}㎡）・"
-                  f"増打ち {fb['upstands']} 本")
+                  f"増打ち {fb['upstands']} 本"
+                  + (f"（平面 {fb['upstand_plan_m2']:,.1f}㎡・型枠 {fb['upstand_adopted_m2']:,.1f}㎡・体積 {fb['upstand_volume_m3']:,.1f}m³。"
+                     f"「離れたまま」との差の見込み {fb['apart_minus_joined_m2']:+,.1f}㎡）" if fb.get("upstands") else ""))
         if answer:
             parts = []
             for c in answer["classes"]:
