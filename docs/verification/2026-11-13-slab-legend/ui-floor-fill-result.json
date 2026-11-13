@@ -1,0 +1,173 @@
+{
+ "started_at": "2026-11-13T19:11:29.081Z",
+ "checks": [
+  {
+   "name": "合成の 1 階の小梁（符号の文字つき）・符号表の S15・図面の文字の手がかりを作る（隔離環境の中）",
+   "passed": true,
+   "detail": {
+    "drawing": "c6f04c10-64fc-4cee-a01c-61aa94a778a1"
+   }
+  },
+  {
+   "name": "API: 床の候補の質問が 3 区画・推奨つきで出る",
+   "passed": true,
+   "detail": {
+    "title": "1Fの床板の候補（3 区画・108㎡）",
+    "count": 3
+   }
+  },
+  {
+   "name": "画面: 床の候補（3 区画）と推奨・厚さ S15 150mm・作る区画を選ぶ 3 区画が出る（1366）",
+   "passed": true,
+   "detail": "1Fの床板の候補（3 区画・108㎡）量は不明未回答描き方 131F: 床の網羅で床板が足りない高さ。基礎梁・1Fの梁・柱の芯で閉じた区画のうち、床板の無い区画。区画 3（108.0㎡・区画の芯から芯）。天端: 1Fの床（凡例で決まらない） 3厚さ: S15 150mm（伏図の注記の既定と符号表）作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く区画に床板を足しますか。足す区画を選べます（外した区画は作りません）。作った床板は未確認で、読取確認で確かめます。直した記録からまとめて取り消せます作る区画を選ぶ（3 / 3 区画。外した区画は作りません）区画 1（36㎡・天端 0mm）区画 2（36㎡・天端 0mm）区画 3（36㎡・天端 0mm）床板を足す（選んだ区画・最大 3 区画）推奨読取確認で 1 区画ずつ足す・確かめる足さない（床の網羅の質問で、吹抜・土間・別"
+  },
+  {
+   "name": "画面: 区画の一覧を開いても 1 画面に収まる（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "作る: 1 区画を外して「床板を足す」で、1 階に床板が 2 枚（S15・厚さ 150）できる（1366）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "slabs": 2
+   }
+  },
+  {
+   "name": "作る: 右に「取り消す（作った 2 枚を消す）」が出る（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "続く質問: 「基礎梁と床板の間」が出て、確かめる頁（軸組図）が名指しされ、「つながる」が推奨（1366）",
+   "passed": true,
+   "detail": "基礎梁と床板の間（1F・0.25m・基礎梁 5 本）量は不明未回答描き方 201F: 見張りで作った床板が、下の基礎梁の天端より上に離れている。図面で、間が増打ち（コンクリート）でつながるか、離れたまま（基礎梁の上の床板の底も型枠）かを確かめてください。確かめる頁: 5 頁（軸組図・断面）。見張りで作った床板の下端と、下の基礎梁の天端が 0.25m 離れる（基礎梁 5 本・重なる平面 13.7㎡）注記どおり（離れたまま）: 床板の底に、基礎梁の上の分 約 14㎡ が入るつながる（増打ち）: 床板の底が 約 14㎡ 減り、増打ちの側面が 多くて 約 20㎡（外周 × 高さ。床板・柱に接する所も含む）増える。コンクリート 約 3.4m³ 増える。区分（床の底と梁の側面）が変わる根拠になる図面の文字（軸組図・断面の頁か、基礎梁と増打ちを結び付ける文）: 合成の構造図.pdf の 5 頁「4.印は、増打ちを示す。」「つながる」は、増打ちの幅は基礎梁と同じ・高さは床板の下端まで、の前提で足す（幅が違う・一部の通りだけの時は読取確認で直す）基礎梁と床板の間をどう扱いますか。「つながる」は基礎梁の天"
+  },
+  {
+   "name": "つながる: 増打ちの部材（基礎梁の上・高さ 0.25m）ができ、質問が消える（1366）",
+   "passed": true,
+   "detail": {
+    "status": 200,
+    "upstands": 5
+   }
+  },
+  {
+   "name": "取り消す: 増打ちの記録を取り消す（POST .../undo 200）（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "取り消す: 床板の記録を取り消す（POST .../undo 200）（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "取り消す: 作った床板と増打ちが消え、床板の候補（3 区画）が戻る（1366）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "画面: 床の候補（3 区画）と推奨・厚さ S15 150mm・作る区画を選ぶ 3 区画が出る（1920）",
+   "passed": true,
+   "detail": "1Fの床板の候補（3 区画・108㎡）量は不明未回答描き方 131F: 床の網羅で床板が足りない高さ。基礎梁・1Fの梁・柱の芯で閉じた区画のうち、床板の無い区画。区画 3（108.0㎡・区画の芯から芯）。天端: 1Fの床（凡例で決まらない） 3厚さ: S15 150mm（伏図の注記の既定と符号表）作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く区画に床板を足しますか。足す区画を選べます（外した区画は作りません）。作った床板は未確認で、読取確認で確かめます。直した記録からまとめて取り消せます作る区画を選ぶ（3 / 3 区画。外した区画は作りません）区画 1（36㎡・天端 0mm）区画 2（36㎡・天端 0mm）区画 3（36㎡・天端 0mm）床板を足す（選んだ区画・最大 3 区画）推奨読取確認で 1 区画ずつ足す・確かめる足さない（床の網羅の質問で、吹抜・土間・別"
+  },
+  {
+   "name": "画面: 区画の一覧を開いても 1 画面に収まる（1920）",
+   "passed": true,
+   "detail": null
+  },
+  {
+   "name": "page error 0",
+   "passed": true,
+   "detail": []
+  },
+  {
+   "name": "意図しない書込 0",
+   "passed": true,
+   "detail": []
+  }
+ ],
+ "page_errors": [],
+ "console_errors": [],
+ "non_get_requests": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes/{id}/undo"
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes/{id}/undo"
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login"
+  }
+ ],
+ "unexpected_writes": [],
+ "responses": [
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes/{id}/undo",
+   "status": 200
+  },
+  {
+   "width": 1366,
+   "method": "POST",
+   "path": "/api/projects/{id}/watch/fixes/{id}/undo",
+   "status": 200
+  },
+  {
+   "width": 1920,
+   "method": "POST",
+   "path": "/api/auth/login",
+   "status": 200
+  }
+ ],
+ "screenshots": [
+  "floor-fill-question-1366.png",
+  "floor-fill-made-1366.png",
+  "floor-fill-upstand-1366.png",
+  "floor-fill-undone-1366.png",
+  "floor-fill-question-1920.png"
+ ],
+ "finished_at": "2026-11-13T19:11:46.546Z",
+ "passed": true
+}

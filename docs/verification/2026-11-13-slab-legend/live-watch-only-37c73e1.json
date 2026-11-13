@@ -1,0 +1,45 @@
+{
+ "generated_at_utc": "2026-11-13T19:14:58.515021+00:00",
+ "watch": {
+  "commit": "37c73e10f85dab28716b4e8989f2db70181db21b",
+  "projects": 14,
+  "with_drawings": 8,
+  "errors": 0,
+  "suspicions": 35,
+  "beam_tops": 0,
+  "beam_tops_by_project": {},
+  "slab_tops": 0,
+  "slab_tops_by_project": {},
+  "slab_legend": 0,
+  "slab_legend_pages": 0,
+  "slab_legend_by_project": {},
+  "started_at_utc": "2026-11-13T19:14:34.449017+00:00",
+  "finished_at_utc": "2026-11-13T19:14:58.515021+00:00"
+ },
+ "cleanup": {
+  "containers_left": [],
+  "networks_left": [],
+  "compose_is_public_six": true,
+  "public_unchanged": true,
+  "image_unchanged": true,
+  "source_removed": true,
+  "finished_at_utc": "2026-11-13T19:15:03.373832+00:00"
+ },
+ "note": "壁打ちの決め (b)（2026-11-14）: 反映する版そのもので、公開環境の写し（11-13 15:41 の退避・指紋 ed8a66e9…）に見張りだけを当てた（再計算なし・図面のある 8 案件は文字を読ませた・AI なし）。88b05d0（全部の案件の再計算の後）の見張りと案件ごとに比べた",
+ "compare_with_88b05d0": {
+  "projects": 14,
+  "projects_differ": 0,
+  "unresolved": 23,
+  "kinds": {
+   "connectivity": 3,
+   "drawing_set": 12,
+   "expected_elevator": 3,
+   "expected_kind": 5,
+   "expected_parapet": 4,
+   "expected_stairs": 4,
+   "fallback_formula": 1,
+   "fallback_level": 1,
+   "position_drift": 2
+  }
+ }
+}

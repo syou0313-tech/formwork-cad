@@ -829,8 +829,67 @@ def readiness(url, token, pid):
     status, body = E.call(url, token, "GET", f"/api/projects/{pid}/readiness", timeout=300)
     assert status == 200, body[:400]
     items = {i.get("key"): i for i in json.loads(body).get("items", [])}
+    base = items.get("base_slab_candidates") or {}
     return {"calculation_settings": (items.get("calculation_settings") or {}).get("settings"),
-            "base_slab_candidates": (items.get("base_slab_candidates") or {}).get("count")}
+            "base_slab_candidates": base.get("count"),
+            "base_slab_candidate_ids": [m.get("id") for m in base.get("members") or [] if m.get("id")]}
+
+
+CLASS_LOCATION_SQL = """
+with latest as (
+  select distinct on (r.member_id) r.member_id, r.input_values
+    from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
+   where f.project_id = '{pid}' and r.calculation_type = 'formwork_b' and not coalesce(m.is_deleted, false)
+   order by r.member_id, r.created_at desc),
+mem as (
+  select m.id::text as id, m.type::text as type, m.name, m.floor_id::text as floor_id, m.location_type::text as location,
+         f.elevation + m.pos_z + m.height / 2 as top, coalesce(m.formwork_area_sfcgal, m.formwork_area) as adopted,
+         (l.input_values -> 'bottom_formwork' ->> 'net_area_m2')::float as bottom
+    from members m join floors f on f.id = m.floor_id left join latest l on l.member_id = m.id
+   where f.project_id = '{pid}' and not coalesce(m.is_deleted, false))
+select json_build_object(
+  'members', (select coalesce(json_agg(row_to_json(mem)), '[]'::json) from mem),
+  'rules', (select settings -> 'face_class_rules' from projects where id = '{pid}'),
+  'lowest_column_floor', (select min(f.elevation) from members m join floors f on f.id = m.floor_id
+                           where f.project_id = '{pid}' and m.type = 'COL' and not coalesce(m.is_deleted, false)))
+"""
+
+
+def class_location_check(pid, readiness_record):
+    """区分と部位の見比べ（2026-11-14・壁打ちの決め・反省の台帳 16）: 合計を動かす未回答と、内訳の行だけを動かす区分・部位の
+    分け方を、毎回量つきで出す。(1) 答えていない底盤の候補（積算準備）と、その底面の型枠（答える前は型枠に数えている）
+    (2) 区分の決まり（face_class_rules）が当たる階・種類で、符号が決まりに無い床板の底面 (3) 柱の最も低い階の床より下に
+    天端がある、部位が地上部の部材（基礎梁の間の 1 階の床の小梁・底盤など。部位の分け方は基準で決まらない所を含む）"""
+    data = json.loads(E.psql(CLASS_LOCATION_SQL.format(pid=pid)) or "{}")
+    members = data.get("members") or []
+    by_id = {m["id"]: m for m in members}
+    ids = (readiness_record or {}).get("base_slab_candidate_ids") or []
+    base = [by_id[i] for i in ids if i in by_id]
+    outside = collections.defaultdict(lambda: [0, 0.0])
+    for rule in data.get("rules") or []:
+        names, types, floors = set(rule.get("names") or []), set(rule.get("types") or []), set(rule.get("floors") or [])
+        if not names or rule.get("face") != "bottom":
+            continue
+        for m in members:
+            if (not types or m["type"] in types) and (not floors or m["floor_id"] in floors) and m["name"] not in names:
+                item = outside[(rule.get("id"), rule.get("class"), m["name"])]
+                item[0] += 1
+                item[1] += float(m.get("bottom") or 0)
+    lowest = data.get("lowest_column_floor")
+    below = collections.defaultdict(lambda: [0, 0.0])
+    if lowest is not None:
+        for m in members:
+            if m["location"] == "ABOVE_GROUND" and m["type"] != "COL" and m.get("top") is not None \
+                    and float(m["top"]) <= float(lowest) + 0.002:
+                item = below[m["type"]]
+                item[0] += 1
+                item[1] += float(m.get("adopted") or 0)
+    return dict(
+        base_unanswered=len(base), base_bottom_m2=round(sum(float(m.get("bottom") or 0) for m in base), 2),
+        outside_rules=[dict(rule=k[0], cls=k[1], name=k[2], slabs=n, bottom_m2=round(a, 2))
+                       for k, (n, a) in sorted(outside.items(), key=lambda kv: -kv[1][1])],
+        below_lowest_floor=dict(level_m=lowest, by_type={k: dict(members=n, adopted_m2=round(a, 2))
+                                                        for k, (n, a) in sorted(below.items(), key=lambda kv: -kv[1][1])}))
 
 
 def check_settings(case, settings):
@@ -1141,6 +1200,7 @@ def run_case(meta, case, fast, commit, stamp, note):
         if case.get("floor_bays"):
             record["floor_bays"] = floor_bays_compare(case, pid)
         record["inner_faces"] = inner_faces(pid)
+        record["class_location"] = class_location_check(pid, record.get("readiness"))
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -1204,6 +1264,11 @@ def public_summary(record):
         out["floor_bays"] = {k: v for k, v in record["floor_bays"].items() if k != "detail"}
     if record.get("inner_faces"):
         out["inner_faces"] = {k: v for k, v in record["inner_faces"].items() if k != "detail"}
+    if record.get("class_location"):
+        cl = record["class_location"]
+        out["class_location"] = dict(base_unanswered=cl["base_unanswered"], base_bottom_m2=cl["base_bottom_m2"],
+                                     outside_rules_m2=round(sum(r["bottom_m2"] for r in cl["outside_rules"]), 2),
+                                     below_lowest_floor=cl["below_lowest_floor"])
     if record.get("slab_hatch"):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
@@ -1233,6 +1298,13 @@ def print_table(records):
         answer, flagged, members, previous = s["answer"], s["self_flagged"], s["members"], s["previous"]
         gap = (f"正解の {answer['ratio'] * 100:.1f}%（不足 {Decimal(answer['shortfall']):,.1f}㎡）" if answer
                else "正解の内訳なし（部材別だけ）")
+        # 数量に効く質問に棚が答えていない時は、見出しの数を 1 つで出さない（2026-11-14・反省の台帳 16）。答える前の数と、
+        # 図面どおりに答えた後の見込み（量が決まっている物だけ）と、未回答の件数と効く量を並べる
+        cl = r.get("class_location") or {}
+        if answer and cl.get("base_unanswered"):
+            after = Decimal(answer["product_total"]) - Decimal(str(cl["base_bottom_m2"]))
+            gap = (f"答える前 {gap} ／ 底盤の候補に答えた後の見込み {after / Decimal(answer['bill_total']) * 100:.1f}% ／ "
+                   f"未回答の数量に効く質問: 底盤の候補 {cl['base_unanswered']} 枚・底面 {cl['base_bottom_m2']:,.1f}㎡")
         if flagged["watches"] == 0:
             mine = f"自分で指摘 0㎡（{flagged['note']}）" if flagged["note"] == "見張り無し" else "見落としの疑い 0 件"
         else:
@@ -1275,6 +1347,13 @@ def print_table(records):
                   + (f"（{' ／ '.join(parts)}）" if parts else "")
                   + f"＝数えすぎの量。引いた接触 {inner.get('side_side_deducted_m2', 0):,.2f}㎡ は型枠に入っていない"
                   + f"（足さない）・端が側面に取り付く（正しい）{sum(v['m2'] for v in inner['end_side'].values()):,.2f}㎡")
+        if r.get("class_location"):
+            cl = r["class_location"]
+            below = cl.get("below_lowest_floor") or {}
+            parts = [f"{t} {v['members']} 個・{v['adopted_m2']:,.1f}㎡" for t, v in (below.get("by_type") or {}).items()]
+            print(f"    区分と部位の見比べ: 答えていない底盤の候補 {cl['base_unanswered']} 枚・底面 {cl['base_bottom_m2']:,.1f}㎡"
+                  f"（答える前は型枠に数えている）／ 区分の決まりの外の床板の底面 {cl['outside_rules_m2']:,.1f}㎡ ／ "
+                  f"柱の最も低い階の床より下で部位が地上部の部材: " + ("・".join(parts) or "0"))
         if answer:
             parts = []
             for c in answer["classes"]:
