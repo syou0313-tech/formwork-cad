@@ -49,6 +49,13 @@
     建物で意図して空けるすき間は 20mm 以上）。外側の点は、相手の箱を面の側へ 2mm 広げた箱で見る（--gap-mm。0 で前の読み）。
     接続の決まり（面積によらず引く・1.0㎡ の判定・端）は変えない。
   丸め: 部材ごとに 0.01㎡（四捨五入）。
+  差し込み（T の取り合い・2026-11-14 v18・壁打ちの決め 2・3）: 先の部材 A が後の部材 B の元の外形の中で終わり、B がその両側へ
+    続く取り合い（梁・基礎梁・壁 GIR・BEM・FGB・WAL の組・種類の違う組も）。基準の読み: 接続の 1 か所は部材と部材の取り合い 1 つ、
+    面積は取り付く側の断面が相手の面に当たる面積。取り付く側は相手の面までの内法で測る。
+    (i) A の面のうち、B の元の外形の中にある所は数えない（面積によらず・相手との接続の中）。
+    (ii) B の面のうち A に切られた所（切り欠き）は、面ごとの取り合いの面積が 1.0㎡ 以下なら足し戻し、超えれば引いたまま。
+    見分け: A の長さの向きの端の 1 つが B の外形の中（2mm の幅を含む）にあり、もう 1 つは外。B の長さの向きで B が A の両側へ
+    2mm を超えて出ている。長さの向きが直交。高さの向きに重なる。十字・L・平行・斜めは今のまま。--tjunction off で前の読み。
 
 使い方: python3 -I handcalc_general.py <rows.json> <out.json> [--structure rahmen|wall] [--order ew_first|ns_first]
                                         [--fgb-column column_through|beam_through]
@@ -69,6 +76,8 @@ FOUND = ("FND", "FGB")
 PRECISION = "mm"  # mm＝寸法・階の高さは 1mm、位置は 0.5mm で測る（README の判断）。exact＝入力の値のまま（比較用）
 COLUMN_THROUGH = True  # 基礎梁と柱の取り合い: 柱を通す（既定）。False＝基礎梁を通す
 GAP = D("0.002")  # 接しているとみなすすき間（読取の誤差・2026-11-13）。0 で前の読み（すき間は接していない）
+TJUNCTION = True  # 差し込み（T の取り合い）を基準の内法で数える（2026-11-14 v18）。False＝前の読み
+T_TYPES = ("GIR", "BEM", "FGB", "WAL")
 
 
 def q(v):
@@ -200,9 +209,54 @@ def always(m, kind, o, structure, axis):
     return False
 
 
-def measure(m, members, keyf, structure):
+def is_insertion(a, b, keyf):
+    """a（先）が b（後）の元の外形の中で終わり、b が a の両側へ続く差し込みか（2026-11-14 v18）"""
+    if a.type not in T_TYPES or b.type not in T_TYPES or a is b or not keyf(a) < keyf(b):
+        return False
+    la, lb = a.long_axis, b.long_axis
+    if la == lb:
+        return False   # 平行（重なり）は差し込みでない
+    # 高さの向き（2）と、a の長さの向きでも b の長さの向きでもない向きで重なる
+    other = [i for i in range(3) if i not in (la, lb)][0]
+    if not (a.lo[other] < b.hi[other] and a.hi[other] > b.lo[other]):
+        return False
+    inside_lo = b.lo[la] - GAP <= a.lo[la] <= b.hi[la] + GAP
+    inside_hi = b.lo[la] - GAP <= a.hi[la] <= b.hi[la] + GAP
+    if inside_lo == inside_hi:
+        return False   # 両端とも中（a が b の中に入りきる）か、両端とも外（十字・離れている）
+    # 外の端は b の外へ出ている（2mm を超えて）
+    if inside_lo and not a.hi[la] > b.hi[la] + GAP:
+        return False
+    if inside_hi and not a.lo[la] < b.lo[la] - GAP:
+        return False
+    # b は a の両側へ 2mm を超えて続く（L 字・端の取り合いは差し込みでない）
+    return b.lo[lb] < a.lo[lb] - GAP and b.hi[lb] > a.hi[lb] + GAP
+
+
+def insertions(members, keyf):
+    """差し込みの組: (A の id → 差し込む先の B の一覧, B の id → 差し込んでくる A の一覧)"""
+    into, attached = {}, {}
+    if not TJUNCTION:
+        return into, attached
+    for a in members:
+        if a.type not in T_TYPES:
+            continue
+        for b in members:
+            if b is a or b.type not in T_TYPES:
+                continue
+            if not (a.lo[0] <= b.hi[0] + GAP and a.hi[0] >= b.lo[0] - GAP and a.lo[1] <= b.hi[1] + GAP
+                    and a.hi[1] >= b.lo[1] - GAP and a.lo[2] < b.hi[2] and a.hi[2] > b.lo[2]):
+                continue
+            if is_insertion(a, b, keyf):
+                into.setdefault(a.id, []).append(b)
+                attached.setdefault(b.id, []).append(a)
+    return into, attached
+
+
+def measure(m, members, keyf, structure, tees=({}, {})):
     total = D(0)
     steps = []
+    into, attached = tees[0].get(m.id, []), tees[1].get(m.id, [])
     for axis, side, kind in faces_of(m):
         u, v = [i for i in range(3) if i != axis]
         plane = m.lo[axis] if side == "lo" else m.hi[axis]
@@ -240,13 +294,24 @@ def measure(m, members, keyf, structure):
                 # 床板の底面: 梁・基礎（壁式構造では壁）と重なる範囲は、相手の入力の形で常に除く（判断 3 の文）
                 slab_always = (m.type == "SLB" and kind == "bottom" and any(
                     always(m, kind, o, structure, axis) for o in inside[:-1] + outside))
+                # 差し込み（v18）: (i) 自分が差し込む側で、内側の点が相手の元の外形の中 → 数えない。
+                # (ii) 自分が差し込まれる側で、差し込んだ部材に切られた所 → 切り欠き（取り合いの面積で判定）
+                inside_through = next((b for b in into if b.contains(p_in)), None)
+                notch_by = owner_in if (owner_in is not m and owner_in in attached) else None
                 cells.append({"area": (a1 - a0) * (b1 - b0), "own": owner_in, "out": outside, "owner_out": owner_out,
-                              "slab_always": slab_always, "own_wo_col": owner_wo_col})
+                              "slab_always": slab_always, "own_wo_col": owner_wo_col,
+                              "inside_through": inside_through, "notch_by": notch_by})
         gross = sum((c["area"] for c in cells), D(0))
         cut, contact, counted = {}, {}, D(0)
+        notch = {}
+        for c in cells:
+            if c["notch_by"] is not None:
+                notch[c["notch_by"]] = notch.get(c["notch_by"], D(0)) + c["area"]
         # 1.0㎡ 判定の面積（相手の入力の形で測る。面積によらず引く相手は判定に入れない）
         for c in cells:
             c["col_cut"] = False
+            if c["inside_through"] is not None or c["notch_by"] is not None:
+                continue
             if c["own"] is not m:
                 if m.type == "SLB" and kind == "bottom" and c["own"].type == "COL" and c["own_wo_col"] is m:
                     c["col_cut"] = True
@@ -259,7 +324,18 @@ def measure(m, members, keyf, structure):
                 if not always(m, kind, o, structure, axis):
                     contact[o] = contact.get(o, D(0)) + c["area"]
         removed_always, removed_contact, free_end, touching_end = D(0), D(0), D(0), D(0)
+        inside_through_area, notch_added, notch_removed = D(0), D(0), D(0)
         for c in cells:
+            if c["inside_through"] is not None:
+                inside_through_area += c["area"]   # (i) 相手の元の外形の中の面は数えない
+                continue
+            if c["notch_by"] is not None:
+                if r2(notch[c["notch_by"]]) <= ONE:
+                    notch_added += c["area"]          # (ii) 1.0㎡ 以下の取り合いは足し戻す
+                    counted += c["area"]
+                else:
+                    notch_removed += c["area"]
+                continue
             if c["slab_always"]:
                 removed_always += c["area"]
                 continue
@@ -288,6 +364,9 @@ def measure(m, members, keyf, structure):
             counted += c["area"]
         step = {"face": f"{kind} {'xyz'[axis]}={f(plane)}", "gross": f(gross),
                 "cut_by_earlier": {k: f(a) for k, a in cut.items()}, "counted": f(counted)}
+        if inside_through_area or notch:
+            step["insertion"] = {"inside_through_not_counted": f(inside_through_area), "notch_added": f(notch_added),
+                                 "notch_removed_gt1": f(notch_removed), "notch": {o.label(): f(a) for o, a in notch.items()}}
         if kind == "end":
             step.update({"touching_not_counted": f(touching_end), "free_counted": f(free_end)})
         else:
@@ -307,6 +386,7 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
         mems = [Mem(r) for r in prow if not r.get("is_deleted")]
         valid = [m for m in mems if m.valid]
         keyf = lambda o: order_key(o, structure, same_type_order)  # noqa: E731
+        tees = insertions(valid, keyf)
         for m in mems:
             if types and m.type not in types:
                 continue
@@ -318,7 +398,7 @@ def run(rows, structure="rahmen", same_type_order="ew_first", types=None, same_f
                 out.append(rec)
                 continue
             pool = [o for o in valid if o.floor == m.floor] if same_floor_only else valid
-            raw, steps = measure(m, pool, keyf, structure)
+            raw, steps = measure(m, pool, keyf, structure, tees)
             rec.update({"raw": f(raw), "expected": str(r2(raw)), "faces": steps})
             out.append(rec)
     return out
@@ -335,17 +415,19 @@ def main():
     ap.add_argument("--precision", default="mm", choices=("mm", "exact"))
     ap.add_argument("--fgb-column", default="column_through", choices=("column_through", "beam_through"))
     ap.add_argument("--gap-mm", default="2", help="接しているとみなすすき間（mm）。0 で前の読み")
+    ap.add_argument("--tjunction", default="on", choices=("on", "off"), help="差し込み（T の取り合い）を基準の内法で数える")
     a = ap.parse_args()
-    global PRECISION, COLUMN_THROUGH, GAP
+    global PRECISION, COLUMN_THROUGH, GAP, TJUNCTION
     PRECISION = a.precision
     COLUMN_THROUGH = a.fgb_column == "column_through"
     GAP = D(a.gap_mm) / 1000
+    TJUNCTION = a.tjunction == "on"
     rows = json.load(open(a.rows))
     types = tuple(t for t in a.types.split(",") if t) or None
     res = run(rows, a.structure, a.order, types, a.samefloor)
     with open(a.out, "w") as fh:
         json.dump({"structure": a.structure, "order": a.order, "same_floor_only": a.samefloor,
-                   "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "members": res}, fh,
+                   "precision": a.precision, "fgb_column": a.fgb_column, "gap_mm": a.gap_mm, "tjunction": a.tjunction, "members": res}, fh,
                   ensure_ascii=False, indent=1)
     print(a.out, len(res))
 
