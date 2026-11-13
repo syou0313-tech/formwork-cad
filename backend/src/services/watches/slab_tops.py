@@ -149,6 +149,12 @@ def after_moves(boxes: list[Box], moves: dict[str, float]) -> dict[str, int]:
             "floating_slabs": len(floating_after - floating_before)}
 
 
+def _gap_text(gaps: list[float]) -> str:
+    """離れの幅（同じ値なら 1 つ「0.35m」・違えば「0.10〜0.35m」）"""
+    low, high = f"{min(gaps):.2f}", f"{max(gaps):.2f}"
+    return f"{low}m" if low == high else f"{low}〜{high}m"
+
+
 def _symbols(items: list[dict]) -> str:
     counts: dict[str, int] = {}
     for member in items:
@@ -271,7 +277,7 @@ def _region_suspicion(ids: list[str], by_slab, floating: set[str], slab_box: dic
         details.append(f"一部の梁だけ下の床板 {len(some)} 枚（{_symbols(members_of(some))}）: 下がるかは図面の床板の天端で"
                        "決まる。読取確認で 1 枚ずつ直すか、図面どおりなら「このまま」")
     details.append(f"下に離れた梁 {len(below_beams)} 本（{_symbols([by_id.get(bid) or {'type': 'GIR'} for bid in sorted(below_beams)])}）"
-                   f"・離れ {min(gaps):.2f}〜{max(gaps):.2f}m")
+                   f"・離れ {_gap_text(gaps)}")
     if mixed:
         details.append(f"まわりの梁の天端が 2 通り以上ある床板 {len(mixed)} 枚（いちばん高い梁に合わせる。低い梁とは離れたままなので、"
                        "直した後も「一部の梁だけ下」として残る。違えば「その他の値」か読取確認で）")

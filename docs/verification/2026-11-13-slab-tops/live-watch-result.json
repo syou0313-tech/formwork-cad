@@ -1,5 +1,5 @@
 {
- "generated_at_utc": "2026-11-13T05:12:15.195944+00:00",
+ "generated_at_utc": "2026-11-13T06:02:30.063554+00:00",
  "watch": {
   "commit": "3446eed8186d16e6b6b69aabc55b9c421250dd7d",
   "projects": 14,
@@ -9,7 +9,9 @@
   "beam_tops": 0,
   "beam_tops_by_project": {},
   "slab_tops": 0,
-  "slab_tops_by_project": {}
+  "slab_tops_by_project": {},
+  "started_at_utc": "2026-11-13T06:02:06.708223+00:00",
+  "finished_at_utc": "2026-11-13T06:02:30.063554+00:00"
  },
  "cleanup": {
   "containers_left": [],

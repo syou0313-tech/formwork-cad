@@ -67,7 +67,7 @@ def test_region_lists_every_slab_over_lowered_beams_and_fixes_only_the_floating_
          "because": "床板の天端の質問の答え「梁の天端に合わせて下げる」（2FL-500）"}]}
     assert row.details[0] == "梁がすべて下の床板 1 枚（S15A 1）: 天端 2FL-10 → 梁の天端 2FL-500 1 枚"
     assert row.details[1].startswith("一部の梁だけ下の床板 3 枚（S15A 3）")
-    assert row.details[2] == "下に離れた梁 4 本（G1 2・G2 2）・離れ 0.34〜0.34m"
+    assert row.details[2] == "下に離れた梁 4 本（G1 2・G2 2）・離れ 0.34m"
     assert row.convention == 18
     assert checks[0]["result"] == "suspect" and "梁がすべて下 1 枚・一部の梁だけ下 3 枚" in checks[0]["detail"]
 
@@ -109,7 +109,7 @@ def test_beam_under_a_supported_slab_is_asked_without_fix():
     assert row.key == "slab_tops:region:f-2:b-low" and row.fix is None and row.recommended is None
     assert row.details == ("一部の梁だけ下の床板 1 枚（S15A 1）: 下がるかは図面の床板の天端で決まる。"
                            "読取確認で 1 枚ずつ直すか、図面どおりなら「このまま」",
-                           "下に離れた梁 1 本（b70 1）・離れ 0.34〜0.34m")
+                           "下に離れた梁 1 本（b70 1）・離れ 0.34m")
 
 
 def test_slabs_stopping_at_beam_faces_are_found_too():

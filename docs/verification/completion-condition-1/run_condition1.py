@@ -647,7 +647,10 @@ def watch():
                    slab_tops=sum(len(i.get("slab_tops") or []) for i in record["projects"].values()),
                    slab_tops_by_project={k: [s["key"] for s in i["slab_tops"]] for k, i in record["projects"].items()
                                          if i.get("slab_tops")})
-    result = json.loads(RESULT.read_text()) if RESULT.exists() else dict(generated_at_utc=now())
+    # 流した時刻を流すたびに書く（前の流しの記録の時刻のまま、別の版の結果を書かない・2026-11-13 壁打ちの指摘）
+    summary.update(started_at_utc=record["started_at_utc"], finished_at_utc=record["finished_at_utc"])
+    result = json.loads(RESULT.read_text()) if RESULT.exists() else {}
+    result["generated_at_utc"] = record["finished_at_utc"]
     result["watch"] = summary
     RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))
     print(json.dumps(summary, ensure_ascii=False, indent=1))
