@@ -607,6 +607,81 @@ select json_build_object(
 """
 
 
+INNER_FACES_SQL = """
+select json_build_object(
+  'members', coalesce((select json_agg(json_build_object('id', m.id::text, 'type', m.type::text, 'name', m.name,
+      'floor', f.name)) from members m join floors f on f.id = m.floor_id
+      where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false), '[]'::json),
+  'contacts', coalesce((select json_agg(json_build_object('id', r.member_id::text, 'contacts', r.input_values -> 'contacts'))
+      from calculation_reasons r join members m on m.id = r.member_id join floors f on f.id = m.floor_id
+      where f.project_id = '{pid}' and r.calculation_type = 'formwork_b' and coalesce(m.is_deleted, false) = false),
+      '[]'::json))
+"""
+
+
+def inner_faces(pid):
+    """中の面の物差し（2026-11-14・反省の台帳 15）: 同じ種類の部材 A・B の組で、A の面の接触を引かずに型枠に数えた
+    もの（1.0㎡ 以下の判定で残った所）。B の A への接触が B の端の面（製品の決まり mlit_edge_contact）なら「端が側面に
+    取り付く（受ける側の面を数える＝正しい）」、B も端でない面なら「側面と側面（中の面・両方とも数えた）」。端か側面かは
+    製品の分け方（平面の長い向き）に従う（軸で決める直しの時に合わせて直す）。製品と手計算が同じ読みで数えると部材別の
+    一致では出ないので、毎回この数を残す"""
+    data = json.loads(E.psql(INNER_FACES_SQL.format(pid=pid)) or "{}")
+    members = {m["id"]: m for m in data.get("members") or []}
+    by = collections.defaultdict(list)
+    for row in data.get("contacts") or []:
+        for c in row.get("contacts") or []:
+            if c.get("other_id") in members and row["id"] in members and not c.get("undetermined"):
+                by[(row["id"], c["other_id"])].append(c)
+    side_side, end_side, examples = {}, {}, {}
+    for (a, b), rows in by.items():
+        if members[a]["type"] != members[b]["type"]:
+            continue
+        counted = [c for c in rows if c.get("deduction_rule") != "mlit_edge_contact" and not c.get("deducted")]
+        if not counted:
+            continue
+        back = by.get((b, a), [])
+        b_end = any(c.get("deduction_rule") == "mlit_edge_contact" for c in back)
+        b_side = any(c.get("deduction_rule") != "mlit_edge_contact" for c in back)
+        key = f"{members[a]['type']}:{members[a]['floor']}"
+        area = sum(float(c.get("contact_area") or 0) for c in counted)
+        target = side_side if (b_side and not b_end) else end_side
+        n, m2 = target.get(key, (0, 0.0))
+        target[key] = (n + 1, m2 + area)
+        if target is side_side:
+            examples.setdefault(key, []).append([members[a]["name"], members[b]["name"], round(area, 3)])
+    pack = lambda d: {k: {"faces": n, "m2": round(m2, 2)} for k, (n, m2) in sorted(d.items(), key=lambda kv: -kv[1][1])}
+    return dict(side_side=pack(side_side), end_side=pack(end_side),
+                side_side_m2=round(sum(m2 for _n, m2 in side_side.values()), 2),
+                detail={k: v[:10] for k, v in examples.items()})
+
+
+def upstand_sides_estimate(members, floors, step=0.05):
+    """増打ちの側面の独立の見込み（2026-11-14）: 作った増打ちを高さの層ごとに升目（step m）に塗り、塗った形の外周の長さ ×
+    層の高さを足す。部材の分け方に左右されない（中の面は数えない）。ほかの部材に接する所も数えるので、製品の型枠より
+    少し多めの上限になる"""
+    elevation = {f["id"]: float(f["elevation"] or 0) for f in floors}
+    boxes = []
+    for m in members:
+        if m.get("made") != "upstand":
+            continue
+        w, d, h = float(m["width"]), float(m["depth"]), float(m["height"])
+        x, y = float(m["pos_x"]), float(m["pos_y"])
+        z = elevation.get(m["floor_id"], 0.0) + float(m["pos_z"])
+        boxes.append((x - w / 2, y - d / 2, x + w / 2, y + d / 2, round(z - h / 2, 4), round(z + h / 2, 4)))
+    levels = sorted({b[4] for b in boxes} | {b[5] for b in boxes})
+    total = 0.0
+    for low, high in zip(levels, levels[1:]):
+        cells = set()
+        for x0, y0, x1, y1, z0, z1 in boxes:
+            if z0 <= low + 1e-6 and z1 >= high - 1e-6:
+                for i in range(round(x0 / step), round(x1 / step)):
+                    for j in range(round(y0 / step), round(y1 / step)):
+                        cells.add((i, j))
+        edges = sum(1 for i, j in cells for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)) if (i + di, j + dj) not in cells)
+        total += edges * step * (high - low)
+    return round(total, 2)
+
+
 def floor_bays_compare(case, pid):
     """1 階の床（2026-11-13・1 階の床の段）: 製品のコードを使わない区画の数え（floor_bays_check・梁・柱の外形を升目に塗る）と、
     製品の 1 階の床板（見張りの答えで作った床板を含む）を区画ごとに比べる。区画の広さ（梁の面から面）と、区画を製品の
@@ -651,6 +726,7 @@ def floor_bays_compare(case, pid):
                 upstand_volume_m3=round(sum(float(m["width"] or 0) * float(m["depth"] or 0) * float(m["height"] or 0)
                                             for m in upstands), 3),
                 apart_minus_joined_m2=round(upstand_plan - upstand_adopted, 2),
+                upstand_sides_estimate_m2=upstand_sides_estimate(members, floors) if upstands else 0.0,
                 detail=sorted(holes, key=lambda h: -h["area"])[:200])
 
 
@@ -969,6 +1045,7 @@ def run_case(meta, case, fast, commit, stamp, note):
             record["slab_hatch"] = slab_hatch_compare(case, pid)
         if case.get("floor_bays"):
             record["floor_bays"] = floor_bays_compare(case, pid)
+        record["inner_faces"] = inner_faces(pid)
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -1030,6 +1107,8 @@ def public_summary(record):
                                                               "pages_unbalanced")}
     if record.get("floor_bays"):
         out["floor_bays"] = {k: v for k, v in record["floor_bays"].items() if k != "detail"}
+    if record.get("inner_faces"):
+        out["inner_faces"] = {k: v for k, v in record["inner_faces"].items() if k != "detail"}
     if record.get("slab_hatch"):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
@@ -1091,7 +1170,14 @@ def print_table(records):
                   f"見張りで作った床板 {fb['made_slabs']} 枚（芯から芯 {fb['made_plan_m2']:,.1f}㎡・採用 {fb['made_adopted_m2']:,.1f}㎡）・"
                   f"増打ち {fb['upstands']} 本"
                   + (f"（平面 {fb['upstand_plan_m2']:,.1f}㎡・型枠 {fb['upstand_adopted_m2']:,.1f}㎡・体積 {fb['upstand_volume_m3']:,.1f}m³。"
-                     f"「離れたまま」との差の見込み {fb['apart_minus_joined_m2']:+,.1f}㎡）" if fb.get("upstands") else ""))
+                     f"「離れたまま」との差の見込み {fb['apart_minus_joined_m2']:+,.1f}㎡。側面の独立の見込み（升目の外周×高さ）"
+                     f"{fb.get('upstand_sides_estimate_m2', 0):,.1f}㎡）" if fb.get("upstands") else ""))
+        if r.get("inner_faces"):
+            inner = r["inner_faces"]
+            parts = [f"{k} {v['faces']}・{v['m2']:,.2f}㎡" for k, v in list(inner["side_side"].items())[:6]]
+            print(f"    中の面（同じ種類どうしの側面と側面・引かずに数えた）: {inner['side_side_m2']:,.2f}㎡"
+                  + (f"（{' ／ '.join(parts)}）" if parts else "")
+                  + f"・端が側面に取り付く（正しい）{sum(v['m2'] for v in inner['end_side'].values()):,.2f}㎡")
         if answer:
             parts = []
             for c in answer["classes"]:
