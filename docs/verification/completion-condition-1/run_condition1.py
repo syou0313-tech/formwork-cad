@@ -634,7 +634,13 @@ def watch():
                                   count=(row.get("fix") or {}).get("count")) for row in slabs]
         item["slab_top_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
                                    if c["watch"] == "slab_tops"]
-        print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), flush=True)
+        # 床板の天端の凡例（2026-11-13・案 B）: 凡例のある頁の数と、出した質問（取れない範囲も確かめた項目に残る）
+        legends = [row for row in data["suspicions"] if row["kind"] == "slab_legend"]
+        item["slab_legend"] = [dict(key=row["key"].split(":")[1], title=row["title"], details=row.get("details"),
+                                    count=(row.get("fix") or {}).get("count")) for row in legends]
+        item["slab_legend_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
+                                      if c["watch"] == "slab_legend"]
+        print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), len(legends), flush=True)
     record["finished_at_utc"] = now()
     write_private(PRIVATE / f"watch-{state['commit'][:7]}.json", record)
     summary = dict(commit=state["commit"], projects=len(record["projects"]),
@@ -646,7 +652,11 @@ def watch():
                                          if i["beam_tops"]},
                    slab_tops=sum(len(i.get("slab_tops") or []) for i in record["projects"].values()),
                    slab_tops_by_project={k: [s["key"] for s in i["slab_tops"]] for k, i in record["projects"].items()
-                                         if i.get("slab_tops")})
+                                         if i.get("slab_tops")},
+                   slab_legend=sum(len(i.get("slab_legend") or []) for i in record["projects"].values()),
+                   slab_legend_pages=sum(len(i.get("slab_legend_checks") or []) for i in record["projects"].values()),
+                   slab_legend_by_project={k: [s["key"] for s in i["slab_legend"]] for k, i in record["projects"].items()
+                                           if i.get("slab_legend")})
     # 流した時刻を流すたびに書く（前の流しの記録の時刻のまま、別の版の結果を書かない・2026-11-13 壁打ちの指摘）
     summary.update(started_at_utc=record["started_at_utc"], finished_at_utc=record["finished_at_utc"])
     result = json.loads(RESULT.read_text()) if RESULT.exists() else {}

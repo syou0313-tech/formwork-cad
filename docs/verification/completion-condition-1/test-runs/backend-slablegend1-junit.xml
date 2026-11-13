@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="4" skipped="0" tests="6" time="0.905" timestamp="2026-11-13T07:05:21.404357+00:00" hostname="f239c89445dc"><testcase classname="tests.test_slab_legend_reading" name="test_legend_rows_read_the_heading_and_split_values_but_not_other_notes" time="0.029"><failure message="AssertionError: assert [('2FL-100', ... '2FL', -0.5)] == [('2FL-10', '... '2FL', -0.5)]&#10;  &#10;  At index 0 diff: ('2FL-100', '2FL', -0.1) != ('2FL-10', '2FL', -0.01)&#10;  Right contains one more item: ('2FL-500', '2FL', -0.5)&#10;  Use -v to get more diff">tests/test_slab_legend_reading.py:119: in test_legend_rows_read_the_heading_and_split_values_but_not_other_notes
+    assert [(r["text"], r["datum"], r["offset_m"]) for r in legend["rows"]] == [
+E   AssertionError: assert [('2FL-100', ... '2FL', -0.5)] == [('2FL-10', '... '2FL', -0.5)]
+E     
+E     At index 0 diff: ('2FL-100', '2FL', -0.1) != ('2FL-10', '2FL', -0.01)
+E     Right contains one more item: ('2FL-500', '2FL', -0.5)
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_slab_legend_reading" name="test_patterns_and_grid_are_read_from_lines" time="0.186"><failure message="AssertionError: assert [('2FL-100', ...00', 'solid')] == [('2FL-10', '...00', 'solid')]&#10;  &#10;  At index 0 diff: ('2FL-100', 'dashed') != ('2FL-10', 'blank')&#10;  Right contains one more item: ('2FL-500', 'solid')&#10;  Use -v to get more diff">tests/test_slab_legend_reading.py:129: in test_patterns_and_grid_are_read_from_lines
+    assert [(r["text"], r["pattern"]) for r in result["rows"]] == [
+E   AssertionError: assert [('2FL-100', ...00', 'solid')] == [('2FL-10', '...00', 'solid')]
+E     
+E     At index 0 diff: ('2FL-100', 'dashed') != ('2FL-10', 'blank')
+E     Right contains one more item: ('2FL-500', 'solid')
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_slab_legend_reading" name="test_other_directions_spacing_and_dash_attributes_are_read" time="0.116"><failure message="AssertionError: assert ['dashed', 'solid'] == ['blank', 'dashed', 'solid']&#10;  &#10;  At index 0 diff: 'dashed' != 'blank'&#10;  Right contains one more item: 'solid'&#10;  Use -v to get more diff">tests/test_slab_legend_reading.py:142: in test_other_directions_spacing_and_dash_attributes_are_read
+    assert [r["pattern"] for r in result["rows"]] == ["blank", "dashed", "solid"]
+E   AssertionError: assert ['dashed', 'solid'] == ['blank', 'dashed', 'solid']
+E     
+E     At index 0 diff: 'dashed' != 'blank'
+E     Right contains one more item: 'solid'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_slab_legend_reading" name="test_image_hatch_is_an_unreadable_range" time="0.123" /><testcase classname="tests.test_slab_legend_reading" name="test_missing_values_too_many_lines_and_timeouts_are_unreadable_ranges" time="0.078" /><testcase classname="tests.test_slab_legend_reading" name="test_read_drawing_adds_the_legend_only_on_legend_pages" time="0.196"><failure message="AssertionError: assert (['0x199', '0x199', '0x199', '0x199', '0x199', '0x199', ...] and 0.17 &gt;= 0 and ['dashed', 'solid'] == ['blank', 'dashed', 'solid']&#10;  &#10;  At index 0 diff: 'dashed' != 'blank'&#10;  Right contains one more item: 'solid'&#10;  Use -v to get more diff)">tests/test_slab_legend_reading.py:176: in test_read_drawing_adds_the_legend_only_on_legend_pages
+    assert legend["grid"] and legend["seconds"] &gt;= 0 and [r["pattern"] for r in legend["rows"]] == ["blank", "dashed", "solid"]
+E   AssertionError: assert (['0x199', '0x199', '0x199', '0x199', '0x199', '0x199', ...] and 0.17 &gt;= 0 and ['dashed', 'solid'] == ['blank', 'dashed', 'solid']
+E     
+E     At index 0 diff: 'dashed' != 'blank'
+E     Right contains one more item: 'solid'
+E     Use -v to get more diff)</failure></testcase></testsuite></testsuites>
