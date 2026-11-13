@@ -49,5 +49,8 @@ for name, (rows, order, expected) in cases.items():
 for name, out in exact.items():
     g2_lo = -0.2 - out; d = 5 - g2_lo; rows = [m(1, "GIR", "G1", 8, 0.4, 0.8, 0, 0, -0.4), m(2, "GIR", "G2", 0.3, d, 0.6, 0, (g2_lo + 5) / 2, -0.3)]
     old = run(rows, 'ns_first', 'off', 'exact'); new = run(rows, 'ns_first', 'on', 'exact')
-    print(f'{name:14s} 前 {old} → v18 {new}  {"差し込み" if new != old else "今のまま"}')
+    expected = {"8 境界 1.9mm": {"G1": "16.64", "G2": "7.38"}, "8 境界 2.1mm": old}[name]
+    verdict = "一致" if new == expected else f"不一致 期待 {expected}"
+    ok &= verdict == "一致"
+    print(f'{name:14s} 前 {old} → v18 {new}  {"差し込み" if new != old else "今のまま"}・{verdict}')
 print('すべて一致' if ok else '要確認あり')

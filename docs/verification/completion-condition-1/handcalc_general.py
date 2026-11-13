@@ -52,7 +52,8 @@
   差し込み（T の取り合い・2026-11-14 v18・壁打ちの決め 2・3）: 先の部材 A が後の部材 B の元の外形の中で終わり、B がその両側へ
     続く取り合い（梁・基礎梁・壁 GIR・BEM・FGB・WAL の組・種類の違う組も）。基準の読み: 接続の 1 か所は部材と部材の取り合い 1 つ、
     面積は取り付く側の断面が相手の面に当たる面積。取り付く側は相手の面までの内法で測る。
-    (i) A の面のうち、B の元の外形の中にある所は数えない（面積によらず・相手との接続の中）。
+    (i) A の面のうち、B の元の外形の中にある所は数えない（面積によらず・相手との接続の中）。A の端が B の反対の面から
+        2mm の中に出ている時は、その出た所（小口を含む）も B の外形の中とみなす（B の側面と同じ面を二重に数えない）。
     (ii) B の面のうち A に切られた所（切り欠き）は、面ごとの取り合いの面積が 1.0㎡ 以下なら足し戻し、超えれば引いたまま。
     見分け: A の長さの向きの端の 1 つが B の外形の中（2mm の幅を含む）にあり、もう 1 つは外。B の長さの向きで B が A の両側へ
     2mm を超えて出ている。長さの向きが直交。高さの向きに重なる。十字・L・平行・斜めは今のまま。--tjunction off で前の読み。
@@ -248,7 +249,16 @@ def insertions(members, keyf):
                     and a.hi[1] >= b.lo[1] - GAP and a.lo[2] < b.hi[2] and a.hi[2] > b.lo[2]):
                 continue
             if is_insertion(a, b, keyf):
-                into.setdefault(a.id, []).append(b)
+                # (i) の「B の元の外形の中」は、A の端がある向き（B の反対の面の側）だけ 2mm の幅を足す: A の端が B の反対の
+                # 面から 2mm の中に出ている時、その小口は B の側面（数えてある）と同じ面なので、A の面として二重に数えない
+                # （壁打ちの指摘 11-14 07:2x・試験 8 の 1.9mm は芯まで入る形と同じ 7.38）
+                la = a.long_axis
+                lo, hi = list(b.lo), list(b.hi)
+                if b.lo[la] - GAP <= a.lo[la] <= b.hi[la] + GAP:
+                    lo[la] -= GAP   # A は + の向きから入り、- の側（B の lo の面）に端がある
+                else:
+                    hi[la] += GAP
+                into.setdefault(a.id, []).append((b, lo, hi))
                 attached.setdefault(b.id, []).append(a)
     return into, attached
 
@@ -296,7 +306,7 @@ def measure(m, members, keyf, structure, tees=({}, {})):
                     always(m, kind, o, structure, axis) for o in inside[:-1] + outside))
                 # 差し込み（v18）: (i) 自分が差し込む側で、内側の点が相手の元の外形の中 → 数えない。
                 # (ii) 自分が差し込まれる側で、差し込んだ部材に切られた所 → 切り欠き（取り合いの面積で判定）
-                inside_through = next((b for b in into if b.contains(p_in)), None)
+                inside_through = next((b for b, lo, hi in into if all(lo[i] < p_in[i] < hi[i] for i in range(3))), None)
                 notch_by = owner_in if (owner_in is not m and owner_in in attached) else None
                 cells.append({"area": (a1 - a0) * (b1 - b0), "own": owner_in, "out": outside, "owner_out": owner_out,
                               "slab_always": slab_always, "own_wo_col": owner_wo_col,
