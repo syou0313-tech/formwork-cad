@@ -216,7 +216,7 @@ def test_candidates_follow_the_floor_coverage_question_and_its_current_answer():
 
     found, checks, _ = fill(_coverage_item(0.0, "void"))
     small = keyed(found)["floor_fill:0.000"]
-    assert small.recommended is None and any("吹抜・穴" in line for line in small.details)
+    assert small.recommended is None and any("床板を足す」でない" in line for line in small.details)
     found, _, _ = fill(_coverage_item(0.0, "void"), {"floor_coverage:0.000": {"answer": "add", "fingerprint": "fp-1"}})
     assert keyed(found)["floor_fill:0.000"].recommended == "fix"
     found, _, _ = fill(_coverage_item(0.0, "add"), {"floor_coverage:0.000": {"answer": "void", "fingerprint": "old"}})
@@ -238,3 +238,17 @@ def test_a_level_without_a_floor_gives_no_candidates_but_says_why():
     found, checks, _ = floor_fill(members, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds)
     assert "floor_fill:0.000" not in keyed(found)
     assert any("階が無い" in c["detail"] for c in checks)
+
+
+def test_remaining_candidates_stay_after_most_bays_were_made():
+    """床の候補で床板の大部分を作ると、床の網羅は「足りない」と言わなくなる。それでも、残りの区画（手がかりの近く・
+    人が外した区画）は推奨を付けずに出し続ける（岐阜で、作った後に手がかりの近くの区画の質問が消えた・2026-11-14）"""
+    members = building() + [dict(id="made-0", floor_id="1F", type="SLB", name="S15", width=SPAN, depth=SPAN, height=0.15,
+                                 pos_x=SPAN / 2, pos_y=SPAN / 2, pos_z=-0.075,
+                                 **{WATCH_FILL: {"part": "slab", "key": "k0"}})]
+    thresholds = thresholds_from(None)
+    boxes, measured = measure_levels(members, FLOORS, thresholds)
+    found, _checks, filled = floor_fill(members, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds,
+                                        None, [])
+    left = keyed(found)["floor_fill:0.000"]
+    assert filled == {"made-0"} and len(left.fix["create"]) == 1 and left.recommended is None

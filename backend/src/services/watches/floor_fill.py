@@ -219,8 +219,10 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
             if relation is not None:
                 suspicions.append(relation)
         item = by_level.get(round(level, 3)) if by_level is not None else None
-        short = (item is not None) if by_level is not None else (
-            m.get("coverage") is not None and m["coverage"] < t["reference_coverage_min"])
+        # 床の候補で作った床板がある高さは、床の網羅が「足りない」と言わなくなっても残りの候補を出す（床板の大部分を
+        # 作ると網羅の印が消え、手がかりの近くの区画・人が外した区画の質問がまとめて消えていた・岐阜 2026-11-14）
+        short = ((item is not None) if by_level is not None else (
+            m.get("coverage") is not None and m["coverage"] < t["reference_coverage_min"])) or bool(made)
         if not (m.get("lowest_standing") and m.get("area", 0) > 0 and short) or not foundation:
             continue
         saved_answer = answers.get(f"{COVERAGE_KIND}:{level:.3f}")
@@ -231,8 +233,10 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail=f"床の網羅の質問に「{answered.get('answer')}」と答えてあるので、床の候補を作らない"))
             continue
-        # 床の網羅の推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、候補を出すが推奨を付けない（推奨を食い違わせない）
-        coverage_small = item is not None and item.recommended != "add" and not (fresh and answered.get("answer") == "add")
+        # 床の網羅の推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さと、作った床板で網羅の印が消えた高さは、候補を
+        # 出すが推奨を付けない（推奨を食い違わせない・人が外した区画に推奨を付け直さない）
+        coverage_small = (by_level is not None and item is None and bool(made)) or (
+            item is not None and item.recommended != "add" and not (fresh and answered.get("answer") == "add"))
         if not floor_ids:
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail="この高さに階が無い（柱の端の高さ）ので、床の候補を作れない（階を足すと候補が出る）"))
@@ -380,7 +384,8 @@ def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: 
     elif cue_unplaced:
         details.append("床の無い所の手がかり（階段・EV など）が頁にあるが、位置を取れない（推奨は付けない）")
     if coverage_small:
-        details.append("床の網羅の推奨は「吹抜・穴」（覆われていない範囲が小さい）。足すかは区画ごとに確かめる（推奨は付けない）")
+        details.append("床の網羅の推奨が「床板を足す」でない（覆われていない範囲が小さい・作った床板で覆われた）。"
+                       "足すかは区画ごとに確かめる（推奨は付けない）")
     details.append("作った床板の下端と基礎梁の天端が離れる時は、続けて「基礎梁と床板の間」を聞く")
     recommended = "fix" if (not cue and thickness is not None and not cue_unplaced and not coverage_small) else None
     plan = [{"key": c["key"], "part": "slab", "floor_id": floor_id, "type": "SLB", "name": symbol or "床板",
