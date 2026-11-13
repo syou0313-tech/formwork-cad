@@ -62,6 +62,7 @@
    "project": "d90de039-d6ae-4a39-98f6-613a1f4a38f0",
    "watch_fixes": ["beam_tops:fix:70803507-544b-46ef-a510-7f0a02b04f8c:37", "beam_tops:fix:70803507-544b-46ef-a510-7f0a02b04f8c:39"],
    "watch_fixes_note": "2026-11-13 括弧つきの梁: 見張りの「直す」の答え。数値で決まる括弧（基礎伏図の【 】＜ ＞≪ ≫と 2 階伏図の【 】）を直す。水勾配・スラブ基準・数の合わない符号は答えない。屋上は触らない（壁打ちの承認）",
+   "member_changes_file": {"path": "answers/structural-set-2093/member-changes-slab-tops.json", "sha256": "1f0ab8fe84706f4912977c7ba5d81318ddad91a740b93b8dde69b2d54d5e89dc", "what": "2026-11-13 床板の天端（反省の台帳 12・壁打ちの決め）: 2 階伏図（39 頁）の凡例の実線の斜線＝2FL-500 の床板 30 枚を、人の答え（読取確認と同じ部材の更新）で天端 2FL-500 にする。根拠は頁・凡例・製品のコードを使わない網掛けの読み（slab_hatch_check・床板ごと）と目での確かめ。値を含むので非公開の棚に置く。破線の斜線（2FL-100）の 9 枚と網掛けの無い床板の2FL-10（今は 2FL±0）は答えない（次の段の網掛けの読みで扱う）"},
    "settings": null,
    "member_changes": [],
    "handcalc": {"structure": "rahmen", "order": "ew_first", "fgb_column": "column_through", "precision": "mm"},

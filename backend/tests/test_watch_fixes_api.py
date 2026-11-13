@@ -270,7 +270,7 @@ async def test_slab_question_lower_undo_and_other_value(client, async_db_session
     row = _slab_row(await _watch(client, project, auth_cookies))
     assert row is not None and row["recommended"] is None and row["state"] == "unanswered"
     assert [o["value"] for o in row["options"]] == ["fix", "fix_value", "as_is"] and row["fix"]["value"] is True
-    assert row["options"][0]["label"] == "梁の天端に合わせて下げる（2FL-500 1 枚）"
+    assert row["options"][0]["label"] == "梁がすべて下の床板だけ、梁の天端に合わせて下げる（2FL-500 1 枚）"
 
     response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
                                  json={"key": row["key"], "fingerprint": row["fingerprint"]})

@@ -628,7 +628,13 @@ def watch():
                                   count=(row.get("fix") or {}).get("count")) for row in tops]
         item["beam_top_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
                                    if c["watch"] == "beam_tops"]
-        print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), flush=True)
+        # 梁と床板の上下（2026-11-13・反省の台帳 12）: 新しい見張りが公開中の案件に何を出すか
+        slabs = [row for row in data["suspicions"] if row["kind"] == "slab_tops"]
+        item["slab_tops"] = [dict(key=row["key"].split(":")[1], title=row["title"], details=row.get("details"),
+                                  count=(row.get("fix") or {}).get("count")) for row in slabs]
+        item["slab_top_checks"] = [dict(result=c["result"], detail=c["detail"]) for c in data["checks"]
+                                   if c["watch"] == "slab_tops"]
+        print("watch", pid[:8], item["drawings"], item["suspicions"], len(tops), len(slabs), flush=True)
     record["finished_at_utc"] = now()
     write_private(PRIVATE / f"watch-{state['commit'][:7]}.json", record)
     summary = dict(commit=state["commit"], projects=len(record["projects"]),
@@ -637,7 +643,10 @@ def watch():
                    suspicions=sum(i["suspicions"] for i in record["projects"].values()),
                    beam_tops=sum(len(i["beam_tops"]) for i in record["projects"].values()),
                    beam_tops_by_project={k: [b["key"] for b in i["beam_tops"]] for k, i in record["projects"].items()
-                                         if i["beam_tops"]})
+                                         if i["beam_tops"]},
+                   slab_tops=sum(len(i.get("slab_tops") or []) for i in record["projects"].values()),
+                   slab_tops_by_project={k: [s["key"] for s in i["slab_tops"]] for k, i in record["projects"].items()
+                                         if i.get("slab_tops")})
     result = json.loads(RESULT.read_text()) if RESULT.exists() else dict(generated_at_utc=now())
     result["watch"] = summary
     RESULT.write_text(json.dumps(result, ensure_ascii=False, indent=1))

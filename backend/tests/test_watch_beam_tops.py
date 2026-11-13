@@ -106,12 +106,12 @@ def test_fix_that_floats_a_slab_loses_the_recommendation_and_says_the_slab_quest
     members = [under, alone, slab]
     (row,), _ = beam_tops(DRAWINGS, records, members, FLOORS, None, boxes_from(members, FLOORS))
     assert row.recommended is None
-    assert row.details[-1].startswith("直すと床板を受けなくなる梁 1 本・梁がすべて下に離れる床板 1 枚。"
+    assert row.details[-1].startswith("直すと床板と上下に離れる梁 1 本（床板 1 枚・うち梁がすべて下 1 枚）。"
                                       "直した後に「梁と床板が上下に離れた区画」の質問が続きます")
     assert "床板の天端も図面で確かめてから" in row.question
     # 床板の無い所の梁だけなら推奨のまま（指紋は推奨の有無で変わらない）
     (alone_row,), _ = beam_tops(DRAWINGS, records, [alone, slab], FLOORS, None, boxes_from([alone, slab], FLOORS))
-    assert alone_row.recommended == "fix" and not any("床板を受けなくなる" in line for line in alone_row.details)
+    assert alone_row.recommended == "fix" and not any("床板と上下に離れる" in line for line in alone_row.details)
     (plain,), _ = beam_tops(DRAWINGS, records, members, FLOORS)
     assert plain.recommended == "fix" and plain.fingerprint == row.fingerprint
 

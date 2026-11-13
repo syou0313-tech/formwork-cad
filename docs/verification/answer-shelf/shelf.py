@@ -177,6 +177,8 @@ def case_digest(meta, case):
     """計算後の DB を決める案件の定義（写し・案件・設定・人の指定）の指紋"""
     material = {"dump": meta["dumps"][case["dump"]]["sha256"], "project": case["project"],
                 "settings": case.get("settings"), "member_changes": case.get("member_changes") or []}
+    if case.get("member_changes_file"):   # 非公開の棚の人の答え（2026-11-13・床板の天端）。中身の指紋で区別する
+        material["member_changes_file"] = case["member_changes_file"]["sha256"]
     if case.get("watch_fixes"):   # 見張りの「直す」の答え（2026-11-13）。答えを変えたら前の計算後の写しを使わない
         material["watch_fixes"] = case["watch_fixes"]
     return hashlib.sha256(json.dumps(material, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -415,6 +417,18 @@ def authenticate(pid):
     return tokens[auth["project_org"][pid]], auth
 
 
+def member_changes(case):
+    """人が入れる答え（部材の指定）: cases.json に書いた物と、非公開の棚のファイルの物（member_changes_file。値を含むので
+    リポジトリに置かない。中身の sha256 を確かめる・2026-11-13 床板の天端）"""
+    changes = list(case.get("member_changes") or [])
+    ref = case.get("member_changes_file")
+    if ref:
+        path = SHELF / ref["path"]
+        assert sha256(path) == ref["sha256"], f"{case['id']}: 棚の人の答えの sha256 が違う（{ref['path']}）"
+        changes += json.loads(path.read_text(encoding="utf-8"))["changes"]
+    return changes
+
+
 def apply_changes(case, url, token, record):
     """案件ごとの設定と部材の指定（人が入れる答え）を、画面と同じ API で入れる"""
     pid = case["project"]
@@ -423,11 +437,12 @@ def apply_changes(case, url, token, record):
         status, body = E.call(url, token, "PUT", f"/api/projects/{pid}", {"settings": payload})
         assert status == 200, body[:400]
         record["settings_written"] = payload
-    for change in case.get("member_changes") or []:
+    changes = member_changes(case)
+    for change in changes:
         status, body = E.call(url, token, "PATCH", f"/api/members/{change['id']}",
                               {"changes": change["changes"], "expected": change["expected"]})
         assert status == 200, body[:400]
-    record["member_changes"] = len(case.get("member_changes") or [])
+    record["member_changes"] = len(changes)
 
 
 def apply_watch_fixes(case, url, token, pid):
@@ -446,9 +461,12 @@ def apply_watch_fixes(case, url, token, pid):
         status, body = E.call(url, token, "POST", f"/api/projects/{pid}/watch/fixes",
                               {"key": key, "fingerprint": row["fingerprint"]}, timeout=900)
         assert status == 200, f"見張りの「直す」が {status}: {body[:400]}"
-        fixed = json.loads(body)["fixed"]
+        result = json.loads(body)
+        fixed = result["fixed"]
         assert fixed["count"] == row["fix"]["count"], (key, fixed, row["fix"]["count"])
         done.append(dict(key=key, count=fixed["count"], details=row.get("details")))
+        # 次の答えは、直した後の見張りで指紋を取る（直すと別の疑いの中身が変わることがある）
+        rows = {item["key"]: item for item in result["suspicions"]}
     return done
 
 

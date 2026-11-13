@@ -333,12 +333,13 @@ def _fix_suspicion(drawing_id: str, page: int, target: str, fixes: list[dict], e
     question = ("注記の天端に直しますか。直すと部材の高さが変わり、要再計算になります（読取確認で確かめ直す印が付きます。"
                 "直した記録から取り消せます）")
     recommended: str | None = "fix"
-    floating = int((effect or {}).get("floating_slabs") or 0)
-    if floating:
-        # 梁だけを直すと床板が浮く。床板も下がる図面では数えすぎるので、推奨を外し、続く質問を知らせる
-        details = details + (f"直すと床板を受けなくなる梁 {int((effect or {}).get('separated_beams') or 0)} 本・梁がすべて下に離れる"
-                             f"床板 {floating} 枚。直した後に「梁と床板が上下に離れた区画」の質問が続きます"
-                             "（床板も下がるかを、図面の床板の天端の凡例で確かめてください）",)
+    separated = int((effect or {}).get("separated_beams") or 0)
+    if separated:
+        # 梁だけを直すと床板と上下に離れる。床板も下がる図面では数えすぎるので、推奨を外し、続く質問を知らせる
+        details = details + (f"直すと床板と上下に離れる梁 {separated} 本（床板 {int((effect or {}).get('touched_slabs') or 0)} 枚・"
+                             f"うち梁がすべて下 {int((effect or {}).get('floating_slabs') or 0)} 枚）。直した後に"
+                             "「梁と床板が上下に離れた区画」の質問が続きます（床板も下がるかを、図面の床板の天端の凡例で"
+                             "確かめてください）",)
         question += "。直すと床板と上下に離れる梁があります。床板の天端も図面で確かめてから答えてください"
         recommended = None
     return Suspicion(
