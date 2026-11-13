@@ -924,7 +924,42 @@ def compare_answer(case, url, token, pid, members_total):
                                and not report_state["stale"])
     return dict(bill_total=str(bill_total), product_total=str(report_total), product_total_members=str(members_total),
                 ratio=float(round(report_total / bill_total, 4)), shortfall=str(max(Decimal(0), bill_total - report_total)),
-                classes=classes, report_state=report_state, accuracy_rows=accuracy.get("rows"))
+                classes=classes, report_state=report_state, accuracy_rows=accuracy.get("rows"),
+                aligned=aligned_classes(bill, accuracy.get("rows") or []))
+
+
+CONVENTIONAL = ("NORMAL", "EXPOSED", "DECORATIVE", "CURVED")
+LOCATION_NAMES = {"FOUNDATION": "基礎部", "ABOVE_GROUND": "地上部", "EQUIPMENT_FOUNDATION": "設備基礎"}
+
+
+def aligned_classes(bill, accuracy_rows):
+    """区分をそろえた比べ（2026-11-14）: 在来の型枠（普通・打放・化粧打放・曲面）は部位ごとにまとめ、デッキ・断熱兼用は
+    そのまま。打放・化粧打放の区分は意匠図の仕上げで決まり、製品は分けない（見張りが知らせる）ので、区分ごとの比だけでは
+    量の過不足が読めない。量の過不足（どの部位が多い・少ないか・相殺が無いか）はこの比べで読む"""
+    by_name = {name: code for code, name in CLASS_NAMES.items()}
+
+    def group(code, location):
+        if code in CONVENTIONAL:
+            return f"在来（普通・打放・化粧打放・曲面）{LOCATION_NAMES.get(location, location or '')}"
+        return CLASS_NAMES.get(code, code)
+
+    bill_groups, product_groups = collections.defaultdict(Decimal), collections.defaultdict(Decimal)
+    for row in bill["rows"]:
+        if row.get("area_m2") is not None:
+            bill_groups[group(row.get("class"), row.get("location"))] += Decimal(str(row["area_m2"]))
+    for row in accuracy_rows:
+        name, _sep, location_name = str(row.get("label") or "").partition(" ")
+        code = by_name.get(name)
+        if code is None or row.get("system") is None:
+            continue
+        location = next((k for k, v in LOCATION_NAMES.items() if v == location_name), location_name)
+        product_groups[group(code, location if code in CONVENTIONAL else None)] += Decimal(str(row["system"]))
+    out = []
+    for key in sorted(set(bill_groups) | set(product_groups)):
+        bill_value, product_value = bill_groups.get(key, Decimal(0)), product_groups.get(key, Decimal(0))
+        out.append(dict(group=key, bill=str(bill_value), product=str(product_value), diff=str(product_value - bill_value),
+                        ratio=float(round(product_value / bill_value, 4)) if bill_value else None))
+    return out
 
 
 def self_flagged(url, token, pid, answer):
@@ -1186,6 +1221,10 @@ def print_table(records):
                 ratio = "—" if c["ratio"] is None else f"{c['ratio'] * 100:.1f}%"
                 parts.append(f"{c['name']} {ratio}")
             print("    区分: " + " ／ ".join(parts))
+            if answer.get("aligned"):
+                print("    区分をそろえた比べ（製品 − 元請）: " + " ／ ".join(
+                    f"{a['group']} {float(a['diff']):+,.1f}㎡" + (f"（{a['ratio'] * 100:.1f}%）" if a.get("ratio") is not None else "")
+                    for a in answer["aligned"]))
             state = answer["report_state"]
             if not state["settled"] or state["unconfirmed"]:
                 print(f"    帳票の状態（{'未確定' if not state['settled'] else '確定'}）: 未計算 {state['excluded']} 件・"
