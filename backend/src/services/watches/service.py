@@ -19,7 +19,7 @@ from .connectivity import connectivity
 from .fallback_marks import fallback_marks
 from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
-from .floor_fill import closed_by_coverage, floor_fill
+from .floor_fill import floor_fill
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
 from .slab_legend import slab_legend
@@ -166,12 +166,9 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         all_checks = (coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
                       + fallback_checks + link_checks + top_checks + legend_checks + fill_checks + slab_checks
                       + words_state["checks"])
+        # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さでも、床の候補は隠さない（推奨を付けずに残す。岐阜で、
+        # 床の候補を作った後の残りの手がかりの近くの 4 区画のうち 3 つが普通の床だった・2026-11-14）
         result = summarize(others + fill_found + slab_found, all_checks, settings, thresholds)
-        # 床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さには床の候補を出さない（状態はまとめた後にしか分からない
-        # ので、外した時だけまとめ直す・2026-11-13 レビューの指摘）
-        kept, closed_checks = closed_by_coverage(fill_found, result["suspicions"])
-        if closed_checks:
-            result = summarize(others + kept + slab_found, all_checks + closed_checks, settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         result["fixes"] = fix_summaries(settings)
         return result

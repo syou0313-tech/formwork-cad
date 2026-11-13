@@ -183,7 +183,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
     coverage: 床の網羅の見張りの疑い（「床が足りない」とした高さ）。その答えと推奨に従う（2 つの見張りを食い違わせない）:
     今の中身への答えが「床は無い・土間・別途」なら作らない（答えた後に部材が変わった古い答えは使わない。床の網羅が
     聞き直す）。推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、「床板を足す」と答えるまで推奨を付けない
-    （人が外した区画が残った時もこの形）。床の網羅が推奨で進めた高さの候補は、まとめた後に closed_by_coverage が外す。
+    （人が外した区画が残った時・床の網羅が推奨で進めた時もこの形。候補は隠さない＝人が見て決める）。
     渡さない時（試験）は、覆われ方が比べる下限より少ない高さを対象にし、保存された答えをそのまま使う"""
     from src.services.drawing_text_reading import datum_elevation
     from src.services.slab_bays import find_bays
@@ -231,8 +231,7 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
                                detail=f"床の網羅の質問に「{answered.get('answer')}」と答えてあるので、床の候補を作らない"))
             continue
-        # 床の網羅の推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、候補を出すが推奨を付けない（推奨を食い違わせない。
-        # 床の網羅が推奨で進めた高さの候補は、まとめた後に closed_by_coverage が外す）
+        # 床の網羅の推奨が「吹抜・穴」（覆われていない範囲が小さい）の高さは、候補を出すが推奨を付けない（推奨を食い違わせない）
         coverage_small = item is not None and item.recommended != "add" and not (fresh and answered.get("answer") == "add")
         if not floor_ids:
             checks.append(dict(watch=KIND, label=LABEL, target=target, result="skipped",
@@ -355,26 +354,6 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
         checks.append(dict(watch=KIND, label=LABEL, target=target, result="suspect",
                            detail=detail + f"・手がかりの近くの区画 {len(cued)}"))
     return suspicions, checks, filled_slabs
-
-
-def closed_by_coverage(found: list[Suspicion], rows: list[dict]) -> tuple[list[Suspicion], list[dict]]:
-    """床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さの、床の候補の質問（区画・手がかりの近く）を外す（2 つの
-    見張りを食い違わせない・レビューの指摘 2026-11-13）。rows は summarize の行（状態つき）。基礎梁と床板の間の質問は
-    作った床板の話なので外さない。外した高さは確かめた項目に理由を残す"""
-    auto = {round(float(r["location"]["level_m"]), 3) for r in rows
-            if r.get("kind") == COVERAGE_KIND and r.get("state") == "auto" and r.get("chosen") != "add"
-            and (r.get("location") or {}).get("level_m") is not None}
-    kept: list[Suspicion] = []
-    checks: list[dict] = []
-    for item in found:
-        level = item.location.get("level_m")
-        if item.key.startswith(f"{KIND}:relation:") or level is None or round(float(level), 3) not in auto:
-            kept.append(item)
-            continue
-        checks.append(dict(watch=KIND, label=LABEL, target=item.title, result="skipped",
-                           detail="床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さなので、床の候補を出さない"
-                                  "（床の網羅の質問に「床板を足す」と答えると候補が出る）"))
-    return kept, checks
 
 
 def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: str, group: list[dict], cue: bool,

@@ -238,23 +238,3 @@ def test_a_level_without_a_floor_gives_no_candidates_but_says_why():
     found, checks, _ = floor_fill(members, FLOORS, boxes, measured, DRAWINGS, records(), SCHEDULES, thresholds)
     assert "floor_fill:0.000" not in keyed(found)
     assert any("階が無い" in c["detail"] for c in checks)
-
-
-def test_candidates_are_closed_where_the_floor_coverage_question_went_ahead_with_its_recommendation():
-    """床の網羅が「小さいので推奨（吹抜・穴）で進めた」高さ（まとめた後の状態 auto）の候補は外し、理由を残す。答えて
-    「床板を足す」にした高さ・ほかの高さ・基礎梁と床板の間の質問は外さない"""
-    from src.services.watches.floor_fill import closed_by_coverage
-
-    found, _checks, _ = run(building())
-    from dataclasses import replace
-
-    relation = replace(_coverage_item(0.0, "void"), key="floor_fill:relation:0.000", kind="floor_fill")
-    found = found + [relation]
-    rows = [{"kind": "floor_coverage", "state": "auto", "chosen": "void", "location": {"level_m": 0.0}}]
-    kept, checks = closed_by_coverage(found, rows)
-    assert [s.key for s in kept] == ["floor_fill:relation:0.000"] and any("推奨（吹抜・穴）で進めた" in c["detail"] for c in checks)
-    for other in ({"kind": "floor_coverage", "state": "answered", "chosen": "add", "location": {"level_m": 0.0}},
-                  {"kind": "floor_coverage", "state": "auto", "chosen": "void", "location": {"level_m": 3.5}},
-                  {"kind": "floor_coverage", "state": "unanswered", "chosen": None, "location": {"level_m": 0.0}}):
-        kept, checks = closed_by_coverage(found, [other])
-        assert len(kept) == len(found) and not checks
