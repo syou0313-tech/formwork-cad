@@ -67,6 +67,8 @@ FAST_SAFE = (
     "backend/src/services/audit_report_service.py", "backend/src/api/export.py", "backend/src/core/error_codes.py",
     # 図面の文字の手がかりを読む処理（段 2）。案件の設定 drawing_words だけを書き、数量の列は書き換えない
     "backend/src/tasks/watch_tasks.py",
+    # 床板の天端の凡例（網掛け）を読む処理（2026-11-13・案 B）。図面の文字を読む仕事から呼ばれ、drawing_words だけを書く
+    "backend/src/services/slab_legend.py",
     # 手で動かす道具（backend/scripts。製品の API・処理担当からは呼ばれない。起動は src/scripts を使う）
     "backend/scripts/",
 )
