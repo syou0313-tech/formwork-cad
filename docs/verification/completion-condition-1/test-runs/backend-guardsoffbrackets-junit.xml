@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="23" skipped="0" tests="51" time="5.012" timestamp="2026-11-13T02:06:16.343879+00:00" hostname="898621b41b0e"><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words0-expected0]" time="0.035"><failure message="AssertionError: assert {} == {'【】': {'FB3': 1}}&#10;  &#10;  Right contains 1 more item:&#10;  {'【】': {'FB3': 1}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:50: in test_brackets_split_into_their_own_words_are_found
+    assert bracketed_symbols(words) == expected
+E   AssertionError: assert {} == {'【】': {'FB3': 1}}
+E     
+E     Right contains 1 more item:
+E     {'【】': {'FB3': 1}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words1-expected1]" time="0.001"><failure message="AssertionError: assert {} == {'【】': {'FG4B': 1}}&#10;  &#10;  Right contains 1 more item:&#10;  {'【】': {'FG4B': 1}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:50: in test_brackets_split_into_their_own_words_are_found
+    assert bracketed_symbols(words) == expected
+E   AssertionError: assert {} == {'【】': {'FG4B': 1}}
+E     
+E     Right contains 1 more item:
+E     {'【】': {'FG4B': 1}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words2-expected2]" time="0.001"><failure message="AssertionError: assert {} == {'≪≫': {'FG1B': 1}}&#10;  &#10;  Right contains 1 more item:&#10;  {'≪≫': {'FG1B': 1}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:50: in test_brackets_split_into_their_own_words_are_found
+    assert bracketed_symbols(words) == expected
+E   AssertionError: assert {} == {'≪≫': {'FG1B': 1}}
+E     
+E     Right contains 1 more item:
+E     {'≪≫': {'FG1B': 1}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words3-expected3]" time="0.001"><failure message="AssertionError: assert {} == {'&lt;&gt;': {'B1A': 1}}&#10;  &#10;  Right contains 1 more item:&#10;  {'&lt;&gt;': {'B1A': 1}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:50: in test_brackets_split_into_their_own_words_are_found
+    assert bracketed_symbols(words) == expected
+E   AssertionError: assert {} == {'&lt;&gt;': {'B1A': 1}}
+E     
+E     Right contains 1 more item:
+E     {'&lt;&gt;': {'B1A': 1}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words4-expected4]" time="0.001"><failure message="AssertionError: assert {} == {'≪≫': {'FG3A': 1}}&#10;  &#10;  Right contains 1 more item:&#10;  {'≪≫': {'FG3A': 1}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:50: in test_brackets_split_into_their_own_words_are_found
+    assert bracketed_symbols(words) == expected
+E   AssertionError: assert {} == {'≪≫': {'FG3A': 1}}
+E     
+E     Right contains 1 more item:
+E     {'≪≫': {'FG3A': 1}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words5-expected5]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_brackets_split_into_their_own_words_are_found[words6-expected6]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_closing_and_opening_merged_between_two_vertical_labels" time="0.001"><failure message="AssertionError: assert {} == {'&lt;&gt;': {'b50': 2}}&#10;  &#10;  Right contains 1 more item:&#10;  {'&lt;&gt;': {'b50': 2}}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:59: in test_closing_and_opening_merged_between_two_vertical_labels
+    assert bracketed_symbols(words) == {"&lt;&gt;": {"b50": 2}}
+E   AssertionError: assert {} == {'&lt;&gt;': {'b50': 2}}
+E     
+E     Right contains 1 more item:
+E     {'&lt;&gt;': {'b50': 2}}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_unpaired_far_mismatched_or_non_beam_brackets_are_not_counted[words0]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_unpaired_far_mismatched_or_non_beam_brackets_are_not_counted[words1]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_unpaired_far_mismatched_or_non_beam_brackets_are_not_counted[words2]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_unpaired_far_mismatched_or_non_beam_brackets_are_not_counted[words3]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_unpaired_far_mismatched_or_non_beam_brackets_are_not_counted[words4]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_label_position_is_the_centre_of_the_symbol_word" time="0.001"><failure message="ValueError: not enough values to unpack (expected 1, got 0)">tests/test_beam_top_notes.py:77: in test_label_position_is_the_centre_of_the_symbol_word
+    (label,) = bracketed_labels(vertical(0.50, 0.50, "FG4B"))
+E   ValueError: not enough values to unpack (expected 1, got 0)</failure></testcase><testcase classname="tests.test_beam_top_notes" name="test_foundation_notes_written_from_the_ground_level" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_written_differently_from_gifu_are_read[lines0-expected0]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_written_differently_from_gifu_are_read[lines1-expected1]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_written_differently_from_gifu_are_read[lines2-expected2]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_that_cannot_be_read_as_numbers_are_kept_as_text[lines0-bracket_texts-&lt;&gt;]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_that_cannot_be_read_as_numbers_are_kept_as_text[lines1-unparsed-None]" time="0.001" /><testcase classname="tests.test_beam_top_notes" name="test_notes_that_cannot_be_read_as_numbers_are_kept_as_text[lines2-unparsed-None]" time="0.000" /><testcase classname="tests.test_beam_top_notes" name="test_notes_that_cannot_be_read_as_numbers_are_kept_as_text[lines3-unparsed-None]" time="0.000" /><testcase classname="tests.test_beam_top_notes" name="test_notes_that_cannot_be_read_as_numbers_are_kept_as_text[lines4-default-None]" time="0.000" /><testcase classname="tests.test_beam_top_notes" name="test_steel_beam_tops_are_not_reported_as_unread" time="0.000" /><testcase classname="tests.test_beam_top_notes" name="test_datum_that_cannot_be_resolved_is_none" time="0.000" /><testcase classname="tests.test_beam_top_notes" name="test_the_import_uses_the_same_bracket_reading" time="0.017"><failure message="AssertionError: assert {'FG1': 'FG1'...FG4B': 'FG4B'} == {'FG1': 'FG1'...4B': '【FG4B】'}&#10;  &#10;  Omitting 1 identical items, use -vv to show&#10;  Differing items:&#10;  {'FG4B': 'FG4B'} != {'FG4B': '【FG4B】'}&#10;  {'FG1B': 'FG1B'} != {'FG1B': '≪FG1B≫'}&#10;  Use -v to get more diff">tests/test_beam_top_notes.py:159: in test_the_import_uses_the_same_bracket_reading
+    assert {label.symbol: label.text for label in labels} == {"FG4B": "【FG4B】", "FG1B": "≪FG1B≫", "FG1": "FG1"}
+E   AssertionError: assert {'FG1': 'FG1'...FG4B': 'FG4B'} == {'FG1': 'FG1'...4B': '【FG4B】'}
+E     
+E     Omitting 1 identical items, use -vv to show
+E     Differing items:
+E     {'FG4B': 'FG4B'} != {'FG4B': '【FG4B】'}
+E     {'FG1B': 'FG1B'} != {'FG1B': '≪FG1B≫'}
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_bracketed_foundation_beams_are_fixed_to_the_ground_based_rule" time="0.001"><failure message="AssertionError: assert set() == {'fix'}&#10;  &#10;  Extra items in the right set:&#10;  'fix'&#10;  Use -v to get more diff">tests/test_watch_beam_tops.py:71: in test_bracketed_foundation_beams_are_fixed_to_the_ground_based_rule
+    assert set(rows) == {"fix"}
+E   AssertionError: assert set() == {'fix'}
+E     
+E     Extra items in the right set:
+E     'fix'
+E     Use -v to get more diff</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_same_symbol_with_and_without_brackets_is_matched_one_by_one" time="0.001"><failure message="ValueError: not enough values to unpack (expected 1, got 0)">tests/test_watch_beam_tops.py:87: in test_same_symbol_with_and_without_brackets_is_matched_one_by_one
+    (row,) = found
+E   ValueError: not enough values to unpack (expected 1, got 0)</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_water_slope_brackets_are_asked_unless_a_person_set_the_top" time="0.001"><failure message="ValueError: not enough values to unpack (expected 1, got 0)">tests/test_watch_beam_tops.py:98: in test_water_slope_brackets_are_asked_unless_a_person_set_the_top
+    (row,) = found
+E   ValueError: not enough values to unpack (expected 1, got 0)</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_member_without_a_label_position_is_asked_when_its_symbol_has_brackets" time="0.001"><failure message="ValueError: not enough values to unpack (expected 1, got 0)">tests/test_watch_beam_tops.py:106: in test_member_without_a_label_position_is_asked_when_its_symbol_has_brackets
+    (row,) = found
+E   ValueError: not enough values to unpack (expected 1, got 0)</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_unread_note_asks_only_for_beams_left_at_the_default_height" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines0-G1-()-f-1-expected0]" time="0.001"><failure message="assert -0.5 == -0.8 ± 8.0e-07&#10;  &#10;  comparison failed&#10;  Obtained: -0.5&#10;  Expected: -0.8 ± 8.0e-07">tests/test_watch_beam_tops.py:143: in test_notes_written_differently_never_leave_a_default_height_silently
+    assert row.fix["members"][0]["to_m"] == pytest.approx(expected[1])
+E   assert -0.5 == -0.8 ± 8.0e-07
+E     
+E     comparison failed
+E     Obtained: -0.5
+E     Expected: -0.8 ± 8.0e-07</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines1-G2-\u3014\u3015-f-1-expected1]" time="0.001"><failure message="assert -0.05 == -0.3 ± 3.0e-07&#10;  &#10;  comparison failed&#10;  Obtained: -0.05&#10;  Expected: -0.3 ± 3.0e-07">tests/test_watch_beam_tops.py:143: in test_notes_written_differently_never_leave_a_default_height_silently
+    assert row.fix["members"][0]["to_m"] == pytest.approx(expected[1])
+E   assert -0.05 == -0.3 ± 3.0e-07
+E     
+E     comparison failed
+E     Obtained: -0.05
+E     Expected: -0.3 ± 3.0e-07</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines2-G3-None-f-1-expected2]" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines3-cb150a-None-f-2-expected3]" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines4-FG2-None-f-base-expected4]" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines5-G4-None-f-1-expected5]" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_notes_written_differently_never_leave_a_default_height_silently[lines6-G5-&lt;&gt;-f-1-expected6]" time="0.001"><failure message="ValueError: not enough values to unpack (expected 1, got 0)">tests/test_watch_beam_tops.py:140: in test_notes_written_differently_never_leave_a_default_height_silently
+    (row,) = found
+E   ValueError: not enough values to unpack (expected 1, got 0)</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_fixed_beams_and_beams_without_rules_raise_nothing" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_bracketed_labels_without_members_are_left_to_the_unplaced_labels_watch" time="0.002"><failure message="AssertionError: assert '部材の無い括弧つきの符号 1 か所' in '梁 1 本・注記の決まりどおり（または決まりの無い梁）'">tests/test_watch_beam_tops.py:160: in test_bracketed_labels_without_members_are_left_to_the_unplaced_labels_watch
+    assert "部材の無い括弧つきの符号 1 か所" in checks[0]["detail"]
+E   AssertionError: assert '部材の無い括弧つきの符号 1 か所' in '梁 1 本・注記の決まりどおり（または決まりの無い梁）'</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_unread_drawings_and_text_less_pages_are_reported_as_not_checked" time="0.000" /><testcase classname="tests.test_watch_beam_tops" name="test_fingerprint_changes_when_the_member_or_the_rule_changes" time="0.001"><failure message="IndexError: list index out of range">tests/test_watch_beam_tops.py:176: in test_fingerprint_changes_when_the_member_or_the_rule_changes
+    first = run(base, [beam("FG4B", at1)])[0][0].fingerprint
+E   IndexError: list index out of range</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_a_top_set_by_a_person_is_not_proposed_for_fixing" time="0.001"><failure message="AssertionError: assert ([] == []&#10;  &#10;  Use -v to get more diff and '人が入れた天端が注記と違う梁 1 本' in '梁 1 本・注記の決まりどおり（または決まりの無い梁）')">tests/test_watch_beam_tops.py:187: in test_a_top_set_by_a_person_is_not_proposed_for_fixing
+    assert found == [] and "人が入れた天端が注記と違う梁 1 本" in checks[0]["detail"]
+E   AssertionError: assert ([] == []
+E     
+E     Use -v to get more diff and '人が入れた天端が注記と違う梁 1 本' in '梁 1 本・注記の決まりどおり（または決まりの無い梁）')</failure></testcase><testcase classname="tests.test_watch_beam_tops" name="test_bracket_read_by_the_import_is_used_when_the_page_record_has_no_match" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_pages_whose_bracket_record_was_cut_ask_instead_of_applying_the_default" time="0.001" /><testcase classname="tests.test_watch_beam_tops" name="test_named_rule_applies_to_a_member_without_a_label_position" time="0.002" /><testcase classname="tests.test_watch_fixes_api" name="test_find_answer_fix_and_undo" time="0.871"><failure message="AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_watch_fixes_api.py:95: in test_find_answer_fix_and_undo
+    row = _fix_row(await _watch(client, project, auth_cookies))
+tests/test_watch_fixes_api.py:84: in _fix_row
+    assert len(rows) == 1, data["suspicions"]
+E   AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_undo_is_refused_when_a_person_changed_the_member_after_the_fix" time="0.749"><failure message="AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_watch_fixes_api.py:144: in test_undo_is_refused_when_a_person_changed_the_member_after_the_fix
+    row = _fix_row(await _watch(client, project, auth_cookies))
+tests/test_watch_fixes_api.py:84: in _fix_row
+    assert len(rows) == 1, data["suspicions"]
+E   AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_stale_or_unknown_suspicions_and_approved_projects_are_refused" time="0.669"><failure message="AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_watch_fixes_api.py:166: in test_stale_or_unknown_suspicions_and_approved_projects_are_refused
+    row = _fix_row(await _watch(client, project, auth_cookies))
+tests/test_watch_fixes_api.py:84: in _fix_row
+    assert len(rows) == 1, data["suspicions"]
+E   AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_undo_restores_the_height_of_a_member_that_had_no_adopted_height" time="0.667"><failure message="AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}, {'answer': None, 'chosen': 'as_is', 'condition': None, 'convention': None, ...}]&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_watch_fixes_api.py:194: in test_undo_restores_the_height_of_a_member_that_had_no_adopted_height
+    row = _fix_row(await _watch(client, project, auth_cookies))
+tests/test_watch_fixes_api.py:84: in _fix_row
+    assert len(rows) == 1, data["suspicions"]
+E   AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}, {'answer': None, 'chosen': 'as_is', 'condition': None, 'convention': None, ...}]
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase><testcase classname="tests.test_watch_fixes_api" name="test_undone_members_are_confirmed_again_in_the_reading_review" time="0.847"><failure message="AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]&#10;assert 0 == 1&#10; +  where 0 = len([])">tests/test_watch_fixes_api.py:221: in test_undone_members_are_confirmed_again_in_the_reading_review
+    row = _fix_row(await _watch(client, other, auth_cookies))
+tests/test_watch_fixes_api.py:84: in _fix_row
+    assert len(rows) == 1, data["suspicions"]
+E   AssertionError: [{'answer': None, 'chosen': None, 'condition': None, 'convention': None, ...}, {'answer': None, 'chosen': None, 'condition': None, 'convention': 14, ...}]
+E   assert 0 == 1
+E    +  where 0 = len([])</failure></testcase></testsuite></testsuites>

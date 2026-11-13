@@ -1,0 +1,37 @@
+{
+ "started_at_utc": "2026-11-13T03:03:01.197661+00:00",
+ "label": "brackettops",
+ "git_head": "069eb7b6872120984e62bf8e5741152b0f405818",
+ "git_branch": "fix/bracket-tops",
+ "git_dirty": [],
+ "image_id": "sha256:3d02d0ff1d2142a2bf3fbc1fcb6e23d225b37b1224023d39edefeb43af213906",
+ "source_tree_sha256": "73df23280b69d39d9efb37cfb6f1216c5df858991e396ccb1469103de3bd884a",
+ "conventions_doc_sha256": "be7fa00dd07a1a0cfdaf7b585d42c4f1cf4034949eff42fae2cb000ad354fa2d",
+ "steps": [],
+ "env_names": [
+  "DATABASE_URL",
+  "JWT_SECRET_KEY",
+  "DEBUG",
+  "GEMINI_API_KEY",
+  "REDIS_URL"
+ ],
+ "exit_code": 0,
+ "seconds": 2932.9,
+ "alembic_ran": true,
+ "summary_line": "========== 5570 passed, 18 skipped, 2 warnings in 2955.81s (0:49:15) ===========",
+ "test_suites": [
+  {
+   "name": "pytest",
+   "errors": "0",
+   "failures": "0",
+   "skipped": "18",
+   "tests": "5588",
+   "time": "2955.679",
+   "timestamp": "2026-11-13T03:03:30.874852+00:00",
+   "hostname": "3ebf09f3945e"
+  }
+ ],
+ "source_unchanged_in_worktree": true,
+ "cleaned": true,
+ "finished_at_utc": "2026-11-13T03:53:08.179807+00:00"
+}
