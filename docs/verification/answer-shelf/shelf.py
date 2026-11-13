@@ -122,6 +122,8 @@ HC = load_module("shelf_handcalc", CONDITION1 / "handcalc_general.py")
 # 括弧つきの梁の符号を製品のコードを使わずに数える（2026-11-13・括弧つきの梁）
 BC = load_module("shelf_brackets", HERE / "bracket_check.py")
 SH = load_module("shelf_slab_hatch", HERE / "slab_hatch_check.py")
+# 1 階の床の区画を製品のコードを使わずに数える（2026-11-13・1 階の床の段）
+FB = load_module("shelf_floor_bays", HERE / "floor_bays_check.py")
 HC_SHA256 = hashlib.sha256((CONDITION1 / "handcalc_general.py").read_bytes()).hexdigest()
 E.PREFIX = "fwshelf-"
 E.NET = E.PREFIX + "net"
@@ -525,6 +527,57 @@ select json_build_object(
 """
 
 
+FLOOR_BAYS_SQL = """
+select json_build_object(
+  'members', coalesce((select json_agg(json_build_object(
+      'id', m.id::text, 'floor_id', m.floor_id::text, 'type', m.type::text, 'name', m.name, 'width', m.width,
+      'depth', m.depth, 'height', m.height, 'pos_x', m.pos_x, 'pos_y', m.pos_y, 'pos_z', m.pos_z,
+      'made', m.properties -> 'watch_fill' ->> 'part', 'adopted', coalesce(m.formwork_area_sfcgal, m.formwork_area)))
+    from members m join floors f on f.id = m.floor_id
+    where f.project_id = '{pid}' and coalesce(m.is_deleted, false) = false), '[]'::json),
+  'floors', coalesce((select json_agg(json_build_object('id', id::text, 'name', name, 'elevation', elevation))
+    from floors where project_id = '{pid}'), '[]'::json))
+"""
+
+
+def floor_bays_compare(case, pid):
+    """1 階の床（2026-11-13・1 階の床の段）: 製品のコードを使わない区画の数え（floor_bays_check・梁・柱の外形を升目に塗る）と、
+    製品の 1 階の床板（見張りの答えで作った床板を含む）を区画ごとに比べる。区画の広さ（梁の面から面）と、区画を製品の
+    床板が覆う割合。覆われていない区画（穴）は位置と広さを非公開の詳細に残す"""
+    floor_name = (case.get("floor_bays") or {}).get("floor")
+    data = json.loads(E.psql(FLOOR_BAYS_SQL.format(pid=pid)) or "{}")
+    members, floors = data.get("members") or [], data.get("floors") or []
+    base = [m for m in members if m.get("made") != "slab"]          # 区画は、見張りで作った床板を除いた形で数える
+    result = FB.floor_bays(base, floors, floor_name)
+    if result.get("error"):
+        return {"error": result["error"]}
+    target = next((f for f in floors if f["name"] == floor_name), None)
+    slabs = [m for m in members if m.get("type") in ("SLB", "SLA") and target and m.get("floor_id") == target["id"]]
+
+    def rect(m):
+        w, d = float(m["width"] or 0), float(m["depth"] or 0)
+        return (float(m["pos_x"]) - w / 2, float(m["pos_y"]) - d / 2, float(m["pos_x"]) + w / 2, float(m["pos_y"]) + d / 2)
+
+    rects = [rect(m) for m in slabs if m.get("width") and m.get("depth")]
+    holes, covered_total = [], 0.0
+    for region in result["regions"]:
+        x0, y0, x1, y1 = region["bbox"]
+        box_area = max((x1 - x0) * (y1 - y0), 1e-9)
+        cover = sum(max(0.0, min(x1, r[2]) - max(x0, r[0])) * max(0.0, min(y1, r[3]) - max(y0, r[1])) for r in rects)
+        share = min(cover / box_area, 1.0)
+        covered_total += region["area"] * share
+        if share < 0.5:
+            holes.append(dict(area=region["area"], bbox=region["bbox"], share=round(share, 3)))
+    made = [m for m in slabs if m.get("made") == "slab"]
+    return dict(floor=floor_name, step_m=result["step_m"], regions=len(result["regions"]), expected_m2=result["total"],
+                covered_m2=round(covered_total, 2), holes=len(holes), hole_m2=round(sum(h["area"] for h in holes), 2),
+                product_slabs=len(slabs), made_slabs=len(made),
+                made_plan_m2=round(sum(float(m["width"]) * float(m["depth"]) for m in made), 2),
+                made_adopted_m2=round(sum(float(m["adopted"] or 0) for m in made), 2),
+                upstands=sum(1 for m in members if m.get("made") == "upstand"),
+                detail=sorted(holes, key=lambda h: -h["area"])[:200])
+
+
 def slab_hatch_compare(case, pid):
     """床板の天端: 伏図の凡例の網掛け（製品のコードを使わない読み・slab_hatch_check）と、製品の床板の天端を床板ごとに比べる
     （2026-11-13・反省の台帳 12）。床板の中心を、同じ頁の梁の符号の文字の位置と梁の中心から求めた 1 次の変換で頁に写す"""
@@ -838,6 +891,8 @@ def run_case(meta, case, fast, commit, stamp, note):
                 record["words"] = read_words(url, token, pid)
             record["brackets"] = bracket_compare(case, pid)
             record["slab_hatch"] = slab_hatch_compare(case, pid)
+        if case.get("floor_bays"):
+            record["floor_bays"] = floor_bays_compare(case, pid)
         flagged = self_flagged(url, token, pid, answer)
         adopted = {r["id"]: r["adopted"] for r in rows}
         previous, detail["changed"] = compare_previous(case, stamp, commit, digest, adopted, members, answer)
@@ -897,6 +952,8 @@ def public_summary(record):
     if record.get("brackets"):
         out["brackets"] = {k: record["brackets"][k] for k in ("drawings", "pages_with_brackets", "pages_differ",
                                                               "pages_unbalanced")}
+    if record.get("floor_bays"):
+        out["floor_bays"] = {k: v for k, v in record["floor_bays"].items() if k != "detail"}
     if record.get("slab_hatch"):
         out["slab_hatch"] = {"mismatches": record["slab_hatch"]["mismatches"],
                              "pages": [{k: p.get(k) for k in ("page", "floor", "slabs", "by_value", "mismatch", "outside",
@@ -951,6 +1008,12 @@ def print_table(records):
             b = r["brackets"]
             print(f"    括弧つきの梁の符号（製品と別の数え方）: 図面 {b['drawings']} 件・括弧のある頁 {b['pages_with_brackets']}・"
                   f"数の違う頁 {b['pages_differ']}・閉じ括弧の字が余る頁 {b['pages_unbalanced']}")
+        if r.get("floor_bays") and not r["floor_bays"].get("error"):
+            fb = r["floor_bays"]
+            print(f"    {fb['floor']} の床の区画（製品と別の数え方）: 区画 {fb['regions']}・広さ {fb['expected_m2']:,.1f}㎡（梁の面から面）・"
+                  f"製品の床板が覆う {fb['covered_m2']:,.1f}㎡・覆われていない区画 {fb['holes']}（{fb['hole_m2']:,.1f}㎡）・"
+                  f"見張りで作った床板 {fb['made_slabs']} 枚（芯から芯 {fb['made_plan_m2']:,.1f}㎡・採用 {fb['made_adopted_m2']:,.1f}㎡）・"
+                  f"増打ち {fb['upstands']} 本")
         if answer:
             parts = []
             for c in answer["classes"]:

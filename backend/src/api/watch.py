@@ -369,7 +369,6 @@ async def _create_fix(db: AsyncSession, background_tasks: BackgroundTasks, proje
             m_in = MemberCreate(
                 type=item["type"], name=item["name"], width=round(x1 - x0, 4), depth=round(y1 - y0, 4), height=height,
                 pos_x=round((x0 + x1) / 2, 4), pos_y=round((y0 + y1) / 2, 4), pos_z=round(top - height / 2, 4),
-                geometry=item.get("outline"),
                 properties={"input_review": {"basis": "design", "note": note[:MAX_NOTE_LENGTH], "level_datum": "floor",
                                              "level_value_m": top, "level_reference": "top",
                                              "dimensions_checked": False, "position_checked": False},

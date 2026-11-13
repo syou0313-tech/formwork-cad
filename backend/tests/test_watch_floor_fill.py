@@ -113,10 +113,11 @@ def test_existing_slabs_are_cut_out_and_mostly_covered_bays_are_skipped():
         dict(id="fs", floor_id="基礎", type="SLB", name="FS65", width=18.0, depth=6.0, height=0.65, pos_x=9.0, pos_y=3.0,
              pos_z=-0.325)]
     found, checks, _filled = run(rows)
-    items = {item["x0"]: item for item in keyed(found)["floor_fill:0.000"].fix["create"]}
-    assert set(items) == {0.0, 12.0}                                     # 6〜12 はほぼ埋まる・耐圧スラブは数えない
-    assert abs(items[0.0]["area"] - 32.0) < 1e-6 and items[0.0]["outline"].startswith("POLYGON")   # 穴のある輪郭
-    assert items[12.0]["outline"] is None and items[12.0]["area"] == 36.0
+    create = keyed(found)["floor_fill:0.000"].fix["create"]
+    first = [item for item in create if item["x1"] <= 6.0]
+    assert len(first) == 4 and abs(sum(item["area"] for item in first) - 32.0) < 1e-6   # ピットを抜いた 4 つの長方形
+    assert all(not (item["x0"] < 4.0 and item["x1"] > 2.0 and item["y0"] < 4.0 and item["y1"] > 2.0) for item in first)
+    assert [item["area"] for item in create if item["x0"] >= 12.0] == [36.0]           # 6〜12 はほぼ埋まる・耐圧スラブは数えない
     assert "ほぼ埋まる区画 1" in checks[0]["detail"] and "外形を抜いて作る区画 1" in checks[0]["detail"]
 
 

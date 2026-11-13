@@ -84,6 +84,25 @@ def _segments(lines: list[Box], columns: list[Box]):
     return out
 
 
+MIN_PIECE_M = 0.05          # 長方形に分けた時、これより細い切れ端は作らない
+
+
+def _subtract(base: tuple[float, float, float, float], cuts: list[tuple[float, float, float, float]]
+              ) -> list[tuple[float, float, float, float]]:
+    """長方形から長方形の集まりを抜いた残りを、重ならない長方形の並びで返す（細い切れ端は捨てる）"""
+    pieces = [base]
+    for cx0, cy0, cx1, cy1 in cuts:
+        out = []
+        for x0, y0, x1, y1 in pieces:
+            if cx0 >= x1 or cx1 <= x0 or cy0 >= y1 or cy1 <= y0:
+                out.append((x0, y0, x1, y1))
+                continue
+            ix0, iy0, ix1, iy1 = max(x0, cx0), max(y0, cy0), min(x1, cx1), min(y1, cy1)
+            out += [(x0, y0, ix0, y1), (ix1, y0, x1, y1), (ix0, y0, ix1, iy0), (ix0, iy1, ix1, y1)]
+        pieces = [p for p in out if p[2] - p[0] >= MIN_PIECE_M and p[3] - p[1] >= MIN_PIECE_M]
+    return pieces
+
+
 def _invert(coef: list[list[float]]):
     """平面 → 頁の割合の 1 次の変換の逆（頁の割合 → 平面）。解けなければ None"""
     a, b, c = coef[0]
@@ -258,27 +277,23 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
                 if datum_abs is not None and _number(row.get("offset_m")) is not None:
                     values[row.get("pattern")] = (str(row.get("text")), round(datum_abs + float(row["offset_m"]) - own, 4))
             legend_pages.append((coef, legend, cell_codes(legend["grid"]), values))
-        from shapely.geometry import box as rect
-        from shapely.ops import unary_union
-
-        taken = unary_union([rect(s.x0, s.y0, s.x1, s.y1) for s in existing]) if existing else None
         candidates, skipped_overlap, skipped_small, trimmed = [], 0, 0, 0
         for bay in bays:
             area = (bay.x1 - bay.x0) * (bay.y1 - bay.y0)
             if area < MIN_BAY_M2:
                 skipped_small += 1
                 continue
-            # 今ある床板の外形は抜いて作る（二重に作らない）。区画のほとんどが今ある床板なら作らない
-            shape = rect(bay.x0, bay.y0, bay.x1, bay.y1)
-            if taken is not None and shape.intersects(taken):
-                rest = shape.difference(taken)
-                if rest.is_empty or rest.area < max(MIN_BAY_M2, OVERLAP_SKIP * area):
+            # 今ある床板の外形は抜いて作る（二重に作らない）。穴の輪郭でなく長方形に分ける（部材は長方形のまま・
+            # 製品のコードを使わない手計算と同じ形）。区画のほとんどが今ある床板なら作らない
+            parts = _subtract((bay.x0, bay.y0, bay.x1, bay.y1),
+                              [(s.x0, s.y0, s.x1, s.y1) for s in existing
+                               if s.x0 < bay.x1 and s.x1 > bay.x0 and s.y0 < bay.y1 and s.y1 > bay.y0])
+            rest = sum((p[2] - p[0]) * (p[3] - p[1]) for p in parts)
+            if rest < area - 1e-6:
+                if rest < max(MIN_BAY_M2, OVERLAP_SKIP * area):
                     skipped_overlap += 1
                     continue
                 trimmed += 1
-                parts = [p for p in (getattr(rest, "geoms", None) or [rest]) if p.area >= MIN_BAY_M2]
-            else:
-                parts = [shape]
             cues = sorted({key for key, px, py in cue_points
                            if bay.x0 - CUE_REACH_M <= px <= bay.x1 + CUE_REACH_M
                            and bay.y0 - CUE_REACH_M <= py <= bay.y1 + CUE_REACH_M})
@@ -291,13 +306,11 @@ def floor_fill(members: list[dict], floors: list[dict], boxes: list[Box], measur
                 if state == "clear" and NAMES.get(code) in values:
                     top_from, top = values[NAMES[code]]
                     break
-            for index, part in enumerate(parts):
-                x0, y0, x1, y1 = part.bounds
-                outline = None if abs(part.area - (x1 - x0) * (y1 - y0)) < 1e-6 else part.wkt
+            for index, (x0, y0, x1, y1) in enumerate(parts):
                 candidates.append({
                     "key": bay_key(level, bay.x0, bay.y0, bay.x1, bay.y1) + (f":{index}" if len(parts) > 1 else ""),
                     "x0": round(x0, 4), "y0": round(y0, 4), "x1": round(x1, 4), "y1": round(y1, 4),
-                    "area": round(part.area, 2), "top_m": top, "top_from": top_from, "cues": cues, "outline": outline})
+                    "area": round((x1 - x0) * (y1 - y0), 2), "top_m": top, "top_from": top_from, "cues": cues})
         legend_text = "・".join(sorted({c["top_from"] for c in candidates if c["top_from"]}))
         thickness_text = f"符号表の {symbol} {round(thickness * 1000)}mm" if symbol and thickness else "読めない（直す時に入れる）"
         detail = (f"区画 {len(candidates)}（{sum(c['area'] for c in candidates):,.1f}㎡・芯から芯）"
@@ -347,7 +360,7 @@ def _bay_suspicion(level: float, floor_id: str | None, floor_name: str, target: 
     recommended = "fix" if (not cue and thickness is not None and not cue_unplaced) else None
     plan = [{"key": c["key"], "part": "slab", "floor_id": floor_id, "type": "SLB", "name": symbol or "床板",
              "x0": c["x0"], "y0": c["y0"], "x1": c["x1"], "y1": c["y1"], "area": c["area"], "top_m": c["top_m"],
-             "outline": c.get("outline"),
+
              "thickness": thickness, "cues": [FLOOR_CUE_LABELS.get(k, k) for k in c["cues"]],
              "because": f"床の候補の答え（{'手がかりの近くの区画' if cue else '基礎梁で閉じた区画'}）"}
             for c in sorted(group, key=lambda c: c["key"])]
