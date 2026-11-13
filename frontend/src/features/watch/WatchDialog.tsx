@@ -31,9 +31,9 @@ export const FIXED = (count: number, unit = '本') =>
 export const UNDONE = (count: number, unit = '本') => `直した ${count} ${unit}を元に戻しました。要再計算です`;
 /** 「その他の値」で入れられる天端（階の床から mm・サーバーの範囲と同じ ±10m） */
 export const VALUE_LIMIT_MM = 10000;
-/** 直す部材の数え方（床板の天端の質問は「枚」・梁は「本」） */
+/** 直す部材の数え方（床板の質問＝梁と床板の上下・床板の天端の凡例は「枚」・梁は「本」） */
 export function unitOf(key: string | null | undefined): string {
-    return key?.startsWith('slab_tops:') ? '枚' : '本';
+    return key?.startsWith('slab_tops:') || key?.startsWith('slab_legend:') ? '枚' : '本';
 }
 export const NOTHING_FIXED = '直す部材はありませんでした（ほかの操作で、もう直っていました）';
 export const NOTHING_UNDONE = '部材はもう直す前の値でした（直した記録だけ取り消しました）';

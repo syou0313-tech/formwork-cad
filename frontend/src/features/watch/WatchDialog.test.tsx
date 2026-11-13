@@ -35,7 +35,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime } from './WatchDialog';
+import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime, unitOf } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -284,6 +284,13 @@ describe('見落としの疑いの画面', () => {
         expect(mocks.answer).not.toHaveBeenCalled();
         expect(within(await screen.findByTestId('watch-fixes')).getByRole('button', { name: '取り消す（1 枚を元に戻す）' }))
             .toBeTruthy();
+    });
+
+    it('数え方: 床板の質問（梁と床板の上下・床板の天端の凡例）は「枚」・梁は「本」', () => {
+        expect(unitOf('slab_tops:region:f2:b1')).toBe('枚');
+        expect(unitOf('slab_legend:fix:d1:39:2FL-10')).toBe('枚');
+        expect(unitOf('beam_tops:fix:d1:37')).toBe('本');
+        expect(unitOf(null)).toBe('本');
     });
 
     it('直した記録の時刻は日本の時刻で出す（サーバーは世界標準時で残す）', () => {

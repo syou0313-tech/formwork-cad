@@ -21,6 +21,7 @@ from .fixes import summaries as fix_summaries
 from .floor_coverage import floor_coverage, measure_levels
 from .import_discards import discard_findings, saved_entries
 from .position_drift import gap_contacts_check, position_drift
+from .slab_legend import slab_legend
 from .slab_tops import slab_tops
 
 _MEMBERS = text("""
@@ -143,11 +144,16 @@ async def run_watches(db: AsyncSession, project) -> dict[str, Any]:
         # 梁の天端（2026-11-13・括弧つきの梁）: 伏図の注記の決まりと部材の天端を頁ごとに比べる（直す・聞く）。
         # 直すと床板を受けなくなる梁があれば、その数を出して推奨を外す（反省の台帳 12）
         tops, top_checks = beam_tops(drawings, records, members, floors, unread, boxes)
+        # 床板の天端の凡例（2026-11-13・案 B）: 凡例の値と違う床板を「頁 × 凡例の値」で聞く。凡例が答えを持つ床板は
+        # 次の「梁と床板の上下」から外す（二重に聞かない）
+        legend_found, legend_checks, legend_slabs = slab_legend(drawings, records, members, floors, boxes)
         # 梁と床板の上下（2026-11-13・反省の台帳 12）: 梁がすべて下に離れた床板の区画を聞いて直す
-        slab_found, slab_checks = slab_tops(boxes, members, floors)
-        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops + slab_found,
+        slab_found, slab_checks = slab_tops(boxes, members, floors, legend_slabs)
+        result = summarize(coverage + found + set_found + expected + drift + fallback + links + tops + legend_found
+                           + slab_found,
                            coverage_checks + discard_checks + set_checks + expected_checks + drift_checks
-                           + fallback_checks + link_checks + top_checks + slab_checks + words_state["checks"],
+                           + fallback_checks + link_checks + top_checks + legend_checks + slab_checks
+                           + words_state["checks"],
                            settings, thresholds)
         result["words"] = {k: v for k, v in words_state.items() if k != "checks"}
         result["fixes"] = fix_summaries(settings)

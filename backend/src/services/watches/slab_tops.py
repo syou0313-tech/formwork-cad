@@ -165,14 +165,16 @@ def _symbols(items: list[dict]) -> str:
     return text + (f" ほか {len(ordered) - MAX_LISTED} 種類" if len(ordered) > MAX_LISTED else "")
 
 
-def slab_tops(boxes: list[Box], members: list[dict], floors: list[dict]) -> tuple[list[Suspicion], list[dict]]:
-    """梁と床板が上下に離れた区画の疑い（梁がすべて下の床板は直せる・一部の梁だけ下の床板は 1 枚ずつ）と確かめた項目"""
+def slab_tops(boxes: list[Box], members: list[dict], floors: list[dict],
+              answered_by_legend: set[str] | None = None) -> tuple[list[Suspicion], list[dict]]:
+    """梁と床板が上下に離れた区画の疑い（梁がすべて下の床板は直せる・一部の梁だけ下の床板は 1 枚ずつ）と確かめた項目。
+    answered_by_legend: 凡例が答えを持つ床板（図面の凡例で天端が決まる。床板の天端の凡例の見張りが聞く）は外す"""
     suspicions: list[Suspicion] = []
     checks: list[dict] = []
     by_id = {str(m["id"]): m for m in members}
     floor_by_id = {str(f["id"]): f for f in floors}
     elevation = {str(f["id"]): round(float(f.get("elevation") or 0.0), 3) for f in floors}
-    slabs = [b for b in boxes if b.type in SLAB_TYPES]
+    slabs = [b for b in boxes if b.type in SLAB_TYPES and b.id not in (answered_by_legend or set())]
     beams = [b for b in boxes if b.type in BEAM_TYPES]
     if not slabs or not beams:
         checks.append(dict(watch=KIND, label=LABEL, target="案件全体", result="skipped",

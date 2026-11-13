@@ -78,8 +78,10 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       ("test_beam_top_notes.py", "test_watch_beam_tops.py", "test_watch_fixes_api.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
     DrawingConvention(18, "床板の天端は区画の網掛けの凡例で描かれ（「スラブ天端は、下記による」の白・破線の斜線・実線の斜線）、文字の層だけでは読めない。梁の天端だけを注記で下げると、床板が元の高さで浮く", True,
-                      ("watches.slab_tops.slab_tops", "watches.slab_tops.after_moves", "watches.beam_tops.beam_tops"),
-                      ("test_watch_slab_tops.py", "test_watch_fixes_api.py"),
+                      ("watches.slab_tops.slab_tops", "watches.slab_tops.after_moves", "watches.beam_tops.beam_tops",
+                       "slab_legend.legend_rows", "slab_legend.read_page_hatch", "watches.slab_legend.slab_legend"),
+                      ("test_watch_slab_tops.py", "test_watch_fixes_api.py", "test_slab_legend_reading.py",
+                       "test_watch_slab_legend.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
 )
 

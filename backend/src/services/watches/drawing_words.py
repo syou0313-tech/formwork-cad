@@ -20,7 +20,7 @@ import unicodedata
 from typing import Any
 
 SETTING_WORDS = "drawing_words"
-WORDS_VERSION = 2
+WORDS_VERSION = 3   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
 MAX_LEVELS = 30
@@ -145,17 +145,54 @@ def document_words(content: bytes, page_count: int) -> dict[int, list[dict[str, 
 
 
 def read_drawing(content: bytes, page_count: int) -> dict[str, Any]:
-    """図面の全頁を読み、記録を作る（同期・処理担当の中で呼ぶ）。文字の層の無い頁は「読めない頁」"""
+    """図面の全頁を読み、記録を作る（同期・処理担当の中で呼ぶ）。文字の層の無い頁は「読めない頁」。
+    注記「スラブ天端は、下記による」のある頁だけ、網掛けの凡例と升目も読む（slab_legend。読めない頁は error に理由）"""
+    from src.services.slab_legend import legend_rows
+
     words_by_page = document_words(content, page_count)
     pages: dict[str, Any] = {}
     unreadable: list[int] = []
+    legends: dict[int, dict] = {}
     for page in range(1, int(page_count) + 1):
-        record = page_record(words_by_page.get(page))
+        words = words_by_page.get(page)
+        record = page_record(words)
         if record is None:
             unreadable.append(page)
-        elif record:
+            continue
+        if record:
             pages[str(page)] = record
+        legend = legend_rows(words)
+        if legend is not None:
+            legends[page] = legend
+    if legends:
+        for page, hatch in read_hatches(content, legends).items():
+            pages.setdefault(str(page), {})["slab_legend"] = hatch
     return {"pages": pages, "unreadable": unreadable}
+
+
+def read_hatches(content: bytes, legends: dict[int, dict]) -> dict[int, dict]:
+    """凡例のある頁の網掛けを 1 頁ずつ読む（図面は一時の場所に 1 回だけ書き出し、終われば片付ける）。
+    頁ごとの失敗は、その頁の error（取れない範囲）にして、ほかの頁は読み続ける"""
+    import tempfile
+    import time
+    from pathlib import Path
+
+    from src.services.slab_legend import read_page_hatch
+
+    out: dict[int, dict] = {}
+    with tempfile.TemporaryDirectory(prefix="cad-hatch-src-") as directory:
+        source = Path(directory) / "source.pdf"
+        source.write_bytes(content)
+        for page, legend in sorted(legends.items()):
+            started = time.monotonic()
+            try:
+                hatch = read_page_hatch(source, page, legend)
+            except Exception as exc:  # noqa: BLE001 — 1 頁の失敗で図面全体の手がかりを失わない（取れない範囲に残す）
+                hatch = {"heading": legend.get("heading"), "rows": legend.get("rows") or [],
+                         "error": f"網掛けを読めない（{type(exc).__name__}）"}
+            hatch["seconds"] = round(time.monotonic() - started, 2)
+            out[page] = hatch
+    return out
 
 
 def saved_words(settings: dict | None) -> dict[str, dict]:
