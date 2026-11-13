@@ -291,3 +291,57 @@ def test_upstands_have_no_inner_faces_between_the_two_halves():
                             and (abs(a["y1"] - b["y0"]) < 1e-6 or abs(b["y1"] - a["y0"]) < 1e-6))
             same_band = a["bottom_m"] < b["top_m"] - 1e-6 and b["bottom_m"] < a["top_m"] - 1e-6
             assert not (side_by_side and same_band and a["of"] == b["of"]), (a, b)
+
+
+def _lifted(gap):
+    """作った床板の下端を、基礎梁の天端（1FL-400）から gap だけ上に置いた形"""
+    rows = made_slabs(building())
+    for row in rows:
+        if str(row["id"]).startswith("made-"):
+            row["pos_z"] = -0.4 + gap + 0.075
+    return rows
+
+
+def test_slab_bottoms_beyond_the_contact_reach_are_asked_and_within_it_touch():
+    """「接する」の幅は計算と同じ（CONTACT_REACH_M・2.25mm）。2mm は接する（計算が面積によらず引く・聞かない）、
+    10mm は聞く（2026-11-14 のレビュー: 20mm にしていて、2.25〜20mm 離れる床板の底を黙って型枠に数えていた）"""
+    found, _checks, _filled = run(_lifted(0.002))
+    assert "floor_fill:relation:0.000" not in keyed(found)
+    found, _checks, _filled = run(_lifted(0.010))
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    assert "0.01m" in relation.title
+    assert relation.fix["create"] and all(abs(p["top_m"] - p["bottom_m"] - 0.010) < 1e-6 for p in relation.fix["create"])
+
+
+def test_slab_bottoms_within_the_contact_reach_share_one_layer_and_leave_no_gap():
+    """下端が 2mm 違う 2 枚は 1 つの高さ（高い方）にまとめ、3mm 違えば 3mm の層を作る。どちらも、床板の下端と下の
+    増打ちの天端の間に、計算が接すると見ない すき間を残さない（2026-11-14 のレビュー: 5mm 以下の層を飛ばして高さ
+    だけ進めていた）"""
+    for step, expected in ((0.002, [(0.0, 0.242, 0.6)]), (0.003, [(0.0, 0.24, 0.6), (0.24, 0.243, 0.3)])):
+        rows = made_slabs(building())
+        for row in rows:
+            if row["id"] == "made-1":
+                row["pos_z"] = -0.085 + step                       # made-1 の下端が step だけ高い
+        found, _checks, _filled = run(rows)
+        create = keyed(found)["floor_fill:relation:0.000"].fix["create"]
+        middle = sorted((round(p["bottom_m"], 3), round(p["top_m"], 3), round(p["x1"] - p["x0"], 2))
+                        for p in create if p["of"] == "FY-1")
+        assert middle == expected, (step, middle)
+
+
+def test_relation_question_counts_crossings_and_stacked_layers_once():
+    """質問の文の平面と体積は、交差する基礎梁の上の四角と、重なる高さの層を 1 回で数える。離れる高さは床板の下端と
+    基礎梁の天端の差（上の層の厚さではない）（2026-11-14 のレビュー）"""
+    found, _checks, _filled = run(made_slabs(building()))
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    # 横 2 本（12m × 0.3）＋ 縦 3 本（端 0.3・中 0.6 × 6m）＝ 14.4㎡ から、交差の四角 6 か所（0.09 × 4・0.18 × 2）を 1 回に
+    assert "重なる平面 13.7㎡" in relation.details[0], relation.details[0]
+    assert "コンクリート 約 3.3m³" in relation.details[2], relation.details[2]
+    rows = made_slabs(building())
+    for row in rows:
+        if row["id"] == "made-1":
+            row["pos_z"] = -0.135                                  # 下端 −0.21（made-0 は −0.16）: 真ん中の上は 2 層
+    found, _checks, _filled = run(rows)
+    relation = keyed(found)["floor_fill:relation:0.000"]
+    assert "0.19〜0.24m 離れる" in relation.details[0], relation.details[0]
+    assert "重なる平面 13.7㎡" in relation.details[0], relation.details[0]

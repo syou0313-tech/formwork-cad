@@ -32,6 +32,7 @@ import re
 import unicodedata
 from typing import Any
 
+from src.services.calculation_constants import CONTACT_REACH_M
 from src.services.member_input_review import WATCH_FILL_KEY
 
 from .core import Option, Suspicion, fingerprint_of
@@ -46,7 +47,10 @@ LINE_TYPES = ("GIR", "BEM", "WAL")
 OVERLAP_SKIP = 0.1          # 今ある床板の外形を抜いた残りが、区画のこの割合未満なら作らない（ほぼ埋まっている）
 MIN_BAY_M2 = 1.0            # これ未満の区画は候補にしない（梁の間の細いすき間）
 CUE_REACH_M = 1.0           # 手がかりの語が区画の外形からこの距離の中なら「手がかりの近く」
-GAP_TOLERANCE_M = 0.02      # 床板の下端と基礎梁の天端の差がこれ以下なら「接する」
+# 床板の下端と基礎梁の天端の差が、計算が「接する」とみなす届く距離（CONTACT_REACH_M・2.25mm＝読取の誤差 2mm＋面の外の
+# 0.25mm）以下なら「接する」（計算が面積によらず床板の底から引く・増打ちは要らない）。それより離れていれば計算は床板の底を
+# 型枠に数えるので、必ず聞く（2026-11-14 のレビュー: 20mm にしていて、2.25〜20mm 離れる床板の底を黙って型枠に数えていた）
+GAP_TOLERANCE_M = CONTACT_REACH_M
 MIN_UPSTAND_M = 0.05        # 増打ちの外形の幅・長さの下限（これより細い重なりは作らない）
 UPSTAND_WORDS = re.compile(r"増打|増し打|打増|ふかし|フカシ|立上り|立ち上り|立上がり")
 # 作った部材の印（properties の鍵）。画面からは書けない・消せない（member_input_review・member_change_rules が守る）
@@ -460,9 +464,11 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
                         floor_by_id: dict[str, dict]) -> Suspicion | None:
     """見張りで作った床板の下端と、下の基礎梁の天端の間（階で 1 つ）。「つながる」は増打ちの部材を足す"""
     from shapely.geometry import box as rect
+    from shapely.ops import unary_union
 
     upstands = [b for b in boxes if marked.get(b.id, {}).get("part") == "upstand"]
     pieces = []
+    gaps: set[float] = set()                    # 増打ちを作る基礎梁と床板の組の、天端から下端までの高さ
     for beam in foundation:
         beam_shape = rect(beam.x0, beam.y0, beam.x1, beam.y1)
         tops: list[tuple[Any, float]] = []      # (基礎梁の上の重なり, 天端＝その床板の下端)
@@ -477,32 +483,53 @@ def _relation_suspicion(level: float, names: list[str], target: str, made: list[
         # 高さの層に分けて全幅でまとめる（2026-11-14・反省の台帳 15）: 床板ごとに分けると、1 本の基礎梁の上に北半分と
         # 南半分が並び、中で接する側面（実物は 1 つのコンクリート）を型枠に数えていた。下の層から、その高さ以上の床板の
         # 重なりを合わせた形を長方形に分ける（両側の下端が同じ所は全幅の 1 本・違う所は低い方まで全幅＋高い方の側だけ
-        # 残りの高さ。長さの向きは高さが変わる所だけで分ける）
-        low = beam.z1
-        for top_z in sorted({top for _shape, top in tops}):
-            footprint = [shape for shape, top in tops if top >= top_z - 1e-9]
+        # 残りの高さ。長さの向きは高さが変わる所だけで分ける）。
+        # 下端が計算の「接する」の幅の中で並ぶ床板は 1 つの高さにまとめ、高い方へそろえる（2026-11-14 のレビュー: 5mm
+        # 以下の層を飛ばして高さだけ進め、下の層の天端と床板の下端の間に、計算が接すると見ない すき間を残していた。
+        # 高い方へそろえると、低い方の床板に増打ちがその差だけ食い込む＝今の決まりで、重なる範囲は床板の底から常に除き、
+        # 床板は先の基礎梁に切られる）。まとめた後の層は、どれも計算の「接する」の幅より厚い
+        levels: list[list[float]] = []          # [まとめた中で低い下端, 高い下端]
+        for top in sorted({top for _shape, top in tops}):
+            if levels and top - levels[-1][1] <= GAP_TOLERANCE_M:
+                levels[-1][1] = top
+            else:
+                levels.append([top, top])
+        low, made_here = beam.z1, False
+        for first, top_z in levels:
+            footprint = [shape for shape, top in tops if top >= first - 1e-9]
             for x0, y0, x1, y1 in _rectangles(footprint, along_x=(beam.x1 - beam.x0) >= (beam.y1 - beam.y0)):
-                if x1 - x0 < MIN_UPSTAND_M or y1 - y0 < MIN_UPSTAND_M or top_z - low <= GAP_TOLERANCE_M / 4:
+                if x1 - x0 < MIN_UPSTAND_M or y1 - y0 < MIN_UPSTAND_M:
                     continue
                 if any(abs(u.x0 - x0) < 0.01 and abs(u.y0 - y0) < 0.01 and abs(u.x1 - x1) < 0.01 and abs(u.y1 - y1) < 0.01
                        and abs(u.z0 - low) < 0.005 and abs(u.z1 - top_z) < 0.005 for u in upstands):
                     continue   # 増打ちはもう作ってある（同じ外形と高さ）
                 pieces.append({"beam": beam, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "z0": low, "z1": top_z})
+                made_here = True
             low = top_z
+        if made_here:
+            gaps |= {round(top - beam.z1, 3) for _shape, top in tops}
     if not pieces:
         return None
-    gaps = sorted({round(p["z1"] - p["z0"], 3) for p in pieces})
-    under = sum((p["x1"] - p["x0"]) * (p["y1"] - p["y0"]) for p in pieces)
-    length = sum(max(p["x1"] - p["x0"], p["y1"] - p["y0"]) for p in pieces)
-    sides = sum(2 * max(p["x1"] - p["x0"], p["y1"] - p["y0"]) * (p["z1"] - p["z0"]) for p in pieces)
-    volume = sum((p["x1"] - p["x0"]) * (p["y1"] - p["y0"]) * (p["z1"] - p["z0"]) for p in pieces)
+    # 質問に出す量は、重なる層と交差する基礎梁の重なりを 1 回で数える（2026-11-14 のレビュー: 長方形を足していて、
+    # 層の重なる平面・交差の四角を二重に数え、上の層の厚さを「離れる高さ」と出していた）。側面は高さの区間ごとの
+    # 外周 × 高さ（床板・柱に接する所も含む上限）
+    shapes = [rect(p["x0"], p["y0"], p["x1"], p["y1"]) for p in pieces]
+    under = unary_union(shapes).area
+    cuts = sorted({p["z0"] for p in pieces} | {p["z1"] for p in pieces})
+    sides = volume = 0.0
+    for z_low, z_high in zip(cuts, cuts[1:]):
+        layer = unary_union([s for s, p in zip(shapes, pieces) if p["z0"] <= z_low + 1e-9 and p["z1"] >= z_high - 1e-9])
+        if not layer.is_empty:
+            sides += layer.length * (z_high - z_low)
+            volume += layer.area * (z_high - z_low)
+    gap_list = sorted(gaps)
     floor_name = "・".join(names) or "階"
-    gap_text = f"{gaps[0]:.2f}m" if len(gaps) == 1 else f"{gaps[0]:.2f}〜{gaps[-1]:.2f}m"
+    gap_text = f"{gap_list[0]:.2f}m" if len(gap_list) == 1 else f"{gap_list[0]:.2f}〜{gap_list[-1]:.2f}m"
     details = [f"見張りで作った床板の下端と、下の基礎梁の天端が {gap_text} 離れる（基礎梁 {len({p['beam'].id for p in pieces})} 本・"
                f"重なる平面 {under:,.1f}㎡）",
                f"注記どおり（離れたまま）: 床板の底に、基礎梁の上の分 約 {under:,.0f}㎡ が入る",
-               f"つながる（増打ち）: 床板の底が 約 {under:,.0f}㎡ 減り、増打ちの側面が 約 {sides:,.0f}㎡（{gap_text} × 2 面 × "
-               f"約 {length:,.0f}m）増える。コンクリート 約 {volume:,.1f}m³ 増える。区分（床の底と梁の側面）が変わる"]
+               f"つながる（増打ち）: 床板の底が 約 {under:,.0f}㎡ 減り、増打ちの側面が 多くて 約 {sides:,.0f}㎡（外周 × 高さ。"
+               f"床板・柱に接する所も含む）増える。コンクリート 約 {volume:,.1f}m³ 増える。区分（床の底と梁の側面）が変わる"]
     strong, weak, check_pages = evidence
     if strong:
         details.append("根拠になる図面の文字（軸組図・断面の頁か、基礎梁と増打ちを結び付ける文）: " + "／".join(strong[:3])
