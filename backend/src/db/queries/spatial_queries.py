@@ -2647,6 +2647,16 @@ LEFT JOIN LATERAL (
                        AND ABS(ST_ZMin(sf.face_geom)-ST_ZMin(sf.solid)) > 1e-6
                        AND ABS(ST_ZMax(sf.face_geom)-ST_ZMax(sf.solid)) > 1e-6))
                 THEN 'mlit_cut_face'
+            -- 床板の底面に、下の大梁・小梁・基礎梁・基礎の天端が重ならずに接する所（2mm 以下のすき間・座標の格子の
+            -- 半分 0.5mm までの食い込みを含む）は「梁と床板」の接続（通則(2)2)）。面積によらず床板の底から引く。
+            -- 仕様 2.3「梁・基礎と重なる範囲は常に底面から除きます」の、重ならずに接する形（2026-11-14・反省の台帳 14）。
+            -- 梁が床板に食い込む形は床板が梁に切られるので、この行は出ない（今までどおり）。「小梁天端 = スラブ下端」の
+            -- 小梁と、基礎梁と床板の間の増打ち（FGB）がこの形。底盤（'base'）は床板ではないので当てない（今までどおり）
+            WHEN sf.type IN ('SLB','SLA') AND m2.type IN ('GIR','BEM','FGB','FND')
+                 AND ST_Z(sf.outward_normal) < -0.999999
+                 AND sf.bottom_face_policy IS DISTINCT FROM '{base_slab_policy}'
+                 AND ST_ZMin(sf.face_geom) - ST_ZMax(m2.solid_geometry) BETWEEN -0.000501 AND {contact_reach}
+                THEN 'mlit_slab_on_beam_top'
             -- 大梁・小梁と底盤（底面の扱い 'base'）は「梁と床板」ではない（1.0㎡ の判定・2026-11-12）。
             -- 基礎梁と底盤は通則(2)2)「基礎梁等と底盤」のとおり面積によらず引く
             WHEN sf.type IN ('GIR','BEM','FGB') AND m2.type IN ('SLB','SLA') AND verified.verified IS NOT NULL

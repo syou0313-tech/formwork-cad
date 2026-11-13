@@ -1092,9 +1092,10 @@ class SpatialCalculationServiceV2:
                     deducted = True
                 elif rule == 'mlit_later_part':
                     deducted = False
-                elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first', *sq.WALL_SLAB_RULES):
+                elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first', *sq.WALL_SLAB_RULES,
+                              'mlit_slab_on_beam_top'):
                     # 通則(2)2) の面積によらず「さきの部分」で引く接続部（梁と床板・同一幅の柱と梁等・
-                    # 壁式構造の壁と床板）
+                    # 壁式構造の壁と床板）。床板の底に梁・基礎の天端が接する所も梁と床板（2026-11-14）
                     deducted = True
                 else:
                     # STANDARD は A 式と同じ部材表示精度で境界を判定する。
@@ -1397,6 +1398,8 @@ class SpatialCalculationServiceV2:
                         mark = "控除なし(先側で控除)"
                     elif rule in ('mlit_beam_slab_first', 'mlit_equal_width_column_beam_first'):
                         mark = "先側で控除(1㎡免除の対象外)"
+                    elif rule == 'mlit_slab_on_beam_top':
+                        mark = "梁・基礎の天端に載る床板の底(面積によらず控除・1㎡免除の対象外)"
                     elif rule == 'mlit_wall_slab_first':
                         mark = "壁式構造の壁と床板・先側で控除(1㎡免除の対象外)"
                     elif rule == 'mlit_wall_slab_inner':

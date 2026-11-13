@@ -18,8 +18,11 @@ from decimal import ROUND_HALF_UP, Decimal
 # v16（2026-11-13・計画の追記 10）: 面の外側 2mm 以下のすき間で向き合う相手も接している（AI が読んだ位置の誤差。
 # calculation_constants.CONTACT_GAP_M）。岐阜薬科大学で梁の端 28 部材の型枠が 7.12㎡ 多かった。接続の決まりは変えない。
 # 導出の規則が変わったので保存済みの hash をすべて外す。
+# v17（2026-11-14・反省の台帳 14）: 床板の底面に、下の大梁・小梁・基礎梁・基礎の天端が重ならずに接する所（2mm 以下の
+# すき間）も「梁と床板」の接続として面積によらず引く（通則(2)2)・仕様 2.3）。今までは 1 か所 1.0㎡ 以下を引かず、
+# 岐阜薬科大学の 1 階の床（増打ち・小梁天端 = スラブ下端）で 95 部材が 111.62㎡ 多かった。保存済みの hash をすべて外す。
 GEOMETRY_ALGORITHM_VERSION = (
-    "geometry-v16-contact-gap-2mm"
+    "geometry-v17-slab-on-beam-top"
 )
 GEOMETRY_HASH_DEFAULT_MEMBER_TYPE = "OTH"
 # 標準SHA-256はhex文字だけ。非hex 1文字を予約すれば、String(64)のschemaを変えずに
