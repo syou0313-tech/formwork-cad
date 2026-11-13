@@ -20,7 +20,8 @@ import unicodedata
 from typing import Any
 
 SETTING_WORDS = "drawing_words"
-WORDS_VERSION = 3   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）
+WORDS_VERSION = 4   # 版 3（2026-11-13）: 床板の天端の凡例（網掛け）を頁ごとに残す（slab_legend）。
+                    # 版 4（同日）: 升目をその升目の中の線だけで決める・凡例のほかの天端の注記（notes）・見出しの位置
 TASK_NAME_PREFIX = "watch-words-"
 MAX_TITLE = 40
 MAX_LEVELS = 30

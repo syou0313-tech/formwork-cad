@@ -317,3 +317,85 @@ async def test_other_value_is_refused_where_the_question_has_no_value_and_out_of
     assert far.status_code == 422, far.text
     assert (await _member(async_db_session, ids["FG4B"])).properties["input_review"]["level_value_m"] == 0.0
     assert (await _member(async_db_session, slab_id)).properties["input_review"]["level_value_m"] == -0.01
+
+
+async def _legend_project(db, organization, user):
+    """2 階伏図 1 頁（2026-11-13・案 B）: 凡例（白＝2FL-10・右上がりの実線の斜線＝2FL-500）と網掛けの升目、梁 8 本
+    （符号の文字の位置つき・天端 2FL-10）と、実線の網掛けの中の床板 1 枚（天端 2FL±0）。合成の記録（顧客の図面は使わない）"""
+    from src.services.slab_legend import CELL_PT, CODES
+
+    project = Project(id=uuid4(), name="床板の凡例", organization_id=organization.id, created_by=user.id)
+    second = Floor(id=uuid4(), project_id=project.id, name="2F", elevation=3.5)
+    drawing = Drawing(id=uuid4(), project_id=project.id, filename="構造図.pdf", mime="application/pdf", size_bytes=1,
+                      page_count=1, path="/nonexistent", content_sha256="abc",
+                      page_roles=[{"page": 1, "role": "FLOOR_PLAN", "title": "2階伏図", "floor_label": "2F"}])
+    db.add(project)
+    await db.commit()
+    db.add_all([second, drawing])
+    await db.commit()
+
+    def page_of(x, y):            # 平面（m）→ 頁の割合（1m ＝ 頁の幅の 1%）
+        return 0.1 + x / 100.0, 0.9 - y / 100.0
+
+    review = {"basis": "design", "note": "読取確認", "level_datum": "floor", "level_reference": "top",
+              "dimensions_checked": True, "position_checked": True}
+    beams = []
+    for i, (x, y) in enumerate([(3, 0), (9, 0), (15, 0), (21, 0), (3, 12), (9, 12), (15, 12), (21, 12)]):
+        px, py = page_of(x, y)
+        beams.append(Member(
+            id=uuid4(), floor_id=second.id, name="G1", type="GIR", width=6.0, depth=0.4, height=0.7, pos_x=x, pos_y=y,
+            pos_z=-0.36, offset_z=-0.36, source_drawing_id=drawing.id, source_page=1,
+            ai_extracted={"plan_read": {"input_evidence": {"label": {"x": px + 0.003, "y": py - 0.002, "text": "G1"}}}},
+            properties={"input_review": {**review, "level_value_m": -0.01}}))
+    slab = Member(id=uuid4(), floor_id=second.id, name="S15", type="SLB", width=6.0, depth=6.0, height=0.15,
+                  pos_x=9.0, pos_y=3.0, offset_x=9.0, offset_y=3.0, pos_z=-0.075, offset_z=-0.075,
+                  properties={"input_review": {**review, "level_value_m": 0.0}})
+    db.add_all([*beams, slab])
+    await db.commit()
+    size = (1191.0, 842.0)
+    cols, rows = int(size[0] // CELL_PT) + 1, int(size[1] // CELL_PT) + 1
+    (px0, py1), (px1, py0) = page_of(6, 0), page_of(18, 12)
+    grid = []
+    for r in range(rows):
+        inside = int(py0 * size[1] // CELL_PT) <= r <= int(py1 * size[1] // CELL_PT)
+        c0, c1 = int(px0 * size[0] // CELL_PT), int(px1 * size[0] // CELL_PT)
+        grid.append(f"0x{c0},{CODES['135-solid']}x{c1 - c0 + 1},0x{cols - c1 - 1}" if inside else f"0x{cols}")
+    legend = {"heading": "6.スラブ天端は、下記による。", "heading_box": [0.764, 0.834, 0.83, 0.84], "notes": [],
+              "rows": [{"text": "2FL-10", "datum": "2FL", "offset_m": -0.01, "pattern": "blank"},
+                       {"text": "2FL-500", "datum": "2FL", "offset_m": -0.5, "pattern": "135-solid"}],
+              "cell_pt": CELL_PT, "size": list(size), "grid": grid}
+    notes = {"default": [{"subject": "大梁および小梁", "datum": "2FL", "offset_m": -0.01,
+                          "text": "大梁および小梁天端は、2FL-10とする。"}]}
+    await record_drawing(db, project.id, drawing.id, "abc", {"pages": {"1": {"title": "2階伏図", "slab_legend": legend,
+                                                                            "top_notes": notes}}, "unreadable": []})
+    await db.commit()
+    return project, drawing.id, slab.id
+
+
+async def test_slab_legend_fix_and_undo(client, async_db_session, test_organization, test_user, auth_cookies):
+    """床板の天端の凡例（案 B）: 凡例の値と違う床板を見つける → 推奨つきで聞く（梁の天端の既定と凡例の白が同じ基準）
+    → 「凡例の値に直す」→ 床板の天端が 2FL-500 になり疑いが消える → 取り消すと戻り、疑いも戻る"""
+    project, drawing_id, slab_id = await _legend_project(async_db_session, test_organization, test_user)
+    key = f"slab_legend:fix:{drawing_id}:1:2FL-500"
+    data = await _watch(client, project, auth_cookies)
+    (row,) = [r for r in data["suspicions"] if r["key"] == key]
+    assert row["recommended"] == "fix" and row["fix"]["count"] == 1 and row["convention"] == 18
+    assert [o["value"] for o in row["options"]] == ["fix", "as_is", "review"]
+
+    response = await client.post(_url(project, "/fixes"), cookies=auth_cookies,
+                                 json={"key": row["key"], "fingerprint": row["fingerprint"]})
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["fixed"]["count"] == 1 and not [r for r in data["suspicions"] if r["key"] == key]
+    lowered = await _member(async_db_session, slab_id)
+    assert lowered.properties["input_review"]["level_value_m"] == -0.5 and abs(lowered.pos_z - -0.575) < 1e-9
+    assert lowered.is_confirmed is False
+    await async_db_session.refresh(project)
+    assert project.calculation_stale_at is not None
+
+    fix_id = data["fixes"][0]["id"]
+    response = await client.post(_url(project, f"/fixes/{fix_id}/undo"), cookies=auth_cookies)
+    assert response.status_code == 200, response.text
+    back = await _member(async_db_session, slab_id)
+    assert back.properties["input_review"]["level_value_m"] == 0.0 and abs(back.pos_z - -0.075) < 1e-9
+    assert [r for r in response.json()["suspicions"] if r["key"] == key]

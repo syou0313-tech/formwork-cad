@@ -79,9 +79,16 @@ CONVENTIONS: tuple[DrawingConvention, ...] = (
                       found_in="実務の構造図一式（4 階建て）の照合"),
     DrawingConvention(18, "床板の天端は区画の網掛けの凡例で描かれ（「スラブ天端は、下記による」の白・破線の斜線・実線の斜線）、文字の層だけでは読めない。梁の天端だけを注記で下げると、床板が元の高さで浮く", True,
                       ("watches.slab_tops.slab_tops", "watches.slab_tops.after_moves", "watches.beam_tops.beam_tops",
-                       "slab_legend.legend_rows", "slab_legend.read_page_hatch", "watches.slab_legend.slab_legend"),
+                       "slab_legend.legend_rows", "slab_legend.read_page_hatch", "watches.slab_legend.slab_legend",
+                       "watches.slab_legend.region_pattern"),
                       ("test_watch_slab_tops.py", "test_watch_fixes_api.py", "test_slab_legend_reading.py",
                        "test_watch_slab_legend.py"),
+                      found_in="実務の構造図一式（4 階建て）の照合"),
+    DrawingConvention(19, "床板の天端は凡例のほかに、注記の欄の定め（「( )内の値は、1FLからのスラブ天端を示す」）と引出線の注記"
+                          "（「(スラブ天端 2FL-1780)」・「水上／水下スラブ天端」）でも書かれる。括弧の値は文字の層に無いことがあり、"
+                          "同じ紙に載る小さな別の伏図（床版・梁天端伏図・庇図）の定めは本体の伏図に当たらない", True,
+                      ("slab_legend.slab_top_notes", "watches.slab_legend._in_block", "watches.slab_legend.NOTE_NEAREST"),
+                      ("test_slab_legend_reading.py", "test_watch_slab_legend.py"),
                       found_in="実務の構造図一式（4 階建て）の照合"),
 )
 

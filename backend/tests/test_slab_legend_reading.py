@@ -4,8 +4,10 @@
 - 凡例の見出し「スラブ天端は、下記による」の下の値（「2FL -10」のように語が分かれても）を読む。右の別の注記は拾わない
 - 凡例の箱の柄（白・破線の斜線・実線の斜線）を線から読む。破線は短い線分の並びでも、破線の指定（dash）でも破線
 - 網掛けの升目: 実線の範囲は 2・破線の範囲は 1・網掛けの無い所は 0。斜線の向き（45°・135°）・間隔が違っても読む
+- 升目の柄は、その升目の中の線だけで決める（網掛けのすぐ外の升目は白。隣の網掛けを混ぜない）
 - 拾わない物: 凡例の箱の線より太い斜線（壁や断面の柄）。画像の網掛け（線でない）は「取れない範囲」
-- 取れない範囲: 凡例の値が無い・線が多すぎる・時間切れ（理由を残し、黙って飛ばさない）
+- 取れない範囲: 凡例の値が無い・線が多すぎる・時間切れ・凡例の柄が横線／縦線／塗り（理由を残し、黙って飛ばさない）
+- 凡例のほかの天端の書き方（定め・引出線の値・水上／水下）を、文と位置だけ残す（引出線の文の範囲は値の語まで）
 - 図面の文字を読む仕事（read_drawing）が、凡例のある頁にだけ網掛けの記録を足す
 """
 import io
@@ -133,6 +135,65 @@ def test_patterns_and_grid_are_read_from_lines(tmp_path):
     assert code_at(result, 650, 350) == 0             # 網掛けの無い所
     assert code_at(result, 750, 350) == 0             # 太い斜線（壁や断面の柄）は拾わない
     assert "box" not in result["rows"][0]             # 箱の範囲は記録に残さない
+    # 網掛けのすぐ外の升目は白（まわりの升目の線を混ぜない。小さな床板に隣の網掛けが入らない）
+    assert code_at(result, 404, 350) == 0 and code_at(result, 296, 350) == 0
+    assert code_at(result, 397, 350) == SL.CODES["135-solid"]
+
+
+def _legend_pdf(tmp_path, middle):
+    """凡例の 3 つの箱。middle(c, box) が 2 つ目の箱の柄を描く。3 つ目は実線の斜線"""
+    path = tmp_path / "legend.pdf"
+    c = canvas.Canvas(str(path), pagesize=(W, H))
+    boxes = [(917.6, 709.4, 942.1, 717.9), (917.6, 717.9, 942.1, 726.4), (917.6, 726.4, 942.1, 734.9)]
+    for b in boxes:
+        box(c, *b)
+    middle(c, boxes[1])
+    hatch_lines(c, *boxes[2], "solid")
+    hatch_lines(c, 300, 300, 400, 400, "solid")
+    c.showPage()
+    c.save()
+    return path
+
+
+def test_horizontal_line_and_filled_legend_boxes_are_unreadable_ranges(tmp_path):
+    """凡例の柄が横線の並び・塗り（斜線でない網掛け）: 斜線だけでは白と見分けられないので、取れない範囲（理由に柄の種類）"""
+    def horizontal(c, b):
+        c.setLineWidth(0.06)
+        for k in range(1, 4):
+            y = b[1] + k * (b[3] - b[1]) / 4
+            c.line(b[0], H - y, b[2], H - y)
+
+    def filled(c, b):
+        c.setFillGray(0.5)
+        c.rect(b[0], H - b[3], b[2] - b[0], b[3] - b[1], stroke=0, fill=1)
+        c.setFillGray(0)
+
+    for middle, name in ((horizontal, "横線"), (filled, "塗り")):
+        result = read_page_hatch(_legend_pdf(tmp_path, middle), 1, legend_rows(legend_words()))
+        assert "grid" not in result and "斜線でない柄" in result["error"] and f"2FL-100 の{name}" in result["error"], result
+    # 白の箱の縁（4 辺）は柄に数えない（ほかの試験の凡例が読めることでも確かめている）
+    plain = read_page_hatch(_legend_pdf(tmp_path, lambda c, b: hatch_lines(c, *b, "dashed")), 1, legend_rows(legend_words()))
+    assert "error" not in plain, plain
+
+
+def test_other_slab_top_notes_are_kept_with_narrow_boxes():
+    """凡例のほかの天端の書き方: 定め（「( )内の値は…スラブ天端を示す」）と、引出線の値（「(スラブ天端 2FL-1780)」）・
+    水上／水下。引出線の文の範囲は「天端」の語と値の語だけ（同じ高さの梁の符号を含めない）"""
+    words = legend_words() + [
+        word("4.(", 799.0, 745.0, 806.0, 750.5), word(")内の値は、1FLからのスラブ天端を示す。", 810.0, 745.0, 900.0, 750.5),
+        word("G1", 400.0, 499.0, 406.0, 504.0), word("(スラブ天端", 410.0, 499.2, 436.0, 503.9),
+        word("2FL-1780)", 438.0, 499.2, 459.0, 503.9), word("b80", 470.0, 499.0, 478.0, 504.0),
+        word("水下スラブ天端", 600.0, 405.0, 626.0, 409.0)]
+    legend = legend_rows(words)
+    assert legend["heading_box"][0] == round(910.0 / W, 5)
+    notes = {n["text"]: n for n in legend["notes"]}
+    assert notes["4.()内の値は、1FLからのスラブ天端を示す。"]["kind"] == "definition"
+    leader = notes["(スラブ天端 2FL-1780)"]
+    assert leader["kind"] == "local" and leader["box"] == [round(410.0 / W, 5), round(499.2 / H, 5), round(459.0 / W, 5),
+                                                           round(503.9 / H, 5)]
+    assert notes["水下スラブ天端"]["kind"] == "local"
+    # 見出し（スラブ天端は、下記による）と、天端の語の無い文は残さない
+    assert not any("下記" in text for text in notes)
 
 
 def test_other_directions_spacing_and_dash_attributes_are_read(tmp_path):

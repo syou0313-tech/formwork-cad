@@ -5,9 +5,12 @@
 - 推奨は、梁の天端の既定（注記）と凡例の白が同じ基準の時だけ。確かめられない時は推奨なし。違う時は床板だけを
   動かさず（直し方を持たない）聞く
 - 凡例どおりの床板は聞かない（確かめた項目に数を出し、「梁と床板の上下」から外す番号に入れる）
-- 柄の境目・凡例に値の無い柄（水勾配による など）の床板は、値を入れずに聞く
+- 床板の柄は外形の内側の升目で決める。一部だけ網掛け・小さい床板は「柄を決められない」として、天端が凡例のどの値とも
+  違う時だけ値を入れずに聞く。凡例に値の無い柄（水勾配による など）の床板も、値を入れずに聞く
 - 直すとまわりの梁の天端より下になる床板は、同じ質問の内訳に出す（別の質問を重ねない）
-- 凡例が読めない・位置合わせの梁が足りない頁は「取れない範囲」として確かめた項目に出す
+- 凡例と同じ注記の欄に「( )内の値は…スラブ天端を示す」の定めがある頁は推奨なし（別の小さな伏図の定めは数えない）
+- 引出線の「(スラブ天端 2FL-1780)」に近い床板は凡例でまとめず別に聞く（注記の値と同じ天端なら聞かない）
+- 凡例が読めない・位置合わせの梁が足りない・残差が大きい頁は「取れない範囲」として確かめた項目に出す
 """
 import copy
 
@@ -51,8 +54,12 @@ LEGEND_ROWS = [{"text": "2FL-10", "datum": "2FL", "offset_m": -0.01, "pattern": 
                {"text": "水勾配による", "datum": None, "offset_m": None, "pattern": "135-dashed"}]
 
 
-def record(default_offset=-0.01, error=None, regions=None, default=True):
-    legend = {"heading": "6.スラブ天端は、下記による。", "rows": copy.deepcopy(LEGEND_ROWS)}
+HEADING_BOX = [0.764, 0.834, 0.83, 0.84]
+
+
+def record(default_offset=-0.01, error=None, regions=None, default=True, notes=None):
+    legend = {"heading": "6.スラブ天端は、下記による。", "heading_box": HEADING_BOX, "notes": notes or [],
+              "rows": copy.deepcopy(LEGEND_ROWS)}
     if error:
         legend["error"] = error
     else:
@@ -64,12 +71,12 @@ def record(default_offset=-0.01, error=None, regions=None, default=True):
     return {"d1": {"pages": {"1": {"title": "2階伏図", "slab_legend": legend, "top_notes": notes}}, "unreadable": []}}
 
 
-def beam(mid, x, y, length=6.0, along="x", top=-0.01):
+def beam(mid, x, y, length=6.0, along="x", top=-0.01, offset=(0.003, -0.002)):
     width, depth = (length, 0.4) if along == "x" else (0.4, length)
     px, py = page_of(x, y)
     return {"id": mid, "type": "GIR", "name": "G1", "floor_id": "f-2", "source_drawing_id": "d1", "source_page": 1,
             "pos_x": x, "pos_y": y, "width": width, "depth": depth, "height": 0.7, "pos_z": top - 0.35,
-            "beam_reading": {"label": {"x": px + 0.003, "y": py - 0.002, "text": "G1"}}}
+            "beam_reading": {"label": {"x": px + offset[0], "y": py + offset[1], "text": "G1"}}}
 
 
 def slab(mid, x0, y0, x1, y1, top=0.0, name="S15"):
@@ -77,11 +84,12 @@ def slab(mid, x0, y0, x1, y1, top=0.0, name="S15"):
             "width": x1 - x0, "depth": y1 - y0, "height": 0.15, "pos_z": top - 0.075}
 
 
-def members(**tops):
+def members(spread=0.0, **tops):
     """梁 8 本（位置合わせ用）と床板: 実線の網掛け（2FL-500）の中 2 枚・白の中 2 枚（1 枚は凡例どおり）・
-    破線（水勾配による＝値なし）の中 1 枚・実線と白の境目 1 枚"""
-    beams = [beam(f"b{i}", x, y) for i, (x, y) in enumerate([(3, 0), (9, 0), (15, 0), (21, 0), (3, 12), (9, 12),
-                                                              (15, 12), (21, 12)])]
+    破線（水勾配による＝値なし）の中 1 枚・実線と白の境目（半分だけ網掛け）1 枚。
+    spread は符号の文字の、梁の中心からの散らばり（頁に対する割合。梁ごとに向きを変える）"""
+    beams = [beam(f"b{i}", x, y, offset=(0.003 + (spread if i % 2 else -spread), -0.002 + (spread if i % 3 else -spread)))
+             for i, (x, y) in enumerate([(3, 0), (9, 0), (15, 0), (21, 0), (3, 12), (9, 12), (15, 12), (21, 12)])]
     beams += [beam("c1", 12, 6, length=12, along="y"), beam("c2", 24, 6, length=12, along="y")]
     slabs = [slab("in-1", 6, 0, 12, 6, tops.get("in-1", 0.0)), slab("in-2", 12, 6, 18, 12, tops.get("in-2", 0.0)),
              slab("white-1", 24, 0, 30, 6, tops.get("white-1", 0.0)), slab("white-ok", 24, 6, 30, 12, -0.01),
@@ -110,12 +118,13 @@ def test_questions_are_grouped_by_legend_value_and_recommended_when_the_datum_ma
     # 凡例どおりの床板は聞かない（確かめた項目に数・「梁と床板の上下」から外す番号に入る）
     assert "white-ok" in answered and not any("white-ok" in str(r.fix) for r in found)
     assert {"in-1", "in-2", "white-1", "white-ok"} <= answered and "edge" not in answered
-    # 境目と値の無い柄は、値を入れずに聞く
-    edges = [row for key, row in rows.items() if key.startswith("slab_legend:edge:")]
-    assert len(edges) == 1 and edges[0].fix is None and edges[0].recommended is None
+    # 半分だけ網掛けの床板と値の無い柄は、値を入れずに聞く
+    unclear = rows["slab_legend:unclear:d1:1"]
+    assert unclear.fix is None and unclear.recommended is None and "一部だけ網掛け" in unclear.details[0]
     assert rows["slab_legend:none:d1:1"].fix is None and rows["slab_legend:none:d1:1"].recommended is None
     (check,) = checks
     assert check["result"] == "suspect" and "凡例どおり 1 枚" in check["detail"] and "同じ基準" in check["detail"]
+    assert "柄を決められない 1 枚" in check["detail"]
 
 
 def test_lowered_slabs_below_all_beams_are_shown_in_the_same_question():
@@ -150,6 +159,60 @@ def test_unreadable_legend_and_too_few_beams_are_unreadable_ranges():
     few = [m for m in members() if m["type"] != "GIR" or m["id"] in ("b0", "b1", "b2")]
     found, checks, answered = run(record(), few)
     assert found == [] and "位置合わせの梁が足りない" in checks[0]["detail"]
+
+
+def test_label_offsets_like_real_drawings_are_aligned_but_wrong_pairs_are_not():
+    """符号の文字は梁の中心から少し離れて書かれる（岐阜の 4 頁で残差の中央値が頁の 0.1〜0.6%）。0.8% の散らばりでも
+    位置合わせして同じ答えを出す。梁と文字の組が合わない（3% の散らばり）頁は取れない範囲"""
+    found, checks, _answered = run(record(), members(spread=0.008))
+    assert "残差 頁の" in checks[0]["detail"] and checks[0]["result"] == "suspect"
+    assert keyed(found)["slab_legend:fix:d1:1:2FL-500"].fix["count"] == 2
+    found, checks, _answered = run(record(), members(spread=0.03))
+    assert found == [] and "位置合わせの残差が大きい" in checks[0]["detail"]
+
+
+def test_small_slabs_next_to_hatch_are_not_given_the_neighbour_value():
+    """小さな床板（升目が足りない）は、隣の網掛けの値を入れない（岐阜の 2 階で中心だけを見て 2 枚を取り違えた）。
+    天端が凡例の値のどれかなら聞かず、どれとも違えば値を入れずに聞く"""
+    rows = members() + [slab("tiny", 18.1, 0.2, 18.6, 0.7, 0.0), slab("tiny-ok", 18.1, 1.0, 18.6, 1.5, -0.5)]
+    found, checks, answered = run(record(), rows)
+    solid = keyed(found)["slab_legend:fix:d1:1:2FL-500"]
+    assert {m["id"] for m in solid.fix["members"]} == {"in-1", "in-2"}
+    unclear = keyed(found)["slab_legend:unclear:d1:1"]
+    assert unclear.details[0].startswith("小さくて柄を決められない床板 1 枚")
+    assert "tiny" not in answered and "tiny-ok" not in answered
+    assert "天端が凡例の値のどれかなので聞かない 1 枚" in checks[0]["detail"]
+
+
+def test_definition_note_in_the_legend_block_removes_the_recommendation():
+    """凡例と同じ注記の欄の「( )内の値は、2FLからのスラブ天端を示す」: 値が文字の層に無いことがあるので推奨なし。
+    同じ紙の別の小さな伏図の定め（見出しから遠い）は数えない"""
+    note = {"text": "6.()内の値は、2FLからのスラブ天端を示す。", "kind": "definition", "box": [0.75, 0.80, 0.97, 0.81]}
+    found, checks, _answered = run(record(notes=[note]), members())
+    solid = keyed(found)["slab_legend:fix:d1:1:2FL-500"]
+    assert solid.recommended is None and any("スラブ天端を示す" in line for line in solid.details)
+    assert "推奨なし" in checks[0]["detail"]
+    far = dict(note, box=[0.41, 0.17, 0.49, 0.18])
+    found, _checks, _answered = run(record(notes=[far]), members())
+    assert keyed(found)["slab_legend:fix:d1:1:2FL-500"].recommended == "fix"
+
+
+def test_slabs_near_a_leader_note_are_asked_apart_from_the_legend():
+    """引出線の「(スラブ天端 2FL-1780)」の文に近い床板（近い順に 2 枚まで）は、凡例の値でまとめず別に聞く。
+    注記の値と同じ天端の床板は聞かない"""
+    px, py = page_of(31, 7)       # white-ok（24〜30, 6〜12）の右・slope の上
+    note = {"text": "(スラブ天端 2FL-1780)", "kind": "local", "box": [px, py - 0.004, px + 0.03, py]}
+    rows = members(**{"white-1": 0.0})
+    found, checks, answered = run(record(notes=[note]), rows)
+    noted = keyed(found)["slab_legend:note:d1:1"]
+    assert noted.fix is None and noted.recommended is None and "2FL-1780" in noted.evidence and noted.convention == 19
+    white = keyed(found).get("slab_legend:fix:d1:1:2FL-10")
+    assert "white-ok" not in answered and (white is None or "white-ok" not in str(white.fix))
+    assert "天端の注記の近く" in checks[0]["detail"]
+    # 注記の値と同じ天端（2FL-1780）なら聞かない
+    rows = [dict(m, pos_z=-1.78 - 0.075) if m["id"] in ("white-ok", "slope") else m for m in members()]
+    found, _checks, _answered = run(record(notes=[note]), rows)
+    assert "slab_legend:note:d1:1" not in keyed(found)
 
 
 def test_slabs_already_at_the_legend_value_are_not_asked():
