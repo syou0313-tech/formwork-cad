@@ -35,7 +35,7 @@ vi.mock('@/services/api', () => ({
 }));
 
 import { useProjectStore } from '@/store/useProjectStore';
-import { ANSWER_SAVED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime, unitOf } from './WatchDialog';
+import { ANSWER_SAVED, CREATED, FIXED, NOTHING_FIXED, UNDONE, WORDS_READ, WORDS_STILL_READING, WatchDialog, localTime, unitOf } from './WatchDialog';
 
 const OPTIONS = [
     { value: 'add', label: '床板を足す（取込で読み直すか、手で足す）', resolves: false },
@@ -286,9 +286,69 @@ describe('見落としの疑いの画面', () => {
             .toBeTruthy();
     });
 
+    it('床の候補（2026-11-13・1 階の床の段）: 作る区画を選び、外した区画の鍵を送る。作った記録は「消す」で取り消す', async () => {
+        const items = [1, 2, 3].map(n => ({ key: `0.000:${n}`, part: 'slab', name: 'S15', area: 36, top_m: -0.01, thickness: 0.15 }));
+        const fillRow = suspicion('floor_fill:0.000', {
+            kind: 'floor_fill', title: '1Fの床板の候補（3 区画・108㎡）', low_m2: null, high_m2: null,
+            options: [{ value: 'fix', label: '床板を足す（選んだ区画・最大 3 区画）', resolves: false },
+                      { value: 'review', label: '読取確認で 1 区画ずつ足す・確かめる', resolves: false }],
+            recommended: 'fix', fix: { count: 3, create: items, choose: true, thickness_required: false },
+            fingerprint: 'fp-fill', details: ['区画 3（108.0㎡・区画の芯から芯）'],
+        });
+        const record = { id: 'z1', key: fillRow.key, title: fillRow.title, details: [], at: '2026-11-13T09:00:00',
+                         count: 2, created: 2, undone_at: null };
+        mocks.get.mockResolvedValue(result([fillRow]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [record], fixed: { id: 'z1', count: 2, floor_ids: ['f1'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: '2026-11-13T09:00:00' } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        const boxes = within(card).getAllByTestId('watch-create-item') as HTMLInputElement[];
+        expect(boxes).toHaveLength(3);
+        expect(boxes.every(box => box.checked)).toBe(true);
+        fireEvent.click(boxes[1]);                                // 2 つ目の区画を外す
+        expect(within(card).getByText(/作る区画を選ぶ（2 \/ 3 区画/)).toBeTruthy();
+        fireEvent.click(within(card).getByTestId('watch-fix-button'));
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'floor_fill:0.000', 'fp-fill', undefined,
+                                                                 { skip: ['0.000:2'] }));
+        await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith(CREATED(2, '枚')));
+        expect(within(await screen.findByTestId('watch-fixes')).getByRole('button', { name: '取り消す（作った 2 枚を消す）' }))
+            .toBeTruthy();
+    });
+
+    it('床の候補: 厚さが読めない時は、厚さを入れるまで作れない（mm で入れて m で送る）', async () => {
+        const fillRow = suspicion('floor_fill:0.000', {
+            kind: 'floor_fill', title: '1Fの床板の候補（1 区画・36㎡）', low_m2: null, high_m2: null,
+            options: [{ value: 'fix', label: '床板を足す（選んだ区画・最大 1 区画）', resolves: false }],
+            recommended: null, fingerprint: 'fp-fill2',
+            fix: { count: 1, create: [{ key: 'k1', part: 'slab', name: '床板', area: 36, top_m: 0, thickness: null }],
+                   choose: true, thickness_required: true },
+        });
+        mocks.get.mockResolvedValue(result([fillRow]));
+        mocks.fix.mockResolvedValue({ ...result([]), fixes: [], fixed: { id: 'z2', count: 1, floor_ids: ['f1'] } });
+        mocks.listMembers.mockResolvedValue({ data: { members: [] } });
+        mocks.getProject.mockResolvedValue({ data: { settings: {}, calculation_stale_at: null } });
+        openFor();
+        render(<WatchDialog />);
+        const card = (await screen.findAllByTestId('watch-suspicion'))[0];
+        const button = within(card).getByTestId('watch-fix-button') as HTMLButtonElement;
+        expect(button.disabled).toBe(true);
+        const input = within(within(card).getByTestId('watch-create-thickness')).getByRole('spinbutton');
+        fireEvent.change(input, { target: { value: '5' } });
+        expect(button.disabled).toBe(true);                       // 30mm 未満は作れない
+        fireEvent.change(input, { target: { value: '150' } });
+        expect(button.disabled).toBe(false);
+        fireEvent.click(button);
+        await waitFor(() => expect(mocks.fix).toHaveBeenCalledWith('p1', 'floor_fill:0.000', 'fp-fill2', undefined,
+                                                                 { thicknessM: 0.15 }));
+    });
+
     it('数え方: 床板の質問（梁と床板の上下・床板の天端の凡例）は「枚」・梁は「本」', () => {
         expect(unitOf('slab_tops:region:f2:b1')).toBe('枚');
         expect(unitOf('slab_legend:fix:d1:39:2FL-10')).toBe('枚');
+        expect(unitOf('floor_fill:0.000')).toBe('枚');
+        expect(unitOf('floor_fill:relation:0.000')).toBe('本');
         expect(unitOf('beam_tops:fix:d1:37')).toBe('本');
         expect(unitOf(null)).toBe('本');
     });

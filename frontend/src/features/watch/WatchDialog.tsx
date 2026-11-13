@@ -213,8 +213,9 @@ function WatchDialogBody({ projectId }: { projectId: string }) {
         }
     };
     const fix = (row: WatchSuspicion, valueM?: number, extra?: FixExtra) => void change(row.key,
-        () => (valueM === undefined && extra === undefined ? watchApi.fix(projectId, row.key, row.fingerprint)
-            : watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)),
+        () => (extra !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM, extra)
+            : valueM !== undefined ? watchApi.fix(projectId, row.key, row.fingerprint, valueM)
+                : watchApi.fix(projectId, row.key, row.fingerprint)),
         result => (row.fix?.create ? CREATED : FIXED)(result.fixed?.count ?? 0, unitOf(row.key)), NOTHING_FIXED,
         '直せませんでした');
     const undo = (record: WatchFixRecord) => void change(`undo:${record.id}`, () => watchApi.undoFix(projectId, record.id),
